@@ -1,4 +1,3 @@
-//! Browser parts to whole relay frames. See formal/Frames.tla and src/shared/line_parts.ts.
 use super::Lane;
 
 pub const PART_BYTES_MAX: usize = 16 * 1024;
@@ -31,14 +30,12 @@ impl Pending {
         let tail = &part[1..];
         let size = self.held + tail.len();
         let last = part[0] == LAST;
-        // A reassembled one-byte frame must never impersonate a line ping.
         if size > WHOLE_BYTES_MAX || (last && size < WHOLE_BYTES_MIN) {
             return None;
         }
         if self.held == 0 && last {
             return Some(Taken::Frame(tail));
         }
-        // Keep one bounded scratch buffer per fragmented lane, even for one-byte pieces.
         if self.bytes.is_empty() {
             self.bytes.resize(WHOLE_BYTES_MAX, 0);
         }
@@ -76,8 +73,6 @@ impl Joining {
         self.lanes[lane as usize] = Pending::default();
     }
 
-    // Before the board opens, count the actual Live parts, including pings and fragments.
-    // The parent's queue sees only complete frames. State has already admitted this lane.
     pub fn take<'a>(&'a mut self, lane: Lane, part: &'a [u8]) -> Option<Taken<'a>> {
         if self.early == Some(EARLY_PARTS_MAX) {
             return None;

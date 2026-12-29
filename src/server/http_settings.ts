@@ -1,9 +1,3 @@
-// The Settings routes, for the person's own devices: their words to every agent (prompt.md), how
-// each agent asks (agents.toml), where recordings become words (voice.toml), and a board's own
-// AGENTS.md. Bodies are untrusted JSON, bounded like every other body; text is refused, never
-// corrected, when it is not plain. A key is checked with its service before it is kept, and is
-// never read back: no answer here holds one.
-
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -63,12 +57,9 @@ const path_board_prompt = '/api/board/prompt'
 const paths_setting = [path_prompt, path_agent, path_voice, path_voice_keep]
 export const settings_paths = [path_settings, ...paths_setting, path_board_prompt]
 
-// 8000 characters, each at most six bytes as JSON writes it, and the braces around them.
 export const settings_request_size_bytes_max = 64 * 1024
 const hears: readonly Hear[] = ['here', 'openai', 'groq']
 
-// Where the boards' folders are, and how a key is checked with its service. A board under test
-// is given neither, and serves no settings, so a test never writes into the person's own folders.
 type Served = { readonly home: string; readonly check: KeyCheck }
 
 let served: Served | null = null
@@ -79,14 +70,11 @@ export function settings_serve(home: string | null, check: KeyCheck = key_check)
   assert((served === null) === (home === null), 'settings are served where there is a home')
 }
 
-// Where the boards' folders are, for the routes kept in files of their own; null under test.
 export function settings_home(): string | null {
   assert(served === null || path.isAbsolute(served.home), 'the folders are in a definite place')
   return served?.home ?? null
 }
 
-// What each of these boards says it is about, in the line of its AGENTS.md kept for that: read
-// as the board's words always are, as a plain file only. None where no folders are served.
 export function boards_about(ids: readonly string[]): ReadonlyMap<string, string> {
   const about = new Map<string, string>()
   assert(ids.length <= board_sessions_count_max, 'the boards asked of are the listed ones')
@@ -104,19 +92,14 @@ export function boards_about(ids: readonly string[]): ReadonlyMap<string, string
   return about
 }
 
-// What the routes need of the server: its boards, and the https address this computer is reached
-// at from elsewhere (the handshake server's), as the QR picks it.
 export type SettingsOptions = {
   readonly registry: BoardRegistry
   readonly home_file?: HomeFile
   readonly handshake_origin?: () => string | null
 
-  // Whether the asker may change a setting, and whether a secret sent now is heard by no one
-  // else (http.ts says who and where).
   readonly writer: boolean
   readonly unheard: boolean
 
-  // The asker, as the log names it: a change to what agents are told or may do is written down.
   readonly who: string
   readonly on_fatal: (error: AssertionError) => void
 }
@@ -218,7 +201,6 @@ function settings_response(link: string | null, file?: HomeFile): Response {
   })
 }
 
-// Where recordings become words, as voice.toml says. Only that: its key stays in the file.
 function voice_hear_read(file = voice_config_path()): Hear | null {
   assert(path.isAbsolute(file), 'the voice file is read from a definite place')
   try {
@@ -267,7 +249,6 @@ async function setting_post(
   return voice_keep(value, request, check, unheard, time)
 }
 
-// Why words are not kept as they are, or null when they are plain and short enough.
 function text_refusal(text: unknown, chars_max: number): Response | null {
   assert(chars_max > 0 && chars_max <= settings_request_size_bytes_max, 'text is bounded')
 
@@ -285,8 +266,6 @@ function text_refusal(text: unknown, chars_max: number): Response | null {
   return null
 }
 
-// `{"text": "..."}`: the person's words to every agent, from each agent's next start. No words
-// is no file.
 function prompt_keep(value: Record<string, unknown>): Response {
   const refusal = text_refusal(value.text, prompt_chars_max)
 
@@ -309,7 +288,6 @@ function prompt_keep(value: Record<string, unknown>): Response {
   return json_no_store({ status: 'success', code: 'prompt_kept' })
 }
 
-// `{"name": "...", "permissions": "ask"}`: how that agent asks, from its next start.
 function agent_keep(value: Record<string, unknown>): Response {
   const { name, permissions } = value
   const mode = permissions_modes.find((known) => known === permissions)
@@ -338,8 +316,6 @@ function agent_keep(value: Record<string, unknown>): Response {
   return json_no_store({ status: 'success', code: 'agent_kept' })
 }
 
-// `{"keep": false}`: whether voice messages a board receives from now on are kept (voice_keep.ts).
-// Kept is how it starts, so only no is written down.
 function recordings_keep(value: Record<string, unknown>, file?: HomeFile): Response {
   const { keep } = value
 
@@ -359,8 +335,6 @@ function recordings_keep(value: Record<string, unknown>, file?: HomeFile): Respo
 const agents_sentence = (problem: { error: string }) =>
   problem.error.endsWith('.') ? problem.error : `${problem.error}.`
 
-// `{"hear": "here"}`, or `{"hear": "openai", "key": "..."}`: a service's key is asked of the
-// service first, as install asks it, and the file is left as it was when the service refuses.
 async function voice_keep(
   value: Record<string, unknown>,
   request: Request,
@@ -374,7 +348,6 @@ async function voice_keep(
 
   if (hear === 'here') return voice_kept({ hear }, true)
 
-  // Over plain http anyone on the network reads the key as it passes.
   if (!unheard) {
     const message = 'Send a key over https only: open the board by its https address.'
     return json_error(400, 'key_in_clear', message)
@@ -395,12 +368,10 @@ async function voice_keep(
 
   if (taken === false) return json_error(403, 'key_refused', 'The service refused that key.')
 
-  // A service that did not answer is not a refusal: the key is kept unchecked, as install keeps it.
   assert(taken === true || taken === null, 'the service took the key, or did not answer')
   return voice_kept({ hear, key }, taken === true)
 }
 
-// Written whole beside the old file, then moved over it, readable only by this person.
 function voice_kept(voice: Voice, checked: boolean): Response {
   const file = voice_config_path()
   assert(path.isAbsolute(file), 'the voice file is kept in a definite place')
@@ -410,8 +381,6 @@ function voice_kept(voice: Voice, checked: boolean): Response {
   return json_no_store({ status: 'success', code: 'voice_kept', checked })
 }
 
-// A board's AGENTS.md, read from its folder and written there. The folder is made when an agent
-// first joins the board, or here, the same way, when the person writes before one has.
 async function board_prompt_route(
   request: Request,
   url: URL,
@@ -456,10 +425,6 @@ async function board_prompt_route(
   return board_prompt_keep(home, id, session.name, text as string, base)
 }
 
-// The board's folder is its agents' to write in, so the words are read and written as a plain
-// file and nothing else: never through a link, nor from a pipe put in their place, which would
-// hold the whole board waiting. Null when what is there is no plain file. More than is read is
-// marked by a length past the limit.
 const words_bytes_max = 4 * agents_chars_max
 
 function board_words_read(folder: string): string | null {
@@ -500,8 +465,6 @@ function words_whole(file: string): string | null {
   }
 }
 
-// Written beside the file under a name no one can foresee, which must not be there yet, then
-// moved over it: a link laid where the words pass would otherwise lead them elsewhere.
 function words_write(file: string, text: string): void {
   assert(path.basename(file) === 'AGENTS.md', "the words are the board's own")
   assert(text.length <= agents_chars_max, 'the words kept are within their limit')
@@ -532,9 +495,6 @@ function board_words_write(folder: string, text: string): boolean {
 const words_unplain = () =>
   json_error(409, 'board_prompt_unplain', "This board's AGENTS.md is not a plain file.")
 
-// The words are the agents' too: they add to them while the person has them open. So a write
-// says what it read (`base`), and is refused when the file is no longer that; and a file longer
-// than a page here shows is never written from here, since it would be cut short.
 function board_prompt_keep(
   home: string,
   id: string,
@@ -559,7 +519,6 @@ function board_prompt_keep(
     return json_error(409, 'board_prompt_changed', message)
   }
 
-  // No agent has come to the board yet: the folder holds these words alone.
   const folder = folder_bare(home, id, name)
 
   if (folder === null || !board_words_write(folder, text)) {

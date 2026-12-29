@@ -1,7 +1,3 @@
-// `tldraw-sync update`, run whole: it asks for the latest release, runs the install line when a
-// newer one is out, and keeps what became of it for the board. Here both are files of the test's
-// own, the install line a script that records it ran, for the folder it was run for.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -68,13 +64,11 @@ test.skipIf(!['darwin', 'linux'].includes(process.platform))(
       const here = package_json.version
       const marks = 'echo "$TLDRAW_SYNC_HOME" > "$MARK"'
 
-      // On the latest, it does nothing.
       const same = run(root, `v${here}`, marks)
       expect(same.code).toBe(0)
       expect(same.out).toContain(`On ${here}, the latest. Nothing to do.`)
       expect(fs.existsSync(path.join(root, 'ran'))).toBe(false)
 
-      // Newer, it runs the install line for this copy's folder, and says where it is now.
       const newer = run(root, 'v9.9.9', marks)
       expect(newer.code).toBe(0)
       expect(newer.out).toContain(`Updating ${here} to 9.9.9`)
@@ -85,7 +79,6 @@ test.skipIf(!['darwin', 'linux'].includes(process.platform))(
       const done = update_record_read(path.join(root, 'data'))
       expect(done).toMatchObject({ state: 'done', from: here, to: '9.9.9' })
 
-      // An install that fails keeps its last words for Settings to show.
       const failing = 'echo "  ✗ The download stopped." >&2; exit 1'
       const failed = run(root, 'v9.9.9', failing, '--from-board')
       expect(failed.code).toBe(1)
@@ -228,16 +221,13 @@ test('board handoff runs --from-board while blocking CLI updates until it finish
           { state: 'updating', from: package_json.version, to: '99.0.0', at_ms: Date.now() },
           data,
         )
-        // A terminal run sees the board's in-flight record and refuses to overlap it.
         expect(await update_main([])).toBe(1)
         expect(starts()).toBe(0)
 
-        // The board's own --from-board process proceeds and finishes the update.
         expect(await update_main(['--from-board'])).toBe(0)
         expect(starts()).toBe(1)
         expect(update_record_read(data)).toMatchObject({ state: 'done', to: '99.0.0' })
 
-        // A stale updating record past updating_ms_max does not block a fresh CLI update.
         update_record_write(
           {
             state: 'updating',
@@ -306,7 +296,6 @@ test('a live updater keeps its lock past updating_ms_max until the process exits
           holder.kill()
           await holder.exited
         }
-        // Once the holder exits, the stale lock is reclaimed and a retry proceeds.
         expect(await update_main([])).toBe(0)
         expect(starts()).toBe(1)
       },
@@ -321,7 +310,6 @@ test('a stale lock whose PID was reused by another process is reclaimed', () =>
       async ({ data, starts }) => {
         const holder = Bun.spawn(['sleep', '60'])
         try {
-          // 1. Mismatched process start identity is reclaimed right away, even while fresh.
           const fresh = Date.now()
           fs.writeFileSync(
             path.join(data, 'update.lock'),
@@ -336,7 +324,6 @@ test('a stale lock whose PID was reused by another process is reclaimed', () =>
           expect(await update_main(['99.0.0'])).toBe(0)
           expect(starts()).toBe(1)
 
-          // 2. Legacy locks without a start identity expire once past updating_ms_max.
           const aged = Date.now() - updating_ms_max - 1000
           const legacy = {
             pid: holder.pid, token: 'fedcba9876543210', to: '99.0.0', at_ms: aged,
@@ -371,7 +358,6 @@ test('--from-board settles pre-lock lookup failure without clobbering a live loc
         expect(await update_main(['--from-board'])).toBe(1)
         expect(update_record_read(data)).toMatchObject({ state: 'failed', to: '99.0.0' })
 
-        // When another live updater holds the lock, a failing --from-board leaves updating intact.
         const holder = Bun.spawn(['sleep', '60'])
         try {
           const lock = {
@@ -402,7 +388,6 @@ test('--from-board keeps handoff at_ms so a post-lock crash settles the record t
       root,
       '#!/bin/sh\nkill -9 $PPID\n',
       async ({ data }) => {
-        // Force the direct detached fallback so systemd user-bus hosts still exercise apart().
         const bin = path.join(root, 'no-systemd')
         fs.mkdirSync(bin, { recursive: true })
         fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
@@ -438,7 +423,6 @@ test.skipIf(process.platform !== 'linux' || !fs.existsSync('/run/systemd/system'
         root,
         `#!/bin/sh\necho start >> '__LOG__'\nkill -9 $PPID\n`,
         async ({ data, starts }) => {
-          // Model systemd-run Type=exec: apply only --setenv values, start in background, exit 0.
           const bin = path.join(root, 'systemd-bin')
           fs.mkdirSync(bin, { recursive: true })
           fs.writeFileSync(

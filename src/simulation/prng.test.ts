@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Prng } from './prng'
 
-// A fixed past run catches a change shared by the scalar and bulk paths.
 test('a large simulated body and the choice that follows still replay', () => {
   const rng = new Prng(0xffffffff)
   const body = new Uint8Array(300_000)

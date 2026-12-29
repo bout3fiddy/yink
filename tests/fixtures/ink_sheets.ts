@@ -1,5 +1,3 @@
-// Three matched pen workloads. The study board stacks eight annotated topic sheets in the same
-// page space. Choosing Load paints exactly the same 24 four-part cards as the unfiltered board.
 const topics = ['Cells', 'Load', 'Energy', 'Flow', 'Signals', 'Cycles', 'Heat', 'Waves']
 
 export function ink_sheet(name: string | undefined) {

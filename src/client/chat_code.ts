@@ -1,11 +1,5 @@
-// The colours of a fenced code block: keywords, strings, literals and comments, read with a
-// small grammar per named language. Never guessed: code with no language, or one not listed
-// here, is all ink. One linear pass, no regular expression that can backtrack, and the
-// tokens always join back to exactly the code that was written.
-
 import { assert } from '../shared/assert'
 
-// Any valid message is shorter. Longer code is shown as ink, unread.
 export const code_length_max = 16_384
 
 export type CodeKind = 'plain' | 'keyword' | 'string' | 'literal' | 'comment'
@@ -19,7 +13,6 @@ type Grammar = {
   readonly block_comment: boolean
   readonly quotes: string
 
-  // Quotes whose strings may run over lines: template literals and raw strings.
   readonly quotes_multiline: string
   readonly triple_quotes: boolean
 }
@@ -159,8 +152,6 @@ const aliases: ReadonlyMap<string, string> = new Map(
 
 for (const target of aliases.values()) assert(grammars.has(target), 'every alias has a grammar')
 
-// `length_max` is the chat's unless a caller with longer text of its own bound names it: the
-// pass is linear whatever the length.
 export function code_tokens(
   code: string,
   language: string | null,
@@ -250,7 +241,6 @@ function token_at(code: string, index: number, grammar: Grammar): Token {
   return { kind: name_kind(code, index, name[0], grammar), end: index + name[0].length }
 }
 
-// A property after a dot is a name, whatever it is called: `Array.from`, `shape.type`.
 function name_kind(code: string, index: number, name: string, grammar: Grammar): CodeKind {
   assert(name.length >= 1, 'a name has a character')
   assert(code.startsWith(name, index), 'the name is read where it is')
@@ -264,9 +254,6 @@ function name_kind(code: string, index: number, name: string, grammar: Grammar):
   return 'plain'
 }
 
-// The end of a comment starting here, or null. A shell `#` starts a comment only at the
-// start of a word, so `$#` and `a#b` stay code; Python's `#` starts a comment anywhere
-// outside a string.
 function comment_at(code: string, index: number, grammar: Grammar): number | null {
   const marker = grammar.line_comment
 
@@ -285,8 +272,6 @@ function comment_at(code: string, index: number, grammar: Grammar): number | nul
   return line_end === -1 ? code.length : line_end
 }
 
-// The end of a triple-quoted string opened here: after its closing quotes, or, left open,
-// at the end of the code. An escaped quote does not close it.
 function triple_quote_end(code: string, index: number): number {
   const quote = code.slice(index, index + 3)
   assert(quote === '"""' || quote === "'''", 'a triple quote opens a string')
@@ -306,8 +291,6 @@ function triple_quote_end(code: string, index: number): number {
   return code.length
 }
 
-// The end of a string opened here: after its closing quote, or, left open, at the end of its
-// line or of the code.
 function string_end(code: string, index: number, multiline: boolean): number {
   const quote = code[index]
   assert(quote !== undefined, 'a string opens with a quote')

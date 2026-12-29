@@ -1,11 +1,3 @@
-// The Workflows tab, on Home (every board's) and on a project's page (its boards'), behind the
-// flag `workflows`: a line for each workflow, with its board and where it stands, when it runs
-// (by hand, or on its schedule too), its two weeks in bars, Play (or Stop while a run is open),
-// and its sheet opened from all the rest of the line. On a phone and an iPad held upright, a
-// line says the same over two or three lines, this week's runs on the board's line. A tap on
-// the page outside an open sheet puts it away, unless its chat holds words typed there. See
-// formal/Workflows.md.
-
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
@@ -61,16 +53,12 @@ export type WorkflowPage = {
   readonly open: (id: string) => void
   readonly close: () => void
 
-  // Whether the sheet's chat holds words the person typed, as its chat says while it is open.
   readonly typed: MutableRefObject<() => boolean>
 }
 
-// What a tap lands on in the page that does a thing of its own: a line, Play, a tab, a field.
 const pressable =
   'button, a, input, textarea, select, label, [role="button"], [contenteditable], .workflows__row'
 
-// The workflows of a page and the one open on its sheet, the page's one sheet. Read only while
-// the flag is on.
 export function use_workflow_page(enabled: boolean, sheet: SheetState): WorkflowPage {
   const snapshot = use_workflows(enabled)
   const typed = useRef(() => false)
@@ -90,9 +78,6 @@ export function use_workflow_page(enabled: boolean, sheet: SheetState): Workflow
   }
 }
 
-// While a workflow's sheet is open, a tap anywhere outside it puts it away: on the page where
-// nothing is pressed, on the list of boards, Home among it. A line or Play on the page does its
-// own thing, and words typed in the sheet's chat keep it. The sheet's own shade says so itself.
 function use_away(open: boolean, typed: MutableRefObject<() => boolean>, close: () => void) {
   const closing = useRef(close)
   closing.current = close
@@ -115,7 +100,6 @@ function use_away(open: boolean, typed: MutableRefObject<() => boolean>, close: 
   }, [open, typed])
 }
 
-// The workflows of the boards a page shows: on Home, all; on a project's page, its boards'.
 export function workflows_shown(
   state: WorkflowState | null,
   boards: ReadonlySet<string> | null,
@@ -124,8 +108,6 @@ export function workflows_shown(
   return boards === null ? [...all] : all.filter((one) => boards.has(one.board))
 }
 
-// A page's to-dos, workflows and asks, whose sheets are one: opening one puts away whichever
-// was open, and so does a change of tab. `place` names the page whose tab is kept.
 export function use_page_views(
   flags: FeaturesNow | null,
   filter: (items: readonly TodoItem[]) => readonly TodoItem[],
@@ -142,7 +124,6 @@ export function use_page_views(
 
 type TabsProps = { todo: TodoPageState; flow: WorkflowPage; workflows: readonly Workflow[] }
 
-// Overview, To do and Workflows, each where its flag is on; none where neither is.
 export function PageTabs({ todo, flow, workflows }: TabsProps) {
   if (!todo.tabs) return null
 
@@ -160,10 +141,7 @@ export function PageTabs({ todo, flow, workflows }: TabsProps) {
   )
 }
 
-// The computer runs a newer Yink than this page, which cannot read its lists any more. The page
-// is changed for the newer one by itself once nobody is at it (kept_page.ts); this is sooner.
 function PageBehind() {
-  // The list of boards has Update then: one place says it.
   if (use_update_offered()) return null
   return (
     <p className="page-behind" role="status">
@@ -175,8 +153,6 @@ function PageBehind() {
   )
 }
 
-// What a page shows under its tabs. Turned to another tab, the page stands and what the tab
-// shows rises in where the last one stood.
 export function TabView({ tab, children }: { tab: PageTab; children: ReactNode }) {
   const turn = use_turn(tab)
   return (
@@ -191,10 +167,8 @@ type ViewProps = {
   workflows: readonly Workflow[]
   boards: readonly BoardSession[]
 
-  // On a project's page each line says what its last run did, not its board.
   project: string | null
 
-  // The agents at work now, across the boards: a running line says what its agent is doing.
   agents: readonly AgentNow[]
 }
 
@@ -248,7 +222,6 @@ export function WorkflowsView({ page, workflows, boards, project, agents }: View
   )
 }
 
-// The names over the columns, where there is room for columns.
 function Heads() {
   return (
     <div className="workflows__heads">
@@ -275,10 +248,6 @@ type RowProps = {
   onOpen: () => void
 }
 
-// One workflow: the whole line opens its sheet, its rounded corners too, and Play or Stop stands
-// over its end. When it
-// runs has a column where Home is wide; narrower, it goes on the board's line, or under it where
-// the line says how the workflow stands, and this week's runs go on the board's line too.
 function WorkflowRow(props: RowProps) {
   const { workflow, state, board, project, now_ms, selected, onOpen } = props
   const runs = runs_of(state, workflow.id)
@@ -341,7 +310,6 @@ function done_said(runs: readonly Run[], now_ms: number): Done | null {
   }
 }
 
-// What a running line says: its agent and that agent's latest line, as Home's card says it.
 type Doing = { name: string; text: string } | null
 
 function run_doing(open: Run | null, agents: readonly AgentNow[]): Doing {
@@ -399,7 +367,6 @@ function StandWords({
   )
 }
 
-// Play, or Stop while a run is open. Play takes a fresh key each press: one press, one run.
 export function PlayOrStop({ workflow, open }: { workflow: Workflow; open: Run | null }) {
   const [busy, busy_set] = useState(false)
 
@@ -437,7 +404,6 @@ export function PlayOrStop({ workflow, open }: { workflow: Workflow; open: Run |
   )
 }
 
-// Two weeks of runs, a bar a day, today last, as Home draws a board's asks: rose where one failed.
 export function RunBars({ bars }: { bars: readonly Bar[] }) {
   const total = bars.reduce((sum, bar) => sum + bar.count, 0)
   const failed = bars.filter((bar) => bar.failed).length

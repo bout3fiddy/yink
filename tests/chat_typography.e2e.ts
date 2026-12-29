@@ -1,12 +1,3 @@
-// The agent's words as read in the board's chat, on a disposable linked board: a plain answer
-// with bare paths, keys and numbered lines, a long Markdown answer with a quote, a hanging
-// list, code and a link, and hostile text. At the narrowest drawer with the reader's text at
-// 125%, the default drawer, the widest drawer on an iPad in landscape, and the Mac stage, the
-// thread never scrolls sideways, code scrolls in its own sheet, every colour keeps its
-// contrast, copied words are exactly the words sent, and nothing runs or is fetched.
-//
-// Run: bun run build && npx playwright test tests/chat_typography.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { request_scope } from './guards'
 import {
@@ -24,7 +15,6 @@ import {
 
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
-// What a person types stays exactly as typed; only its technical names stand out.
 const slip = 'Why does  server/main/index.ts ring twice?\n**Not bold**, on the iPad.'
 
 const plain = [
@@ -186,7 +176,6 @@ test('a table is lines and columns, and only itself swipes', async ({ browser },
       await ipad.setViewportSize(size)
       await chat_open_if_shut(ipad)
       await expect(tables.nth(1)).toBeVisible()
-      // The chat itself never pans sideways; a table too wide for it does.
       const overflow = await messages(ipad).evaluate((log) => log.scrollWidth - log.clientWidth)
       expect(overflow).toBeLessThanOrEqual(0)
       const wide = await tables.nth(1).evaluate((box) => box.scrollWidth - box.clientWidth)
@@ -248,12 +237,10 @@ async function read(page: Page, name: string) {
   const shot = test.info().outputPath(`chat-typography-${name}.png`)
   await page.screenshot({ path: shot })
 
-  // The thread never scrolls sideways; code scrolls inside its own sheet when it must.
   expect(measured.overflow_px, name).toBeLessThanOrEqual(0)
   expect(measured.answer_px, name).toBeLessThanOrEqual(measured.measure_px + 1)
   expect(measured.code_frame_px, name).toBeLessThanOrEqual(measured.answer_px + 1)
   expect(measured.code_scroll_px, name).toBeGreaterThan(0)
-  // A line longer than the well is cut hard inside it: nothing fades or paints over its edge.
   expect(measured.code_inset_px.left, name).toBeGreaterThanOrEqual(16)
   expect(measured.code_inset_px.right, name).toBeGreaterThanOrEqual(16)
   expect(['none', 'normal'], name).toContain(measured.code_painted_over)
@@ -263,7 +250,6 @@ async function read(page: Page, name: string) {
   expect(measured.gutter_aligned, name).toBe(true)
 }
 
-// Runs in the page: the geometry of the thread as rendered, scrolled to its end.
 function measure(): Measured {
   const one = (selector: string) => {
     const element = document.querySelector<HTMLElement>(selector)
@@ -303,7 +289,6 @@ function measure(): Measured {
   }
 }
 
-// Each colour as designed, readable against the paper under it.
 async function colours(page: Page) {
   const found = await page.evaluate(() => {
     const parse = (colour: string) => (colour.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
@@ -337,7 +322,6 @@ async function colours(page: Page) {
         style('.chat__answer .chat-text__quote').fontFamily,
         style('.chat__answer .chat-text__heading').fontFamily,
       ],
-      // In an answer: on the person's own green slip a reference is light, like its words.
       reference: pick('.chat__answer .chat-text__reference', vellum),
       link: pick('.chat-text__link', vellum),
       quote: pick('.chat-text__quote', vellum),
@@ -356,7 +340,6 @@ async function colours(page: Page) {
   expect(found.comment).toMatchObject({ color: 'rgb(106, 101, 91)', italic: true })
   expect(found.plain).toMatchObject({ color: 'rgb(38, 35, 30)', mono: true })
 
-  // An answer's words are set in one family, whatever block they are in.
   const [words, ...others] = found.families
   expect(words).toMatch(/^"?Atkinson Hyperlegible Next Variable/)
   expect(others).toEqual(others.map(() => words))
@@ -367,7 +350,6 @@ async function colours(page: Page) {
   }
 }
 
-// Code that scrolls takes the keyboard: arrows scroll it, and Escape still closes the chat.
 async function code_keys(page: Page) {
   const scroller = page.locator('.chat__answer').nth(1).locator('.chat-code__scroll')
   await expect(scroller).toHaveAttribute('tabindex', '0')
@@ -378,7 +360,6 @@ async function code_keys(page: Page) {
   await scroller.evaluate((element) => (element.scrollLeft = 0))
 }
 
-// What a reader selects and copies is what the agent sent: no break mark, no added space.
 async function copies(page: Page) {
   const selected = (selector: string, index: number) =>
     page.evaluate(
@@ -403,9 +384,6 @@ async function copies(page: Page) {
   expect(await selected('.chat-code__scroll', 0)).toBe(code)
 }
 
-// In the well, at its top right beside the first line, a full touch target covering none of
-// the code: one press puts the code on the clipboard exactly as sent, and ticks. Over plain
-// HTTP, with no clipboard API, it is copied as a selection is.
 async function code_copy(page: Page) {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const held = page.locator('.chat__answer').nth(1).locator('.chat-code')

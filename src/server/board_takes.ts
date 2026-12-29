@@ -1,17 +1,3 @@
-// The takes one board keeps (`shared/take.ts`): a bounded number of them, newest kept, each
-// with its phrases, their words and their shapes. A piece from the page is on disk before
-// the page is told it was kept, and a piece that does not fit where its take has got to is
-// refused with nothing changed.
-//
-// Sound is kept only to be heard. A phrase's pieces are kept while a listener is hearing, and
-// let go the moment its words are kept. With nobody hearing, a phrase keeps its time and its
-// shapes and no sound: it is settled unheard, and a listener that comes later hears what is
-// said from then on. Sound waiting to be heard is bounded; past the bound the oldest waiting
-// phrase is settled unheard.
-//
-// The words so far of a phrase still being said are not durable: they are the listener's
-// passing guess, shown and replaced. A restart loses them and nothing else.
-
 import { assert } from '../shared/assert'
 import { chat_waiters_max } from '../shared/constants'
 import { voice_container, type VoiceType } from '../shared/chat_voice'
@@ -39,20 +25,15 @@ import { envelope_decode, envelope_encode, StorageError, type Disk } from './sto
 
 const file = 'takes.state'
 
-// Eight takes at their largest, and the sound waiting to be heard as base64.
 export const takes_file_bytes_max = 8 * 1024 * 1024
 
 const takes_dropped_max = 256
 
 type Kept = Omit<Phrase, 'interim'> & {
-  // The container the recorder wrote, told by the first piece's first bytes.
   readonly type?: VoiceType
 
-  // The pieces kept to be heard, as they came. Empty once heard, or when nobody was hearing.
   readonly audio: readonly string[]
 
-  // How many pieces came, how many bytes of sound in all, and the last piece's length as it
-  // was sent, by which the same piece sent again is known.
   readonly pieces: number
   readonly bytes: number
   readonly last: number
@@ -69,7 +50,6 @@ type TakeKept = {
 
 export type PieceOutcome = 'kept' | 'invalid' | 'gone' | 'stopped' | 'order' | 'full'
 
-// Something for a listener to hear: a phrase's sound so far, and whether that is all of it.
 export type Hearing = {
   readonly take: string
   readonly phrase: number
@@ -79,8 +59,6 @@ export type Hearing = {
   readonly bytes: Uint8Array<ArrayBuffer>
 }
 
-// What an agent is given of a take a person sent: the phrases in order, each with its words
-// where they were heard, and the shapes drawn with it and when.
 export type TakeRead = {
   readonly id: string
   readonly page: string
@@ -102,8 +80,6 @@ const waiting_keys = (takes: readonly TakeKept[]) => {
   )
 }
 
-// The take with this piece in its place, or why it has none. A piece begins the next phrase
-// or goes on with the one being said; the piece just kept, sent again, is kept already.
 function piece_placed(
   take: TakeKept,
   p: Piece,
@@ -145,7 +121,6 @@ function piece_placed(
   return { ...take, length_ms: Math.max(take.length_ms, p.end_ms), phrases }
 }
 
-// An event may copy the words only after Stop and the last pending phrase.
 function transcript_phase(take: TakeKept) {
   assert(take.phrases.length <= take_phrases_max, 'a take holds bounded phrases')
   if (!take.stopped) return 'recording'
@@ -154,8 +129,6 @@ function transcript_phase(take: TakeKept) {
   return pending ? 'waiting' : 'settled'
 }
 
-// A phrase with one more piece. Sound is kept from a phrase's first piece or not at all: the
-// first holds what makes the rest a recording.
 function phrase_grown(prior: Kept | null, p: Piece, bytes: Uint8Array, hearing: boolean) {
   assert(prior === null || prior.state === 'open', 'only a phrase being said grows')
   const first = prior === null || prior.bytes === 0
@@ -192,10 +165,6 @@ function phrase_grown(prior: Kept | null, p: Piece, bytes: Uint8Array, hearing: 
   return grown
 }
 
-// The takes with no more sound waiting than the board keeps: the oldest waiting phrases of the
-// sender itself are settled unheard, and one still being said goes on without its sound. Sound
-// another sender is waiting to hear is never let go; a sender whose own sound cannot bring the
-// board back within its bound keeps none of the piece it just sent.
 function backlog_trimmed(takes: readonly TakeKept[], guest_id: string | null): TakeKept[] | null {
   let over = takes.flatMap((t) => t.phrases).reduce((sum, p) => sum + kept_bytes(p), 0)
   over -= Math.ceil(take_backlog_bytes_max / 3) * 4
@@ -256,7 +225,6 @@ function take_saved(value: unknown): unknown {
   return { ...take, phrases }
 }
 
-// What was saved, checked whole. A file that cannot be trusted stops the takes, not the board.
 function takes_read(bytes: Uint8Array | null): { takes: TakeKept[]; dropped: string[] } {
   if (bytes === null) return { takes: [], dropped: [] }
 
@@ -304,8 +272,6 @@ function takes_read(bytes: Uint8Array | null): { takes: TakeKept[]; dropped: str
   return { takes: takes as TakeKept[], dropped: names }
 }
 
-// A partial answer arriving after the whole was offered must preserve that
-// offer. The words are still provisional until the exact whole is answered.
 type Delivery = {
   phase: 'provisional' | 'whole_offered'
   pieces: number
@@ -313,18 +279,12 @@ type Delivery = {
 }
 
 export class BoardTakes {
-  // Read from disk the first time a take is asked about: most boards never hold one.
   private takes: readonly TakeKept[] | null = null
 
-  // Not durable: the listener's words so far for phrases still waiting, how much of each it
-  // has heard, which it was given as whole, when it last asked, and who is waiting to be told
-  // of a change.
   private readonly delivered = new Map<string, Delivery>()
   private hearer_seen_ms = Number.NEGATIVE_INFINITY
   private readonly watchers = new Set<() => void>()
 
-  // Not durable: when each take's page last sent a piece. After a restart no take is being
-  // recorded until its page sends again.
   private readonly pieced_ms = new Map<string, number>()
   private dropped = new Set<string>()
   private rev: number
@@ -333,7 +293,6 @@ export class BoardTakes {
     private readonly disk: Disk,
     private readonly time: Time,
   ) {
-    // Counted from the clock, so a page that waited through a restart sees a change.
     this.rev = Math.max(0, Math.floor(time.now_ms()))
     assert(Number.isSafeInteger(this.rev), 'changes are counted exactly')
   }
@@ -364,7 +323,6 @@ export class BoardTakes {
     return this.takes
   }
 
-  // On disk first, then in hand, then told: a failed write changes nothing here.
   private commit(
     next: readonly TakeKept[],
     pieced?: { id: string; elapsed_ms: number },
@@ -445,8 +403,6 @@ export class BoardTakes {
       return 'full'
     }
 
-    // A new take takes the place of the sender's own oldest when the board holds as many as
-    // it keeps, and only one of its own: another sender's take never gives way for it.
     const full = at < 0 && takes.length >= takes_kept_max
     const evict = full ? takes.findIndex((take) => (take.guest_id ?? null) === guest_id) : -1
     if (full && evict < 0) return 'full'
@@ -464,7 +420,6 @@ export class BoardTakes {
     return 'kept'
   }
 
-  // Ends a take where it has got to. A phrase still open is closed as it stands.
   stop(id: string, length_ms: number, guest_id: string | null = null): 'kept' | 'gone' | 'invalid' {
     assert(typeof id === 'string', 'a take is named')
     const limit_ms = take_seconds_max * 1000
@@ -495,7 +450,6 @@ export class BoardTakes {
     return 'kept'
   }
 
-  // Lets a take go, with its sound: the person threw the draft away.
   drop(id: string, guest_id: string | null = null): 'kept' | 'invalid' {
     assert(typeof id === 'string', 'a take is named')
 
@@ -530,8 +484,6 @@ export class BoardTakes {
     return view
   }
 
-  // What was said in a take, once it has stopped and every phrase is settled: the words of
-  // those heard, in order. Null while it is still said or heard, and once it is gone.
   said(id: string): string | null {
     const take = this.load().find((candidate) => candidate.id === id)
 
@@ -542,8 +494,6 @@ export class BoardTakes {
     return take.phrases.flatMap((p) => (p.text === undefined ? [] : [p.text])).join(' ')
   }
 
-  // The take a page is recording, as it stands: the newest not stopped whose page has sent a
-  // piece lately (`take_live_quiet_ms`).
   now(): TakeNow {
     const now_ms = this.time.elapsed_ms()
     const recording = this.load().filter((take) => {
@@ -564,7 +514,6 @@ export class BoardTakes {
 
     if (take === undefined) return null
 
-    // With its state: the host waits for words still being heard (request_bundle, #166).
     const read = ({ n, start_ms, end_ms, ids, state, drawn_ms, lasso, text }: Kept) => ({
       n,
       start_ms,
@@ -581,8 +530,6 @@ export class BoardTakes {
     return { id, page: take.page, seconds: Math.round(take.length_ms / 100) / 10, phrases }
   }
 
-  // The oldest phrase with something new to hear: one said and waiting whole, or the one
-  // being said, as far as it has got since it was last heard. Asking is being here to hear.
   hear_next(): Hearing | null {
     this.hearer_seen_ms = this.time.elapsed_ms()
 
@@ -612,13 +559,6 @@ export class BoardTakes {
     return null
   }
 
-  // What the listener made of the sound it was given, and whether it was given that as whole.
-  // The whole of a phrase settles it: its words are kept and its sound let go. Less than the
-  // whole is the words so far, and so is all of the sound when it was given before the phrase
-  // had ended: a listener may hear that quickly and the whole well. A page's last piece of a
-  // phrase often carries no sound, so the sound so far can be all of it: with two listeners,
-  // words for it can come after the other was given the whole, and only `whole` tells them
-  // apart.
   heard(
     id: string,
     n: number,
@@ -669,8 +609,6 @@ export class BoardTakes {
     return 'kept'
   }
 
-  // Tells `wake`, once, when a take next changes or has something new to hear. Returns a way
-  // to stop waiting, or null when as many are waiting as one board holds.
   watch(wake: () => void): (() => void) | null {
     assert(typeof wake === 'function', 'a watcher is told by a call')
     assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')

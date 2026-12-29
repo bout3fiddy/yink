@@ -1,6 +1,3 @@
-// Found in review: the step that lets old packs go read which packs numbered releases hold as
-// nothing when that list failed, and let a release's pack go: a build its Macs then lose.
-
 import { expect, test } from 'bun:test'
 import { packs_forget, type Gh } from './app_forget'
 

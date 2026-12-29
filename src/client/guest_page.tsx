@@ -1,9 +1,3 @@
-// What a guest sees. At the door: the board's name, who invites them, one field for their name,
-// and the landing page's cast to play with while they wait. Let in: the board, with a bar that
-// says they are a guest, and the people's chat, drawn as the board's chat is. Words for an agent
-// go from the same chat, to the owner first. The approved Paper design "Redesign, gently
-// rounded (12 Dec)".
-
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, DefaultSizeStyle, useEditor, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -219,8 +213,6 @@ export function GuestKnockPage({ code }: { code: string }) {
   )
 }
 
-// The door's one question: the guest's name, kept on their phone for next time, and the knock.
-// knock answers what went wrong, or null.
 function guest_name_kept(): string {
   try {
     return window.localStorage.getItem(guest_name_key) ?? ''
@@ -287,8 +279,6 @@ export function GuestEndedPage() {
   )
 }
 
-// The door: the brand at the top, the board's name in the middle, and the cast about it, each
-// one answering a tap in its own voice.
 type DoorProps = { title: string; lead: string; owner?: string; children?: ReactNode }
 
 function Door({ title, lead, owner, children }: DoorProps) {
@@ -320,7 +310,6 @@ function Door({ title, lead, owner, children }: DoorProps) {
   )
 }
 
-// The mark's speech bubble and the wave written in it.
 const mark_bubble = [
   'M62 40 C100 37 140 37 164 40 C178 42 184 52 184 66 C186 90 186 110 184 124 C183 138',
   '176 146 162 147 C134 150 110 150 94 150 C82 164 68 176 52 184 C60 170 62 158 60 146',
@@ -333,7 +322,6 @@ const mark_wave = [
   '121.8 L94.8 123.7 L96 126',
 ].join(' ')
 
-// The app's mark, as the landing page shows it (site/media/logo.svg).
 function BrandMark() {
   return (
     <svg className="mp-door__mark" viewBox="0 0 220 220" aria-hidden="true">
@@ -365,7 +353,6 @@ type GuestBoardProps = {
   owner_name: string
 }
 
-// Leaving the room must also retire its chat poller and the drawing's reconnecting socket.
 export function GuestBoardPage(props: GuestBoardProps) {
   const [ended, set_ended] = useState(false)
   useEffect(() => keep_clear(), [])
@@ -391,8 +378,6 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
   if (board.status === 'loading') return <Notice text="Opening the shared board" />
   if (board.status === 'error') return <Notice text="Could not connect to the shared board." />
 
-  // The app's own frame, as an owner's board stands in it, so the chat's drawer and its edge
-  // work as they do there; a guest has no list of boards beside it.
   return (
     <div className="shell">
       <main className="board board--draw mp-guest" data-chat={chat_open} data-guest-id={guest.id}>
@@ -438,7 +423,6 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
   )
 }
 
-// A guest sees every shape, as before; a sketch cannot switch views on their screen.
 const guest_views = {
   choose: () => false,
   visibility: () => 'inherit' as const,
@@ -446,22 +430,18 @@ const guest_views = {
 
 const nothing_heard = () => () => {}
 
-// A guest plays the board's living sketches on their own screen, as the owner's devices do.
-// They keep no scripts allowed to run, so no other script of the board runs for them.
 function use_guest_sketches(board: string) {
   const features = use_features()
   const scripts = useMemo(() => new BoardScripts(board, 'draw', guest_views, () => null), [board])
   return { features, scripts }
 }
 
-// The store moves what a sketch poses; a guest's taps go to the sketch's own buttons alone.
 function GuestSketches({ scripts, board }: { scripts: BoardScripts; board: string }) {
   const editor = useEditor()
   useEffect(() => scripts.attach(editor, nothing_heard, nothing_heard), [editor, scripts])
   return <SketchLayer store={scripts} session={board} guest />
 }
 
-// What others said since the guest last had the chat open.
 function use_unread(messages: readonly PeopleMessage[], guest_id: string, open: boolean) {
   const heard = messages.filter((message) => message.author_id !== guest_id).length
   const [seen, seen_set] = useState(0)
@@ -471,7 +451,6 @@ function use_unread(messages: readonly PeopleMessage[], guest_id: string, open: 
   return Math.max(0, heard - seen)
 }
 
-// A guest's pen: small, blue on the grid, and every shape it draws carries the guest's name.
 function guest_pen(editor: Editor, guest: { readonly id: string; readonly name: string }) {
   editor.user.updateUserPreferences({ colorScheme: 'light', isDynamicSizeMode: true })
   editor.updateInstanceState({ isGridMode: true, isPenMode: touch_screen() && pencil_seen() })
@@ -526,8 +505,6 @@ const ask_receipt: Record<GuestDraftView['state'], (owner: string) => string> = 
   dismissed: () => 'Not sent',
 }
 
-// The guest's chat in time order: what people said, and the guest's own asks with what became
-// of each.
 function guest_lines(props: ChatProps): PeopleLine[] {
   const { owner_name, messages, drafts } = props
   const said: PeopleLine[] = messages.map((message) => ({
@@ -555,8 +532,6 @@ function guest_lines(props: ChatProps): PeopleLine[] {
   return [...said, ...asked].sort((a, b) => a.at_ms - b.at_ms)
 }
 
-// The guest's chat: the people's chat, with their asks of an agent among their own words.
-// The well writes to people; "Ask an agent" turns it to an ask, which goes to the owner first.
 function GuestChat(props: ChatProps) {
   const { owner_name } = props
   const [asking, asking_set] = useState(false)

@@ -1,8 +1,3 @@
-// A video chosen from the iPad's library: sent to the Mac as soon as it is chosen, named by the
-// message it goes with, and saved whole by the agent that message reaches, which answers in
-// text. The board never plays it. The video is made here with ffmpeg, as a WebM in a codec
-// these browsers play, so the tile can show a frame of it and its length.
-
 import { expect, test, type Locator, type Page, type Route } from './journey'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -24,8 +19,6 @@ test.use({ trace: 'off' })
 
 const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 
-// Encode each real two-second video once per worker. Every disposable
-// board gets its own file, including the name and MIME type seen by the input.
 const encoded = new Map<string, Buffer>()
 function film_made(root: string, type: 'webm' | 'mp4' = 'webm'): string {
   const out = path.join(root, 'hinge.' + type)
@@ -47,8 +40,6 @@ function webm_codec() {
   return encoders.includes(' libvpx ') ? ['libvpx'] : ['libsvtav1', '-preset', '10']
 }
 
-// A premature read can give a correctly sized but empty frame. Look for both
-// colours in the test pattern on the runner, without a second canvas on the phone.
 async function frame_checked(tile: Locator) {
   const frame = tile.locator('.chat__film img')
   await expect(frame).toHaveJSProperty('naturalWidth', 96)
@@ -64,7 +55,6 @@ async function frame_checked(tile: Locator) {
   expect(colours).toEqual(new Set(['red', 'blue']))
 }
 
-// Holds each video sent until let go, so the tile is seen on its way; or refuses it.
 async function videos_held(page: Page) {
   let release = () => {}
   let refuse = false
@@ -95,7 +85,6 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     const input = ipad.locator('input.attachment__file')
     await expect(input).toHaveAttribute('accept', 'image/*,video/*')
 
-    // The Mac cannot be reached: the tile says so, Send waits, and it can be sent again.
     const previews = await ipad.evaluateHandle(() => {
       const read = { count: 0 }
       const load = HTMLMediaElement.prototype.load
@@ -116,15 +105,12 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     held.refuse(false)
     await tile.getByRole('button', { name: 'Send video again' }).click()
 
-    // On its way it shows how far it has gone, and Send waits for it.
     await expect(tile).toHaveAttribute('data-state', 'arriving')
     await expect(tile.getByRole('progressbar', { name: 'Sent' })).toBeVisible()
     await expect(send_ready(ipad)).toHaveCount(0)
     await tile.screenshot({ path: test.info().outputPath('composer-tile-arriving.png') })
     held.release()
 
-    // Arrived, it is held for the message with a frame of it and its length where the browser
-    // can play it.
     await expect(tile).toHaveAttribute('data-state', 'kept')
     expect(await previews.jsonValue()).toEqual({ count: 1 })
     await previews.dispose()
@@ -137,9 +123,6 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await shot_checked(ipad, 'composer.png')
     await send_ready(ipad).click()
 
-    // Sent, the thread shows it as a tile of its own above the words, a frame where this
-    // device drew one. Pressed, it opens whole over everything and plays; Escape puts it away
-    // and leaves the chat open.
     const sent = mine(ipad, 'Why does the hinge stick here?')
     const play = sent.getByRole('button', { name: `Play ${label!.toLowerCase()}` })
     await expect(play).toBeVisible()
@@ -153,7 +136,6 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await expect(ipad.getByRole('dialog', { name: 'Video' })).toHaveCount(0)
     await expect(field(ipad)).toBeVisible()
 
-    // The agent is told a video came and saves exactly those bytes, then answers in text.
     const event = await read_event(root, file)
     expect(event.text).toBe('Why does the hinge stick here?')
     expect(event.video).toMatchObject({ type: 'video/webm', bytes: bytes.length, sha256 })
@@ -176,14 +158,10 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     expect(cli('whiteboard-ack', ...bound, ...answer).code).toBe('acknowledged')
     await expect(answers(ipad, 'It sticks at the second turn.')).toBeVisible()
 
-    // Answered, the board lets the video go.
     const again = cli('whiteboard-video', ...bound, '--out', `${saved}.again`)
     expect(again.code).toBe('video_unavailable')
     expect(stored()).toEqual([])
 
-    // The iPad that sent it still has it, after a reload too, and it opens from there. A
-    // private WebKit session, as Playwright's is, keeps no file in IndexedDB: there the tile
-    // stays and opens nothing.
     await ipad.reload()
     await chat_open(ipad)
 
@@ -199,8 +177,6 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
   })
 })
 
-// On 2026-12-10 a video on its way was let go as soon as the person opened Home or another
-// board: the board's chat ended, and its video with it. The page holds it now.
 test.describe('uploading video beside Home with open chat', () => {
   test.use({
     except: {
@@ -241,13 +217,11 @@ test.describe('uploading video beside Home with open chat', () => {
       await ipad.locator('input.attachment__file').setInputFiles(film)
       await expect(tile).toHaveAttribute('data-state', 'arriving')
 
-      // With chat kept open beside Home, the uploading video stays visible and Send waits for it.
       await away()
       await back()
       await expect(tile).toHaveAttribute('data-state', 'arriving')
       await expect(send_ready(ipad)).toHaveCount(0)
 
-      // Even when chat is closed while Home is open, the upload finishes and is held on return.
       await away(true)
       const arrived = ipad.waitForResponse((answer) => answer.url().includes('/video?'))
       held.release()
@@ -263,7 +237,6 @@ test.describe('uploading video beside Home with open chat', () => {
   })
 })
 
-// The video pressed opens whole: the very bytes sent, played from this device.
 async function film_opened(page: Page, play: Locator, bytes: number) {
   await play.click()
   const video = page.getByRole('dialog', { name: 'Video' }).locator('video')
@@ -312,8 +285,6 @@ test('a video opened while sending stays open when the board confirms the messag
     await filmView.getByRole('button', { name: 'Close' }).click()
     await expect(filmView).toHaveCount(0)
 
-    // A phone records H.264. WebKit can play that even on Macs without
-    // this WebM decoder. Reading a paused video here blocked input for 1 s.
     if (browserName === 'webkit') {
       await ipad.locator('input.attachment__file').setInputFiles(film_made(work, 'mp4'))
       const tile = ipad.getByRole('group', { name: 'Video' })

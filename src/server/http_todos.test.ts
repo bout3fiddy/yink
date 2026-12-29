@@ -1,6 +1,3 @@
-// The `/api/todos` route and durable TodoStore: gated behind the `todos` flag, persists across
-// restarts, authenticates bound agents, enforces anti-flood gates, and wakes long-pollers.
-
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -452,7 +449,6 @@ test('completing or deleting a follow-up keeps its turn capped for direct adds',
   expect(fourth.status).toBe(429)
   expect(await fourth.json()).toMatchObject({ error: 'turn_limit' })
 
-  // Direct adds do not consume the turn's separate suggestion slot, and added_events persists.
   const suggested = await post(
     origin,
     { action: 'suggest', title: 'Related follow-up', event: queued.id },
@@ -621,7 +617,6 @@ test('agent add refuses events minted by a bound agent via Send, even after rest
   expect(before_restart.status).toBe(403)
   expect(await before_restart.json()).toMatchObject({ code: 'unknown_human_event' })
 
-  // Reopen the board journal from disk and confirm agent_sent durability.
   registry!.close()
   const after_restart = await post(
     origin,
@@ -676,7 +671,6 @@ test('an agent bearer without x-board-owner is refused on /api/todos and marks S
   expect(attempt.status).toBe(403)
   expect(await attempt.json()).toMatchObject({ code: 'unknown_human_event' })
 
-  // The machine key still reads and writes to-dos as the owner.
   const owner_headers = { authorization: `Bearer ${machine_key}` }
   expect((await fetch(`${origin}${path_todos}`, { headers: owner_headers })).status).toBe(200)
   expect(

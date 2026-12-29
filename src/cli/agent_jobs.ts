@@ -1,10 +1,6 @@
-// Detect live background jobs started by an agent's engine process (dev servers, builds, gates,
-// watchers) without false-positiving on startup MCP servers or git's internal fsmonitor daemon.
-
 import { assert } from '../shared/assert'
 import { age_ms } from './codex_bridge'
 
-// Children started within this window of engine launch are treated as engine boot helpers (MCP).
 export const engine_boot_grace_ms = 30_000
 
 const internal_helper_pattern = new RegExp(
@@ -49,7 +45,6 @@ export type LiveChildJob = {
   readonly args: string
 }
 
-// Descendant jobs of `root_pid` that look like live work started after engine boot.
 export function live_child_job_details(
   listed: string,
   root_pid: number,
@@ -82,7 +77,6 @@ export function live_child_job_details(
 
     if (internal_helper_pattern.test(proc.args)) continue
 
-    // ps reports etime to the nearest second; with grace_ms === 0 every non-internal child counts.
     const elapsed_ms = age_ms(proc.etime)
     const born_ms = now_ms - elapsed_ms
 
@@ -96,7 +90,6 @@ export function live_child_job_details(
   return jobs
 }
 
-// Descendant PIDs of `root_pid` that look like live work started after engine boot.
 export function live_child_jobs(
   listed: string,
   root_pid: number,
@@ -111,7 +104,6 @@ export function live_child_jobs(
 
 const shell_wrapper_pattern = /^(?:\/(?:usr\/)?bin\/)?(?:sh|zsh|bash|dash)(?:\s|$)/u
 
-// Plain words for what a live child command is doing, shown when an agent is quiet waiting on it.
 export function child_job_label(args: string): string {
   const line = args.trim()
   if (/\bgate(?:\.ts)?\b/u.test(line)) return 'Waiting on gate'
@@ -125,8 +117,6 @@ export function child_job_label(args: string): string {
   return base === '' ? 'Running a command' : `Running ${base}`
 }
 
-// A single progress line for the longest-running live child job (preferring a real command over
-// its outer shell wrapper), or null when nothing is running.
 export function child_job_heartbeat(jobs: readonly LiveChildJob[]): string | null {
   if (jobs.length === 0) return null
 

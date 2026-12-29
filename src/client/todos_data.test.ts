@@ -148,8 +148,6 @@ test('to-dos feed stops while hidden, ignores hidden retry, and wakes when visib
   }
 })
 
-// A page left open while its computer took a newer Yink kept eight workflows on screen where
-// there were four, without a word: each answer had a field it did not know (2026-12-23).
 test('a page too old to read an answer says so, keeps its list, and waits to ask', async () => {
   const env = browser_install()
   const todos = { version: 1, items: [], muted_boards: [], skip_streaks: {}, skipped_keys: {} }
@@ -204,7 +202,6 @@ test('a page too old to read an answer says so, keeps its list, and waits to ask
   }
 })
 
-// A restored computer answers with the state it has now, even when its version went back.
 test('a restored answer replaces the held workflows and a later write is shown', async () => {
   const env = browser_install()
   const fetch_before = globalThis.fetch
@@ -256,8 +253,6 @@ test('a restored answer replaces the held workflows and a later write is shown',
   }
 })
 
-// A plain-text 404 from whatever else answers at the address is not the computer refusing the
-// list: the to-dos and the workflows keep what they hold, as they do when it cannot be reached.
 test('only the computer itself closes the to-dos and workflows feed', async () => {
   const env = browser_install()
   const todos = { version: 1, items: [], muted_boards: [], skip_streaks: {}, skipped_keys: {} }

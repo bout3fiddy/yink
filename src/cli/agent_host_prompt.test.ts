@@ -1,7 +1,3 @@
-// The person's own prompt (prompt.md) reaches every kind of agent: Claude Code as part of its
-// system prompt, Codex in its instructions, and agy before its first message. The config home
-// here is a temporary one.
-
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -94,7 +90,6 @@ test('Claude Code, Codex and agy are each told the prompt', () => {
   expect(first).toContain(JSON.stringify(introduced).slice(1, -1))
   expect(first).toContain('Hello')
 
-  // Said once: the next message is the person's words alone.
   agy.agy({ event: 'result', result: { status: 'SUCCESS' } })
   const second = agy.host(JSON.stringify({ ...user, uuid: 'u2' })).agy.join('\n')
   expect(second).toContain('Hello')
@@ -108,7 +103,6 @@ test('the thinker and the drawer are each told they are one agent, speaking as I
   expect(drawer.startsWith(entity_said('Moss'))).toBe(true)
 })
 
-// agy holds a message sent mid-turn for its next turn: the wait promises what every engine keeps.
 test('words said during the wait for the rest are not promised to join the turn', () => {
   const told = host_system('/binding', null, directory, null)
   expect(told).toContain('Words said meanwhile reach you as the next message;')

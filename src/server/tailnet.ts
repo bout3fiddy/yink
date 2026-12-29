@@ -1,5 +1,3 @@
-// Only a stage opening its pairing sheet needs this hint. Ask the local client about itself;
-// never look up a peer, resolve a name from the request, or pass status output to a logger.
 import { execFile } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { isIPv4 } from 'node:net'
@@ -11,10 +9,8 @@ const status_timeout_ms = 1000
 const status_bytes_max = 64 * 1024
 const cache_ttl_ms = 3000
 const waiters_max = 8
-const self_ips_max = 16 // Normally one IPv4 and one IPv6.
+const self_ips_max = 16
 
-// Both Mac app editions ship a CLI in the app bundle. Also support the standard CLI installs,
-// without searching the daemon's working directory, user-supplied PATH, or invoking a shell.
 const mac_clients = [
   '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
   '/opt/homebrew/bin/tailscale',
@@ -84,14 +80,12 @@ function tailnet_ipv4(status: string | null, interfaces: typeof networkInterface
 
   if (parsed?.BackendState !== 'Running' || parsed.Self?.Online === false) return null
 
-  // TailscaleIPs at the status root describes this machine too, never another peer.
   const ips = parsed.TailscaleIPs ?? parsed.Self?.TailscaleIPs
 
   if (!Array.isArray(ips) || ips.length > self_ips_max) return null
 
   assert(ips.length <= self_ips_max, 'only this machine’s few addresses are compared')
 
-  // A userspace-only VPN address won't accept a connection to our ordinary IPv4 listener.
   let local: ReturnType<typeof networkInterfaces>
 
   try {
@@ -116,9 +110,6 @@ function tailnet_ipv4(status: string | null, interfaces: typeof networkInterface
 
 type Site = { Handlers?: Record<string, { Proxy?: unknown }> }
 
-// The https address at which this Mac's own Tailscale already fronts the board, if it does:
-// a tailnet name serving its root from this port on loopback. A browser calls that page
-// secure, which the microphone needs. An address also open to the internet is never offered.
 export function serve_origin(status: string | null, port: number): string | null {
   assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
 
@@ -153,8 +144,6 @@ export function serve_origin(status: string | null, port: number): string | null
   return null
 }
 
-// One local question, asked when a pairing sheet opens and remembered for a moment. Sheets
-// that open together share the one probe, and only so many may wait on it.
 function probe_shared(
   read: () => Promise<string | null>,
   now_ms: () => number,
@@ -172,7 +161,7 @@ function probe_shared(
 
     if (probe.phase === 'fresh' && now_ms() < probe.expires_ms) return probe.answer
 
-    if (waiters === waiters_max) return null // Extra sheets can still use the local QR.
+    if (waiters === waiters_max) return null
 
     if (probe.phase !== 'probing') {
       const done = read().then(
@@ -203,7 +192,6 @@ export function secure_discovery(
   read = () => mac_asked(serve_args),
   now_ms = time_real.elapsed_ms,
 ): (port: number) => Promise<string | null> {
-  // Share the machine status. A front for one port may lead to another board.
   const discover = probe_shared(read, now_ms)
   return async (port) => {
     assert(Number.isInteger(port) && port > 0, 'the board listens on a port')

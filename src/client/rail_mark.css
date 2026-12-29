@@ -1,6 +1,3 @@
-/* The tally right after a board's name, or a folded project's (`rail_mark.tsx`). It never
-   shrinks: the name cuts itself short to make room for it. */
-
 .rail__mark {
   display: inline-flex;
   flex: none;
@@ -13,7 +10,6 @@
   overflow: visible;
 }
 
-/* A short hand stroke: an answer evergreen, a question amber, the work going on in sprout. */
 .rail__tally-stroke {
   fill: none;
   stroke: var(--green);
@@ -31,13 +27,11 @@
   stroke: var(--sprout);
 }
 
-/* The nib shows only as it lands, while the stroke is drawn over and over. */
 .rail__tally-nib {
   fill: var(--sprout);
   opacity: 0;
 }
 
-/* Past ten, their number: amber while a question waits. */
 .rail__tally-count {
   color: var(--green);
   font: var(--text-label);
@@ -48,8 +42,6 @@
   color: var(--amber);
 }
 
-/* A question draws itself in once, then stays still: stillness waits on the person. The work
-   lands its nib, draws its stroke, fades and draws it again for as long as it goes on. */
 @media (prefers-reduced-motion: no-preference) {
   .rail__tally-stroke[data-kind='question'] {
     animation: rail-tally-draws var(--spin) var(--ease) both;

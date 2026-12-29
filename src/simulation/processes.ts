@@ -1,42 +1,27 @@
-// Shares pieces of work out to several processes. Each gets its next piece when it has told of the
-// one before, so none waits for a slow one. A process that says nothing for too long hangs: it is
-// stopped, its piece is told of as lost, and another takes over.
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 
 export type Shared<Piece, Told> = {
-  // The file to run, and the words after it.
   readonly file: string
   readonly args: readonly string[]
   readonly pieces: Iterable<Piece>
   readonly count: number
-  // What each process needs and one can make for all. It reads that by `given`.
   readonly given: unknown
-  // How long a piece may be worked on, or each part of it that says that it begins.
   readonly work_ms_max: number
-  // What came of a piece, or null when its process hung or died, and what it printed then.
   readonly told: (piece: Piece, told: Told | null, printed: string) => void
-  // When all of it is over. A piece still worked on then is left, and nothing is told of it.
   readonly until_ms?: number
-  // The most memory a piece may take, where there is little. Each has a process of its own then, so
-  // that none pays for what another left behind.
   readonly memory_mb?: number
 }
 
 const prefix = '\u0001'
-// Before what a process tells last: it has taken much memory, and another goes on in its place.
 const prefix_last = '\u0002'
 const printed_max = 4000
 const mb = 1024 * 1024
-// Above the first a process ends once its piece is done, and above the second at once.
 export const memory_last = 2000 * mb
 const memory_max = 3000 * mb
 export const memory_words = 'It took too much memory.'
-// A piece that waits for something that never comes does no work. It is ended after so many times
-// as long as one may be worked on.
 const waits_max = 6
 
 export async function share_out<Piece, Told>(shared: Shared<Piece, Told>): Promise<void> {
@@ -65,8 +50,6 @@ export async function share_out<Piece, Told>(shared: Shared<Piece, Told>): Promi
       const fresh: boolean = process === null
       process ??= started()
       let told = await process.give(value)
-      // Some of the memory may have been taken by the pieces before it. Alone it says the same each
-      // time.
       if (told === null && !fresh && !over && process.printed.includes(memory_words)) {
         stop(process)
         process = started()
@@ -83,8 +66,6 @@ export async function share_out<Piece, Told>(shared: Shared<Piece, Told>): Promi
   fs.closeSync(given_file)
 }
 
-// A file that has lost its name: it stays for those who have it open, and is gone with the last
-// of them, however they end.
 function nameless(text: string): number {
   const name = `yink-simulation-${process.pid}-${Date.now()}`
   const file = path.join(fs.realpathSync(os.tmpdir()), name)
@@ -94,11 +75,9 @@ function nameless(text: string): number {
   return open
 }
 
-// The place of that file among those a process has open, after what it reads and prints.
 const given_at = 3
 export function given<Given>(): Given {
   const bytes = Buffer.alloc(fs.fstatSync(given_at).size)
-  // Several read it at once, so each says where.
   for (let at = 0; at < bytes.length;) {
     const count = fs.readSync(given_at, bytes, at, bytes.length - at, at)
     assert(count > 0, 'what is given is there to its end')
@@ -109,7 +88,6 @@ export function given<Given>(): Given {
 
 class Worker<Piece, Told> {
   printed = ''
-  // It has told of its last piece.
   last = false
   private readonly child
   private readonly lines: Promise<void>
@@ -117,7 +95,6 @@ class Worker<Piece, Told> {
   private ended = false
 
   constructor(shared: Shared<Piece, Told>, given_file: number) {
-    // With little memory it looks more often for what is no longer used.
     const smol = shared.memory_mb === undefined ? [] : ['--smol']
     this.child = Bun.spawn([process.execPath, ...smol, shared.file, ...shared.args], {
       stdio: ['pipe', 'pipe', 'pipe', given_file],
@@ -131,7 +108,6 @@ class Worker<Piece, Told> {
       if (line.startsWith(prefix) || this.last) this.heard?.(JSON.parse(line.slice(1)) as Told)
       else this.print(line)
     })
-    // What it was stopped for comes on the other one.
     const failed = this.listen(this.child.stderr, (line) => this.print(line))
     this.lines = Promise.all([told, failed]).then(() => {
       this.ended = true
@@ -173,14 +149,8 @@ class Worker<Piece, Told> {
   }
 }
 
-// Looks after the process from a thread of its own, so that a piece that never ends cannot keep
-// it from that. When whoever gives the pieces is gone, however it ended, nobody hears what comes
-// of them, and the process stops. So does one that takes more and more memory. The work of a
-// piece is counted by the time the processor gave to it, which other programs do not lengthen, and
-// how long it waits by the looks, as the computer may sleep between two.
 const look_ms = 500
 const work_ms_name = 'SIMULATION_WORK_MS_MAX'
-// None when it is 0.
 const memory_name = 'SIMULATION_MEMORY_MB'
 const guard = (parent: number, work_ms_max: number, memory_max: number) => `
   const there = () => {
@@ -211,18 +181,15 @@ const guard = (parent: number, work_ms_max: number, memory_max: number) => `
   }, ${look_ms})
   postMessage('on')`
 
-// Gives what tells the guard that a piece has begun or is done.
 async function guarded(memory: number): Promise<(told: 'begun' | 'done') => void> {
   const work_ms_max = Number(process.env[work_ms_name])
   assert(work_ms_max > 0, 'a piece may be worked on for some time')
   const code = guard(process.ppid, work_ms_max, memory === 0 ? memory_max : memory)
   const thread = new globalThis.Worker(URL.createObjectURL(new Blob([code])))
-  // One that has not begun by then would wait for the first piece to end.
   await new Promise<void>((begun) => thread.onmessage = () => begun())
   return (told) => thread.postMessage(told)
 }
 
-// The other side: does each piece as it comes. One made of several parts says as each begins.
 export async function pieces_do<Piece, Told>(
   work: (piece: Piece, part_begins: () => void) => Promise<Told>,
 ) {

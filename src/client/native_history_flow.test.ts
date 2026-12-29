@@ -1,12 +1,3 @@
-// The shared history's transitions on their own, with no editor and no store: a seeded walk of
-// taps, strokes, the board's answers arriving early, late or never, markers delivered or
-// missed, and timers that fire when they should and when they are stale. After every event the
-// walk checks what the phases promise: one request in flight exactly while asking or
-// abandoned, the marker timer running exactly while confirming, waiting taps bounded, and the
-// step being taken back still on top while the board decides.
-//
-// Replay one walk with `SEED=<seed> SEEDS=1 bun test native_history_flow`.
-
 import { expect, test } from 'bun:test'
 import { assert } from '../shared/assert'
 import { native_trail_max, native_trail_write, type NativeMarker } from '../shared/native_scene'
@@ -35,8 +26,6 @@ import { native_steps_max } from './native_timeline'
 
 type Request = { sequence: number; seen: number }
 
-// A board that numbers revisions, and a page's own history as two counts. Every entry of the
-// page's history is a change to the scene, so depth is the count while it is above the floor.
 class World {
   flow: Flow = flow_create(0)
   undos = 0
@@ -67,7 +56,6 @@ class World {
       if (effect.kind === 'drain') this.drains += 1
 
       if (effect.kind === 'timer') {
-        // Set exactly once and cleared exactly once: never doubled, never cleared when unset.
         expect(this.timer).toBe(!effect.on)
         this.timer = effect.on
       }
@@ -79,7 +67,6 @@ class World {
     }
   }
 
-  // The board reaches the request: it reverts only against the head the page observed.
   decide(prng: Prng): void {
     const request = this.request
     assert(request !== null, 'the board decides a request it has')
@@ -98,7 +85,6 @@ class World {
     }
   }
 
-  // Someone else's revision: an agent edit, or another page taking a live revision back.
   foreign(prng: Prng): void {
     const head = this.revisions.length
     const live = this.revisions
@@ -111,7 +97,6 @@ class World {
     this.revisions.push({ sequence: head + 1, reverts: target?.sequence ?? null })
   }
 
-  // The room delivers up to a revision: the next one, or a later one with its trail.
   deliver(prng: Prng): void {
     const head = this.revisions.length
 
@@ -126,7 +111,6 @@ class World {
     this.apply(flow_marker(this.flow, marker, () => trail, this.local))
   }
 
-  // A tap as the holder runs it: expire, take the step, expire.
   tap(direction: Direction): void {
     const tap = flow_tap(this.flow, direction, this.local)
     this.apply(tap.result)
@@ -182,7 +166,6 @@ class World {
       expect([...at, steps.at(-1)?.sequence]).toEqual([...at, phase.flight.target])
     }
 
-    // A button is live while the board decides, so the tap can wait rather than be lost.
     if (flow_reverting(this.flow) !== null) {
       expect(flow_available(this.flow, 'undo', this.local)).toBe(true)
     }
@@ -214,7 +197,6 @@ function walk(seed: number): { asked: number; settled: number; ended: number } {
       world.answer = null
       world.apply(flow_answered(world.flow, answer, world.local))
     } else if (roll >= 95) {
-      // A marker timer, due or stale. Only a due one may change anything.
       const due = world.timer
       const result = flow_timed_out(world.flow, world.local)
 
@@ -254,7 +236,6 @@ test('seeded: a request is in exactly one phase, whatever arrives and in whateve
     total.ended += seen.ended
   }
 
-  // The checks mean little if the walks never reached the phases they are about.
   if (process.env.SEED === undefined) {
     expect(total.asked).toBeGreaterThan(seeds_count)
     expect(total.settled).toBeGreaterThan(seeds_count / 4)
@@ -286,7 +267,6 @@ test('an answer after someone else’s revision is ignored, and waiting taps the
   world.apply(flow_marker(world.flow, { sequence: 2, reverts: null }, () => null, world.local))
   expect(world.flow.phase.kind).toBe('abandoned')
 
-  // A tap made now waits: the board is still to answer, and only one request is in flight.
   world.tap('undo')
   expect(world.flow.queued).toEqual(['undo'])
   world.request = null
@@ -304,7 +284,6 @@ test('a local edit clears Redo even when another revision abandons the request',
   world.revisions.push({ sequence: 2, reverts: null })
   world.deliver(new Prng(1))
 
-  // Undo the second agent revision, then ask the board to redo it.
   world.tap('undo')
   world.request = null
   world.apply(flow_answered(world.flow, { kind: 'reverted', sequence: 3 }, world.local))
@@ -313,7 +292,6 @@ test('a local edit clears Redo even when another revision abandons the request',
   world.tap('redo')
   expect(world.flow.phase.kind).toBe('asking')
 
-  // The person draws while the answer is in flight, then another page takes back revision 1.
   world.undos += 1
   world.redos = 0
   world.apply(flow_edited(world.flow, false, world.local))
@@ -323,7 +301,6 @@ test('a local edit clears Redo even when another revision abandons the request',
   world.request = null
   world.apply(flow_answered(world.flow, { kind: 'failed', message: 'late' }, world.local))
 
-  // Redo only brings back what the other page took back, never what the edit ended.
   world.tap('redo')
   world.request = null
   world.apply(flow_answered(world.flow, { kind: 'reverted', sequence: 5 }, world.local))

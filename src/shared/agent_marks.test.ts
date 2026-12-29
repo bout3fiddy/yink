@@ -22,7 +22,6 @@ test('an answer pins the comments it ends with, after any other words', () => {
     comments,
   })
 
-  // Anything else is words: a block not at the end, not after an empty line, or not exact.
   for (const text of [
     'Two things.',
     `${block}\n\nAfterwards.`,
@@ -74,14 +73,11 @@ test('an answer names what was asked on its first line, and is read without it',
     body: 'Done.',
   })
 
-  // With comments pinned at the end, they stay the answer's own.
   const block = comments_text(comments)
   const pinned = answer_titled(`Title: Fix overlaps\n\nMoved them.\n\n${block}`)
   expect(pinned.title).toBe('Fix overlaps')
   expect(answer_pinned(pinned.body)).toEqual({ lead: 'Moved them.', comments })
 
-  // Anything else is words, kept whole: no title, a title alone, one too long, one not first,
-  // or one carrying control, bidi, tag, or lone surrogate marks.
   const long = `Title: ${'w'.repeat(title_length_max + 1)}\nDone.`
 
   for (const text of [
@@ -117,7 +113,6 @@ test('an answer being written shows no title line, even one not yet ended', () =
   expect(draft_untitled('Title: Safe\u202eevil')).toBe('Title: Safe\u202eevil')
   expect(draft_untitled('Title: Safe\u202eevil\n\nDone.')).toBe('Title: Safe\u202eevil\n\nDone.')
 
-  // A first line too long to be a title is the answer's own.
   const long = `Title: ${'w'.repeat(title_length_max + 1)}`
   expect(draft_untitled(long)).toBe(long)
   expect(draft_untitled(`${long}\nMore`)).toBe(`${long}\nMore`)
@@ -140,7 +135,6 @@ test('an answer that links its places in its sentences pins them, numbered as th
       { ids: ['shape:d'], text: 'here', line: 144 },
     ],
   })
-  // A list at the foot is still read as it always was, and wins.
   const listed = `${text}\n\n${comments_text(comments)}`
   expect(answer_pinned(listed)?.inline).toBeUndefined()
   expect(answer_pinned('Plain [words](https://example.com) only.')).toBeNull()

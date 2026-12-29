@@ -88,12 +88,10 @@ test('a busy member reconciles its own claim without consuming the next question
   seen.add(first.id)
   expect(log.poll(initial_member)).toEqual([first])
 
-  // While another member listens with nothing in hand, the next question is that member's.
   log.staffed([initial_member, second], (id) => id === second.id)
   expect(log.stream_next(seen, initial_member)).toBeNull()
   expect(log.stream_next(new Set(), second)?.id).toBe('b'.repeat(36))
 
-  // With nobody else free, a busy listener takes the next; a busy poll never does.
   log.queue('sketch_notify', 'a'.repeat(16), 1, 'c'.repeat(36))
   expect(log.poll(initial_member)).toEqual([first])
   expect(log.stream_next(seen, initial_member)?.id).toBe('c'.repeat(36))

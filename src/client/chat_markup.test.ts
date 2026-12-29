@@ -1,8 +1,3 @@
-// How a chat message is read. Goal: technical names stand out even in plain text, prose stays
-// prose, every word survives in order, and no message can open an unsafe link or cost
-// unbounded work. Method: the design's own examples, prose that looks technical, malformed and
-// hostile Markdown, and seeded random messages checked against the properties.
-
 import { expect, test } from 'bun:test'
 import { assert } from '../shared/assert'
 import {
@@ -43,7 +38,6 @@ const block_leaves = (blocks: readonly Block[]): Leaf[] =>
     return leaves_of(block.content)
   })
 
-// Seeded, so a failing message can be replayed by its seed.
 function random_of(seed: number) {
   let state = seed >>> 0
   return () => {
@@ -197,11 +191,9 @@ test('fenced code keeps its exact text and indentation, even when cut off', () =
   expect(closed[1]).toEqual({ kind: 'code', language: 'typescript', text: code })
   expect(closed[2]?.kind).toBe('paragraph')
 
-  // A message cut off inside its code: the rest of the message is the code.
   const open = markup_blocks(`Fix:\n~~~~\n${code}\n\`\`\``)
   expect(open[1]).toEqual({ kind: 'code', language: null, text: `${code}\n\`\`\`` })
 
-  // An info string that is not a language name is not trusted as one.
   const odd = markup_blocks('```<img src=x onerror=alert(1)>\nx\n```')
   expect(odd[0]).toEqual({ kind: 'code', language: null, text: 'x' })
 })
@@ -280,8 +272,6 @@ test('emphasis, code spans and links are read in their Markdown form', () => {
   ])
 })
 
-// Regression: emphasis starting immediately with a backtick skipped the opening backtick and
-// paired its closing backtick with a later code span in the same paragraph, leaving raw `**`.
 test('emphasis starting with a code span closes even when later code spans follow', () => {
   const blocks = markup_blocks(
     '**`#119`** (`src/server/socket_wire.ts`) merged as **`e5d1f160`** and *`ok`* with `more`.',
@@ -408,9 +398,6 @@ test('only absolute web and mail addresses become links', () => {
   expect(refused.map(link_href)).toEqual(refused.map(() => null))
 })
 
-// On 2026-12-08 a long bare address broke mid-name across lines on a phone: "tldraw-" then
-// "sync.com". Goal: an address that is its own link's words is shown as its host and path, in
-// two parts the line cuts between, the end short enough to stay whole; words stay words.
 test('a bare address is shown as its place, its end kept short and whole', () => {
   const link = (text: string) => ({ text, href: link_href(text)! })
   const board = 'https://pnmgcjutgde9.tldraw-sync.com/s/7592756392000006/draw'
@@ -431,21 +418,18 @@ test('a bare address is shown as its place, its end kept short and whole', () =>
     end: '/To',
   })
 
-  // A last part too long to keep whole gives way too, keeping its own end.
   const long = 'https://github.example/o/r/blob/main/src/a_very_long_file_name_for_testing.ts'
   expect(address_shown(link(long))).toEqual({
     start: 'github.example/o/r/blob/main/src/a_very_long_',
     end: 'file_name_for_testing.ts',
   })
 
-  // Every address keeps its host and path whole across the two parts.
   for (const text of ['https://a.example', 'https://a.example/x/y/', 'https://a.example/x?y']) {
     const shown = address_shown(link(text))!
     expect(shown.end.length).toBeLessThanOrEqual(24)
     expect(`${shown.start}${shown.end}`).toBe(text.slice(8).split('?')[0]!.replace(/\/$/, ''))
   }
 
-  // Words, mail and an address written without its slashes are shown as written.
   expect(address_shown({ text: 'the reference', href: 'https://a.example/x' })).toBeNull()
   expect(address_shown({ text: 'https://b.example/x', href: 'https://a.example/x' })).toBeNull()
   expect(address_shown(link('mailto:someone@example.com'))).toBeNull()
@@ -503,7 +487,6 @@ test('a message longer than any valid answer is shown as written, unread', () =>
   ])
 })
 
-// Seeded random messages built from the characters Markdown and references care about.
 const alphabet = [
   ...'abcAZ019 \n\n\t*_`[]()<>#>-|~/.:$@!?',
   '```',
@@ -540,7 +523,6 @@ test('seeded messages: no throw, slips exact, links safe, markup-free text kept'
       if (leaf.kind === 'link') expect(leaf.href).toMatch(/^(https?|mailto):/)
     }
 
-    // Without marks, a paragraph's words are the source, character for character.
     const plain = text.replace(/[*_`[\]()<>#|~\-\d!$:@]/g, '').trim()
 
     if (plain !== '' && !plain.includes('\n')) {

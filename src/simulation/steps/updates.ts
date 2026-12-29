@@ -1,7 +1,3 @@
-// Updates that do not go straight on: one that is asked for though there is none, by a name that
-// is no release, by several at once, or stopped half way, and places on the internet that answer
-// otherwise than Yink expects.
-
 import { pick, prng_named } from '../outside/chance'
 import type { Prng } from '../prng'
 import type { Kit } from '../world/run'
@@ -21,7 +17,6 @@ function odd_words(prng: Prng): string[] {
     ['--force'], ['../1.13.0'], ['']])
 }
 
-// There is nothing to do, or nothing that can be done: all stays as it is, and it says why.
 const nothing_to_update: Step = {
   name: 'an update is asked for where there is none', weight: 0.4, calm: true,
   run: async (world, prng) => {
@@ -35,7 +30,6 @@ const nothing_to_update: Step = {
     const asks = async () => {
       const { code, out, err } = await world.command(['update', ...words])
       world.note(`${about}: ${code} ${out.trim().slice(0, 200)}`)
-      // One that was stopped half way is taken for one that goes on, for some minutes.
       if (world.calm && !/already running/.test(out + err)) {
         const ok = (code === 0) === (kind !== 'a wrong name') && out.trim() + err.trim() !== ''
         world.works(`say that there is no update, for ${kind}`, { ok, status: code ?? 0,
@@ -51,7 +45,6 @@ const nothing_to_update: Step = {
   },
 }
 
-// Somebody in a terminal, somebody in another, and one at a page. Some are stopped on the way.
 const several: Step = {
   name: 'several ask for an update at once', weight: 0.3,
   run: async (world, prng) => {
@@ -81,7 +74,6 @@ async function asked_once(world: World, prng: Prng): Promise<void> {
   world.note(`one of several updates: ${code} ${out.trim().slice(0, 200)}`)
 }
 
-// Too many ask them, they are being mended, or a wall before them answers with a page of its own.
 const places_answer_otherwise: Step = {
   name: 'the places of the releases answer otherwise for a while', weight: 0.4,
   run: (world, prng) => {
@@ -94,8 +86,6 @@ const places_answer_otherwise: Step = {
   },
 }
 
-// The place where the releases lie may have another name since, as such places allow: the old one
-// sends whoever asks to the new one.
 function setup(world: World): void {
   world.releases_moved = prng_named(world.seed, 'where the releases lie').chance(0.15)
   world.heals.push(() => world.sites_say = null)

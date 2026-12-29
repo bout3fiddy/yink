@@ -1,7 +1,3 @@
-// Numbers on a board that change by themselves: the person's own program writes them to a file,
-// and every page that shows them asks for them, as does a command. Whoever asks is told what the
-// file holds then, and a page that is open comes to show it.
-
 import type { FeedBatchResponse, FeedQueryResult } from '../../../shared/data_feed'
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
@@ -15,10 +11,8 @@ import { Dashboard, questions_ask, type Told } from './dashboard'
 import { feed_held, feed_looked, feeds_of, numbers_change, type Feed } from './feed_files'
 import { answers_of, question_some, rows_same, type Question, type Rows } from './feed_sql'
 
-// Those of a program that is not there, to be asked for as well.
 const nowhere = 'not-there-yet'
 const dashboards_max = 3
-// A page comes to show a change by itself in this time, also after its way was gone.
 const shown_ms_max = 40_000
 const right = 'a dashboard shows its numbers'
 
@@ -37,7 +31,6 @@ const rows_of = (told: Told | undefined, place: number): Rows => {
   return one?.ok ? one.rows : null
 }
 
-// Every answer is of one state the file was in while it was asked for.
 function answer_look(
   world: World, feed: Feed | null, asked_ms: number, sent: readonly Question[], got: Answer,
 ): void {
@@ -46,7 +39,6 @@ function answer_look(
   const told = (got.json as FeedBatchResponse | null)?.results
   const now_ms = world.clock.elapsed_ms()
   const held = feed === null ? [null] : feed_held(feed, asked_ms, now_ms)
-  // It could not be read then: another program had it to itself.
   const busy = feed !== null && feed.busy_until_ms >= asked_ms
   const all = held.map((bytes) => answers_of(bytes, sent))
   const fits = (rows: Rows, place: number) => {
@@ -54,7 +46,6 @@ function answer_look(
     return rows_same(own, rows) || (own === null && busy)
   }
   if (all.some((rows) => rows.every(fits))) return
-  // Told of the state that fits best: the others were there before or after.
   const best = all.reduce((most, rows) =>
     rows.filter(fits).length > most.filter(fits).length ? rows : most)
   const at = best.findIndex((one, place) => !fits(one, place))
@@ -110,7 +101,6 @@ const opened: Step = {
   },
 }
 
-// By a command, or by a page that shows them once.
 const asked: Step = {
   name: 'numbers are asked for', weight: 1.5, calm: true,
   run: async (world, prng) => {
@@ -121,17 +111,14 @@ const asked: Step = {
   },
 }
 
-// A question by a command gets what a page gets.
 async function command_agrees(world: World, prng: Prng, name: string, feed: Feed | null) {
   const one = question_some(prng, feed?.kind)
   const asked_ms = world.clock.elapsed_ms()
-  // A long one is written to a file first.
   const file = prng.chance(0.3) ? `${world.mac.home}/question.sql` : null
   if (file !== null) world.mac.files.make_file(file, one.sql)
   const { json } = await world.command(['feed-query', '--feed', name,
     ...(file === null ? ['--sql', one.sql] : ['--file', file]),
     '--params', JSON.stringify(one.params), '--json'])
-  // One that did not end well says nothing here.
   if (json === null) return
   const rows = json.rows as Rows | undefined
   const result = rows ? { ok: true, rows } : { ok: false, error: json.message }
@@ -139,17 +126,14 @@ async function command_agrees(world: World, prng: Prng, name: string, feed: Feed
     { ok: true, json: { results: { q0: result } } } as unknown as Answer)
 }
 
-// A page that is open shows what one opened now is told, or does so soon.
 async function dashboards_check(world: World): Promise<void> {
   for (const one of dashboards_of(world)) {
-    // A device that was removed is told nothing more.
     if (one.browser !== world.stage && !world.paired.has(one.browser)) continue
     const now = new Map<Question, FeedQueryResult | undefined>()
     for (const question of one.questions) {
       const told = await questions_ask(world, world.stage, one.feed, [question], () => {})
       now.set(question, told?.q0)
     }
-    // Once the file is gone, a page leaves the numbers it had.
     const shows = () => !one.open || one.questions.every((question) =>
       !now.get(question)?.ok || Bun.deepEquals(one.shown.get(question), now.get(question)))
     if (await waited(world, shows, shown_ms_max)) continue
@@ -161,7 +145,6 @@ async function dashboards_check(world: World): Promise<void> {
   }
 }
 
-// The files are the person's: Yink has none of them changed or taken away.
 export async function feeds_check(world: World, prng: Prng): Promise<void> {
   if (world.trouble.damaged !== null) return
   const feeds = feeds_of(world)

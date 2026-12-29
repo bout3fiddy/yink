@@ -1,6 +1,3 @@
-// What an agent adds to a board beside plain shapes: Yink's own kinds, as its help tells of them,
-// and pictures, films and documents, which it hands the board first.
-
 import { pick } from '../outside/chance'
 import { document_pdf, film } from '../pen/files'
 import { kind_make, kind_some, type Made } from '../pen/kinds'
@@ -12,7 +9,6 @@ import { png_file } from './picture'
 export type Controls = { base_hash: string; controls: NonNullable<Made['controls']> }
 export type Added = { adds: Json[]; view_controls?: Controls }
 
-// A picture, a film or a document in a file, right in itself.
 export function kind_file(given: Given): string {
   const { prng } = given
   const salt = prng.below(1e6)
@@ -28,7 +24,6 @@ export function kind_file(given: Given): string {
 
 export async function kind_added(given: Given, scene: Scene, page: string): Promise<Added | null> {
   const { prng, board } = given
-  // Most often where a page that is opened looks first.
   const far = pick(prng, [300, 300, 1500])
   const x = prng.between(-far, far) + 300
   const y = prng.between(-far, far) + 300

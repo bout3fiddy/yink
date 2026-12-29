@@ -1,6 +1,3 @@
-// Whether the fast jumper (jump_sheet.tsx) is open: one sheet at a time, opened by Command-K
-// or the Jump button on Home and any board.
-
 import { useSyncExternalStore } from 'react'
 
 let open = false

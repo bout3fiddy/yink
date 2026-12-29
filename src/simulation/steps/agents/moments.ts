@@ -1,9 +1,3 @@
-// A piece of work for an agent is done once with nothing wrong, and its moments are counted: each
-// job of the board, of the agent's programs and of the command. Then it is done again and again,
-// on new things, and at one moment of each something else happens (moment_events.ts). Whatever it
-// was: each request ends once and is told alike everywhere, its answer is its own, nobody goes on
-// for one that is gone, and the same is done again without trouble.
-
 import { command_judged, command_start } from '../../agents/command_checks'
 import { command_made } from '../../agents/commands'
 import { uuid_v7 } from '../../agents/commands_canvas'
@@ -28,7 +22,6 @@ import { all_rests, awake, given_of } from './terminal'
 import { asked } from './turn_ends'
 
 const tries_max = 10
-// So much a step may take, as a number of jobs: no time of a real clock may decide anything.
 const jobs_most = 10_000
 const rest_ms_max = 20 * 60_000
 const left_ms_max = 60_000
@@ -106,7 +99,6 @@ const work_new = (world: World, prng: Prng, board: string): Work => ({
   world, prng, board, requests: [], runs: [], command: null, stopped: new Set(), left: new Set(),
 })
 
-// Calls `then` at one moment of the work, or only counts them. What it gives ends the count.
 function moments_told(work: Work, at: number, then: () => void): () => number {
   const { world, board } = work
   const { clock } = world
@@ -134,7 +126,6 @@ async function runs_own({ world, runs }: Work): Promise<Run[]> {
 const request_of = (run: Run, chat: Chat | null): Item | undefined =>
   chat?.items?.find(({ request_id }) => request_id === run.request_id)
 
-// Whether a run or the request it made of an agent goes on.
 const goes_on = (run: Run, chat: Chat | null): boolean => {
   const item = request_of(run, chat)
   return run.phase !== 'ended' || item !== undefined && !ended(item)
@@ -143,7 +134,6 @@ const goes_on = (run: Run, chat: Chat | null): boolean => {
 const items_of = ({ requests }: Work, chat: Chat | null): Item[] =>
   (chat?.items ?? []).filter(({ id }) => requests.includes(id))
 
-// An agent that the page shows as gone, with a request in its hands, is ended by the person.
 async function gone_ended({ world, board }: Work, chat: Chat, items: Item[]): Promise<void> {
   const holds = new Set(items.filter((item) => !ended(item)).map(({ claim }) => claim?.id))
   for (const { id, label } of chat.members ?? []) {
@@ -154,8 +144,6 @@ async function gone_ended({ world, board }: Work, chat: Chat, items: Item[]): Pr
   }
 }
 
-// Waits until all of it has ended, as a person does who answers what is asked and starts an agent
-// where none is left.
 async function rests(work: Work): Promise<void> {
   const { world, prng, board } = work
   let alone = 0
@@ -172,7 +160,6 @@ async function rests(work: Work): Promise<void> {
     if (over && work.command?.gone !== false &&
       !(await runs_own(work)).some((run) => goes_on(run, chat))) return
     alone = chat !== null && free(world, chat).length === 0 && !over ? alone + 1 : 0
-    // Where Yink says that it does not know what became of one, the person sees to it.
     if (wait_ms > 2000 && !over) await handed_unsure(world, board)
     if (wait_ms > 20_000 && chat !== null) await gone_ended(work, chat, items)
     if (alone === 8) await agent_start(world, prng, world.stage, board)
@@ -183,7 +170,6 @@ async function rests(work: Work): Promise<void> {
 
 type Tell = (rule: string, key: string, words: string, detail: string) => void
 
-// Each request ended, with words of its own.
 function ended_check(work: Work, chat: Chat, tell: Tell): void {
   const { world, board, stopped } = work
   const { answers } = ledger_of(world)
@@ -218,7 +204,6 @@ function ended_check(work: Work, chat: Chat, tell: Tell): void {
       tell('what was pressed last holds', 'stopped, and not told so',
         'The person stopped a request, and it does not say so.', about)
     }
-    // Its host was there to tell the board after each of them.
     const done = its.filter(({ end, ids, host_told_ms }) => end === 'answered' &&
       ids.at(-1) === item.id && (host_told_ms === null || host_told_ms > told_ms))
     if (new Set(done.map(({ mark }) => mark)).size > 1) {
@@ -229,7 +214,6 @@ function ended_check(work: Work, chat: Chat, tell: Tell): void {
   }
 }
 
-// Home and a chat read anew say the same.
 async function alike_check(work: Work, chat: Chat, tell: Tell): Promise<void> {
   const { world, board } = work
   const again = await chat_read(world.stage, board)
@@ -247,7 +231,6 @@ async function alike_check(work: Work, chat: Chat, tell: Tell): Promise<void> {
   }
 }
 
-// Who is said to be there is there, and nobody works for one that is gone.
 async function left_check(work: Work, tell: Tell): Promise<void> {
   const { world, board, left } = work
   const ledger = ledger_of(world)
@@ -284,7 +267,6 @@ async function left_check(work: Work, tell: Tell): Promise<void> {
   if (still !== null) tell('nothing stays behind', ...still)
 }
 
-// Each run ended, and its request says the same of how.
 async function runs_check(work: Work, chat: Chat, tell: Tell): Promise<void> {
   for (const run of await runs_own(work)) {
     const item = request_of(run, chat)
@@ -324,7 +306,6 @@ async function judged(work: Work, about: string): Promise<boolean> {
   return well
 }
 
-// Which pairs of a work and an event a run has tried.
 const tried_of = new WeakMap<World, Set<string>>()
 
 function event_next(work: Work, name: string): string {
@@ -364,7 +345,6 @@ async function done_once(
 }
 
 async function moments_tried(world: World, prng: Prng): Promise<void> {
-  // What an earlier release does wrong can no longer be put right there.
   if (!world.calm || !world.serving() || world.release_older()) return
   await awake(world)
   if (await board_some(world, prng, world.stage) === null) await board_made.run(world, prng)
@@ -374,11 +354,9 @@ async function moments_tried(world: World, prng: Prng): Promise<void> {
   const { clock } = world
   world.much_went_on = true
   const jobs = clock.jobs_count
-  // Where no agent is set up on the computer, a request waits for one, as it should.
   const agents = ((await chat_read(world.stage, board))?.startable ?? []).length > 0
   const name = agents ? pick(prng, [...works.keys()]) : 'a command'
   const first = await done_once(world, prng, board, name, 0, null)
-  // What hinders it with nothing wrong is told of already.
   if (!first.well || first.count === 0) return
   const all = Math.min(tries_max, first.count)
   const places = shuffled(prng, Array.from({ length: all }, (_, at) => at))
@@ -391,10 +369,8 @@ async function moments_tried(world: World, prng: Prng): Promise<void> {
       const event = event_next(work_new(world, prng, board), name)
       const { well, count } = await done_once(world, prng, board, name, at, event)
       if (!well) return
-      // One that was over before is as long as the next may be.
       if (count < at) most = Math.max(1, count)
     }
-    // What was cut short stands in nobody's way.
     await done_once(world, prng, board, name, 0, null)
   } finally {
     world.disturbed = false

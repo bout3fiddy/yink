@@ -1,8 +1,3 @@
-// The interface's icons. The rail and chat use Phosphor at its regular weight, beside drawn
-// icons of a 1.75 stroke with round ends. Each is imported on its own to keep the
-// bundle small.
-// tldraw's icon font is not loaded, because its interface is hidden.
-
 import type { Icon } from '@phosphor-icons/react'
 import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise'
 import { ArrowsClockwise } from '@phosphor-icons/react/dist/csr/ArrowsClockwise'
@@ -51,8 +46,6 @@ function glyph(Glyph: Icon, size_px = icon_size_px): ReactNode {
   return <Glyph size={size_px} weight="regular" aria-hidden="true" focusable="false" />
 }
 
-// The board's own instruments are drawn as the One canvas design draws them: plain strokes at
-// one and a half units, in whatever ink the control is set in.
 function drawn(paths: readonly string[], size_px = icon_size_px, width = 1.75): ReactNode {
   return (
     <svg
@@ -82,7 +75,6 @@ export const icon_eraser = drawn([
   'M14 4.5l5.5 5.5-8.5 8.5H6.5L4.5 16.5z',
   'M9 9.5l5.5 5.5M11 18.5h8.5',
 ])
-// The lasso: an evenly dashed ring, no dot.
 export const icon_lasso = (
   <svg
     width={icon_size_px}
@@ -101,7 +93,6 @@ export const icon_lasso = (
 export const icon_undo = drawn(['M9 6L4.5 10.5 9 15', 'M5 10.5h9a5 5 0 010 10h-3'])
 export const icon_redo = drawn(['M15 6l4.5 4.5L15 15', 'M19 10.5h-9a5 5 0 000 10h3'])
 
-// The whole drawing brought into view: the screen's four corners about a stroke.
 export const icon_fit = drawn([
   'M4.5 9V6.5a2 2 0 012-2H9',
   'M15 4.5h2.5a2 2 0 012 2V9',
@@ -110,7 +101,6 @@ export const icon_fit = drawn([
   'M8.5 14C11 8.5 13 15.5 15.5 10',
 ])
 
-// A picture pasted in: a clipboard holding one, a hill and a sun.
 export const icon_paste = drawn([
   'M9 5H7a2 2 0 00-2 2v11.5a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2',
   'M10 3.5h4a1 1 0 011 1v1a1 1 0 01-1 1h-4a1 1 0 01-1-1v-1a1 1 0 011-1z',
@@ -119,21 +109,15 @@ export const icon_paste = drawn([
 ])
 export const icon_chat = drawn([chat_path], 22)
 
-// On a phone, the chat pulled up: the same button takes it back down to the drawing.
 export const icon_chat_down = drawn(['M6 9.5l6 6 6-6'], 20, 1.9)
 
-// The view switch: the chosen answer's tick and the step controls.
 export const icon_check_small = drawn(['M5 12.5l4.5 4.5L19 7.5'], 20, 2)
 
-// An update: the newer version, up.
 export const icon_update = drawn(['M12 19V5', 'M6 11l6-6 6 6'], 20, 1.8)
 
-// Start: on its way, to the right. The model chosen: a tick in its disc.
 export const icon_go = drawn(['M4.5 12h15', 'M13.5 6l6 6-6 6'], 18, 2)
 export const icon_tick = drawn(['M5 12.5l4.5 4.5L19 7.5'], 14, 2.75)
 
-// The tick a swipe draws as it is pulled: its stroke runs the length of one, so a sheet draws
-// it with --drawn from 0 to 1.
 export const icon_tick_drawing = (
   <svg
     width={22}
@@ -168,7 +152,6 @@ export const icon_boards = (
   </svg>
 )
 export const icon_import = glyph(Paperclip, 20)
-// Yes and no to what an agent asks: an outline to press, full once it is said.
 export const icon_thumb = glyph(ThumbsUp)
 export const icon_thumb_full = (
   <ThumbsUp size={icon_size_px} weight="fill" aria-hidden="true" focusable="false" />
@@ -178,7 +161,6 @@ export const icon_thumb_down_full = (
   <ThumbsDown size={icon_size_px} weight="fill" aria-hidden="true" focusable="false" />
 )
 export const icon_plus = glyph(Plus, 20)
-// The board's pages, one on top of another.
 export const icon_pages = glyph(Files)
 export const icon_plus_page = glyph(Plus, 28)
 export const icon_agent = glyph(Asterisk, 20)
@@ -186,10 +168,8 @@ export const icon_microphone = glyph(Microphone, 20)
 export const icon_run = glyph(Play, 18)
 export const icon_stop = <Stop size={18} weight="fill" aria-hidden="true" focusable="false" />
 
-// The mark on a video's tile, over a frame of it or alone.
 export const icon_film = <Play size={12} weight="fill" aria-hidden="true" focusable="false" />
 
-// Play in its edged square, on a workflow's row.
 export const icon_play = <Play size={12} weight="fill" aria-hidden="true" focusable="false" />
 export const icon_pause = glyph(Pause, 18)
 export const icon_fold = glyph(CaretDown, 14)
@@ -211,8 +191,6 @@ export const icon_offline = glyph(WifiSlash, 20)
 export const icon_recenter = glyph(FrameCorners)
 export const icon_project_new = glyph(FolderPlus, 20)
 
-// Home and Settings, in the list of boards and on their own pages; a row that opens its
-// choices; and the kinds of device paired with this Mac.
 export const icon_home = glyph(House, 20)
 export const icon_search = glyph(MagnifyingGlass, 20)
 export const icon_settings = glyph(SlidersHorizontal, 20)
@@ -225,16 +203,11 @@ export const icon_phone = glyph(DeviceMobile, 22)
 export const icon_tablet = glyph(DeviceTablet, 22)
 export const icon_computer = glyph(Desktop, 22)
 
-// The chat's: adding the sketch, a sent sketch's place, sending again, opening the canvas.
 export const icon_retry = glyph(ArrowClockwise, 20)
 
-// The page, loaded anew as a newer Yink.
 export const icon_newer = glyph(ArrowsClockwise, 20)
 export const icon_newest = glyph(ArrowDown, 20)
 
-// The send arrow keeps one small size whatever the message grows to. It is set on solid ink,
-// where a light stroke would thin out, so it alone is drawn bold.
 export const icon_send = <ArrowUp size={18} weight="bold" aria-hidden="true" focusable="false" />
 
-// A file to take away: an arrow down onto a tray.
 export const icon_download = drawn(['M12 4v11', 'M7 10.5l5 5 5-5', 'M5 19.5h14'], 20)

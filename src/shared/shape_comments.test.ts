@@ -39,7 +39,6 @@ test('a comment is cleaned to one line a message may hold', () => {
   const long = comment_text_clean('é'.repeat(comment_length_max + 50))
   expect([...long].length).toBe(comment_length_max)
 
-  // A lone surrogate, as a cut emoji leaves, is not sent.
   expect(comment_text_clean('ok \ud83d')).toBe('ok')
   expect(comment_text_clean('fine 😀')).toBe('fine 😀')
 })
@@ -72,7 +71,6 @@ test('words that only resemble comments stay words', () => {
   expect(comment_valid(null)).toBe(false)
 })
 
-// Replay one seed with `SEED=<seed> SEEDS=1 bun test shape_comments`.
 test('seeded: comments round-trip, and text is parsed only if written back the same', () => {
   const seeds_count = Number(process.env.SEEDS ?? 300)
   const seed_first = Number(process.env.SEED ?? 1)
@@ -106,7 +104,6 @@ test('seeded: comments round-trip, and text is parsed only if written back the s
     expect(request_text_valid(text)).toBe(true)
     expect(comments_parse(text), `seed ${seed}`).toEqual(comments)
 
-    // The same message, damaged at one place: read as comments only if it still is exact.
     const at = prng.below(text.length)
     const damaged = text.slice(0, at) + alphabet[prng.below(alphabet.length)] + text.slice(at + 1)
     const parsed = comments_parse(damaged)

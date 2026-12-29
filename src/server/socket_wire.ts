@@ -1,6 +1,3 @@
-// A raw WebSocket client for tests of what the server puts on the wire, which a WebSocket object
-// never shows: whether permessage-deflate was agreed, and each frame's size, kind and compressed
-// bit.
 import net from 'node:net'
 import { assert } from '../shared/assert'
 
@@ -14,7 +11,6 @@ export type Wire = { readonly agreed: boolean; readonly frames: WireFrame[] }
 const frames_count_max = 8
 const wait_ms = 5000
 
-// Opens `path`, sends one text message and resolves with the first `frames_count` data frames.
 export async function wire_frames(
   port: number,
   path: string,
@@ -78,8 +74,6 @@ function upgrade_request(port: number, path: string, deflate: boolean): string {
   ].join('\r\n')
 }
 
-// Moves whole data frames from the front of `buffer` to `frames`; returns what is left.
-// Server frames are unmasked: two bytes, then an extended length for 126 and 127.
 function frames_take(buffer: Buffer, frames: WireFrame[], frames_count: number): Buffer {
   assert(frames.length <= frames_count, 'no more frames are read than were asked for')
 
@@ -111,7 +105,6 @@ function frames_take(buffer: Buffer, frames: WireFrame[], frames_count: number):
   return buffer
 }
 
-// One unfragmented text frame. A client must mask; a mask of zeros leaves the text as it is.
 function frame_masked(text: string): Buffer {
   const payload = Buffer.from(text, 'utf8')
   assert(payload.length > 0 && payload.length < 65536, 'a test message is short')

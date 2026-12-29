@@ -1,8 +1,3 @@
-// What fingers do on every control of the screen without meaning to press it: they come in from
-// the side, begin beside it and lift there, are joined by a second one, or are taken away by the
-// system. All of that together changes nothing. Then what is a press, though not a plain one:
-// each counts once at most, for what is under the finger, and what moved with it is back.
-
 import { pick } from '../../outside/chance'
 import type { Finger, Point } from '../../screen/finger'
 import { Hand } from '../../screen/hand'
@@ -34,14 +29,12 @@ class Fingers {
     return this.page.program.gone || this.page.closed
   }
 
-  // A point so far outside a control, on one side of it.
   beside(one: Element, [dx, dy]: Side, far: number): Point {
     const { left, top, width, height } = one.getBoundingClientRect()
     return { x: Math.round(left + width / 2 + dx * (width / 2 + far)),
       y: Math.round(top + height / 2 + dy * (height / 2 + far)) }
   }
 
-  // What is under a point, unless that is the control or something else to be pressed.
   plain_at(at: Point, one: Element): Element | null {
     const under = this.hand.document.elementFromPoint(at.x, at.y)
     const { width, height } = this.page.device.size
@@ -51,7 +44,6 @@ class Fingers {
     return under.closest(alive) === null ? under : null
   }
 }
-// What answers a finger by itself.
 const alive = 'button,a[href],input,textarea,select,summary,[role="button"],[role="tab"],' +
   '[role="separator"],[role="slider"],[tabindex="0"],.tl-container,[contenteditable="true"],label'
 
@@ -63,7 +55,6 @@ const down_at = async (it: Fingers, on: Element, at: Point): Promise<Finger | nu
   return null
 }
 
-// None of these is a press. Each says whether it could be made here.
 const idle: Readonly<Record<string, Idle>> = {
   'comes in from the side': async (it, one) => {
     const from = it.beside(one, pick(it.prng, sides), it.prng.between(12, 40))
@@ -101,7 +92,6 @@ const idle: Readonly<Record<string, Idle>> = {
   },
 }
 
-// These may be taken for a press, once, or for none.
 const presses: Readonly<Record<string, Idle>> = {
   'goes away and comes back': async (it, one) => {
     const finger = await down_at(it, one, it.hand.middle(one))
@@ -133,7 +123,6 @@ const presses: Readonly<Record<string, Idle>> = {
   },
 }
 
-// Where a part was moved by a finger, it says so itself.
 const placed = (hand: Hand): Map<Element, string> => {
   const own = ['transform', 'translate', 'top', 'left', 'height']
   return new Map([...hand.document.querySelectorAll('[style]')]
@@ -153,8 +142,6 @@ async function state_of(it: Fingers): Promise<State> {
 const controls_of = ({ prng, hand }: Fingers): Element[] =>
   mixed(prng, hand.pressables().filter((one) => one.closest('.tl-canvas') === null))
 
-// Tries them one after another, and looks once at the end. Where something came of it, each is
-// tried by itself again, until the one is found that does it.
 async function idle_all(it: Fingers): Promise<void> {
   const { world, prng, page } = it
   const before = await state_of(it)
@@ -175,7 +162,6 @@ async function idle_all(it: Fingers): Promise<void> {
   for (const [how, one] of tried) {
     if (it.gone || !it.hand.pressables().includes(one)) continue
     const once = await looked(it, how, one)
-    // What comes by itself comes without a finger too, and not each time there is one.
     if (once === null || await stirs(it, one)) continue
     if (it.gone || !it.hand.pressables().includes(one)) return
     if (await looked(it, how, one) === null || it.gone) continue
@@ -183,8 +169,6 @@ async function idle_all(it: Fingers): Promise<void> {
   }
 }
 
-// Whether something goes on there by itself, as on a page that listens and sends what it heard.
-// Now and then nothing comes for a moment, so it is looked at for some ten seconds.
 async function stirs(it: Fingers, one: Element): Promise<boolean> {
   for (let look = 0; look < looks_alone && !it.gone; look += 1) {
     if (await looked(it, null, one) !== null) return true
@@ -194,7 +178,6 @@ async function stirs(it: Fingers, one: Element): Promise<boolean> {
 
 type Seen = { readonly was: State; readonly is: State; readonly back: string | undefined }
 
-// What is otherwise after a touch, or after as long without one.
 async function looked(it: Fingers, how: string | null, one: Element): Promise<Seen | null> {
   const was = await state_of(it)
   const stood = placed(it.hand)
@@ -217,7 +200,6 @@ function told(
       is.text.slice(0, 900)}\n${page.device.name}, page ${page.number}`)
 }
 
-// How often each control was told of a click meanwhile.
 function clicks_heard(page: Page): { readonly counts: Map<Element, number>; stop(): void } {
   const { window } = page
   const counts = new Map<Element, number>()

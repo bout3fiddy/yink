@@ -9,8 +9,6 @@ import {
   microphone_taken, voice_record, type prime_events, type Recording, type VoiceSpent,
 } from './voice_record'
 
-// One object per open chat. Two instances may name the same board. Only a chat
-// with auto-send switched on calls auto_send. Its ear needs no address to choose a tap.
 type Stop = () => void
 type Listening = AutoSend & {
   readonly ear: {
@@ -31,8 +29,6 @@ type ChatScope = {
   close(): void
 }
 
-// Resolve only in tests of the new entry point. The device tests below also run
-// on a checkout that has only voice_record and TalkTake.
 async function open(clock: Time = time): Promise<ChatScope> {
   const path = './chat_scope'
   const api: { chat_scope(session: string, time: Time): ChatScope } = await import(path)
@@ -110,7 +106,6 @@ afterEach(async () => {
   for (const scope of scopes.splice(0)) scope.close()
   grants.length = 0
   recorders.length = 0
-  // Return the device's permission cache to the unasked state, as in voice_record.test.
   if (requests) await microphone_taken(time).catch(() => undefined)
   for (const [name, was] of saved) {
     if (was) Object.defineProperty(globalThis, name, was)
@@ -242,7 +237,6 @@ test('a pause ends one lifetime, a close ends the chat', async () => {
   sheet.resume()
   expect(sheet.signal).not.toBe(first)
   expect(sheet.signal.aborted).toBe(false)
-  // The event loop may already have taken a callback before it was cancelled.
   expect(queued.length).toBeGreaterThan(0)
   for (const run of queued.splice(0)) run()
   sheet.after(25, tick)
@@ -430,8 +424,6 @@ for (const restart of ['board', 'sheet']) {
   })
 }
 
-// The browser supplies audio and wakes a suspended context. The ear does the sampling,
-// batching, addressing and reading of the asynchronous model reply.
 class Context {
   state = 'suspended'
   resumes = 0

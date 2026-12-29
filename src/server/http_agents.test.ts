@@ -1,6 +1,3 @@
-// Who may end an agent at the route a board uses: the Mac's own person, never an agent's binding.
-// Method: drive `whiteboard_route` on a simulated registry.
-
 import { expect, test } from 'bun:test'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
@@ -105,15 +102,12 @@ test("a chosen level is let go when the replacement model does not offer it", as
   expect((await report({ agent: 'Claude', model: 'opus', effort: 'low' })).status).toBe(200)
   expect(await shown()).toEqual({ efforts: ['low', 'high'], effort: 'low' })
 
-  // A level chosen waits, and survives a report of the model at work still the same.
   expect((await want('high')).status).toBe(200)
   expect(await shown()).toMatchObject({ effort: 'low', wanted: 'high' })
   expect((await report({ agent: 'Claude', model: 'opus', effort: 'low' })).status).toBe(200)
   expect(await shown()).toMatchObject({ effort: 'low', wanted: 'high' })
   expect(thinking_wanted(session, fern.id)).toEqual({ model: 'opus', effort: 'high' })
 
-  // Whose host is replaced by one at a model that offers fewer: the level is let go, with its
-  // pick, and the chat read answers with a level the new model offers, or none.
   expect((await report({ agent: 'Claude', model: 'sonnet', effort: 'low' })).status).toBe(200)
   expect(await shown()).toEqual({ efforts: ['low'], effort: 'low' })
   expect(thinking_wanted(session, fern.id)).toBeUndefined()

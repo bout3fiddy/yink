@@ -1,6 +1,3 @@
-// Shared follow state: bounds, monotonic read merging, idempotent place/draft patches, eviction
-// and board pruning.
-
 import { expect, test } from 'bun:test'
 import { agents_shown_max } from './addressed'
 import {
@@ -40,7 +37,6 @@ test('place updates advance version once and ignore identical writes', () => {
     writer: writer_a,
   })
 
-  // Identical write from another tab does not bump version or echo.
   const same = follow_apply(first.state, {
     kind: 'place',
     board: board_a,
@@ -52,7 +48,6 @@ test('place updates advance version once and ignore identical writes', () => {
   expect(same.changed).toBe(false)
   expect(same.state.version).toBe(1)
 
-  // Switching boards resets omitted page/lane instead of carrying board_a's page over.
   const moved = follow_apply(first.state, { kind: 'place', board: board_b, writer: writer_b })
   expect(moved.changed).toBe(true)
   expect(moved.state.place.board).toBe(board_b)
@@ -72,11 +67,9 @@ test('only a covering board mark can retire a chat read', () => {
     writer: writer_a,
   }).state
 
-  // Lower marks never move backward.
   const stale = follow_apply(state, { kind: 'read', board: board_a, all: 2, writer: writer_b })
   expect(stale.changed).toBe(false)
 
-  // Whole-board lanes map merges monotonically across multiple lanes in one patch.
   const bulk = follow_apply(state, {
     kind: 'read',
     board: board_a,
@@ -91,7 +84,6 @@ test('only a covering board mark can retire a chat read', () => {
   })
   state = bulk.state
 
-  // Chats can outlive the agents shown on the board.
   for (let i = 1; i <= agents_shown_max + 4; i++) {
     state = follow_apply(state, {
       kind: 'read',
@@ -105,7 +97,6 @@ test('only a covering board mark can retire a chat read', () => {
   expect(Object.keys(state.reads[board_a]!.lanes)).toHaveLength(agents_shown_max + 6)
   expect(follow_state_valid(state)).toBe(true)
 
-  // Raising `all` past every lane mark prunes all covered lanes so the map collapses cleanly.
   const compacted = follow_apply(state, {
     kind: 'read',
     board: board_a,
@@ -144,7 +135,6 @@ test('drafts sync text, clear cleanly, and evict past follow_drafts_max', () => 
   expect(cleared.state.drafts[key]?.text).toBe('')
   expect(cleared.state.drafts[key]?.seq).toBe(2)
 
-  // Fill beyond follow_drafts_max: non-empty drafts survive and total stays bounded.
   state = cleared.state
   for (let i = 0; i < follow_drafts_max + 3; i++) {
     const id = i.toString(16).padStart(16, '0')

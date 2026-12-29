@@ -1,10 +1,3 @@
-// The small things this device remembers of how it was left: what has been read, which chat a
-// board is on, whether the chat is open, and how wide. A browser gives an address little room,
-// and one that is full refuses even these. Then the dashboards' saved answers, which the
-// computer gives again, make way; a draft or a recording never does. What still does not fit is
-// held by the page, so nothing seen or set comes undone while it is open, and the computer is
-// told once, with what fills the room, by the app's own names alone.
-
 import { assert } from '../shared/assert'
 import { telemetry_storage } from './telemetry'
 
@@ -16,7 +9,6 @@ export const feed_cache_prefix = 'yink.data-feed.v1.'
 const keys_max = 4096
 const local = (): Store => window.localStorage
 
-// What storage refused, by its key, until it takes it or another tab writes there.
 const held = new Map<string, string>()
 let told = false
 
@@ -82,7 +74,6 @@ function keys_of(store: Store): string[] {
   return keys
 }
 
-// Lets go of the dashboards' saved answers, but for `keep`. Whether there were any.
 export function feeds_drop(store: () => Store = local, keep?: string): boolean {
   try {
     const kept = store()
@@ -103,12 +94,10 @@ export function feeds_chars(store: () => Store = local, except?: string): number
     .reduce((sum, key) => sum + (kept.getItem(key)?.length ?? 0), 0)
 }
 
-// A key without the board, chat or page it is of: only the app's own words are left.
 export function key_family(key: string): string {
   return key.replace(/[._-]?(m-)?[0-9a-f]{8,}.*$/, '').replace(/[^\w.-].*$/, '')
 }
 
-// What takes the most room, and how much.
 export function storage_most(store: () => Store = local): { family: string; chars: number } {
   const sizes = new Map<string, number>()
 

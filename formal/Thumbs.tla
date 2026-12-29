@@ -1,8 +1,5 @@
 ------------------------------- MODULE Thumbs -------------------------------
 EXTENDS Naturals, FiniteSets
-\* An answer ends with questions. A thumb up or down is held on this device until
-\* Send, which sends those held, or Yes to all. Words typed before that carry
-\* them too. A send can be refused, or arrive with its receipt lost and be retried.
 CONSTANTS Questions, SendAll, DropHeld, FreshRetry, YesToRest
 VARIABLES phase, held, sent, kind, id, board
 vars == <<phase, held, sent, kind, id, board>>
@@ -36,15 +33,11 @@ Refuse == /\ phase = "flying" /\ board = {} /\ phase' = "open" /\ id < 3 /\ id' 
 Retry == /\ phase = "unsure" /\ phase' = "flying"
          /\ id' = IF FreshRetry /\ id < 3 THEN id + 1 ELSE id
          /\ UNCHANGED <<held, sent, kind, board>>
-\* The chat shows a message the board turned out to hold.
 Observe == /\ phase = "unsure" /\ board # {} /\ phase' = "answered"
            /\ UNCHANGED <<held, sent, kind, id, board>>
 Done == phase = "answered" /\ UNCHANGED vars
 Next == Tap \/ Untap \/ Send \/ All \/ Type \/ Heard \/ Unheard \/ Lose \/ Refuse \/ Retry \/ Observe \/ Done
-\* A receipt can be lost any number of times, not for ever: a retry is heard in the end.
 Spec == Init /\ [][Next]_vars /\ WF_vars(Retry) /\ SF_vars(Heard) /\ WF_vars(Observe)
-\* Send and words carry exactly the thumbs held: none is lost, no question left alone is a
-\* yes, and no question is told both.
 Honest == \A one \in board : one.kind \in {"thumbs", "words"} => one.said = held
 Single == \A a, b \in held : a.q = b.q => a = b
 Whole == \A one \in board : one.kind = "all" => one.said = Yes(Questions)

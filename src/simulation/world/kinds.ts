@@ -1,14 +1,8 @@
-// What kind of value each place in the answers holds. One that holds numbers, or one of a few words
-// of Yink's own such as a state, never holds anything else, whatever was sent to it. What the kind
-// of a place is comes from what it held before in the run: nothing is known of any address.
-
 import type { World } from './world'
 
 const inner = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
 
-// These hold an id, the name of something of others, or what somebody wrote, that may read like a
-// word of Yink's own.
 const named = new RegExp('(^| )(id|key|session|board|place|model|chosen|to_chat|recipe|' +
   'arranged #|muted_boards #|(listening|sleeping|agents|crew|named …)( #)?|who|' +
   '(\\w+_)?(name|title|label|text|message|question|note|draft|said|reply|output))$')
@@ -25,7 +19,6 @@ function own_words({ packs: { command } }: World): ReadonlySet<string> {
   return kept
 }
 
-// What stands on a board is whatever people and agents put there.
 const of_others = /^\/api\/(drawing\.json|whiteboard\/(native\/scene|take\/read))/
 const depth_max = 8
 
@@ -35,11 +28,9 @@ export class Kinds {
 
   constructor(private readonly world: World) {}
 
-  // What one address says, as the person is told.
   look(address: string, value: unknown): void {
     if (of_others.test(address)) return
     const release = this.world.release()
-    // Each release may hold things its own way.
     if (release !== this.release) this.kinds.clear()
     this.release = release
     this.walk(address.replace(/\?.*/, ''), value, 0)
@@ -63,7 +54,6 @@ export class Kinds {
       }
       return
     }
-    // One whose parts are of several kinds is no list of things alike.
     const several = new Set(value.filter((one) => one !== null).map((one) => typeof one)).size > 1
     if (!several) for (const one of value) this.walk(`${place} #`, one, depth + 1)
   }
@@ -76,7 +66,6 @@ export class Kinds {
     }
     if (before === kind) return
     this.kinds.set(place, kind)
-    // The id of a thing, where one that reads like a word came first.
     if (kind === 'words' && before === own_word_kind && is_id.test(String(value))) return
     this.world.finding('a place holds one kind of value', `another kind: ${place}`,
       `${place} held ${before} until now, and holds ${kind}.`,

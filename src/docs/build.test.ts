@@ -21,8 +21,6 @@ test('every command has its page', () => {
   for (const command of commands) expect(slugs).toContain(cli_slug(command))
 })
 
-// A link or picture on a page leads to a file that is there, and to a place that is in it. The
-// site's root is not looked into: the landing page and its media are the site's own.
 test('no link, picture or anchor leads nowhere', () => {
   const broken: string[] = []
 
@@ -44,7 +42,6 @@ test('no link, picture or anchor leads nowhere', () => {
   expect(broken).toEqual([])
 })
 
-// The search leads to a page, or to a section of one by its heading's id.
 test('every place the search leads to is there', () => {
   const entries = JSON.parse(fs.readFileSync(path.join(site, 'docs', 'search.json'), 'utf8')) as {
     href: string
@@ -66,7 +63,6 @@ test('every place the search leads to is there', () => {
   expect(missing).toEqual([])
 })
 
-// A help table set as preformatted text hid its meanings past a phone's edge (2026-12-12).
 test('a help table is rows, so a phone shows each meaning under its name; code stays code', () => {
   const page = read(cli_slug('whiteboard-edit'))
   const rows = page.match(/<dl class="rows help-rows">[\s\S]*?<\/dl>/g) ?? []

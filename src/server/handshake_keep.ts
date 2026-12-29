@@ -1,10 +1,3 @@
-// Keeps this Mac reachable from any network while the board runs, through its handshake server
-// (src/relay/worker.ts): the handshake server is asked of the phone book once and kept beside the
-// name; a listener on loopback takes what comes through it, treating every request as from
-// elsewhere (http.ts, relay_origin); and one connection to the handshake server, kept open, carries
-// visitors to that listener (relay_client.ts). Without a name from `yink install` nothing is
-// asked.
-
 import path from 'node:path'
 import type { App } from '../shared/app_pack'
 import type { Server } from '../runtime/serve'
@@ -17,25 +10,18 @@ export type HandshakeDeps = {
   readonly directory: string
   readonly names: Names
   readonly time: Time
-  // The build of the app this board serves, by its id, which the handshake server is told.
   readonly app: Promise<App>
-  // Opens the listener the handshake server's connection reaches, for requests from this origin.
   readonly listen: (relay_origin: string) => Promise<Server<unknown>>
   readonly log: (line: string) => void
-  // Whether this Mac can meet its devices itself (direct.ts): the handshake server is told, and
-  // then carries nothing of the board.
   readonly direct?: () => Promise<boolean>
 }
 
 export type HandshakeKeep = {
-  // The handshake server's address while this computer is connected to it: the QR may lead there.
   origin(): string | null
   servers(): Server<unknown>[]
 }
 
 const ask_again_ms = 60_000
-// Until install has named this Mac, the name is looked for often: install waits on the handshake
-// server.
 const look_again_ms = 5_000
 
 export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {

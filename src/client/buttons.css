@@ -1,36 +1,3 @@
-/*
-  The buttons. Every size comes from the 44 a finger needs, --control:
-
-    a word       main, action, quiet, danger   label type, no fill, 44 tall
-    a pill       pill, pill-quiet              a word that never changes: 44 tall, 16 each side
-    a yes        yes                           44 round, a thumb in green, on moss once said
-    an icon      icon, disc                    44 round; a disc drawn in it is 40
-    close        close                         44, a plain grey cross
-    send         send                          the one green disc: it sends
-    stop         stop                          a white stone of 36, a squircle, reaching 44
-                 stop-edged                    on a line, no stone: a squircle of 28 edged
-                                               in lead, reaching 44
-    play         play-edged                    Play on a line, stop-edged's twin: edged in
-                                               green, a green triangle in it
-    a row        row                           48, radius 14, no fill
-    a switch     .button__switch               46 by 28, in the row it turns on
-
-  A word's colour says what it does: green to do, underlined where it is the one to take on a
-  sheet, grey to leave, go elsewhere or fold, rose where it cannot be undone. Anything holding a
-  name or a count is a word, since it grows; a pill keeps only a word that never changes.
-
-  A sheet ends with .sheet-foot: a quiet word on the left, the one to take on the
-  right, both on the content edge. A sheet has one main: where its one to take stands elsewhere
-  on it, as the invite's Copy link, the Done that closes it is quiet.
-
-  This is the only stylesheet that gives a button its size, shape, type or resting colour.
-  Another places it, colours a state of it, as pressed or recording, draws a mark inside it
-  (an icon, a tick's ring), or turns the colours of a ground it lies on, as a green slip.
-  Each kind weighs one class, so a rule that places a button, which comes later, always wins.
-  Every button is a <Button kind> (button.tsx); buttons.test.ts holds it. Drawn on the
-  Board UX board, page "Buttons".
-*/
-
 .button {
   display: inline-flex;
   flex: none;
@@ -61,8 +28,6 @@
   flex: none;
 }
 
-/* Words. What shows may be shorter than 44: the word stands at the start of its target, or at
-   its end where it ends a line. */
 .button:where(
     [data-kind='main'],
     [data-kind='action'],
@@ -95,7 +60,6 @@
   opacity: 0.6;
 }
 
-/* Pills: a word that never changes, so it never outgrows its pill. */
 .button:where([data-kind='pill'], [data-kind='pill-quiet']) {
   height: var(--control);
   padding: 0 var(--pill-side);
@@ -120,8 +84,6 @@
   color: var(--lead);
 }
 
-/* Firm: the one deed a screen waits on, a word on green. Its corners turn a little, not round:
-   a pill would weigh on the screen (2026-12-12). */
 .button:where([data-kind='firm']) {
   height: var(--control);
   padding: 0 var(--pill-side);
@@ -137,8 +99,6 @@
   color: var(--lead);
 }
 
-/* Icons: 44 round. A disc drawn in one is 40, the stone a header's controls rest on; send's
-   is the one green disc. */
 .button:where(
     [data-kind='icon'],
     [data-kind='yes'],
@@ -173,7 +133,6 @@
   background-color: var(--ink-quiet);
 }
 
-/* Yes: a green thumb, on pale moss once it is said. It stays so while it is on its way. */
 .button:where([data-kind='yes']) {
   color: var(--green);
 }
@@ -195,9 +154,6 @@
   color: var(--ink-quiet);
 }
 
-/* Stop: the white stone that ends what an agent does, the evergreen square inside it. It turns
-   as a squircle, so set in the tray's corner it turns about the corner's own, as the person
-   asked; its press reaches the 44 around it. */
 .button:where([data-kind='stop']) {
   position: relative;
   width: var(--stone);
@@ -216,9 +172,6 @@
   content: '';
 }
 
-/* Stop on a line of the thread, where no tray holds a stone: on the page a white stone is a
-   tile with no edge. The square stands in a squircle drawn in a line, no fill and no shadow,
-   small enough for the line it ends, its press reaching the 44 around it. */
 .button:where([data-kind='stop-edged'], [data-kind='play-edged']) {
   position: relative;
   width: var(--mark);
@@ -230,7 +183,6 @@
   corner-shape: var(--corner);
 }
 
-/* Play stands where Stop will, edged in the green of the one to take. */
 .button:where([data-kind='play-edged']) {
   border-color: var(--green);
   color: var(--green);
@@ -242,7 +194,6 @@
   content: '';
 }
 
-/* Rows: a line of a list or a menu, 48 tall, its name in body type. */
 .button:where([data-kind='row']) {
   justify-content: flex-start;
   gap: 12px;
@@ -260,7 +211,6 @@
 }
 
 @media (hover: hover) {
-  /* A hover weighs nothing more, so a chosen row stays chosen under the pointer. */
   .button:where(
       [data-kind='icon'],
       [data-kind='yes'][aria-pressed='false'],
@@ -278,7 +228,6 @@
   }
 }
 
-/* The one switch: a pill, and a white stone that crosses it, green when on. */
 .button__switch {
   position: relative;
   flex: none;
@@ -310,8 +259,6 @@
   translate: 18px 0;
 }
 
-/* How a sheet ends: the quiet word on the left, the one to take on the right, each on the
-   content edge. Its words are 44 tall, so 12 under them is 24 under what shows. */
 .sheet-foot {
   display: flex;
   flex: none;
@@ -333,8 +280,6 @@
   }
 }
 
-/* Words in a sentence that are pressed: the sentence's own type, green and underlined, wrapping
-   as the words round them do. Padding on text widens its reach and leaves its line as it was. */
 .button:where([data-kind='word']) {
   display: inline;
   padding: 4px 0;
@@ -347,9 +292,6 @@
   text-underline-offset: 4px;
 }
 
-/* A place an answer links on its words (`chat_message.tsx`): the answer's own weight on a soft
-   sprout line. The place gone to now takes the word's weight on an evergreen line; one seen
-   goes back to ink on a quiet line, so what is left to look at stands out. */
 .button:where([data-kind='word'])[data-place] {
   font-weight: inherit;
   text-decoration-color: var(--sprout-pale);
@@ -367,8 +309,6 @@
   text-decoration-color: var(--ink-quiet);
 }
 
-/* A day of the week to paint: a letter, a share of its line. Painted days that meet join into
-   one stroke, square where they meet. */
 .button:where([data-kind='day']) {
   width: 100%;
   min-height: var(--control);
@@ -386,7 +326,6 @@
   border-end-end-radius: 0;
 }
 
-/* A day of a month: its number on a disc. */
 .button:where([data-kind='date']) {
   width: var(--control);
   height: var(--control);

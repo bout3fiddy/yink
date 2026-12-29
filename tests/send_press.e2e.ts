@@ -1,7 +1,3 @@
-// Send with the keyboard open. The iPhone gives no click for most presses there, so Send goes by
-// the finger's lift: once, however long it was held, if it rolled a little, or came down on the
-// edge beside the button. A finger drawn away sends nothing.
-
 import type { Page } from '@playwright/test'
 import { expect, test } from './journey'
 import { chat_open, field, send_button } from './whiteboard_board'
@@ -23,7 +19,6 @@ async function press(page: Page, from: Point, to: Point, held_ms: number) {
   }
 }
 
-// The browser's own clicks never come, as on the iPhone; those the page makes do.
 const clicks_swallowed = () =>
   addEventListener(
     'click',
@@ -64,7 +59,6 @@ test('one press sends typed words, held long, rolled or on the edge', async ({
       await expect(mine.filter({ hasText: words })).toHaveCount(1)
       await expect(field(ipad)).not.toBeFocused()
 
-      // The guard against lost clicks waits a quarter of a second: it sends nothing again.
       await ipad.waitForTimeout(400)
       await expect(mine).toHaveCount(index + 1)
     }

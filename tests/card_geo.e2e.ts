@@ -1,15 +1,10 @@
-// A card on the board: an agent asks for one by name, and both screens and the drawing an agent
-// fetches draw it with the board's round corners and its words inside.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { board_linked } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// The outline a screen draws for the card: a path whose corners are curves.
 const outline = (page: Page) =>
   page
     .locator('.tl-shape[data-shape-type="geo"] svg path')

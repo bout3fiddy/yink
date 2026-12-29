@@ -38,7 +38,6 @@ test('dropped replies, replay conflicts and expiry never create another wake', (
   expect(events.queue('sketch_notify', hash, 64, id(64), request(64))).toMatchObject(request(64))
   events = BoardEvents.open(disk)
 
-  // Leave an evictable slot. Without the watermark the retired request really would wake again.
   for (const state of ['received', 'updated'] as const) events.ack(id(1), state)
 
   const before = disk.read('events.state')
@@ -119,8 +118,6 @@ test('legacy outstanding events retain stable delivery and ACK identities across
   expect(BoardEvents.open(disk).outstanding()).toEqual([{ ...recovered, state: 'received' }])
 })
 
-// Requests made with the Interpret switch this board no longer has. Whatever state an upgrade
-// found them in, none is ever handed to a host, and none is lost from the record.
 test('interpret requests left from before the upgrade are closed unrun at open', () => {
   const disk = new SimulatedDisk()
   const interpret = (n: number, state: string) => ({
@@ -137,7 +134,6 @@ test('interpret requests left from before the upgrade are closed unrun at open',
   journal_write(disk, { events: saved, retired_through_ms: -1 })
   const before = disk.read('events.state')
 
-  // A crash while closing them leaves the journal as it was, and the next start closes them.
   disk.write_fault_armed = true
   expect(() => BoardEvents.open(disk)).toThrow(SimulatedCrash)
   expect(disk.read('events.state')).toEqual(before)
@@ -158,15 +154,12 @@ test('interpret requests left from before the upgrade are closed unrun at open',
     note,
   ])
 
-  // Closed is final: a host that was working on one cannot finish it, and a retry of its
-  // request is the old receipt's business, never a new request.
   expect(events.ack(id(1), 'received')).toBe('transition')
   expect(events.ack(id(2), 'updated')).toBe('transition')
   expect(events.replay('sketch_notify', hash, request(1))).toBe('conflict')
   expect(events.queue('sketch_notify', hash, 9, id(9), request(2))).toBe('conflict')
   expect(events.outstanding()).toEqual([note as never])
 
-  // Opening again finds nothing left to close, and writes nothing.
   expect(BoardEvents.open(disk).outstanding()).toEqual([note as never])
   expect(disk.read('events.state')).toEqual(after)
 })
@@ -200,7 +193,6 @@ test('an open request is told what the agent has moved on to; an ended one is no
     message: 'Drawing [shape:b]',
   })
 
-  // Told the same again, or told nothing, it stays as it is and nothing is written.
   expect(events.ack(sent.id, 'working', 'Drawing [shape:b]')).toMatchObject({
     message: 'Drawing [shape:b]',
   })

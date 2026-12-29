@@ -79,8 +79,6 @@ test('a stopped tidy writes nothing', async () => {
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
 })
 
-// The tidy ends at the silence limit before the supervisor's timer runs at that instant (#118).
-// Its process is gone by then, and its group is not signalled: the number may be another's (#125).
 test('a tidy that returns at its silence limit writes nothing', async () => {
   const folder = board(long(''))
   const time = new VirtualTime()
@@ -108,8 +106,6 @@ test('a tidy that returns at its silence limit writes nothing', async () => {
   owner.end()
 })
 
-// A child gone while a process it left in a group of its own holds its output: the old group is
-// not signalled, and the run still ends at the silence limit (#132).
 test('a tidy whose child is gone but whose output is held ends without a signal', async () => {
   const folder = board(long(''))
   const time = new VirtualTime()

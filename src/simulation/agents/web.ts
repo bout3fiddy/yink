@@ -1,8 +1,3 @@
-// The program that shows web pages to agents, `blood-browser`, as the `yink web-…` commands start
-// it: behind `sandbox-exec`, which every Mac has. The web is made up here. Its pages are long,
-// short, empty or broken, and the browser is slow, fails or never ends. What it printed is kept,
-// to be compared with what the command tells of it.
-
 import path from 'node:path'
 import { pick, pick_weighted, prng_named } from '../outside/chance'
 import type { Program } from '../outside/program'
@@ -31,11 +26,9 @@ const line = 'The band plays at nine, and the doors open an hour before. '
 const heading = (prng: Prng, at: number) =>
   `Evening ${at} – ${pick(prng, ['**Jazz**', 'Ñandú 🎷', '夜'])}`
 
-// Pages differ by their address, and are the same each time.
 type Page = (prng: Prng, whole: boolean, runs_code: boolean) => string
 const pages: readonly (readonly [Page, number])[] = [
   [(prng) => `# ${heading(prng, 1)}\n\n${line.repeat(prng.between(12, 1200))}`, 5],
-  // Its middle part is only a small piece of it.
   [
     (prng, whole) => `# ${heading(prng, 1)}\n\n${line.repeat(whole ? prng.between(30, 300) : 3)}`,
     3,
@@ -44,13 +37,10 @@ const pages: readonly (readonly [Page, number])[] = [
     (_, whole) => `${whole ? line.repeat(60) : ''}This website uses cookies.\n${line.repeat(12)}`,
     2,
   ],
-  // Nothing comes of its own code.
   [(_, __, runs_code) => (runs_code ? 'Something went wrong. Reload.' : line.repeat(40)), 2],
   [() => '', 1],
 ]
 
-// What a search found, with what is none of it: an address twice, one of the searcher's own, and
-// one of a private network.
 function found(prng: Prng): string {
   const others = ['https://duckduckgo.com/y.js?ad=1', 'http://192.168.0.1/', 'mailto:a@example.org']
   const hits = Array.from({ length: prng.below(26) }, (_, at) => {
@@ -92,7 +82,6 @@ function browses(world: World, program: Program): void {
     if (way === 'nothing') return end(0)
     if (what === 'screenshot') {
       const file = after('-o')!
-      // Whoever asked for it may have ended, and its folder with it.
       if (files.find_quietly(path.dirname(file), 0, 'look', true)?.node) {
         files.make_file(file, png_file(random, random.between(1, 90), random.between(1, 90)))
       }
@@ -113,7 +102,6 @@ export function web_install(world: World): void {
   const place = pick(prng, [
     `/usr/local/bin/${name}`, `${mac.home}/.npm/_npx/4f1c/node_modules/${packed}`, null,
   ])
-  // It runs only behind the other.
   if (place !== null) mac.install(place, { live: (program) => browses(world, program) })
   web_there.set(world, place !== null)
 }

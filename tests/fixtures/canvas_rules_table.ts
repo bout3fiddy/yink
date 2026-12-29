@@ -1,7 +1,3 @@
-// Shared table of canvas record authorization cases driven identically against the pure
-// functions in src/shared/canvas_rules.ts and against a real Board sync socket in
-// src/server/multiplayer_security.test.ts.
-
 import { picture_asset, type Picture } from '../../src/shared/board_picture'
 import { script_key } from '../../src/shared/board_script'
 import {

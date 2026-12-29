@@ -1,6 +1,3 @@
-// The parts of the drawing library that keep a drawing in step with a board, without those that
-// show it: the real store, schema and signals. The editor and its shapes on a screen are left out.
-
 import { react } from '@tldraw/state'
 import { createTLSchema } from '@tldraw/tlschema'
 import { useEffect, useMemo, useRef, useState } from './shim_react'
@@ -9,7 +6,6 @@ export * from '@tldraw/state'
 export * from '@tldraw/store'
 export * from '@tldraw/tlschema'
 export { uniqueId } from '@tldraw/utils'
-// Resolved by the packer to the editor's own files, one by one.
 export { createTLStore, defaultUserStore } from 'tldraw-editor/config/createTLStore.mjs'
 export { TAB_ID } from 'tldraw-editor/config/TLSessionStateSnapshot.mjs'
 export {

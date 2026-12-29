@@ -1,8 +1,5 @@
 ----------------------------- MODULE FirstPage -----------------------------
 EXTENDS Naturals
-\* Pages 1 and 2 exist. Zero means absent, 3 is a page deleted while away.
-\* The stage opens on the newest page, even when it shares a browser with
-\* a pen. The pen prefers the confirmed opening over a local bookmark.
 CONSTANTS LayOutFirst, UseBookmark, ResetTurn
 VARIABLES role, kept, front, phase, page
 vars == <<role, kept, front, phase, page>>

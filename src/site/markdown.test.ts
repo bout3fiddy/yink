@@ -1,6 +1,3 @@
-// The landing page's Worker gives an agent that asks for Markdown the page in Markdown, and anyone
-// else the page; and the Markdown holds every line the page keeps for agents in its own HTML.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import { page_markdown, wants_markdown } from './markdown'
@@ -108,7 +105,6 @@ test('only text/markdown named with a weight, and not below the page, asks for M
   expect(wants_markdown('')).toBe(false)
 })
 
-// The page keeps its words for agents in hidden HTML too; the Markdown says all of it and more.
 test('the Markdown holds every line the page keeps for agents', () => {
   const page = fs.readFileSync(new URL('../../site/index.html', import.meta.url), 'utf8')
   const markdown = fs.readFileSync(new URL('../../site/index.md', import.meta.url), 'utf8')

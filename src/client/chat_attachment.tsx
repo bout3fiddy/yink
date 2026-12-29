@@ -26,8 +26,6 @@ import { Button } from './button'
 
 export type Attachment = ReturnType<typeof use_attachment>
 
-// Once a panel has gone, the keyboard is where it was: in the words being written, or at the
-// button. Someone at the words by the time this frame comes keeps them.
 function focus_return(root: HTMLElement | null, editing: boolean): void {
   const field = root?.closest('.chat__composer')?.querySelector<HTMLElement>('.chat__field')
 
@@ -65,7 +63,6 @@ export function use_attachment(props: ChatProps) {
   const select = async () => {
     if (!editor) return
 
-    // Shapes go without a recording, and one that waits is not thrown away for them.
     if (composer.voice) return fail('Send or remove the recording before attaching shapes.')
 
     const current = ++ticket.current
@@ -85,7 +82,6 @@ export function use_attachment(props: ChatProps) {
     }
   }
 
-  // Why a picture was not attached, said where the next choice is made.
   const refuse = (message: string) => {
     fail(message)
     show(attached ? 'inspect' : 'menu')
@@ -97,7 +93,6 @@ export function use_attachment(props: ChatProps) {
 
     editing.current = document.activeElement?.id === 'chat-field'
 
-    // The Mac's screen only watches the canvas: a picture is all it has to attach.
     if (!attached && props.role !== 'draw') return picking.pick()
 
     show(attached ? 'inspect' : 'menu')
@@ -106,7 +101,6 @@ export function use_attachment(props: ChatProps) {
   return { ...state, gifs, editing, select, error, full: room <= 0, pictures_count, ...picking }
 }
 
-// What is attached, as the button shows and names it.
 function attached_read({ composer, threadless }: ChatProps, count: number) {
   const { selection } = composer
   const { pictures } = held_shown(composer, threadless)
@@ -121,7 +115,6 @@ function attached_read({ composer, threadless }: ChatProps, count: number) {
   return { attached: !!selection || !!crop, picture, label, pictures_count: pictures.length }
 }
 
-// What a message carries for a chosen file: of a GIF that moves, all its frames in order.
 async function file_draft(file: File, session: string, gifs: boolean): Promise<CropDraft> {
   const moving = gifs && file.type === 'image/gif' ? await gif_draft(file, session) : null
   return moving ?? picture_draft(file, session)
@@ -135,8 +128,6 @@ type PicturePanel = {
   gifs: boolean
 }
 
-// A picture from this device: a screenshot, a photo, a file. The system's own picker opens,
-// and what it returns is fitted and attached; the menu opens to say why if it cannot be.
 function use_picture(
   { composer, composer_props }: ChatProps,
   ticket: React.MutableRefObject<number>,
@@ -145,11 +136,9 @@ function use_picture(
   const file = useRef<HTMLInputElement>(null)
   const [active, prepare] = useState<number | null>(null)
   const preparing = active !== null
-  // A picture may be attached while a recording is made or held: they go as one message.
   const blocked =
     !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
 
-  // One more picture, or the reason the message cannot carry it.
   const add = (picture: CropDraft) => {
     try {
       composer.picture_add(picture)
@@ -160,8 +149,6 @@ function use_picture(
       panel.refuse(e.message)
     }
   }
-  // Several may be chosen at once: as many as the message has room for are attached, in the
-  // order chosen, and the menu says why the rest were not.
   const chosen = async (picked: readonly File[]) => {
     if (picked.length === 0 || blocked || preparing) return
 
@@ -195,7 +182,6 @@ function use_picture(
   const found = (image: HTMLImageElement, giphy: GifGiphy) =>
     giphy_add(ticket, free ? () => gif_found(image, composer_props.session, giphy) : null, add)
 
-  // A video goes to the board at once, and is held for the message as it arrives.
   const filmed = (picked: File) => {
     if (blocked) return
 
@@ -206,8 +192,6 @@ function use_picture(
   return { file, pick, chosen, found, filmed, add, preparing, blocked }
 }
 
-// One found on Giphy is on this page already, so nothing says that it is on its way. False when it
-// is not in the message.
 async function giphy_add(
   ticket: React.MutableRefObject<number>,
   draw: (() => Promise<CropDraft | null>) | null,
@@ -222,7 +206,6 @@ async function giphy_add(
   return true
 }
 
-// A picture held for the message is seen in its own row: on the button the clip stays a clip.
 export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
   return (
     <>
@@ -232,8 +215,6 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
   )
 }
 
-// The GIF button stands beside the clip, and its small panel over the field. It is no part of the
-// clip's own box, which holds the keyboard back: words are typed in the panel.
 function GifButton({ attachment }: { attachment: Attachment }) {
   const { gifs, found: take, editing, blocked, preparing, full } = attachment
 
@@ -242,7 +223,6 @@ function GifButton({ attachment }: { attachment: Attachment }) {
   return <GifPicker {...{ take, editing, focus_return }} disabled={blocked || preparing || full} />
 }
 
-// The button's face: the shapes attached, as a small picture where there is one, else a clip.
 function Face({ picture, shapes }: { picture: string | undefined; shapes: boolean }) {
   if (picture) return <img alt="" src={picture} />
 
@@ -323,8 +303,6 @@ type PictureInputProps = {
   filmed: (picked: File) => void
 }
 
-// The device's own library offers its pictures and its videos side by side, several at once:
-// the pictures go with one video, as a message carries them.
 function PictureInput({ file, chosen, filmed }: PictureInputProps) {
   return (
     <input
@@ -354,7 +332,6 @@ type InspectProps = {
   error: string
   remove: () => void
 
-  // With pictures attached, the ways to add one more, or that the message is full.
   more:
     | false
     | {
@@ -399,7 +376,6 @@ type ChoicesProps = {
   crop: () => void
   picture: () => void
 
-  // Whether a GIF moves in the chat, and is worth its name here.
   gifs: boolean
 }
 

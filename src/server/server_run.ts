@@ -1,7 +1,3 @@
-// The board's process: claim the data directory, open the saved board, and serve it. The
-// command line runs this, in the foreground for `serve` and in a background process for
-// `start`. Each way it can fail to start is returned, so the caller can report it plainly.
-
 import { license_read } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -83,13 +79,11 @@ export async function server_run(options: ServerRunOptions): Promise<ServerRunRe
   return result
 }
 
-// What working agents said of themselves, in the data directory beside the boards.
 const agents_kept = (file: HomeFile): Kept => ({
   read: () => file.setting_get('agents_state'),
   write: (text) => file.setting_set('agents_state', text),
 })
 
-// The boards, the machine's key and the paired devices, from the data directory; or why not.
 type Opened =
   | {
       registry: BoardRegistry
@@ -122,7 +116,6 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     const key = machine_key(disk)
     file = HomeFile.open(options.data_directory, { home, now_ms: registry.clock().now_ms() })
     const devices = Devices.open(file, registry.clock())
-    // Each agent's program is asked which models it offers; the one chosen is kept in agents.toml.
     const models = {
       ask: models_ask,
       save: agents_model_save,
@@ -154,12 +147,9 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
   }
 }
 
-// The workflows take up their open runs at the start, while their flag is on. A file that
-// cannot be read is left to be looked at: the boards start all the same.
 function workflows_open(registry: BoardRegistry, home: string): void {
   assert(path.isAbsolute(home), 'the switches are read from a definite place')
 
-  // Asked before each start, so a switch off holds from the next one, with nothing restarted.
   registry.workflows_on = () => feature_is_on('workflows', home)
 
   if (!registry.workflows_on()) return
@@ -173,8 +163,6 @@ function workflows_open(registry: BoardRegistry, home: string): void {
   }
 }
 
-// A start pressed as the board went down is taken up again. A file that cannot be read is said
-// when a page asks for it: the boards start all the same.
 function starts_open(registry: BoardRegistry, home: string): void {
   assert(path.isAbsolute(home), 'the switches are read from a definite place')
 
@@ -189,8 +177,6 @@ function starts_open(registry: BoardRegistry, home: string): void {
   }
 }
 
-// A deleted board's folder goes with its data. A folder that cannot be removed is left: the
-// board is deleted all the same, and its agents have left it.
 function folder_gone(home: string, id: string): void {
   try {
     folder_remove(home, id)
@@ -225,7 +211,6 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
     wake,
     machine_key: key,
     prepare_binding: binding_archive(options.data_directory, () => registry.bindings_live()),
-    // All interfaces: the iPad reaches the board over the local network.
     hostname: '0.0.0.0',
     static_files: options.static_files,
     pairing,
@@ -261,8 +246,6 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
     registry.close()
     return { kind: 'port_busy' }
   }
-  // Agents asleep have no process: the board keeps them on and starts one when it is asked.
-  // Opened once the server listens so recovery wakes reach a live port and port_busy spawns none.
   new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
   sweep_install(options.data_directory, registry, work, shared.voice_keep, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared) : null
@@ -275,9 +258,6 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
 
 type Server = Awaited<ReturnType<typeof server_start>>
 
-// The handshake server, which reaches this Mac from any network, is opened only where the board has
-// a tldraw key: without one the canvas is blank on any https address, the handshake server's as
-// well.
 function handshake_open(
   options: ServerRunOptions,
   shared: Omit<ServerOptions, 'port' | 'tls'> & { home_file: HomeFile },
@@ -286,19 +266,12 @@ function handshake_open(
   assert(path.isAbsolute(options.data_directory), 'the handshake server is kept beside the boards')
   const files = app_files(shared.static_files)
   const log = (line: string) => console.error(line)
-  // Made here, with the tally of how its meetings end kept beside the boards. Lines left by a
-  // server this process ran before are not this one's.
   direct_peers_forget()
-  // The home router is asked for ways in without the person's doing (their word, 2026-12-11:
-  // it happens by itself): a port of theirs is open to the internet only for as long as a
-  // device's meeting lasts. YINK_WAY_IN=0 asks the router for nothing.
   const asked = process.env.TLDRAW_SYNC_WAY_IN !== '0'
   const ways = new PortMap(port_map_deps(
     log, options.data_directory, shared.home_file, shared.registry.clock(),
   ))
   ways_held = ways
-  // What a computer that fell left open on the router is given back before anything is asked,
-  // and also where no more are to be asked for.
   void ways
     .recover()
     .then(() => (asked ? ways.look() : undefined))
@@ -327,7 +300,6 @@ function handshake_open(
   })
 }
 
-// The home router's ways in, for this process: given back when it stops.
 let ways_held: PortMap | null = null
 const ways_given_wait_ms = 500
 
@@ -353,7 +325,6 @@ function shutdown_install(
     phase = 'draining'
     const drained = work.close()
     const retired = direct_peers_forget()
-    // Each meeting gave its way in back as it ended: the router is given a moment to hear it.
     const given = ways_held?.close_all().catch(() => undefined)
     const { promise, resolve } = Promise.withResolvers<void>()
     const time = registry.clock()
@@ -383,8 +354,6 @@ function shutdown_install(
   }
 }
 
-// Once a minute the boards nobody has used for a while are closed (board_registry.ts), and the
-// bindings of hosts that have left their boards go. Each is done at the start too.
 const sweep_ms = 60_000
 
 function sweep_install(
@@ -414,9 +383,6 @@ function sweep_install(
   sweep()
 }
 
-// Retain private, immutable files across lost responses, while their terms are held. Never
-// recycle a pathname that an old listener might reopen. The bindings of terms no host holds go
-// before another is counted, so the bound is met only by as many hosts as boards.
 const bindings_count_max = 256
 
 function binding_archive(root: string, live: () => ReadonlySet<string>): PrepareBinding {
@@ -441,7 +407,6 @@ function binding_archive(root: string, live: () => ReadonlySet<string>): Prepare
   }
 }
 
-// Sixty-four random bits, so an id cannot be guessed from another or from the time.
 function board_id_random(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8))
   const id = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')

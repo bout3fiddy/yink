@@ -1,9 +1,3 @@
-// The stage renders what a host asks to see (`shared/board_render.ts`): some shapes with what
-// lies around them, or one area of the page, each shape with the box the canvas draws it in.
-// The request comes over the stage's sync connection and the answer goes back by POST. The
-// picture is drawn by the canvas itself, at a scale for its own box, and each box is the
-// canvas's own measure of its shape, so a text shape is as tall as its words wrap.
-
 import { Box, type Editor, type TLPageId, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
 import {
@@ -32,10 +26,8 @@ import { stage_lent_used } from './stage_lent'
 
 type Answering = (request: RenderRequest) => void
 
-// The stage of each board this page shows, once its canvas has mounted.
 const stages = new Map<string, Answering>()
 
-// A message the board sent over the sync connection. Only a render request is heard.
 export function render_heard(session: string, data: unknown): void {
   const { type, id, document_hash: hash, ...ask } = (data ?? {}) as Record<string, unknown>
   const asked = render_ask_read(ask)
@@ -71,8 +63,6 @@ async function picture_of(
 
   if (page === null) return { error: 'nothing_there' }
 
-  // Compute bounds, shape membership, and listed boxes in the view at rest so the answer
-  // matches the PNG drawn by toImage even when the stage is showing another native view.
   const layout = views.at_rest(() => {
     const named =
       'shapes' in request ? named_box(editor, page, request.shapes) : Box.From(request.area)
@@ -119,8 +109,6 @@ async function picture_of(
   }
 }
 
-// The page a picture is of: the named shapes' own, or the one named for an area, or else the
-// one this stage shows. Null for a page the board does not hold.
 function render_page(editor: Editor, request: RenderRequest): TLPageId | null {
   if ('shapes' in request) {
     const first = editor.getShape(request.shapes[0] as TLShapeId)
@@ -131,8 +119,6 @@ function render_page(editor: Editor, request: RenderRequest): TLPageId | null {
   return named === undefined ? editor.getCurrentPageId() : (editor.getPage(named)?.id ?? null)
 }
 
-// The named shapes' boxes together, with a margin, or why there is none. Shapes on a page other
-// than the first one's are missing from it.
 function named_box(editor: Editor, page: TLPageId, ids: readonly string[]): Box | RenderAnswer {
   const shapes = ids.map((id) => editor.getShape(id as TLShapeId))
   const missing = ids.filter((_, n) => {
@@ -142,7 +128,6 @@ function named_box(editor: Editor, page: TLPageId, ids: readonly string[]): Box 
 
   if (missing.length > 0) return { error: 'unknown_shapes', missing }
 
-  // What the view at rest hides is never in an agent's picture, so it cannot set its bounds.
   const shown = shapes.filter(
     (shape) => !shape_is_guest(shape!) && !editor.isShapeHidden(shape!),
   )
@@ -153,13 +138,9 @@ function named_box(editor: Editor, page: TLPageId, ids: readonly string[]): Box 
   const box = Box.Common(boxes).expandBy(render_margin_units)
   assert(boxes.length > 0 && box.w > 0 && box.h > 0, 'named shapes have a box with room in it')
 
-  // Shapes far apart, or far out on the page, make a box no picture is drawn of.
   return area_valid(box_plain(box)) ? box : { error: 'too_large' }
 }
 
-// Every non-guest, shown shape on the page whose drawn box meets `box`, in paint order.
-// Guest and hidden shapes stay invisible in agent PNG renders so untrusted or undrawn
-// shapes never reach an agent.
 function shapes_inside(editor: Editor, page: TLPageId, box: Box): TLShape[] {
   return painted(editor, page).filter((shape) => {
     if (shape_is_guest(shape) || editor.isShapeHidden(shape)) return false
@@ -174,7 +155,6 @@ function shapes_inside(editor: Editor, page: TLPageId, box: Box): TLShape[] {
   })
 }
 
-// A page's shapes back to front, each frame or group before what it holds, as the canvas paints.
 function painted(editor: Editor, parent: TLPageId | TLShapeId, into: TLShape[] = []): TLShape[] {
   for (const id of editor.getSortedChildIdsForParent(parent)) {
     const shape = editor.getShape(id)
@@ -188,7 +168,6 @@ function painted(editor: Editor, parent: TLPageId | TLShapeId, into: TLShape[] =
   return into
 }
 
-// The box a shape is drawn in: a block's card holds its head and line numbers too.
 function drawn_box(editor: Editor, shape: TLShape): Box | undefined {
   return block_card_box(editor, shape) ?? editor.getShapePageBounds(shape)
 }
@@ -198,7 +177,6 @@ function shape_listed(editor: Editor, shape: TLShape): RenderShape {
   return { id: shape.id, type: shape.type, ...box_plain(box) }
 }
 
-// To a thousandth of a page unit, which keeps an answer short.
 function box_plain(box: Box) {
   const rounded = (value: number) => Math.round(value * 1000) / 1000
   return { x: rounded(box.x), y: rounded(box.y), w: rounded(box.w), h: rounded(box.h) }
@@ -209,9 +187,6 @@ function document_records(editor: Editor) {
   return editor.store.allRecords().filter((record) => types.has(record.typeName))
 }
 
-// Resolves with the hash of the drawing on the canvas once it is the one the board asked about:
-// an edit written a moment ago may still be on its way here. If the person draws on meanwhile
-// it never will be, so the wait is bounded, and the drawing as it is then is rendered.
 function drawing_reached(editor: Editor, hash: string): Promise<string> {
   const now = () => document_hash(document_records(editor))
 

@@ -1,7 +1,3 @@
-// A project shares Home's overview, limited to its own boards and those of nested
-// projects. Below it, boards show their latest ask, two weeks of activity and how
-// many asks were done this week. Quiet boards fold into one line.
-
 import { useMemo, useState } from 'react'
 import { ask_days_count, type Ask } from '../shared/board_asks'
 import { projects_within, type BoardProject } from '../shared/board_project'
@@ -41,7 +37,6 @@ import {
 } from './workflow_view'
 
 type Props = {
-  // The project, or null when it is not listed, as when it was deleted.
   project: BoardProject | null
   sessions: SessionsState
   onChoose: (id: string) => void
@@ -182,7 +177,6 @@ type LinesProps = {
   onChoose: (id: string) => void
 }
 
-// The busy boards, a line each under heads.
 function Lines({ busy, asks, days, onChoose }: LinesProps) {
   return (
     <section className="work__boards" aria-label="Boards">
@@ -214,18 +208,13 @@ type LineProps = {
   row: BoardAsks
   latest: Ask | null
 
-  // Its asks on each of the last two weeks' days; none told is none had.
   days: readonly number[] | undefined
   quiet?: boolean
   onChoose: (id: string) => void
 }
 
-// The computer leaves out a board with no asks in two weeks: its days are all empty.
 const days_none: readonly number[] = Array.from({ length: ask_days_count }, () => 0)
 
-// One board: who worked there and its name, which opens it; its latest ask, left out on a
-// phone; its two weeks in bars; how many it had done this week. A quiet board's line is the
-// same, quieter, and names who asked last there, as nobody did this week.
 function Line({ row, latest, days, quiet = false, onChoose }: LineProps) {
   const { board, working, check, done } = row
   const now = asks_who([...working, ...check, ...done])
@@ -248,8 +237,6 @@ function Line({ row, latest, days, quiet = false, onChoose }: LineProps) {
   )
 }
 
-// The boards with nothing open and nothing done this week, folded into one line. Opened, each is
-// a board's line as above, quieter: who asked last, its latest ask, its two weeks, none done.
 type QuietProps = {
   rows: readonly BoardAsks[]
   asks: readonly Ask[]

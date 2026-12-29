@@ -1,10 +1,5 @@
-// A visual still being written: what is whole of it so far. An answer's text arrives as it is
-// written, so a visual's JSON is cut off somewhere. Each part is read once its last bracket is
-// in, and the page draws those, so a visual grows as its agent writes it.
-
 type Cut = { readonly end: number; readonly close: string }
 
-// Where the text can be cut and closed: after the last whole part, or before the parts began.
 function cut_last(text: string): Cut | null {
   const open: string[] = []
   let cut: Cut | null = null
@@ -22,7 +17,6 @@ function cut_last(text: string): Cut | null {
     else if (mark === '[') open.push(']')
     else if (mark === '}' || mark === ']') {
       if (open.pop() !== mark) return null
-      // A whole part, or the whole state: what holds it can be closed here.
       if (open.length >= 1 && open.length <= 2) {
         cut = { end: at + 1, close: [...open].reverse().join('') }
       }

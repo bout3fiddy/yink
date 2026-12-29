@@ -1,6 +1,3 @@
-// A tldraw history count includes stopping marks and local selection changes. Compare scene
-// diffs, not those entries, with the shared timeline. Inspect the pinned manager in place:
-// debug() copies the entire history, including for the tool strip's availability checks.
 import {
   isEqual,
   squashRecordDiffs,
@@ -25,7 +22,6 @@ type Manager = {
   getNumRedos(): number
 }
 
-// Don't walk an unlimited run of UI-only selections or coalesced batches on one tap.
 export const history_entries_max = 256
 
 export function history_manager(editor: Editor): Manager {
@@ -36,8 +32,6 @@ export function history_manager(editor: Editor): Manager {
   return history
 }
 
-// A marker can arrive between pen-down and pen-up, when the manager already counts the
-// pending create. Only a single, still-open stroke can be placed early this way.
 export function open_ink(manager: Manager) {
   if (manager.pendingDiff.isEmpty()) return null
 
@@ -68,7 +62,6 @@ export function scene_changed(diff: Diff): boolean {
   return false
 }
 
-// The first scene diff's depth in the original stack. Null means the scan limit, not empty.
 export function scene_depth(manager: Manager, direction: Direction, floor: number): number | null {
   const { undos, redos } = manager.stacks.get()
   let stack = direction === 'undo' ? undos : redos
@@ -86,8 +79,6 @@ export function scene_depth(manager: Manager, direction: Direction, floor: numbe
   return stack.head ? null : 0
 }
 
-// Mirror the pinned manager's single undo/redo batch: skip leading stops only if there is
-// no pending diff, then take consecutive diffs to the first stop. Never cross an agent step.
 export function local_batch(manager: Manager, direction: Direction, floor: number): Diff | null {
   const { undos, redos } = manager.stacks.get()
   let stack = direction === 'undo' ? undos : redos
@@ -114,8 +105,6 @@ export function local_batch(manager: Manager, direction: Direction, floor: numbe
   return null
 }
 
-// A local history diff replaces whole records. In particular, undoing a create must not
-// delete someone else's later version of the stroke. Pointer identity is the usual fast path.
 export function batch_current(editor: Editor, diff: Diff, direction: Direction): boolean {
   const undo = direction === 'undo'
   const present = undo ? diff.added : diff.removed

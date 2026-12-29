@@ -1,9 +1,3 @@
-// The app a handshake server serves: our own build, never a Mac's. Each build of ours is published
-// as a pack (app_pack.ts, release.yml) under its id; a handshake server fetches the one its Mac
-// names, checks that the files are the ones the id names, and keeps the pack in Cloudflare's store,
-// so it is fetched once. An id no build of ours has is shown as that, and the Mac's own pages are
-// never the answer.
-
 import {
   app_bytes_max,
   app_id,
@@ -26,13 +20,11 @@ export type AppStore = {
 
 export type AppEnv = {
   readonly APPS: AppStore
-  // Where the packs are published: a pack is <APP_RELEASES>app-<id>.pack.
   readonly APP_RELEASES: string
 }
 
 export type Pack = ReadonlyMap<string, Uint8Array>
 
-// The headers every answer of the handshake server's own carries, as it carries on the Mac's.
 export const handshake_headers: Readonly<Record<string, string>> = {
   'strict-transport-security': 'max-age=31536000',
   'x-frame-options': 'DENY',
@@ -49,11 +41,6 @@ const missing_max = 256
 const fetches_max = 20
 const fetch_window_ms = 60_000
 
-// What this copy of the handshake server holds, shared by every handshake server it runs, each
-// bounded whatever a Mac names: the builds in use, the last used kept longest; the names of builds
-// not found, each asked for again a minute on, as it may have been published since, and never
-// taking a build's place; how many builds are loading; and how many times the releases were asked
-// this minute.
 type Held =
   | { phase: 'loading'; done: Promise<Pack | null> }
   | { phase: 'cached'; pack: Pack }
@@ -65,8 +52,6 @@ const in_flight = new Set<{ id: string; superseded: boolean }>()
 
 export class Busy extends Error {}
 
-// The build by its id: held, or loaded if few are loading. Null for one never published; a
-// rejection (Busy, or a store that did not answer) is no answer, and the next visit asks again.
 export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack | null> {
   assert(app_id_pattern.test(id), 'a build is named by its digest')
   const found = held.get(id)
@@ -118,7 +103,6 @@ async function pack_load(env: AppEnv, id: string, now_ms: number): Promise<Pack 
   const key = `app:${id}`
   const kept = await env.APPS.get(key, { type: 'arrayBuffer', cacheTtl: 60 })
   const known = kept === null ? null : app_pack_decode(new Uint8Array(kept))
-  // The kept copy is checked as a fetched one is: the id is the whole of what makes it ours.
   if (known !== null && (await app_id(known)) === id) return pack_map(known)
 
   if (now_ms - counts.window_ms >= fetch_window_ms) {
@@ -135,10 +119,8 @@ async function pack_load(env: AppEnv, id: string, now_ms: number): Promise<Pack 
 
   const bytes = await body_bounded(answer, app_bytes_max)
   const files = bytes === null ? null : app_pack_decode(bytes)
-  // A pack whose files are not the ones its name says is no build of ours.
   if (files === null || (await app_id(files)) !== id) return null
 
-  // Kept while the visitor is already answered: a copy not kept is fetched once more, no worse.
   const keep = env.APPS.put(key, bytes!.buffer as ArrayBuffer, { expirationTtl: kept_seconds })
   keep.catch(() => undefined)
   return pack_map(files)
@@ -174,7 +156,6 @@ async function body_bounded(answer: Response, max: number): Promise<Uint8Array |
   return bytes
 }
 
-// The board's page from the build: marked as the Mac marks it, with our key on it.
 export function app_page(pack: Pack, app: App, cookie: string | null, head: boolean): Response {
   const index = pack.get('/index.html')
   if (index === undefined) return handshake_text(503, 'This build of Yink has no page.')
@@ -189,7 +170,6 @@ export function app_page(pack: Pack, app: App, cookie: string | null, head: bool
   return new Response(head ? null : page, { headers })
 }
 
-// One of the build's files. Those in /assets/ carry their content's hash in their name.
 export function app_file(pack: Pack, path: string, head: boolean): Response {
   const bytes = pack.get(path)
   if (bytes === undefined || path === '/index.html') return handshake_text(404, 'Nothing here.')
@@ -198,7 +178,6 @@ export function app_file(pack: Pack, path: string, head: boolean): Response {
   return new Response(head ? null : (bytes as Uint8Array<ArrayBuffer>), { headers })
 }
 
-// What a device not paired with the Mac sees at its handshake server, in a board's place.
 export function pair_first(): Response {
   assert(!kept_forget_script.includes('</script'), 'the script cannot end its own element')
   const html = `<!doctype html>
@@ -247,14 +226,11 @@ function app_valid(a: unknown): a is App {
   )
 }
 
-// The build the Mac's connection keeps, as the handshake server kept it: one, or none when it
-// cannot tell.
 export function app_said(kept: unknown[]): App | null {
   const apps = kept.filter(app_valid)
   return new Set(apps.map((a) => JSON.stringify(a))).size === 1 ? apps[0]! : null
 }
 
-// Whether any socket, in its kept state or a legacy raw build, named a direct build.
 export function direct_said(kept: unknown[]): boolean {
   return kept.some((item) => {
     if (typeof item !== 'object' || item === null) return false
@@ -263,8 +239,6 @@ export function direct_said(kept: unknown[]): boolean {
   })
 }
 
-// The state kept on the Mac's socket: { app, epoch }. Any socket without it returns null so the
-// worker closes the connection and the Mac reconnects cleanly at epoch 0.
 export function mac_state_said(kept: unknown[]): MacState | null {
   if (kept.length === 0) return null
   const states: MacState[] = []

@@ -1,6 +1,3 @@
-// What the lasso shows: its live green stroke, the trails it leaves fading, and an evergreen
-// outline over the shapes it would pick. Nothing here is written to the drawing.
-
 import './lasso.css'
 import { useEffect } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'

@@ -1,9 +1,3 @@
-// tldraw's licence check reports the page's address to tldraw's CDN for an evaluation key, as
-// the person's is (LicenseManager.maybeTrack: watermark-track.svg?…&url=<location.href>). A page
-// opened from a QR keeps its pairing code in its address, for an icon saved from it, and the
-// code is good for ten minutes and three devices: the report gets the address without its query
-// or fragment. Nothing else the page fetches is touched.
-
 import { assert } from '../shared/assert'
 
 const track_path = '/watermarks/watermark-track.svg'

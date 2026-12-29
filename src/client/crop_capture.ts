@@ -13,9 +13,6 @@ const costly = () => Error('Too much detail to capture. Choose a smaller area.')
 type Capture = 'crop' | 'selection'
 let rendering: Capture | 'available' = 'available'
 
-// tldraw's export walks the shapes of every page, not only the page in front, though it draws
-// only those asked for. Walking costs far less than drawing, so a board of many pages, each
-// within bounds, may hold several pages' worth.
 const board_shapes_max = 4 * page_shapes_max
 
 function too_costly(editor: Editor) {
@@ -23,8 +20,6 @@ function too_costly(editor: Editor) {
   return editor.getCurrentPageShapeIds().size > page_shapes_max || board > board_shapes_max
 }
 
-// Export only leaves. Passing a parent to tldraw expands it to all descendants; passing no
-// ids can mean the whole page. Neither is a safe substitute for an explicit region.
 function region_ids(editor: Editor, box: Box) {
   const candidates = editor.getCurrentPageShapeIds()
 
@@ -47,7 +42,6 @@ function region_ids(editor: Editor, box: Box) {
       }
     }
 
-    // Geometry can measure text, lines and strokes. Bound those inputs before asking for bounds.
     budget = props_budget(shape.props, budget)
     const bounds = editor.getShapeMaskedPageBounds(id)
 
@@ -70,8 +64,6 @@ function region_ids(editor: Editor, box: Box) {
   return ids
 }
 
-// Conservative UTF-8 and traversal budget, checked without serializing any shape. Native
-// props are JSON. Limit the traversal stack too, before adding another level or sibling.
 function props_budget(props: object, budget: number) {
   const stack: unknown[] = [props]
 
@@ -126,7 +118,6 @@ async function render(editor: Editor, ids: TLShapeId[], bounds: Box, scale: numb
   }
 }
 
-// Only the size and the pixels leave the page, whatever else the browser's encoder wrote.
 function pixels_base64(base64: string): string {
   const pixels = png_pixels_only(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))
 
@@ -166,7 +157,6 @@ export async function capture_crop(editor: Editor, session: string, screen: Box)
 export async function selection_preview(editor: Editor, selection: Selection) {
   const ids = selection.ids as TLShapeId[]
 
-  // A group's record alone has no visible ink; never expand the user's record scope for a preview.
   if (
     too_costly(editor) ||
     ids.some(

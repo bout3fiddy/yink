@@ -1,10 +1,3 @@
-// HomeFile.tla: one SQLite file (home.sqlite) for the Mac holding paired devices, owed
-// router ports and settings, mirrored to release 1.13.0's old files right after each commit
-// until accept. Each old file's SHA-256 stamp (NULL when absent) is kept in the `stamps`
-// table; on open, old files are read again only when a stamp differs, where the old files
-// win. Drives the real Devices, PortMap, profile, agents_kept, server_run and HomeFile
-// interfaces against temporary data directories.
-
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -25,10 +18,6 @@ import { profile_name_read, profile_name_write } from './profile'
 import { server_run } from './server_run'
 import { disk_open, envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
-// Exact interface the CODE role implements in src/server/home_file.ts.
-// SQLite tables: devices(digest, name, paired_ms, seen_ms), ports(id, address, port,
-// internal, via_by, gateway, local, mac, via_address, control, service, nonce, renew_at_ms,
-// since_ms), settings(key, value), stamps(name PRIMARY KEY, stamp TEXT).
 export type HomeOpenOptions = {
   readonly home?: string
   readonly now_ms?: number
@@ -85,7 +74,6 @@ const home_file_module = './home_file'
 const load_home_file = async (): Promise<HomeFileModule> =>
   (await import(home_file_module)) as HomeFileModule
 
-// Target signature widenings on existing modules so typecheck stays green before CODE runs.
 const devices_open = Devices.open as (
   store: Disk | DeviceStore, time?: VirtualTime,
 ) => Devices
@@ -161,7 +149,6 @@ function envelope_file(file: string, kind: 'devices' | 'agents', payload: string
   fs.writeFileSync(file, envelope_encode({ kind, label: '-', payload: bytes }), { mode: 0o600 })
 }
 
-// Release 1.13.0's ways_open.json reader/writer for round-trip tests.
 function legacy_ways_kept(directory: string) {
   const file = path.join(directory, ways_file)
   return {
@@ -173,7 +160,6 @@ function legacy_ways_kept(directory: string) {
   }
 }
 
-// Release 1.13.0's agents.state reader/writer (as in server_run.ts).
 function legacy_agents_read(directory: string): string | null {
   const bytes = disk_open(directory).read('agents.state')
   const decoded = bytes === null ? null : envelope_decode(bytes, 'agents')
@@ -188,7 +174,6 @@ function legacy_agents_write(directory: string, text: string): void {
   )
 }
 
-// Holds an ephemeral port so a test checking storage_damaged can never start a real server.
 async function run_expecting_damage(directory: string) {
   const blocker = net.createServer()
   await new Promise<void>((resolve) => blocker.listen(0, '0.0.0.0', resolve))
@@ -214,8 +199,6 @@ function inspect_tables(file: string) {
     db.close()
   }
 }
-
-// ---- Rules today's code already holds ----
 
 test('Devices.open refuses damaged devices.registry payloads as StorageError', () => {
   const bad_json = new SimulatedDisk()
@@ -309,8 +292,6 @@ test('profile_name_read and profile_name_write validate, persist and clear owner
   expect(profile_name_write(home_dir, '   ')).toBe('')
   expect(profile_name_read(home_dir)).toBeNull()
 })
-
-// ---- New HomeFile SQLite design (fail until CODE builds src/server/home_file.ts) ----
 
 test('HomeFile.open creates one private SQLite file with devices, ports and settings', async () => {
   const mod = await load_home_file()
@@ -411,13 +392,11 @@ test('old files are imported on open and read again only when a stamp differs', 
     ])
     expect(first.setting_get('agents_state')).toBe(kept_agents)
     expect(first.setting_get('profile_name')).toBe('Maya Lin')
-    // Importing never rewrites an existing old file.
     expect(fs.readFileSync(reg_file)).toEqual(reg_before)
   } finally {
     first.close()
   }
 
-  // While stamps still match, open must not re-import from old files (catches ReimportOnOpen).
   const db = sqlite_open(path.join(data_dir, 'home.sqlite'))
   try {
     db.prepare('UPDATE devices SET name = ? WHERE digest = ?').run('FromSqlite', old_digest)
@@ -432,11 +411,9 @@ test('old files are imported on open and read again only when a stamp differs', 
     second.close()
   }
 
-  // Corrupting a stamped devices.registry changes its stamp and is refused atomically.
   fs.writeFileSync(reg_file, 'corrupted garbage')
   expect(() => HomeFile.open(data_dir, { home: home_dir })).toThrow(StorageError)
 
-  // Replacing devices.registry with valid 1.13.0 data re-imports devices, keeping ports intact.
   const external = [{ digest: sha('from-113'), name: 'Fallback', paired_ms: 90, seen_ms: 90 }]
   envelope_file(reg_file, 'devices', JSON.stringify(external))
   const third = HomeFile.open(data_dir, { home: home_dir })
@@ -462,7 +439,6 @@ test('damaged legacy devices.registry is refused without committing home.sqlite'
     fs.mkdirSync(dir)
     envelope_file(path.join(dir, 'devices.registry'), 'devices', payload)
     expect(() => HomeFile.open(dir)).toThrow(StorageError)
-    // A second open must still refuse instead of silently starting empty.
     expect(() => HomeFile.open(dir)).toThrow(StorageError)
 
     const valid = [{ digest: sha('repaired'), name: 'iPad', paired_ms: 10, seen_ms: 10 }]
@@ -479,7 +455,6 @@ test('damaged legacy devices.registry is refused without committing home.sqlite'
 test('damaged home.sqlite is reported as StorageError and stops server_run cleanly', async () => {
   const { HomeFile } = await load_home_file()
 
-  // 1. Non-SQLite garbage bytes and server_run startup reporting.
   const garbage_dir = path.join(root, 'dmg-garbage')
   fs.mkdirSync(garbage_dir)
   fs.writeFileSync(path.join(garbage_dir, 'home.sqlite'), 'not a sqlite file')
@@ -487,7 +462,6 @@ test('damaged home.sqlite is reported as StorageError and stops server_run clean
   const started = await run_expecting_damage(garbage_dir)
   expect(started.kind).toBe('storage_damaged')
 
-  // 2. Truncated SQLite file, symlinked database and symlinked -wal companion.
   const trunc_dir = path.join(root, 'dmg-trunc')
   fs.mkdirSync(trunc_dir)
   HomeFile.open(trunc_dir).close()
@@ -513,7 +487,6 @@ test('damaged home.sqlite is reported as StorageError and stops server_run clean
 test('home.sqlite with bad schema or invalid rows is refused as StorageError', async () => {
   const { HomeFile } = await load_home_file()
 
-  // Missing required tables / wrong user_version.
   const empty_dir = path.join(root, 'dmg-schema')
   fs.mkdirSync(empty_dir)
   const empty = sqlite_open(path.join(empty_dir, 'home.sqlite'))
@@ -521,7 +494,6 @@ test('home.sqlite with bad schema or invalid rows is refused as StorageError', a
   empty.close()
   expect(() => HomeFile.open(empty_dir)).toThrow(StorageError)
 
-  // Missing stamps table.
   const stamp_dir = path.join(root, 'dmg-stamps')
   fs.mkdirSync(stamp_dir)
   HomeFile.open(stamp_dir).close()
@@ -530,7 +502,6 @@ test('home.sqlite with bad schema or invalid rows is refused as StorageError', a
   stamp_db.close()
   expect(() => HomeFile.open(stamp_dir)).toThrow(StorageError)
 
-  // Valid SQLite file containing a device row with a NULL name.
   const dev_dir = path.join(root, 'dmg-dev')
   fs.mkdirSync(dev_dir)
   HomeFile.open(dev_dir).close()
@@ -541,7 +512,6 @@ test('home.sqlite with bad schema or invalid rows is refused as StorageError', a
   dev_db.close()
   expect(() => HomeFile.open(dev_dir)).toThrow(StorageError)
 
-  // Valid SQLite file containing a port row pointing at a public gateway.
   const port_dir = path.join(root, 'dmg-port')
   fs.mkdirSync(port_dir)
   const port_store = HomeFile.open(port_dir)
@@ -587,8 +557,6 @@ test('PortMap writes each port row before asking router and keeps owed on SQL fa
     expect(router.ways.size).toBe(1)
     expect(store.ports_list()).toHaveLength(1)
 
-    // Inject a SQLite insert failure while replacing the same port: router is never asked,
-    // the old owed row stays committed, and ways_open.json stays unchanged.
     const ways_before_fail = fs.readFileSync(path.join(data_dir, ways_file), 'utf8')
     const blocker = sqlite_open(store.file)
     try {
@@ -622,7 +590,6 @@ test('PortMap writes each port row before asking router and keeps owed on SQL fa
 test('PortMap with HomeFile keeps owed rows on route change, refusal and replace', async () => {
   const { HomeFile } = await load_home_file()
 
-  // 1. UPnP route change preserves the old owed row so restart recovery releases it.
   const moved_dir = path.join(root, 'pm-moved')
   const moved_router = new Router(['upnp'])
   const s0 = HomeFile.open(moved_dir)
@@ -650,7 +617,6 @@ test('PortMap with HomeFile keeps owed rows on route change, refusal and replace
     s0_re.close()
   }
 
-  // 2. UPnP refusal preserves the old owed row; confirmed open replaces it atomically.
   const upnp = new Router(['upnp'])
   const s1 = HomeFile.open(path.join(root, 'pm-upnp'))
   try {
@@ -729,7 +695,6 @@ test('Devices, profile and port_map_deps persist through HomeFile across restart
     expect(profile_write(home_dir, '  Maya   Lin ', store)).toBe('Maya Lin')
     expect(profile_read(home_dir, store)).toBe('Maya Lin')
     expect(profile_read(home_dir, data_dir)).toBe('Maya Lin')
-    // Today's 1.13.0 readers see the mirrored files immediately.
     expect(profile_name_read(home_dir)).toBe('Maya Lin')
     const legacy = Devices.open(disk_open(data_dir))
     expect(legacy.paired(kept_token)).toBe(true)
@@ -742,7 +707,6 @@ test('Devices, profile and port_map_deps persist through HomeFile across restart
     store.close()
   }
 
-  // Raw tokens never reach home.sqlite; only digests do.
   const db = sqlite_open(path.join(data_dir, 'home.sqlite'))
   try {
     const rows = db.prepare('SELECT digest, name, seen_ms FROM devices').all()
@@ -773,12 +737,9 @@ test('Devices, profile and port_map_deps persist through HomeFile across restart
   }
 })
 
-// ---- Fallback to release 1.13.0 and re-upgrade round trips ----
-
 test('devices round trip across upgrade, downgrade to 1.13.0 and re-upgrade', async () => {
   const { HomeFile } = await load_home_file()
 
-  // 1. Release 1.13.0 pairs two devices in devices.registry.
   const { time, at } = device_clock()
   const start = Devices.open(disk_open(data_dir), time)
   at(1000)
@@ -786,7 +747,6 @@ test('devices round trip across upgrade, downgrade to 1.13.0 and re-upgrade', as
   at(2000)
   const t2 = start.pair(start.code(), 'Old iPhone')!
 
-  // 2. Upgrade to HomeFile: import, forget t1, rename/see t2, pair t3.
   let t3: string
   const up = HomeFile.open(data_dir)
   try {
@@ -803,7 +763,6 @@ test('devices round trip across upgrade, downgrade to 1.13.0 and re-upgrade', as
     up.close()
   }
 
-  // 3. Downgrade to 1.13.0: today's reader sees the mirrored registry, then writes to it.
   const back = Devices.open(disk_open(data_dir), time)
   expect(back.paired(t1)).toBe(false)
   expect(back.paired(t2)).toBe(true)
@@ -816,7 +775,6 @@ test('devices round trip across upgrade, downgrade to 1.13.0 and re-upgrade', as
   at(8000)
   const t4 = back.pair(back.code(), 'Fallback Mac')!
 
-  // 4. Re-upgrade: stamp differs so devices.registry wins; forgotten devices stay forgotten.
   const again = HomeFile.open(data_dir)
   try {
     const dev = devices_open(again)
@@ -830,7 +788,6 @@ test('devices round trip across upgrade, downgrade to 1.13.0 and re-upgrade', as
     again.close()
   }
 
-  // 5. Downgrade after forget_all: 1.13.0 admits no device.
   const cleared = Devices.open(disk_open(data_dir))
   expect(cleared.paired(t3!)).toBe(false)
   expect(cleared.paired(t4)).toBe(false)
@@ -842,7 +799,6 @@ test('ports round trip across upgrade, downgrade to 1.13.0 and re-upgrade', asyn
   const router = new Router(['upnp'])
   const kept = legacy_ways_kept(data_dir)
 
-  // 1. Release 1.13.0 leaves port 50_000 owed in ways_open.json.
   const old_map = new PortMap({ ...router.deps(), kept })
   await old_map.look()
   const w1 = await old_map.open(50_000, router.address)
@@ -850,7 +806,6 @@ test('ports round trip across upgrade, downgrade to 1.13.0 and re-upgrade', asyn
   router.silent = true
   await old_map.close_all()
 
-  // 2. Upgrade to HomeFile: imports 50_000 and leaves 50_001 owed too; both mirror to disk.
   const up = HomeFile.open(data_dir)
   try {
     expect(up.ports_list().map((row) => row.way.port)).toEqual([50_000])
@@ -867,7 +822,6 @@ test('ports round trip across upgrade, downgrade to 1.13.0 and re-upgrade', asyn
     up.close()
   }
 
-  // 3. Downgrade to 1.13.0: recovers both mirrored ports, then leaves 50_002 owed.
   router.silent = false
   const back_map = new PortMap({ ...router.deps(), kept })
   await back_map.recover()
@@ -880,7 +834,6 @@ test('ports round trip across upgrade, downgrade to 1.13.0 and re-upgrade', asyn
   router.silent = true
   await back_map.close_all()
 
-  // 4. Re-upgrade: changed ways_open.json stamp wins; HomeFile recovers 50_002 and mirrors [].
   router.silent = false
   const again = HomeFile.open(data_dir)
   try {
@@ -909,11 +862,9 @@ test('settings round trip (profile.json and agents.state) across 1.13.0 and Home
     gauged: {},
   })
 
-  // 1. Release 1.13.0 writes profile.json and agents.state.
   expect(profile_name_write(home_dir, 'Maya Lin')).toBe('Maya Lin')
   legacy_agents_write(data_dir, first_agents)
 
-  // 2. Upgrade: imports both, updates both, and mirrors them to 1.13.0's files.
   const up = HomeFile.open(data_dir, { home: home_dir })
   try {
     expect(profile_read(home_dir, up)).toBe('Maya Lin')
@@ -924,7 +875,6 @@ test('settings round trip (profile.json and agents.state) across 1.13.0 and Home
     up.close()
   }
 
-  // 3. Downgrade: today's readers see the mirrored changes, then today's writers update them.
   expect(profile_name_read(home_dir)).toBe('Nanda')
   expect(legacy_agents_read(data_dir)).toBe(mid_agents)
   const parsed_mid = kept_read({ read: () => legacy_agents_read(data_dir), write: () => undefined })
@@ -933,7 +883,6 @@ test('settings round trip (profile.json and agents.state) across 1.13.0 and Home
   expect(profile_name_write(home_dir, 'Fallback Name')).toBe('Fallback Name')
   legacy_agents_write(data_dir, back_agents)
 
-  // 4. Re-upgrade: changed stamps win; clearing mirrors back to 1.13.0.
   const again = HomeFile.open(data_dir, { home: home_dir })
   try {
     expect(profile_read(home_dir, again)).toBe('Fallback Name')
@@ -985,7 +934,6 @@ test('failed SQLite commits never mirror to old files', async () => {
       expect(() => store.setting_set('profile_name', 'Broken')).toThrow()
       expect(() => store.setting_set('agents_state', '{"broken":true}')).toThrow()
 
-      // Every old file stays byte-for-byte untouched when SQLite fails to commit.
       expect(fs.readFileSync(reg_file)).toEqual(before.reg)
       expect(fs.readFileSync(port_file)).toEqual(before.ports)
       expect(fs.readFileSync(agents_file)).toEqual(before.agents)
@@ -1025,8 +973,6 @@ test('crash after SQLite commit and before mirror rolls back to old files on reo
     store.close()
   }
 
-  // Simulate a crash right after SQLite committed an unconfirmed write + its expected stamp,
-  // before the mirrored old files on disk were replaced.
   const ghost_reg = envelope_encode({
     kind: 'devices',
     label: '-',
@@ -1053,7 +999,6 @@ test('crash after SQLite commit and before mirror rolls back to old files on reo
     db.close()
   }
 
-  // Reopen detects the stamp mismatch against the untouched old files, so the old files win.
   const recovered = HomeFile.open(data_dir, { home: home_dir })
   try {
     expect(recovered.devices_list()).toEqual([d1])
@@ -1077,7 +1022,6 @@ test('a failed mirror restores the committed rows, port ids and stamps', async (
     store.setting_set('agents_state', '{}')
     const before = stamps()
     const ports = store.ports_list()
-    // Refuse the rename for each domain while leaving SQLite and the old files writable.
     for (const file of ['devices.registry', ways_file, 'agents.state', 'profile.json']) {
       const dir = file === 'profile.json' ? home_dir : data_dir
       fs.mkdirSync(path.join(dir, file + '.tmp'))
@@ -1147,7 +1091,6 @@ test('a late import failure leaves every changed domain and stamp ready to retry
   file.setting_set('profile_name', 'Maya')
   file.close()
 
-  // 1.13.0 forgets a device and sets a name. Fail only the last import.
   Devices.open(disk_open(data_dir)).forget_all()
   profile_name_write(home_dir, 'Lin')
   const db = sqlite_open(file.file)
@@ -1229,7 +1172,6 @@ test('an oversized owner-name file does not stop Yink from starting', async () =
     expect(result.kind, label).toBe('port_busy')
   }
 
-  // Replacing a valid owner name with an oversized file clears the name on reopen.
   const replaced = path.join(root, 'profile-replaced')
   const replaced_home = path.join(replaced, 'home')
   fs.mkdirSync(replaced_home, { recursive: true })

@@ -1,7 +1,3 @@
-// What an agent is told of a drawing by the commands that read it, against the drawing as a page
-// opened on that board shows it, and what an edit left there, against what was written in it. What
-// a guest drew is left out: agents are not told of it until the person takes it over.
-
 import { record_hash, type SceneRecord } from '../../server/native_room_view'
 import type { RecordLike } from '../pen/ledger'
 import { settled, waited } from '../world/run'
@@ -14,13 +10,11 @@ type Box = { x: number; y: number; w: number; h: number }
 type Wrong = (what: string) => void
 
 const step_ms_max = 10_000
-// Words are shown up to a length, and so many of them for one region.
 const words_sure = 100
 const words_max = 40
 const found_max = 40
 const drawn = new Set(['page', 'shape', 'binding'])
 
-// The drawing of a board now, as a page has it that is in step, or null when no page can say.
 export async function drawing_now(world: World, board: string): Promise<Drawing | null> {
   const pens = pens_of(world)
   const open = pens.there().find((pen) =>
@@ -28,7 +22,6 @@ export async function drawing_now(world: World, board: string): Promise<Drawing 
   const pen = open ?? await pen_open(world, world.stage, board)
   if (pen === null) return null
   await waited(world, () => pen.settled || !pen.there, step_ms_max)
-  // What was changed a moment ago is on its way to the page.
   for (const wait_ms of [0, 20, 200, 2000]) {
     await settled(world, wait_ms)
     if (!pen.settled || pen.hash() !== await drawing_mark(world, board)) continue
@@ -47,7 +40,6 @@ export async function drawing_mark(world: World, board: string): Promise<unknown
 const of_guest = ({ meta }: RecordLike): boolean =>
   (meta as { guest?: unknown } | undefined)?.guest !== undefined
 
-// The strokes of a shape are told with their points written out.
 function plainly(record: RecordLike): unknown {
   const { props, ...rest } = record as RecordLike & { props?: Json }
   if (props === undefined) return rest
@@ -55,12 +47,10 @@ function plainly(record: RecordLike): unknown {
   return { ...rest, props: others }
 }
 
-// Lines are told as one, with a sign between them.
 const squashed = (text: string) => text.replace(/[\s/]+/g, ' ').trim()
 
 export function text_of(record: RecordLike): string {
   const { richText, text, name } = (record.props ?? {}) as Json
-  // A program may write one that has no form at all.
   const inside = (node: Json | null): string => typeof node?.text === 'string' ? node.text
     : !Array.isArray(node?.content) ? ''
       : (node.content as Json[]).map(inside).join(node.type === 'paragraph' ? '' : ' ')
@@ -78,7 +68,6 @@ function page_of(drawing: Drawing, record: RecordLike): string | null {
   return at?.typeName === 'page' ? at.id : null
 }
 
-// Where a shape is, for one whose place is plain to see: a box on its page that is not turned.
 function box_of(record: RecordLike): Box | null {
   const { type, parentId, rotation, x, y, props } = record as RecordLike & {
     x: number; y: number; props: Json
@@ -147,7 +136,6 @@ export function map_look(world: World, drawing: Drawing, map: Json, wrong: Wrong
       wrong(`${told.page} has ${count} shapes, told ${told.shapes}, in regions ${sum}`)
     }
     const words = told.regions.flatMap((region) => region.words)
-    // Of a part that shows numbers its title is told, which is no text of the drawing.
     const all = JSON.stringify(mine)
     for (const { word } of world.marks.in(words.join('\n'))) {
       if (!all.includes(word)) wrong(`${word} is not on ${told.page}`)
@@ -168,21 +156,17 @@ export function map_look(world: World, drawing: Drawing, map: Json, wrong: Wrong
   }
 }
 
-// `only` is the page it was asked to look on, if one was named.
 export function found_look(
   drawing: Drawing, map: Json, { find, only }: { find: string; only: string | undefined },
   wrong: Wrong,
 ): void {
-  // The map puts a slash where a new line begins, and finds that as well: here both are a blank.
   const asked = find.toLowerCase().split(/[\s/]+/).filter((word) => word !== '')
-  // A text that is long ends so in the map, and is found by it. A slash alone asks for nothing.
   if (asked.length === 0 || asked.some((word) => word.endsWith('…'))) return
   const found = map.found as { page: string; id: string; area: string }[]
   const holds = (text: string) => asked.every((word) => text.toLowerCase().includes(word))
   for (const { id, page, area } of found) {
     const held = drawing.get(id)
     if (held === undefined || of_guest(held)) wrong(`${id} is not there to be found`)
-    // One without words of its own is found by what it shows of a feed.
     else if (text_of(held) !== '' && !holds(text_of(held))) {
       wrong(`${id} says ${JSON.stringify(text_of(held))}`)
     } else if (page_of(drawing, held) !== page || page !== (only ?? page)) {
@@ -192,7 +176,6 @@ export function found_look(
       if (box !== null && !inside(box, area_read(area), 1)) wrong(`${id} is not at ${area}`)
     }
   }
-  // One that stands alone asks for a new line as well.
   if (found.length >= found_max || /(^|\s)\/(\s|$)/.test(find)) return
   for (const record of drawing.values()) {
     if (record.typeName !== 'shape' || of_guest(record) || record.type === 'group') continue
@@ -203,7 +186,6 @@ export function found_look(
   }
 }
 
-// A file that was put on a board shows the lines it says it does.
 export function shown_look(drawing: Drawing, file: string, told: Json, wrong: Wrong): void {
   const shape = drawing.get(told.shape as string)
   if (shape === undefined) return wrong(`${told.shape} is not on the board`)
@@ -213,8 +195,6 @@ export function shown_look(drawing: Drawing, file: string, told: Json, wrong: Wr
   if (missed !== undefined) wrong(`${told.shape} lacks the line ${JSON.stringify(missed)}`)
 }
 
-// What of an edit's values the board may write otherwise: words become rich text, a place among
-// others is the board's to give, and what a shape is tied to has the name the board gave it.
 const own = new Set(['id', 'index', 'typeName', 'text', 'start', 'end', 'segments', 'base_hash'])
 
 function given_look(sent: Json, held: RecordLike | undefined, id: string, wrong: Wrong): void {
@@ -233,7 +213,6 @@ function given_look(sent: Json, held: RecordLike | undefined, id: string, wrong:
 
 export function edit_look(drawing: Drawing, edit: Json, told: Json, wrong: Wrong): void {
   if (told.result !== 'written') return
-  // A page that is open there may have changed it since, such as a group with one shape left.
   const since = (held: RecordLike | undefined): boolean => held !== undefined &&
     (told.hashes as Json)?.[held.id] !== record_hash(held as SceneRecord)
   const ids = new Map((told.minted as { placeholder: string; id: string }[])

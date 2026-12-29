@@ -1,8 +1,3 @@
-// Each chat of a board keeps its own message and its own request, so a message that waits in one
-// chat never holds up another's composer. A board's one draft, as an earlier page kept it, is
-// given out to the chats it belongs to; a request that waits can be let go, and what it held
-// comes back to the field.
-
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { draft_empty, draft_key, send_prepare, type Draft } from './chat_delivery'
 import {
@@ -59,8 +54,6 @@ test('a message waiting in one chat leaves every other chat of the board free', 
   slot_keep(slot_get(session, pip.id), { ...draft_empty, pending: waiting })
   slot_release(slot_get(session, pip.id))
 
-  // Read again from the device, Pip's chat still holds its request; Moss's and the board's
-  // own hold none, and take words as ever.
   expect(slot_get(session, pip.id).view.draft.pending).toEqual(waiting)
   const other = slot_get(session, moss.id)
   expect(other.view.draft.pending).toBeNull()
@@ -69,8 +62,6 @@ test('a message waiting in one chat leaves every other chat of the board free', 
   expect(stored(moss.id)).toMatchObject({ text: 'Latency on the paired board', pending: null })
   expect(slot_get(session, undefined).view.draft.pending).toBeNull()
 
-  // Words from another device reach Moss's chat while Pip's request waits, and never the
-  // words of the chat whose request waits.
   draft_remote_apply(session, moss.id, 'From the iPad')
   expect(slot_get(session, moss.id).view.draft.text).toBe('From the iPad')
   draft_remote_apply(session, pip.id, 'Not over a waiting request')
@@ -82,7 +73,6 @@ test('the board’s one draft from an earlier page goes to the chats it was for'
   const board = { ...draft_empty, text: 'Half a thought', chat: moss.id, pending: to_pip }
   local.set(draft_key(session), JSON.stringify(board))
 
-  // Its words go to the chat they were written in, its request to the chat its words name.
   expect(draft_homes(board, joined, moss.id)).toEqual({ message: moss.id, request: pip.id })
   board_draft_split(session, joined, moss.id)
   expect(slot_get(session, moss.id).view.draft).toMatchObject({
@@ -92,8 +82,6 @@ test('the board’s one draft from an earlier page goes to the chats it was for'
   expect(slot_get(session, pip.id).view.draft).toMatchObject({ text: '', pending: to_pip })
   expect(stored()).toEqual({ text: '', include_sketch: false, pending: null })
 
-  // Written before the board had several chats, both are its first chat's; a request that
-  // names nobody goes with its words.
   const unnamed = { ...draft_empty, text: 'Hello', pending: send_prepare('Sent alone') }
   expect(draft_homes(unnamed, joined, pip.id)).toEqual({ message: moss.id, request: moss.id })
   expect(draft_homes(draft_empty, joined, pip.id)).toEqual({ message: null, request: null })
@@ -108,7 +96,6 @@ test('a request is never moved over one that already waits, and nothing is lost'
   expect(slot_get(session, pip.id).view.draft.pending).toEqual(first)
   expect(stored()?.pending).toEqual(second)
 
-  // An unreadable draft of the board is left as it is and holds up no chat.
   local.set(draft_key(session), '{ not json')
   slot_release(slot_get(session, undefined))
   board_draft_split(session, joined, moss.id)
@@ -132,7 +119,6 @@ test('a request let go hands back its words, without its chat’s name, and what
   expect(back).toMatchObject({ text: 'reply by voice\n\ntyped since', chat: moss.id, voice })
   expect(back.pending).toBeNull()
 
-  // A request made beside the field leaves the field's own attachment where it is.
   const crop = { session, png: 'AA', width: 1, height: 1 }
   const aside = request_returned({ ...field, crop, aside: true }, waiting, 'reply')
   expect(aside).toMatchObject({ crop, voice: undefined })
@@ -298,7 +284,6 @@ test('slot_text_append keeps waiting requests, words, attachments, and unreadabl
     pending: waiting,
   })
 
-  // Unreadable drafts are left untouched instead of throwing or overwriting.
   const name = draft_key(session)
   local.set(name, '{ broken')
   slot_release(slot_get(session, undefined))

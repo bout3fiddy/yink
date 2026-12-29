@@ -1,6 +1,3 @@
-// Where every mark, tick and word of a plot goes, from its rows and its size alone. Nothing here
-// draws or measures the page, so a layout is tested as plain numbers.
-
 import { assert } from '../shared/assert'
 import type { PlotScale, PlotUnit, SqlRow } from '../shared/data_feed'
 
@@ -13,13 +10,11 @@ export type Placed = {
   readonly anchor: 'start' | 'end' | 'middle'
 }
 
-// A letter of the small label role, wide enough that a word is never cut.
 const letter_px = 7
 const label_h = 18
 const hour_ms = 3_600_000
 
 export const word_w = (text: string) => Math.ceil(text.length * letter_px)
-// Text kept whole by code point inside its unit limit, with a mark when more was left out.
 export function cut_text(text: string, units_max: number): string {
   if (units_max <= 0) return ''
   if (text.length <= units_max) return text
@@ -31,8 +26,6 @@ export function cut_text(text: string, units_max: number): string {
   return `${head}…`
 }
 
-// A name in lines no wider than its room: broken between words, and a word too long for a line
-// of its own cut with an ellipsis. Two lines at most, so the last says when more was left out.
 export function name_lines(name: string, room: number): string[] {
   assert(room > 0, 'a name has room')
   const most = Math.max(2, Math.floor(room / letter_px))
@@ -53,7 +46,6 @@ export const cell_num = (row: SqlRow, key: string): number | null => {
 }
 export const cell_text = (row: SqlRow, key: string) => String(row[key] ?? '')
 
-// Room is given on a square-root or log scale to the crowded low end, as counts have.
 function bend(value: number, scale: PlotScale): number {
   if (scale === 'sqrt') return Math.sqrt(Math.max(0, value))
   if (scale === 'log') return Math.log10(Math.max(1, value))
@@ -138,7 +130,6 @@ function time_ticks(domain: Span, room_px: number): { value: number; text: strin
   at.setMinutes(0, 0, 0)
   at.setHours(step >= 24 ? 0 : Math.floor(at.getHours() / step) * step)
   const found: { value: number; text: string }[] = []
-  // Steps by the local clock, so a day that is an hour short still ticks at midnight.
   for (let turn = 0; turn < 64 && at.getTime() <= domain[1]; turn += 1) {
     const midnight = at.getHours() === 0
     const text = midnight
@@ -183,7 +174,6 @@ export function ticks_of(
     if (last && Math.abs(at - last.at) < room) continue
     ticks.push({ at, value, text: value_text(value, unit) })
   }
-  // On a scale of whole dollars none bears cents: $0, $5, $10.
   if (unit !== 'usd' || !ticks.every(({ value }) => Number.isInteger(value))) return ticks
   return ticks.map((tick) => ({ ...tick, text: `$${tick.value}` }))
 }
@@ -199,9 +189,6 @@ type Dot = {
   readonly quiet?: boolean
 }
 
-// Names the dots asked for, in their order, each beside its dot where no dot or earlier name is.
-// A quiet dot gives way: a name may lie over it.
-// One with no clear place goes unnamed: its name is a tap away.
 export function names_place(
   dots: readonly Dot[],
   named: readonly number[],
@@ -256,7 +243,6 @@ export function names_place(
   return placed
 }
 
-// Words at the ends of lines keep their order and a line's height between them.
 export function ends_apart(wanted: readonly number[], low: number, high: number): number[] {
   const order = wanted.map((y, index) => ({ y, index })).sort((a, b) => a.y - b.y)
   for (let k = 1; k < order.length; k += 1) {
@@ -279,7 +265,6 @@ export type Series = {
   readonly runs: readonly (readonly Point[])[]
 }
 
-// A series is broken where a row has no y, never drawn across what was not measured.
 export function series_of(
   rows: readonly SqlRow[],
   x: (v: number) => number,
@@ -306,7 +291,6 @@ export function series_of(
   }))
 }
 
-// A running count holds its value until the next one, so its line goes along, then up.
 export function path_of(points: readonly Point[], step: boolean): string {
   return points
     .map(({ x, y }, index) => {
@@ -351,7 +335,6 @@ export function nearest(
   return best
 }
 
-// Stretches of time in as few rows as keep them apart: each takes the first row that is free.
 export function rows_packed(
   spans: readonly { readonly from: number; readonly to: number }[],
   gap: number,

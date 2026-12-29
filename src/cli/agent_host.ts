@@ -1,10 +1,3 @@
-// `yink agent-host`: runs one agent for one board, from joining to leaving. It starts
-// Claude Code, or Codex for ChatGPT, as the person set it up (agents.toml), lets it choose its
-// name, joins the board under that name, and from then on passes the person's requests in and
-// its work and answers out, through the same join, listen and ack as any agent that joins from a
-// terminal. Each message goes to the selected agent, even while another step runs.
-// Stop on the board interrupts the agent; End, which revokes the member, ends it and the host.
-
 import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -165,22 +158,17 @@ const uptime_ms = () => Math.floor(uptime() * 1000)
 
 export { lines } from '../server/agent_lines'
 
-// The person's own ways to end a host run from a terminal. SIGTERM is any process's.
 const signals = ['SIGINT', 'SIGHUP'] as const
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
 type Ask = Extract<HostAction, { kind: 'ask' | 'unsure' }>
 
-// The board's own folder and shared parts.
 export type BoardPlace = {
   folder: string
   parts: string
   title: string
 }
 
-// What an agent is told when it starts, whatever program it is: Claude Code takes it as its
-// system prompt, Codex as its instructions, and agy before its first message. `prompt` is the
-// person's own (prompt.md), or none.
 export const host_system = (
   binding_file: string,
   board: BoardPlace | null,
@@ -216,7 +204,6 @@ export const host_system = (
     ...(draws ? [drawer_said(binding_file)] : []),
   ].join('\n\n')
 
-// What an agent with a drawer is told of it: what it is for, and the command that hands it work.
 function drawer_said(binding_file: string): string {
   return [
     'You have a drawer: a quick model that only draws, already holding the commands above, the',
@@ -236,8 +223,6 @@ function drawer_said(binding_file: string): string {
   ].join(' ')
 }
 
-// What an agent started from a workflow's Edit or Investigate panel is there for. The panel is
-// the board's chat for that agent alone: the person talks it through there, turn by turn.
 export function about_said(binding_file: string, { workflow, run }: WorkflowAbout): string {
   const read = `yink workflow-list --binding ${binding_file} --json`
   const change = `yink workflow-change --binding ${binding_file} --id ${workflow}`
@@ -286,7 +271,6 @@ function folder_said(board: BoardPlace): string[] {
   ]
 }
 
-// The membership command's options, for the fields a join or a revoke reads.
 const membership_options = (fields: Record<string, string>): Options => ({
   port: null,
   no_open: true,
@@ -330,18 +314,14 @@ export async function agent_host_main(args: string[]): Promise<number> {
     return refused(`usage_error: use agent-host ${usage}`)
   }
 
-  // What it carries on, takes or is for, each by its id.
   const about = host_about(values)
 
   if (typeof about === 'string') return refused(about)
 
-  // A model chosen on a board, for this start; else the agent's own, or its program's.
   if (values.model !== undefined && !model_pattern.test(values.model)) {
     return refused('usage_error: name the model as its program does, such as fable')
   }
 
-  // A host taking over the board place an agent holds, and the session it resumes on the next
-  // request: from a host on older code, its binding and --resume; or the agent's record asleep.
   const adopt = adopt_valid(session, values.adopt, values.resume)
 
   if (adopt === 'invalid') {
@@ -365,7 +345,6 @@ export async function agent_host_main(args: string[]): Promise<number> {
   const directory = path.join(data_directory(), 'agents')
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
 
-  // Of two hosts woken on one record, one takes it, and the other has nothing to do.
   if (adopt?.record !== undefined) {
     const claimed = sleep_claim(adopt.record)
     if (claimed === null) return 0
@@ -388,15 +367,11 @@ export async function agent_host_main(args: string[]): Promise<number> {
   return host.run()
 }
 
-// The chat it carries on, the run it takes or the workflow it is for, or the usage refused.
 function host_about(values: ReturnType<typeof host_args>): WorkflowAbout | null | string {
-  // A chat carried on is named by the id of the agent that began it.
   if (values.chat !== undefined && !member_id_valid(values.chat)) {
     return 'usage_error: name the chat to carry on by the id of the agent that began it'
   }
 
-  // A workflow's run this agent is started for alone, by its request id: it takes that run and
-  // nothing else, and ends once the run has.
   if (values.take !== undefined && !request_id_pattern.test(values.take)) {
     return 'usage_error: name the run to take by its request id'
   }
@@ -412,9 +387,6 @@ function host_about(values: ReturnType<typeof host_args>): WorkflowAbout | null 
     return 'usage_error: an agent for a run begins on its own'
   }
 
-  // A workflow's Edit or Investigate panel: the workflow it is about, and the run asked about.
-  // Its agent begins a chat or carries on one of the workflow's; a woken one is told by its
-  // record.
   const { workflow, run } = values
 
   if (workflow === undefined) return run === undefined ? null : 'usage_error: --run follows it'
@@ -430,8 +402,6 @@ function host_about(values: ReturnType<typeof host_args>): WorkflowAbout | null 
   return about
 }
 
-// The agent set up in agents.toml by its name, with the model and thinking level chosen for this
-// start, or why there is none.
 function agent_chosen(
   name: string | undefined,
   model: string | undefined,
@@ -452,8 +422,6 @@ function agent_chosen(
   return { ...named, model: model ?? named.model, effort }
 }
 
-// A binding of this board's, in the agents' folder, with a session id to resume; or a record of
-// one asleep there, which names its binding, session, model and level. Null for none.
 function adopt_valid(
   session: string,
   named_file: string | undefined,
@@ -512,21 +480,15 @@ type Place = {
   agent: AgentConfig
   directory: string
 
-  // The earlier chat the agent carries on, by the id of the agent that began it; none for a new
-  // chat.
   chat: string | undefined
 
-  // The model chosen on the board for this start, handed on with the place.
   model: string | undefined
 
-  // The place on the board this host takes over, and the session it resumes; none for a join.
   adopt: Adopt | undefined
 
-  // The workflow run it was started for alone, by its request id; none for an agent of the board.
   take?: string
   take_key?: string
 
-  // The workflow whose Edit or Investigate panel started it; none for an agent of the board.
   about?: WorkflowAbout | null
 }
 
@@ -535,18 +497,13 @@ type Adopt = {
   resume?: string
   model?: string
   effort?: Effort
-  // The record it was woken from, which the host takes before it starts.
   record?: string
   claimed?: SleepRecord
   leaving?: true
 
-  // The workflow it was started for, as its record says.
   about?: WorkflowAbout
 }
 
-// Hosts outlive a board restart. The listener rediscovers the board on each dial, so the
-// host must follow it too, even for an answer already in flight. Check a replacement server
-// before sending it any private headers. While it is still starting, let the caller retry.
 async function host_port(place: Place): Promise<number | null> {
   const directory = data_directory()
   const state = server_state_read(directory)
@@ -563,8 +520,6 @@ async function host_port(place: Place): Promise<number | null> {
   return port
 }
 
-// The name the person gave in Settings, read each time so a new one is used from their next
-// message on. None until they give one.
 function person_name(): string | null {
   const directory = data_directory()
   return profile_name_read(context_home(directory, path.join(home_root, 'data')), directory)
@@ -575,8 +530,6 @@ type Admission =
   | { phase: 'naming'; choose: (name: string) => void }
   | { phase: 'joined'; binding: Binding }
 
-// Rest waits for the current turn to finish and for a resumable session.
-// A sleeping program can be woken only with that session.
 type Thinker =
   | { phase: 'cold'; resume: null }
   | {
@@ -604,7 +557,6 @@ type AckStep =
   | { phase: 'backoff'; wait_ms: number }
   | { phase: 'settled'; status: number | null }
 
-// Only a missing response permits retry. A refusal is final, even on the first attempt.
 export function ack_after(attempt: number, status: number | null): AckStep {
   assert(attempt >= 1 && attempt <= ack_tries, 'bounded acknowledgement attempts')
   if (status !== null || attempt === ack_tries) return { phase: 'settled', status }
@@ -627,13 +579,9 @@ class AgentHost {
   private readonly question_posts = new Map<string, Promise<void>>()
   private readonly hydrating = new Map<string, Hydration>()
   private thinker: Thinker = { phase: 'cold', resume: null }
-  // How much the agent has left, as its program says, and what the board was last told of it.
   private readonly gauges: GaugesRead = {}
   private gauges_told = ''
 
-  // The agent's helpers at work, as its program last listed them; when it began a turn of its
-  // own, going on from what one brought back, with no request in hand; and what the board was
-  // last told of both. The agent works while any of these is so, though its request has ended.
   private helpers: Helper[] = []
   private own_ms: number | null = null
   private helpers_told = JSON.stringify(helpers_none)
@@ -642,11 +590,8 @@ class AgentHost {
     return 'engine' in this.thinker ? this.thinker.engine : null
   }
 
-  // The drawer and the jobs the agent hands it.
   private drawer: Lane | null = null
 
-  // Drawers started for one delegated drawing while the kept one is busy, and ended
-  // with it: none stays behind.
   private readonly spares: Lane[] = []
   private readonly drawings = new Map<string, Drawing>()
   private port_server: http.Server | null = null
@@ -670,10 +615,8 @@ class AgentHost {
     return this.exit !== 'running'
   }
 
-  // The program never echoed the naming message: it would answer no request (HostCore).
   private unechoed = false
 
-  // The board's folder, and what the agent has been told from it.
   private board_saved: BoardPlace | null = null
   private get board(): BoardPlace | null {
     const board = this.board_saved
@@ -688,23 +631,18 @@ class AgentHost {
   private readonly told_agent: Told = { phase: 'first', pages: new Set() }
   private brief: BriefWrite | null = null
 
-  // Only while all is quiet: a page note or a tidy of AGENTS.md at a time.
   private last_page: string | undefined
   private quiet_since_ms = performance.now()
 
-  // The host keeps its workflow's place until the board has its ending.
   private run_phase: 'none' | 'taken' | 'settled' = 'none'
 
-  // How many times in a row its program was stopped soon after it started, and came back.
   private returns = 0
 
-  // How many times it was stopped in work of its own since the board last asked it something.
   private own_cuts = 0
   private note: NoteRun | TidyRun | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: performance.now(), count: 0 }
 
-  // Idle lifecycle: helper shedding, thinker hibernation, and safe retirement.
   private readonly idle_policy: IdlePolicy = idle_policy_from_env()
   private readonly idle_tick_ms = idle_tick_from_env()
   private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
@@ -761,7 +699,6 @@ class AgentHost {
         ? await this.join(await this.name_chosen(taken, title, earlier, elsewhere), taken)
         : this.adopted(adopt, roster?.members ?? [])
 
-    // A place not taken over stays the handing host's: it goes on with it.
     if (joined === null) {
       if (adopt === undefined) this.end(1, 'could not join')
       else {
@@ -804,8 +741,6 @@ class AgentHost {
     return new Promise<number>(() => {})
   }
 
-  // Started for a workflow's run, it asks to take it before it listens: only the first agent
-  // to ask takes it (formal/Workflows.tla). True for an agent of the board.
   private async run_take(): Promise<boolean> {
     const { take, agent } = this.place
     assert(this.admission.phase === 'joined', 'a run is taken by a member')
@@ -823,8 +758,6 @@ class AgentHost {
     return status === 200
   }
 
-  // Only an acknowledged ending or the board's own record of it ends a workflow host.
-  // An exhausted HTTP attempt alone would discard its binding and the answer still owed.
   private run_end() {
     if (this.run_phase !== 'settled' || !this.core.idle() || this.acks.size > 0) return
     assert(this.place.take !== undefined, 'only a run agent ends with its run')
@@ -849,7 +782,6 @@ class AgentHost {
     void this.leave_and_end(wanted.code, wanted.why)
   }
 
-  // A missing workspace must never send a task into an unrelated directory.
   private board_open(title: string | null): BoardPlace | null {
     const { session } = this.place
 
@@ -864,7 +796,6 @@ class AgentHost {
     }
   }
 
-  // Remembered paths never become additional grants.
   private folders_also(): string[] {
     const board = this.board
 
@@ -873,7 +804,6 @@ class AgentHost {
     return [board.parts]
   }
 
-  // Any configured engine (Claude, Codex or Antigravity) may run a drawer.
   private draws(): boolean {
     return this.place.agent.drawer !== undefined
   }
@@ -966,7 +896,6 @@ class AgentHost {
       claude.exits((code) => {
         const live = run.grant.live
         run.exited()
-        // The exit itself can cross the quiet deadline and start a replacement.
         if (live && this.claude === claude) void this.claude_gone(code)
       })
       return () => {
@@ -990,7 +919,6 @@ class AgentHost {
     this.listener?.sleeping(false)
   }
 
-  // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
   private claude_read(message: Record<string, unknown>) {
     if (this.ending) return
     const id = this.claude?.resume_id() ?? null
@@ -1016,10 +944,8 @@ class AgentHost {
 
     if (this.thinker.phase === 'rest_pending') this.engine_rest()
 
-    // An agent started for a run ends with it, once its answer is on the board.
     if (this.run_phase !== 'none') return this.run_end()
 
-    // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
     this.quiet_since_ms = performance.now()
     this.last_activity_ms = now
@@ -1040,10 +966,6 @@ class AgentHost {
     await this.leave_and_end(1, 'claude exited')
   }
 
-  // Its program was stopped from outside, by a kill meant for another or a Mac short of memory.
-  // Its place on the board and its conversation are kept: it goes on with what it had in hand,
-  // or with the work of its own that ended with it. On 2026-12-23 one agent's pkill ended five
-  // others on five boards, and all their work stood still until the person asked why.
   private claude_returned(): boolean {
     assert('engine' in this.thinker, 'only a program that ran is gone')
     const { engine } = this.thinker
@@ -1062,8 +984,6 @@ class AgentHost {
     return true
   }
 
-  // This host was stopped from outside. Its place is kept, and its work marked, in the record of
-  // one asleep: the board starts a host on it at once when it holds a request, else when asked.
   private async host_stopped(signal: string) {
     this.cancel_leave()
     const id = this.thinker_resume()
@@ -1107,7 +1027,6 @@ class AgentHost {
     for (let attempt = 0; attempt < 3; attempt++) {
       const fields: Record<string, string> = { session, label: name, out: this.binding_file }
 
-      // A chat is carried on by another than the one that began it, so never by its own name.
       if (this.place.chat !== undefined && this.place.chat !== name) fields.chat = this.place.chat
 
       let joined = await membership_command('join', membership_options(fields))
@@ -1137,8 +1056,6 @@ class AgentHost {
     return null
   }
 
-  // The place a host on older code handed over: its binding, and its thinker's session, which
-  // wakes on the next request as a hibernated one does. Null when the place is gone.
   private adopted(adopt: Adopt, members: readonly BoardMember[]): string | null {
     assert(this.admission.phase === 'initial', 'a joined host cannot take over a second binding')
     this.admission = { phase: 'adopting' }
@@ -1162,7 +1079,6 @@ class AgentHost {
     return member.label
   }
 
-  // The drawer starts lazily on first drawing, in the board's folder, and sheds when idle.
   private drawer_ensure(): Lane | null {
     if (!this.draws()) return null
 
@@ -1227,7 +1143,6 @@ class AgentHost {
     return engine
   }
 
-  // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
   private lane_start(spare: boolean): Lane | null {
     const core = new DrawerCore(() => crypto.randomUUID())
     const said = spare ? 'spare drawer' : 'drawer'
@@ -1290,7 +1205,6 @@ class AgentHost {
     if (at >= 0) this.spares.splice(at, 1)
   }
 
-  // A spare is ended as soon as its drawing is: its program and all it started.
   private lane_end(lane: Lane, why: string) {
     assert(lane.spare, 'only a spare is ended while its agent stays')
     this.log(`spare drawer ended: ${why}`)
@@ -1298,13 +1212,10 @@ class AgentHost {
     lane.worker.stop()
   }
 
-  // Every drawer now running, the kept one first.
   private lanes(): Lane[] {
     return [...(this.drawer === null ? [] : [this.drawer]), ...this.spares]
   }
 
-  // The drawer for a delegated drawing: the kept one when it is free, else a spare of
-  // its own while there is room for one, so a quick drawing never waits behind a long one.
   private lane_for_drawing(): Lane | null {
     const kept = this.drawer_ensure()
     const pick = lane_pick(kept === null ? null : kept.core.idle(), this.spares.length)
@@ -1331,7 +1242,6 @@ class AgentHost {
     this.log(`drawer: step ${id} ${text}`)
   }
 
-  // The drawer answers only the agent that handed it this job.
   private drawer_ended(action: Extract<DrawerAction, { kind: 'done' | 'handed_up' }>) {
     const drawing = this.drawings.get(action.id)
     this.drawings.delete(action.id)
@@ -1357,8 +1267,6 @@ class AgentHost {
     waiting?.({ code: action.failed ? 'draw_failed' : 'drawn', answer: action.text })
   }
 
-  // A drawing the agent did not wait on: done, it is said on the board in the agent's name;
-  // handed up or failed, the agent is told, in a message of the host's own, to draw it itself.
   private loose_ended(action: Extract<DrawerAction, { kind: 'done' | 'handed_up' }>) {
     if (action.kind === 'done' && !action.failed) {
       void this.say(action.text).then((status) => {
@@ -1378,7 +1286,6 @@ class AgentHost {
     this.act(this.core.own(text))
   }
 
-  // The answer to a message of the host's own, said on the board in the agent's name.
   private async said_own(text: string) {
     const status = await this.say(text)
 
@@ -1387,7 +1294,6 @@ class AgentHost {
     await this.brief_write()
   }
 
-  // The port the agent's own drawings come in by: whiteboard-draw finds it beside the binding.
   private port_open() {
     const token = crypto.randomUUID()
     const server = http.createServer((request, response) => {
@@ -1408,8 +1314,6 @@ class AgentHost {
     this.port_server = server
   }
 
-  // A drawing the agent waits on is answered to it. One it does not wait on is answered at
-  // once, as handed over: the agent goes on, and the drawing is said on the board when done.
   private port_draw({ text, wait }: PortAsk, answer: (answer: PortAnswer) => void) {
     const drawer = this.lane_for_drawing()
 
@@ -1430,11 +1334,8 @@ class AgentHost {
     this.lane_pace(drawer, true)
   }
 
-  // The listener runs in this process, so an agent costs one runtime, not two.
   private listen() {
     void this.thinking_report()
-    // What its program said while it chose its name, before the board knew it, is told now,
-    // and told again each time it listens anew, as a board that restarted has forgotten it.
     this.gauges_told = ''
     void this.gauges_report()
     const born_ms = performance.now()
@@ -1451,7 +1352,6 @@ class AgentHost {
       this.log(`listener failed: ${error.stack ?? error.message}`)
       return 'listener_failed'
     }
-    // One that was stopped and replaced is gone already, as far as the host knows.
     void listener.ended.catch(failed).then((reason) => {
       if (this.listener !== listener) return
       this.listener_gone({
@@ -1465,8 +1365,6 @@ class AgentHost {
   private listener_gone(gone: ListenerGone) {
     if (this.ending) return
 
-    // A clean stop removes server.json. Let an idle host leave a wake record then.
-    // After a crash, or while work or an answer is owed, keep the same host and retry.
     if (
       gone.reason === 'daemon_gone' &&
       this.run_phase === 'none' &&
@@ -1489,7 +1387,6 @@ class AgentHost {
     }, after_ms)
   }
 
-  // Hydrate the original request before handing it to the agent, even mid-turn.
   private request(request: HostRequest) {
     if (
       this.ending ||
@@ -1554,8 +1451,6 @@ class AgentHost {
       ...(viewing_folder !== undefined && { viewing_folder }),
     }
     this.act(this.core.request(enriched))
-    // A lost POST may have reached the board. Keep listening for the choice and reuse the
-    // same key on redelivery so that even a choice made in the meantime survives.
     for (const [key, question] of this.questions) {
       if (question.event === request.id && question.phase === 'retry') {
         void this.question_ask({ kind: 'unsure', id: request.id, key })
@@ -1576,7 +1471,6 @@ class AgentHost {
     }
   }
 
-  // The requests of a turn sent together share one read of the vendor's history.
   private async recall(id: string) {
     const agent = { ...this.place.agent, folder: this.folder }
     this.reading ??= saved_run(agent, this.thinker.resume, this.grant)
@@ -1597,14 +1491,11 @@ class AgentHost {
     this.thinker_pace(true)
   }
 
-  // Each request's acknowledgements go in order, one at a time. A refusal ends this attempt.
-  // The answer itself stays in the core for the next delivery.
   private ack_queue(action: Ack) {
     const prior = this.acks.get(action.id) ?? Promise.resolve()
     const sent = prior.then(() => this.ack_send(action))
     this.acks.set(action.id, sent)
 
-    // Kept only until sent: one for each request ever answered grew for the host's life.
     const settled = () => {
       if (this.acks.get(action.id) === sent) this.acks.delete(action.id)
       this.run_end()
@@ -1656,7 +1547,6 @@ class AgentHost {
     }
   }
 
-  // A question before acting is put on the request in hand, for the person to answer there.
   private async question_ask(action: Ask) {
     const event = action.kind === 'unsure' ? action.id : this.core.in_hand().at(-1)
     if (event === undefined) return this.question_answered(action.key, false)
@@ -1677,7 +1567,6 @@ class AgentHost {
       }
       const status = await this.host_post('question', { event, ...asked })
 
-      // A replacement or choice may arrive before the POST response.
       if (this.ending || this.questions.get(action.key) !== question) return
 
       assert(question.phase === 'posting', 'only an outstanding question receives a status')
@@ -1698,9 +1587,6 @@ class AgentHost {
     await sent
   }
 
-  // Questions on a request the board no longer asks them on: when it ends, is stopped, or takes
-  // a newer question. Each is answered no, so whoever asked goes on; kept, the person could
-  // never answer it, and the host never slept again.
   private questions_drop(event: string, why: string) {
     for (const [key, on] of this.questions) {
       if (on.event !== event) continue
@@ -1711,7 +1597,6 @@ class AgentHost {
     }
   }
 
-  // An answer goes to whichever asked: a key is the agent's or the drawer's, never both.
   private question_answered(key: string, allow: boolean) {
     this.act(this.core.answer(key, allow))
     this.thinker_pace()
@@ -1722,8 +1607,6 @@ class AgentHost {
     }
   }
 
-  // Words said on the board in the agent's name, under no request: the board takes them at
-  // the say route as whiteboard-say sends them.
   private async say(message: string): Promise<number | null> {
     const binding = this.binding
 
@@ -1736,8 +1619,6 @@ class AgentHost {
     return answer.kind === 'answer' ? answer.status : null
   }
 
-  // The model and level the person chose, from this request on. The program takes a level only
-  // as it starts, so it is ended between turns and resumed in the same session at the new one.
   private thinking_take(wanted: ThinkingWanted | undefined) {
     const { agent } = this.place
 
@@ -1753,15 +1634,12 @@ class AgentHost {
     this.engine_rest()
   }
 
-  // The program ends quietly, to start again on the session it was in when next it is written
-  // to. One at work finishes its turn first, and one asleep wakes at the new level anyway.
   private engine_rest() {
     const thinker = this.thinker
     if (!('engine' in thinker)) return void this.thinking_report()
 
     const { engine } = thinker
     const id = engine.resume_id() ?? thinker.resume
-    // Helpers live in the program: one at work is let finish first.
     if (this.core.busy() || this.helpers_busy() || id === null) {
       thinker.phase = 'rest_pending'
       return
@@ -1775,7 +1653,6 @@ class AgentHost {
     void this.thinking_report()
   }
 
-  // The board is told how the agent thinks, so the chat shows it and offers the others.
   private async thinking_report() {
     const { name, model, effort } = this.place.agent
     const body = {
@@ -1787,7 +1664,6 @@ class AgentHost {
     if (status !== null && status !== 200 && status !== 404) this.log(`thinking unsaid: ${status}`)
   }
 
-  // Whether the line changed the helpers at work or the agent's own turn; the board is told.
   private helpers_line(message: Record<string, unknown>): boolean {
     const before = JSON.stringify([this.helpers, this.own_ms])
     const now_ms = Date.now()
@@ -1796,7 +1672,6 @@ class AgentHost {
       this.helpers = helpers_of_tasks(message.tasks, now_ms)
     }
 
-    // Claude goes on by itself when a helper's work comes back: no request holds that turn.
     const joined = this.admission.phase === 'joined'
     if (message.type === 'assistant' && joined && !this.core.busy() && this.own_ms === null) {
       this.own_ms = now_ms
@@ -1818,15 +1693,12 @@ class AgentHost {
     return this.helpers.length > 0 || this.own_ms !== null
   }
 
-  // The helpers are gone with the program that ran them.
   private helpers_gone() {
     this.helpers = []
     this.own_ms = null
     void this.helpers_tell()
   }
 
-  // The board is told the agent's helpers as they change. One that could not be told is told
-  // again shortly, so the board never keeps an agent at work that has finished.
   private async helpers_tell() {
     const body = helpers_report(this.helpers, this.own_ms)
     const said = JSON.stringify(body)
@@ -1846,7 +1718,6 @@ class AgentHost {
     }, 5000)
   }
 
-  // agy says how much of the plan is left only when asked, as its own command: asked once a turn.
   private agy_plan() {
     const words = this.place.agent.start.split(/\s+/u)
     const [program, ...rest] = words
@@ -1891,7 +1762,6 @@ class AgentHost {
     })
   }
 
-  // The board is told how much the agent has left when a turn ends and it has changed.
   private async gauges_report() {
     const body = gauges_of(this.gauges)
     const said = JSON.stringify(body)
@@ -1903,9 +1773,6 @@ class AgentHost {
     if (status !== null && status !== 200 && status !== 404) this.log(`gauges unsaid: ${status}`)
   }
 
-  // The status of one of the host's own requests to the board, or null when it is unreachable.
-  // Started from a workflow's panel, its chat is kept with the workflow, by the id of the agent
-  // that began it, so the panel shows it again.
   private async about_kept() {
     const { about, chat, session } = this.place
     const binding = this.binding
@@ -1932,7 +1799,6 @@ class AgentHost {
     return answer.kind === 'answer' ? answer.status : null
   }
 
-  // The board's chat says when the person stops a request or answers a question.
   private chat_seen(items: readonly ChatSeen[], complete: boolean) {
     if (this.ending) return
     for (const item of items) {
@@ -1964,8 +1830,6 @@ class AgentHost {
     this.leave_if_done()
   }
 
-  // What the agent is told of the board after a request's words: the brief with the first, and
-  // the note of each page the first time it works there.
   private context_for(request: HostRequest, said: Told): string | null {
     const board = this.board
 
@@ -1997,7 +1861,6 @@ class AgentHost {
     return told.length === 0 ? null : told.join('\n\n')
   }
 
-  // The brief, written from the board itself: one at a time, and once more if asked meanwhile.
   private async brief_write(): Promise<void> {
     if (this.brief !== null) {
       this.brief.phase = 'dirty'
@@ -2039,7 +1902,6 @@ class AgentHost {
     }
   }
 
-  // Notes run independently of chat, with their own model and no tools.
   private back_office_start() {
     const { agent } = this.place
     if (agent.notes === undefined || this.board === null || agent_speaks(agent) === 'agy') return
@@ -2073,7 +1935,6 @@ class AgentHost {
 
     if (this.notes_hour.count >= notes_per_hour_max) return
 
-    // A file that cannot be shortened safely must not consume every quiet moment.
     const before = tidy_wanted(board.folder)
     if (before !== null && before !== this.tidy_failed) {
       this.notes_hour.count++
@@ -2104,15 +1965,12 @@ class AgentHost {
     })
   }
 
-  // Periodic invisible lifecycle check: shed idle helpers, hibernate thinker, or retire safely.
   private idle_start() {
     const timer = setInterval(() => void this.idle_tick(), this.idle_tick_ms)
     timer.unref()
     this.grant.own(() => clearInterval(timer))
   }
 
-  // While a turn waits silently on a long-running child job (like CI or tests), keep the board
-  // told what it is waiting on and for how long so the person can tell live work from a hang.
   private heartbeat_start() {
     const timer = setInterval(() => this.heartbeat_tick(), this.heartbeat_ms)
     timer.unref()
@@ -2171,8 +2029,6 @@ class AgentHost {
     return idle_verdict_valid(answer.body) ? answer.body : null
   }
 
-  // Asleep, an agent has no process: the host leaves its record for the board (agent_sleep.ts),
-  // which starts a host on it again when it is asked, and goes, keeping its place on the board.
   private sleep_now(board: 'connected' | 'offline' = 'connected') {
     const id = this.thinker_resume()
     if (this.ending || id === undefined || this.binding === null || this.local_busy()) return
@@ -2204,8 +2060,6 @@ class AgentHost {
       ...(about && { about }),
       ...(leaving && { leaving: true as const }),
     })
-    // A server starting concurrently may have scanned for sleepers before this write.
-    // Reclaim the record and reconnect unless a successor already took it.
     if (board === 'offline' && server_state_read(data_directory()) !== null) {
       if (sleep_claim(sleep_file(this.binding_file)) !== null) return
     }
@@ -2220,8 +2074,6 @@ class AgentHost {
 
     if (this.place.adopt?.leaving === true) return this.leave_if_done()
 
-    // Woken by a request another agent took, or taken over from a host of older code, and quiet
-    // since: asleep again.
     if (this.thinker.phase === 'hibernated') {
       if (this.listener?.quiet(this.idle_tick_ms)) this.sleep_now()
       return
@@ -2267,8 +2119,6 @@ class AgentHost {
     }
   }
 
-  // Leave the record of one asleep that still owes the board a finished answer, so a host the
-  // board starts delivers it and then leaves. False when there is no such record to leave.
   private sleep_leaving(code: number, why: string): boolean {
     if (this.binding === null || this.ending) return false
 
@@ -2289,8 +2139,6 @@ class AgentHost {
     if (this.leave_try !== null) return
     if (fs.existsSync(sleep_file(this.binding_file))) return
 
-    // A finished answer the board may not have must not go with the binding: keep the place
-    // and leave the record of one asleep, which delivers it and then leaves.
     if (this.work_busy()) {
       if (this.sleep_leaving(code, why)) return
       this.leave_wanted = { code, why }
@@ -2303,7 +2151,6 @@ class AgentHost {
     try {
       result = await leave(this.place, this.binding, attempt.abort.signal)
     } catch {
-      // The board's data directory may already be gone; still exit cleanly.
       result = attempt.abort.signal.aborted ? 'cancelled' : 'unreached'
     } finally {
       if (this.leave_try === attempt) this.leave_try = null
@@ -2325,7 +2172,6 @@ class AgentHost {
     this.end(code, why, result === 'left' ? 'removed' : 'kept')
   }
 
-  // The binding goes with the host, unless it is kept for the host taking over.
   private end(code: number, why: string, binding: 'removed' | 'kept' = 'removed') {
     if (this.ending) return
 
@@ -2340,7 +2186,6 @@ class AgentHost {
   }
 }
 
-// Said on the board by an agent whose program does not speak to the host as it expects.
 export function unechoed_said(agent: AgentConfig): string {
   const program = path.basename(agent.start.split(/\s+/u)[0]!)
   return [
@@ -2349,8 +2194,6 @@ export function unechoed_said(agent: AgentConfig): string {
   ].join(' ')
 }
 
-// What a step of the drawer's came back with when it failed, cut short: each failed step is
-// seconds the person waited, so the log says why.
 function step_failed(message: Record<string, unknown>): string | null {
   if (message.type !== 'user') return null
 
@@ -2369,7 +2212,6 @@ function step_failed(message: Record<string, unknown>): string | null {
   return null
 }
 
-// A drawer running: the kept one, or a spare started for one drawing and ended with it.
 type Lane = {
   worker: Worker
   run: WorkerRun
@@ -2378,10 +2220,8 @@ type Lane = {
   spare: boolean
 }
 
-// A spare draws one simple drawing: past this it is ended, and the agent takes the drawing.
 const spare_ms_max = 180_000
 
-// What an agent has been told of the board so far.
 type Told = { phase: 'first' | 'briefed'; pages: Set<string> }
 
 type ChatSeen = {
@@ -2470,8 +2310,6 @@ async function members(place: Place, signal?: AbortSignal) {
   return { members: members as BoardMember[], revision }
 }
 
-// The earlier chat the agent carries on, as it reads it before it names itself. A chat that
-// cannot be read is carried on unread.
 async function earlier_read(
   place: Place,
   joined: readonly BoardMember[],
@@ -2496,7 +2334,6 @@ async function earlier_read(
   }
 }
 
-// The host leaves the board when it ends on its own, so no chip is left for an agent gone.
 type LeaveResult = 'left' | 'unreached' | 'cancelled'
 
 async function leave(
@@ -2525,7 +2362,6 @@ async function leave(
 
 type Listing = { names: Map<string, string> }
 
-// The person's boards, by id with their names.
 async function sessions_read(port: number): Promise<Listing | null> {
   const answer = await api_request(port, '/api/sessions', null)
 
@@ -2542,7 +2378,6 @@ async function sessions_read(port: number): Promise<Listing | null> {
   return { names }
 }
 
-// The names of the agents on the person's other boards.
 async function names_elsewhere(place: Place, listing: Listing | null): Promise<string[]> {
   const others = [...(listing?.names.keys() ?? [])].filter((id) => id !== place.session)
   const rosters = await Promise.all(
@@ -2554,7 +2389,6 @@ async function names_elsewhere(place: Place, listing: Listing | null): Promise<s
 
 type Scene = { records: SceneRecord[]; hashes: Record<string, string>; base_sequence: number }
 
-// Every record of the board's scene with its hash, or null when it cannot be read.
 async function scene_read(place: Place, binding: Binding): Promise<Scene | null> {
   const port = await host_port(place)
   if (port === null) return null
@@ -2589,8 +2423,6 @@ async function chat_read(place: Place) {
   }
 }
 
-// Only Codex can read back a finished turn without sending a new message. Claude echoes
-// stdin and agy reports the current conversation id. Neither establishes an old result.
 export async function saved_run(agent: AgentConfig, resume: string | null, owner?: Grant) {
   if (resume === null || agent_speaks(agent) !== 'codex') return null
 
@@ -2603,7 +2435,6 @@ export async function saved_run(agent: AgentConfig, resume: string | null, owner
   }, owner)
 }
 
-// What the person is asked before the agent acts: what it wants to do, in its own terms.
 export function question_of(action: Ask, folder: string) {
   if (action.kind === 'unsure') return { key: action.key, ...recovery_question }
   const { tool, input } = action
@@ -2611,7 +2442,6 @@ export function question_of(action: Ask, folder: string) {
   const file = typeof input.file_path === 'string' ? input.file_path : null
   const text =
     command !== null ? 'wants to run' : file !== null ? 'wants to change' : `wants to use ${tool}`
-  // Shown whole, or not asked: Allow runs no more than the person saw.
   const detail = command ?? file ?? JSON.stringify(input)
   return {
     key: action.key,
@@ -2623,15 +2453,12 @@ export function question_of(action: Ask, folder: string) {
   }
 }
 
-// An agent's program, talked to in Claude Code's lines of JSON each way: Claude Code as it is, or
-// Codex through its bridge. A Codex that cannot start a thread is ended, as a Claude that exits.
 type Engine = {
   readonly process: ChildProcess
   readonly started_ms: number
   readonly resume_id: () => string | null
   write: (line: string) => void
 
-  // Called when the program has ended for good.
   exits: (done: (code: number | null) => void) => void
 }
 
@@ -2733,8 +2560,6 @@ function exits_latch(): { finish: (code: number | null) => void; exits: Engine['
   }
 }
 
-// A program that cannot be started ends as one that ran and exited, so it is tried again and
-// finally let go by the same path.
 function child_ended(
   child: ChildProcess,
   program: string,
@@ -2789,7 +2614,6 @@ function agy_restart(
   })
 }
 
-// Codex leaves the commands of a turn it stops running: Stop ends them, with their own.
 function commands_end(codex: number, since_ms: number, log: (line: string) => void) {
   assert(Number.isInteger(codex) && codex > 0, 'Codex is a running process')
   const listed = run_sync(['ps', '-A', '-o', 'pid=,ppid=,etime=']).stdout
@@ -2802,16 +2626,11 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
         process.kill(target, 'SIGTERM')
         break
       } catch {
-        // Not a group of its own, or gone already.
       }
     }
   }
 }
 
-// agy has no message to stop a turn: it stops on the interrupt a terminal sends, and then it
-// ends. Stop is then agy ended on purpose and started again in the same conversation, with the
-// turn's end already told to the host, so Stop stops the work and the agent stays on the board.
-// Any other end of agy is the agent's end.
 export function agy_engine(
   first: ChildProcess,
   agy: AgyBridge,
@@ -2877,7 +2696,6 @@ function kill_group(pid: number | undefined) {
   try {
     process.kill(-pid, 'SIGTERM')
   } catch {
-    // Gone already.
   }
 }
 

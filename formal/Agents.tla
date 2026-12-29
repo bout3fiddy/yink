@@ -1,7 +1,5 @@
 ----------------------------- MODULE Agents -----------------------------
 EXTENDS Naturals
-\* Each agent may wait on one other agent. Incoming asks include the ones
-\* still in the listener queue. Each was initiated independently at depth one.
 CONSTANTS Count, ShortWalk, LoseQueue
 Ids == 1..Count
 VARIABLES waits, taken
@@ -24,7 +22,6 @@ Stop(i) == /\ waits[i] # 0
            /\ taken' = taken \ {i} /\ waits' = [waits EXCEPT ![i] = 0]
 Next == \E i \in Ids : (\E j \in Ids : Ask(i,j)) \/ Deliver(i) \/ Answer(i) \/ Stop(i)
 Spec == Init /\ [][Next]_vars
-\* Independent cycle oracle. Every nonempty set has a member waiting outside it.
 NoRing == \A group \in SUBSET Ids : group # {} => \E i \in group : waits[i] \notin group
 Held == \A i \in taken : waits[i] # 0
 NoBlockedLeaves == (\E i \in Ids : waits[i] # 0) =>

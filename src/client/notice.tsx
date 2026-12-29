@@ -19,7 +19,6 @@ export function use_notice(): [string, (text: string) => void] {
 
 type NoticeProps = { text: string; floating?: boolean; icon?: ReactNode }
 
-// A floating notice may lead with an icon on a disc of its own; the words carry the meaning.
 export function Notice({ text, floating = false, icon }: NoticeProps) {
   return (
     <p className={floating ? 'notice notice--floating' : 'notice'} role="status">

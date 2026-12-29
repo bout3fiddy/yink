@@ -1,6 +1,3 @@
-// Claude Code as Yink runs it: lines of JSON each way (`--input-format stream-json`), a question
-// which models it has, and one answer to a text for notes.
-
 import { pick } from '../outside/chance'
 import type { Program } from '../outside/program'
 import type { Prng } from '../prng'
@@ -31,7 +28,6 @@ export function after(args: readonly string[], name: string): string | undefined
   return at < 0 ? undefined : args[at + 1]
 }
 
-// The place on a board that a program is told of in its instructions.
 export const binding_told = (text: string) =>
   /(?:binding is |--binding )"?(\/\S+?\.binding)\b/.exec(text)?.[1] ?? null
 
@@ -98,7 +94,6 @@ function tongue_of(
 const conversations = (program: Program) =>
   new Conversations(program, '/Users/ada/.claude/projects/board')
 
-// The model, and how hard it is to think.
 const how_told = (args: readonly string[]) =>
   ['--model', '--effort'].map((name) => after(args, name) ?? 'as it likes').join(', ')
 
@@ -173,7 +168,6 @@ function result(end: End, text: string, random: Prng): Entry {
   if (end === 'limit') return failed(pick(random, limits))
   if (end === 'broken') return failed(`${pick(random, breaks)}${text}`)
   if (end === 'answered') return { subtype: 'success', is_error: false, result: text }
-  // Nothing at all: an empty text, a blank one, or not even that.
   const none = pick(random, ['', '\n', undefined])
   return { subtype: 'success', is_error: false, ...(none !== undefined && { result: none }) }
 }

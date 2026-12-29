@@ -1,7 +1,3 @@
-// Board-scoped guest passes, 1-time invites, and Knock-to-Admit state. Kept in memory (guests
-// are session-bound, never written to devices.registry), with strict bounds on active invites,
-// pending knocks, and admitted guests.
-
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { assert } from '../shared/assert'
 import { elapsed_monotonic_ms, time_real, type Time } from '../shared/time'
@@ -29,7 +25,6 @@ export type GuestSession = GuestListed & {
   readonly admitted_order: number
 }
 
-// Only the dates and public identity cross the wire.
 export function guest_public(guest: GuestSession) {
   const { id, board, name, admitted_ms, expires_ms } = guest
   assert(id_pattern.test(id) && board_id_pattern.test(board), 'guest session is well formed')
@@ -86,8 +81,6 @@ export class Guests {
   private describe(guest: ActiveGuest): GuestSession {
     const { id, board, name, admitted_ms, admitted_order } = guest
     assert(admitted_order > 0 && Number.isSafeInteger(admitted_order), 'zero is for the owner')
-    // Admission and poll describe the same date even when the two clocks tick apart.
-    // Only until_elapsed_ms determines whether the lease still holds.
     const expires_ms = admitted_ms + guest_ttl_ms
     assert(Number.isSafeInteger(expires_ms), 'an expiry is a whole wall date')
     return { id, board, name, admitted_ms, expires_ms, admitted_order }
@@ -129,7 +122,6 @@ export class Guests {
     return deadline
   }
 
-  // Expiry, removal and ending a room all withdraw credentials before closing sockets.
   private revoke(id: string) {
     assert(id_pattern.test(id), 'revocation names one guest')
     if (!this.active.delete(id)) return
@@ -165,7 +157,6 @@ export class Guests {
     return elapsed
   }
 
-  // Mint a 1-time 10-minute invite code bound to one specific board.
   invite_create(board: string): { code: string; expires_ms: number } {
     assert(board_id_pattern.test(board), 'invite targets one valid board')
     this.sweep()
@@ -187,7 +178,6 @@ export class Guests {
     return { code, expires_ms: until_ms }
   }
 
-  // Look up an unspent invite code to display the Knock screen (does not spend the code).
   invite_board(code: unknown): string | null {
     if (typeof code !== 'string' || !code_pattern.test(code)) return null
     const at = this.sweep()
@@ -195,7 +185,6 @@ export class Guests {
     return invite !== undefined && invite.until_elapsed_ms > at ? invite.board : null
   }
 
-  // Spend a 1-time invite code to open a Knock waiting for the owner's Admit tap.
   knock(
     code: unknown,
     raw_name: unknown,
@@ -216,7 +205,6 @@ export class Guests {
     )
     if (waiting.length >= knocks_per_board_max) return 'full'
 
-    // Spend the 1-time code now so a forwarded QR cannot open a second knock.
     this.invites.delete(code)
     const id = randomBytes(8).toString('hex')
     const secret = randomBytes(32).toString('hex')
@@ -260,8 +248,6 @@ export class Guests {
     return knock.board
   }
 
-  // Guest polls its own knock using its one-time knock secret. Ordinary admission pickup clears
-  // the token; a retrying browser can ask again without making another guest.
   knock_poll(id: unknown, secret: unknown, delivery: 'once' | 'retry' = 'once'): KnockPoll | null {
     if (typeof id !== 'string' || !id_pattern.test(id)) return null
     if (typeof secret !== 'string' || !token_pattern.test(secret)) return null
@@ -327,7 +313,6 @@ export class Guests {
     return true
   }
 
-  // Constant-time token lookup across all active guest tokens.
   authenticate(token: string | null): GuestSession | null {
     if (token === null || !token_pattern.test(token)) return null
     const at = this.sweep()
@@ -353,7 +338,6 @@ export class Guests {
     return true
   }
 
-  // Close the room for a board: revokes every active guest, pending knock, and open invite.
   end_board(board: string): number {
     assert(board_id_pattern.test(board), 'closing a room names one board')
     for (const [code, inv] of this.invites) if (inv.board === board) this.invites.delete(code)

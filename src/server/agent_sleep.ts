@@ -1,7 +1,3 @@
-// An agent asleep has no process. Its host writes this record beside its binding and exits; the
-// board starts a host on it again (agent-host --adopt <record>) when a request comes for it, so
-// a sleeping agent costs nothing and every wake runs the code of now.
-
 import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,22 +25,18 @@ import { blob_files, file_remove } from './storage'
 export type SleepRecord = {
   readonly session: string
   readonly member: string
-  // For `initial`, whose member id every board owner reuses, the board owner that wrote it.
   readonly owner?: string
   readonly agent: string
   readonly model?: string
   readonly effort?: Effort
   readonly resume?: string
   readonly last_active_ms: number
-  // Set by the board when the sleeper budget is full, so restart preserves that refusal.
   readonly budget_refused?: boolean
 
-  // The workflow whose Edit or Investigate panel it was started from, told again as it wakes.
   readonly about?: WorkflowAbout
   readonly leaving?: true
 }
 
-// The session its program resumes, as the host's --resume takes it.
 export const resume_pattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const record_bytes_max = 4096
 export const asleep_max = board_sessions_count_max * agents_max
@@ -94,7 +86,6 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
   )
 }
 
-// Written whole or not at all, readable by this user alone.
 export function sleep_write(binding_file: string, record: SleepRecord) {
   assert(sleep_record_valid(record), 'a host sleeps with a whole record')
   const file = sleep_file(binding_file)
@@ -154,8 +145,6 @@ export function sleep_read_private(file: string): SleepRecord | null {
   return found.kind === 'valid' ? found.record : null
 }
 
-// One host takes the record: of two woken on it, the one whose unlink fails goes again. Null when
-// the record is gone, taken by another, or not one.
 export function sleep_claim(file: string): SleepRecord | null {
   const record = sleep_read_private(file)
   assert(record === null || file.includes(`${record.session}-`), 'a record is its board’s')
@@ -172,10 +161,6 @@ export function sleep_claim(file: string): SleepRecord | null {
   return record
 }
 
-// Every valid record in the agents' folder (or one board's/member's), visited one at a time
-// without a collection cap so cleanup sweeps see records beyond asleep_max. Return false from
-// visit to stop early. Folder-wide sweeps may pass on_invalid to drop malformed or mismatched
-// .sleep files without touching companion bindings or unreadable/claimed entries.
 export function sleepers_sweep(
   directory: string,
   visit: (file: string, record: SleepRecord) => boolean | void,
@@ -220,8 +205,6 @@ export function sleepers_sweep(
   return true
 }
 
-// Every record the agent service will keep, or a board's (or one member's), by its file. A folder
-// not made yet holds none.
 export function sleepers(
   directory: string,
   session?: string,
@@ -245,8 +228,6 @@ export function sleepers(
   return found
 }
 
-// Every valid binding file in the agents' folder (or one board's), visited one at a time
-// without a collection cap. Unreadable or malformed names are left alone rather than dropped.
 export function bindings_sweep(
   directory: string,
   visit: (file: string, binding: Binding) => boolean | void,
@@ -280,7 +261,6 @@ export function bindings_sweep(
   }
 }
 
-// Only the last host to leave this place drops its work. Sleep keeps both files.
 export function binding_drop(binding: string) {
   assert(
     path.isAbsolute(binding) && binding.endsWith('.binding'),
@@ -297,7 +277,6 @@ export function binding_drop(binding: string) {
   }
 }
 
-// A record and its binding go together, when the agent is ended or retired asleep.
 export function sleep_drop(file: string) {
   const binding = binding_file_of(file)
   try {
@@ -309,8 +288,6 @@ export function sleep_drop(file: string) {
   binding_drop(binding)
 }
 
-// When an agent sleeps and retires, and how often that is looked at: the same for a host awake
-// and for the board, which retires one asleep. Journeys shorten them.
 export function idle_policy_from_env(): IdlePolicy {
   const policy = {
     ...idle_policy_default,

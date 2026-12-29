@@ -1,9 +1,3 @@
-// Starting and ending agents from a board. The agents a person can start are the ones they set
-// up on this Mac (agents.toml); Start runs `agent-host` for the board, which joins it like any
-// agent from a terminal. End revokes an agent's membership: a hosted agent ends with it, and
-// one from a terminal is let go. Both are for the person's own devices: the Mac, or a device
-// paired with it (devices.ts).
-
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import path from 'node:path'
@@ -48,9 +42,6 @@ import { agent_header_claimed } from './http_todos'
 
 export const starting_ms_max = 120_000
 
-// Runs the host for one agent on one board, in a new chat or carrying on the one named, with
-// the model given or its own, or for one workflow run alone (`take`, its request id); says when
-// it has ended. A workflow's Edit or Investigate panel names the workflow it is `about`.
 export type Launch = (
   session: string,
   agent: string,
@@ -62,8 +53,6 @@ export type Launch = (
   about?: WorkflowAbout,
 ) => { ended: Promise<void>; take_key?: string }
 
-// How the models an agent may work with are found, and how the one chosen is kept for its next
-// start. A board under test asks no program and keeps nothing.
 export type Models = {
   thinking?: () => boolean
   kept?: Kept
@@ -74,13 +63,10 @@ export type Models = {
 
 const models_none: Models = { ask: async () => null, save: () => false, settings: () => '' }
 
-// How long the page waits for an agent's program to say what it offers, the first time.
 export const models_wait_ms = 8_000
 
 type Starting = { agent: string; at_ms: number; before: readonly string[] }
 
-// An agent the person started, as the board came to know it: who was there before, and the one
-// that joined after who is not a workflow run's own agent, once that is sure.
 type Started = { agent: string; before: readonly string[]; label: string | null }
 
 type AgentsState = {
@@ -92,14 +78,10 @@ type AgentsState = {
   models: ModelBook
   save: Models['save']
 
-  // How each working agent thinks, as its host says, by board and member id; and the level the
-  // person chose for it that it takes up with their next message.
   at_work: Map<string, Map<string, AtWork>>
 
-  // How much each working agent has left, as its host last said, by board and member id.
   gauges: Map<string, Map<string, AgentGauges>>
 
-  // Where both are kept, so a board that restarts still shows them.
   kept?: Kept
 }
 
@@ -108,8 +90,6 @@ type Wanted = { effort: Effort; pick: ThinkingWanted }
 
 let state: AgentsState | null = null
 
-// The listeners of this computer serve the same devices. The forget routes end the
-// admission synchronously after a successful registry write.
 const grants = new Map<string, Grant>()
 
 export function device_grant(id: string, time: Time): Grant {
@@ -151,8 +131,6 @@ export function agents_serve(
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
 
-// What the page is told about starting agents on a board: whom it can start, and whom it is
-// starting now, until that one joins, its host ends, or too long has passed.
 export function agents_offer(registry: BoardRegistry, session: string) {
   if (state === null || session === board_default_id) return {}
 
@@ -160,8 +138,6 @@ export function agents_offer(registry: BoardRegistry, session: string) {
   const startable = agents.map((agent) => agent.name)
   assert(new Set(startable).size === startable.length, 'each agent set up has its own name')
 
-  // What each offers is asked ahead, and kept fresh while pages look; a page asks for it when
-  // it offers a start.
   for (const agent of agents) state.models.asked(agent)
 
   const starting = state.starting.get(session)
@@ -194,9 +170,6 @@ export function agents_offer(registry: BoardRegistry, session: string) {
 const labels = (registry: BoardRegistry, session: string) =>
   registry.members(session).map((member) => member.label)
 
-// The agent the person last started on this board, by its name there, once the board knows it
-// for sure: one that joined after the start and is no workflow run's agent, decided only while
-// no run of the board waits for its own agent to take it (that one may be joining).
 export function agent_started(registry: BoardRegistry, session: string): { started?: string } {
   const started = state?.started.get(session)
 
@@ -212,14 +185,11 @@ export function agent_started(registry: BoardRegistry, session: string): { start
   return { started: label }
 }
 
-// The agent that joined a board after those named `before`, and is no workflow run's; null while
-// there is none, or it cannot be told.
 export function agent_joined(
   registry: BoardRegistry,
   session: string,
   before: readonly string[],
 ): string | null {
-  // Runs still open: an ended run's agent has gone, and its name may be given again.
   const runs = registry.workflows_on()
     ? registry.workflows().read().runs.filter((run) => run.board === session && !run.outcome)
     : []
@@ -236,8 +206,6 @@ export function agent_joined(
   return label ?? null
 }
 
-// What an agent offered to start another at. It wrote it before the press, and the programs may
-// offer other models by now: a level goes first, then the model, then the agent named.
 export type StartWish = {
   readonly agent?: string
   readonly model?: string
@@ -291,8 +259,6 @@ export function start_can(registry: BoardRegistry, session: string, pick: StartP
   return start_agent(registry, session, pick) !== null
 }
 
-// Starts an agent as Start does, for a press on an offer (starts.ts). Null where one is starting
-// on that board already, or none can be.
 export function start_offered(
   registry: BoardRegistry,
   session: string,
@@ -316,7 +282,6 @@ export function start_offered(
   return { ended }
 }
 
-// The person, at a page on the Mac itself: no agent of theirs, and no guest.
 export function person_here(request: Request, local: boolean, key: string): boolean {
   assert(typeof local === 'boolean', 'a request is from the Mac or not')
   assert(key.length > 0, 'the Mac has a key')
@@ -343,20 +308,16 @@ export function agents_power(
   return own || paired
 }
 
-// The kind of device and browser a request came from, for the log: no more than that.
 export function device_named(request: Request): string {
   const agent = request.headers.get('user-agent') ?? ''
   const device = ['iPhone', 'iPad', 'Android', 'Macintosh'].find((d) => agent.includes(d))
   const browser = agent.includes('CriOS') ? 'Chrome' : agent.includes('Safari') ? 'Safari' : 'icon'
   const named = `${device ?? 'a device'} ${browser}`
-  // A log line names a device by a few words of ours, never by anything it sent.
   assert(/^[A-Za-z ]+$/.test(named), 'a device is named in plain words')
   assert(named.length < 40, 'a device is named briefly')
   return named
 }
 
-// What a device is first called in the list of paired devices: a guess from what its browser
-// says it is, in a word of ours. An iPad often says it is a Mac; it can name itself after.
 export function device_kind(request: Request): string {
   const agent = request.headers.get('user-agent') ?? ''
   const kinds = ['iPhone', 'iPad', 'Android', 'Macintosh', 'Windows', 'Linux']
@@ -367,8 +328,6 @@ export function device_kind(request: Request): string {
   return named
 }
 
-// The id of the device whose token a live connection came in with: by it the connection is
-// closed when that device is forgotten. The gate has let the request in, so a token is known.
 export function device_socket_id(token: string | null): string | null {
   const id = state?.devices.id_of(token) ?? null
   assert(id === null || token !== null, 'only a token shown has an id')
@@ -376,7 +335,6 @@ export function device_socket_id(token: string | null): string | null {
   return id
 }
 
-// The devices kept for the routes that list and remove them (http_devices.ts).
 export function devices_serving(): Devices | null {
   return state?.devices ?? null
 }
@@ -389,9 +347,6 @@ type StartRequest = {
   about?: unknown
 }
 
-// The model and level an agent is started at, as Start asks it and a workflow's run alike: the
-// agent's own or one its program offers, and a level that model offers, as its program takes it
-// (agy takes a Gemini level as the variant's own model). No model is the agent's own.
 export function start_pick(
   agent: AgentConfig,
   model: unknown,
@@ -413,7 +368,6 @@ export function start_pick(
   return pick.effort === undefined ? { model: pick.model } : pick
 }
 
-// What a workflow's panel says its agent is for, or the refusal.
 function about_checked(about: unknown): WorkflowAbout | null | Response {
   if (about === undefined) return null
 
@@ -502,7 +456,6 @@ export async function agent_start_route(
     return json_error(400, 'unknown_effort', 'Choose a thinking level this model offers.')
   }
 
-  // A chat carried on is named by the id of the agent that began it.
   if (chat !== undefined && !member_id_valid(chat)) {
     return json_error(400, 'invalid_chat', 'Name the chat by the id of the agent that began it.')
   }
@@ -514,8 +467,6 @@ export async function agent_start_route(
   const starting = start_reserved(registry, session, agent)
   if (starting instanceof Response) return starting
 
-  // A level travels with a model name. Starting at Medium must not pin the program's own
-  // choice in agents.toml when the person left the model alone.
   const current = agent.model ?? state.models.asked(agent).listed?.usual
   if (typeof model === 'string' && model !== current && !state.save(agent.name, model)) {
     console.error(`agents: ${agent.name}'s model is not kept in ${agents_config_path()}`)
@@ -529,8 +480,6 @@ export async function agent_start_route(
   return json_no_store({ status: 'success', code: 'starting', agent: agent.name })
 }
 
-// The models each agent may work with, as its program lists them, and the one it starts with.
-// An agent whose program has not said within a few seconds is left out; the page asks again.
 export async function agent_models_route(
   request: Request,
   registry: BoardRegistry,
@@ -594,10 +543,6 @@ export async function agent_end_route(
   return json_no_store({ status: 'success', code: 'ended', agent: member.label })
 }
 
-// A code a device pairs with: for the Mac's own command line (`mac`: loopback, with its key), and
-// for a device already paired, which shows it so the person can pair another. A paired device
-// may do all the Mac's person may; a code is no more than it holds already. Loopback alone is
-// not enough: any program on the Mac could ask, so one that is not a paired page shows the key.
 export function device_code_route(request: Request, mac: boolean, relay: boolean) {
   if (state === null) return json_error(403, 'forbidden', 'Not authorized.')
 
@@ -613,8 +558,6 @@ export function device_code_route(request: Request, mac: boolean, relay: boolean
   return json_no_store({ code, until_ms: now_ms + device_code_ms })
 }
 
-// A device already paired, by the cookie its page opened with, is told its own token again;
-// another trades a code for a new one. Either way it keeps the token in a cookie as well.
 export async function device_pair_route(request: Request, secure: boolean, relay: boolean) {
   assert(request.method === 'POST', 'a device pairs by a POST')
   assert(!relay || secure, 'the handshake server is always https')
@@ -634,8 +577,6 @@ export async function device_pair_route(request: Request, secure: boolean, relay
   return token_given(token, secure)
 }
 
-// A page paired before cookies keeps its token in its own storage: it trades it for the cookie
-// that now opens the board.
 export async function device_cookie_route(request: Request, secure: boolean, relay = false) {
   assert(request.method === 'POST', 'a cookie is asked for by a POST')
   assert(typeof secure === 'boolean', 'a cookie is secure or plain')
@@ -650,7 +591,6 @@ export async function device_cookie_route(request: Request, secure: boolean, rel
   return token_given(token, secure)
 }
 
-// Every device is forgotten, for the Mac's own command line only (`yink unpair`).
 export function device_forget_route(local: boolean, authorized: boolean) {
   if (state === null || !local || !authorized) {
     return json_error(403, 'forbidden', 'Not authorized.')
@@ -676,15 +616,12 @@ function token_given(token: string, secure: boolean): Response {
   return response
 }
 
-// Whether a token shown is a paired device's: asked of every request from elsewhere, so the
-// device is noted as seen now.
 export function device_paired(token: string | null): boolean {
   const paired = state !== null && state.devices.seen(token)
   assert(!paired || token !== null, 'only a token shown is paired')
   return paired
 }
 
-// A code traded for a token, or null when the code is spent, too old or no code at all.
 export function device_pair_code(code: unknown, request: Request): string | null {
   const token = state?.devices.pair(code, device_kind(request)) ?? null
   assert(token === null || /^[0-9a-f]{64}$/.test(token), 'a token is 256 bits of hex')
@@ -693,7 +630,6 @@ export function device_pair_code(code: unknown, request: Request): string | null
   return token
 }
 
-// A fresh code for a QR the Mac's own stage shows.
 export function device_code_mint(): string | null {
   const code = state?.devices.code() ?? null
   assert(code === null || /^[0-9a-f]{32}$/.test(code), 'a code is 128 bits of hex')
@@ -705,9 +641,6 @@ export const unpaired = () => {
   return json_error(403, 'unpaired', words)
 }
 
-// The model and level a workflow names, as Start offers them now: an agent set up here (the
-// first that offers the model when none is named), a model its program lists, and a level that
-// model offers. Null when not offered; unavailable on a board that starts none.
 export async function workflow_thinking_offered(
   name: string | null,
   model: string,
@@ -734,8 +667,6 @@ export async function workflow_thinking_offered(
   return { agent: agent.name, model, effort }
 }
 
-// What each agent's program offers, asked of it, as much as each says within a few seconds: null
-// for one that has not said by then. Start, a workflow's model and a run's launch all ask here.
 async function offers_asked(agents: readonly AgentConfig[], grant?: Grant) {
   assert(state !== null, 'models are asked of a board serving agents')
   assert(agents.length <= agents_max, 'the agents set up are few')
@@ -750,8 +681,6 @@ async function offers_asked(agents: readonly AgentConfig[], grant?: Grant) {
   return offered
 }
 
-// The agent that runs a workflow which names none: the first Start offers, as agents.toml lists
-// them (Claude, then ChatGPT, then Antigravity, as install writes it). Null when none is set up.
 function agent_default_config(): AgentConfig | null {
   if (state === null) return null
 
@@ -766,8 +695,6 @@ export const workflow_agent_default = (): string | null => agent_default_config(
 
 export const workflow_no_agent = 'No agent is set up on this computer.'
 
-// A new workflow's model, or an older one's that has none: the default agent at the model its
-// program starts with, at its usual level. Null where no agent offers one.
 export async function workflow_thinking_default(grant?: Grant): Promise<WorkflowThinking | null> {
   const agent = agent_default_config()
 
@@ -795,10 +722,6 @@ export function workflow_agent_warm(thinking: WorkflowThinking | null): void | P
   return offers_asked([agent]).then(() => {})
 }
 
-// An agent started for one workflow run, as Start starts one, at the run's model and level, or
-// the default agent at its own where the workflow names none, to take that run alone
-// (workflow_store.ts). Says why not when there is no such agent or its model or level is no
-// longer offered.
 export function workflow_agent_launch(
   session: string,
   thinking: WorkflowThinking | null,
@@ -833,15 +756,12 @@ export function workflow_agent_launch(
   return { said, ended: launched.ended }
 }
 
-// An agent asleep (agents_asleep.ts) is woken by a host started on its record, which carries
-// its model, thinking level and session.
 export function agent_wake(session: string, agent: string, file: string) {
   assert(state !== null, 'agents are woken by a board serving them')
   assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'one is woken from its whole record')
   state.launch(session, agent, undefined, undefined, undefined, file)
 }
 
-// The host runs on its own, apart from the board: a board restarted leaves its agents running.
 function host_launch(
   session: string,
   agent: string,
@@ -890,7 +810,6 @@ function host_launch(
       env: process.env,
     })
     child.unref()
-    // Detached hosts supervise themselves and outlive a board restart.
     run.rest()
     const finish = () => {
       run.exited()
@@ -904,7 +823,6 @@ function host_launch(
   return { ended: done.promise, ...(take_key === undefined ? {} : { take_key }) }
 }
 
-// The agents file is read again only when it has changed.
 let configured: { mtime_ms: number; agents: readonly AgentConfig[] } | null = null
 
 function agents_configured(): readonly AgentConfig[] {
@@ -919,8 +837,6 @@ function agents_configured(): readonly AgentConfig[] {
   return configured.agents
 }
 
-// A working agent's host says how it thinks: when it joins or takes over, when it listens again
-// after the board restarts, and when it has taken up a level the person chose.
 export async function thinking_report_route(
   request: Request,
   registry: BoardRegistry,
@@ -945,8 +861,6 @@ export async function thinking_report_route(
   assert(registry.members(session).some((one) => one.id === member), 'a member reports')
   const board = state.at_work.get(session) ?? new Map<string, AtWork>()
   const was = board.get(member)
-  // A level chosen is let go once the agent works at it, or when the offer of the model
-  // reported is not known or does not include it: it goes with a level it offers, or none.
   const hold = was?.wanted
   const levels = hold === undefined
     ? null
@@ -966,7 +880,6 @@ export async function thinking_report_route(
   return json_no_store({ status: 'success', code: 'reported' })
 }
 
-// The level an agent works at: as it was started, else as its Gemini variant names it.
 function effort_at(agent: AgentConfig, model: unknown, effort: unknown): Effort | undefined {
   assert(state !== null, 'agents are served')
   if (effort_valid(effort)) return effort
@@ -975,14 +888,12 @@ function effort_at(agent: AgentConfig, model: unknown, effort: unknown): Effort 
   return level
 }
 
-// Only the board's members are kept: one that left is forgotten.
 function at_work_tidy(board: Map<string, AtWork>, registry: BoardRegistry, session: string) {
   const ids = new Set(registry.members(session).map((member) => member.id))
   for (const id of board.keys()) if (!ids.has(id)) board.delete(id)
   assert(board.size <= ids.size, 'no more agents at work than members')
 }
 
-// The person chooses the level a working agent thinks at, from their next message on.
 export async function thinking_want_route(
   request: Request,
   registry: BoardRegistry,
@@ -1047,7 +958,6 @@ function pick_wanted(pick: { model: string; effort: Effort | undefined }): Think
   return { model: pick.model, ...(pick.effort !== undefined && { effort: pick.effort }) }
 }
 
-// How each working agent of the board thinks, for the chat, where its level can be changed.
 export function thinking_shown(
   registry: BoardRegistry,
   session: string,
@@ -1078,7 +988,6 @@ export function thinking_shown(
   return Object.keys(shown).length > 0 ? shown : undefined
 }
 
-// What the agent taking a request is to work with, when the person chose another level.
 export function thinking_wanted(session: string, member: string): ThinkingWanted | undefined {
   if (state === null) return undefined
   const pick = state.at_work.get(session)?.get(member)?.wanted?.pick
@@ -1086,7 +995,6 @@ export function thinking_wanted(session: string, member: string): ThinkingWanted
   return pick
 }
 
-// A working agent's host says how much it has left, when a turn ends.
 export async function gauges_report_route(
   request: Request,
   registry: BoardRegistry,
@@ -1112,7 +1020,6 @@ export async function gauges_report_route(
   return json_no_store({ status: 'success', code: 'reported' })
 }
 
-// How much each working agent of the board has left, for its sheet in the chat.
 export function gauges_shown(
   registry: BoardRegistry,
   session: string,
@@ -1122,8 +1029,6 @@ export function gauges_shown(
   const board = state.gauges.get(session)
   const work = state.at_work.get(session)
   const members = registry.members(session)
-  // Every agent of the board has its sheet, with what is known of it so far: its model as its
-  // host last said, else as it was started.
   const shown: Record<string, AgentGauges> = {}
 
   for (const { id } of members) {

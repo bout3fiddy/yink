@@ -1,7 +1,5 @@
 ----------------------------- MODULE RenderJobs -----------------------------
 EXTENDS Naturals
-\* Two pages, one export lane. Changing the requested page, content or
-\* visibility while rendering invalidates the job even before completion.
 CONSTANTS ByPage, AfterClose, Parallel, WaitForExport
 VARIABLES page, revision, owner, job, busy, rendered
 vars == <<page,revision,owner,job,busy,rendered>>
@@ -33,8 +31,6 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Finish)
 Fresh == rendered \in {<<>>,Key}
 Visible == owner # "live" => rendered = <<>>
 Serial == busy <= 1
-\* A foreground change never has to acquire the export lane. This checks
-\* admission only. Browser measurements must also check scheduling delay.
 Navigable == owner = "live" => ENABLED Select
 Drains == (busy > 0) ~> (busy = 0)
 =============================================================================

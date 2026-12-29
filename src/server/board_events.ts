@@ -69,11 +69,8 @@ import { board_id_pattern, board_name_clean, board_name_saved } from '../shared/
 import { page_name_clean } from '../shared/page_name'
 import { takes_named } from '../shared/take'
 
-// Before explicit claims, a polled event could only have reached the initial binding.
 const lane = (event: BoardEvent) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
 
-// A queued frame may have left its socket already. Only a proven first drop
-// can put it back in the pool. Receipt or work confers a claim until it ends.
 const delivery = (event: BoardEvent) => {
   if (terminal(event.state)) return 'ended'
   if (event.unpolled) return 'fresh'
@@ -166,8 +163,6 @@ const future_dated = (key: string | undefined, now_ms: number) =>
 const count_max = 2 ** 48
 const terminal = event_state_terminal
 
-// What the board knows when it queues a request: the canvas revision then, and how many
-// shapes the sketch held when the sketch goes with it.
 export function approval_digest(hash: string, edit: unknown): string {
   assert(typeof hash === 'string', 'the frozen draft has a bundle hash')
   const decision = JSON.stringify([hash, typeof edit === 'string' ? edit.trim() : null])
@@ -182,7 +177,6 @@ export type EventContext = {
   png?: string
   picture?: string
 
-  // The second to tenth pictures, in order, as `crops` names them.
   more?: readonly string[]
   revision_sent: number
   shapes_count?: number
@@ -190,9 +184,6 @@ export type EventContext = {
   heard?: string
 }
 
-// The conversation of one board, for the private chat route. `changes_count` moves on every
-// write, so a reader can tell in one number whether anything changed. `answers_count` is the
-// number of answers ever given; each answer carries its own place in that count.
 export type EventsChat = {
   readonly changes_count: number
   readonly answers_count: number
@@ -206,13 +197,11 @@ type AnswerStamp = {
   revision: number
   now_ms: number
 
-  // The page the agent drew on for the request; null when it drew nothing.
   page?: (event: BoardEvent) => string | null | undefined
 }
 
 const answer_stamp = (event: BoardEvent, answered: AnswerStamp) => {
   const page = answered.page?.(event)
-  // What others drew meanwhile is not the answer's: for it, the canvas stands where it was.
   const revision = page === null ? (event.revision_sent ?? answered.revision) : answered.revision
   return {
     revision_answered: revision,
@@ -228,12 +217,9 @@ type Counts = {
   changes_count: number
 }
 
-// Applying the cut consumes one more change number, even before the next journal write.
 export const handoff_change_max = count_max - 2
 export type HandoffCut = { change: number; digest: string }
 
-// The words a request keeps as it is told: an answer that ends it and begins with its title is
-// kept without it, and the title beside it (`answer_titled`).
 function words_kept(told: string | undefined, ending: boolean): Partial<BoardEvent> {
   if (told === undefined) return {}
 
@@ -244,7 +230,6 @@ function words_kept(told: string | undefined, ending: boolean): Partial<BoardEve
   return title === null ? { message: kept } : { message: kept, title }
 }
 
-// Whether a request may move from one state to another: never back, nor out of an end.
 function state_moves(from: EventState, to: EventState): boolean {
   assert(from !== to || !terminal(from), 'an end told again is settled before')
 
@@ -255,8 +240,6 @@ function state_moves(from: EventState, to: EventState): boolean {
   return !(from === 'working' && !terminal(to) && to !== 'working')
 }
 
-// These endings share a transition. None earns an answer number or keeps a status line,
-// draft or question. Preserve the request, its claim and the history of the work.
 type Ending =
   | { kind: 'interrupted' }
   | { kind: 'stopped'; now_ms: number }
@@ -284,7 +267,6 @@ function end_without_answer(event: BoardEvent, end: Ending): BoardEvent {
   }
 }
 
-// What is said while working is kept as an answer's words are, without its title.
 function said_kept(prior: readonly WorkStep[] | undefined, said: string, now_ms: number) {
   assert(said !== '' && now_ms > 0, 'what is said has words and a time')
   const { body } = answer_titled(said)
@@ -293,7 +275,6 @@ function said_kept(prior: readonly WorkStep[] | undefined, said: string, now_ms:
   return kept
 }
 
-// A draft can accompany speech. Speech accumulates, while every draft replaces the last.
 type Progress =
   | { phase: 'working' | 'ended' }
   | { phase: 'draft'; draft: string }
@@ -309,8 +290,6 @@ const progress = (ending: boolean, draft?: string, said?: string, now_ms?: numbe
   return draft === undefined ? { phase: 'working' } : { phase: 'draft', draft }
 }
 
-// What is kept of the agent's words: one more thing said, and an answer after things said keeps
-// only what it adds to them.
 function said_words(
   kept: Partial<BoardEvent>,
   before: readonly WorkStep[] | undefined,
@@ -333,7 +312,6 @@ function said_words(
   }
 }
 
-// The same answer told again, as a retry does: the words kept the first time.
 const told_again = (prior: BoardEvent, message?: string) => {
   const kept = words_kept(message, true).message
 
@@ -369,19 +347,12 @@ export class BoardEvents {
     private images: CropImages = new Map(),
   ) {}
 
-  // Videos a handoff let go of when the journal was opened. Their files go with the next
-  // journal write, as the handoff itself is written then: an inspection never removes one.
   private videos_released = new Set<string>()
 
-  // The videos the board's canvas shows, which stay when the requests that named them end.
   private videos_shown: () => ReadonlySet<string> = () => new Set()
 
-  // Readers holding a question until the conversation changes. Nothing durable: a restart
-  // answers them all by closing their connections.
   private readonly watchers = new Set<() => void>()
 
-  // The board's agents, as the registry last listed them. Nothing durable: a message is for
-  // the agent it names only while an agent of that name is on the board.
   private staff: readonly BoardMember[] = []
   private attending: (member: string) => boolean = () => false
 
@@ -392,14 +363,11 @@ export class BoardEvents {
     this.attending = attending
   }
 
-  // Whether this agent may take the request: one agent asked of another is that one's alone;
-  // the person's names no agent of the board, or names this one.
   private open_to(event: BoardEvent, member: string): boolean {
     if (event.asked) return event.asked.to.id === member
 
     if (event.held_for) return event.held_for.id === member
 
-    // An agent started for a workflow's run takes that run alone.
     if (this.held(member)) return false
 
     if (event.approval?.target) return event.approval.target.id === member
@@ -410,7 +378,6 @@ export class BoardEvents {
     return named === null || this.staff.find((m) => m.label === named)!.id === member
   }
 
-  // Whether the member is an agent started for a workflow's run: a request is held for it.
   private held(member: string): boolean {
     assert(member.length > 0, 'a member is named')
     const held = this.events.some((event) => event.held_for?.id === member)
@@ -424,9 +391,6 @@ export class BoardEvents {
     return journal
   }
 
-  // The person's asks whose requests the board has let go of (board_asks_kept.ts). Null when
-  // the file could not be read: Home then counts only what the requests hold, and the file is
-  // left as it is to be looked at, never written over.
   private kept: readonly AskKept[] | null = []
 
   asks_kept(): readonly AskKept[] {
@@ -505,9 +469,6 @@ export class BoardEvents {
     return journal
   }
 
-  // A request of a kind this board no longer runs, still waiting from before an upgrade, is
-  // closed here before any host can be handed it. It is never executed: it ends as failed,
-  // with a line for the person who sent it, and keeps its place and its replay key.
   private retire_outstanding(): void {
     const waiting = (event: BoardEvent) => event_kind_retired(event.kind) && !terminal(event.state)
 
@@ -522,7 +483,6 @@ export class BoardEvents {
     assert(!this.outstanding().some((event) => event_kind_retired(event.kind)), 'none is left')
   }
 
-  // Membership commits in the registry first. Reconcile before serving a cached or reopened room.
   reconcile(members: readonly BoardMember[]) {
     const live = new Set(members.map((m) => m.id))
     const orphan = (event: BoardEvent) => {
@@ -530,7 +490,6 @@ export class BoardEvents {
       return !terminal(event.state) && holder !== null && !live.has(holder)
     }
 
-    // A request for an agent that has gone, that nobody else may take, ends now, and says so.
     const unanswerable = (event: BoardEvent) => {
       const to = event.asked?.to ?? event.held_for ?? event.approval?.target
       return event.unpolled === true && to !== undefined && !live.has(to.id)
@@ -599,8 +558,6 @@ export class BoardEvents {
     )
   }
 
-  // One picture of a request, for the member it was delivered to, until it is answered.
-  // `place` counts the request's pictures from one.
   crop_image(id: string, member = 'initial', place = 1) {
     const event = this.events.find((e) => e.id === id && lane(e) === member)
 
@@ -619,7 +576,6 @@ export class BoardEvents {
     return { bytes, ref, count: pictures.length }
   }
 
-  // The recording of a request, for the member it was delivered to, until it is answered.
   voice_audio(id: string, member = 'initial') {
     const event = this.events.find((e) => e.id === id && lane(e) === member)
 
@@ -634,7 +590,6 @@ export class BoardEvents {
     return { bytes, ref: event.voice }
   }
 
-  // The video of a request, for the member it was delivered to, until it is answered.
   video_of(id: string, member = 'initial'): VideoRef | null {
     const event = this.events.find((e) => e.id === id && lane(e) === member)
 
@@ -645,7 +600,6 @@ export class BoardEvents {
     return event.video
   }
 
-  // The videos that open requests name, by hash: each is kept while one does.
   videos_open(events: readonly BoardEvent[] = this.events): Set<string> {
     const named = new Set<string>()
 
@@ -676,9 +630,6 @@ export class BoardEvents {
     return pending
   }
 
-  // What a member is to answer: what it holds, and the questions agents asked of it that its
-  // listener has not yet taken. Those are its own as soon as asked, so an agent asking it back
-  // in that moment waits on it as surely (ask_waits.ts).
   answering(member: string): BoardEvent[] {
     const named = this.events.filter(
       (e) => e.unpolled === true && !terminal(e.state) && e.asked?.to.id === member,
@@ -689,11 +640,6 @@ export class BoardEvents {
     return answering
   }
 
-  // What a member holds, then what it may newly take. A request that names it is its own at
-  // once, however much it holds. One that names nobody goes to a member with nothing in hand;
-  // a busy member takes it only while it listens and no other member is listening with
-  // nothing in hand, so work spreads while there is a choice and never waits on a member
-  // that is not there. A poll says nothing of who else is there: a busy one takes its own.
   eligible(member?: string, listening = false): BoardEvent[] {
     if (member === undefined) {
       const anyone = (e: BoardEvent) =>
@@ -756,8 +702,6 @@ export class BoardEvents {
     return { counts, cut, deliveries }
   }
 
-  // The registry rename commits the interruption and the new writer together. Until the next
-  // journal write folds it in, apply that one cut on every open, before serving any request.
   apply_handoff(cut: HandoffCut): void {
     if (this.counts.changes_count > cut.change) return
 
@@ -804,8 +748,6 @@ export class BoardEvents {
     )
   }
 
-  // Persist exposure before handing any request to a listener. Same-owner polls still replay
-  // outstanding work as before; a different owner cannot inherit an ambiguous delivery.
   poll(claim?: BoardMember): BoardEvent[] {
     const member = claim?.id ?? 'initial'
 
@@ -827,8 +769,6 @@ export class BoardEvents {
     return pending
   }
 
-  // A stream exposes only the frame it can send now. A stalled consumer must not fence the
-  // rest of the backlog against handoff. The seen set lasts one connection, not one owner.
   stream_next(seen: Set<string>, claim?: BoardMember): BoardEvent | null {
     const member = claim?.id ?? 'initial'
     assert(seen.size <= events_count_max, 'per-connection delivery memory fits the queue')
@@ -859,8 +799,6 @@ export class BoardEvents {
     return exposed
   }
 
-  // Bun returns zero for a dropped frame, but -1 for an accepted, backpressured frame. Only a
-  // drop on the first exposure proves no receiver ever saw it. Throws and crashes stay fenced.
   stream_send(seen: Set<string>, claim: BoardMember | undefined, send: (e: BoardEvent) => number) {
     const before = this.events
     const event = this.stream_next(seen, claim)
@@ -883,8 +821,6 @@ export class BoardEvents {
     return sent
   }
 
-  // Tells `wake`, once, when the conversation next changes. Returns a way to stop waiting,
-  // or null when as many are waiting as one board holds.
   watch(wake: () => void): (() => void) | null {
     assert(typeof wake === 'function', 'a watcher is told by a call')
     assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')
@@ -895,14 +831,11 @@ export class BoardEvents {
     return () => void this.watchers.delete(wake)
   }
 
-  // Readers see who belongs to the board and who is listening. Either can change
-  // without a change to the conversation itself.
   listeners_changed(): void {
     assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')
     this.changed()
   }
 
-  // Each watcher is told once and let go: a reader asks again with what it then knows.
   private changed(): void {
     assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')
     const told = [...this.watchers]
@@ -968,8 +901,6 @@ export class BoardEvents {
     return message
   }
 
-  // A retry can outlive the room and the admitting guest. The bounded
-  // journal is the only authority for an acceptance and its two keys.
   approval(draft: string, hash: string, edit: unknown) {
     const event = this.events.find((one) => one.approval?.draft === draft)
 
@@ -985,16 +916,11 @@ export class BoardEvents {
     return { event_id: event.id, request_id: event.request_id }
   }
 
-  // Whether the journal already holds this draft's approval. A cancel or a dismiss reads only
-  // multiplayer.state, which the approval may not have reached when a write failed between them.
   approval_recorded(draft: string): boolean {
     assert(draft.length > 0, 'an approval names its draft')
     return this.events.some((one) => one.approval?.draft === draft)
   }
 
-  // The receipt already given for this request, if it was made before. A retry gets the same
-  // receipt and never a second request. Words alone are the same words whatever the sketch
-  // has become since; a request with the sketch is also the same sketch.
   replay(kind: EventKind, hash: string, request: EventRequest) {
     if (!request.request_id) return null
 
@@ -1063,8 +989,6 @@ export class BoardEvents {
       watermark = cut.watermark
       future = cut.future
     }
-    // Shared chat orders every answer globally. Preserve legacy grouping on unmanaged boards.
-    // What one agent asks another is placed among the answers too.
     if (asked || context?.shared || this.log.messages.length) {
       event.prior_answers = this.counts.answers_count
     }
@@ -1075,7 +999,6 @@ export class BoardEvents {
     if (event.crop || event.voice) {
       assert(typeof context?.png === 'string', 'a new image reference must be backed by pixels')
 
-      // Beside a recording, `png` is the recording and `picture` the picture.
       const beside = event.voice && event.crop ? context.picture : undefined
       assert(!(event.voice && event.crop) || typeof beside === 'string', 'both were sent')
       const more = context.more ?? []
@@ -1099,10 +1022,6 @@ export class BoardEvents {
     return event
   }
 
-  // One agent asks another, in words alone. A retry with the same key gets the same receipt.
-  // The request is one more hop than the most any request the asker holds has come: a request
-  // past `asked_hops_max` is refused, so agents cannot keep asking one another round. An agent
-  // of another board holds its requests there, so that board gives `held` for it.
   ask(
     asked: Omit<Asked, 'hops'>,
     hash: string,
@@ -1129,7 +1048,6 @@ export class BoardEvents {
 
     const hops = 1 + held
 
-    // Check the graph after receipt replay. A prior answer remains valid through later waits.
     const wait = hops > asked_hops_max ? 'too_deep' : waited_on ? 'waiting_on_you' : 'free'
     if (wait !== 'free') return wait
 
@@ -1138,7 +1056,6 @@ export class BoardEvents {
     return event
   }
 
-  // How far the requests this member holds have come: none is 0, the person's alone is 0.
   held_hops(member: string): number {
     const held = this.outstanding(member).map((event) => event.asked?.hops ?? 0)
     const hops = Math.max(0, ...held)
@@ -1146,9 +1063,6 @@ export class BoardEvents {
     return hops
   }
 
-  // A request an agent asked, as that agent may read it back: its state, and its answer once
-  // it has one. `board` is the asker's own board when that is not this one. Another agent's
-  // request, or one asked from another board, reads as missing.
   asked_by(id: string, member: string, board?: string): BoardEvent | null {
     const mine = (e: BoardEvent) => e.asked?.by.id === member && e.asked.board === board
     const event = this.events.find((e) => e.id === id && mine(e)) ?? null
@@ -1156,8 +1070,6 @@ export class BoardEvents {
     return event
   }
 
-  // Echoes can arrive in either order. A kept ending can even outlive its turn's first
-  // request. The claim on this request still has to match, as does any anchor still here.
   private turn_allowed(
     prior: BoardEvent,
     state: EventState,
@@ -1186,9 +1098,6 @@ export class BoardEvents {
       lane(anchor) === lane(prior) && (opening || !anchor.turn || anchor.turn.id === turn.id)
   }
 
-  // An end numbers the answer, so a reader can tell which answers it has not yet seen, and
-  // records when it came and the canvas revision then, so the answer can say whether the
-  // canvas moved.
   ack(
     id: string,
     state: EventState,
@@ -1211,7 +1120,6 @@ export class BoardEvents {
 
     const drafted = state === 'working' && draft !== undefined && draft !== prior.draft
 
-    // A recording's words are told once heard, and stay: only a recording, only while open.
     if (heard !== undefined && (!prior.voice || terminal(state))) return 'transition'
 
     const ack_heard = heard_ack(prior, heard)
@@ -1231,7 +1139,6 @@ export class BoardEvents {
     const { message: _, unpolled: _u, draft: _d, said: said_before, question, ...rest } = prior
     const ending = terminal(state)
 
-    // More of the answer says nothing new about the work: its status line stays.
     const told = message ?? (prior.state === state ? prior.message : undefined)
     const written = state === 'working' ? (draft ?? prior.draft) : undefined
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
@@ -1260,9 +1167,6 @@ export class BoardEvents {
     return updated
   }
 
-  // The person stops a request that is not yet answered. It ends at once, with the steps it
-  // had taken, and whoever holds it learns so: its next telling is refused, and a watcher of
-  // the chat sees it end. It is not news, so it takes no place in the count of answers.
   stop(id: string, now_ms: number): BoardEvent | 'missing' | 'ended' {
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a stop happens at a time')
     const prior = this.events.find((event) => event.id === id)
@@ -1273,8 +1177,6 @@ export class BoardEvents {
 
     const stopped = end_without_answer(prior, { kind: 'stopped', now_ms })
     assert(event_valid(stopped), 'a stopped request is replayable')
-    // Only the engine's echo joins a message to the turn. An unconsumed steering
-    // message can still start a later turn, even on this same agent.
     const next = this.events.map((item) => {
       if (item === prior) return stopped
       if (prior.turn?.part !== 'active' || item.turn?.part !== 'active') return item
@@ -1290,8 +1192,6 @@ export class BoardEvents {
     return stopped
   }
 
-  // The person ticks an answer as checked, or takes the tick back: Home tracks the request as
-  // done once it is. Only one of the person's own requests, and only once it has ended.
   check(id: string, checked: boolean, now_ms: number): BoardEvent | AskKept | 'missing' | 'open' {
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a tick happens at a time')
     const prior = this.events.find((event) => event.id === id)
@@ -1315,7 +1215,6 @@ export class BoardEvents {
     return ticked
   }
 
-  // An ask the board has let go of is ticked where it is kept.
   private kept_check(id: string, checked: boolean, now_ms: number): AskKept | 'missing' {
     const prior = this.kept?.find((one) => one.id === id)
 
@@ -1343,8 +1242,6 @@ export class BoardEvents {
     return ticked
   }
 
-  // A request that sends takes keeps what was heard of them, as a recording does: Home and the
-  // chat name it by the words after the board has let the take go. Told once, open or ended.
   takes_heard(id: string, words: string): BoardEvent | 'missing' | 'kept' {
     assert(request_text_valid(words) && words.length > 0, 'heard words are words')
     const prior = this.events.find((event) => event.id === id)
@@ -1368,7 +1265,6 @@ export class BoardEvents {
     return heard
   }
 
-  // The person's requests that send takes and have no words of them yet.
   takes_unheard(): BoardEvent[] {
     const unheard = (event: BoardEvent) =>
       event.asked === undefined &&
@@ -1377,8 +1273,6 @@ export class BoardEvents {
     return this.events.filter(unheard)
   }
 
-  // The agent holding an open request asks the person something on it, in place of any question
-  // before. Asked again the same, it stays as it is.
   question(id: string, member: string, asked: Question): BoardEvent | 'missing' | 'transition' {
     assert(question_valid(asked) && asked.chosen === undefined, 'a question is asked unanswered')
     assert(asked.after === undefined, 'only the board says when a question came')
@@ -1398,7 +1292,6 @@ export class BoardEvents {
     return updated
   }
 
-  // The person answers the open question on a request with one of its choices, once.
   choose(id: string, key: string, choice: number): BoardEvent | 'missing' | 'transition' {
     const prior = this.events.find((event) => event.id === id)
 
@@ -1415,8 +1308,6 @@ export class BoardEvents {
     }
 
     const updated: BoardEvent = { ...prior, question: { ...prior.question, chosen: choice } }
-    // Consent to repeat a request ends its place in the interrupted turn. Its next echo
-    // may start a new one, even if it originally steered another request.
     const { text, choices } = prior.question
     if (text === recovery_question.text && choice === 1 &&
       choices[choice] === recovery_question.choices[choice]) delete updated.turn
@@ -1452,8 +1343,6 @@ export class BoardEvents {
     return { retired, kept, watermark: raised, future: retired_keys_prune(token, raised) }
   }
 
-  // Both here and at handoff stop enumerating a request's possible picture
-  // keys once the map is empty. Nothing left to delete, even in a long journal.
   private commit(
     next: readonly BoardEvent[],
     watermark = this.counts.retired_through_ms,
@@ -1493,7 +1382,6 @@ export class BoardEvents {
         this.disk.journal_write(state, encoded, approval)
       })
     } catch (error) {
-      // A fault after commit must not leave the old in-memory exposure available to inspect.
       let written: Uint8Array | null = null
       try {
         written = this.disk.read(file)
@@ -1522,7 +1410,6 @@ export class BoardEvents {
     this.videos_remove([...released].filter((hash) => !kept_videos.has(hash)))
   }
 
-  // Told the requests after each commit, once they are durable: the board event stream.
   private observer: ((events: readonly BoardEvent[]) => void) | null = null
 
   private retirement: ((event: BoardEvent) => void) | null = null
@@ -1539,15 +1426,11 @@ export class BoardEvents {
     assert(this.observer !== null, 'the journal is observed')
   }
 
-  // The board says which videos its canvas shows, once it is open.
   videos_shown_by(shown: () => ReadonlySet<string>): void {
     assert(typeof shown === 'function', 'the canvas is asked as it changes')
     this.videos_shown = shown
   }
 
-  // The files of videos no open request names any more, unless the canvas shows them. One
-  // that cannot be removed now is left for the board's sweep: the request it went with has
-  // ended either way.
   private videos_remove(hashes: readonly string[]): void {
     assert(hashes.length <= events_count_max, 'a write ends at most every request')
     const open = this.videos_open()
@@ -1574,7 +1457,6 @@ type Creation = {
   context: EventContext | null
 }
 
-// A new request as it is saved. Words alone record no shape count: no sketch went with them.
 function event_create({ kind, hash, now_ms, id, request, context, asked }: Creation): BoardEvent {
   const sketch = request.include_sketch !== false
   const text = request.text === undefined ? undefined : request_text_clean(request.text)
@@ -1708,7 +1590,6 @@ function counts_empty(): Counts {
   return { retired_through_ms: -1, retired_keys: [], answers_count: 0, changes_count: 0 }
 }
 
-// The counters beside the events. A journal written before answers were counted has none.
 function counts_read(items: unknown): Counts {
   if (!items || typeof items !== 'object' || !('events' in items)) {
     throw new StorageError('Event journal is malformed.')
@@ -2048,8 +1929,6 @@ function events_read(items: unknown, legacy: boolean): BoardEvent[] {
   assert(events.length === items.length, 'reading keeps every saved request')
   assert(!legacy || ids.length === events.length, 'an upgraded request has a replay key')
 
-  // An old address on an unread request is not evidence of exposure. Keep every actual claim.
-
   for (const event of events) if (event.unpolled) delete event.claim
 
   return events
@@ -2057,8 +1936,6 @@ function events_read(items: unknown, legacy: boolean): BoardEvent[] {
 
 const legacy_keys = new Set(['id', 'kind', 'sketch_hash', 'created_at_ms', 'state', 'message'])
 
-// Old events predate request IDs. Preserve their event IDs for ACK and give their delivery a
-// deterministic replay key, including on repeated opens before the next journal write.
 function legacy_request_id(event: BoardEvent): string {
   assert(event_valid(event), 'legacy receipt has already passed journal validation')
   const hash = createHash('sha256').update(event.id).digest('hex')
@@ -2083,13 +1960,11 @@ const count_valid = (value: unknown, minimum: number) =>
   value === undefined ||
   (Number.isSafeInteger(value) && (value as number) >= minimum && (value as number) < count_max)
 
-// A message saved before answers were longer than a status line is kept as it was.
 const message_stored_valid = (value: unknown) =>
   value === undefined ||
   (typeof value === 'string' &&
     (value.length <= message_length_max ? request_text_valid(value) : reply_text_valid(value)))
 
-// What a request gains once it has ended: its answer's title and page, and the person's tick.
 const ended_marks_valid = (e: BoardEvent) =>
   (e.canvas_page === undefined ||
     (request_page_valid(e.canvas_page) &&
@@ -2100,7 +1975,6 @@ const ended_marks_valid = (e: BoardEvent) =>
   (e.checked_at_ms === undefined ||
     (terminal(e.state) && e.asked === undefined && count_valid(e.checked_at_ms, 0)))
 
-// Words heard are kept only with a recording, or with takes, and are words.
 const said_valid = (e: BoardEvent) =>
   e.said === undefined || (e.state !== 'queued' && work_said_valid(e.said))
 
@@ -2120,8 +1994,6 @@ const heard_recording_valid = (e: BoardEvent) =>
   e.heard_recording === undefined ||
   (e.heard_recording === true && e.heard !== undefined && e.voice !== undefined)
 
-// A guest approval combines frozen shapes and edited words for the first time.
-// It must fit the same limits as any request the journal can reopen.
 function delivery_fits(e: BoardEvent): boolean {
   if (!selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch)) return false
   if (e.request_id === undefined) return true
@@ -2211,7 +2083,6 @@ function event_valid(value: unknown): value is BoardEvent {
   )
 }
 
-// Stopped by the person: ended, by no handoff, with the stop's words and no answer counted.
 function stopped_valid(e: BoardEvent): boolean {
   assert(stopped_message.length <= message_length_max, 'a stop is said in a status line')
   return (
@@ -2225,8 +2096,6 @@ function stopped_valid(e: BoardEvent): boolean {
   )
 }
 
-// One agent's request of another: two agents of the board, or one of another
-// board, in words alone, within the hops.
 function asked_valid(asked: Asked, event: BoardEvent): boolean {
   const board = asked.board
   return (
@@ -2249,8 +2118,6 @@ function asked_valid(asked: Asked, event: BoardEvent): boolean {
   )
 }
 
-// Which pictures a request names, in order: a retry names the same ones.
-// The pictures the chat shows in its answers, those being written, and what agents said unasked.
 export function chat_pictures(
   events: readonly Pick<BoardEvent, 'message' | 'draft'>[],
   messages: readonly Pick<AgentMessage, 'text'>[],
@@ -2269,7 +2136,6 @@ function pictures_named(request: Pick<BoardEvent, 'crop' | 'crops'>): string {
   return names.join(' ')
 }
 
-// Each new thing the agent says it is doing is one more step of the request, kept in order.
 function steps_after(prior: BoardEvent, said: string | undefined, now_ms: number | undefined) {
   if (said === undefined || said === '' || now_ms === undefined) return prior.steps
 

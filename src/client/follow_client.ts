@@ -1,7 +1,3 @@
-// One live-follow client for the whole browser tab: long-polls `/api/follow` while the `follow`
-// flag is on, applies remote place, read marks and unsent drafts without echo loops, and serializes
-// local updates back to the host. Does nothing at all while the flag is off.
-
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
@@ -49,8 +45,6 @@ const retired_epochs_max = 16
 const writer_key = 'tldraw-sync.follow.writer'
 const draft_order_key = 'tldraw-sync.follow.order'
 
-// Until the first version arrives this is a regular background read. Only
-// questions about a known version go on the shared held connection.
 export function follow_read(since: number | null, gone: AbortSignal, epoch?: string) {
   const query =
     since === null ? '' : epoch !== undefined ? `?since=${since}&epoch=${epoch}` : `?since=${since}`
@@ -60,8 +54,6 @@ export function follow_read(since: number | null, gone: AbortSignal, epoch?: str
   return ask(path_follow + query, { cache: 'no-store', signal })
 }
 
-// A read mark may still be on the wire when a sleeping device returns.
-// Count it with the polls, keeping the generation header on the write.
 export function follow_write(patch: FollowPatch): Promise<Response> {
   return poll_fetch(path_follow, {
     method: 'POST',
@@ -79,8 +71,6 @@ function writer_random(): string {
   return `tab_${hex || '0000000000000000'}`
 }
 
-// Drafts belong to the tab across a reload: the server's copy of this tab's own words is an
-// echo then, not another device's edit. Places still belong to this page's subscription.
 function writer_create(): string | null {
   try {
     const kept = window.sessionStorage.getItem(writer_key)
@@ -89,7 +79,6 @@ function writer_create(): string | null {
     window.sessionStorage.setItem(writer_key, writer)
     return writer
   } catch {
-    // A page that cannot keep its tab's name is still a writer for this visit.
     return null
   }
 }
@@ -101,8 +90,6 @@ function draft_key_split(key: string): { readonly board: string; readonly chat: 
     : { board: key.slice(0, colon), chat: key.slice(colon + 1) }
 }
 
-// The watch owns the wake listener and either a timer or a request. A wake
-// waits for the old request to let go of its slot before trying again.
 type Watch = {
   leave: () => void
   poll:
@@ -352,8 +339,6 @@ export class FollowHub {
     })
   }
 
-  // An editor can mount between a click and its acknowledgement. It must
-  // follow the same order as the listeners already on screen.
   latest_place(): FollowPlace | null {
     if (!this.watch || this.moving()) return null
     return this.state?.place ?? null
@@ -406,7 +391,6 @@ export class FollowHub {
     }
   }
 
-  // After a reload this tab's own earlier words are not another device's edit.
   on_own_draft(listener: OwnDraftListener): () => void {
     this.own_draft_listeners.add(listener)
     return () => {
@@ -502,7 +486,6 @@ export class FollowHub {
         patch = read_patch_merge(failed, patch)
       }
     }
-    // Coalesce back-to-back drafts for the same slot so rapid typing stays bounded.
     if (patch.kind === 'draft') {
       const key = follow_draft_key(patch.board, patch.chat)
       this.failed_drafts.delete(key)
@@ -576,8 +559,6 @@ export class FollowHub {
     for (const patch of failed) this.enqueue(patch)
   }
 
-  // One queue slot even for a long history. Publish only the final snapshot so an
-  // intermediate acknowledgement cannot cause the same missing reads to be queued again.
   private async post(patch: FollowPatch, watch: Watch): Promise<PostResult> {
     try {
       if (patch.kind === 'read' && patch.lanes) {
@@ -601,7 +582,6 @@ export class FollowHub {
       if (watch === this.watch && follow_state_valid(state)) this.ingest(state, since_epoch)
       return 'sent'
     } catch {
-      // Transient network errors are retried for drafts and read marks on the next poll or return.
       return 'lost'
     }
   }
@@ -639,8 +619,6 @@ export class FollowHub {
       if (!response.ok || gone.aborted) return false
       const payload: unknown = await response.json()
       if (gone.aborted) return false
-      // An unchanged answer belongs to its request. A concurrent POST
-      // may already have advanced the version or epoch beyond it.
       if (
         since !== null && payload !== null && typeof payload === 'object' &&
         'unchanged' in payload && payload.unchanged === true &&
@@ -655,8 +633,6 @@ export class FollowHub {
     }
   }
 
-  // A recovered host starts follow versions from zero under a new epoch. Retire the prior epoch
-  // so delayed replies from before recovery cannot roll state back, then reset local sequences.
   private epoch_advance(prior: string | undefined): void {
     if (prior !== undefined) {
       this.retired_epochs.add(prior)
@@ -677,12 +653,8 @@ export class FollowHub {
 
   private ingest(next: FollowState, since_epoch: string | undefined): void {
     if (next.epoch !== undefined && this.retired_epochs.has(next.epoch)) return
-    // Once this client has seen an epoched state, a delayed pre-epoch snapshot (no epoch)
-    // cannot roll it back or retire the live epoch.
     if (this.state?.epoch !== undefined && next.epoch === undefined) return
     const switching = this.state !== null && this.state.epoch !== next.epoch
-    // Only a request begun under the current epoch may switch away from it; an earlier
-    // in-flight GET or POST could carry an older skipped epoch from before a second recovery.
     if (switching && this.state!.epoch !== since_epoch) return
     const initial = this.state === null
     if (switching) {
@@ -708,13 +680,11 @@ export class FollowHub {
         }
         continue
       }
-      // A newer server draft supersedes a failed local write for the same chat.
       this.failed_drafts.delete(key)
       for (const listener of this.draft_listeners) {
         listener({ board, chat, text: entry.text }, initial)
       }
     }
-    // Evicted draft slots leave the shared state; drop their sequence bookkeeping too.
     for (const key of this.applied_draft_seq.keys()) {
       if (!Object.hasOwn(next.drafts, key)) this.applied_draft_seq.delete(key)
     }
@@ -724,16 +694,11 @@ export class FollowHub {
     if (kind === 'stale') return
 
     this.applied_place_seq = next.place.seq
-    // Suppress own echoes only while this tab still shows that local place; once a remote turn
-    // has moved the UI (for example after a lost write reply), let our newer turn recover it.
     this.deferred =
       kind === 'remote' || this.remote_shown ? { place: next.place, initial } : null
     this.place_flush()
   }
 
-  // A phone's earlier choice can arrive after this tab has navigated. Keep
-  // only the newest turn until the local writes settle. Our echo supersedes
-  // an older turn. A refusal or a still newer remote choice must let it through.
   private place_flush(): void {
     if (!this.deferred || this.moving()) return
     const { place, initial } = this.deferred
@@ -745,7 +710,6 @@ export class FollowHub {
 
 export const follow_hub = new FollowHub()
 
-// Re-renders subscribers (Home, board rail, open chat) whenever remote read marks merge locally.
 const read_ticks = new Set<() => void>()
 
 export function follow_reads_changed(): void {

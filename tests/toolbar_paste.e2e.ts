@@ -1,9 +1,3 @@
-// Paste, at the foot of the tool strip, puts the picture on the clipboard in the middle of the
-// view. It is always there: the board cannot see the clipboard without asking, so it cannot
-// show Paste only when there is a picture. It pastes pictures only, as the person asked: words
-// copied are said to be no picture. The clipboard is asked for in the tap itself, which is what
-// lets the iPad offer its own Paste for it.
-
 import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -40,7 +34,6 @@ test('Paste at the foot of the tools puts a copied picture in view, and only a p
     const pictures = page.locator('.tl-shape[data-shape-type="image"]')
     const nothing = page.getByText('There is no picture to paste. Copy one first.')
 
-    // The last of the tools, straight under Fit, and there with nothing drawn or copied.
     await expect(paste).toBeVisible()
     const labels = await tools
       .getByRole('button')
@@ -52,7 +45,6 @@ test('Paste at the foot of the tools puts a copied picture in view, and only a p
     expect(under.x).toBe(over.x)
     expect(under.y - (over.y + over.height)).toBeLessThan(8)
 
-    // The clipboard is asked for in the tap itself: later, the iPad would not ask the person.
     await page.evaluate(() => {
       const state = { asked_in: [] as string[] }
       const read = navigator.clipboard.read.bind(navigator.clipboard)
@@ -63,13 +55,11 @@ test('Paste at the foot of the tools puts a copied picture in view, and only a p
       Object.assign(window, { paste_asking: state })
     })
 
-    // Words copied: said to be no picture, and nothing lands.
     await page.evaluate(() => navigator.clipboard.writeText('words'))
     await paste.tap()
     await expect(nothing).toBeVisible()
     await expect(pictures).toHaveCount(0)
 
-    // A picture copied lands in the middle of the view.
     await page.evaluate(async (base64) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
       const picture = new Blob([bytes], { type: 'image/png' })
@@ -84,7 +74,6 @@ test('Paste at the foot of the tools puts a copied picture in view, and only a p
     const asked = await page.evaluate(() => (window as any).paste_asking.asked_in)
     expect(asked).toEqual(['click', 'click'])
 
-    // Turned away, as the person turning the iPad's Paste away does: nothing lands.
     await context.clearPermissions()
     await paste.tap()
     await page.waitForTimeout(500)

@@ -1,7 +1,3 @@
-// A file an agent shares is plain to see and to take: a PDF is a card on the canvas with its
-// name, size and Download, and the board's files are one press away from the corner. The
-// feature is behind a flag (src/shared/features.ts): switched off, nothing of it is left.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,14 +5,11 @@ import { canvas_editor } from './canvas_editor'
 import { board_pad } from './whiteboard_board'
 import { board_home_open } from './top_strip'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const looked = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
-// A tab change leaves the page grid as surely as closing its dialog.
-// Keep its first list read outstanding, then reopen with real pictures.
 function held_picture(page: Page) {
   return page.evaluateHandle(() => {
     const probe = { reads: 0, closed: false }
@@ -66,7 +59,6 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     await canvas_editor(ipad)
     await looked(ipad)
 
-    // On the canvas: the card says what the file is, and Download is in sight.
     const card = ipad.locator('.file-card')
     await expect(card).toBeVisible()
     await expect(card).toContainText('What the whiteboard forgets')
@@ -85,8 +77,6 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     expect(result.suggestedFilename()).toBe('What the whiteboard forgets.pdf')
     expect(fs.readFileSync(await result.path()).equals(bytes)).toBe(true)
 
-    // From the board's home, its files open in the pages box, whose count is a switch; its
-    // files are the PDF, not the picture.
     const pages = ipad.getByRole('dialog', { name: 'Pages' })
     const open_files = async () => {
       await board_home_open(ipad)
@@ -101,8 +91,6 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     const grid = pages.getByRole('tab', { name: '1 page' })
     await grid.click()
     await expect(grid).toBeFocused()
-    // WebKit can deliver a click without moving focus to its button.
-    // Reproduce that sequence even on the Chromium gate.
     await files.evaluate((tab) => {
       tab.addEventListener('mousedown', (event) => event.preventDefault(), { once: true })
     })
@@ -122,7 +110,6 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     await show.click()
     await expect(pages).toHaveCount(0)
 
-    // On a phone, the same switch in the pages over the whole screen.
     await ipad.setViewportSize({ width: 390, height: 844 })
     await open_files()
     await expect(files).toHaveAttribute('aria-selected', 'true')
@@ -131,7 +118,6 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     await ipad.keyboard.press('Escape')
     await expect(pages).toHaveCount(0)
 
-    // Off: the PDF is the plain card it was, and the board's home lists no files.
     expect(cli('feature-off', '--name', 'files')).toMatchObject({
       code: 'feature_off',
     })

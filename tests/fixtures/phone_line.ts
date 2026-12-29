@@ -1,6 +1,3 @@
-// CDP shapes HTTP, but after pairing Yink talks over two direct WebRTC channels. Pace
-// their delivery to the phone together, preserving order and charging latency only once
-// for packets in the same burst. Leave native event listeners (byte meters) untouched.
 export type PhoneLine = { latency_ms: number; bytes_sec: number; up_ms?: number }
 
 export function phone_line({ latency_ms, bytes_sec, up_ms = 0 }: PhoneLine) {
@@ -8,8 +5,6 @@ export function phone_line({ latency_ms, bytes_sec, up_ms = 0 }: PhoneLine) {
   const queue: { due: number; deliver: () => void }[] = []
   let available_ms = 0
 
-  // One clock for the ordered queue. Individual timers can swap two adjacent parts
-  // of the same sync frame when their due times round to the same millisecond.
   function drain() {
     while (queue.length) {
       const remaining_ms = queue[0]!.due - performance.now()

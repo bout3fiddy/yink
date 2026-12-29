@@ -1,8 +1,3 @@
-// Motion on the board, as the person asked for it: what opens, closes, arrives and leaves moves
-// at one set of timings rather than coming and going at once, a row of work glides into its
-// answer, and a finger can pull the chat and the list of boards away. Where the reader asks
-// for stillness, nothing moves and nothing waits on motion.
-
 import { expect, test, type Locator, type Page } from './journey'
 import {
   answers,
@@ -17,10 +12,8 @@ import { strip_open } from './top_strip'
 
 
 test.use({ contextOptions: { reducedMotion: 'no-preference' } })
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// Every glide the page starts by script, by the class of what moves, kept on the window.
 const glides_record = () => {
   const glides: string[] = []
   Object.assign(window, { glides })
@@ -34,13 +27,9 @@ const glides_record = () => {
 const glides = (page: Page) =>
   page.evaluate(() => (window as unknown as { glides: string[] }).glides.slice())
 
-// The width the drawing gives up on its right.
 const room = (page: Page) =>
   page.locator('.surface').evaluate((surface) => getComputedStyle(surface).right)
 
-// A round trip after the click can take longer than the entire animation. Sample
-// the departing element in the same turn that marks it, before it can disappear, with the room
-// the drawing has then.
 async function close_with_motion(panel: Locator, close: () => Promise<void>) {
   const sample = await panel.evaluateHandle((node) => {
     const state = { leaving: false, moving: 0, room: '' }
@@ -63,8 +52,6 @@ async function close_with_motion(panel: Locator, close: () => Promise<void>) {
   return closing
 }
 
-// Sampled in the turn it appears, as leaving is: the motions it comes in by, and the room the
-// drawing has then. It is measured once it has come to rest.
 async function open_with_motion(page: Page, panel: string, open: () => Promise<void>) {
   const sample = await page.evaluateHandle((selector) => {
     const state = { motions: [] as string[], room: '' }
@@ -101,7 +88,6 @@ const drawer_state = (page: Page) =>
     pulling: one.hasAttribute('data-pulling'),
   }))
 
-// A press on the chat's edge, drawn `by` px to the right in small slow steps, then let go.
 async function edge_pull(page: Page, by: number, step_ms: number) {
   const edge = (await page.getByRole('separator', { name: 'Chat width' }).boundingBox())!
   const at = { x: edge.x + edge.width / 2, y: edge.y + edge.height / 2 }
@@ -120,19 +106,15 @@ test('the chat slides away when closed, and its edge pulls it away', async ({
   shared_board,
 }) => {
   await shared_board.pad(browser, async ({ ipad }) => {
-    // It comes in from its edge over the drawing, which gives it the room only once it is in.
     const opening = await open_with_motion(ipad, '.drawer', () => chat_button(ipad).click())
     expect(opening).toEqual({ motions: ['from-right'], room: '0px' })
     const width = await drawer_width(ipad)
     await expect.poll(() => room(ipad)).toBe(`${width}px`)
 
-    // Closed, it leaves rather than vanishes: still there and moving, then gone. The drawing
-    // has its room back as it starts to go.
     const drawer = ipad.locator('.drawer')
     const closing = await close_with_motion(drawer, () => chat_button(ipad).click())
     expect(closing.room).toBe('0px')
 
-    // Pulled past its narrowest, it follows the finger; let go short and slowly, it goes back.
     await chat_open(ipad)
     await edge_pull(ipad, width - 320 + 48, 40)
     const pulled = await drawer_state(ipad)
@@ -143,8 +125,6 @@ test('the chat slides away when closed, and its edge pulls it away', async ({
     await expect.poll(() => drawer_state(ipad)).toMatchObject({ pulling: false, pull: '' })
     await expect.poll(() => drawer_state(ipad)).toMatchObject({ moving: 0 })
 
-    // That pull was a resize to the narrowest as well. Pulled far, the chat is put away from
-    // where the finger left it, and the width it had is kept, not the one the pull showed.
     const narrowest = await drawer_width(ipad)
     expect(narrowest).toBe(320)
     await ipad.getByRole('separator', { name: 'Chat width' }).press('End')
@@ -167,12 +147,10 @@ test('the list of boards is pulled away to the left, and slides away', async ({
     const open = ipad.getByRole('button', { name: 'Boards', exact: true })
     await strip_open(ipad)
 
-    // It comes in from the left, the edge it stands on.
     expect((await open_with_motion(ipad, '.rail', () => open.click())).motions).toEqual([
       'from-left',
     ])
 
-    // A finger drawn to the left over the list takes it along, and let go far, puts it away.
     await boards.evaluate(async (rail) => {
       const box = rail.getBoundingClientRect()
       const y = box.top + box.height / 2
@@ -202,7 +180,6 @@ test('the list of boards is pulled away to the left, and slides away', async ({
     await expect(open).toBeVisible()
     await expect(boards).toHaveCount(0)
 
-    // Closed from its scrim, it slides away rather than vanishing.
     await open.click()
     await expect(boards).toBeVisible()
     await close_with_motion(boards, () =>
@@ -228,14 +205,12 @@ test('a row of work glides into its answer, and steps fold open and shut', async
     expect(told('--state', 'working', '--message', 'Writing the fold')).toBe('success')
     await expect(tray.locator('.chat__task .chat__status')).toHaveText('Writing the fold')
 
-    // The answer's first words: the row leaves the tray and the answer glides from it.
     expect(told('--state', 'updated', '--message', 'It moves now.')).toBe('success')
     const answer = answers(ipad, 'It moves now.')
     await expect(answer).toBeVisible()
     await expect(tray).toHaveCount(0)
     expect(await glides(ipad)).toContain('chat__answer')
 
-    // Under the answer, the count opens into its steps and closes again, the height gliding.
     const before = (await glides(ipad)).length
     await answer.getByRole('button', { name: /^Show 2 steps/ }).click()
     const opened = answer.getByRole('button', { name: 'Hide 2 steps' })
@@ -247,8 +222,6 @@ test('a row of work glides into its answer, and steps fold open and shut', async
   })
 })
 
-// Turned to another of what it shows, a place stands and what it holds rises in where the last
-// stood: a tab of Home, and Home turned to Settings.
 test('turned to another tab or page, the place stands and what it holds rises in', async ({
   browser,
 }) => {
@@ -278,7 +251,6 @@ test('where the reader asks for stillness, nothing moves or waits', async ({
     await ipad.emulateMedia({ reducedMotion: 'reduce' })
     await chat_open(ipad)
     await chat_button(ipad).click()
-    // Gone at once: no leaving motion holds it on screen.
     expect(await ipad.locator('.drawer').count()).toBe(0)
   })
 })

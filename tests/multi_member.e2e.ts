@@ -70,7 +70,6 @@ test('for words that name no agent, live listeners compete and only the winner c
     await chat_pill(ipad).click()
     await loose_send(ipad, session, 'While nobody is listening')
 
-    // Words nobody has taken are in every lane, so they are never out of sight.
     await expect(mine(ipad, 'While nobody is listening')).toHaveCount(1)
     await lane(1)
     await expect(mine(ipad, 'While nobody is listening')).toHaveCount(1)
@@ -153,8 +152,6 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(field).toHaveAttribute('aria-placeholder', 'Message')
       await expect(names).toHaveCount(0)
 
-      // The chat open is named by one pill at the head, the other chat a disc beside its name,
-      // over the messages and clear of the field. Touched, it lists both chats.
       const head = (await pill.boundingBox())!
       expect(head.height).toBeLessThanOrEqual(44)
       expect(head.y + head.height).toBeLessThan((await field.boundingBox())!.y)
@@ -163,8 +160,6 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(room_names(ipad)).toHaveText(['Agent', 'Second'])
       await expect(room(ipad, 'Agent')).toHaveAttribute('aria-current', 'true')
 
-      // Open, the list is the chat's whole body: the pill is its title, and the thread and the
-      // field wait unseen below it, so nothing lies across the list.
       await expect(pill).toHaveText('Chats')
       await expect(field).toBeHidden()
       const list = (await chats_list(ipad).boundingBox())!
@@ -174,12 +169,9 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(chats_list(ipad)).toHaveCount(0)
       await expect(field).toBeVisible()
 
-      // Typed: the names open as a list on the field, and narrow. The arrow keys move the
-      // mark, round the ends; in an empty field an arrow opens the list, so no @ need be typed.
       await field.fill('@')
       await expect(names).toHaveText(['Agent', 'Second'])
       await expect(names.first()).toHaveAttribute('data-next', 'true')
-      // The list pops in over the field: its rows are measured once it stands.
       await names.first().evaluate((one) =>
         Promise.all(one.closest('.chat__agents')!.getAnimations().map((motion) => motion.finished)),
       )
@@ -193,8 +185,6 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(names.first()).toHaveAttribute('data-next', 'true')
       await field.press('ArrowUp')
 
-      // Enter takes the marked name: the chat turns to that conversation, and the name
-      // does not stay in the words.
       await field.press('Enter')
       await field_holds(field, '')
       await open('Second')
@@ -210,7 +200,6 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(field).toHaveAttribute('aria-placeholder', 'Message')
       await shot_checked(ipad, 'lane.png')
 
-      // Each agent has its own colour, the same in the list, on the pill and over its answers.
       const tint = (el: Element) => getComputedStyle(el).getPropertyValue('--agent').trim()
       await chats_open(ipad)
       const tints = [
@@ -221,22 +210,16 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await pill.click()
       expect(await pill.evaluate(tint)).toBe(tints[1])
 
-      // Words written in a lane go to its agent alone, and are read there without its name.
       await field.pressSequentially('first')
       await field.press('Enter')
       await expect.poll(() => texts(1)).toEqual(['@Second first'])
       await expect(mine(ipad, 'first')).toHaveText(/^first/)
 
-      // Second is busy with that one. More for it reaches it at once, and the other agent
-      // is given none of it.
       expect(ack(1, readers[1]!.lines[0]!.id, 'received')).toBe('acknowledged')
       await chat_send(ipad, 'while busy')
       await expect.poll(() => texts(1)).toEqual(['@Second first', '@Second while busy'])
       expect(texts(0)).toEqual([])
 
-      // Each chat keeps its own field. Words written for Second stay in Second's chat, and the
-      // first agent's opens with its own words, here none. On 2026-12-10 one field served every
-      // chat of a board: words meant for one agent went to whichever chat was on screen.
       await field.fill('for the second, unsent')
       await choose('Agent')
       await field_holds(field, '')
@@ -251,17 +234,12 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(mine(ipad, 'for the first agent')).toHaveCount(1)
       expect(texts(1)).toHaveLength(2)
 
-      // An agent that says it is working pulses, beside the pill and in the list, and no longer
-      // once it answers. Its answer waits in its own chat, counted
-      // on the pill until it is read.
       const beside = pill.locator('.chat__switch-others > span')
       await expect(beside).toHaveAttribute('data-working', 'false')
       expect(ack(1, readers[1]!.lines[0]!.id, 'working')).toBe('acknowledged')
       await expect(beside).toHaveAttribute('data-working', 'true')
       await expect(pill).toHaveAttribute('data-working', 'false')
 
-      // Its disc stays filled, so the person never sees another through it, and pulses, with no
-      // ring round it to get in the way and no glow.
       const clear = 'rgba(0, 0, 0, 0)'
       const disc = beside.locator('.chat__disc')
       await expect(disc).not.toHaveCSS('background-color', clear)
@@ -295,7 +273,6 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(mine(ipad, 'for the first agent')).toHaveCount(0)
       await field_holds(field, 'for the second, unsent')
 
-      // The lane chosen is kept by this device, and so are the words of each chat.
       await ipad.reload()
       await chat_open(ipad)
       await open('Second')
@@ -311,10 +288,6 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await field_holds(field, 'for the second, unsent')
       await shot_checked(ipad, 'colours.png')
 
-      // Second is ended from its chat. Its chat stays on screen, and among the earlier ones,
-      // and what was read there is still read, through a reload. On 2026-12-09 it was new again
-      // and the chat turned to another: both were kept by the agent's name, and a chat goes by
-      // its agent's id once the agent has gone.
       await pill.focus()
       await ipad.keyboard.press('Shift+F10')
       const second = ipad.getByRole('dialog', { name: 'Second', exact: true })
@@ -333,7 +306,6 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await open('Second')
       await expect(pill.locator('.chat__agent-unread')).toHaveCount(0)
 
-      // Its words are its chat's still: a chat is kept by its id, not its agent's name.
       await field_holds(field, 'for the second, unsent')
       await choose('Agent')
       await field_holds(field, 'kept for the first')
@@ -365,7 +337,6 @@ test('however many agents, the head stays one line, and the list of chats scroll
     await chats_open(ipad)
     await expect(room_names(ipad)).toHaveText(['Agent', ...names])
 
-    // The list holds within the screen; the chat chosen from its far end is the one opened.
     const list = chats_list(ipad)
     const sheet = (el: Element) => [el.scrollHeight, el.clientHeight, window.innerHeight]
     const [scroll, client, screen] = await list.evaluate(sheet)

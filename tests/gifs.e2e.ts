@@ -1,7 +1,3 @@
-// A GIF in a message: chosen on the iPad it plays above the words and in the thread, and the
-// agent is given one frame of it. Found on Giphy, it goes the same way.
-// It is on by default. Switched off, a GIF is a still picture and nothing offers to find one.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -11,7 +7,6 @@ import { png_decode } from '../src/server/png_scale'
 import { gif_made } from '../src/shared/gif_fixture'
 import { board_pad, chat_open, field, mine, selection_button, send_button } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const [red, green, blue] = [1, 2, 3]
@@ -19,7 +14,6 @@ const moving = Buffer.from(
   gif_made(120, 80, [red, green, blue].map((fill) => ({ ms: 400, fill }))),
 )
 
-// Giphy as the computer meets it, on this one: it has one GIF, or is away.
 let giphy_away = false
 const giphy_asked: string[] = []
 const giphy = http.createServer((request, response) => {
@@ -47,7 +41,6 @@ async function choose(page: Page) {
   await (await chooser).setFiles({ name: 'wave.gif', mimeType: 'image/gif', buffer: moving })
 }
 
-// The colours met across the middle of the picture the agent was given.
 function colours_across(png: Uint8Array) {
   const image = png_decode(png)
   if (!image) throw Error('Expected a PNG')
@@ -69,7 +62,6 @@ test('a GIF plays in the chat, and its agent is given one frame of it', async ({
   browserName,
 }) => {
   await board_pad(browser, async ({ ipad, bound, cli, file }) => {
-    // Off: a picture like any other, and nothing finds one.
     expect(cli('feature-off', '--name', 'gifs')).toMatchObject({ code: 'feature_off' })
     await ipad.reload()
     await chat_open(ipad)
@@ -94,12 +86,9 @@ test('a GIF plays in the chat, and its agent is given one frame of it', async ({
     const sent = mine(ipad, 'Move it like this')
     const tile = sent.getByRole('button', { name: 'Open GIF' })
     await expect(tile).toBeVisible()
-    // The board's own message takes the place of the one shown at once.
     await expect(sent).toHaveAttribute('data-local', 'false')
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
 
-    // It is still there, and still a GIF, after a reload. A private WebKit session, as
-    // Playwright's is, keeps no file in IndexedDB: there it is opened before one.
     if (browserName !== 'webkit') {
       await ipad.reload()
       await chat_open(ipad)
@@ -129,7 +118,6 @@ test('a GIF is found by its words and put in the message with one press', async 
     await ipad.route(/\/api\/gifs(?:[/?]|$)/, async (route) => {
       const url = new URL(route.request().url())
 
-      // The GIF taken goes to the board itself.
       if (url.pathname.endsWith('/held')) return route.continue()
       if (url.pathname.endsWith('/key')) {
         keyed = true
@@ -157,20 +145,17 @@ test('a GIF is found by its words and put in the message with one press', async 
     const panel = ipad.getByRole('dialog', { name: 'Find a GIF' })
     await button.click()
 
-    // The first time only, it asks for the key.
     await panel.getByLabel('Giphy key').fill('good0123456789abcdef')
     await ipad.waitForTimeout(400)
     await ipad.screenshot({ path: test.info().outputPath('key.png') })
     await panel.getByRole('button', { name: 'Save' }).click()
     await expect(panel.getByRole('button', { name: 'liked 0' })).toBeVisible()
 
-    // Small, over the message box, with the chat still in sight round it.
     const box = (await panel.boundingBox())!
     expect(box.width).toBeLessThanOrEqual(320)
     expect(box.height).toBeLessThanOrEqual(340)
     expect(box.y + box.height).toBeLessThanOrEqual((await button.boundingBox())!.y)
 
-    // Put away by its button, its cross, Escape, or a press anywhere else.
     const ways = [
       () => button.click(),
       () => panel.getByRole('button', { name: 'Close' }).click(),
@@ -184,7 +169,6 @@ test('a GIF is found by its words and put in the message with one press', async 
       await expect(panel.getByRole('button', { name: 'liked 0' })).toBeVisible()
     }
 
-    // Words are asked for once they rest, not at each letter.
     const search = panel.getByRole('searchbox', { name: 'Search GIFs' })
     await search.pressSequentially('nothing', { delay: 30 })
     await expect(panel.getByText('Nothing found')).toBeVisible()
@@ -194,7 +178,6 @@ test('a GIF is found by its words and put in the message with one press', async 
     await ipad.waitForTimeout(400)
     await ipad.screenshot({ path: test.info().outputPath('found.png') })
 
-    // One that Giphy has no file for says so, and the panel stays to choose another.
     await panel.getByRole('button', { name: 'wave 1' }).click()
     await expect(panel.getByText('That one did not come. Try another.')).toBeVisible()
     broken = false
@@ -203,19 +186,16 @@ test('a GIF is found by its words and put in the message with one press', async 
     const held = ipad.getByRole('group', { name: 'GIF', exact: true })
     await expect(held.getByRole('button', { name: 'Remove GIF' })).toHaveCount(1)
 
-    // Put away, it leaves the message as it was.
     await button.click()
     await expect(panel).toBeVisible()
     await ipad.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
     await expect(held.getByRole('button', { name: 'Remove GIF' })).toHaveCount(1)
 
-    // Kept with the words not sent yet, it is still a GIF after a reload.
     await ipad.reload()
     await chat_open(ipad)
     await expect(held.locator('img')).toHaveAttribute('src', /id=gif2&look=tile/)
 
-    // Its agent is told in words how it was found, beside its picture.
     await send_button(ipad).click()
     await expect.poll(() => bound('poll').events.length).toBe(1)
     const [event] = bound('poll').events
@@ -224,14 +204,12 @@ test('a GIF is found by its words and put in the message with one press', async 
     ])
     expect(event).not.toHaveProperty('text')
 
-    // The computer fetched it itself, once, and its agent has one frame of it.
     expect(giphy_asked).toEqual(['/media/gif2/giphy-downsized.gif'])
     const out = path.join(path.dirname(file), 'found.png')
     expect(bound('crop', '--event', event.id, '--out', out)).toMatchObject({ status: 'success' })
     fs.copyFileSync(out, test.info().outputPath('agent.png'))
     expect(colours_across(fs.readFileSync(out))).toEqual(['blue'])
 
-    // Opened, it plays whole.
     await ipad.getByRole('button', { name: 'Open GIF' }).click()
     const viewer = ipad.getByRole('dialog', { name: 'Pictures' })
     await expect(viewer.getByRole('img', { name: 'GIF' })).toHaveAttribute('src', /look=whole/)
@@ -259,7 +237,6 @@ test('a GIF goes as words do: ahead of its message, which only names it', async 
     const remove = ipad.getByRole('button', { name: 'Remove GIF' })
     await expect(remove).toBeVisible()
 
-    // The box is free before the computer has answered, and the message is in the thread.
     const answered = Promise.withResolvers<void>()
     hold = answered.promise
     await send_button(ipad).click()
@@ -273,7 +250,6 @@ test('a GIF goes as words do: ahead of its message, which only names it', async 
     answered.resolve()
     await expect(mine(ipad, 'Like this')).toHaveAttribute('data-local', 'false')
 
-    // The computer was started again since: the same message takes its picture along.
     hold = null
     gone = true
     await field(ipad).fill('And this')

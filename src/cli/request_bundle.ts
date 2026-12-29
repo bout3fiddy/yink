@@ -1,8 +1,3 @@
-// Pre-hydrates incoming board requests that carry talk-while-sketching takes or a selection of
-// shapes so an agent wakes on turn 0 with phrases, base_sequence, true visual bounds, stroke
-// styles, base hashes and (when a stage is open) a pre-rendered PNG — without extra CLI rounds.
-// Selections never fetch the board: they summarize only the attached selected_shapes records.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -26,8 +21,6 @@ import { binding_headers } from './whiteboard_scope'
 export const bundle_shapes_max = render_ids_count_max
 export const bundle_chars_max = 10_000
 const bundle_fetch_ms = 2500
-// A take often goes before the ear has heard its last words: they are waited for this long, so
-// the agent reads what was said rather than "(silent)" (Nanda, 2026-12-18).
 const heard_wait_ms = 12_000
 const heard_look_ms = 400
 const bundle_render_ms = 2500
@@ -104,8 +97,6 @@ function draw_pressure(shape: SceneRecord): number | null {
   return Math.round(zs[Math.floor(zs.length / 2)]! * 100) / 100
 }
 
-// One shape as a compact, information-dense line: id, type, visual page bounds, raw origin when
-// offset (e.g. hand-drawn strokes with negative local points), style, words and #base_hash.
 export function shape_summary_line(
   shape: SceneRecord,
   by_id: Map<string, SceneRecord>,
@@ -149,7 +140,6 @@ function bounded_text(lines: readonly string[], take = false): string {
   return text_cut_units(joined, bundle_chars_max - note.length) + note
 }
 
-// Synchronous summary of attached selected_shapes only — never reads the board or follows refs.
 export function selection_bundle_format(selected_shapes: unknown): string | null {
   if (!Array.isArray(selected_shapes)) return null
 
@@ -232,7 +222,6 @@ export function take_bundle_format(input: BundleInput): string | null {
     const secs = typeof take.seconds === 'number' ? `, ${take.seconds.toFixed(1)}s` : ''
     lines.push(`Take ${take.id} (${page}${secs}):`)
     lines.push(...take.phrases.slice(0, 64).map(phrase_line))
-    // Phrases left out are said, though the bundle fits (#167).
     const more = take.phrases.length - 64
     if (more > 0) lines.push(`  … and ${more} more (use whiteboard-take for full phrases)`)
   }
@@ -290,8 +279,6 @@ function render_boxes_of(shapes: unknown): Map<string, Box> {
   return boxes
 }
 
-// One non-opening render of the referenced shapes when a stage is already open. Returns null
-// immediately when the stage is closed or times out, never opening a browser window.
 async function render_if_open(
   port: number,
   binding: Binding,
@@ -329,7 +316,6 @@ async function render_if_open(
   const name = `bundle-${Date.now()}-${process.pid}.png`
   folder_make(output_native_folders(binding.session, root), (held) => {
     const partial = path.join(held, `${name}.${process.pid}.partial`)
-    // Made anew, so that a link put under its name is not written through.
     fs.rmSync(partial, { force: true })
     fs.writeFileSync(partial, png!, { mode: 0o600, flag: 'wx' })
     fs.renameSync(partial, path.join(held, name))
@@ -339,11 +325,9 @@ async function render_if_open(
   return { png_path, boxes: render_boxes_of(shapes) }
 }
 
-// Words still being heard: sound kept that the ear has not yet made into words.
 const take_hearing = (take: BundleTake) =>
   take.phrases.some((phrase) => phrase.state === 'open' || phrase.state === 'closed')
 
-// The take once its words are heard, or as it stands after `heard_wait_ms`.
 async function fetch_take_heard(port: number, binding: Binding, id: string) {
   const until = performance.now() + heard_wait_ms
   let take = await fetch_take(port, binding, id)
@@ -389,8 +373,6 @@ async function fetch_scene(port: number, binding: Binding) {
   return { records: records as SceneRecord[], hashes: hashed, base_sequence }
 }
 
-// Fetches take(s), scene base_sequence/hashes, and (if a stage is already open) a rendered PNG of
-// the referenced shapes. Resilient: returns whatever succeeded, never throws or opens windows.
 export async function take_bundle_fetch(
   request: HostRequest,
   port: number,

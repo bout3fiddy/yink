@@ -1,7 +1,3 @@
-// Board sessions at the network edge, on a real server and port with a real sync client: the
-// routes that list, create and rename boards, the addresses that open a board, and the board
-// routes kept apart by `?session=`. Every input here is untrusted and bounded.
-
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -193,7 +189,6 @@ test('every board has its own address, and old addresses are the default board',
     expect((await fetch(`${origin}${page}`)).status, page).toBe(404)
   }
 
-  // Each board's QR code leads to its own draw page; the default one is unchanged.
   expect((await get('/api/pairing')).url).toBe('http://test.local:5173/')
   expect((await get(`/api/pairing?session=${id}`)).url).toBe(`http://test.local:5173/s/${id}`)
   expect((await fetch(`${origin}/api/pairing?session=ffffffffffffffff`)).status).toBe(404)
@@ -215,7 +210,6 @@ test('ink, images and canvases stay on their own board', async () => {
     stage_url: `http://localhost:${port}/s/${id}`,
   })
 
-  // An image put for one board is never served for another.
   const hash = String((await status(id)).document_hash)
   const put = await fetch(`${origin}/api/drawing.png?document_hash=${hash}&session=${id}`, {
     method: 'PUT',

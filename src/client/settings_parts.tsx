@@ -1,7 +1,3 @@
-// The few pieces Settings is made of: a named section, a row that opens something, a row that
-// is one of a few choices, a switch, and a page under Settings with its way back. Rows are
-// plain lines of a list: a name, what it is set to, and a chevron or a tick.
-
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { icon_back, icon_check_small, icon_row_opens } from './icons'
 import { BoardsOpen } from './boards_open'
@@ -12,7 +8,6 @@ export function Section({ name, children }: { name: string; children: ReactNode 
   const id = useId()
   return (
     <section className="settings__part" aria-labelledby={id}>
-      {/* Its head glides with the rows of a list that changes about it (use_relisted). */}
       <h2 className="settings__head" id={id} data-reflow={`head ${name}`}>
         {name}
       </h2>
@@ -34,7 +29,6 @@ export function OpenRow({ name, value, icon, onOpen }: RowProps) {
   )
 }
 
-// A line that only says something: a name and what it is.
 export function SaidRow({ name, value }: { name: string; value: string }) {
   return (
     <div className="settings__said">
@@ -51,7 +45,6 @@ type ChoiceProps<Value extends string> = {
   onChoose: (value: Value) => void
 }
 
-// One of a few: the chosen one has the tick.
 export function Choices<Value extends string>(props: ChoiceProps<Value>) {
   const { name, chosen, words, onChoose } = props
   const values = Object.keys(words) as Value[]
@@ -84,7 +77,6 @@ type SwitchProps = {
   children: ReactNode
 }
 
-// On or off: a row whose switch says which, never a tick. Its words are the children.
 export function SwitchRow({ on, label, className, onToggle, children }: SwitchProps) {
   return (
     <Button
@@ -103,7 +95,6 @@ export function SwitchRow({ on, label, className, onToggle, children }: SwitchPr
 
 type PageProps = { title: string; back: string; onBack: () => void; children?: ReactNode }
 
-// A page of Settings, or Settings itself: its name, and the way back to where it came from.
 export function SettingsFrame({ title, back, onBack, children }: PageProps) {
   return (
     <main className="settings" aria-label={title}>
@@ -127,10 +118,8 @@ type FieldProps = {
   length_max: number
   kept: string
 
-  // Keeps the words, given those they replace: null once kept, or why they were not.
   save: (text: string, base: string) => Promise<string | null>
 
-  // A name is one line, and shows under it as others will see it.
   one_line?: boolean
   shown?: (text: string) => ReactNode
 }
@@ -163,8 +152,6 @@ function use_followed_kept(
   }, [kept, based, text, text_set, state, state_set, words])
 }
 
-// Words the person writes for agents. They are kept a moment after the typing stops, and when
-// the field is left; a tick says they are kept, and a refusal says why not.
 export function KeptField(props: FieldProps) {
   const { label, placeholder, length_max, kept, save: keep } = props
   const [text, text_set] = useState(kept)

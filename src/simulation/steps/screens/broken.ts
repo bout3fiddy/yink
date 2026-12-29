@@ -1,8 +1,3 @@
-// A page that is opened while its live connections break: as they begin, before the board has said
-// anything, in the middle of what it sends of a large drawing, or right after it. Somebody draws
-// on meanwhile. Soon after the last break the page has all of the drawing, on each of its pages,
-// without being loaded again, and shows what a page opened then shows.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { Hand } from '../../screen/hand'
@@ -23,13 +18,11 @@ import { board_of, loaded, page_calm, until } from './pages'
 import { board_path, board_shapes, pen_beside } from './scripts'
 
 const came_ms = 10_000
-// Long enough for a page that tries again by itself, waiting longer each time.
 const again_ms_max = 45_000
 const breaks_max = 4
 const tries_max = 2
 const quiet_ms = 1500
 
-// When one breaks: before it is there, after so many messages, or so long after it began.
 type When = { readonly heard: number | null; readonly ms: number | null }
 const whens: readonly When[] = [
   { heard: null, ms: 0 }, { heard: 0, ms: null }, { heard: 1, ms: null }, { heard: 2, ms: null },
@@ -38,7 +31,6 @@ const whens: readonly When[] = [
 const when_words = ({ heard, ms }: When) =>
   heard === null ? `after ${ms} ms` : `after ${heard} messages`
 
-// Pages with more on them than is sent in one part.
 async function pages_put(world: World, prng: Prng, pen: Pen): Promise<string[]> {
   const canvas = new Canvas(pen, prng, words_of(world, prng, pen), true)
   const count = Math.min(prng.between(1, 3), pages_max - pages_in(pen).length)
@@ -63,7 +55,6 @@ const plain_shape = (canvas: Canvas, parentId: string, at: { x: number; y: numbe
     flipY: false, labelColor: 'black', size: 'm', richText: rich(''),
   }, { parentId, ...at })
 
-// Loads the page again. The first connections break, each at a moment of its own.
 async function opened_broken(world: World, prng: Prng, page: Page, whens_now: readonly When[]) {
   const screens = screens_of(world)
   const { device } = page
@@ -93,7 +84,6 @@ const own_shapes = (pen: Pen, page: string): string[] => [...board_shapes(pen).v
   .filter(({ id, typeName }) => typeName === 'shape' && page_whose(pen, id) === page)
   .map(({ id }) => id).sort()
 
-// What stands on the page of the board that is in front is all that is drawn there.
 async function front_whole(it: It, front: () => string | null): Promise<string | null> {
   const { world, hand, pen } = it
   const wrong = () => {
@@ -109,7 +99,6 @@ async function front_whole(it: It, front: () => string | null): Promise<string |
   return hand.there ? wrong() : null
 }
 
-// The page of the board most of what is shown is of.
 const front_of = ({ hand, pen }: It) => (): string | null => {
   const first = shown_ids(hand).find((id) => board_shapes(pen).has(id))
   return first === undefined ? null : page_whose(pen, first)
@@ -124,7 +113,6 @@ async function whole_judged(it: It, prng: Prng, about: string): Promise<boolean>
       'not get all of the drawing.', `${about}\n${wrong}`)
     return false
   }
-  // One of the other pages of the board, which come after what is in front.
   const other = pick(prng, pages_in(pen)).id
   if (own_shapes(pen, other).length === 0 || !(await list_opened(it))) return hand.there
   const name = called(pen, other)
@@ -148,7 +136,6 @@ async function once(
   screens_of(world).on_socket = null
   const about = breaks.map(when_words).join(', then ')
   if (page === null || page.program.gone) return null
-  // Something is drawn and taken away while the page may not hear of it.
   const canvas = new Canvas(pen, prng, words_of(world, prng, pen), true)
   const more = pages_in(pen).map(({ id }) => plain_shape(canvas, id, { x: 10, y: -60 }))
   const gone = [...board_shapes(pen).values()].filter(({ typeName, type, parentId }) =>

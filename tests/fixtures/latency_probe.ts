@@ -1,7 +1,5 @@
 import type { Editor } from 'tldraw'
 
-// Runs in the browser. Times use its clock throughout, including touch dispatch. The
-// WebSocket is the app's own wrapper on a paired screen. Count the bytes below it too.
 type Visit = {
   session: string
   start: number
@@ -16,10 +14,8 @@ type Visit = {
   upload_ms?: number
   live_bytes: number
   board_bytes: number
-  // Chromium only: the main thread's tasks over 50 ms, in all and the longest.
   long_ms?: number
   long_max_ms?: number
-  // Every picture in view has loaded.
   pictures_ms?: number
   done?: boolean
 }
@@ -37,8 +33,6 @@ type Picker = {
   loaded_before_gap?: number
   long_max_ms?: number
 }
-// cards_ms: until Home shows what it has, its lines' two sentences now as its cards once; the
-// probes, run in the page, name both, so a build from before the lines still compares.
 type Home = { main_ms?: number; cards_ms?: number; gap_ms: number; long_ms?: number }
 
 declare global {
@@ -64,8 +58,6 @@ export function landing_probe() {
   window.boardLatency = state
   performance.setResourceTimingBufferSize(2048)
 
-  // Tasks over 50 ms, where the browser reports them: WebKit does not. Probes evaluated later
-  // are sent alone, so what they share is kept here.
   state.long_tasks = (heard) => {
     const observer = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) heard(Math.round(entry.duration))
@@ -76,8 +68,6 @@ export function landing_probe() {
     return () => observer.disconnect()
   }
 
-  // Whether every picture on the canvas that is in view has loaded.
-  // A picture's shape is drawn empty until its file has loaded.
   state.pictures_in = () => {
     const shapes = Array.from(document.querySelectorAll('[data-shape-type="image"]'))
     return shapes.every((shape) => {
@@ -94,7 +84,6 @@ export function landing_probe() {
       return false
     }
     const control = stage ? '[aria-controls="stage-pair"]' : 'button[aria-label="Pen"]'
-    // The board's picture fading from over the live board (styles.css) stands there no longer.
     const standing = document.querySelector(':not([data-leaving]) > .stage-preview')
     return !!document.querySelector(control) && !standing
   }
@@ -123,7 +112,6 @@ export function landing_probe() {
   }
 }
 
-// Install after pairing so both routes report the first sync message delivered to the app.
 export function sync_probe() {
   window.WebSocket = new Proxy(window.WebSocket, {
     construct(target, args) {
@@ -186,7 +174,6 @@ export function visit_probe(options: VisitOptions) {
         },
         { capture: true, once: true },
       )
-      // The stage's image of the drawing, sent once it has been drawn.
       const uploads = new PerformanceObserver((list) => {
         for (const entry of list.getEntries() as PerformanceResourceTiming[]) {
           if (!entry.name.includes('/api/drawing.png') || !entry.name.includes(session)) continue
@@ -208,9 +195,6 @@ export function visit_probe(options: VisitOptions) {
         if (row.ready_ms === undefined && state.showing!(shape, stage)) row.ready_ms = elapsed
         if (row.ready_ms !== undefined && row.pictures_ms === undefined && state.pictures_in!())
           row.pictures_ms = elapsed
-        // A stage draws its image once the page is quiet. The first frame alone hides that
-        // stall, so a stage is watched until the image is sent, or long enough to see that
-        // none is due: a board whose image is current sends none.
         const since_ms = row.ready_ms === undefined ? 0 : elapsed - row.ready_ms
         const sent = row.upload_ms !== undefined || (!require_upload && since_ms >= 4000)
         if (row.ready_ms !== undefined && since_ms >= after_ms && (!stage || sent)) {
@@ -225,7 +209,6 @@ export function visit_probe(options: VisitOptions) {
   )
 }
 
-// From a tap on Home's way in to its first card, for as long again after it.
 export function home_probe() {
   delete window.boardLatency.home
   document.addEventListener(
@@ -254,9 +237,6 @@ export function home_probe() {
   )
 }
 
-// The direct line and the browser cache do not share Resource Timing.
-// Measure the actual preview reads without cloning or consuming their bodies.
-// Install only in the on-demand tests. Keep no addresses or picture data.
 export function shot_probe() {
   window.boardLatency.shots = (sample, start) => {
     const plain = window.fetch
@@ -335,8 +315,6 @@ export function picker_probe(count: number) {
   )
 }
 
-// The longest gap between frames since it was last set to zero, for a screen that follows
-// another: a stall there holds the board it is turning to.
 export function frame_gap_probe() {
   const state = window.boardLatency
   state.frame_gap_ms = 0
@@ -354,8 +332,6 @@ export function frame_gap_probe() {
   requestAnimationFrame(frame)
 }
 
-// Where a stall's time goes, in a browser with no profiler to ask: WebKit. Times the calls an
-// export or a render spends long in, and the gaps between frames, on the page's one clock.
 export function trace_probe() {
   type Costs = Record<string, number>
   const gaps: { at: number; ms: number; inside: Costs }[] = []
@@ -383,8 +359,6 @@ export function trace_probe() {
   let previous = performance.now()
   const frame = () => {
     const now = performance.now()
-    // Coarse clocks can give the next call exactly the previous frame's end
-    // time. Close the bucket here so a slow call is never charged twice.
     if (now - previous >= 50) {
       for (const key of Object.keys(costs)) costs[key] = Math.round(costs[key]!)
       gaps.push({ at: previous, ms: now - previous, inside: costs })
@@ -395,7 +369,6 @@ export function trace_probe() {
   }
   requestAnimationFrame(frame)
   ;(window as unknown as { boardTrace: unknown }).boardTrace = {
-    // The gaps since `from`, each with the calls inside it summed by name.
     read(from: number) {
       return gaps
         .filter((gap) => gap.at >= from)
@@ -410,8 +383,6 @@ type PictureTime = Pick<
   'name' | 'startTime' | 'responseEnd' | 'initiatorType'
 >
 
-// Count only completed browser loads during this visit. A cached image can cost
-// another simultaneous fetch when the SDK adopts it. No address leaves the page.
 export function picture_traffic(input?: { from: number; entries: PictureTime[] }) {
   const from = input?.from ?? window.boardLatency.visit!.start
   const entries = input?.entries ??
@@ -436,8 +407,6 @@ export function picture_traffic(input?: { from: number; entries: PictureTime[] }
   return { picture_reads, picture_fetches, picture_peak, picture_urls: files.size }
 }
 
-// Short calls can add up without crossing the slow-call threshold in trace_probe.
-// Attach only to this synthetic editor and return the original methods at the end.
 export function preview_costs(editor: Editor) {
   const totals: Record<string, number> = {}
   const restore: (() => void)[] = []

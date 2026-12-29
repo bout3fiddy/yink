@@ -1,5 +1,3 @@
-// The frame every page of the documentation is set in: the header with its tabs, the list of
-// the tab's pages, which is a drawer on a narrow screen, and the search.
 import { assert } from '../shared/assert'
 import { groups, type Group, type Page, type Tab } from './nav'
 
@@ -33,8 +31,6 @@ const arrow = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" strok
 stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <path d="M5 12h14M13 6l6 6-6 6"/></svg>`
 
-// One row on a wide screen: the name, the sections, the search and the way out. On a narrower one
-// the sections take a row of their own under it, and the pages are behind the menu.
 function header(tab: Tab): string {
   const links = tabs.map((name) => {
     const first = groups.find((group) => group.tab === name)!.pages[0]!
@@ -68,9 +64,6 @@ function sidebar(tab: Tab, slug: string): string {
 <script>${side_kept}</script>`
 }
 
-// Before the list is first drawn it takes the place it had on the page before, when that was a
-// page of the same section, so it stays still while the page turns (docs.js keeps the place). The
-// page shown is brought into view only when it is out of it.
 const side_kept = `(() => {
 const side = document.currentScript.previousElementSibling
 const here = side.querySelector('[aria-current]')
@@ -84,8 +77,6 @@ if (here && (here.offsetTop < side.scrollTop ||
 }
 })()`
 
-// Previous and next page within a tab's own reading order. The CLI reference has none: it is
-// looked things up in, not read through.
 function pager(tab: Tab, slug: string): string {
   if (tab === 'CLI reference') return ''
 

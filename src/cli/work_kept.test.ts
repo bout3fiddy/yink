@@ -1,6 +1,3 @@
-// The work a host kept, on disk beside its binding: the next host on that binding reads it, so an
-// answer the board has not heard outlives the host that gave it (host_work.test.ts).
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -15,7 +12,6 @@ import { HostCore, request_words } from './agent_host_core'
 
 const id = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
 
-// A folder of agents' bindings of its own, gone after the test.
 function agents_folder(test_body: (binding: string) => void) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-work-'))
 

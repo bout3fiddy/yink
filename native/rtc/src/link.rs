@@ -1,4 +1,3 @@
-//! Exercise the peer's actual transport settings with a virtual clock. No sockets or sleeps.
 use super::{settings, wire, Result};
 use bytes::BytesMut;
 use rtc::data_channel::{RTCDataChannelInit, RTCDataChannelState};
@@ -103,8 +102,6 @@ impl Link {
     }
 }
 
-// The answer is made before the page knows its own places: nothing crosses until it does. The
-// Mac's next try must follow soon after, or every phone at home waits for it.
 #[test]
 fn a_page_slow_to_find_itself_is_met_soon_after() -> Result<()> {
     let mut link = Link::negotiated()?;
@@ -125,7 +122,6 @@ fn a_page_slow_to_find_itself_is_met_soon_after() -> Result<()> {
     Ok(())
 }
 
-// Told to stop, the Mac says so on the wire: the phone need not wait to miss it.
 #[test]
 fn a_mac_that_closes_tells_the_phone() -> Result<()> {
     let mut link = Link::open()?;
@@ -218,7 +214,6 @@ fn check_new_address(mut link: Link) -> Result<()> {
         let ice = link.mac.sctp().unwrap().transport().ice_transport();
         assert_eq!(ice.get_remote_candidates().len(), known);
     }
-    // The same route must work for the paired phone. Otherwise silence proves nothing.
     let valid = check(&name, password)?;
     link.mac.handle_read(packet(&valid))?;
     let reply = link.mac.poll_write().expect("missing STUN response");
@@ -230,7 +225,6 @@ fn check_new_address(mut link: Link) -> Result<()> {
     Ok(())
 }
 
-// The phone's address on its other network, as its checks reach the Mac.
 struct Phone {
     name: String,
     mac_password: String,
@@ -249,7 +243,6 @@ impl Phone {
         }
     }
 
-    // One check from this port, and the phone's answer to any check the Mac sends back to it.
     fn check(&self, link: &mut Link, port: u16, password: &str, nominate: bool) -> Result<()> {
         let request = signed_check(&self.name, Some(password), nominate)?;
         self.said(link, port, &request)?;
@@ -284,7 +277,6 @@ impl Phone {
     }
 }
 
-// Where the board's own bytes go now, on each of its two channels.
 fn assert_sends_to(link: &mut Link, port: u16) -> Result<()> {
     for id in link.ids {
         link.send(id, b"board")?;
@@ -296,9 +288,6 @@ fn assert_sends_to(link: &mut Link, port: u16) -> Result<()> {
     Ok(())
 }
 
-// A phone leaves Wi-Fi for cellular, or IPv6 for IPv4, with the board open: it nominates the
-// new path and stops answering on the old one. The Mac once kept to the first path for good,
-// so the board looked open and heard nothing until the phone gave up 40 seconds later.
 #[test]
 fn the_mac_follows_the_path_the_phone_nominates() -> Result<()> {
     let mut link = Link::open()?;
@@ -307,7 +296,6 @@ fn the_mac_follows_the_path_the_phone_nominates() -> Result<()> {
     let (first, second) = (5000, 5002);
     assert_sends_to(&mut link, first)?;
 
-    // Neither a check that nominates nothing nor a nomination by someone else moves the line.
     phone.check(&mut link, second, &password, false)?;
     assert_sends_to(&mut link, first)?;
     phone.check(&mut link, second, "other", true)?;
@@ -316,7 +304,6 @@ fn the_mac_follows_the_path_the_phone_nominates() -> Result<()> {
     phone.check(&mut link, second, &password, true)?;
     assert_sends_to(&mut link, second)?;
 
-    // The old path stays silent for longer than a path is held without an answer.
     for _ in 0..40 {
         link.now += Duration::from_secs(1);
         link.mac.handle_timeout(link.now)?;
@@ -333,7 +320,6 @@ fn the_mac_follows_the_path_the_phone_nominates() -> Result<()> {
     }
     assert_sends_to(&mut link, second)?;
 
-    // Home again.
     phone.check(&mut link, first, &password, true)?;
     assert_sends_to(&mut link, first)
 }
@@ -343,14 +329,11 @@ fn losing_the_last_packet_does_not_cost_a_full_retransmission_timeout() -> Resul
     for index in 0..2 {
         let mut link = Link::open()?;
         let id = link.ids[index];
-        // A multi-packet transfer gives the sender RTT samples before its last part.
-        // A lone initial packet can include the receiver's delayed ACK in that estimate.
         link.send(id, &[1; wire::PART_BYTES_MAX])?;
         link.advance(300)?;
         assert_eq!(link.received.len(), 1);
         assert_eq!(link.mac.data_channel(id).unwrap().outstanding_bytes(), 0);
         link.send(id, b"last")?;
-        // Drop the only outgoing datagram. No later message can reveal a sequence gap.
         let lost = link.mac.poll_write().expect("expected the last packet");
         assert_eq!(lost.message[0], 23, "DTLS application data");
         assert!(link.mac.poll_write().is_none());

@@ -1,15 +1,3 @@
-// Talk while sketching, on the canvas. Held, the pen listens (`tool_strip.tsx`), and its cell
-// of the rail grows where it is: bars that move with the voice, then pause and stop. It shows
-// no clock: only speech is kept, a phrase at a time, so time spent quiet or only drawing is no
-// recording's.
-// Words said with something drawn go on a thread from its ink (`talk_threads.tsx`); words said
-// with nothing drawn hang from the Chat button as they are heard, for they go with the chat's
-// message. With the chat open they are written there instead, with the rest of the take
-// (`talk_card.tsx`). The Pencil writes straight through both: nothing here but the rail's own
-// buttons ever takes a press. While a phrase is being said its words and the strokes drawn for
-// it are evergreen together. The Mac shows the same of the take the iPad records
-// (`talk_watch.tsx`).
-
 import './talk.css'
 import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
@@ -19,8 +7,6 @@ import type { ChatScope } from './chat_scope'
 import { on_canvas, outline_path, outlines_of } from './talk_shapes'
 import { talk_phrases, type TakeShown, type TalkTake } from './talk_take'
 
-// What the chat and the canvas need of the board they are on. The page that draws has a
-// take; a page that only watches has none.
 export type TalkBoardValue = {
   readonly session: string
   readonly editor: Editor | null
@@ -32,7 +18,6 @@ export type TalkBoardValue = {
 export const TalkBoard = createContext<TalkBoardValue | null>(null)
 export const ChatScopeHost = createContext<ChatScope | null | undefined>(undefined)
 
-// Three bars that move with the voice, or three dots while nothing is heard.
 export function VoiceBars({ level, quiet }: { level: number; quiet: boolean }) {
   const heights = [0.5, 1, 0.7].map((part) => (quiet ? 0.1 : 1.5 + part * level * 10))
   return (
@@ -49,7 +34,6 @@ export function VoiceBars({ level, quiet }: { level: number; quiet: boolean }) {
 
 const solid_go = 'M5.5 3.4a1 1 0 011.5-.9l8 5.6a1 1 0 010 1.7l-8 5.6a1 1 0 01-1.5-.8z'
 
-// Pause, carry on and stop, solid: small, they must read at arm's length.
 function solid(shape: 'pause' | 'go' | 'stop') {
   return (
     <svg width={16} height={16} viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
@@ -61,7 +45,6 @@ function solid(shape: 'pause' | 'go' | 'stop') {
   )
 }
 
-// What the cell is called, for a reader that cannot see the bars. It is gone with the take.
 const running_names = {
   idle: 'Stopped',
   starting: 'Starting',
@@ -69,9 +52,6 @@ const running_names = {
   paused: 'Paused',
 } as const
 
-// What the pen's cell holds besides the pen while a take runs. It is there with the press.
-// Until the microphone has opened the bars are dots and there is nothing to pause; Stop lets
-// the take go.
 export function TalkRunning({ take }: { take: TalkTake }) {
   const phase = useValue('talk phase', () => take.phase.get(), [take])
   const level = useValue('talk level', () => take.clock.get().level, [take])
@@ -104,8 +84,6 @@ export function TalkRunning({ take }: { take: TalkTake }) {
 
 export type Row = { n: number; now: boolean; firm: string; tail: string; quiet: string }
 
-// The words a phrase shows: what is settled, what is still a guess, or a quiet word that nobody
-// heard it.
 export function row_of(phrase: Phrase, now: boolean, firm_before: string): Row | null {
   const { n, text, interim, state } = phrase
 
@@ -121,8 +99,6 @@ export function row_of(phrase: Phrase, now: boolean, firm_before: string): Row |
   return null
 }
 
-// The words of a guess that the guess before it had too, whole words only: those have stood
-// for a second and are set firm; the rest may still change.
 function words_shared(before: string, now: string): string {
   const old = before.split(' ')
   const next = now.split(' ')
@@ -133,12 +109,9 @@ function words_shared(before: string, now: string): string {
   return count === 0 ? '' : `${next.slice(0, count).join(' ')} `
 }
 
-// The listener's guess at the phrase being said, and the words of it that have stood: one for
-// each take, wherever its words are shown.
 type Guess = { take: string; n: number; firm: string; text: string }
 const guesses = new WeakMap<TakeShown, Guess>()
 
-// The phrase being said, once anything of it has been heard.
 export function now_row(take: TakeShown): Row | null {
   const view = take.view_now()
   const current = view?.phrases[take.said.get().length]
@@ -147,7 +120,6 @@ export function now_row(take: TakeShown): Row | null {
     return null
   }
 
-  // A screen can watch several takes whose first phrase has the same number.
   const prior = guesses.get(take)
   const same = prior?.take === view.id && prior.n === current.n
   const text = current.interim
@@ -157,7 +129,6 @@ export function now_row(take: TakeShown): Row | null {
   return row_of(current, true, firm)
 }
 
-// Only what was said with nothing drawn that this screen shows: the rest is on its thread.
 export function strip_rows(take: TakeShown, editor: Editor | null): Row[] {
   const drawn = (ids: readonly string[]) => editor !== null && on_canvas(editor, ids)
   const said = take.said.get()
@@ -165,7 +136,6 @@ export function strip_rows(take: TakeShown, editor: Editor | null): Row[] {
   const now = drawn(take.pending.get()) ? null : now_row(take)
   const rows: Row[] = now === null ? [] : [now]
 
-  // The phrase before stays in sight in a quiet colour; with nothing being said, so do two.
   for (const phrase of phrases.slice(0, said.length).reverse()) {
     if (rows.length === 2) break
 
@@ -177,9 +147,6 @@ export function strip_rows(take: TakeShown, editor: Editor | null): Row[] {
   return rows
 }
 
-// The words take only the room they need. While a phrase is being said the listener's guess at
-// it grows and shrinks, and the card does not shrink with it: it is as wide as the phrase has
-// been, until the next one.
 function use_room_kept(n: number) {
   const card = useRef<HTMLDivElement>(null)
   const kept = useRef({ n: 0, w: 0 })
@@ -233,8 +200,6 @@ export function TalkStrip({ take }: { take: TakeShown }) {
   )
 }
 
-// The strokes of the phrase being said, on the screen. Over the canvas and never in it: the
-// layer takes no press, and is gone when the phrase is.
 function strokes_read(editor: Editor, take: TakeShown) {
   const zoom = editor.getZoomLevel()
   return outlines_of(editor, take.pending.get()).map((outline) => ({

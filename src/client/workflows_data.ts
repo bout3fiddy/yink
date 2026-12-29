@@ -1,8 +1,3 @@
-// The page's view of the workflows the computer keeps (`/api/workflows`, behind the flag
-// `workflows`): one shared read, held by the computer until they change, while a page that shows
-// them is open and in sight, and at once after a change made here. Never read while the flag is
-// off. Changes are written as the to-do's are, with the board's generation (page_generation.ts).
-
 import { useSyncExternalStore } from 'react'
 import { feed_readers, use_feed } from './feed_readers'
 import { held_fetch } from './held_fetch'
@@ -22,11 +17,9 @@ import { signal_within } from './signal_within'
 
 type Feed =
   | { phase: 'closed'; state: null }
-  // Not answered yet: what this device kept of the last answer, if anything.
   | { phase: 'loading'; state: WorkflowState | null }
   | { phase: 'current'; state: WorkflowState }
   | { phase: 'offline'; state: WorkflowState | null }
-  // The computer answered in a way this page is too old to read: what it shows is not the latest.
   | { phase: 'behind'; state: WorkflowState | null }
   | { phase: 'failed'; state: WorkflowState | null; problem: string }
 
@@ -40,8 +33,6 @@ export type WorkflowsSnapshot = {
 
 const request_timeout_ms = 15_000
 
-// Runs end while the tab is open. The computer is asked to say when, and again this soon after it
-// has; one that does not wait, from before it could, is asked every few seconds.
 const read_soon_ms = 250
 const read_every_ms = 4_000
 
@@ -61,7 +52,6 @@ function publish(next: Feed): void {
   for (const listener of listeners) listener()
 }
 
-// Asked since the version on screen, the computer answers once there is another.
 function workflows_ask(since: number | null, gone: AbortSignal): Promise<Response> {
   const query = since === null ? '' : `?since=${since}`
   const ask = since === null ? poll_fetch : held_fetch
@@ -69,7 +59,6 @@ function workflows_ask(since: number | null, gone: AbortSignal): Promise<Respons
   return ask(path_workflows + query, { cache: 'no-store', signal })
 }
 
-// Resolves to how long until the next read, or null when another took its place.
 async function read_once(): Promise<number | null> {
   reading?.abort()
   const owner = new AbortController()
@@ -148,7 +137,6 @@ function schedule(ms: number): void {
   }, ms)
 }
 
-// A read that another replaced leaves the next to it.
 const read_now = () => void read_once().then((ms) => ms !== null && schedule(ms))
 
 function subscribe(listener: () => void): () => void {
@@ -156,7 +144,6 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-// Read while a page shows them and is in sight; out of sight, not until it is back.
 const readers = feed_readers({
   wake: read_now,
   rest: () => {
@@ -204,7 +191,6 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
       return { ok: false, code: body?.code ?? null, message }
     }
 
-    // What was asked before this change is older than it, and is asked again.
     if (
       feed.phase !== 'closed' &&
       workflows_state_valid(body?.state) &&
@@ -220,8 +206,6 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
   }
 }
 
-// What the page asks of a workflow. Play takes a key of its own each press: the same key would
-// be the same run.
 export type ScheduleAsked = {
   readonly days: readonly number[]
   readonly minute: number
@@ -232,8 +216,6 @@ export type ScheduleAsked = {
   readonly on: boolean
 }
 
-// A key of its own each press, from getRandomValues: on the computer's plain http address a
-// browser gives no `randomUUID`.
 function play_key(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
@@ -248,24 +230,18 @@ export const workflow_stop = async (run: string) => {
   return stopped
 }
 
-// The schedule's settings, as asked: its days, time, window, and whether it is on.
 export const workflow_schedule = (id: string, schedule: ScheduleAsked) =>
   workflow_post({ action: 'change', id, schedule })
 
-// The schedule switched on or off, its settings kept for when it is on again.
 export const workflow_scheduled = (id: string, on: boolean) =>
   workflow_post({ action: 'change', id, scheduled: on })
 
-// The model and level a fresh agent runs it with, or null for the board's agents.
 export const workflow_thinking = (id: string, thinking: WorkflowThinking | null) =>
   workflow_post({ action: 'change', id, thinking })
 
-// One fallback model and level tried when the primary cannot start, or null to switch it off.
 export const workflow_fallback = (id: string, fallback: WorkflowThinking | null) =>
   workflow_post({ action: 'change', id, fallback })
 
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 
-// One write at a time, as a to-do's sheet writes (one_write.ts): a refusal goes once what it
-// was said of changes.
 export const use_write = (key?: string) => use_one_write(key)

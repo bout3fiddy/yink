@@ -1,6 +1,3 @@
-// A dashboard open on a device: it follows a file of numbers, and asks its questions again when it
-// is told of a change, as `src/client/feed_stream.ts` and `data_feed.tsx` do it.
-
 import {
   feed_batch_max, feed_query_url, feed_stream_url, type FeedPingEvent, type FeedQueryResult,
 } from '../../../shared/data_feed'
@@ -9,18 +6,15 @@ import type { Answer, Browser } from '../../world/browser'
 import type { World } from '../../world/world'
 import type { Question } from './feed_sql'
 
-// A page asks again so long after a stream ended, and gives one up that is silent for so long.
 const again_ms = 4000
 const silent_ms_max = 20_000
 
 export type Told = Readonly<Record<string, FeedQueryResult>>
 
 export class Dashboard {
-  // What each question was last answered with.
   readonly shown = new Map<Question, FeedQueryResult>()
   private readonly program: Program
   private readonly over = new AbortController()
-  // Whether the last it asked had no answer.
   unanswered = false
   private asked = 0
   private answered = 0
@@ -30,7 +24,6 @@ export class Dashboard {
     readonly browser: Browser,
     readonly feed: string,
     readonly questions: readonly Question[],
-    // Told of every answer.
     private readonly on_answer: (asked_ms: number, sent: readonly Question[], got: Answer) => void,
   ) {
     this.program = browser.program
@@ -72,7 +65,6 @@ export class Dashboard {
     }
   }
 
-  // Null at the end of the stream, and when nothing came for too long.
   private async part_read(
     reader: ReadableStreamDefaultReader<Uint8Array>,
   ): Promise<Uint8Array | null> {
@@ -91,7 +83,6 @@ export class Dashboard {
     for (let from = 0; from < this.questions.length; from += feed_batch_max) {
       const some = this.questions.slice(from, from + feed_batch_max)
       const got = await questions_ask(this.world, this.browser, this.feed, some, this.on_answer)
-      // One asked later may have been answered first.
       if (got === null) this.unanswered = true
       if (got === null || at < this.answered) return
       some.forEach((one, place) => this.shown.set(one, got[`q${place}`]!))

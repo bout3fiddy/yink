@@ -1,5 +1,4 @@
 import { body_admit } from './http_body'
-// A board's pictures: what is kept, what is refused, and what the canvas may name.
 
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
@@ -25,7 +24,6 @@ import { StorageError } from './storage'
 
 const key = '1'.repeat(64)
 const owner = 'session-one'
-// Each shade a picture of its own, for as many as a board keeps.
 const picture = (shade = 0) => png_make(3, 2, () => [shade % 256, Math.floor(shade / 256), red[2]])
 
 test('a picture is a whole PNG, and anything else is not one', () => {
@@ -55,7 +53,6 @@ test('a picture is kept once and is on disk before it is named; a refusal change
   expect(pictures.put(Buffer.from('not a picture'))).toBe('not_png')
   expect(disk.picture_hashes()).toEqual([kept.hash])
 
-  // The write fails: nothing is known that is not on disk, and the board opens as it was.
   disk.write_fault_armed = true
   expect(() => pictures.put(picture(1))).toThrow(SimulatedCrash)
   expect(disk.picture_hashes()).toEqual([kept.hash])
@@ -193,7 +190,6 @@ test('a canvas names only pictures its board keeps, and holds nothing from elsew
     expect(refused.body.errors[0]).toContain(`a board holds no ${type}`)
   }
 
-  // A video shape plays only a video the board shows (`canvas_video.test.ts`), not a picture.
   const video = { id: 'shape:new-video', type: 'video', props: { assetId: asset_id, w: 3, h: 2 } }
   const played = await run('native/edit', edit([video], 'picture_played'))
   expect(played.status).toBe(400)
@@ -220,7 +216,6 @@ test('a page shows a bounded number of pictures; another page has room of its ow
   expect(refused).toMatchObject({ status: 409, body: { code: 'page_pictures_full' } })
   expect(board().picture_info(picture_hash(pictures_page_max))).toBeNull()
 
-  // The same picture again on its own page, and a new one on another page, are kept.
   expect((await keep(0, 'page:page')).status).toBe(200)
   expect((await keep(pictures_page_max, 'page:other')).status).toBe(200)
   expect((await run('picture', { png: picture().toString('base64'), page: 'x' })).status).toBe(400)
@@ -242,19 +237,16 @@ test('an unshown picture goes after a day; one Undo could restore stays', async 
   expect(board().shapes()).toEqual([])
   restart()
 
-  // An answer that will show the second may still be on its way.
   expect(board().picture_kept(second.hash)).toBe(true)
   time.advance(day_ms)
   restart()
 
-  // The first is on no canvas, but a retained revision could put it back. The second never was.
   expect(board().picture_kept(first.hash)).toBe(true)
   expect(board().picture_kept(second.hash)).toBe(false)
   expect(board().picture_read(second.hash)).toBeNull()
   close()
 })
 
-// Pictures an agent showed only in the chat were gone after the next restart.
 test('a picture shown only in the chat stays for as long as its message', async () => {
   const { run, board, restart, time, close } = await linked()
   const sent = async (shade: number) =>
@@ -284,8 +276,6 @@ test('a picture shown only in the chat stays for as long as its message', async 
 })
 
 test('a page is sent a picture no wider than it draws it, at the widths of copies', () => {
-  // A copy is a power of two wide, no narrower than what is drawn, and narrower than the
-  // picture: otherwise the picture itself is sent.
   expect(picture_copy_width(2880, 10)).toBe(64)
   expect(picture_copy_width(2880, 257)).toBe(512)
   expect(picture_copy_width(2880, 512)).toBe(512)
@@ -320,7 +310,6 @@ test('a picture is fetched whole or as a copy, and only at a width copies are', 
   expect(copy.bytes.byteLength).toBeLessThan(png.byteLength)
   expect(Buffer.from((await get('&w=256')).bytes)).toEqual(Buffer.from(copy.bytes))
 
-  // Two asked for at once are made once, and both are the same copy.
   const [one, two] = await Promise.all([get('&w=512'), get('&w=512')])
   expect(Buffer.from(one.bytes)).toEqual(Buffer.from(two.bytes))
 

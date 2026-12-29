@@ -1,7 +1,3 @@
-// The thumbs as the chat reads them back. Goal: an answer waits until the person's next message,
-// what that message picked shows on the answer and nothing else does, and a message that carried
-// more than thumbs, or is in trouble, is still shown. Method: build threads from board items.
-
 import { expect, test } from 'bun:test'
 import type { ChatItem } from '../shared/board_chat'
 import { yes_picks_all, yes_reply } from '../shared/answer_yes'
@@ -26,7 +22,6 @@ test('an answer’s questions wait until the person’s next message', () => {
   expect(alone.open?.key).toBe(`${id(1)}:answer`)
   expect(alone.told.size).toBe(0)
 
-  // Typed in other words, the message picks nothing, and the questions are let go.
   const typed = read([answered, item(2, { text: 'yes, go ahead', state: 'received' })])
   expect(typed).toEqual({ open: null, told: new Map(), rest: new Map() })
 })
@@ -86,7 +81,6 @@ test('each tab keeps the thumbs that every other tab held', async () => {
   }
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage } })
   try {
-    // One board open in two tabs, each holding thumbs for another of its answers, then reopened.
     const load = (tab: string): Promise<typeof import('./chat_yes')> =>
       import(`./chat_yes.ts?${tab}`)
     const one = await load('tab-one')

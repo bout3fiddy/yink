@@ -1,8 +1,3 @@
-// What an agent a host runs knows of the board before its first request: the commands it will
-// use, its binding named once for them, the rules of working on a board, and the essentials of
-// an edit. It is made from the CLI's own directives and help each time an agent starts, so an
-// agent always reads the CLI it runs, and nothing on disk has to be kept up to date.
-
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { context_home } from './board_context'
@@ -14,13 +9,9 @@ import {
   answers_shown, capabilities_answer, directives, working_rules,
 } from './whiteboard_directives'
 
-// The primer's own words are held to a budget, so that what an agent reads before its first
-// stroke does not grow back to the help it replaced. The binding is apart from it: its path is
-// as long as the Mac makes it, and is said once. Each command names it by this word.
 export const primer_chars_max = 10_850
 export const binding_word = '<binding>'
 
-// One copyable, tested one-edit living sketch included in the primer when sketches are on.
 export const sketch_example =
   '{"adds":[{"id":"shape:new-pad","type":"geo","x":100,"y":120,"props":{"w":240,"h":160}},' +
   '{"id":"shape:new-cap","type":"text","x":100,"y":40,"props":{"text":"Sketch"},"meta":{"sketch":' +
@@ -29,8 +20,6 @@ export const sketch_example =
   'board.paths([{points:[{x:x-14,y},{x:x+14,y}],color:\'amber\',width:\'thick\'}]);' +
   'board.tone({hz:523,for:0.12})})"}}}]}'
 
-// The commands of the work itself, by what they do: joining, listening and acknowledging are
-// the host's.
 const commands = [
   ['find words (omit --find for all regions)', 'map'],
   ['read one area with hashes', 'scene_area'],
@@ -47,7 +36,6 @@ const commands = [
   ['ask an agent (of any board: --board <id>)', 'ask'],
 ] as const
 
-// The capabilities an agent needs at hand, as the directives say them.
 const capabilities_kept = [
   'name what was asked',
   'pin comments to shapes',
@@ -119,7 +107,6 @@ export function primer(
     'edit from them, and read the scene again only to see what others changed. A render reports',
     "each shape's box, {id, type, x, y, w, h} in page units: check words and overlaps there.",
   ].join('\n')
-  // The visuals keep a budget of their own (visual_lesson.ts), apart from the primer's.
   const visuals = shown.visuals ? visual_instructions(shown.builds).join(' ').length : 0
   const lesson = visuals + (shown.starts ? start_instructions.join(' ').length : 0)
   assert(text.length - binding_file.length - lesson <= primer_chars_max, 'the primer stays short')

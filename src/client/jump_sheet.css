@@ -1,10 +1,3 @@
-/* Fast jumper (jump_sheet.tsx): one sheet over the current screen for jumping straight to any
-   board or agent chat without unfolding folders or crossing Board Home. It pops in under a
-   flat tint of the dark, as a sheet in the middle does; on a phone it stands at the top, under
-   the status bar, so the keyboard leaves its results in view. Inside, an 8px frame: the search
-   icon, a group's name and a row's mark all stand on one line, 20px in. Space separates the
-   field and the rows, with no rule and no second fill. */
-
 .jump-scrim {
   position: fixed;
   inset: 0;
@@ -49,7 +42,6 @@
   gap: 4px;
 }
 
-/* A field: a well on the blotter, a field's corners, a finger tall. */
 .jump-sheet__well {
   display: flex;
   align-items: center;
@@ -68,7 +60,6 @@
   box-shadow: 0 0 0 var(--stroke-firm) var(--green);
 }
 
-/* Sixteen pixels or more: Safari on the iPad zooms the page into any smaller field it focuses. */
 .jump-sheet__input {
   flex: 1 1 auto;
   min-width: 0;
@@ -119,7 +110,6 @@
   text-align: left;
 }
 
-/* The row Return would open is where you are: pale moss, never a solid fill. */
 .jump-sheet__row[data-chosen='true'] {
   background: var(--moss);
 }
@@ -159,7 +149,6 @@
   white-space: nowrap;
 }
 
-/* A folder path gives way to the name: it is cut short before the name is. */
 .jump-sheet__meta {
   flex: 0 1 auto;
   min-width: 0;
@@ -178,15 +167,12 @@
   font: var(--text-small);
 }
 
-/* On a phone the sheet stands just under the status bar, so the keyboard covers as little of
-   it as it can. */
 @media (max-width: 719px) {
   .jump-scrim {
     padding-top: calc(env(safe-area-inset-top) + 12px);
   }
 }
 
-/* On an upright phone, keep TopStrip to its compact 40px height; Jump stays on Home. */
 @media (max-width: 600px) {
   .title--strip .title__jump {
     display: none;

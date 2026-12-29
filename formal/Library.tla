@@ -1,6 +1,5 @@
 ----------------------------- MODULE Library -----------------------------
 EXTENDS Naturals
-\* Two projects, A initially holds B. Two clients, one with an old origin.
 CONSTANTS AllowCycle, DeleteContents, IgnoreOrigin
 VARIABLES a, b, parent, filed, live
 vars == <<a,b,parent,filed,live>>

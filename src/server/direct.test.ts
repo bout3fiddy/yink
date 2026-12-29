@@ -1,10 +1,3 @@
-// A device's own line to its computer, as its page would make it and as an attacker would try
-// it: a real listener for the handshake server's side, a real meeting asked through it, and a real
-// channel between two peers on this machine, with the page's end of the line
-// (client/direct_line.ts) on one side and the computer's on the other. A paired device must get,
-// over its line, what it gets through the handshake server, and nothing more; nobody else may be
-// met; and a line must end with its device.
-
 import dgram from 'node:dgram'
 import fs from 'node:fs'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
@@ -45,11 +38,8 @@ const closing: (() => void)[] = []
 
 beforeEach(() => {
   devices = Devices.open(new SimulatedDisk())
-  // The agents a board offers are one module's state: this file's boards offer none, and
-  // leave none for another file's.
   agents_serve(devices, undefined, () => [])
   direct_peers_forget()
-  // No one else's server is asked where this machine is: the two ends are on it.
   direct_peers({ stun: [] })
 })
 
@@ -114,7 +104,6 @@ const asking = (token: string | null, origin: string | null = handshake) => ({
 const meeting = (board: Board, headers: Record<string, string>, body: unknown) =>
   board.handshake('/api/direct', { method: 'POST', headers, body: JSON.stringify(body) })
 
-// A page's side of a meeting: an offer, with a channel named as the board's is.
 async function offering(label = 'board') {
   const peer = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void peer.close())
@@ -135,9 +124,6 @@ function opened(channel: RTCDataChannel): Promise<boolean> {
   })
 }
 
-// A paired device's page with its line open, as the browser's own makes one.
-// With `second`, the line has its second channel, as the browser's own opens one where the
-// computer says it takes it: `crossed` counts what went by each, either way.
 async function lined(board: Board, token: string, second = false) {
   const { peer, channel, offer } = await offering()
   const answer = await meeting(board, asking(token), { offer })
@@ -204,7 +190,6 @@ test('a paired device is met, and its line answers as the handshake server does'
   expect(direct.headers.get('content-type')).toBe(through.headers.get('content-type'))
   expect(await direct.json()).toEqual(await through.json())
 
-  // A write goes in as the handshake server's page's own: not turned away at the gate.
   const written = await ask(`/api/whiteboard/event/v2?session=${board.id}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -221,7 +206,6 @@ test('a paired device is met, and its line answers as the handshake server does'
     ).status,
   )
 
-  // What the board refuses through the handshake server it refuses here, in the same words.
   const unknown = await ask('/api/status?session=ffffffffffffffff')
   const unknown_handshake = await board.handshake('/api/status?session=ffffffffffffffff', {
     headers: asking(token),
@@ -244,7 +228,6 @@ test('a live connection opens on the line and hears the board', async () => {
   socket.onclose = (event) => closed.push((event as CloseEvent).code)
 
   expect(await until(() => socket.readyState === socket.OPEN)).toBe(true)
-  // The board answers a client's opening with the whole board: far more than one part.
   socket.send(
     JSON.stringify({
       type: 'connect',
@@ -266,7 +249,6 @@ test('a live connection opens on the line and hears the board', async () => {
   expect(await until(() => line.streams_open === 0)).toBe(true)
 })
 
-// A board's live connection, opened on a line and answered: what the board first says is long.
 async function synced(board: Board, line: PageLine) {
   const generation = board.generation === null ? '' : `&generation=${board.generation}`
   const sync = `/sync?session=${board.id}&role=draw&sessionId=abc${generation}`
@@ -293,7 +275,6 @@ test('a live connection crosses by the second channel; requests by the first', a
   const { line, ask, crossed } = await lined(board, paired(), true)
   const status = `/api/status?session=${board.id}`
 
-  // Read to its end, so nothing of it is still crossing when the count is taken.
   expect((await (await ask(status)).text()).length).toBeGreaterThan(0)
   expect(await until(() => line.streams_open === 0)).toBe(true)
   expect(crossed.live).toEqual({ sent: 0, heard: 0 })
@@ -303,12 +284,10 @@ test('a live connection crosses by the second channel; requests by the first', a
 
   const socket = await synced(board, line)
   expect(line.live_streams).toBe(1)
-  // Its opening, its first words and the board's long answer: none of it by the first channel.
   expect(crossed.live.sent).toBeGreaterThanOrEqual(2)
   expect(crossed.live.heard).toBeGreaterThanOrEqual(2)
   expect(crossed.board).toEqual(before)
 
-  // A request made while the connection is open keeps to the first channel, and is answered.
   expect((await ask(status)).status).toBe(200)
   expect(crossed.board.sent).toBeGreaterThan(before.sent)
 
@@ -326,7 +305,6 @@ test('a second channel closing ends the line only while it carries a connection'
   const token = paired()
   const status = `/api/status?session=${board.id}`
 
-  // Carrying nothing, it goes alone: the line and what it opens next go by the first.
   const idle = await lined(board, token, true)
   idle.live!.close()
   expect(await until(() => idle.live!.readyState === 'closed')).toBe(true)
@@ -337,7 +315,6 @@ test('a second channel closing ends the line only while it carries a connection'
   socket.close(1000, 'done')
   expect(idle.line.ended).toBe(false)
 
-  // Carrying a connection, it ends the line at both ends: no stroke is left half-carried.
   const busy = await lined(board, token, true)
   const held = await synced(board, busy.line)
   const closed: number[] = []
@@ -354,7 +331,6 @@ test('a line has one second channel, by its name', async () => {
   const { line, ask, peer, live } = await lined(board, paired(), true)
   const status = `/api/status?session=${board.id}`
 
-  // One more of the same name, and one of another, are closed: neither is heard.
   for (const label of ['live', 'other']) {
     const extra = peer.createDataChannel(label)
     expect(await opened(extra)).toBe(true)
@@ -366,13 +342,10 @@ test('a line has one second channel, by its name', async () => {
 
 }, 20_000)
 
-// Left open by a review: the two channels are not in step, so the second's opening, and what
-// it first brings, may reach the computer before the first's has made the line.
 test('a second channel that is here before the first is kept for the line', async () => {
   const board = await computer()
   const page = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void page.close())
-  // Made in this order, their openings arrive in it.
   const live = page.createDataChannel('live')
   const channel = page.createDataChannel('board')
   await page.setLocalDescription(await page.createOffer())
@@ -402,7 +375,6 @@ test('a second channel says little before there is a line, or the meeting ends',
   const board = await computer()
   const page = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void page.close())
-  // No first channel is ever made: the line never comes, and what is said waits for it.
   const live = page.createDataChannel('live')
   await page.setLocalDescription(await page.createOffer())
   const offer = { type: 'offer', sdp: page.localDescription!.sdp }
@@ -417,8 +389,6 @@ test('a second channel says little before there is a line, or the meeting ends',
   expect(direct_peers().lines()).toBe(0)
 })
 
-// A server outside that says where it saw a side come from, as STUN has it: here, on this
-// machine, so each side is seen at 127.0.0.1 by the port it asked from.
 async function seeing(): Promise<string> {
   const socket = dgram.createSocket('udp4')
   socket.on('message', (ask, from) => {
@@ -441,7 +411,6 @@ async function seeing(): Promise<string> {
   return `stun:127.0.0.1:${socket.address().port}`
 }
 
-// The home router's ways in, as a test holds them: what was opened, and what given back.
 function another_port(port: number) {
   return port < 65535 ? port + 1 : port - 1
 }
@@ -475,8 +444,6 @@ const places = (sdp: string) =>
     .filter((line) => line.startsWith('a=candidate:'))
     .map((line) => place_read(line.slice(2))!)
 
-// Replay the gathered answer with a known set of interfaces. Two real
-// meetings can discover different addresses even a few milliseconds apart.
 function gathered(sdp: string): Rtc {
   const localDescription = { type: 'answer', sdp }
   const events = { subscribe: () => undefined }
@@ -517,25 +484,20 @@ test('a meeting is given a way in by the router, says it, and gives it back', as
   const home = router('different')
   const { peers, met } = await met_with(home.ways, stun)
 
-  // Asked once, for the port the server outside saw the computer by, at the address it saw.
   expect(home.opened.length).toBe(1)
   const { internal, seen } = home.opened[0]!
-  // This machine, by whichever of its addresses it asked from.
   expect(seen).toMatch(/^\d+(\.\d+){3}$/)
   const said = places(met.answer.sdp)
   const outside = said.filter((place) => place.base_port !== null)
-  // What the server saw is still said, and one place more: the same address, the router's port.
   expect(outside.some((place) => place.base_port === internal && place.address === seen)).toBe(true)
   const moved = (place: Place) =>
     place.base_port === internal && place.port === another_port(internal)
   const added = outside.filter(moved)
   expect(added).toEqual([{ address: seen, port: another_port(internal), base_port: internal }])
-  // What the page may ask for after says the same.
   const more = await peers.more('ab'.repeat(32), met.id, [], 0)
   const later = more!.map((one) => place_read(one.candidate)!)
   expect(later.filter(moved).length).toBe(1)
 
-  // Kept while the meeting lives, and given back with it.
   peers.sweep()
   expect(home.renewed).toEqual([another_port(internal)])
   expect(home.closed).toEqual([])
@@ -561,8 +523,6 @@ test('the simulated router gives valid ports over the full ephemeral range', asy
 test('a way in only ever adds a place, however many interfaces were found', async () => {
   const moved = 'a=candidate:3w 1 udp 90 192.0.2.1 44002 typ srflx raddr 192.0.2.1 rport 44001\r\n'
   const end = 'a=end-of-candidates\r\n'
-  // Preserve every byte of this meeting's answer, including what followed the
-  // outside address. A second meeting cannot be a baseline for the first.
   for (const found of [local + seen, extra + local + seen, local + seen + extra]) {
     const original = start_sdp + found + end
     const plain = await met_with(undefined, [], original)
@@ -593,7 +553,6 @@ test('a way given for a meeting already over is given back at once', async () =>
   const closed: number[] = []
   const ways: Ways = {
     look: async () => undefined,
-    // The meeting ends while the router is being asked.
     open: async (internal, seen) => {
       peers!.stop()
       return { address: seen, port: another_port(internal), internal }
@@ -612,15 +571,11 @@ test('a way given for a meeting already over is given back at once', async () =>
   expect(peers.size).toBe(0)
 })
 
-// A router between the two, as far as a meeting can tell: what reaches its port goes on to the
-// computer's, from an address of the router's own, and what the computer answers goes back.
 async function forwarding(to: () => { port: number; address: string }) {
   const outer = dgram.createSocket('udp4')
   const routes = new Map<string, dgram.Socket>()
   let carried = 0
   outer.on('message', (message, from) => {
-    // A peer may try several local interfaces at once. Each source needs
-    // its own return path even when another check arrives before the reply.
     const key = from.address + ':' + from.port
     let inner = routes.get(key)
     if (!inner) {
@@ -683,14 +638,12 @@ test('with nothing else between them, the two meet by the way in alone', async (
   })
   closing.push(() => peers.stop())
 
-  // A page that says nowhere it can be found: the computer cannot come to it.
   const { peer, channel, offer } = await offering()
   const unfound = offer.sdp.split('\r\n').filter((line) => !line.startsWith('a=candidate:'))
   const asked = { type: 'offer', sdp: unfound.join('\r\n') }
   const met = await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, asked)
   if (met === null || 'full' in met) throw new Error('not met')
 
-  // And a computer the page is told of only at the router's port.
   const lines = met.answer.sdp.split('\r\n').filter((line) => {
     const place = line.startsWith('a=candidate:') ? place_read(line.slice(2)) : null
     return place === null || place.port === router_side.port
@@ -703,7 +656,6 @@ test('with nothing else between them, the two meet by the way in alone', async (
   expect(await until(() => peers.lines() === 1)).toBe(true)
 }, 20_000)
 
-// A check as a stranger would send one: named as it pleases, with whatever else, and no seal.
 function check_unsealed(name: string, more: number[] = []): Buffer {
   const said = Buffer.from(name)
   const pad = Buffer.alloc((4 - (said.length % 4)) % 4)
@@ -737,8 +689,6 @@ test('a stranger who finds the port a way in leads to is told nothing', async ()
   let heard = 0
   stranger.on('message', () => (heard += 1))
   await new Promise<void>((bound) => stranger.bind(0, bound))
-  // No name, a name of its own, the meeting's name guessed right, a seal made up, and a claim
-  // to the page's part or the computer's: none has the meeting's secret.
   const seal = [0, 8, 0, 20, ...new Array<number>(20).fill(7)]
   const part = (kind: number) => [0x80, kind, 0, 8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
   const tries = [
@@ -753,8 +703,6 @@ test('a stranger who finds the port a way in leads to is told nothing', async ()
   await new Promise((waited) => setTimeout(waited, 300))
   expect(heard).toBe(0)
 
-  // The page, which has the secret, is met all the same, and the stranger is no more heard
-  // once the line is open.
   await peer.setRemoteDescription(met.answer)
   expect(await opened(channel)).toBe(true)
   knock()
@@ -786,13 +734,11 @@ test('no one but a paired device, asking from the handshake server own page, is 
   await refused(await meeting(board, asking(null), { offer }), 403, 'unpaired')
   await refused(await meeting(board, asking('0'.repeat(64)), { offer }), 403, 'unpaired')
 
-  // Another site's page, with this device's cookie sent along by the browser.
   const elsewhere = await meeting(board, asking(token, 'https://evil.example'), { offer })
   expect(elsewhere.status).toBe(403)
   const unsaid = await meeting(board, asking(token, null), { offer })
   expect(unsaid.status).toBe(403)
 
-  // At the computer's own address there is no one to meet, paired or not.
   const here = await board.plain('/api/direct', {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: `tldraw-sync-device=${token}` },
@@ -828,7 +774,6 @@ test('a line says nothing of who its page is: the computer does', async () => {
   const through = await listed(await board.handshake('/api/devices', { headers: asking(mine) }))
   const me = through.find((device) => device.this)!.id
 
-  // A cookie of another device, a forged origin, the Mac's own key: all left out.
   const claimed = await ask('/api/devices', {
     headers: {
       cookie: `__Host-tldraw-sync-device=${other}`,
@@ -840,7 +785,6 @@ test('a line says nothing of who its page is: the computer does', async () => {
   expect(claimed.status).toBe(200)
   expect((await listed(claimed)).find((device) => device.this)!.id).toBe(me)
 
-  // The Mac's key opens the Mac's own powers only on the Mac: never down a line.
   const forgetting = await ask('/api/devices/forget', {
     method: 'POST',
     headers: { authorization: `Bearer ${machine_key}`, 'content-type': 'application/json' },
@@ -876,13 +820,10 @@ test('a line ends with its device, and what it carried with it', async () => {
   expect(socket.readyState).toBe(socket.CLOSED)
   await expect(ask(status)).rejects.toThrow()
 
-  // And no new meeting for a device no longer paired.
   const { offer } = await offering()
   await refused(await meeting(board, asking(token), { offer }), 403, 'unpaired')
 })
 
-// Found in review: a device's newest meeting used to close its oldest line. A third page of
-// one device then closed the first's, which asked again and closed the second's, without end.
 test('a device has a line for each of its pages; an open one is never closed', async () => {
   const board = await computer()
   const mine = paired()
@@ -893,7 +834,6 @@ test('a device has a line for each of its pages; an open one is never closed', a
   )
   const status = `/api/status?session=${board.id}`
 
-  // One page more is told there is no room, and nobody's line is touched for it.
   for (let i = 0; i < 3; i++) {
     const { offer } = await offering()
     await refused(await meeting(board, asking(mine), { offer }), 429, 'pages_full')
@@ -904,7 +844,6 @@ test('a device has a line for each of its pages; an open one is never closed', a
     expect((await line.ask(status)).status).toBe(200)
   }
 
-  // A page closes: its place is free. A meeting that never opened makes way for a newer one.
   await lines[0]!.peer.close()
   expect(await until(() => direct_peers().size === peers_per_device_max)).toBe(true)
   const unopened = await offering()
@@ -913,7 +852,6 @@ test('a device has a line for each of its pages; an open one is never closed', a
   expect((await newer.ask(status)).status).toBe(200)
   expect(direct_peers().lines()).toBe(peers_per_device_max + 1)
 
-  // A meeting is its own device's: another may add nothing to it, nor ask what it found.
   const more = (token: string, id: string) =>
     board.handshake('/api/direct/more', {
       method: 'POST',
@@ -926,7 +864,6 @@ test('a device has a line for each of its pages; an open one is never closed', a
   expect(peers_max).toBeGreaterThan(peers_per_device_max)
 })
 
-// Found in review: the bounds were looked at before a wait and the meeting kept after it.
 test('meetings asked for at once are counted in turn, and stay within bounds', async () => {
   const board = await computer()
   const one = paired()
@@ -934,7 +871,6 @@ test('meetings asked for at once are counted in turn, and stay within bounds', a
   const answers = await Promise.all(
     offers.map(({ offer }) => meeting(board, asking(one), { offer })),
   )
-  // None opened, so a newer took an older's place: never more than a device may hold.
   expect(answers.every((answer) => answer.status === 200 || answer.status === 503)).toBe(true)
   expect(answers.some((answer) => answer.status === 200)).toBe(true)
   expect(direct_peers().size).toBeGreaterThan(0)
@@ -964,12 +900,10 @@ test('a page that breaks the rules of the line loses it, and only it', async () 
     expect(await until(() => page.channel.readyState === 'closed')).toBe(true)
   }
 
-  // Text is no part of a line.
   const texting = await lined(board, paired())
   texting.channel.send('hello')
   expect(await until(() => texting.channel.readyState === 'closed')).toBe(true)
 
-  // A channel by another name carries nothing.
   const named = await offering('other')
   const answer = await meeting(board, asking(paired()), { offer: named.offer })
   const met = (await answer.json()) as { answer: { type: 'answer'; sdp: string } }
@@ -1001,9 +935,7 @@ test('a body and an answer of every size cross the line whole', async () => {
     expect(Buffer.from(await back.arrayBuffer()).equals(Buffer.from(png))).toBe(true)
   }
 
-  // The largest was well over a megabyte each way, in pieces, with room asked for between.
   expect(png_noise(900, 700).length).toBeGreaterThan(1_500_000)
-  // A write the board has no place for comes back refused, whole, its body let go.
   const nowhere = await ask(`/api/nowhere?session=${board.id}`, {
     method: 'POST',
     body: new Uint8Array(700_000),
@@ -1014,9 +946,6 @@ test('a body and an answer of every size cross the line whole', async () => {
   expect((await ask(`/api/status?session=${board.id}`)).status).toBe(200)
 }, 30_000)
 
-// Found in review: a channel throws when it is given more than its far side said it takes, and
-// the far side says so in its offer. The computer sent its answer unguarded, so a paired device
-// (or a cookie stolen from one) could stop the whole board with one request.
 test('a page whose channel takes almost nothing loses its line, not the board', async () => {
   const board = await computer()
   const token = paired()
@@ -1048,7 +977,6 @@ test('a page whose channel takes almost nothing loses its line, not the board', 
     () => 'failed',
   )
 
-  // The line is closed by the computer, which is still there for everyone else.
   expect(await until(() => direct_peers().size === 0)).toBe(true)
   expect(await asked).toBe('failed')
   expect((await board.handshake(status, { headers: asking(token) })).status).toBe(200)
@@ -1056,7 +984,6 @@ test('a page whose channel takes almost nothing loses its line, not the board', 
   expect((await ask(status)).status).toBe(200)
 })
 
-// Found in review: each place a page names is one this computer sends a probe to.
 test('a page names few places it can be found at, in its offer and after', async () => {
   const board = await computer()
   const token = paired()
@@ -1081,12 +1008,10 @@ test('a page names few places it can be found at, in its offer and after', async
   }
   expect((await more(candidates_max - 2)).status).toBe(200)
   expect((await more(2)).status).toBe(200)
-  // The room is spent, however the rest is spread over askings.
   expect((await more(1)).status).not.toBe(200)
   expect((await more(0)).status).toBe(200)
 })
 
-// A page whose answer was lost asks again, saying the same places first: those count once.
 test('places said again after a lost answer are counted once', async () => {
   const board = await computer()
   const token = paired()
@@ -1107,7 +1032,6 @@ test('places said again after a lost answer are counted once', async () => {
       }),
     })
   expect((await more(0, 17)).status).toBe(200)
-  // The same seventeen and one found since: one more is counted, not eighteen.
   expect((await more(0, 18)).status).toBe(200)
   expect((await more(18, candidates_max - 18)).status).toBe(200)
   expect((await more(candidates_max, 1)).status).not.toBe(200)
@@ -1133,9 +1057,6 @@ test('a line passes on nothing that only the relay says to its own listener', ()
   ])
 })
 
-// Found in review: with a channel that takes almost nothing, a request that fails before it is
-// answered has the computer's first word on the line be the failure itself. The line ended
-// from inside that sending, with the request still held, and an assertion stopped the board.
 test('a narrow channel and a request that fails end the line, not the board', async () => {
   const board = await computer()
   const token = paired()
@@ -1153,7 +1074,6 @@ test('a narrow channel and a request that fails end the line, not the board', as
   const send = (f: Parameters<typeof frame_encode>[0]) => {
     for (const part of parts_cut(frame_encode(f))) channel.send(Buffer.from(part))
   }
-  // A write that says five bytes and ends with none: the board's listener fails it.
   const headers: [string, string][] = [['content-length', '5']]
   const path = `/api/picture?session=${board.id}`
   send({ type: frame.request, id: 1, method: 'POST', path, headers })
@@ -1168,8 +1088,6 @@ test('a narrow channel and a request that fails end the line, not the board', as
   expect((await board.handshake(status, { headers: asking(token) })).status).toBe(200)
 })
 
-// Found in review: a clock put back (a correction, a machine waking) made a line "heard in the
-// future", and an assertion in the sweep stopped the board.
 test('a clock put back neither stops the sweep nor makes a line silent', () => {
   let now = 1_000_000
   const line = new DirectLine({
@@ -1190,9 +1108,6 @@ test('a clock put back neither stops the sweep nor makes a line silent', () => {
   line.end()
 })
 
-// Left open by a review: places said at once were each counted against what had been said
-// before, so a page could say many times its share; and an offer of several connections had
-// this computer listen for each.
 test('a page says few places however it says them, and offers one connection', async () => {
   const peers = new DirectPeers({
     time: time_real, log: () => undefined, paired: () => true, stun: [],
@@ -1221,8 +1136,6 @@ test('a page says few places however it says them, and offers one connection', a
   expect(await peers.meet(device, 'http://127.0.0.1:1', handshake, twice)).toBeNull()
 })
 
-// Left open by a review: each place a page names is one this computer sends a probe to, and
-// any address was taken. Those no page is ever at are refused; a home network's stay.
 test('a page may not say it is found at this computer itself, nor at no place', async () => {
   const at = (address: string, port = 40_000) =>
     `candidate:1 1 udp 2122260223 ${address} ${port} typ host`
@@ -1235,7 +1148,6 @@ test('a page may not say it is found at this computer itself, nor at no place', 
     expect(place_allowed(at(address))).toBe(false)
   }
   for (const port of [0, 65_536, -1, 1.5]) expect(place_allowed(at('10.0.0.5', port))).toBe(false)
-  // No name but a browser's own for itself, and no other way of writing this computer.
   const written = ['localhost', 'evil.example', '::1%lo0', '127.1', '2130706433', '0x7f000001']
   for (const address of [...written, '::ffff:127.0.0.1', '::ffff:7f00:1', '10.0.0.999']) {
     expect(place_allowed(at(address))).toBe(false)
@@ -1288,14 +1200,11 @@ test('a place is read field by field as the probe reads it', () => {
 
 const refused_as = (answer: Response) => refused(answer, 503, 'not_met')
 
-// Left open by a review: a server that should say where this computer is seen, and does not
-// answer, held every meeting up for the five seconds the library waits on it.
 test('a lookup server that does not answer holds up one meeting, not the next', async () => {
   const peers = new DirectPeers({
     time: time_real,
     log: () => undefined,
     paired: () => true,
-    // An address set aside for examples: nothing answers there.
     stun: ['stun:192.0.2.1:3478'],
   })
   closing.push(() => peers.stop())
@@ -1385,7 +1294,6 @@ test('both host codecs deliver the same relay frames, keepalives and terminal er
       now_ms: () => 10,
     })
     for (const size of [1, 16_378, 16_379, whole_bytes_max - 5]) {
-      // Stray pieces of a stream that is over are ignored, even when its bytes look like a ping.
       const bytes = frame_encode({ type: frame.body, id: 1, bytes: new Uint8Array(size).fill(2) })
       for (const part of whole_frames ? [bytes] : parts_cut(bytes)) line.heard(part)
       expect(line.ended).toBe(false)

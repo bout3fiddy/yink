@@ -1,6 +1,5 @@
 --------------------------- MODULE Sketches ---------------------------
 EXTENDS Naturals
-\* Two independent captions and one that uses both of their shapes.
 CONSTANT ClearAll
 VARIABLES live, review, painted, saved
 vars == <<live, review, painted, saved>>

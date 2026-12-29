@@ -1,6 +1,3 @@
-// Two recent boards, enough for A → B → A. Retain compressed bytes, never an editor, decoded
-// bitmap or active socket. A lookup is only a candidate for server revalidation, never a hit
-// by itself. This module is scoped to the page (and therefore to its server generation).
 import { preview_size_bytes_max } from '../shared/constants'
 import { time_real, type Time, type TimerHandle } from '../shared/time'
 
@@ -17,7 +14,6 @@ export class StagePreviewCache {
   candidate(session: string): Picture | undefined {
     const entry = this.recent.get(session)
 
-    // The browser can defer a timeout in a hidden tab.
     if (entry && this.time.elapsed_ms() >= entry.expires_ms) this.forget(session)
     else return entry
   }

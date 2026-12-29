@@ -1,6 +1,3 @@
-// A reload opens the board where the person was on it, and a board first opened on a device
-// shows its drawing, however far from the paper's corner that was made.
-
 import { expect, test } from './journey'
 import { canvas_editor } from './canvas_editor'
 import { board_pad } from './whiteboard_board'
@@ -11,7 +8,6 @@ test('the pad opens a board on its drawing, then where the person last was', asy
   browser,
 }) => {
   await board_pad(browser, async ({ ipad, origin, session }) => {
-    // A drawing made far from the corner the paper begins at.
     const far = { x: 5000, y: 9000, w: 400, h: 300 }
     await (
       await canvas_editor(ipad)
@@ -29,7 +25,6 @@ test('the pad opens a board on its drawing, then where the person last was', asy
     const sees = (view: { x: number; y: number; maxX: number; maxY: number }) =>
       view.x <= far.x && view.y <= far.y && view.maxX >= far.x + far.w && view.maxY >= far.y + far.h
 
-    // Nothing is kept for a view nobody chose: this device opens the board on the drawing.
     expect(sees((await camera()).view)).toBe(false)
     const held = async () => {
       const shapes = await (await fetch(`${origin}/api/drawing.json?session=${session}`)).json()
@@ -39,12 +34,10 @@ test('the pad opens a board on its drawing, then where the person last was', asy
     await ipad.reload()
     await expect.poll(async () => sees((await camera()).view)).toBe(true)
 
-    // The person moves; a reload opens there, not on the whole drawing again.
     const chosen = { x: -4800, y: -8950, z: 2 }
     await (
       await canvas_editor(ipad)
     ).evaluate((editor, chosen) => {
-      // The editor itself is not an answer a test can carry back.
       editor.setCamera(chosen, { immediate: true })
     }, chosen)
     const stored = () =>
@@ -57,7 +50,6 @@ test('the pad opens a board on its drawing, then where the person last was', asy
     await expect.poll(async () => (await camera()).z).toBe(2)
     expect(await camera()).toMatchObject(chosen)
 
-    // What is kept that is no camera is passed over, and the drawing is shown.
     await ipad.evaluate(() => {
       const key = Object.keys(localStorage).find((k) => /\.camera\./.test(k))!
       localStorage.setItem(key, '{"x":"<img>","y":0,"z":1}')

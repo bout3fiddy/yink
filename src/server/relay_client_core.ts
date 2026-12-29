@@ -1,9 +1,3 @@
-// The Mac's side of the handshake server, with no network of its own: each frame from the handshake
-// server becomes a request or a live connection to this board's own relay listener, and each answer
-// goes back as frames. The board decides every admission (http.ts), as for any device.
-// relay_client.ts does what comes back from here. A handshake server that breaks the rules of its
-// frames is left, and called again.
-
 import { assert } from '../shared/assert'
 import {
   frame,
@@ -38,17 +32,14 @@ export type ClientAction =
 type Http = {
   kind: 'http'
   receiving: boolean
-  recv_room: number // pieces the handshake server may still send here
-  send_credit: number // pieces this side may still send the handshake server
+  recv_room: number
+  send_credit: number
   answered: boolean
 }
 
 export class RelayClientCore {
   private readonly streams = new Map<number, Http | Live>()
 
-  // `streams`: how many this side takes at once. The far side opens `streams_max` at most; a
-  // line of two channels (shared/line_lanes.ts) may hear one opened by one channel before it
-  // hears another ended by the other, so it takes as many again before it calls that a breach.
   constructor(private readonly streams_cap: number = streams_max) {
     assert(Number.isInteger(streams_cap) && streams_cap >= streams_max, 'a whole line at least')
     assert(streams_cap <= 2 * streams_max, 'a cap no more than two channels need')
@@ -65,7 +56,6 @@ export class RelayClientCore {
     return stream?.kind === 'http' && stream.answered && stream.send_credit > 0
   }
 
-  // The connection to the handshake server ended: everything it carried ends here too.
   handshake_closed(): ClientAction[] {
     const actions: ClientAction[] = []
     for (const [id, stream] of this.streams) {
@@ -81,9 +71,6 @@ export class RelayClientCore {
     const f = frame_decode(data)
     if ('refused' in f) return this.leave(f.refused)
 
-    // A handshake server woken from sleep keeps only its live connections and counts its streams
-    // from one again: a request of the same number still finishing here is over, as far as it
-    // knows, and gives way. A live connection opened twice is a breach.
     let replaced: ClientAction[] = []
     if (f.type === frame.request || f.type === frame.ws_open) {
       const stale = this.streams.get(f.id)
@@ -116,7 +103,6 @@ export class RelayClientCore {
     }
 
     const stream = this.streams.get(f.id)
-    // A stream this side has finished: what the handshake server sent before it heard is let fall.
     if (stream === undefined) return []
 
     return stream.kind === 'http' ? this.http_frame(f, stream) : this.live_frame(f, stream)
@@ -167,7 +153,6 @@ export class RelayClientCore {
     return this.leave('a frame not for a live connection')
   }
 
-  // The local fetch read a piece of the request body: the handshake server may send one more.
   local_took(id: number): ClientAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http') return []
@@ -227,8 +212,6 @@ export class RelayClientCore {
     if (stream?.kind !== 'live' || stream.phase === 'connecting') return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
-    // One the handshake server would refuse ends the connection here, as the handshake server
-    // would: never the board.
     if (bytes.length > live_message_bytes_max) {
       this.streams.delete(id)
       const reason = 'A message too large for the handshake server.'
@@ -259,8 +242,6 @@ export class RelayClientCore {
     return [handshake({ type: frame.ws_close, id, code: sent, reason: reason_cut(reason) })]
   }
 
-  // The build of the app this Mac runs: the handshake server serves the app's pages and files from
-  // its own copy of that build, and never takes them from the Mac.
   app(id: string, generation: string | null, direct = false): ClientAction[] {
     assert(/^[0-9a-f]{64}$/.test(id), 'a build is named by its digest')
     assert(generation === null || generation.startsWith('n1-'), 'a generation of the board')

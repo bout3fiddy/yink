@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 import { crew_doing, crew_line, work_crews } from './chat_dock'
 import type { Answer } from './chat_thread'
 
-// An answer an agent has taken and not yet begun to write, as the tray holds it.
 function taken(id: string, author: string | undefined, rest: Partial<Answer> = {}): Answer {
   return {
     type: 'answer',
@@ -23,7 +22,6 @@ function taken(id: string, author: string | undefined, rest: Partial<Answer> = {
 
 const step = (at_ms: number, text: string) => ({ at_ms, text })
 
-// The person sent three messages to Lichen while it worked, steering it: one job, one row.
 test('messages steering one agent are one crew, its steps one list in the order taken', () => {
   const first = taken('a', 'Lichen', { status: 'Read the whiteboard', steps: [step(10, 'Read')] })
   const other = taken('b', 'Fern', { at_ms: 15, status: 'Draw', steps: [step(16, 'Draw')] })
@@ -54,7 +52,6 @@ test('a crew says what it did last, that it waits on the person, or nothing yet'
   expect(crew_line(quiet)).toBe('Agent')
 })
 
-// The row's line is typed out, so a step's marks would be typed with it.
 test("a crew's line says a step's code and names as words, without their marks", () => {
   const told = taken('a', 'Lichen', { status: 'Editing `worker.ts` and **saving**' })
   expect(crew_doing(work_crews([told])[0]!)).toBe('Editing worker.ts and saving')

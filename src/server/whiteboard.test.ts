@@ -50,8 +50,6 @@ async function linked() {
   const session = String(binding.session)
   const host = String(binding.token)
 
-  // The chat credential earlier boards issued. It is retired and grants nothing; a visitor needs
-  // only the board's address, and any bearer a visitor sends is ignored.
   const pad = createHmac('sha256', key).update(`event:${session}:${owner}`).digest('hex')
   const visit = (action: string, value?: object | string, origin?: string) =>
     request(`${action}?session=${session}`, pad, value, origin)
@@ -96,7 +94,6 @@ test('link access cannot control the room; visitor requests survive restart', as
   expect((await run(poll, false)).status).toBe(403)
   expect((await run(visit('event', data, 'http://other'))).status).toBe(403)
 
-  // A Send that does not name its board in the address is refused, its body drained.
   const refused = request('event', host, data)
   expect((await run(refused)).status).toBe(403)
   expect(refused.bodyUsed).toBe(true)
@@ -236,7 +233,6 @@ test('body reads and old credentials are fenced even when the original owner ret
     }),
   )
 
-  // Both handlers authorized their headers, but neither has finished reading its body.
   for (const next of ['another', owner]) {
     const plan = registry.inspect_deliveries(key, session, next)!.public
     const confirmation = { ...plan, interrupt: plan.recovery }
@@ -354,7 +350,6 @@ test('journal recovery never exposes an uncommitted transition (replay SEED=n)',
   }
 })
 
-// Each device turns its own page, so only the request says where the person was.
 test('a request names its page, kept across restart and handed to the host', async () => {
   const { env, registry, session, visit, run, poll } = await linked()
   const words = { kind: 'sketch_notify', request_id, include_sketch: false, text: 'Draw it here.' }
@@ -371,14 +366,11 @@ test('a request names its page, kept across restart and handed to the host', asy
   const again = (req: Request) => whiteboard_route(req, reopened, session, key, true)
   expect((await (await again(poll)).json()).events).toMatchObject([{ page: 'page:second' }])
 
-  // A retry is the same request wherever the device has turned to since.
   const retried = await (await again(visit('event/v2', { ...words, page: 'page:third' }))).json()
   expect(retried.page).toBe('page:second')
   reopened.close()
 })
 
-// The host is told the name the page had, read from the board's own page: a page cannot name
-// itself in what it sends.
 test('a request from a named page carries its name to the host', async () => {
   const { host, visit, run, poll } = await linked()
   const scene = await (await run(request('native/scene', host))).json()
@@ -400,8 +392,6 @@ test('a request from a named page carries its name to the host', async () => {
   expect(events[1].page_name).toBeUndefined()
 })
 
-// When the person sends to a chat while viewing a different board, the host is told which board
-// and page they are viewing so the agent can choose to read that context if relevant.
 test('a request carries viewing_board and resolves its board and page name', async () => {
   const { registry, visit, run, poll } = await linked()
   const created = registry.create('Architecture')

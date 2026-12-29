@@ -1,6 +1,3 @@
-// A request that was made in the run, made once more as a new one: with new words, and under a name
-// of its own, as whoever asks gives one to each thing they ask, to be known by when it comes twice.
-
 import '../../agents/commands'
 import { uuid_v7 } from '../../agents/commands_canvas'
 import { pick } from '../../outside/chance'
@@ -11,13 +8,11 @@ import { address_of, asker, renewed, said, type Answered, type Asker } from './o
 
 const tries_max = 6
 
-// Another name of the same form.
 function name_like(prng: Prng, name: string, now_ms: number): string {
   if (/^[0-9a-f]{8}-/.test(name)) return uuid_v7(prng, now_ms)
   return name.replace(/[0-9a-f]/g, () => prng.below(16).toString(16))
 }
 
-// `keeps` says which names stay, as they are those of other things.
 export function anew(
   world: World, prng: Prng, asked: Recorded, keeps: (name: string) => boolean = () => false,
 ): Recorded {
@@ -32,7 +27,6 @@ export function anew(
     typeof value === 'string' && recorded.test(value) ? sound_like(prng, value) : value)) }
 }
 
-// Nobody records the same sound twice. A picture may be the same, and is wrong when it is changed.
 const recorded = /^(?!iVBOR|\/9j\/)[\w+/]{60,}={0,2}$/
 function sound_like(prng: Prng, sound: string): string {
   const bytes = Buffer.from(sound, 'base64')
@@ -42,11 +36,9 @@ function sound_like(prng: Prng, sound: string): string {
 
 export const granted = ({ status }: Answered): boolean => status >= 200 && status < 300
 
-// How a kind of request was refused when it was sent anew: it is seldom tried once more.
 const refused_of = new WeakMap<World, Set<string>>()
 const refused_again_chance = 0.1
 
-// One that is taken again when it is sent anew. Null when none of a few is.
 export async function repeatable(
   world: World, prng: Prng, fits: (asked: Recorded) => boolean = () => true,
 ): Promise<Asker & { asked: Recorded } | null> {

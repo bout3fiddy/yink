@@ -1,7 +1,5 @@
 import { computed, type TLShapeId } from 'tldraw'
 
-// A storage granularity, not a limit on drawing. A growing stroke invalidates at most one
-// block of geometry. Appending it can only replace the last block; a reorder may replace more.
 const batch_size = 32
 
 export function shape_batches<T>(

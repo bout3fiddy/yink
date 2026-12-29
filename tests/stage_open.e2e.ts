@@ -1,4 +1,3 @@
-// Two native boards, one production Mac stage. The second is deliberately empty.
 import { expect, test, type Page } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -43,7 +42,6 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
   const preview = page.getByRole('img', { name: 'Drawing preview' })
   const connects: number[] = []
   await page.addInitScript(stage_open_probe)
-  // The drawing's connection, not the one the page's held questions go on.
   page.on('websocket', (ws) => {
     if (new URL(ws.url()).pathname !== path_sync) return
     ws.on('framereceived', ({ payload }) => {
@@ -53,7 +51,6 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     })
   })
 
-  // Only the final socket: hold its complete response at delivery to the SDK, not at admission.
   const hold_handshake = () =>
     page.evaluate(() => {
       const Native = window.WebSocket
@@ -130,8 +127,6 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     const pen = await page.context().browser()!.newPage({ hasTouch: true })
     await pen.goto(`${url}`)
 
-    // While it loads, tldraw shows a placeholder `.tl-canvas` under its loading screen, and a
-    // stroke then lands on that screen. The Pen button exists only once the editor is mounted.
     await pen_take(pen)
     await stroke(pen, { x: 450, y: 400 }, { x: 20, y: 16 })
     const status = `${new URL(url).origin}/api/status?session=${session}`
@@ -151,8 +146,6 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     await fit_drawing(page)
     await expect(page.locator('.surface [data-shape-type="draw"]')).toBeInViewport()
 
-    // Same-page back while offline: no stale canvas or preview. A new attempt on the same
-    // URL after the bounded initial connection window must show the actual changed board.
     await choose(page, empty)
     await expect(pair).toBeVisible()
     await page.clock.install()

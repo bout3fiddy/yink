@@ -1,4 +1,3 @@
-// Match the Rust joiner's held bytes, early parts and output after every admitted history.
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { graph } from './edges'

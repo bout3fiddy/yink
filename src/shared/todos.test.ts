@@ -386,7 +386,6 @@ test('one turn adds at most two direct to-dos across completion and deletion', (
   expect(a1.ok).toBe(true)
   state = a1.ok ? a1.state : state
 
-  // A direct add in the turn does not consume the turn's separate suggestion slot.
   const s1 = todos_suggest(state, { id: id(6, 9), title: 'Turn idea', ...base }, t0 + 5)
   expect(s1.ok).toBe(true)
   state = s1.ok ? s1.state : state
@@ -448,7 +447,6 @@ test('a used turn cannot suggest again by reusing a topic key', () => {
   expect(same_pending.ok).toBe(false)
   if (!same_pending.ok) expect(same_pending.code).toBe('turn_limit')
 
-  // A new turn can still refine the pending topic, and doing so uses that turn's slot.
   const refined = todos_suggest(
     state,
     { id: id(7, 3), title: 'Refined next turn', event: ev(2), ...base },

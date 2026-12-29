@@ -1,7 +1,3 @@
-// The board session routes: list the boards, make a new one, rename one. Bodies are untrusted
-// JSON, bounded like every other body; a name is plain text and is refused, never corrected,
-// when it is not one.
-
 import { helpers_at_work } from '../shared/agent_helpers'
 import { origin_own } from './http_origin'
 import { agents_shown_max } from '../shared/addressed'
@@ -31,7 +27,6 @@ export function sessions_list_response(registry: BoardRegistry): Response {
   return json_no_store({
     sessions,
 
-    // In the same answer as the boards, so a page never sees half of a move.
     projects: registry.projects(),
     arranged: registry.loose_order(),
     news: boards_news(registry),
@@ -44,9 +39,6 @@ export function sessions_list_response(registry: BoardRegistry): Response {
   })
 }
 
-// The latest answers of each board in memory, or of one closed since the start as it closed
-// (board_summary.ts). A closed board is not opened to be asked: it has no agent at work, and
-// says nothing new until one opens it.
 function boards_news(registry: BoardRegistry): Record<string, BoardNews> {
   const news: Record<string, BoardNews> = {}
 
@@ -76,9 +68,6 @@ function board_news_read(registry: BoardRegistry, board: Board): BoardNews {
   return said
 }
 
-// The boards where an agent is at work: one that is there, with a request in hand or helpers
-// working after it. An agent that went away in the middle of a request is not at work, whatever
-// it said last.
 function boards_working(registry: BoardRegistry): string[] {
   const working = registry.list().flatMap(({ id }) => {
     const board = registry.board_open(id)
@@ -96,8 +85,6 @@ function boards_working(registry: BoardRegistry): string[] {
   return working
 }
 
-// The boards where an agent is there now, its listener connected, at work or waiting for words.
-// Each board the list says is at work is among them, as only an agent that is there works.
 function boards_listening(registry: BoardRegistry, working: string[]) {
   const presence: Record<string, ReturnType<typeof listener_names>> = {}
   for (const { id } of registry.list()) {
@@ -109,9 +96,6 @@ function boards_listening(registry: BoardRegistry, working: string[]) {
   return presence
 }
 
-// The names each board's agents are drawn by where boards meet, on Home: its agents in the
-// order they joined, there or not, as its chat sends them, so an agent has one colour and one
-// creature everywhere. Only a board with more than one: one alone takes the first place.
 function boards_named(registry: BoardRegistry) {
   const named: Record<string, string[]> = {}
   for (const { id } of registry.list()) {
@@ -126,13 +110,11 @@ function boards_named(registry: BoardRegistry) {
   return named
 }
 
-// The same names for the list of boards and for the chat's faster, held reads.
 export function listener_names(
   registry: BoardRegistry,
   session: string,
   members: readonly BoardMember[] = registry.members(session).slice(0, agents_shown_max),
 ) {
-  // One asleep with no process is on the board too, and listed as sleeping.
   const here = members.filter((m) => registry.present(session, m.id))
   const listening = here.map((m) => m.label)
   const sleeping = here.filter((m) => registry.sleeping(session, m.id)).map((m) => m.label)
@@ -141,8 +123,6 @@ export function listener_names(
   return { listening, ...(sleeping.length > 0 && { sleeping }) }
 }
 
-// `{"name": "..."}` names the new board; `{}` or `{"name": null}` leaves it for a title.
-// `{"project": "<id>"}` files it in that project as it is made.
 export async function session_create_route(
   request: Request,
   registry: BoardRegistry,
@@ -183,7 +163,6 @@ export async function session_create_route(
   return json_no_store({ session: result.session })
 }
 
-// `{"session": "<id>", "name": "..."}`. A person's rename always wins over an agent's title.
 export async function session_rename_route(
   request: Request,
   registry: BoardRegistry,

@@ -1,6 +1,3 @@
-// The one-line install, site/install, writes over its folder. It must refuse a folder that is not
-// its own before it downloads or changes anything.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -52,7 +49,6 @@ test.skipIf(!['darwin', 'linux'].includes(process.platform))(
       expect(pulled.stderr.toString()).toContain('git checkout')
       expect(fs.readdirSync(checkout).sort()).toEqual(['.git', 'package.json'])
 
-      // Refused before Bun was fetched or a LaunchAgent written.
       expect(fs.readdirSync(home)).toEqual([])
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
@@ -60,8 +56,6 @@ test.skipIf(!['darwin', 'linux'].includes(process.platform))(
   },
 )
 
-// The one-line install asks its questions itself, before anything runs; `tldraw-sync install`
-// asks the same when run by hand. They must offer the same choices in the same words.
 test('the install script asks as yink install does', async () => {
   const { permissions_question } = await import('./install_permissions')
   const { voice_question } = await import('./install_voice')
@@ -72,7 +66,6 @@ test('the install script asks as yink install does', async () => {
   }
 })
 
-// Run the installer's own functions, keeping the network, speech and service managers out.
 function run_fixture(root: string, commands: string, variables: Record<string, string> = {}) {
   const text = fs.readFileSync(script, 'utf8')
   const call = '\nmain "$@"'
@@ -122,7 +115,6 @@ test('only a missing default archive while 1.0.0 is latest can use the original 
   }
 })
 
-// Another update may switch `current` while this one runs: the release it names stays (#142).
 test('pruning keeps the release current names, though another update put it there', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-prune-'))
   try {
@@ -140,8 +132,6 @@ test('pruning keeps the release current names, though another update put it ther
   }
 })
 
-// Nor is the stage of an update still placing it taken; one whose update has ended (even if
-// its PID was reused) is (#165, #172).
 test('pruning keeps the stage of an update still running', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-prune-'))
   try {
@@ -169,7 +159,6 @@ test('pruning keeps the stage of an update still running', () => {
   }
 })
 
-// A release from each side of the name change. The old one has only its original CLI.
 function archive_make(root: string, name: string) {
   const folder = path.join(root, name)
   const file = path.join(root, name + '.tar.gz')
@@ -184,7 +173,6 @@ function archive_make(root: string, name: string) {
   return 'file://' + file
 }
 
-// Rollback Fetch: a release that is not kept is downloaded under the name all releases have.
 test('a return to 1.0.0, not kept, downloads the archive it published', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-return-'))
   try {
@@ -346,8 +334,6 @@ test('port_choose migrates --port from an older service file before settings.jso
   }
 })
 
-// The service reads the port and the boards' folder from settings.json, so it is told where
-// that file is: one kept outside the install folder would be missed at login.
 test('the service is told where its settings are kept, under systemd and launchd', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-service-settings-'))
   try {
@@ -435,7 +421,6 @@ test('systemd and launchd preserve quotes, backslashes and entities in a setting
 })
 
 test('a relative settings path is passed as absolute to systemd, launchd and Docker', () => {
-  // The installer resolves against $PWD, which on macOS is /private/var for a /var temp folder.
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-relative-settings-')))
   try {
     fs.mkdirSync(path.join(root, 'kept'))
@@ -533,7 +518,6 @@ test('settings_write drops conflicting saved aliases and keeps YINK_* ahead of l
         settings_write
       `, env)
 
-    // Legacy override removes a conflicting saved YINK_* alias.
     fs.writeFileSync(file, JSON.stringify({ YINK_WAY_IN: '1', TLDRAW_SYNC_PORT: '9000' }))
     expect(write({ TLDRAW_SYNC_WAY_IN: '0' }).exitCode).toBe(0)
     expect(settings_read(file)).not.toHaveProperty('YINK_WAY_IN')
@@ -543,14 +527,12 @@ test('settings_write drops conflicting saved aliases and keeps YINK_* ahead of l
     expect(after_legacy.TLDRAW_SYNC_WAY_IN).toBe('0')
     expect(after_legacy.YINK_PORT).toBe('8444')
 
-    // Canonical override removes a conflicting saved TLDRAW_SYNC_* alias.
     expect(write({ YINK_WAY_IN: '1' }).exitCode).toBe(0)
     expect(settings_read(file)).not.toHaveProperty('TLDRAW_SYNC_WAY_IN')
     const after_canonical: NodeJS.ProcessEnv = { YINK_SETTINGS: file }
     yink_env(after_canonical, root)
     expect(after_canonical.TLDRAW_SYNC_WAY_IN).toBe('1')
 
-    // When both spellings are provided together, YINK_* wins.
     expect(write({ YINK_WAY_IN: '0', TLDRAW_SYNC_WAY_IN: '1' }).exitCode).toBe(0)
     const after_dual: NodeJS.ProcessEnv = { YINK_SETTINGS: file }
     yink_env(after_dual, root)

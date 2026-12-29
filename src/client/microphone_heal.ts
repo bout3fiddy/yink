@@ -1,11 +1,3 @@
-// A microphone that mends itself while it records. Another app that plays or records, as Photos
-// does, can leave an iPad handing this page a microphone that says it is live and gives nothing
-// but nought, until the app is shut down and opened again (2026-12-17). Nothing on the page says
-// so but the sound: an open microphone hears its room. So where nothing is heard, the one in hand
-// is let go, the device is given a moment to close it, and another is opened. Whoever records
-// ends what it was recording and goes on with the next (`Turns`). Three ways are tried, each
-// asking more of the device than the last; then the person is told.
-
 import { session_say } from './script_tones'
 import type { meter } from './voice_record'
 
@@ -19,17 +11,12 @@ export type HealTimers = {
 }
 
 type Way = {
-  // How long nothing at all is heard before this way is tried.
   readonly unheard_ms: number
 
-  // How long the device has to close the old microphone.
   readonly rest_ms: number
 
-  // Whether the page says meanwhile that it only plays sound, so that its turn back to recording
-  // sets the device's sound up from the start.
   readonly session: boolean
 
-  // Whether the next is opened without echo cancellation, which an iPad reads by another part.
   readonly plain: boolean
 }
 
@@ -39,14 +26,10 @@ export const heal_ways: readonly Way[] = [
   { unheard_ms: 2000, rest_ms: 500, session: true, plain: true },
 ]
 
-// One that has been heard may be a headset that gives nought between words. Nought for longer
-// than a pause is asked of it, unless the device says it has muted it, and one recording turns
-// this many times at most.
 export const parted_ms = 2500
 export const heal_turns_max = 6
 const look_ms = 100
 
-// Which way to try now, or none: nothing is wrong yet, or nothing is left to try.
 export function heal_way(
   { tries, turns }: { tries: number; turns: number },
   { unheard_ms, ever, muted }: { unheard_ms: number; ever: boolean; muted: boolean },
@@ -60,16 +43,12 @@ export function heal_way(
 
 type Held = { readonly stream: MediaStream; readonly session_back: () => void }
 
-// What the recording does as one microphone makes way for another.
 export type Turns = {
-  // Whether it could go on with another, having heard something of this one or nothing.
   able: (heard: boolean) => boolean
 
-  // Ends what it was recording. What heard nothing is not worth keeping.
   away: (heard: boolean) => void
   back: (stream: MediaStream) => void
 
-  // Whether the person has paused it. Its clock also stands still while microphones change.
   paused: () => boolean
 }
 
@@ -80,7 +59,6 @@ type Healing = Turns & {
   listen: (stream: MediaStream, live: () => boolean, ended: () => void, levels: number[]) =>
     ReturnType<typeof meter>
 
-  // Told once a microphone is heard after others were not.
   healed: (way: Way, tries: number, took_ms: number) => void
 }
 
@@ -90,7 +68,6 @@ type State =
   | { phase: 'opening'; way: Way }
   | { phase: 'lost' | 'closed' }
 
-// Whether only a microphone without echo cancellation was heard, so the next begins there.
 let plain_heard = false
 export const plain_wanted = () => plain_heard
 
@@ -99,8 +76,6 @@ const release_held = ({ stream, session_back }: Held) => {
   session_back()
 }
 
-// A recording's microphones: the one it has, how many were tried since one was last heard, and
-// how many times it has turned from one to another in all.
 type Mending = {
   readonly healing: Healing
   readonly timers: HealTimers
@@ -120,8 +95,6 @@ function hear(mending: Mending, held: Held): void {
   mending.state = { phase: 'open', held, heard }
 }
 
-// The device ended it. Another is opened at once, where the recording can go on. While it is
-// paused or out of sight, no microphone opens that nobody asked for.
 function taken(mending: Mending): void {
   const { state, healing, tries, turns } = mending
 
@@ -134,7 +107,6 @@ function taken(mending: Mending): void {
   else healing.ended()
 }
 
-// Lets go of the one in hand, which closes before another is asked for.
 function let_go(mending: Mending): void {
   const { state, healing } = mending
 
@@ -339,7 +311,6 @@ export function microphone_healing(first: Held, healing: Healing, timers: HealTi
   return {
     levels,
 
-    // Whether another microphone is being tried, and is not heard yet.
     waking: () =>
       mending.state.phase === 'waiting' ||
       mending.state.phase === 'opening' ||

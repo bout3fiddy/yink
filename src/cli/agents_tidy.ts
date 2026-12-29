@@ -1,6 +1,3 @@
-// During idle time the notes model condenses this board's memory. Only the host writes the reply,
-// after checking the title, the Home description and the file it started from.
-
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -26,7 +23,6 @@ function file_read(folder: string): string | null {
     : null
 }
 
-// The board's AGENTS.md, when it has grown long enough to tidy.
 export function tidy_wanted(folder: string): string | null {
   const text = file_read(folder)
   return text !== null && text.trim().length > tidy_at_chars ? text : null
@@ -46,7 +42,6 @@ export function tidy_prompt(board: string, text: string): string {
   ].join('\n')
 }
 
-// What the model gave, if it may replace the file: shorter than the cap, and the About line kept.
 export function tidy_accept(before: string, after: string): string | null {
   let text = after.trim()
   const fenced = /^```[a-z]*\n([\s\S]*)\n```$/u.exec(text)
@@ -70,7 +65,6 @@ export type TidyRun = {
   done: Promise<boolean>
 }
 
-// Both CLIs discover instructions from their working directory. Supply the board only on stdin.
 function tidy_start(argv: readonly string[]): ChildProcess | null {
   let cwd: string | undefined
   try {
@@ -93,7 +87,6 @@ function kill_group(pid: number | undefined): void {
   try {
     if (pid !== undefined) process.kill(-pid, 'SIGTERM')
   } catch {
-    // Gone already.
   }
 }
 
@@ -101,7 +94,6 @@ function tidy_write(folder: string, before: string, out: string): boolean {
   const after = tidy_accept(before, out)
   if (after === null) return false
 
-  // The board may have been deleted, or an agent may have added to the file, meanwhile.
   try {
     if (file_read(folder) !== before) return false
 
@@ -126,8 +118,6 @@ function tidy_feed(
   child.stdin!.end(tidy_prompt(board, before))
 }
 
-// One tidy, by one run of the notes model. Stopped, failed, unfit, or the file changed while it
-// ran (an agent added to it): nothing is written, and the next quiet moment tries again.
 export function tidy_run(
   argv: readonly string[],
   folder: string,
@@ -166,7 +156,6 @@ export function tidy_run(
       if (out.length + chunk.length > 32_000) return abort()
       out += chunk
     })
-    // Reaped, the child's group number may be another's: closing its output ends the run (#132).
     child.once('exit', () => {
       exited = true
       if (stopped) child.stdout!.destroy()
@@ -179,7 +168,6 @@ export function tidy_run(
     })
     child.on('close', (code) => {
       exited = true
-      // Check quiet first so an overdue silence deadline ends the run before it is read.
       const live = worker_ref?.quiet !== true && run.grant.live
       if (!live) worker_ref?.stop()
       run.exited()

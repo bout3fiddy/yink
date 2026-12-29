@@ -1,12 +1,3 @@
-// With nothing held (`select`), one finger, an Apple Pencil, or a mouse/trackpad drags to move
-// the board with momentum glide — even starting over an unselected shape, so nothing is nudged
-// by accident. A tap on an unselected shape chooses it (with Pencil or mouse, or a finger on a
-// phone for non-scripted shapes), and a tap on empty paper lets go. A drag on what is already
-// chosen (or its handles) moves or resizes it natively, and holding still a moment hands off to
-// tldraw's select tool (marquee box or direct grab). Interactive drawings (`script_drags.ts`)
-// and scrolling blocks (`block_scroll.ts`) listen above the canvas and keep their own contacts.
-// Two fingers always pinch-zoom natively.
-
 import {
   getPointerInfo,
   setPointerCapture,
@@ -23,13 +14,10 @@ import { board_tap, type BoardTap } from './data_widget_parts'
 import { finger_holds_tool } from './finger'
 import { holding, join, lift, type Gesture } from './gesture'
 
-// Long enough to tell a hold from the start of a drag, short of the iPad's own long press.
 export const finger_hold_ms = 300
 
-// Room round what is chosen for its handles, which a finger meets from outside it.
 const handle_room_px = 24
 
-// A pointer still this long before it lifts lets the board stop where it is.
 const slide_rest_ms = 50
 
 type Point = { x: number; y: number }
@@ -124,8 +112,6 @@ class FingerBoard {
     const options = { capture: true, signal: events.signal }
     const on = (name: string, handle: (event: PointerEvent) => void) =>
       this.canvas.addEventListener(name, handle as EventListener, options)
-    // The second finger can land on a game control beside the canvas. Its pointer stays
-    // there, but the touch reaches the canvas to pinch. Stop panning with the first finger.
     this.canvas.addEventListener('touchstart', (event) => {
       const owner = this.owner
       if (event.touches.length < 2) return
@@ -158,9 +144,6 @@ class FingerBoard {
     }
   }
 
-  // The canvas waits for touchend before taking a new stroke. Leaving the app can remove
-  // the touched game control, or lose the lift altogether. Finish the gesture as the SDK
-  // would, so that it releases its saved selection as well as the two fingers.
   private pinch_end() {
     const { editor } = this
     if (!editor.inputs.getIsPinching()) return
@@ -184,8 +167,6 @@ class FingerBoard {
     this.change({ phase: 'free' })
   }
 
-  // On iPad (once a Pencil has been seen), only the Pencil selects; fingers only pan and run
-  // scripts. Elsewhere (phone touch or desktop mouse), every primary pointer can select too.
   private can_select(pointer_type: string): boolean {
     return pointer_type !== 'touch' || !this.editor.getInstanceState().isPenMode
   }
@@ -198,8 +179,6 @@ class FingerBoard {
     if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
     if (event.pointerType === 'touch' && event.isPrimary) this.pinch_end()
 
-    // A second finger beside a kept one: the two are the pinch's, and the board stops following.
-    // A new primary touch proves an earlier lift was lost, so start fresh instead of swallowing it.
     if (this.owner.phase !== 'free') {
       if (event.pointerType === 'touch' && !event.isPrimary) {
         this.change(join(this.owner, event.pointerId))
@@ -225,11 +204,9 @@ class FingerBoard {
       press.timer = window.setTimeout(() => this.hand(press), finger_hold_ms)
     }
 
-    // The pointer's moves come to the canvas even once what it began on is gone from under it.
     setPointerCapture(this.canvas, event)
   }
 
-  // Primary pointer when all tools are off, clear of already-chosen shapes and their handles.
   private mine(event: PointerEvent): boolean {
     const editor = this.editor
 
@@ -299,7 +276,6 @@ class FingerBoard {
     const next = lift(owner, event.pointerId)
     if (owner === next) return
 
-    // A normal lift reaches the select tool through the canvas.
     if (owner.phase === 'select' && up) {
       this.owner = next
       return
@@ -311,7 +287,6 @@ class FingerBoard {
     if (owner.phase === 'press') return this.tapped(press)
     if (owner.phase !== 'pan') return
 
-    // Touch flicks glide on as a thrown board does; Pencil and mouse stop cleanly where lifted.
     if (press.down.pointerType === 'touch') {
       const speed = Math.min(Math.hypot(press.speed.x, press.speed.y), 2)
       const thrown = event.timeStamp - press.at_ms < slide_rest_ms && speed > 0.1
@@ -320,7 +295,6 @@ class FingerBoard {
     }
   }
 
-  // Held still: from here the press is the select tool's, from where it rests.
   private hand(press: Press) {
     if (!holding(this.owner, press)) return
     const hit = shape_at_tap(this.editor, this.editor.screenToPage(press.at))
@@ -347,8 +321,6 @@ class FingerBoard {
     this.editor.dispatch({ ...down, ...info, point })
   }
 
-  // Release the previous owner's resources exactly once, including a selection
-  // whose original pointerdown never reached the native canvas.
   private change(next: Gesture<Press>) {
     const owner = this.owner
     this.owner = next
@@ -360,8 +332,6 @@ class FingerBoard {
     this.editor.dispatch({ type: 'pointer', target: 'canvas', name: 'pointer_up', ...info })
   }
 
-  // A tap on empty paper lets go of what was chosen; a tap on a shape chooses it (except a
-  // finger tap on iPad with Pencil, or a finger tap on a scripted drawing on a phone).
   private tapped(press: Press) {
     const editor = this.editor
     const under = press.down.target

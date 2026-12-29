@@ -1,7 +1,3 @@
-// What of Yink runs elsewhere, from its real source: the register that gives a computer its name,
-// and the handshake server that introduces a device to it and serves the page. Both share the one
-// store of names. And what a computer keeps of its name.
-
 import { createHash } from 'node:crypto'
 import { app_files, app_id, app_pack_encode } from '../../shared/app_pack'
 import { Edge, Store } from '../outside/cloudflare'
@@ -15,7 +11,6 @@ export const zone = 'yink.app'
 const releases = 'https://github.com/bout3fiddy/yink/releases/download/app/'
 const letters = 'abcdefghijkmnpqrstuvwxyz23456789'
 
-// A build of the page as Yink publishes it, under the digest of its files.
 export type AppPacked = { readonly id: string; readonly bytes: Uint8Array }
 export async function app_packed(
   files: readonly (readonly [string, string])[],
@@ -61,7 +56,6 @@ export class Cloud {
     })
   }
 
-  // A name with its secret, as the install of Yink asks for them once.
   claim(): { name: string; secret: string } {
     const letter = () => letters[this.prng.below(letters.length)]
     const label = Array.from({ length: 12 }, letter).join('')
@@ -75,7 +69,6 @@ export class Cloud {
     return { name: `${label}.${zone}`, secret }
   }
 
-  // Whether a program is one of these.
   has(owner: unknown): boolean {
     return owner === this.names.owner || owner === this.handshake.owner
   }

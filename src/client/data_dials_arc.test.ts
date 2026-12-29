@@ -6,7 +6,6 @@ test('a whole dial has a track and, when anything is left, what fills it', () =>
   const [track, fill] = dial_arcs(100, 40, 0.5, 0)
   expect(track!.full).toBe(false)
   expect(fill!.full).toBe(true)
-  // Half of the ring ends straight above the middle.
   expect(fill!.path).toEndWith('50.00 10.00')
   expect(dial_arcs(100, 40, 7, 0)[1]!.path).toBe(track!.path)
   expect(dial_arcs(100, 40, Number.NaN, 0)).toHaveLength(1)

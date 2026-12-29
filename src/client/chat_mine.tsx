@@ -1,8 +1,3 @@
-// A message the person sent, as the chat shows it: what went with it, the words, and a receipt
-// of what became of it. One this device could not confirm offers Send again, and Discard,
-// which brings what it held back to the field; it stands in the chat's thread, and above the
-// composer wherever no thread shows it, as in an ask's sheet.
-
 import { assert } from '../shared/assert'
 import { Button } from './button'
 import { MediaSent } from './chat_media'
@@ -27,8 +22,6 @@ export { time_of }
 type MineProps = Pick<ChatProps, 'composer' | 'composer_props'> & {
   mine: Mine
 
-  // The agents' names, and those of the chat on screen, which are not repeated before every
-  // message sent to it.
   named: readonly string[]
   in_lane: readonly string[]
 }
@@ -99,9 +92,6 @@ export function MineMessage({ mine, composer, composer_props, named, in_lane }: 
   )
 }
 
-// A workflow's run, asked of the agent by the workflow and not by the person: who asked is
-// Workflow, and what it asked is the workflow, by name. Not the person's green slip: they did
-// not write these words, and the recipe they would read here is the workflow's sheet's.
 function WorkflowAsked({ mine, name }: { mine: Mine; name: string }) {
   return (
     <li
@@ -128,8 +118,6 @@ function WorkflowAsked({ mine, name }: { mine: Mine; name: string }) {
   )
 }
 
-// The two ways on from a message nobody can vouch for: the same request again, or let go,
-// which brings it back to the field to change or send anew.
 function Unconfirmed({ composer, composer_props }: Pick<ChatProps, 'composer' | 'composer_props'>) {
   const sendable = !composer.busy && composer_props.online && composer_props.linked
   return (
@@ -155,9 +143,6 @@ function Unconfirmed({ composer, composer_props }: Pick<ChatProps, 'composer' | 
   )
 }
 
-// The message of this chat that waits, where no thread above the composer shows it: as the
-// chat shows it, with its ways on, so it never holds the composer with no way out. It folds
-// open over the field, and shut once it goes.
 export function Waiting(props: ChatProps) {
   const { composer, chat, lane } = props
   const pending = composer.pending
@@ -176,8 +161,6 @@ export function Waiting(props: ChatProps) {
   )
 }
 
-// A request in an agent's hands says so in the place of its answer, under it: its receipt is
-// then only the time. Before that, and when something is wrong, the receipt says where it is.
 export function receipt_words(mine: Mine): string {
   const time = time_of(mine.at_ms)
   const held = mine.state === 'received' || mine.state === 'working' || mine.state === 'updated'

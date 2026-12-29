@@ -1,6 +1,3 @@
-// The page that draws, packed as Yink itself is (`yink/pack.ts`): one text, made into a function
-// that is given the page's surroundings.
-
 import { build, type Plugin } from 'esbuild'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,14 +6,12 @@ import { root, type Instrument, type Overlay } from '../yink/pack'
 const here = path.join(root, 'src/simulation/pen')
 const editor = path.join(root, 'node_modules/@tldraw/editor/dist-esm/lib')
 
-// The names a page finds besides those of any program.
 export const page_names = [
   'window', 'self', 'document', 'navigator', 'location', 'localStorage', 'sessionStorage',
   'requestAnimationFrame', 'cancelAnimationFrame', 'addEventListener', 'removeEventListener',
   'reportError', 'RTCPeerConnection',
 ] as const
 
-// Parts of the page that only show things, and what stands in for each.
 const left_out: [RegExp, string][] = [
   [/^@tldraw\/assets\/imports\.vite$/, 'export const getAssetUrlsByImport = () => ({})'],
   [/^\.\/stage_render$/, `
@@ -38,7 +33,6 @@ function page_plugin(overlay: Overlay, instrument: Instrument | null): Plugin {
       for (const [filter, contents] of left_out) {
         const namespace = `left-out-${filter.source}`
         packing.onResolve({ filter }, ({ path: asked, importer }) =>
-          // The server's side has files of the same names.
           importer.includes('/src/shared/') ? null : { path: asked, namespace })
         packing.onLoad({ filter: /./, namespace }, () => ({ contents, loader: 'js' }))
       }

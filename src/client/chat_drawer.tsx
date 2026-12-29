@@ -1,10 +1,3 @@
-// The board's chat, opened from one button at the top right of the canvas. It slides over the
-// right of the canvas, or up from the bottom of a narrow one, without stopping it: the sketch
-// keeps its camera, the iPad keeps drawing, and the stage keeps rendering the image agents
-// fetch. An answer not yet read here is a violet square on the button. Each device remembers
-// whether its chat was open. Its edge sets its width, and pulled on past the narrowest, takes
-// the chat with the finger and, let go far or fast enough, puts it away.
-
 import { chat_view_key } from './agent_open'
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Role } from '../shared/constants'
@@ -20,9 +13,6 @@ export const chat_drawer_id = 'board-chat'
 
 const kept_listeners = new Set<(role: Role, open: boolean) => void>()
 
-// Stored under the key the retired view tabs used. Only 'chat' opens the chat: any other
-// choice, such as the retired Side by side or Agent canvas, opens the canvas and is written
-// over.
 export function use_chat_open(role: Role, session?: string): [boolean, (open: boolean) => void] {
   const key = chat_view_key(role)
   const [open, open_set] = useState(() => chat_stored(key))
@@ -56,7 +46,6 @@ export function chat_open_stored(role: Role): boolean {
   return chat_stored(chat_view_key(role))
 }
 
-// Kept open or shut for the next board this device opens, as a board on its chat from an ask.
 export function chat_open_keep(role: Role, open: boolean): void {
   chat_store(chat_view_key(role), open)
   for (const listener of kept_listeners) listener(role, open)
@@ -80,16 +69,11 @@ type ButtonProps = {
   open: boolean
   unread: number
 
-  // Whether an agent is connected, or null until the board has said.
   present: boolean | null
   sleeping?: boolean
   onToggle: () => void
 }
 
-// Whether an agent is there is a mark on the bubble, whether the chat is open or not: a moon
-// if all sleep, a dot if any is awake, a ring if none is connected. On a phone it is the
-// bubble alone, the word kept for its name, and the count of answers sits on the bubble; with
-// the chat pulled up over the whole screen, it shows the way back down instead (`styles.css`).
 export function ChatButton({ open, unread, present, sleeping, onToggle }: ButtonProps) {
   return (
     <div className="chat-toggle">
@@ -142,14 +126,11 @@ type DrawerProps = {
   onClose: () => void
   children?: ReactNode
 
-  // Told where a chat drawn from elsewhere goes, and null once there is no drawer.
   slot?: (drawer: HTMLElement | null) => void
 
-  // A phone's sheet opens halfway, not the whole screen: for a chat up before it is asked for.
   half?: boolean
 }
 
-// Escape puts the chat away, from the drawer or from a chat drawn into it from elsewhere.
 export const drawer_keys = (close: () => void) => (event: KeyboardEvent<HTMLElement>) => {
   if (event.key !== 'Escape') return
 
@@ -157,8 +138,6 @@ export const drawer_keys = (close: () => void) => (event: KeyboardEvent<HTMLElem
   close()
 }
 
-// It slides in as it opens and away as it closes, from wherever a pull on its edge has it. On a
-// narrow screen it is a sheet from the bottom (`chat_sheet.tsx`), which opens full screen.
 export function ChatDrawer({ role, open, onClose, children, slot, half = false }: DrawerProps) {
   const width = use_chat_width(role)
   const presence = use_presence<HTMLElement>(open)

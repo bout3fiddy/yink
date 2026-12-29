@@ -1,13 +1,3 @@
-// The switch of an interactive drawing. One pill beside the board's name says which view is on
-// show and opens the list of its controls under itself. It is there only for a drawing whose
-// views differ. It belongs to the board, not to the drawing: it stays in one place while the
-// canvas moves under it, so it is always where it was and never laid over what is drawn there.
-//
-// A choice changes the drawing on this screen only (`native_view_choice.tsx`). The switch never
-// moves the camera, and never takes the pen's ink: the Pencil writes straight through it, and
-// only a finger, a mouse or the keyboard chooses. The list goes away at a press anywhere else,
-// at Escape, and, where it holds one choice and nothing more, once that is made.
-
 import {
   useContext,
   useEffect,
@@ -30,20 +20,16 @@ import { TitleSlotContext } from './title_slot'
 import { Button } from './button'
 import { SwitchRow } from './settings_parts'
 
-// The least the list keeps between itself and the canvas's edges.
 const edge_px = 16
 
-// What the switch says after each choice, so a screen reader hears where it went.
 const scope_words = 'Changes this drawing on this screen only.'
 
-// What the switch shows and changes: a drawing's controls and the view chosen on this screen.
 export type SwitchChoice = {
   readonly controls: readonly SceneControl[]
   readonly state: ViewState
   readonly choose: (control: string, value: string) => boolean
 }
 
-// The switch of one drawing. Keyed by the drawing, so a new one starts closed.
 export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: SwitchChoice }) {
   const slot = useContext(TitleSlotContext)
   const [open, open_set] = useState(false)
@@ -55,8 +41,6 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
     canvas_focus(editor)
   }
 
-  // A press anywhere else puts the list away, and still does there what it would have done.
-  // The Pencil's press is handed through the list to the canvas, and so counts as elsewhere.
   useEffect(() => {
     if (!open) return
 
@@ -90,7 +74,6 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
   )
 }
 
-// Whether a drawing's only control is one choice: the pill can then name what is chosen.
 function choice_alone(choice: SwitchChoice): SceneControl | null {
   const [first] = choice.controls
   assert(first !== undefined, 'a switch has a control')
@@ -129,7 +112,6 @@ function SwitchPill({ choice, open, list_id, press }: PillProps) {
 
 type ListProps = { editor: Editor; choice: SwitchChoice; id: string; close: () => void }
 
-// The list opens under the pill, moved left as far as it must be to stay on the canvas.
 function SwitchList({ editor, choice, id, close }: ListProps) {
   const list = useRef<HTMLDivElement>(null)
   const [left, left_set] = useState(0)
@@ -156,8 +138,6 @@ function SwitchList({ editor, choice, id, close }: ListProps) {
   )
 }
 
-// The words for the last choice made here: the control, its value and where that is among its
-// values. Nothing is said for the view a revision opens in.
 function use_announcement(choice: SwitchChoice): string {
   const [words, words_set] = useState('')
   const last = useRef<ViewState>(choice.state)
@@ -186,10 +166,6 @@ type FrameProps = {
   children: React.ReactNode
 }
 
-// The switch's frame. A press of the Pencil goes through it to the canvas, as if the switch
-// were not there; a finger or a mouse reaches its buttons. Keys typed in it go no further.
-// tldraw listens for keys on its container, below the page's own handlers, and would take
-// Escape to put the pen down: each key but Tab is marked as handled before it gets there.
 function SwitchFrame({ editor, id, onEscape, children }: FrameProps) {
   const frame = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -231,15 +207,12 @@ function SwitchFrame({ editor, id, onEscape, children }: FrameProps) {
   )
 }
 
-// Back to the canvas, holding whatever tool was held: the pen, unless it was put down.
 function canvas_focus(editor: Editor): void {
   const container = editor.getContainer()
   assert(container instanceof HTMLElement, 'the canvas has a container')
   container.focus({ preventScroll: true })
 }
 
-// Hand the pen down to the canvas, which captures that pointer for the rest of the stroke.
-// Only the hit test needs to see through the switch; the browser may never deliver the lift.
 export function pen_through(event: ReactPointerEvent<HTMLElement>, frame: HTMLElement | null) {
   if (event.pointerType !== 'pen' || frame === null) return
 
@@ -295,8 +268,6 @@ function pointer_init(native: PointerEvent): PointerEventInit {
   }
 }
 
-// These are window sizes, not schema limits. Paging through controls or options does not
-// select anything. The panel mounts only the rows and radio buttons on the current pages.
 const rows_per_page = 8
 const radios_per_page = 12
 
@@ -339,7 +310,6 @@ function use_window(count: number, size: number, selected: number, label: string
 
 type RowsProps = { choice: SwitchChoice; picked: () => void }
 
-// One group of rows for each control, in the scene's order.
 function SwitchRows({ choice, picked }: RowsProps) {
   const controls = choice.controls
   const { start, pager } = use_window(controls.length, rows_per_page, 0, 'controls')
@@ -368,8 +338,6 @@ type RowProps = {
   choose: (control: string, value: string) => boolean
 }
 
-// The value a key moves to among a control's values: arrows step, Home and End jump. Null
-// for any other key, or a step past either end.
 export function value_after_key(control: SceneControl, value: string, key: string) {
   const index = control.options.findIndex((option) => option.value === value)
   const last = control.options.length - 1
@@ -397,8 +365,6 @@ function RowLabel({ id, control }: { id: string; control: SceneControl }) {
   )
 }
 
-// Within the mounted window, move focus before returning the keystroke. Across a page
-// boundary the radio does not exist until the new choice renders; finish before paint.
 function use_radio_focus() {
   const group = useRef<HTMLDivElement>(null)
   const pending = useRef<string | null>(null)
@@ -415,9 +381,6 @@ function use_radio_focus() {
 
 type ChoiceProps = RowProps & { alone: boolean; picked: () => void }
 
-// A choice between labelled values: a radio button to a line, the chosen one with a tick.
-// Arrows move the choice and the focus together; a press picks one and is done. Alone in the
-// list, its label is the pill's to say.
 function ChoiceRow({ control, value, choose, alone, picked }: ChoiceProps) {
   const label_id = useId()
   const selected = useMemo(
@@ -502,7 +465,6 @@ function ChoiceOption({ option, checked, tabbable, press }: OptionProps) {
   )
 }
 
-// Steps in order: back, where it is, and on. Arrows step too.
 function StepsRow({ control, value, choose }: RowProps) {
   const label_id = useId()
   const index = control.options.findIndex((option) => option.value === value)
@@ -551,7 +513,6 @@ function StepsRow({ control, value, choose }: RowProps) {
   )
 }
 
-// A toggle: one switch, named by its control, on or off.
 function ToggleRow({ control, value, choose }: RowProps) {
   const on = value === 'on'
   assert(on || value === 'off', 'a toggle is on or off')

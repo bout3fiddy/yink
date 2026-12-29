@@ -1,6 +1,4 @@
-// Stage, previews and rendering. See README.md for the event and state conventions.
 export const rendering = {
-  // Stage preview versus first paint
   R01: {
     source: 'src/client/draw_page.tsx',
     initial: 'loading',
@@ -12,7 +10,6 @@ export const rendering = {
       closed: {},
     },
   },
-  // Stage preview retention
   R02: {
     source: 'src/client/stage_preview_cache.ts',
     initial: 'empty',
@@ -28,7 +25,6 @@ export const rendering = {
       },
     },
   },
-  // Borrowed stage tab
   R05: {
     source: 'src/client/stage_lent.ts',
     initial: 'unclaimed',
@@ -39,7 +35,6 @@ export const rendering = {
       closed: {},
     },
   },
-  // Preview upload scheduling
   R06: {
     source: 'src/client/drawing_uploader.ts',
     initial: 'idle',
@@ -53,7 +48,6 @@ export const rendering = {
       closed: {},
     },
   },
-  // Quiet and paint scheduling
   R07: {
     source: 'src/client/page_quiet.ts',
     initial: 'pending',
@@ -65,7 +59,6 @@ export const rendering = {
       cancelled: {},
     },
   },
-  // Hidden-tab frame and timer transfer
   R08: {
     source: 'src/client/hidden_frames.ts',
     initial: 'native',
@@ -76,7 +69,6 @@ export const rendering = {
       cleared: {},
     },
   },
-  // Canvas encoding worker
   R09: {
     source: 'src/client/canvas_blob_worker.ts',
     initial: 'dormant',
@@ -93,7 +85,6 @@ export const rendering = {
       browser: {},
     },
   },
-  // Layered preview assembly
   R10: {
     source: 'src/client/preview_layers.ts',
     initial: 'loading',
@@ -110,7 +101,6 @@ export const rendering = {
       complete: {},
     },
   },
-  // Export serialization
   R11: {
     source: 'src/client/export_lane.ts',
     initial: 'queued',
@@ -123,7 +113,6 @@ export const rendering = {
       removed: {},
     },
   },
-  // Latest drawing and waiting readers
   R12: {
     source: 'src/server/board.ts',
     initial: 'inspecting',
@@ -137,7 +126,6 @@ export const rendering = {
       closed: {},
     },
   },
-  // On-demand render rendezvous
   R13: {
     source: 'src/server/board_renders.ts',
     initial: 'initial',
@@ -151,7 +139,6 @@ export const rendering = {
       closed: {},
     },
   },
-  // Opening a stage for the CLI
   R14: {
     source: 'src/cli/whiteboard_render.ts',
     initial: 'requesting',
@@ -164,7 +151,6 @@ export const rendering = {
       failed: {},
     },
   },
-  // Local page thumbnail work
   R15: {
     source: 'src/client/page_thumbs.ts',
     initial: 'closed',
@@ -176,7 +162,6 @@ export const rendering = {
       disposed: {},
     },
   },
-  // Shared page previews
   R16: {
     source: 'src/client/page_thumbs.ts',
     initial: 'missing',

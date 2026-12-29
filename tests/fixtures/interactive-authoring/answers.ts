@@ -1,29 +1,15 @@
-// Three synthetic questions put to an agent beside a linked board, and the answer form chosen
-// for each. Two are processes a person follows step by step, so they are drawn with native
-// shapes and one "steps" control whose views the stage renders. The third asks what a word
-// means; a picture would add nothing, so it is answered in words and nothing is drawn.
-//
-// This is a test fixture for authoring acceptance. It is not guidance, a template or an
-// example for agents. The scenes are built here from plain numbers so that the regions the
-// acceptance checks probe in the rendered pictures and the shapes drawn share one source.
-
 export type Json = Record<string, unknown>
 
-// Page units, y downwards.
 export type Box = { left: number; top: number; right: number; bottom: number }
 type Point = readonly [number, number]
 
-// What the stage's picture of one view must show in a region: something painted there, or
-// nothing at all.
 export type Probe = { name: string; box: Box; expect: 'painted' | 'clear' }
 
-// One view of a drawn answer. The first view of each answer is its view at rest.
 export type View = {
   name: string
   state: Record<string, string> | null
   probes: Probe[]
 
-  // The one-line caption of this view, which has to come out at a legible size.
   caption: Box
 }
 
@@ -49,8 +35,6 @@ export type WordsAnswer = {
 
 export type Answer = DrawnAnswer | WordsAnswer
 
-// Every drawing sits in one frame at the origin, so the stage's picture of any view has the
-// same page bounds and its pixels map back to page units the same way.
 const frame_w = 960
 const frame_h = 600
 const caption_box: Box = { left: 40, top: 544, right: 920, bottom: 584 }
@@ -116,13 +100,9 @@ function captions(control: string, lines: ReadonlyArray<readonly [string, string
   )
 }
 
-// ---------------------------------------------------------------------------------------------
-// How a loom forms fabric: a side view of the shed beside a view from above of the weave.
-
 const loom_steps = ['lift', 'pick', 'beat', 'swap'] as const
 const raised_first = ['lift', 'pick', 'beat'] as const
 
-// Side view. Warp runs from the warp beam on the left to the fell, where cloth begins.
 const warp_back: Point = [100, 290]
 const fell: Point = [330, 290]
 const heddle_x = 210
@@ -132,7 +112,6 @@ const weft_end_on: Point = [292, 290]
 const reed_rest_x = 250
 const reed_beat_x = 320
 
-// View from above. Eight warp threads; three rows already woven, one being added.
 const warp_xs = Array.from({ length: 8 }, (_, index) => 530 + index * 50)
 const woven_ys = [490, 474, 458]
 const packed_y = 442
@@ -142,7 +121,6 @@ function warp_color(index: number): string {
   return index % 2 === 0 ? 'blue' : 'violet'
 }
 
-// A row of weft and, on top of it, the warp threads that pass over it in that row.
 function weft_row(id: string, y: number, over_even: boolean, shown: Shown = {}): Json[] {
   const row = [
     line(
@@ -281,7 +259,6 @@ function loom_top(): Json[] {
       ),
     )
 
-    // Which threads the heddles hold up while the weft passes under them.
     const raised = index % 2 === 0 ? when('step', ...raised_first) : when('step', 'swap')
     const marker = box_around(x, 124, 7, 9)
     elements.push(
@@ -294,12 +271,10 @@ function loom_top(): Json[] {
     )
   }
 
-  // Rows alternate which half of the warp lies on top; the new row continues the pattern.
   for (const [row, y] of woven_ys.entries()) {
     elements.push(...weft_row(`woven-row-${row}`, y, row % 2 === 1))
   }
 
-  // The pick in flight: loose and wavy until the reed beats it in.
   const wave = Array.from({ length: 21 }, (_, index): Point => [
     515 + index * 19,
     round(loose_y + 5 * Math.sin((index * Math.PI) / 2.6)),
@@ -339,7 +314,6 @@ function loom_top(): Json[] {
   return elements
 }
 
-// Probes sit between warp threads and away from every line that is drawn in all views.
 const loom_probes = {
   weft_end_on: box_around(weft_end_on[0], weft_end_on[1], 6, 6),
   loose_row: { left: 540, top: loose_y - 6, right: 570, bottom: loose_y + 6 },
@@ -400,10 +374,6 @@ const loom: DrawnAnswer = {
     'steps on the Agent canvas: use Weaving step to go through them.',
 }
 
-// ---------------------------------------------------------------------------------------------
-// Why a shadow changes over a day: one person, the sun at three heights, the ray from the sun
-// past the top of their head to the tip of their shadow.
-
 const times = ['morning', 'noon', 'evening'] as const
 const feet_x = 480
 const ground_y = 470
@@ -413,8 +383,6 @@ const sun_radius = 30
 
 type Sun = { time: (typeof times)[number]; center: Point }
 
-// The sun is placed along the ray through the top of the head, so the shadow drawn is the
-// one that light would cast: length = height * run / rise.
 const suns: Sun[] = [
   { time: 'morning', center: [208, 173] },
   { time: 'noon', center: [440, 98] },
@@ -524,8 +492,6 @@ function person(): Json[] {
   ]
 }
 
-// Shadow probes lie on the ground between the feet and each tip. Sun probes lie inside each
-// sun, below the dotted path that runs through its centre.
 const shadow_probes = {
   west: { left: 620, top: ground_y + 6, right: 680, bottom: ground_y + 12 },
   east: { left: 280, top: ground_y + 6, right: 340, bottom: ground_y + 12 },
@@ -605,9 +571,6 @@ const shadows: DrawnAnswer = {
     'steeply down and the patch shrinks to almost your footprint. I drew one person under the ' +
     'sun at three times of day on the Agent canvas: use Time of day to compare them.',
 }
-
-// ---------------------------------------------------------------------------------------------
-// A word's meaning: answered in words. A drawing would only restate the sentence.
 
 const term: WordsAnswer = {
   form: 'words',

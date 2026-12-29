@@ -1,5 +1,3 @@
-// Every part of a run. A new part is added here and nowhere else.
-
 import type { Kit } from '../world/run'
 import { again_kit } from './again'
 import { agents_kit } from './agents'
@@ -21,8 +19,6 @@ import { troubles_kit } from './troubles'
 import { updates_kit } from './updates'
 import { versions_kit } from './versions'
 
-// The roads come first: the devices of a run need to know whether it has them. What was set up by
-// hand comes last, as it may take away what others put there.
 export const kits_all: readonly Kit[] = [
   roads_kit, boards_kit, people_kit, probes_kit, troubles_kit, drawing_kit, forged_kit,
   requests_kit, rights_kit, versions_kit, updates_kit, agents_kit, again_kit, alike_kit,

@@ -1,5 +1,3 @@
-// A page opened just now beside one that lived on, to be laid beside it.
-
 import { Device } from '../../screen/device'
 import type { Page } from '../../screen/page'
 import { screens_of } from '../../screen/screens'
@@ -12,7 +10,6 @@ import { shown_read } from './shown'
 const still_ms = 1500
 export const still_ms_max = 30_000
 
-// Until the page shows the same for a while. One that shows nothing yet is not still.
 export async function still(world: World, page: Page): Promise<void> {
   const until_ms = world.clock.elapsed_ms() + still_ms_max
   let last = ''
@@ -24,7 +21,6 @@ export async function still(world: World, page: Page): Promise<void> {
   }
 }
 
-// Where a page is, and what its browser keeps.
 export type Place = {
   readonly path: string
   readonly storage: ReadonlyMap<string, string>
@@ -34,8 +30,6 @@ export function place_of(page: Page): Place {
   return { path: pathname + search, storage: new Map(page.device.browser.storage) }
 }
 
-// The same place on another window of the same browser, opened anew: with its cookies and what it
-// kept, and nothing of what the first page went through.
 export async function fresh_open(
   world: World, page: Page, place = place_of(page),
 ): Promise<Device> {

@@ -1,9 +1,3 @@
-// The drawer's port, and what the drawer is told when it starts. An agent hands its drawer a
-// drawing with whiteboard-draw, which finds the port of its own host beside its binding: a port
-// on this Mac alone and a word only that file holds, so nothing else on the Mac hands the
-// drawer work. The port is the host's own, and the board is not asked: a drawing handed over
-// is no request of the person's, and it shows on the board as the drawing itself.
-
 import fs from 'node:fs'
 import type http from 'node:http'
 import { assert } from '../shared/assert'
@@ -15,16 +9,12 @@ export type PortAnswer = {
   answer: string
 }
 
-// What a caller asks: what to draw, and whether it waits for the drawing or goes on at once.
 export type PortAsk = { text: string; wait: boolean }
 type PortRefusal = { status: number; body: { code: string; answer: string } }
 
-// What to draw is words, at most an answer's length, four bytes a character.
 export const port_bytes_max = text_code_points_max * 4
 export const port_wait_s_max = 600
 
-// The file name beside the binding and its JSON fields (port, token) are read by whiteboard-draw in
-// another process, so they keep their names.
 export const port_file = (binding_file: string) => `${binding_file}.drawer`
 
 export function port_text_valid(text: unknown): text is string {
@@ -36,7 +26,6 @@ const refusal = (status: number, code: string, answer: string): PortRefusal => (
   body: { code, answer },
 })
 
-// What a caller at the port asks to be drawn, or why it is turned away.
 export async function port_answer_read(
   request: http.IncomingMessage,
   token: string,
@@ -79,9 +68,6 @@ export function port_write(response: http.ServerResponse, status: number, body: 
   response.end(JSON.stringify(body))
 }
 
-// The port of the host that runs this binding's agent, or null when it has no drawer.
-// Read the word only out of an ordinary file that this user alone owns and that nothing
-// else names, so a link or a second name under the binding cannot hand the token over.
 export function port_read(binding_file: string): { port: number; token: string } | null {
   const owners_uid = process.getuid?.()
   const flags = fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK | fs.constants.O_RDONLY
@@ -117,12 +103,8 @@ export function port_read(binding_file: string): { port: number; token: string }
   }
 }
 
-// How long the port takes to say it has a drawing that is not waited on.
 const port_handed_s = 10
 
-// Hands the drawer what to draw. With no wait the port answers at once that it has it, and the
-// drawing is said on the board when it is done; with one, the drawer's answer is waited for.
-// Null when the port did not answer in time or at all.
 export async function port_ask(
   drawer: { port: number; token: string },
   text: string,
@@ -148,12 +130,8 @@ export async function port_ask(
 
 type DrawerBoard = { folder: string; parts: string }
 
-// Where a board keeps how it draws each kind of thing: the drawer's own note, in its folder.
 export const style_file = (folder: string) => `${folder}/style.md`
 
-// Said first to each part of an agent (the thinker and its drawer), so that
-// both speak as the one agent, in the first person, and never of each other. The thinker is told
-// before it has chosen its name.
 export function entity_said(name: string | null): string {
   const who = name ?? 'the agent you name'
   return (
@@ -162,8 +140,6 @@ export function entity_said(name: string | null): string {
   )
 }
 
-// The name the person gave in Settings, which each part of an agent calls them by. Their words
-// to agents and the rest of what agents are told say "the person", so this says who that is.
 export function person_said(person: string | null): string[] {
   if (person === null) return []
   return [
@@ -175,8 +151,6 @@ export function person_said(person: string | null): string[] {
   ]
 }
 
-// What the drawer knows before its first drawing: what it is, the quick way to draw, where the
-// board keeps its styles and the parts, and the commands, as its agent has them.
 export function drawer_system(
   agent: string,
   binding_file: string,

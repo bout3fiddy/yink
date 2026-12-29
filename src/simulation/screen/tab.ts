@@ -1,5 +1,3 @@
-// One tab: the page in it, those before and after it, and what the browser keeps for it alone.
-
 import { assert } from '../../shared/assert'
 import type { World } from '../world/world'
 import type { Entry, HowGone } from './address'
@@ -15,12 +13,9 @@ export class Tab {
   readonly entries: Entry[] = []
   at = -1
   page: Page | null = null
-  // The browser's own words when it could not load what was asked for.
   unloaded: string | null = null
-  // Counts what was asked to load: only the last counts.
   private loads = 0
   loading = false
-  // When the last of it came.
   loaded_ms = 0
   private pages = 0
 
@@ -32,7 +27,6 @@ export class Tab {
     this.go(new URL(path, this.device.browser.origin).href, 'new', null)
   }
 
-  // As `location`, a link or the person does it. Only another place on the page loads nothing.
   go(url: string, how: HowGone, from: Page | null): void {
     const here = from !== null && from === this.page ? from.entry : null
     const bare = (one: string) => one.replace(/#.*/, '')
@@ -57,7 +51,6 @@ export class Tab {
     ))
   }
 
-  // By the person, who may tell the browser to use nothing it keeps.
   reload(past_kept = false): void {
     const entry = this.entries[this.at]
     if (entry !== undefined) this.load(entry.url, 'reload', this.at, past_kept)
@@ -107,11 +100,9 @@ export class Tab {
       return
     }
     this.page = new Page(this, entry, answer.text, controlled)
-    // On a dark screen or behind another tab it is out of sight from the start.
     if (!this.device.shows(this.page)) this.page.hidden()
   }
 
-  // What the page writes of where it is.
   entry_write(page: Page, given: { url: string; state: unknown }, how: 'push' | 'replace'): void {
     assert(page.entry !== undefined, 'a page is somewhere')
     const entry = { ...given, page: page.entry.page }
@@ -125,7 +116,6 @@ export class Tab {
     } else this.entries[this.at] = entry
   }
 
-  // Back and forward, by the page or by the person.
   move(by: number): void {
     this.world.clock.after(1, this.device.browser.program, () => {
       const at = this.at + by
@@ -147,7 +137,6 @@ export class Tab {
     })
   }
 
-  // It answers nothing any more, and is closed with its tab.
   given_up(page: Page): void {
     page.close(false)
     if (this.page !== page) return

@@ -1,6 +1,3 @@
-// The drawer between a host and the small model that draws, driven with the lines Claude Code
-// prints over stream-json.
-
 import { expect, test } from 'bun:test'
 import { request_words, type HostRequest } from './agent_host_core'
 import {
@@ -104,7 +101,6 @@ test("a delegated drawing takes the kept drawer when free, a spare when not", ()
   expect(lane_pick(true, spares_max)).toBe('kept')
   expect(lane_pick(false, 0)).toBe('spare')
   expect(lane_pick(false, spares_max - 1)).toBe('spare')
-  // No more spares than the limit: past it a drawing waits its turn with the kept drawer.
   expect(lane_pick(false, spares_max)).toBe('kept')
   expect(lane_pick(null, 0)).toBe('kept')
   expect(() => lane_pick(false, spares_max + 1)).toThrow()

@@ -1,4 +1,3 @@
-// An unsupported root must not open a socket, claim a pairing or upload a partial PNG.
 import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -19,7 +18,6 @@ test('both roles refuse unsupported servers before connecting or writing', async
     await start_disposable(root)
     const before = command(root, 'status')
 
-    // Model a prior unmarked daemon serving the same client without a native guarantee.
     await page.route('**/s/default{,/draw}', async (route) => {
       const response = await route.fetch()
       const html = await response.text()

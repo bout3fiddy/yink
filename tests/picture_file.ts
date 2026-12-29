@@ -1,6 +1,3 @@
-// Pictures made for the journeys: a PNG of the size an iPad screenshot is, written by hand so a
-// test knows every pixel, and can ask afterwards whether what the agent received shows it.
-
 import { crc32, deflateSync } from 'node:zlib'
 
 export type Rgb = readonly [number, number, number]
@@ -14,7 +11,6 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([head, data, tail])
 }
 
-// An 8-bit RGB PNG. `pixel` is asked for every pixel, row by row.
 export function png_make(
   width: number,
   height: number,
@@ -51,8 +47,6 @@ export const red: Rgb = [214, 40, 40]
 export const blue: Rgb = [38, 70, 200]
 export const paper: Rgb = [250, 250, 248]
 
-// A screen in quarters: red top left, blue bottom right, paper elsewhere. Flat colour, as an
-// interface mostly is, so it compresses as a screenshot does.
 export function screen_quarters(width: number, height: number, hole = false) {
   const clear: Rgb = [0, 0, 0]
   return png_make(width, height, (x, y) => {
@@ -63,7 +57,6 @@ export function screen_quarters(width: number, height: number, hole = false) {
   }, hole ? clear : undefined)
 }
 
-// Every pixel unlike its neighbours: a picture no encoder can make small.
 export function screen_noise(width: number, height: number) {
   let state = 12345
   const next = () => {
@@ -73,9 +66,6 @@ export function screen_noise(width: number, height: number) {
   return png_make(width, height, () => [next(), next(), next()])
 }
 
-// Any PNG a board may keep: every colour type and bit depth, interlaced or not, its rows
-// filtered in turn by each of the five filters. `samples` gives a pixel's samples as numbers
-// at the picture's depth; `chunks` go between the header and the pixels.
 export type PngSpec = {
   readonly width: number
   readonly height: number

@@ -1,11 +1,3 @@
-// What Home shows of one board (http_latest.ts), and what the list of boards counts as its news
-// (http_sessions.ts): read from the board while it is open, and kept by the registry when it
-// closes, so that neither opens a board to show it. What a board holds changes only while it is
-// open, and so does who its agents are: what was read as it closed stays true until it opens
-// again. Only the clock and who is listening move on, and those are applied as it is read.
-//
-// A few lines of each kind, whatever the board holds: tens of kilobytes at the most.
-
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
 import { agents_now_valid, board_agents_now, type AgentNow } from '../shared/board_agents_now'
@@ -38,18 +30,13 @@ export type BoardSummary = {
   readonly news: BoardNews
   readonly touched_ms: number
 
-  // Every agent of the board, as if it were there: Home tells only of those listening.
   readonly agents: readonly AgentNow[]
 
-  // The asks Home could tell of now, the newest first, as many as it sends of all the boards;
-  // and when each ask was sent, within the days Home counts them by.
   readonly asks: readonly Ask[]
   readonly asked_ms: readonly number[]
   readonly page_names: readonly string[]
 }
 
-// The days Home counts asks by, and one more, so that no clock's zone or change of hour leaves
-// out an ask of the first of them.
 const asked_kept_ms = (ask_days_count + 1) * 24 * 3_600_000
 
 export function board_summary(
@@ -86,14 +73,11 @@ export function board_summary(
   return summary
 }
 
-// More pages than any board is drawn with: a kept summary with more is not one this made.
 const page_names_kept_max = 1024
 
 const time_valid = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 0
 
-// One read back from the disk (summaries_store.ts): checked whole, as a page checks what it is
-// sent, before Home tells of it. Who it is of is checked by whoever keeps it.
 export function summary_valid(value: unknown): value is BoardSummary {
   assert(latest_board_entries_max > 0, 'a board tells of some answers')
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
@@ -119,7 +103,6 @@ export function summary_valid(value: unknown): value is BoardSummary {
   )
 }
 
-// Whether every line of it is of the one board it is kept for.
 export function summary_of(summary: BoardSummary, id: string): boolean {
   assert(board_id_pattern.test(id), 'a summary is kept for a board')
   return (

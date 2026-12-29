@@ -1,8 +1,3 @@
-// A device's own line in a real browser: a page opened from the handshake server meets its computer and
-// from then on asks the handshake server for nothing of the board. Its reads, its writes and its live
-// connection go down the line; a line dropped is met for again; and the handshake server, which here
-// carries only what the real one carries (handshake_stand_in.ts), is never asked for the rest.
-
 import { expect, test, type Page } from './journey'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -11,15 +6,12 @@ import readline from 'node:readline'
 import { steps, type Attempt } from '../src/shared/line_history'
 import { contexts_close } from './board_child'
 
-// The test's handshake has a certificate of its own making: Chromium fetches a page's worker only
-// when told to trust it, as it trusts the page.
 test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } })
 
 type Ready = { handshake: string; session: string; code: string; video_hash: string }
 type Carried = { method: string; path: string }
 type Handshake = {
   recovered: number
-  // The last line a page said it opened, and how long each step took it.
   opened: Attempt | null
   carried: Carried[]
   refused: Carried[]
@@ -49,7 +41,6 @@ async function status_read(page: Page, session: string) {
   }, session)
 }
 
-// All the handshake server may carry of a board: the words a meeting takes.
 const meeting_paths = ['/api/direct', '/api/direct/more', '/api/devices/pair']
 
 const board_paths = (handshake: Handshake) =>
@@ -68,22 +59,17 @@ test('away, the page meets its computer and the handshake server carries nothing
     page.on('websocket', (socket) => sockets.push(socket.url()))
     const root = page.locator('html')
 
-    // Paired at the handshake server, as the QR pairs a device: the page is the handshake server's.
     await page.goto(`${handshake}/s/${session}?device=${code}`)
     expect(new URL(page.url()).origin).toBe(handshake)
 
-    // The page meets its computer, and its line opens.
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
     await expect(page.locator('.tl-canvas')).toBeVisible()
 
-    // The board is live on the line: the canvas is connected, and no socket went by the handshake server.
     await expect.poll(async () => (await board.ask('handshake')).lines).toBe(1)
     expect(sockets).toEqual([])
-    // Its live connection crosses by the line's second channel, where no picture holds it up.
     await expect.poll(async () => (await board.ask('handshake')).live).toBeGreaterThanOrEqual(1)
     expect(await status_read(page, session)).toEqual({ status: 200, session })
 
-    // The page tells its computer how long each step took, in this browser's own events.
     await expect.poll(async () => (await board.ask('handshake')).opened).not.toBeNull()
     const { opened } = await board.ask('handshake')
     const took = opened!.steps!
@@ -95,7 +81,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     expect(took.live!).toBeLessThanOrEqual(opened!.ms)
     expect(opened).toMatchObject({ came: 'load', way: expect.stringMatching(/^[hsp]{2}$/) })
 
-    // A write goes down the line as well, and is the handshake server's page's own: not turned away.
     const written = await page.evaluate(async (id) => {
       const answer = await fetch(`/api/whiteboard/event/v2?session=${id}`, {
         method: 'POST',
@@ -107,8 +92,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     expect(written).not.toBe(403)
     expect(written).not.toBe(404)
 
-    // A picture the page shows by its address is fetched by the browser itself: the page's
-    // worker hands it to the page, and it too comes down the line.
     const shown = await page.evaluate(async (id) => {
       const canvas = document.createElement('canvas')
       canvas.width = 64
@@ -133,8 +116,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     }, session)
     expect(shown).toEqual({ put: 200, loaded: true, width: 64, carried: true })
 
-    // The board calls a picture by its digest unchanging: it is kept, as the browser kept it
-    // when it fetched these itself, and shown again without being asked for again.
     await expect
       .poll(() =>
         page.evaluate(async () => {
@@ -144,8 +125,6 @@ test('away, the page meets its computer and the handshake server carries nothing
       )
       .toBe(1)
 
-    // A video on the board loads and plays by its address over the line, with Range requests
-    // carried by the worker and none hitting the handshake server.
     const played = await page.evaluate(
       async ({ id, hash }) => {
         const video = document.createElement('video')
@@ -174,7 +153,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     )
     expect(played).toEqual({ ready: true, w: 160, paused: false })
 
-    // A saved copy comes down the same line. Its bytes match the computer's original.
     const film = page.locator('.tl-shape[data-shape-type="video"]').first()
     await film.click({ button: 'right', force: true, timeout: 5000 })
     await expect(page.getByRole('dialog', { name: 'Download file' })).toBeVisible({ timeout: 3000 })
@@ -183,7 +161,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     const copy = readFileSync(await (await downloading).path())
     expect(createHash('sha256').update(copy).digest('hex')).toBe(video_hash)
 
-    // The handshake server carried the app, the pairing and the meeting, and was asked for nothing else.
     const first = await board.ask('handshake')
     expect(first.refused).toEqual([])
     expect(board_paths(first).map(({ path }) => path).sort()).toEqual(
@@ -191,8 +168,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     )
     expect(board_paths(first).filter(({ path }) => !meeting_paths.includes(path))).toEqual([])
 
-    // The computer drops the line, as one that slept does: the page meets it again by itself,
-    // and what it asks then is answered on the new line.
     await board.ask('drop')
     await expect.poll(async () => (await board.ask('handshake')).lines, { timeout: 30_000 }).toBe(1)
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
@@ -203,8 +178,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     expect(sockets).toEqual([])
     expect(board_paths(last).filter(({ path }) => !meeting_paths.includes(path))).toEqual([])
 
-    // Found in review: a third page of one device closed the first's line, which asked again
-    // and closed the second's, without end. Each page keeps its own, and none asks again.
     const others = [await context.newPage(), await context.newPage()]
     for (const other of others) {
       await other.goto(`${handshake}/s/${session}`)
@@ -222,8 +195,6 @@ test('away, the page meets its computer and the handshake server carries nothing
     for (const each of [page, ...others]) {
       await expect(each.locator('html')).toHaveAttribute('data-board-line', 'open')
       expect(await status_read(each, session)).toEqual({ status: 200, session })
-      // Still drawn past the five seconds the canvas library gives an https address it holds no
-      // key for: this one counts as the machine's own (direct_board.ts), as a board's keyed does.
       await expect(each.locator('.tl-canvas')).toBeVisible()
     }
   } finally {
@@ -244,8 +215,6 @@ test('on a network that keeps the two apart, the page says why and the handshake
     page.on('websocket', (socket) => sockets.push(socket.url()))
     const root = page.locator('html')
 
-    // A network that lets nothing through but web pages: the page finds no way out of it but
-    // by a relay, and it has none. The meeting is had, and the two never find each other.
     await page.addInitScript(() => {
       const Peer = window.RTCPeerConnection
       const shut = window as unknown as { network_shut: boolean }
@@ -264,8 +233,6 @@ test('on a network that keeps the two apart, the page says why and the handshake
     await expect(notice).toBeVisible()
     await expect(notice).toContainText('It lets nothing through but web pages.')
 
-    // What the page asks of its board now fails, as it does with no network: it is not sent
-    // by the handshake server instead, and neither is its live connection.
     const failed = await page.evaluate(async (id) => {
       try {
         return (await fetch(`/api/status?session=${id}`, { cache: 'no-store' })).status
@@ -275,8 +242,6 @@ test('on a network that keeps the two apart, the page says why and the handshake
     }, session)
     expect(failed).toBe('TypeError')
 
-    // Found in review: a picture the page could not fetch was waited on for twenty seconds
-    // and then asked of the handshake server. It fails at once, as the page's own request did.
     const picture = await page.evaluate(async (id) => {
       const began = performance.now()
       const image = new Image()
@@ -299,13 +264,11 @@ test('on a network that keeps the two apart, the page says why and the handshake
     expect(await pending()).toContain('web_only')
     expect(shut.recovered).toBe(0)
 
-    // Reopen while still blocked. Failure history must outlive the page that observed it.
     const before = JSON.parse((await pending())!)[0]
     await page.reload()
     await expect(root).toHaveAttribute('data-board-line', 'blocked', { timeout: 40_000 })
     expect(JSON.parse((await pending())!)).toContainEqual(before)
 
-    // Another network, and the page told of it: the two meet, and the notice goes.
     await page.evaluate(() => {
       ;(window as unknown as { network_shut: boolean }).network_shut = false
       window.dispatchEvent(new Event('online'))
@@ -326,9 +289,6 @@ test('on a network that keeps the two apart, the page says why and the handshake
   }
 })
 
-// Found on an iPhone: back in the app, the page waited out a meeting begun before the Wi-Fi was
-// up, twelve seconds and more, while opening the app anew took under one. It says it is
-// reconnecting, and is back soon, whether or not the phone tells it the network changed.
 test('a page back before its network is has its line soon after, and says so meanwhile', async ({
   browser,
 }) => {
@@ -364,7 +324,6 @@ test('a page back before its network is has its line soon after, and says so mea
     await expect(notice).toHaveCount(0)
 
     for (const told of [false, true]) {
-      // A line that hardly lasted is met for after a wait: this one lasts.
       await page.waitForTimeout(5500)
       await shut_set(true, false)
       await board.ask('drop')

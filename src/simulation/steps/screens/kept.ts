@@ -1,7 +1,3 @@
-// What a page keeps on the device of what was chosen there, it goes by when it is opened again.
-// Which part it keeps is seen by what changes on the device as a control is pressed, and changes
-// back as that is undone.
-
 import { Hand } from '../../screen/hand'
 import type { Page } from '../../screen/page'
 import type { Try } from './conventions'
@@ -24,12 +20,10 @@ export async function kept_check(it: Try, before: Kept, pressed: Kept): Promise<
   if (it.gone || !it.there || it.says === was) return
   const fresh = await fresh_open(world, page)
   const other = fresh.shown?.page ?? null
-  // Until then it may show the picture of itself that it was sent with.
   const there = () => other === null || other.program.gone || other.connected().size > 0
   if (other !== null && await until(world, there, still_ms_max) && !other.program.gone) {
     await still(world, other)
     const said = other.program.gone ? [] : says_there(it, other)
-    // One that goes by another name there, or stands there twice, cannot be compared.
     if (said.length === 1 && said[0] === String(was) && !it.gone && it.says !== was) {
       it.find('forgets what it keeps', `${label} is ${state} “${!was}”, which the device keeps, ` +
         `and a page opened then says “${was}”.`,

@@ -1,4 +1,3 @@
-// Read-only historical stroke records for the isolated renderer control and synthetic fixtures.
 import { segment_points_count } from '../shared/ink_points'
 import type { TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'

@@ -23,7 +23,6 @@ import {
 
 export const stream_path = `${whiteboard_path}listen`
 
-// One bounded Unicode note, JSON escapes, scope and identifiers. Optional selected records only.
 export const stream_frame_bytes_max = 32 * 1024
 assert(
   request_size_bytes_max + selection_bytes_max + 1024 < stream_frame_bytes_max,
@@ -32,8 +31,6 @@ assert(
 export const stream_detached = 4403
 export const stream_busy = 4409
 
-// `gifs` is how the GIFs among its pictures were found.
-// `thinking` is the level the person chose for the agent, when it is not the one it works at.
 export function request_frame(
   session: string,
   owner: string,
@@ -81,8 +78,6 @@ export function request_frame(
     selection: event.selection,
     selected_shapes: event.selected_shapes,
 
-    // Asked by another agent, by its name: the answer goes back to it. One of another
-    // board names that board, so it can be asked back there.
     asked_by: event.asked?.by.label,
     asked_from: event.asked?.board,
     thinking,
@@ -92,9 +87,6 @@ export function request_frame(
   return frame
 }
 
-// What this listener knows of each thing a request carries. A board newer than the listener
-// may say more of them: the listener keeps what it knows and drops the rest, so it reads the
-// request still, where it had refused the whole frame and stopped listening.
 const carried_keys = {
   crop: ['session', 'width', 'height', 'bytes', 'sha256'],
   video: ['session', 'type', 'bytes', 'sha256', 'seconds'],
@@ -163,8 +155,6 @@ function request_line_valid(value: Record<string, any>, binding: Binding): boole
     : typeof sketch_hash === 'string' && document_hash_pattern.test(sketch_hash)
 }
 
-// Whitelist the output fields, even from a local peer. In particular, never forward an answer,
-// credential or scene metadata from a frame received on a words-only request.
 export function request_line(frame: unknown, binding: Binding): string | null {
   const parsed = frame_object(frame)
 
@@ -196,7 +186,6 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     crop: value.crop,
     crops: value.crops,
     pictures_count: value.crops ? 1 + value.crops.length : undefined,
-    // Words of a GIF it cannot read are let be: the picture is still there.
     gifs: value.crop && gifs_told_valid(value.gifs) ? value.gifs : undefined,
     voice: value.voice,
     video: value.video,
@@ -206,12 +195,10 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     asked_from: value.asked_from,
     agent_sent: value.agent_sent,
     guest_name: value.guest_name,
-    // A level the listener cannot read is let be: the request is still the agent's to take.
     thinking: thinking_wanted_valid(value.thinking) ? value.thinking : undefined,
   })}\n`
 }
 
-// A frame as an object, or null for one too long, or not JSON, or not an object.
 function frame_object(frame: unknown): Record<string, any> | null {
   if (typeof frame !== 'string' || Buffer.byteLength(frame) > stream_frame_bytes_max) return null
 
@@ -223,12 +210,9 @@ function frame_object(frame: unknown): Record<string, any> | null {
   }
 }
 
-// A guest's name as a request says it: none, or a plain one.
 export const guest_valid = (name: unknown) =>
   name === undefined || person_name_clean(name) === name
 
-// Who asked, as a request says it: none, or another agent by its name, with its board when that
-// is another board, named by its id.
 export function asker_valid(by: unknown, from: unknown): boolean {
   if (by === undefined) return from === undefined
 

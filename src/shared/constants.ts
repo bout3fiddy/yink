@@ -1,138 +1,89 @@
-// Every limit in the system lives here. Units and qualifiers come last in each name.
-
 import { assert } from './assert'
 
-// The board's port when it is free. Not 5173, which every Vite dev server reaches for first.
-// When it is taken, the board takes any free port; the QR code always carries the real one.
 export const port_default = 7357
 
-// Paths shared by the server and the client.
 export const path_draw = '/'
 export const path_sync = '/sync'
 export const path_drawing_png = '/api/drawing.png'
 export const path_stage_preview = '/api/stage-preview.png'
 
-// A preview must not compete with a large board's actual sync message.
 export const preview_size_bytes_max = 2 * 1024 * 1024
 export const path_drawing_json = '/api/drawing.json'
 export const path_pairing = '/api/pairing'
 export const path_status = '/api/status'
 
-// Board management routes. Board-scoped requests name their stable id with `?session=<id>`.
 export const path_sessions = '/api/sessions'
 export const path_sessions_rename = '/api/sessions/rename'
 export const path_sessions_delete = '/api/sessions/delete'
 export const path_sessions_move = '/api/sessions/move'
 
-// Project routes. A project is a name over some boards; see `board_project.ts`.
 export const path_projects = '/api/projects'
 export const path_projects_rename = '/api/projects/rename'
 export const path_sessions_order = '/api/sessions/order'
 export const path_projects_delete = '/api/projects/delete'
 export const path_projects_move = '/api/projects/move'
 
-// The response header that names the document an image shows.
 export const header_document_hash = 'x-document-hash'
 
 export const roles = ['draw', 'stage'] as const
 export type Role = (typeof roles)[number]
 
-// The board is a personal tool: one iPad, one Mac page, and some slack for reloads that have
-// not yet timed out on the server.
 export const sessions_count_max = 16
-// Guests together leave the owner places of their own, to open the board (formal/Slots.tla).
 export const sessions_guests_max = sessions_count_max - 4
 
-// Board sessions are listed in one registry, and every listed board may be open at once: this
-// one limit bounds the list and the memory, and no board is ever refused for want of a place.
-//
-// There was a smaller limit on open boards, with idle ones set aside to open another. A board
-// is in use while any page shows it, a tab left open on the Mac too: at eight, a Mac with tabs
-// on nine boards left no room, the iPad waited seconds at "Opening the board" for every other
-// board, an empty one too, and agents on those boards were refused. A board's drawing is a
-// few hundred kilobytes, pictures and videos stay on disk, and the whole process measured
-// 155 MB with eleven boards open: memory was never what ran short.
 export const board_sessions_count_max = 64
 export const board_name_length_max = 80
 
-// Projects are few: a name over some of the boards above.
 export const board_projects_count_max = 32
 
-// How deep projects go inside projects: a project at the top is at depth 1.
 export const project_depth_max = 4
 
-// A title an agent proposes on the first cleanup of an untitled board: a few words.
 export const board_title_length_max = 60
 
-// A create or rename request names one board; anything larger is not one.
 export const session_request_size_bytes_max = 1024
 
-// An order names every board of one place, in the order to keep them in.
 export const board_order_request_size_bytes_max = 1300
 
-// How often a page asks for the list of boards, for names set elsewhere.
 export const board_sessions_poll_interval_ms = 3000
 
-// A single sync message. Strokes are small; this bound only stops a runaway client.
 export const sync_message_size_bytes_max = 16 * 1024 * 1024
 
-// The rendered drawing. The stage caps the longest edge, so a PNG stays far below this.
 export const image_size_bytes_max = 32 * 1024 * 1024
 export const image_edge_pixels_max = 3072
 export const image_scale_max = 2
 
-// Space the stage leaves around the drawing in its image, in page units before scaling.
 export const image_padding_px = 32
 
-// The page-space rectangle of a rendered image is a small query parameter; this bounds it.
 export const image_bounds_units_max = 10_000_000
 
-// The stage renders once the pen has rested for this long.
 export const render_delay_ms = 300
 export const upload_attempts_count_max = 5
 export const upload_retry_delay_ms = 1000
 
-// While the stage is hidden, its animation frames come from a worker's timer this often: a
-// hidden page's own timers are held for seconds (`client/hidden_frames.ts`).
 export const hidden_frame_interval_ms = 50
 
-// Frames waiting at once. tldraw keeps a handful; thousands would mean a leak.
 export const hidden_frames_count_max = 1000
 
-// A fetch that finds the image behind the document waits this long for the stage to catch up.
 export const fetch_wait_ms_max = 3000
 export const fetch_waiters_count_max = 16
 
-// The 1.13.0 snapshot follows the committed canvas after this much quiet, with
-// a deadline from the first change. Only a downgrade can lose that interval.
 export const save_delay_ms = 1000
 export const save_delay_ms_max = 5000
 
-// On every start the sync clock jumps by this much, so that a client which talked to the
-// previous process can never mistake the restored history for its own. See `Board.open`.
 export const restart_clock_jump = 1_000_000_000
 
-// The command line. A board answers its status in well under this, or it is not answering.
 export const status_timeout_ms = 1000
 
-// A started board must be serving within this, including the first start of a cold machine.
 export const start_wait_ms_max = 15_000
 
-// A stopped board saves and exits within this.
 export const stop_wait_ms_max = 10_000
 
-// A browser opened by the command line has this long to load the stage and connect.
 export const stage_open_wait_ms_max = 20_000
 
-// How often the command line looks again while it waits for one of the above.
 export const poll_interval_ms = 100
 
-// A fetch asks for the image at most this many times; the server waits on each request.
 export const fetch_attempts_count_max = 4
 
-// Scene proposals come from an external agent and are untrusted. The bounds keep one
-// proposal, its native tldraw records, and the retained history small enough to validate and
-// write synchronously.
 export const proposal_size_bytes_max = 1024 * 1024
 export const proposal_shapes_count_max = 800
 export const proposal_text_length_max = 2000
@@ -140,55 +91,32 @@ export const proposal_summary_length_max = 280
 export const proposal_coordinate_units_max = 1_000_000
 export const proposal_extent_units_max = 100_000
 
-// One path has at most this many points, and groups nest at most this deep.
 export const scene_path_points_count_max = 400
 export const scene_depth_max = 8
 
-// Sketch strokes an agent may name, across the whole scene.
 export const scene_stroke_ids_count_max = 2000
 
-// One record an agent's edit may write. It is this large for a block of text: a long file
-// shown whole is one text shape, a paragraph a line. Native view metadata is a field within a
-// record and keeps the bound it had when a record was a quarter of this, so the rest of any
-// record that carries it is room for framing and shape data. A stroke predicate stores only
-// the id and one value, shorter than the declaration even for an implicit toggle. The mark
-// also has a visible_when wrapper around its list. Reserve those bytes separately.
 export const scene_record_bytes_max = 256 * 1024
 export const native_view_controls_bytes_max = 48 * 1024
 export const native_view_mark_bytes_max =
   native_view_controls_bytes_max + JSON.stringify({ visible_when: [] }).length - '[]'.length
 assert(native_view_mark_bytes_max < scene_record_bytes_max, 'ink retains room for shape data')
 
-// Retired proposal format. Every view is a part of the one scene: a control hides and shows
-// elements and never adds one. Views are projected one at a time, never enumerated.
 export const scene_controls_count_max = 8
 export const scene_control_options_count_max = 12
 export const scene_control_label_length_max = 60
 export const scene_conditions_count_max = 4
 
-// The scene of an interactive revision, as a page that projects its own views reads it once:
-// the agent's elements, up to a proposal's size, and the strokes the board copied into them,
-// up to the canvas's pen samples. A larger scene is not offered, and the page shows the view
-// at rest. A whole view response, its records with the scene, is read up to the second bound.
 export const interactive_scene_size_bytes_max = 8 * 1024 * 1024
 export const interactive_view_size_bytes_max = 16 * 1024 * 1024
 
-// Pen samples one canvas keeps, across the strokes copied from the sketch and the agent's own:
-// about 2 MB of saved strokes a revision, so the retained history, nine revisions at most,
-// still saves in one quick write.
 export const ink_points_count_max = 64_000
 
-// The native records of one canvas: a shape for each element, two bindings for each arrow and
-// a shape for each copied stroke.
 export const canvas_records_count_max = proposal_shapes_count_max * 3 + scene_stroke_ids_count_max
 
-// How often a page refreshes durable chat and checks whether it is linked, when the board
-// answers at once. A board that can hold the question answers the moment the chat changes, or
-// after `chat_wait_ms` with nothing new: under the ten seconds an idle connection is kept.
 export const chat_poll_interval_ms = 1500
 export const chat_wait_ms = 8000
 
-// Readers one board holds a question for at once. Any more are answered at once, as before.
 export const chat_waiters_max = 32
 
 export const document_hash_length = 16

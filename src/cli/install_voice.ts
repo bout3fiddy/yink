@@ -1,7 +1,3 @@
-// Part of `yink install`: where recordings become words, written once to voice.toml for
-// the ear (tools/hear.py) every agent on this computer shares. On Apple silicon or an NVIDIA GPU
-// hearing here is quick, and nobody is asked. On a CPU alone it is a few seconds slower, so the
-// person may choose a service instead, with their own key, which is checked before it is kept.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -12,7 +8,6 @@ import type { Terminal } from './install_terminal'
 export type Hear = 'here' | 'openai' | 'groq'
 export type Voice = { readonly hear: 'here' } | { readonly hear: 'openai' | 'groq'; key: string }
 
-// Where each service lists its models: a key it accepts there is a key it hears with.
 export const service_models: Record<Exclude<Hear, 'here'>, string> = {
   openai: 'https://api.openai.com/v1/models',
   groq: 'https://api.groq.com/openai/v1/models',
@@ -20,7 +15,6 @@ export const service_models: Record<Exclude<Hear, 'here'>, string> = {
 
 const key_pattern = /^[A-Za-z0-9_.-]{16,512}$/
 
-// Whether a key is one line plain enough to keep as it is.
 export const key_plain = (key: string) => key_pattern.test(key)
 const tries_max = 3
 export const check_ms = 10_000
@@ -39,7 +33,6 @@ export function voice_config_path(): string {
   return file
 }
 
-// Whether speech is heard quickly here: on Apple silicon's GPU, or an NVIDIA one.
 export function voice_quick_here(): boolean {
   if (process.platform === 'darwin' && process.arch === 'arm64') return true
 
@@ -74,7 +67,6 @@ export function voice_text(voice: Voice): string {
 export type KeyCheck = (h: Exclude<Hear, 'here'>, key: string, signal?: AbortSignal) =>
   Promise<boolean | null>
 
-// Whether the service takes the key: true or false, or null when it could not be asked.
 export const key_check: KeyCheck = async (hear, key, signal) => {
   try {
     const answer = await fetch(service_models[hear], {
@@ -89,8 +81,6 @@ export const key_check: KeyCheck = async (hear, key, signal) => {
   }
 }
 
-// Asks where to hear, and for a service its key, until the service takes one; without one,
-// here.
 export async function voice_ask(terminal: Terminal, check: KeyCheck): Promise<Voice> {
   terminal.write(`${voice_question}\n`)
   let hear: Hear | null = null
@@ -136,7 +126,6 @@ export async function voice_ask(terminal: Terminal, check: KeyCheck): Promise<Vo
   return { hear: 'here' }
 }
 
-// Writes voice.toml once, readable only by this person: it may hold a key.
 export function voice_write(file: string, voice: Voice): void {
   assert(path.isAbsolute(file), 'the voice file has a definite place')
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })

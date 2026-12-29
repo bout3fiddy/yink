@@ -1,11 +1,3 @@
-// An agent's sheet, brought up by holding its name: with its gauges switched on it says the
-// model, how full the agent's memory is and how much of the plan is left, and End is one small
-// word at its foot that asks once. Switched off, the sheet is the question to end it, as before.
-// The agent is the stand-in that speaks Claude's stream-json (fake_claude.ts), which says it
-// works with Opus 5.5 with 620,000 of a million tokens in mind and 41% of the plan left.
-//
-// Run: bun run build && npx playwright test tests/agent_sheet.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { hosts_stop } from './agent_processes'
 import fs from 'node:fs'
@@ -76,14 +68,11 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
       timeout: joined_ms,
     })
     const dialog = page.locator('dialog.agent-sheet')
-    // Its sheet is there as soon as it has joined, before anything is said: what its program
-    // said while it chose its name reaches the board once the board knows it (2026-12-16).
     await chat_pill(page).focus()
     await page.keyboard.press('Shift+F10')
     const first = page.getByRole('dialog', { name: 'Pip' })
     await expect(first).toBeVisible({ timeout: joined_ms })
     await first.getByRole('button', { name: 'Done' }).click()
-    // The board under the sheet is reached once the sheet has gone.
     await expect(dialog).toHaveCount(0)
     await field(page).fill('Gauges please')
     await send_button(page).click()
@@ -91,8 +80,6 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
       timeout: joined_ms,
     })
 
-    // On a phone it rises from the foot; End asks once, turning the sheet in place to the
-    // question, and Cancel keeps the agent.
     const sheet = await sheet_seen(page, 'agent-sheet-phone')
     expect(await dialog.evaluate((one) => getComputedStyle(one).animationName)).toBe('from-foot')
     await sheet.getByRole('button', { name: 'End Pip' }).click()
@@ -103,8 +90,6 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
     await expect(dialog).toHaveCount(0)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true')
 
-    // On an iPad it stands in the middle; Done puts it away, back the way it came, and only
-    // then is it gone. Slowed here so that its going is seen.
     await page.setViewportSize(ipad)
     const wide = await sheet_seen(page, 'agent-sheet-ipad')
     expect(await dialog.evaluate((one) => getComputedStyle(one).animationName)).toBe('pop-in')

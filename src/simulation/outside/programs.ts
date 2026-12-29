@@ -1,6 +1,3 @@
-// Starting other programs (`node:child_process`). A copy of Yink started by another copy is a
-// program of its own here too; every other program is a stand-in that answers as the real one does.
-
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { Writable, Readable } from 'node:stream'
@@ -11,7 +8,6 @@ import { allowed, file_error } from './files'
 import { Carried } from './pieces'
 import type { Output, Program } from './program'
 
-// What a program is called: by its file. Yink's own, which Node or Bun runs, by what it does.
 export function program_name(file: string, args: readonly string[]): string {
   if (!args[0]?.endsWith('/yink.mjs')) return path.basename(file)
   return args[1] === 'serve' ? 'board' : `yink ${args[1] ?? ''}`
@@ -33,9 +29,7 @@ export type Answer = {
   readonly stderr?: string
 }
 export type Stand = {
-  // For a program that is asked one thing and ends. Null when it says nothing in time.
   readonly answer?: (asked: Asked) => Answer | null
-  // For one that lives on, or is Yink itself.
   readonly live?: (program: Program) => void
 }
 
@@ -58,7 +52,6 @@ type Pipe = 'pipe' | 'ignore' | 'inherit' | Open
 const buffer_bytes_max = 1024 * 1024
 const answer_ms_max = 40
 
-// The file a name stands for, as the system finds it, or why there is none.
 function program_found(program: Program, name: string, options: Options): string | Error {
   const { computer } = program
   const env = options.env ?? program.globals_env()
@@ -73,7 +66,6 @@ function program_found(program: Program, name: string, options: Options): string
       if (allowed(node, program.uid, 1)) return computer.real_path(file)
       refused = true
     } catch {
-      // Not there.
     }
   }
   const error = file_error(refused ? 'EACCES' : 'ENOENT', `spawn ${name}`)
@@ -126,7 +118,6 @@ function pipes_of(program: Program, stdio: unknown): [Pipe, Pipe, Pipe] {
   }) as [Pipe, Pipe, Pipe]
 }
 
-// It cannot be started: whoever asked hears so a moment later.
 function start_failed(
   program: Program, child: ChildProcess, wrong: Error, args: readonly string[], input: Pipe,
 ): ChildProcess {
@@ -137,16 +128,13 @@ function start_failed(
     child.exitCode = (wrong as { errno?: number }).errno ?? -2
     child.stdout?.push(null)
     child.stderr?.push(null)
-    // It is closed as well, for whoever waits for its end.
     clock.after(0, program, () => child.emit('close', child.exitCode, null))
     child.emit('error', wrong)
   })
   return child
 }
 
-// What is written to a program that was started.
 function input_made(program: Program, started: Program): Writable {
-  // The system closes what a program held when it ends.
   program.closing(() => started.input(null))
   return new Writable({
     write: (chunk: Buffer, _encoding, done) => {
@@ -174,7 +162,6 @@ function end_told(
       child.signalCode = signal
       child.emit('exit', code, signal)
       for (const one of printed) one.write(null)
-      // Closed when all it printed has been read, or nobody reads it.
       const closes = () => {
         if (printed.every(({ over }) => over)) child.emit('close', code, signal)
         else clock.after(1, program, closes)
@@ -184,7 +171,6 @@ function end_told(
   })
 }
 
-// Stopped after its time, or when it is called off.
 function stop_asked(program: Program, child: ChildProcess, options: Options): void {
   const { clock } = program.computer
   const stop = () => child.kill(options.killSignal ?? 'SIGTERM')
@@ -218,7 +204,6 @@ export function spawn(
 
   const cwd = String(options.cwd ?? program.cwd)
   const found = program_found(program, name, options)
-  // Where it stands itself it goes on standing, also when that folder was renamed or removed.
   const folder = options.cwd === undefined || computer.folder_there(cwd)
   const wrong = computer.start_refused(program, name) ?? (found instanceof Error ? found
     : folder ? null : Object.assign(file_error('ENOENT', `spawn ${name}`), { path: name }))
@@ -261,7 +246,6 @@ type Said = {
   error?: Error
 }
 
-// Asked and waited for at once: only for the stand-ins that answer.
 export function spawn_sync(
   program: Program,
   name: string,
@@ -309,7 +293,6 @@ export function spawn_sync(
   return said(answer.code, answer)
 }
 
-// What a program that only answers does when it is started and left to run.
 export function stand_run(program: Program, stand: Stand): void {
   if (stand.live !== undefined) return stand.live(program)
   const { computer, options } = program

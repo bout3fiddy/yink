@@ -1,13 +1,3 @@
-// The send that happens by itself, behind the `auto_send` flag. It adds nothing to the screen:
-// it presses the Send that is there, for a take (`talk_take.ts`), for the chat's recording
-// (`chat_voice.tsx`) and, where neither runs, for what was only drawn. Listening goes on after,
-// so the person talks and draws on, and never thinks of sending.
-//
-// Nobody can tell a pause from an end for certain, so it does not try to. It asks whether what
-// was just said asks for something (tools/auto_send.py). A request goes almost at once; someone
-// thinking aloud is given time. A thought carried on after its message went is sent in its turn
-// and steers the work already in hand: one run of the agent, not two.
-
 import { Box, type Editor, type TLRecord, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { CropDraft } from '../shared/chat_crop'
@@ -25,11 +15,6 @@ import type { TalkHeld, TalkPhase, TalkTake } from './talk_take'
 
 const tick_ms = 100
 
-// How long a voice rests before its words go, in seconds. The recording is one queue: each
-// stretch is heard as the speaker rests (tools/auto_send.py) and shown (`voice_queue.ts`), and it
-// all goes whole, once, when the model on this computer is sure the speaker has finished. Sure,
-// it goes soon; unsure, it keeps listening longer, as Nanda asked on 2026-12-18. Replayed on
-// their 101 kept notes: a median end waits 1.4 s, and 2 in 101 go mid-thought.
 export const rest = { least: 0.7, most: 2.5 } as const
 const recording_quiet_max_ms = 15_000
 
@@ -38,28 +23,19 @@ export function voice_rest({ done }: { done: number | null }): number {
   return Math.min(rest.most, Math.max(rest.least, rest.most - 3.6 * (done - 0.5)))
 }
 
-// How long the microphone stays open after a voice message has gone, for words that follow it,
-// in seconds: a guess at the end that the speaker takes back by going on, as Deepgram's Flux and
-// Cartesia's turns do. Words in it go as the next message; none, and it closes.
 export const linger = { done: 0, voice: 2 } as const
-// A microphone gone this long was closed, not only begun again after a message.
 const mic_gone_ms = 1500
-// While the last recording is put away, one begun again after a message is awaited this long.
 const mic_asked_ms = 10_000
-// A recording put away for a take shows in its chat within this long, or is no longer there.
 const kept_shown_ms = 1000
 
-// How long a hand rests: twice what it has been resting between these strokes, within bounds.
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
 
-// `gaps` are the rests between the strokes so far, in seconds.
 export function hand_rest(gaps: readonly number[], on_something: boolean): number {
   const least = on_something ? hand.least : hand.paper_least
   const longest = Math.max(0, ...gaps)
   return Math.min(hand.most, Math.max(least, longest * 2))
 }
 
-// The chat as this needs it, given anew as it changes.
 export type ChatLine = {
   readonly free: boolean
   readonly agents: readonly string[]
@@ -71,7 +47,6 @@ export type ChatLine = {
     crop?: CropDraft,
   ) => Promise<AsideOutcome>
 
-  // Sends the recording that waits in the chat, with all its field holds; null with none there.
   readonly voice: ((picture: CropDraft | undefined) => void) | null
   readonly chat_id?: string | null
   readonly voice_key?: string
@@ -89,15 +64,11 @@ const ink_of = (chat: ChatLine | null): InkChat => (chat === null ? null : chat_
 const ink_chat_same = (mark: InkChat, chat: ChatLine | null): boolean =>
   mark === null || mark === ink_of(chat)
 
-// The chat's recorder while it records.
 export type ChatMicrophone = {
-  // `on`: another recording begins as this one goes.
   readonly send: (picture: CropDraft | undefined, on: boolean) => void
   readonly restart: () => void
   readonly close: () => void
 
-  // Ends the recording and leaves it with its chat, to be sent. Says whether it is there, by
-  // the sound of the recording.
   readonly keep: () => Promise<boolean | string>
 }
 
@@ -106,8 +77,6 @@ type Linger = {
   readonly chat_id: string | null
 }
 
-// A chat's recording put away as a take began, with what was drawn for it: it goes before the
-// take. `kept_ms` is when its chat had it.
 type Owed = {
   readonly ink: readonly TLShapeId[]
   readonly chat_id: string | null
@@ -127,10 +96,8 @@ export type AutoSendHost = {
   on_dispose?: () => void
 }
 
-// Said, though its words may still be on their way from the models.
 const voiced = (heard: Heard) => heard.speaking || heard.words !== ''
 
-// A page out of sight sends nothing, as the chat's reader and the take already do.
 const page_hidden = (): boolean => typeof document !== 'undefined' && document.hidden
 
 const noop = () => undefined
@@ -149,20 +116,15 @@ export class AutoSend {
   private spoke_ms: number
   private sending = false
 
-  // After a message went: how long the microphone waits for more before it closes.
   private lingers: Linger | null = null
   private sent_ms = 0
-  // The takes held at the last look. Takes stopped by hand are held besides them and go by
-  // themselves, in turn.
   private held_ids: ReadonlySet<string> = new Set<string>()
   private readonly stopped: string[] = []
   private take_chats = new Map<string, string | null>()
   private running: string | null | undefined
   private voice_ms = 0
   private talking_ms = 0
-  // The recording a message went from while asking for another, and when.
   private asked: { from: ChatMicrophone; ms: number } | null = null
-  // Whether the chat's recording holds words not yet sent, and what recorded at the last look.
   private spoke = false
   private recorded = { chat: false, take: false }
   private take_ms = 0
@@ -172,7 +134,6 @@ export class AutoSend {
   private disposed = false
   private readonly close: () => void
 
-  // A chat with no canvas beside it, as on Home, has only its microphone to wait for.
   constructor(
     readonly session: string,
     readonly board: { readonly editor: Editor; readonly take: TalkTake } | null,
@@ -210,7 +171,6 @@ export class AutoSend {
       if (this.disposed) return
       this.disposed = true
       this.pause()
-      // Closed, what it heard shows on no recording that follows, on this board or another.
       if (words_owner === null || words_owner === this) {
         words_owner = null
         queue_words_set('')
@@ -236,8 +196,6 @@ export class AutoSend {
 
   dispose = (): void => this.close()
 
-  // Only what went, and nothing drawn while its message was on its way: that is the next
-  // message's, not this one's.
   private forget(ink: readonly TLShapeId[], spoken = false): void {
     if (spoken) {
       this.ear.forget()
@@ -252,7 +210,6 @@ export class AutoSend {
     this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
   }
 
-  // What the strokes are about: the shapes they cross or go round.
   private marked(editor: Editor, ink = [...this.ink.keys()]): TLShapeId[] {
     const about = outlines_of(editor, ink).flatMap(
       ({ points }) => stroke_pick(editor, points).ids,
@@ -287,7 +244,6 @@ export class AutoSend {
     queued: number,
   ): boolean {
     if (said || queued > 0) return false
-    // A recording of nothing is begun again, so the words to come do not trail a long quiet.
     const quiet = now - this.spoke_ms > recording_quiet_max_ms
     if (microphone !== null && quiet) {
       this.spoke_ms = now
@@ -314,7 +270,6 @@ export class AutoSend {
     if (heard?.speaking) this.voice_ms = now
     this.spoke_note(heard, phase === 'running')
 
-    // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
     if (this.gone(microphone, talking, now)) this.lingers = null
 
     if (talking && this.lingered(heard, now, own.length)) {
@@ -381,14 +336,11 @@ export class AutoSend {
     return true
   }
 
-  // While a take runs, what is heard is the take's.
   private spoke_note(heard: Heard | null, taking: boolean): void {
     if (this.microphone === null) this.spoke = false
     else if (!taking) this.spoke ||= heard !== null && voiced(heard)
   }
 
-  // Nothing has followed the last message for as long as it was given: the microphone closes.
-  // A voice or a hand at work keeps it, and words not yet sent, whatever the chat is doing.
   private lingered(heard: Heard | null, now: number, queued: number): boolean {
     const linger = this.lingers
     if (linger === null) return false
@@ -397,8 +349,6 @@ export class AutoSend {
     return still && idle >= linger.seconds
   }
 
-  // Whether the microphone was closed: away longer than a new recording takes to begin. One asked
-  // for is awaited while the last is put away, and what it is given counts from when it hears.
   private gone(microphone: ChatMicrophone | null, talking: boolean, now: number): boolean {
     const { asked } = this
     assert(now >= this.talking_ms, 'time runs on')
@@ -412,10 +362,6 @@ export class AutoSend {
     return !talking && !awaited && now - this.talking_ms > mic_gone_ms
   }
 
-  // The chat's recorder and a take do not record together: only one is heard, and what the other
-  // held was thrown away. The one begun last goes on. A chat's recording gives way with its words
-  // kept, and they go first; a take gives way stopped, and goes by itself as any does. One of the
-  // chat's that opens late, or that we asked for after a message, is not the person's last press.
   private one_recording(
     take: TalkTake,
     microphone: ChatMicrophone | null,
@@ -462,8 +408,6 @@ export class AutoSend {
     })
   }
 
-  // The recording put away for a take goes, before the take does. Sent, taken away or turned
-  // from by the person meanwhile, it is theirs, and waits with its chat if it is still there.
   private async owed_go(chat: ChatLine, editor: Editor, owed: Owed): Promise<void> {
     if (owed.kept_ms === null) return
     const same_chat = (chat.chat_id ?? null) === owed.chat_id && chat.lane === owed.lane
@@ -524,8 +468,6 @@ export class AutoSend {
     this.bind_take(take, latest.id, own)
   }
 
-  // A take held since the last look, and not by us, the person stopped. Every look counts: the
-  // lasso stops one and starts another at once (#134), and one may run between two looks (#140).
   private stop_seen(take: TalkTake, phase: TalkPhase, chat: ChatLine | null): void {
     if (chat !== null) this.chat_moved(take, chat)
     const before = this.held_ids
@@ -597,7 +539,6 @@ export class AutoSend {
     })
   }
 
-  // Ends the listening the person began: what the take holds stays to go by itself.
   private mic_close(
     board: AutoSend['board'],
     microphone: ChatMicrophone | null,
@@ -610,7 +551,6 @@ export class AutoSend {
     this.stop_held(board.take, chat)
   }
 
-  // The take so far goes, and, `on`, another goes on from where it ended.
   private async take_go(
     chat: ChatLine,
     { take, editor }: NonNullable<AutoSend['board']>,
@@ -631,7 +571,6 @@ export class AutoSend {
     }
   }
 
-  // Refused, it waits in the chat as a stopped take does, for the Send that is there.
   private async held_go(chat: ChatLine, take: TalkTake, held: TalkHeld): Promise<boolean> {
     const sig = this.host.signal()
     const ready = await held.board_ready
@@ -656,7 +595,6 @@ export class AutoSend {
     }
   }
 
-  // A take the person stopped goes once, with what was drawn while it ran, unless sent already.
   private async stopped_go(chat: ChatLine, take: TalkTake): Promise<boolean> {
     const id = this.stopped_waiting(chat)
     if (id === undefined) return false
@@ -692,7 +630,6 @@ export class AutoSend {
     if (at >= 0) this.stopped.splice(at, 1)
   }
 
-  // Only drawn: the strokes, what they are about, and a picture of them.
   private async ink_go(
     chat: ChatLine,
     editor: Editor,
@@ -707,8 +644,6 @@ export class AutoSend {
     try {
       selection = selection_of(editor, this.session, ids)
     } catch (error) {
-      // More than a message names: the picture carries it. With no picture, no look could
-      // ever send these strokes: they leave the queue instead of failing every time.
       if (!(error instanceof SendError)) throw error
       if (picture === undefined) {
         this.ink_forget(ink)
@@ -720,7 +655,6 @@ export class AutoSend {
     return outcome.kind !== 'refused'
   }
 
-  // The strokes and what they are about, as the person sees them; none where none can be made.
   private async picture(
     editor: Editor,
     ink: readonly TLShapeId[],

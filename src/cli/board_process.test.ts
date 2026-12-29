@@ -1,5 +1,3 @@
-// A board started from a checkout with uncommitted sources says so in its log, and still starts.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -25,7 +23,6 @@ test('uncommitted changes under src/ are named, and nothing else is', () => {
     git(root, 'commit', '-q', '-m', 'first')
     expect(sources_uncommitted(root)).toEqual([])
 
-    // A change to a file outside src/ is not the board's to run.
     fs.writeFileSync(path.join(root, 'notes.md'), 'two\n')
     expect(sources_uncommitted(root)).toEqual([])
 
@@ -36,7 +33,6 @@ test('uncommitted changes under src/ are named, and nothing else is', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 
-  // A folder that is no checkout names nothing.
   expect(sources_uncommitted(os.tmpdir())).toEqual([])
 })
 

@@ -1,7 +1,3 @@
-// What the page tells its Mac of each line it opens: how long each step took, and the meetings
-// before it that failed. Those wait in a small outbox, shared across reloads: a page that had no
-// line can only tell the Mac later. Use the actual open channel, never a request through the
-// handshake.
 import { generation_headers } from '../shared/generation'
 import { page_generation, reply_unused } from './page_generation'
 import { attempt_read, history_max, type Arrival, type Attempt } from '../shared/line_history'
@@ -35,7 +31,7 @@ export class LineHistory {
         const text = this.store().getItem(key)
         source = text === null ? [] : JSON.parse(text)
       }
-    } catch { /* Storage may be unavailable. */ }
+    } catch { }
     if (!Array.isArray(source)) return []
     const now = this.now()
     return source.slice(-history_max).map((a) => attempt_read(a, now)).filter((a) => a !== null)
@@ -52,7 +48,6 @@ export class LineHistory {
     }
   }
 
-  // The page is in sight again.
   shown(): void {
     this.came = 'sight'
     this.came_at = this.now()
@@ -106,12 +101,11 @@ export class LineHistory {
         headers: { 'content-type': 'application/json', ...generation_headers(page_generation) },
         body: JSON.stringify({ failures: pending, recovered }), signal: AbortSignal.timeout(5000),
       }))
-      // An older host may ignore a new kind of report. Remove only acknowledged records.
       reply_unused(response)
       if (!response.ok || response.headers.get('x-yink-history') !== 'kept') return
       const sent = new Set(pending.map((a) => JSON.stringify(a)))
       this.save(this.read().filter((a) => !sent.has(JSON.stringify(a))))
-    } catch { /* The next open line can try again. */ }
+    } catch { }
     finally { this.sending = false }
   }
 }

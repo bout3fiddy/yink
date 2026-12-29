@@ -19,7 +19,6 @@ test('a microphone never heard makes way in under a second, then is given longer
   expect(heal_way({ tries: heal_ways.length, turns: 3 }, { ...deaf, unheard_ms: 9000 })).toBeNull()
 })
 
-// A headset may give nought between words: its pauses are no fault.
 test('one that was heard is left through a pause, unless the device has muted it', () => {
   const heard = { ever: true, muted: false, unheard_ms: 2000 }
   expect(heal_way(fresh, heard)).toBeNull()
@@ -50,7 +49,6 @@ afterEach(() => {
   }
 })
 
-// Microphones that the page is given one after another, each heard or not.
 function device(heard: (boolean | 'refused')[]) {
   const said: string[] = []
   let given = 0
@@ -149,7 +147,6 @@ test('a recording ended while another microphone opens opens none', async () => 
   expect(said).toEqual(['away false', 'stopped 0', 'back 0'])
 })
 
-// The light that says a microphone is open comes on for the person's press alone.
 test('a microphone taken while recording is replaced, and while paused is not', async () => {
   const recording = device([true, true])
   recording.taken()

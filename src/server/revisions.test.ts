@@ -1,17 +1,3 @@
-// Revisions.tla, at the native board's observable boundary. Each agent edit or Undo commits
-// its records, its document marker/trail, its revision entry and its replay receipt in one
-// synchronous board transaction: no pending intent, no write queue, no recovery phase.
-//
-// Interface for the CODE role:
-// - `NativeScene.edit(edit, authorized)` and `NativeScene.revert(sequence, seen, authorized)`
-//   commit synchronously inside one board-file transaction and return `NativeOutcome` directly
-//   (no Promise, no write queue or `writes_queued_max`, no `busy`, no `recover()`).
-// - `revision_write` in `native_edit_revision.ts` runs synchronously inside one room/storage
-//   transaction, rolling back both records and revision state on schema rejection or storage
-//   fault. `revision_settle` stays only for importing a 1.13.0 `native.journal` left pending.
-// - Until stage `accept`, `native.journal` and `board.snapshot` stay mirrored and readable by
-//   1.13.0, and `disk.read('native.journal')` returns the settled journal (`pending: null`).
-
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -546,7 +532,6 @@ function real_board_close(board: Board, orderly: boolean): void {
   else board.destroy()
 }
 
-// Builds 1.13.0 crash artifacts (board.snapshot + native.journal with pending entry, no SQLite).
 async function legacy_pending_seed(mode: 'applied' | 'unapplied' | 'delete_applied') {
   const time = new VirtualTime()
   const staging = temp_dir(`seed-${mode}`)
@@ -647,7 +632,6 @@ async function roll_past_window(board: Board): Promise<void> {
   }
 }
 
-// Release 1.13.0 opens ONLY board.snapshot + native.journal (no board.sqlite), edits, saves.
 async function roundtrip_v113(dir: string, time: VirtualTime, expected_hash: string) {
   const dir_113 = temp_dir('v113')
   copy_old_board_files(dir, dir_113)
@@ -708,7 +692,6 @@ test('edits and Undo survive a real-disk crash and round-trip cleanly through re
 
     const edit4 = await roundtrip_v113(dir, time, hash_after_3)
 
-    // Re-upgrade imports 1.13.0's changes, replays seq 4, undoes it, and enforces NoReturn.
     board = real_board_open(dir, time)
     expect([board.native.revision, board.shapes().length]).toEqual([4, 2])
     expect(await board.native.edit(edit4, () => true))

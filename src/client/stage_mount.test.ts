@@ -38,7 +38,6 @@ test('a queued whole-board export renders at rest without holding rest across aw
 
   expect(views.choose(editor, 'view', 'on')).toBe(true)
 
-  // Occupy the shared export lane (as page_thumbs does), then queue canvas_image behind it.
   let release_thumb!: () => void
   const held = new Promise<null>((done) => {
     release_thumb = () => done(null)
@@ -46,7 +45,6 @@ test('a queued whole-board export renders at rest without holding rest across aw
   const thumb = export_lane(() => held, editor)
   const pending = canvas_image(editor, undefined, views)
 
-  // While queued, the chosen view stays in effect and other at_rest renders can still run.
   expect(views.effect(editor)?.state.view).toBe('on')
   expect(views.at_rest(() => views.effect(editor)?.state.view)).toBe('off')
   expect(views.effect(editor)?.state.view).toBe('on')
@@ -55,8 +53,6 @@ test('a queued whole-board export renders at rest without holding rest across aw
   await thumb
   await Promise.resolve()
 
-  // Bounds and toImage both started in the rest view, and the live view returned to chosen
-  // before the async PNG encoding even resolved.
   expect(bounds_seen.length).toBeGreaterThan(0)
   expect(bounds_seen.every((view) => view === 'off')).toBe(true)
   expect(draw_seen).toEqual(['off'])
@@ -114,7 +110,6 @@ test('a whole-board export runs exportToSvg at rest after fonts without holding 
   expect(views.choose(editor, 'view', 'on')).toBe(true)
   const pending = canvas_image(editor, undefined, views)
 
-  // While fonts are loading, the live view stays chosen and choose() still works.
   expect(views.effect(editor)?.state.view).toBe('on')
   expect(views.choose(editor, 'view', 'on')).toBe(true)
 
@@ -123,7 +118,6 @@ test('a whole-board export runs exportToSvg at rest after fonts without holding 
   await Promise.resolve()
   await Promise.resolve()
 
-  // exportToSvg ran at rest, and the chosen view is already restored before PNG encoding finishes.
   expect(seen).toEqual(['off'])
   expect(views.effect(editor)?.state.view).toBe('on')
   expect(views.choose(editor, 'view', 'on')).toBe(true)

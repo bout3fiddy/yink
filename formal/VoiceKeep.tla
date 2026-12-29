@@ -1,9 +1,5 @@
 ---------------------------- MODULE VoiceKeep ----------------------------
 EXTENDS Naturals, FiniteSets
-\* One Mac, one writer. A note stands for its metadata and distinct sound
-\* hash. Notes 1 and 2 have the same request id on different boards.
-\* Rows are <<note, day>>. Sound costs one unit (three for note 3),
-\* its line one more. Keep three days including today.
 CONSTANTS ByRequest, AddToday, TrustBlob, TrustFragment, ScanRows,
           ChargeAgain, ChargeFragment, CheckFirst, IgnoreBare, IgnoreReadError,
           Estimate, PublishEarly, BillReplay, SweepOne, AdoptLoose,
@@ -23,10 +19,6 @@ Today(s) == {r \in s : r[2] = day}
 Older(s,d) == {r \in s : r[2] >= d /\ r[2] < day}
 New == {<<note,day>>}
 
-\* Second view of the same store. One picture and two videos. Boards A
-\* and B can both keep video 1, whose WebM bytes also occur as sound 1.
-\* The row owns its charge. A board's pictures and videos have separate
-\* limits, each two units here. Video 2 fills its budget by itself.
 Offers == {<<1,"a">>, <<1,"b">>, <<2,"a">>, <<4,"picture">>}
 Accounts == {"a","b","picture"}
 Cost(r) == IF r[1] = 2 THEN 2 ELSE 1
@@ -34,9 +26,6 @@ Spent(s,k) == Cardinality({r \in s : r[2] = k}) +
               Cardinality({r \in s : r[2] = k /\ r[1] = 2})
 Named == Names(rows) \cup Names(links)
 
-\* An old day can have a whole line, followed by sound with no line
-\* or a line cut after its filename. Only whole entries are imported.
-\* Bare files in today's folder survive the sweep of the separate blobs.
 Init ==
     /\ day = 1 /\ rows = {}
     /\ legacy \in {"empty","whole","bare","part"}
@@ -50,19 +39,13 @@ Init ==
     /\ loose = {} /\ fragment = FALSE
     /\ links = {} /\ pending = <<>> /\ paid = [k \in Accounts |-> 0]
     /\ paths = {} /\ lines = {}
-    \* The same recording can be sent again, twice, while that write is in flight.
-    \* The keeper owes each a try; with OneRetry it remembers only that one came.
     /\ again \in IF phase \in {"unreadable","measuring"} THEN 0..2 ELSE {0}
     /\ owed = IF OneRetry /\ again > 1 THEN 1 ELSE again
 
-\* Missing notes open as empty. A different read error fails recording 2.
-\* The next recording must open the original notes again before its lookup.
 ReadError ==
     /\ phase = "unreadable"
     /\ phase' = IF IgnoreReadError THEN "check" ELSE "failed"
     /\ UNCHANGED <<day,rows,blobs,charged,note,legacy,bare,loose,fragment>>
-\* A complete inventory is required for admission. A failed measurement
-\* ends this offer. The next one must start over with the same files.
 MeasureError ==
     /\ phase = "measuring"
     /\ phase' = IF Estimate THEN "check" ELSE "failed"
@@ -80,15 +63,11 @@ Open ==
         /\ blobs' = Names(rows') /\ legacy' = "empty" /\ phase' = "idle"
         /\ UNCHANGED <<day,note,bare>>
 
-\* The next lookup sees at most the matching row. Loose sound and a
-\* discarded fragment are remembered only to exercise the negative checks.
 Offer ==
     /\ phase = "idle" /\ note' \in IF owed > 0 /\ ~DropReplay THEN {note} ELSE 1..3
-    \* A try owed may fail as the first did.
     /\ phase' \in IF owed > 0 THEN {"check","unreadable"} ELSE {"check"}
     /\ UNCHANGED <<day,rows,blobs,charged,legacy,bare,loose,fragment>>
 Lookup == IF ScanRows THEN rows ELSE {r \in rows : r[1] = note}
-\* Only the file this offer would replace has already paid for its sound.
 Replaced == Sound(bare \cap New)
 Check ==
     LET seen == note \in Names(Lookup) \/ (TrustBlob /\ note \in loose)
@@ -112,8 +91,6 @@ Commit ==
     /\ bare' = bare \ New /\ loose' = loose \ {note} /\ fragment' = FALSE
     /\ UNCHANGED <<day,blobs,note,legacy>>
 
-\* A crash loses temporary work. It can land before or after linking the
-\* sealed sound into today's folder. Only today's bare files are modelled.
 Restart ==
     /\ phase \in {"idle","check","temp","sealed"} /\ phase' = "open"
     /\ (day' = day \/ (phase = "idle" /\ day < 4 /\ day' = day + 1))
@@ -122,9 +99,6 @@ Restart ==
                    [] OTHER -> {bare}
     /\ UNCHANGED <<rows,blobs,charged,note,legacy,loose,fragment>>
 
-\* Explore the board lifecycle with and without a retained recording.
-\* Branch at rest instead of multiplying the daily histories by every
-\* upload history. Media.tla decides when a board may release a row.
 Boards ==
     /\ phase = "idle" /\ day = 1 /\ rows \subseteq {<<1,1>>}
     /\ bare = {} /\ loose = {} /\ ~fragment /\ note = 1
@@ -166,10 +140,6 @@ Expire ==
     /\ rows' = {} /\ lines' = {} /\ charged' = 0 /\ blobs' = Names(links)
     /\ UNCHANGED <<phase,note,legacy,bare,loose,fragment,links,pending,paid,paths>>
 
-\* Only one release runs. 1.13.0 owns whole files renamed to a board's
-\* final paths and whole lines with their sounds. An interrupted upload
-\* (part, loose blob or uncommitted hard link) is not such an owner.
-\* The index, its charges and sealed store stand still while it runs.
 Old == phase \in {"old","pruned"}
 Downgrade ==
     /\ phase \in {"ready","recover"} /\ phase' = "old"
@@ -189,8 +159,6 @@ OldPrune ==
     /\ phase = "old" /\ lines # {} /\ phase' = "pruned"
     /\ lines' = {} /\ UNCHANGED paths
 
-\* Reopen from the old owners, even after an earlier import. A pending
-\* name gains a row only if 1.13.0 itself finished a file at that path.
 Reconcile ==
     LET owned == (links \cap paths) \cup (IF IgnoreAdded THEN {} ELSE paths \ links)
                                     \cup (IF KeepRemoved THEN links \ paths ELSE {})
@@ -206,8 +174,6 @@ Reconcile ==
         /\ blobs' = Named' /\ UNCHANGED mirror
 Recover == phase = "recover" /\ Reconcile
 Upgrade == Old /\ Reconcile
-\* A recording sent again while its write is in flight is passed by. Should
-\* that write fail, it is offered again, once for each send; a restart forgets it.
 Left(n) == IF phase' = "open" \/ (phase' = "idle" /\ phase \notin {"failed","idle"}) THEN 0
            ELSE IF phase = "idle" /\ n > 0 THEN n - 1 ELSE n
 Next ==
@@ -255,7 +221,6 @@ Visible == [][(phase = "published" /\ phase' = "ready") =>
     links' = IF Spent(links \cup {pending},pending[2]) <= 2 THEN links \cup {pending} ELSE links]_vars
 Unlinked == [][/\ phase \in {"writing","whole","recover"} => UNCHANGED <<links,paths>>
                /\ Old /\ ~Old' => (links' \ links) \subseteq paths]_vars
-\* Equality checks both directions, by owner even when the bytes are shared.
 Served == IF Old THEN mirror ELSE <<links,rows>>
 RoundTrip == [][(Old # Old') => UNCHANGED Served]_vars
 =============================================================================

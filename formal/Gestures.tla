@@ -1,7 +1,5 @@
 ----------------------------- MODULE Gestures -----------------------------
 EXTENDS Integers
-\* Two contacts. The SDK can still be pinching after a pointer vanished.
-\* A new primary pointer supersedes the old stream even if ids are reused.
 CONSTANTS KeepPan, LateHold, StickyZoom, IgnoreRest, CarrySpeed
 VARIABLES owner, fingers, timer, zoom, panning, focus
 VARIABLES prior, last, lift, checked
@@ -37,8 +35,6 @@ Blur ==
 Return == /\ ~focus /\ focus' = TRUE /\ UNCHANGED <<owner,fingers,timer,zoom,panning>>
 Release == \E i \in fingers: Lift(i)
 
-\* Home, one horizontal pull. Keep two timestamped positions. At release
-\* even the time spent motionless counts. The spring has no vote.
 Pull ==
     /\ last = Down /\ last' \in [x : {44, 60, 88, 100}, ms : {8, 16, 100}]
     /\ UNCHANGED <<prior, lift, checked>>
@@ -55,7 +51,6 @@ Decide ==
     /\ LET stopped == ~IgnoreRest /\ lift' - last.ms >= 80
            dt == Elapsed(IF IgnoreRest /\ lift' - last.ms >= 80 THEN last.ms ELSE lift')
            dx == last.x - prior.x
-           \* A quarter of a previous estimate weighted by three quarters.
            carry == CarrySpeed /\ prior # Down /\ last.ms - prior.ms >= 80
            fast == IF carry THEN 5 * (16 * prior.ms * dx + 3 * prior.x * dt)
                                   > 3 * 16 * prior.ms * dt

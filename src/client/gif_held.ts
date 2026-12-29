@@ -1,10 +1,3 @@
-// A GIF held for a message. An agent reads pictures, not motion: so what it is given is one frame
-// of the GIF, as a picture that says what it is. Of the person's own, this page draws that picture
-// and sends it ahead, as the GIF is chosen, and the GIF itself stays on this device, where it
-// plays. One from Giphy is known by its id, and the computer draws the picture. Either way the
-// message only names it, and goes like words do (formal/GifSent.tla). A page reloaded before the
-// message is sent keeps of the person's own only the picture.
-
 import { assert, AssertionError } from '../shared/assert'
 import { pictures_count_max, type CropDraft, type CropNamed } from '../shared/chat_crop'
 import type { GifGiphy } from '../shared/gif_giphy'
@@ -23,31 +16,24 @@ import { picture_draft } from './picture_attach'
 
 const still_edge_max = 480
 const told_ms = 30_000
-// Work done before the page is let breathe.
 const breath_ms = 12
 
 export type GifHeld = {
-  // It plays from this address for as long as it is held here.
   readonly url: string
   readonly blob: Blob
   readonly seconds: number
 
-  // Its first frame, as a picture of the message's own: for a small copy, and where nothing moves.
   readonly still: CropDraft
 
-  // Whether the computer has the picture sent ahead: a message may then only name it.
   readonly there: Promise<boolean>
 }
 
-// By the picture sent in its place. The oldest are let go first.
 const held = new Map<string, Map<string, GifHeld>>()
 const held_max = 2 * pictures_count_max
 
 export const gif_held = (picture: Pick<CropDraft, 'png' | 'session'>) =>
   held.get(picture.session)?.get(picture.png)
 
-// How a GIF held for a message is shown: where it plays from, its first frame, and what it is
-// called. Null for a picture that is no GIF.
 export function gif_shown(picture: CropDraft) {
   assert(picture.png.length > 0, 'a picture has its pixels')
   if (picture.giphy) return { url: gif_file(picture.giphy.id, 'tile'), still: picture, size: null }
@@ -57,8 +43,6 @@ export function gif_shown(picture: CropDraft) {
   return own ? { url: own.url, still: own.still, size: gif_length(own.seconds) } : null
 }
 
-// What the message carries for a picture: the name of a GIF the computer has, or else the picture.
-// One still on its way there is waited for, as it would only be sent twice.
 export async function picture_named(picture: CropDraft): Promise<CropDraft | CropNamed> {
   const { session, giphy, png } = picture
   assert(session.length > 0, 'a picture is of one board')
@@ -69,7 +53,6 @@ export async function picture_named(picture: CropDraft): Promise<CropDraft | Cro
   return there ? { session, held: picture_name(png) } : picture
 }
 
-// Tells the computer of a GIF chosen, before the message that names it.
 async function told(body: object): Promise<boolean> {
   assert(Object.keys(body).length > 0, 'something is told')
   try {
@@ -102,7 +85,6 @@ const png_of = (canvas: HTMLCanvasElement) =>
 
 const breath = () => new Promise<void>((done) => setTimeout(done, 0))
 
-// The frame its agent is given and the first, with the page free to breathe on the way.
 async function moments_drawn(
   gif: Gif, each: (pixels: Uint8ClampedArray, first: boolean) => Promise<void>,
 ): Promise<void> {
@@ -124,9 +106,6 @@ async function moments_drawn(
   assert(drawn === 2, 'both are drawn')
 }
 
-// Its first frame, on a canvas of its own. It is made small from its pixels and never by way of a
-// shared canvas: WebKit draws one canvas onto another late, and showed there the frame put on it
-// since.
 async function still_blob(gif: Gif, pixels: Uint8ClampedArray): Promise<Blob | null> {
   assert(pixels.length > 0, 'a frame has its pixels')
   const scale = Math.min(1, still_edge_max / Math.max(gif.width, gif.height))
@@ -144,7 +123,6 @@ async function still_blob(gif: Gif, pixels: Uint8ClampedArray): Promise<Blob | n
   return blob
 }
 
-// The picture its agent is given of a GIF, and the still this device shows of it.
 async function gif_drawn(
   gif: Gif, session: string,
 ): Promise<{ picture: CropDraft; still: CropDraft } | null> {
@@ -182,8 +160,6 @@ async function gif_drawn(
   return { picture: picture!, still: still! }
 }
 
-// The picture a message carries for this GIF, which is held here from now on; null for one that
-// does not move, or that cannot be read frame by frame, which goes as the picture it shows.
 export async function gif_draft(file: Blob, session: string): Promise<CropDraft | null> {
   const gif = gif_read(new Uint8Array(await file.arrayBuffer()))
 
@@ -221,8 +197,6 @@ export async function gif_draft(file: Blob, session: string): Promise<CropDraft 
   return picture
 }
 
-// The picture a message holds for a GIF pressed in the search: the frame showing on this page
-// now, so it is in the message at once, with nothing fetched. The computer starts on it meanwhile.
 export async function gif_found(
   image: HTMLImageElement, session: string, giphy: GifGiphy,
 ): Promise<CropDraft | null> {

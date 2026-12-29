@@ -1,8 +1,3 @@
-// A turn of an agent ends in every way its program can write down, in every phase of its work:
-// as it gets its name, at its first request, at a later one, with two waiting, and as the person
-// stops it. The chat then says what became of each request, Home says the same, and the next
-// request is answered.
-
 import type { How } from '../../agents/ai'
 import { uuid_v7 } from '../../agents/commands_canvas'
 import { ledger_of, type TurnEnd } from '../../agents/ledger'
@@ -27,7 +22,6 @@ const phases = ['name', 'first', 'later', 'later', 'two waiting', 'stopped'] as 
 type Phase = typeof phases[number]
 type Asks = { asks?: { board: string; id: string; state: string }[] }
 
-// Asks the agents of a board something, as its page does. The board's number for it, or null.
 export async function asked(
   world: World, prng: Prng, board: string, to = '',
 ): Promise<string | null> {
@@ -49,7 +43,6 @@ async function stopped(world: World, prng: Prng, board: string, id: string): Pro
   await world.stage.ask(`${whiteboard}event/stop?session=${board}`, { json: { id } })
 }
 
-// Waits until all of them ended. What the chat then says of each.
 export async function outcomes(
   world: World, prng: Prng, board: string, ids: readonly string[],
 ): Promise<Item[]> {
@@ -64,7 +57,6 @@ export async function outcomes(
   return items
 }
 
-// What the chat says of a request fits what its agent's program wrote down.
 function told_check(world: World, about: string, detail: string, items: readonly Item[]): void {
   const { answers } = ledger_of(world)
   for (const item of items) {
@@ -75,7 +67,6 @@ function told_check(world: World, about: string, detail: string, items: readonly
       world.finding('every request ends', `does not end: ${about}`,
         `A request is still open long after its agent’s turn (${about}).`, said)
     } else if (item.state === 'updated' && item.stopped !== true && its.length > 0 &&
-      // Of several in one turn the last holds what became of it.
       its.every(({ end, ids }) => /^(failed|limit|broken)$/.test(end) && ids.at(-1) === item.id)) {
       world.finding('it is said what became of it', `an error counts as an answer: ${about}`,
         `An agent’s turn ended badly, and its request counts as answered (${about}).`, said)
@@ -86,7 +77,6 @@ function told_check(world: World, about: string, detail: string, items: readonly
   }
 }
 
-// Home and a chat read anew say the same of them.
 async function same_check(
   world: World, board: string, about: string, items: readonly Item[],
 ): Promise<void> {
@@ -115,7 +105,6 @@ async function hindered(world: World, board: string, items: readonly Item[]): Pr
   return true
 }
 
-// Whom a request goes to: for the phases of its beginning an agent that comes now.
 async function phase_begins(
   world: World, prng: Prng, board: string, wanted: Phase, end: TurnEnd,
 ): Promise<Phase> {
@@ -134,8 +123,6 @@ async function phase_begins(
   return wanted
 }
 
-// Whether no agent is there and the person can start none, as on a computer without any: what is
-// asked then waits for one, as it should.
 async function nobody_can(world: World, board: string): Promise<boolean> {
   const chat = await chat_read(world.stage, board)
   return chat !== null && free(world, chat).length === 0 && (chat.startable ?? []).length === 0
@@ -145,7 +132,6 @@ async function end_tried(world: World, prng: Prng, board: string): Promise<boole
   const ledger = ledger_of(world)
   ledger.calm_down()
   const quiet = untroubled(world)
-  // Another step may have begun meanwhile, with troubles of its own.
   const [step, calm] = [world.step, world.calm]
   const well = () => quiet() && world.step === step && world.calm === calm
   const end: TurnEnd = { board, how: pick(prng, hows), ids: null }
@@ -163,7 +149,6 @@ async function end_tried(world: World, prng: Prng, board: string): Promise<boole
   const items = await outcomes(world, prng, board, ids)
   ledger.turn_ends.length = 0
   if (!world.serving() || !well()) return false
-  // Something that hinders every agent of the board, and is told of by that name.
   if (await hindered(world, board, items)) return false
   const about = `${end.how}, ${phase}`
   world.note(`a turn ends: ${about}, ${items.map(({ state }) => state).join(' ')}`)

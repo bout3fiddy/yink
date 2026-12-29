@@ -1,14 +1,7 @@
-// What the page knew of a microphone that gave it only silence, and what two other ways of
-// hearing that microphone heard, told to the Mac's log (`server/http_voice_report.ts`): only
-// the phone can say which part went quiet, the microphone itself or the page's sound. Its first
-// reports (2026-12-13) found the page's sound deaf and the microphone heard, which the meter now
-// works around (`voice_record.ts`); one is sent where both are silent.
-
 import { voice_report_bytes_max, voice_report_path } from '../shared/chat_voice'
 import { page_write, reply_unused } from './page_generation'
 import { recorder_samples, samples_peak, type DecodeOrphans } from './voice_heard'
 
-// A page sends a few reports at most: the first tries say all there is to say.
 const reports_max = 3
 const listen_ms = 1200
 let reports = 0
@@ -19,7 +12,6 @@ function reporting(body?: string) {
   return bytes > voice_report_bytes_max ? 'oversized' : 'reporting'
 }
 
-// When the page was last hidden and shown, and how often it has been hidden since it loaded.
 const seen = { hidden: 0, hidden_at_ms: -1, shown_at_ms: -1 }
 
 function seen_note(): void {
@@ -76,12 +68,10 @@ function page_facts(context: AudioContext): Report {
   }
 }
 
-// The loudest sample a new sound context hears of the stream in a moment, and how it stood.
 async function context_heard(stream: MediaStream): Promise<Report> {
   const context = new (audio_context())()
 
   try {
-    // Safari never answers where no press allows sound, as once another microphone has opened.
     await Promise.race([context.resume().catch(() => undefined), wait(listen_ms)])
     const analyser = context.createAnalyser()
     context.createMediaStreamSource(stream).connect(analyser)
@@ -114,9 +104,6 @@ async function report_samples(copy: MediaStream, orphans?: DecodeOrphans) {
   }
 }
 
-// Tells the Mac, once the meter has found this microphone silent, the page's sound context and
-// the recorder alone alike. Listens to a copy of the track, so a recording ended meanwhile takes
-// nothing away.
 export async function voice_report(
   stream: MediaStream,
   context: AudioContext,
@@ -154,8 +141,6 @@ export async function voice_report(
   await page_write(voice_report_path, init).then(reply_unused, () => undefined)
 }
 
-// Tells the Mac which way mended a microphone that gave nothing, how many were tried, and how
-// long it took: only the person's own devices can say which is worth trying first.
 export function voice_healed(way: Report, tries: number, took_ms: number): void {
   if (reporting() === 'disabled') return
 

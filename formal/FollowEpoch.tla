@@ -1,12 +1,5 @@
 --------------------------- MODULE FollowEpoch ---------------------------
 EXTENDS Naturals
-\* Recovery of a damaged or oversized follow.state resets host version and
-\* place/draft sequences to zero under a fresh epoch (src/server/follow_store.ts,
-\* src/server/http_follow.ts, src/client/follow_client.ts). Clients send their
-\* current epoch on long-polls, advance and reset sequence watermarks on a new
-\* epoch, and ignore delayed replies from retired epochs, legacy pre-epoch
-\* states after seeing an epoch, earlier in-flight GET/POST replies from skipped
-\* epochs, or older versions.
 CONSTANTS IgnoreEpochReset, IgnoreEpochOnPoll, KeepOldSeq, AcceptRetiredEpoch,
           AcceptLegacyAfterEpoch, AcceptSkippedEpoch, AcceptSkippedPost
 VARIABLES host_epoch, host_ver, host_seq,
@@ -16,7 +9,6 @@ vars == <<host_epoch, host_ver, host_seq,
           client_epoch, client_ver, client_seq, retired,
           get_msg, post_msg, missed_poll, rolled_back>>
 
-\* 0 = uninitialized client; 1 = legacy pre-epoch (no epoch); 2, 3, 4 = stamped epochs.
 MaxVer == 2
 MaxSeq == 2
 None == <<0, 0, 0, 0>>
@@ -35,7 +27,6 @@ Init ==
     /\ missed_poll = FALSE
     /\ rolled_back = FALSE
 
-\* Another device applies a place or read/draft patch in the host's current epoch.
 HostWrite(is_place) ==
     /\ host_ver < MaxVer
     /\ host_ver' = host_ver + 1
@@ -43,7 +34,6 @@ HostWrite(is_place) ==
     /\ UNCHANGED <<host_epoch, client_epoch, client_ver, client_seq, retired,
                    get_msg, post_msg, missed_poll, rolled_back>>
 
-\* Host restarts on a damaged/oversized follow.state: version and seq reset under a fresh epoch.
 HostRecover ==
     /\ host_epoch \in {1, 2, 3}
     /\ host_ver > 0
@@ -53,7 +43,6 @@ HostRecover ==
     /\ UNCHANGED <<client_epoch, client_ver, client_seq, retired,
                    get_msg, post_msg, missed_poll, rolled_back>>
 
-\* Client polls /api/follow (initial read when client_epoch = 0, else ?since=&epoch=).
 ClientPoll ==
     /\ get_msg = None
     /\ IF client_epoch = 0 THEN
@@ -71,7 +60,6 @@ ClientPoll ==
     /\ UNCHANGED <<host_epoch, host_ver, host_seq,
                    client_epoch, client_ver, client_seq, retired, post_msg, rolled_back>>
 
-\* Client sends a local POST /api/follow (one in flight at a time in FollowHub.drain).
 ClientPost(is_place) ==
     /\ post_msg = None
     /\ host_ver < MaxVer
@@ -81,7 +69,6 @@ ClientPost(is_place) ==
     /\ UNCHANGED <<host_epoch, client_epoch, client_ver, client_seq, retired,
                    get_msg, missed_poll, rolled_back>>
 
-\* Shared FollowHub.ingest logic for a GET reply, POST reply, or stale replay.
 Ingest(e, v, s, req) ==
     LET latest_recovered == (e = host_epoch /\ v = host_ver /\ s = host_seq /\ e # client_epoch)
         stale_retired == (e \in retired)
@@ -123,7 +110,6 @@ ClientIngestPost ==
     /\ post_msg' = None
     /\ UNCHANGED <<host_epoch, host_ver, host_seq, get_msg>>
 
-\* Stale cache/proxy replay of a previously retired epoch or pre-epoch legacy state on a fresh poll.
 StaleReplay ==
     /\ client_epoch >= 2
     /\ \E e \in (retired \cup {1}) :

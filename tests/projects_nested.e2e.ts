@@ -1,11 +1,3 @@
-// Projects inside projects, on the iPad: work and the rowing club at the top, each with its own
-// projects, and the list standing in one of them. Touching a project's name stands the list in
-// it, showing only what it holds; the arrow goes up; the device remembers where it stood; and a
-// project's own link opens the list standing there. A project is moved into another by hand and
-// never into itself, and deleting one hands what it held up a level and deletes no board.
-//
-// Run: bun run build && npx playwright test tests/projects_nested.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -81,7 +73,6 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   const bridge = await board('FastBridge', tempo)
   const four = await board('Senior four', crew)
 
-  // At the top, a project's projects sit under its heading, and one folded counts its boards.
   await page.goto(`http://127.0.0.1:${port}/s/${bridge}`)
   await strip_open(page)
   const update = await hold_update(page)
@@ -98,7 +89,6 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(rowing_region.getByRole('link', { name: /^Rowing club/ })).toContainText('1 board')
   await shot_checked(page, 'nested.png')
 
-  // Touching the name stands the list in the project: only what it holds, named for it.
   await rowing_region.getByRole('link', { name: /^Rowing club/ }).click()
   await expect(heading(page)).toHaveText('Rowing club')
   await expect(list.getByRole('navigation', { name: 'In Rowing club' })).toBeVisible()
@@ -109,8 +99,6 @@ test('projects hold projects, and the list stands in one, remembered and linked'
     cancelled: true, reads: 2, before_render: true,
   })
 
-  // The plus's menu opens between the header and the rows, which stay in the list under it:
-  // it once took the list's whole height and pushed every board out.
   await list.getByRole('button', { name: 'New', exact: true }).click()
   await expect(list.getByRole('menu', { name: 'New' })).toBeVisible()
   await rail_rest(list)
@@ -119,7 +107,6 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await page.keyboard.press('Escape')
   await expect(list.getByRole('menu')).toHaveCount(0)
 
-  // A new board and a new project are made where the list stands.
   await rail_new(list, 'New board', 'Erg plan')
   await expect(page).toHaveTitle('Erg plan in Rowing club, Yink')
   const fresh = /\/s\/([0-9a-f]{16})/.exec(page.url())![1]!
@@ -134,9 +121,6 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   expect(regatta.parent).toBe(rowing)
   expect(after.projects.find((one: Json) => one.id === rowing).boards).toEqual([fresh])
 
-  // The device remembers where its list stood: the pen's own address is Home, with the list
-  // beside it standing there still, and a board opens from it.
-  // Home and the docked list display the same answer.
   let checks = 0
   page.on('request', (request) => {
     if (new URL(request.url()).pathname === '/api/update') checks++
@@ -154,7 +138,6 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(heading(page)).toHaveText('Boards')
   await expect(list.getByRole('region', { name: 'Work' })).toBeVisible()
 
-  // A project's name is its own link: opened anywhere, the list stands in the project.
   const crew_link = list.getByRole('region', { name: 'Crew lineups' }).getByRole('link').first()
   expect(await crew_link.getAttribute('href')).toBe(`/?in=${crew}`)
   const elsewhere = await browser.newContext({ viewport: ipad })
@@ -166,7 +149,6 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await rail(linked).getByRole('button', { name: 'Up to Rowing club' }).click()
   await expect(heading(linked)).toHaveText('Rowing club')
 
-  // Reopening the project still lands on Home. Only choosing a board opens it.
   await linked.goto(`http://127.0.0.1:${port}/?in=${crew}`)
   await expect(linked).toHaveTitle('Home, Yink')
   await rail(linked).getByRole('link', { name: 'Senior four' }).click()
@@ -177,13 +159,10 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await move_and_delete(page, { work, rowing, tempo, crew, bridge })
 })
 
-// A project is moved by hand, never into itself; deleting one hands up what it held.
 async function move_and_delete(page: Page, ids: Record<string, string>) {
   const list = rail(page)
   const head = (id: string) => list.locator(`[data-project="${id}"]`)
 
-  // Work holds no board on screen, so it is folded; unfolded, Tempo is under it. Held by its
-  // name and let go where it lifted, it brings its menu, which moves nothing.
   await list.getByRole('button', { name: 'Fold Work' }).click()
   const tempo_name = head(ids.tempo!).locator('.rail__project-open')
   await rail_hold(page, tempo_name)
@@ -191,8 +170,6 @@ async function move_and_delete(page: Page, ids: Record<string, string>) {
   await page.keyboard.press('Escape')
   await expect(tempo_name).toBeFocused()
 
-  // Held by its name and slid up onto Rowing club's, newer and so above Work, it goes in at the
-  // top, with its board, and brings no menu.
   await rail_slide(page, tempo_name, -1, head(ids.rowing!).and(list.locator('[data-target]')))
   await expect(list.getByRole('menu')).toHaveCount(0)
   await shot_checked(page, 'move.png')
@@ -202,7 +179,6 @@ async function move_and_delete(page: Page, ids: Record<string, string>) {
   const rowing = (await listed(page)).projects.filter((one: Json) => one.parent === ids.rowing)
   expect(rowing[0].id).toBe(ids.tempo)
 
-  // Rowing club now holds Crew lineups, Regatta and Tempo; deleting it sets them at the top.
   await head(ids.rowing!).locator('.rail__project-open').press('Shift+F10')
   await list.getByRole('menuitem', { name: 'Delete project' }).click()
   const dialog = page.getByRole('dialog', { name: 'Delete the project “Rowing club”?' })
@@ -215,9 +191,6 @@ async function move_and_delete(page: Page, ids: Record<string, string>) {
   expect(after.sessions).toHaveLength(4)
 }
 
-// The name of the project the list stands in is one line beside the arrow, as the person asked
-// when "Interview Study" broke onto two: it takes the arrow's spare room, and a longer name ends
-// in an ellipsis rather than growing the header.
 test('the list stands under one line of name, whole or cut short', async ({ page }) => {
   await page.setViewportSize({ width: 834, height: 1194 })
   const named = async (name: string) =>
@@ -246,20 +219,16 @@ test('the list stands under one line of name, whole or cut short', async ({ page
   }
 })
 
-// On 2026-12-10 the person opened the project at the foot of a long list, and its boards opened
-// below the edge: they scrolled for them, and now and then folded it again by mistake.
 test('a project opened at the foot of the list brings its boards into sight', async ({ page }) => {
   await page.setViewportSize(ipad)
   const made = async (name: string) =>
     (await post(page, '/api/projects', { name, parent: null })).project.id as string
   const board = async (name: string, project: string) =>
     (await post(page, '/api/sessions', { name, project })).session.id as string
-  // A project made later is listed higher: Branding goes in first to stand lowest.
   const branding = await made('Branding')
 
   for (const name of ['Logo', 'Promo', 'Landing page']) await board(name, branding)
 
-  // Bounded: enough folded projects above it to fill the list on an iPad and more.
   for (let n = 2; n <= 16; n++) await board(`Board ${n}`, await made(`Project ${n}`))
 
   const first = await board('Sketches', await made('Project 1'))
@@ -272,7 +241,6 @@ test('a project opened at the foot of the list brings its boards into sight', as
   const fold = region.getByRole('button', { name: 'Fold Branding' })
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
 
-  // Scrolled down to it, its name lies on the list's foot, as on the person's iPad.
   await region.evaluate((section) => section.scrollIntoView({ block: 'end' }))
   await expect(fold).toBeInViewport({ ratio: 1 })
 

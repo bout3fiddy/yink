@@ -1,6 +1,3 @@
-// Only as much of React as the hooks that hold a board's connection need, without a screen: state,
-// memos and effects, run again when something they depend on changed.
-
 type Deps = readonly unknown[] | undefined
 type Slot = { value?: unknown; deps?: Deps; end?: (() => void) | void }
 
@@ -9,7 +6,6 @@ let rendering: Mounted<unknown> | null = null
 class Mounted<T> {
   readonly slots: Slot[] = []
   at = 0
-  // Layout effects first, as React has it.
   readonly due: [(() => void)[], (() => void)[]] = [[], []]
   value: T | null = null
   private phase: 'idle' | 'due' | 'ended' = 'idle'

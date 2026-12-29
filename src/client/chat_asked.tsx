@@ -1,12 +1,3 @@
-// One agent asking another, in the asker's conversation, or, asked by an agent with none on
-// this board, in the conversation of the agent asked: one line on moss, like the line of
-// what an agent is doing. While the other agent has the question, the line holds the question
-// and says it waits. Once answered it folds to who asked whom; touched, it opens in place into
-// the question and the answer, each with its time, and a touch anywhere on it closes it. The
-// question and the answer are each set as an agent's answers are, headings, lists and tables
-// drawn, in a short window of its own that scrolls, so a long one is read a little at a time and
-// never runs down the whole chat.
-
 import { useCallback, useState, type KeyboardEvent, type MouseEvent, type UIEvent } from 'react'
 import { assert } from '../shared/assert'
 import { agent_tint } from './agent_color'
@@ -26,7 +17,6 @@ type Props = {
   actions?: AgentActions
 }
 
-// The asker's disc, and the asked agent's over its edge.
 function Pair({ by, to, agents }: { by: string; to: string; agents: readonly string[] }) {
   return (
     <span className="chat__asked-pair" aria-hidden="true">
@@ -40,7 +30,6 @@ function Pair({ by, to, agents }: { by: string; to: string; agents: readonly str
   )
 }
 
-// An agent by its name, with its board when that is another one.
 const named = (name: string, board: string | undefined) =>
   board === undefined ? name : `${name} of ${board}`
 
@@ -114,7 +103,6 @@ export function AskedLine({ asked, agents, time_of, actions }: Props) {
   )
 }
 
-// A touch on the open line closes it, unless it follows a link or ends choosing words to copy.
 function close_on_touch(close: () => void) {
   return (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element
@@ -127,15 +115,12 @@ function close_on_touch(close: () => void) {
   }
 }
 
-// The answer, or the question, as an agent's answers are set, in a window a few lines tall
-// that scrolls; it fades at its foot while there is more below.
 function Said({ label, text }: { label: string; text: string }) {
   const [more, more_set] = useState(true)
   const scrolled = (event: UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
     more_set(scrollTop + clientHeight < scrollHeight - 2)
   }
-  // Measured once, as it opens: after that only scrolling changes what is below.
   const measured = useCallback((element: HTMLDivElement | null) => {
     if (element) more_set(element.scrollHeight > element.clientHeight + 2)
   }, [])

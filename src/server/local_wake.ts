@@ -74,8 +74,6 @@ function response(bytes: Buffer, session: string, id: string): WakeResult {
 const unavailable = { kind: 'not_started', reason: 'unavailable' } as const
 const unsafe = { kind: 'not_started', reason: 'endpoint' } as const
 
-// The caller's synchronous prepare commits the attempt *after* connect and *before* any bytes.
-// From that point no socket outcome, except one complete correlated response, proves delivery.
 export function receiver_send(
   name: string,
   session: string,

@@ -1,7 +1,3 @@
-// What stands on a board that a page shows, beside plain drawing: things a person uses where they
-// stand. They come while the page is open, from another device or from an agent, and are tapped,
-// dragged and left again. The steps know nothing of what each is for.
-
 import { feature_names, features } from '../../../shared/features'
 import { Canvas, deeds } from '../../pen/drawing'
 import { kind_records, kind_some } from '../../pen/kinds'
@@ -25,7 +21,6 @@ import { board_of, page_shown, devices } from './pages'
 
 const came_ms_max = 10_000
 
-// Somebody else puts something there, in what this page shows. Gives the names of its shapes.
 async function things_put(
   world: World, prng: Prng, board: string, page: Page | null, only: string | null = null,
 ): Promise<string[]> {
@@ -65,7 +60,6 @@ const comes: Step = {
     const page = page_there(world, prng)
     if (page === null) return
     const came = await things_put(world, prng, board_of(page)!, page)
-    // Whoever sees it come mostly tries it at once.
     if (!world.calm && !page.program.gone && prng.chance(0.6)) {
       await settled(world, prng.between(200, 2000))
       await used(world, prng, page, came)
@@ -73,14 +67,12 @@ const comes: Step = {
   },
 }
 
-// An agent of the board, or one that joins it now, adds to what the page shows.
 const agent_adds: Step = {
   name: 'an agent changes a board on a screen', weight: 3, calm: true,
   run: async (world, prng) => {
     const page = page_there(world, prng)
     const board = page === null ? null : board_of(page)
     if (board === null || board === 'default' || !world.serving()) return
-    // Runs without the part that has agents.
     if (world.mac.stand_at(session_file) === undefined) return
     const there = [...ledger_of(world).agents.values()].filter((agent) =>
       agent.board === board && agent.ended_ms === null)
@@ -93,7 +85,6 @@ const agent_adds: Step = {
   },
 }
 
-// Some have switched on what a build leaves off (src/shared/features.ts).
 async function features_first(world: World, prng: Prng): Promise<void> {
   if (!prng.chance(0.5)) return
   for (const name of feature_names) {
@@ -109,7 +100,6 @@ async function board_begun(world: World): Promise<string | undefined> {
   return answer.json?.session?.id
 }
 
-// A board where an agent has worked for a while: what it drew, and what it left for later.
 async function worked_before(world: World, prng: Prng): Promise<void> {
   const board = await board_begun(world)
   if (board === undefined || world.mac.stand_at(session_file) === undefined) return
@@ -125,26 +115,21 @@ async function worked_before(world: World, prng: Prng): Promise<void> {
   }
 }
 
-// People open pages on a computer where Yink was used before.
 export async function things_first(world: World): Promise<void> {
   const prng = prng_named(world.seed, 'things on the first board')
   await features_first(world, prng)
   if (prng.chance(0.7)) await things_put(world, prng, 'default', null)
   if (prng.chance(0.75)) await worked_before(world, prng)
-  // One that is full of plain notes and nothing else.
   if (prng.chance(0.2)) {
     const board = await board_begun(world)
     if (board !== undefined) await things_put(world, prng, board, null, 'crowd')
   }
 }
 
-// The buttons and marks that stand over the board, by its shapes or in them. Those that are there
-// whatever is on it are pressed like any other of the page.
 const parts_on = (hand: Hand): Element[] => hand.pressables().filter((one) =>
   one.closest('.tl-container') !== null &&
   !one.matches('.strip__button,a,[class^="tl-watermark"] *'))
 
-// What runs in a frame of its own, once the page lets the presses through to it.
 async function pressed_within(world: World, prng: Prng, hand: Hand): Promise<void> {
   const frames = [...hand.document.querySelectorAll('iframe')].map(frame_of)
     .filter((frame) => frame !== null)
@@ -153,7 +138,6 @@ async function pressed_within(world: World, prng: Prng, hand: Hand): Promise<voi
   await hand.act(() => void pick(prng, frames).press((count) => prng.below(count)))
 }
 
-// The whole drawing is brought into sight, by the button that does so.
 export async function all_seen(world: World, hand: Hand, kind: Pointer): Promise<void> {
   const button = hand.pressables().find((one) => one.getAttribute('aria-label') === 'Fit drawing')
   if (button === undefined) return
@@ -162,8 +146,6 @@ export async function all_seen(world: World, hand: Hand, kind: Pointer): Promise
   await settled(world, 800)
 }
 
-// A tool pressed again is put down. With nothing in the hand, a finger or the mouse moves, taps and
-// starts what is drawn; with a tool it draws over it.
 export async function hand_emptied(world: World, hand: Hand, kind: Pointer): Promise<void> {
   const held = hand.pressables().find((one) =>
     one.matches('.strip__button[aria-pressed="true"]'))
@@ -173,12 +155,10 @@ export async function hand_emptied(world: World, hand: Hand, kind: Pointer): Pro
   await settled(world, 300)
 }
 
-// What came last, when it is given, is used more than the rest of the drawing.
 async function used(
   world: World, prng: Prng, page: Page, came: readonly string[] = [],
 ): Promise<void> {
   const hand = new Hand(world, page)
-  // Whoever has a Pencil mostly writes with it, and uses a finger for this.
   const kind: Pointer = page.device.touch && prng.chance(0.5) ? 'touch' : pointer_some(page, prng)
   const count = prng.between(2, 7)
   if (prng.chance(0.7)) await hand_emptied(world, hand, kind)
@@ -199,7 +179,6 @@ async function used(
       await settled(world, prng.between(50, 1500))
       continue
     }
-    // Often the same once more: what was started is played with, and stopped.
     if (one === null || !one.isConnected || prng.chance(0.6)) {
       const all = what === 'paper' ? [] : what === 'part' ? parts_on(hand) : shapes()
       one = all.length > 0 ? pick(prng, all) : canvas

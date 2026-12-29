@@ -1,6 +1,3 @@
-// What happy-dom's elements have not, or do otherwise than Safari's. Its classes are shared by all
-// windows, so this is done once, and each asks the window it is in.
-
 import type { DomModule, PageWindow } from './dom'
 import { films_fill_in } from './films'
 import type { Layout } from './layout'
@@ -75,7 +72,6 @@ export function elements_fill_in(dom: DomModule): void {
   files_fill_in(dom)
 }
 
-// Pressed, a field for files asks the person which: the system shows them theirs.
 function files_fill_in(dom: DomModule): void {
   const { HTMLInputElement } = dom as Any
   const { dispatchEvent } = HTMLInputElement.prototype
@@ -89,8 +85,6 @@ function files_fill_in(dom: DomModule): void {
   }
 }
 
-// A dialog that is opened over the whole page takes the keyboard: what in it can have it first, or
-// else itself. Once it is closed, what had the keyboard before has it again.
 function dialogs_fill_in(dom: DomModule): void {
   const { HTMLDialogElement, HTMLElement } = dom as Any
   const { showModal, close } = HTMLDialogElement.prototype
@@ -114,7 +108,6 @@ function dialogs_fill_in(dom: DomModule): void {
   }
 }
 
-// Only what can hold the keyboard takes it.
 function focus_fill_in(HTMLElement: Any): void {
   const { focus } = HTMLElement.prototype
   HTMLElement.prototype.focus = function (this: Any, ...given: unknown[]) {
@@ -122,7 +115,6 @@ function focus_fill_in(HTMLElement: Any): void {
   }
 }
 
-// The runtime's own says nothing of where it was thrown.
 function no_pointer(): DOMException {
   const error = new DOMException('The object can not be found here.', 'NotFoundError')
   const { stack = '' } = new Error()
@@ -130,7 +122,6 @@ function no_pointer(): DOMException {
   return error
 }
 
-// A pointer held by an element is let go when it lifts, and the element is told of both.
 function capture_fill_in(Element: Any): void {
   const { setPointerCapture, releasePointerCapture } = Element.prototype
   const tell = (element: Any, name: string, pointerId: number) => {
@@ -166,7 +157,6 @@ function capture_fill_in(Element: Any): void {
   }
 }
 
-// Pictures come over the run's network, and say when they are here.
 function loads_fill_in(dom: DomModule): void {
   const { HTMLImageElement } = dom as Any
   getters(HTMLImageElement.prototype, {

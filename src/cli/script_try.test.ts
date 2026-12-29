@@ -1,8 +1,3 @@
-// A script tried on the Mac before it goes on the board. Goal: it runs in the harness a screen
-// uses, on a clock of its own, against the scene with the agent's edit laid over it, hears taps
-// and drags as a screen tells them, and every call, refusal and error comes back in order. A
-// script that is only in the scene is never run.
-
 import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -36,7 +31,6 @@ const shape = (id: string, x: number, meta: Json = {}, extra: Json = {}): Json =
 })
 const page = { id: 'page:page', typeName: 'page', name: 'Page 1', index: 'a1', meta: {} }
 
-// The knob has no words: it is found by the name the agent gave it.
 const knob_drag = `
 let knob
 board.on('scene', (shapes) => {
@@ -88,7 +82,6 @@ test('a script finds a shape by its name, answers a drag, poses, edits and throw
   expect(tried.calls[4]).toMatchObject({ result: { ok: true } })
   expect(tried.calls[5]).toMatchObject({ text: 'kept' })
 
-  // The scene told after the edit has settled has the knob where it was let go.
   expect(tried.calls[7]).toMatchObject({ text: 'at 160' })
   expect(tried.errors).toEqual([{ ms: 2000, message: 'tapped' }])
   expect(tried.summary.seconds).toBe(2)
@@ -148,7 +141,6 @@ board.on('scene', async (shapes) => {
   expect(tried.summary).toMatchObject({ ended: null, seconds: 1, refused: 3 })
 })
 
-// Scripts' Locked: a shape in a locked group is locked, as the board counts it (edit_apply).
 test('an edit reaching into a locked group is refused here as on the board', async () => {
   const group = (id: string, parentId: string, isLocked: boolean): Json => ({
     ...shape(id, 0, { name: id.slice(6) }, { type: 'group', parentId, isLocked }),
@@ -174,8 +166,6 @@ board.on('scene', async (shapes) => {
   expect(drawing.records.get('shape:leaf')?.x).toBe(0)
 })
 
-// Scripts' Held: a group moved goes with all it holds, so a lock inside it refuses the move. Its
-// own props alone still change.
 test('a group holding a locked shape is not moved here, as on the board', async () => {
   const drawing = drawing_of([
     page,
@@ -192,8 +182,6 @@ board.on('scene', async () => {
   expect(drawing.records.get('shape:group')?.x).toBe(0)
 })
 
-// Scripts' Held: removing a shape drops bindings to it, so a locked arrow bound to it refuses
-// the removal (#183).
 test('a target of a locked arrow is not removed here, as on the board', async () => {
   const drawing = drawing_of([
     page,
@@ -214,7 +202,6 @@ board.on('scene', async () => {
   expect(drawing.records.has('shape:target')).toBe(true)
 })
 
-// Scripts' Held: however deep the target is in what goes (#189), and only for the lock's sake.
 test.each([true, false])('66 groups down, arrow locked: %s, as on the board', async (isLocked) => {
   const groups = Array.from({ length: 66 }, (_, n) => ({
     ...shape(`shape:g${n}`, 0, {}, { type: 'group', parentId: n ? `shape:g${n - 1}` : page.id }),
@@ -239,7 +226,6 @@ board.on('scene', async () => {
   expect(drawing.records.has('shape:target')).toBe(isLocked)
 })
 
-// A shape on another page is not the script's to change, though it knows its id.
 test('a shape on another page is not changed here, as on the board', async () => {
   const drawing = drawing_of([
     page,
@@ -257,7 +243,6 @@ board.on('scene', async () => {
   expect(drawing.records.get('shape:away')?.x).toBe(0)
 })
 
-// As on the board (labels_take): the limit is on how many shapes a run labels, not how often.
 test('a script at its limit of labels changes those it holds, and adds none', async () => {
   const labelling = `
 board.on('scene', () => {
@@ -272,7 +257,6 @@ board.on('scene', () => {
   expect(tried.refused[0]?.why).toBe('at most 64 labels at once')
 })
 
-// Whole records, as a scene file has them: tldraw checks a shape whole once its props change.
 const whole = (id: string, type: string, props: Json): Json => ({
   ...shape(id, 0, { name: id.slice(6) }),
   type,
@@ -375,7 +359,6 @@ test('the command tries the script in an edit file, and never one only in the sc
   expect(refused.json.message).toContain('is not run here')
   expect(refused.json.calls).toBeUndefined()
 
-  // The same program from a file of the agent's own, on the shape that carries the old one.
   const own = path.join(root, 'own.js')
   fs.writeFileSync(own, "board.on('scene', (s) => board.label('shape:old', s.length + ' shapes'))")
   const ran = await cli('--scene', scene, '--edit', edit, '--shape', 'shape:old', '--source', own)
@@ -383,8 +366,6 @@ test('the command tries the script in an edit file, and never one only in the sc
   expect(ran.json).toMatchObject({ code: 'script_tried', calls: [{ text: '3 shapes' }] })
 }, 15_000)
 
-// An agent writes the edit file once, for both commands: what whiteboard-edit takes, a record
-// with only what it needs and an update of only what changes, is what is tried here.
 test('the edit file is read as whiteboard-edit reads it: short and partial records', async () => {
   const kept = shape('shape:kept', 0, { name: 'kept' })
   const scene = file('short-scene.json', { session: 'x', base_sequence: 1, records: [page, kept] })
@@ -404,13 +385,11 @@ test('the edit file is read as whiteboard-edit reads it: short and partial recor
   expect(ran.code).toBe(0)
   expect(ran.json).toMatchObject({ code: 'script_tried', calls: [{ text: '30 80 geo page:page' }] })
 
-  // One whiteboard-edit refuses is refused here with the same words, naming the update.
   const unhashed = { adds: [], updates: [{ record: { id: 'shape:kept' } }], deletes: [] }
   const no_hash = file('no-hash.json', unhashed)
   const refused = await cli('--scene', scene, '--edit', no_hash, '--shape', 'shape:kept')
   expect(refused.json.message).toContain('update 1 (shape:kept) needs a record and a base_hash')
 
-  // Non-list adds/updates report the board parser's usage refusal instead of throwing TypeError.
   for (const bad of [{ adds: {}, updates: [] }, { adds: [], updates: {} }, ['not-an-object']]) {
     const bad_edit = file('bad-edit.json', bad)
     const rejected = await cli('--scene', scene, '--edit', bad_edit, '--shape', 'shape:kept')
@@ -442,7 +421,6 @@ test('living sketches run in script-try with --tap coords, styled paths and opac
     session: 'x', base_sequence: 1, records: [page, shape('shape:other', 10), scene_sketch],
   })
 
-  // A living sketch only in the scene file is never executed.
   const nope = await cli('--scene', scene, '--shape', 'shape:scene-cap')
   expect(nope.code).toBe(1)
   expect(nope.json.message).toContain('is not run here')
@@ -511,7 +489,6 @@ test('script-try defaults omitted lists and passes visual bounds for draw stroke
       },
     },
   }
-  // Omit updates and deletes, matching whiteboard-edit.
   const edit = file('draw-edit.json', { base_sequence: 1, adds: [cap] })
   const ran = await cli(
     '--scene', scene, '--edit', edit, '--shape', 'shape:new-cap', '--seconds', '1',
@@ -555,7 +532,6 @@ test('a gathering sketch sees marks drawn inside its area, as a screen gathers t
       },
     },
   }
-  // A mark the agent adds in the edit file is a mark drawn while the sketch runs.
   const drawn = { ...mark('shape:new-drawn', 200), typeName: undefined, index: undefined }
   const edit = file('gather-edit.json', { base_sequence: 1, adds: [cap, drawn] })
   const touches = file('gather-touches.json', [{ at: 0.2, tap: 'shape:new-drawn' }])
@@ -603,8 +579,6 @@ test('large non-ASCII results cross child output chunks without corruption', asy
 test('cancelled timers leave the heap without spending turns or scrambling order', async () => {
   const runner = shape('shape:runner', 0)
   const source = `
-    // Heap indices 0..6: removing 200 (idx 3) sifts 30 up above 100, then removing 30
-    // with 500 at the end sifts 500 down past 100.
     const ordered = [10, 100, 20, 200, 300, 25, 30]
     const handles = ordered.map((ms) =>
       setTimeout(() => board.label('shape:runner', 't:' + ms), ms),

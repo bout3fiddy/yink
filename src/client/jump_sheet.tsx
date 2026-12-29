@@ -1,7 +1,3 @@
-// Fast jumper (jump_sheet.tsx): Command-K or one tap from Home or any board opens a flat
-// filter over boards and agent chats. Choosing a board calls board_home_hold so it opens
-// straight to the last view instead of stopping at Board Home.
-
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { agent_open } from './agent_open'
 import { AgentDisc } from './agent_disc'

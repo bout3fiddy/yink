@@ -19,7 +19,6 @@ import {
 
 test.use({ viewport: ipad_portrait, hasTouch: true, deviceScaleFactor: 2 })
 
-// Read the mounted editor, not a test-only selection or a production window global.
 async function state(page: Page) {
   return (await canvas_editor(page)).evaluate((editor) => {
     const { x, y, z } = editor.getCamera()
@@ -67,8 +66,6 @@ async function navigate(page: Page) {
   }
 }
 
-// The canvas paints a selection's outline on its own layer over the drawing. How much of that
-// layer is painted: none of it with nothing selected.
 function outline_painted(page: Page): Promise<number> {
   return page.locator('canvas.tl-canvas-overlays').evaluate((canvas: HTMLCanvasElement) => {
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
@@ -125,7 +122,6 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
       const geometry = await artwork.getAttribute('d')
       expect(geometry).toBeTruthy()
 
-      // Moving the camera without a dismissal must keep a deliberate selection.
       await navigate(page)
       expect((await state(page)).ids).toEqual(selected)
       await expect.poll(() => outline_painted(page)).toBeGreaterThan(0)
@@ -137,13 +133,11 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
         await pen.tap()
         expect((await state(page)).ids).toEqual(selected)
 
-        // A stroke, even starting on blank space with a selection, still belongs to the pen.
         await stroke(page, blank, { x: 10, y: -8 })
         expect((await state(page)).shapes).toBe(before.shapes + 2)
         await page.getByRole('button', { name: 'Undo', exact: true }).tap()
         expect((await state(page)).ids).toEqual(selected)
 
-        // A lost release is not a dismissal. The next tip starts its own blank tap.
         await page.evaluate(() => {
           window.addEventListener('pointerup', (event) => event.stopPropagation(), {
             capture: true,

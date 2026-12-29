@@ -1,8 +1,3 @@
-// Who made a thing is said rightly. The run knows who sent each word and each name of a thing: a
-// thing in a list whose words came from agents alone, or from guests alone, is theirs. Where its
-// place names such makers at all, it must not hold there what the person’s own things hold. Which
-// field names the maker is learnt from what stands in it, in each kind of place on its own.
-
 import { Program } from '../../outside/program'
 import { place_key } from '../../world/moves'
 import type { Person } from '../../world/person'
@@ -14,35 +9,24 @@ type Maker = 'you' | 'agent' | 'guest' | 'nobody known'
 type Scalar = string | number | boolean | null
 type Fields = ReadonlyMap<string, Scalar>
 export type Thing = { readonly at: string; readonly fields: Fields }
-// What the person’s own things hold in a field, and which others’ things it named the maker of.
 type Field = { readonly own: Set<Scalar>; readonly names: Set<Maker> }
-// Of one kind of place: how many things of the person’s own were seen, and what fields there are.
 type Kind = { own: number; readonly fields: Map<string, Field> }
 
 class Known {
-  // Who sent each marked word, and each name of a thing.
   readonly senders = new Map<string, Set<Maker>>()
-  // The members of boards that sent it, as whom agents work there.
   readonly members = new Map<string, Set<string>>()
-  // What each member is called.
   readonly labels = new Map<string, string>()
-  // Names that somebody gave to a thing. The board gives names as well, which others then repeat.
   readonly given = new Set<string>()
-  // The names and ids of agents and guests.
   readonly others = new Map<string, Maker>()
   readonly places = new Map<string, Kind>()
-  // The fields in which such makers were named, wherever that was: what is empty under the same
-  // name in another place names nobody.
   readonly words = new Set<string>()
 }
 const known_of = new WeakMap<World, Known>()
 const depth_max = 8
-// These say by themselves that it is the person.
 const the_person = new Set<Scalar>(['person', 'owner', 'you', 'user'])
 const called = { you: 'the person', agent: 'an agent', guest: 'a guest', 'nobody known': '' }
 const rule = 'who made a thing is said rightly'
 
-// A board has such a name too. Everybody names it, so it says nothing of who made a thing there.
 const is_board = /^[0-9a-f]{16}$/
 const id_named = /(^|[ _])(id|key|take|event)$/
 const quoted = /"([\w:-]{8,64})"/g
@@ -59,7 +43,6 @@ function sent(known: Known, word: string, maker: Maker, member: string | null): 
   known.members.set(word, (known.members.get(word) ?? new Set()).add(member))
 }
 
-// An agent’s program that says no member may be the person’s: the board cannot know better.
 function maker_of(by: Person, member: string | null): Maker {
   if (by.kind === 'you' || by.kind === 'guest') return by.kind
   return by.kind === 'agent' && member !== null ? 'agent' : 'nobody known'
@@ -78,7 +61,6 @@ export function makers_told(world: World, by: Person, member: string | null, tex
 
 const inner = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
-// A list by the names of what is in it.
 const is_map = (value: Record<string, unknown>) => {
   const names = Object.keys(value)
   return names.length > 0 && names.every((name) => /\d|:/.test(name))
@@ -93,8 +75,6 @@ function opened(value: unknown): unknown {
   }
 }
 
-// Every thing that stands in a list, with all that is said of it, but not of what it holds in lists
-// of its own: these are things as well.
 export function things_in(at: string, value: unknown): Thing[] {
   const found: Thing[] = []
   const list = (place: string, all: readonly unknown[], depth: number) => {
@@ -126,7 +106,6 @@ export function things_in(at: string, value: unknown): Thing[] {
   return found
 }
 
-// Whoever alone sent its words and its own names. Null when that is nobody, or more than one.
 function made_by(world: World, known: Known, { fields }: Thing): Maker | null {
   const makers = new Set<Maker>()
   let theirs = false
@@ -138,7 +117,6 @@ function made_by(world: World, known: Known, { fields }: Thing): Maker | null {
       for (const one of known.senders.get(word) ?? ['nobody known' as const]) makers.add(one)
     }
     if (id_named.test(name)) for (const one of known.senders.get(value) ?? []) makers.add(one)
-    // A name somebody gave may stand behind a word of Yink's, such as in `play:<name>`.
     const [, behind] = /^[a-z_]+:(.+)$/.exec(value) ?? []
     for (const one of known.senders.get(behind ?? '') ?? []) makers.add(one)
   }
@@ -149,7 +127,6 @@ function made_by(world: World, known: Known, { fields }: Thing): Maker | null {
 const here = (value: Scalar | undefined): Scalar =>
   value === undefined || value === '' ? null : value
 
-// Those who are there besides the person, as Yink itself lists them.
 function others_learn(known: Known, { at, fields }: Thing): void {
   const [, list] = / (members|guests)$/.exec(at) ?? []
   if (list === undefined) return
@@ -166,7 +143,6 @@ function learn(known: Known, { at, fields }: Thing, maker: Maker): void {
   known.places.set(at, kind)
   for (const name of fields.keys()) {
     if (kind.fields.has(name)) continue
-    // None of those before had it.
     kind.fields.set(name, { own: new Set(kind.own > 0 ? [null] : []), names: new Set() })
   }
   if (maker === 'you') kind.own += 1
@@ -182,7 +158,6 @@ function learn(known: Known, { at, fields }: Thing, maker: Maker): void {
   }
 }
 
-// As whom the agents that sent a thing work: the names of these very members.
 function names_of(known: Known, fields: Fields): Set<Scalar> {
   const members = [...fields.values()].flatMap((value) => typeof value !== 'string' ? []
     : [value, ...value.match(/zq[0-9a-z]{8}/g) ?? []]
@@ -190,14 +165,11 @@ function names_of(known: Known, fields: Fields): Set<Scalar> {
   return new Set(members.flatMap((id) => [id, known.labels.get(id) ?? id]))
 }
 
-// Whether a value says that it is the person: nobody else is named, or they are.
 const is_person = (value: Scalar): boolean => value === null || the_person.has(value) ||
   (typeof value === 'string' && /\bada\b/i.test(value))
 
-// Names who is to answer, and nobody until one takes it.
 const names_answerer = /^\/api\/latest\S* asks\b/
 
-// What the person’s things hold in each field is learnt first, then all others’ are held to it.
 export function makers_look(world: World, at: string, value: unknown): void {
   const known = known_get(world)
   const all = things_in(at, value)
@@ -211,17 +183,14 @@ export function makers_look(world: World, at: string, value: unknown): void {
 function held_to(world: World, known: Known, { at, fields }: Thing, maker: Maker): void {
   const place = known.places.get(at)!
   if (place.own === 0 || names_answerer.test(at)) return
-  // Its maker is named in another field.
   const called_so = maker === 'agent' ? names_of(known, fields) : new Set<Scalar>([maker])
   if ([...fields.values()].some((value) => called_so.has(value))) return
-  // Or it is marked as an agent’s or a guest’s, without saying whose.
   if ([...fields].some(([name, value]) => value === true && name.includes(maker))) return
   for (const [name, { own, names }] of place.fields) {
     const value = here(fields.get(name))
     const nobody = value === null && known.words.has(`${maker} ${name}`)
     if (!names.has(maker) && !the_person.has(value) && !nobody) continue
     if (!is_person(value) || !own.has(value) || known.others.has(value as string)) continue
-    // The person is always called the same, or not named at all.
     if ([...own].some((one) => one !== value && !known.others.has(one as string))) continue
     if (value === null && own.size > 1) continue
     world.finding(rule, `made by ${called[maker]}, and said to be the person’s: ${at} ${name}`,
@@ -230,13 +199,11 @@ function held_to(world: World, known: Known, { at, fields }: Thing, maker: Maker
   }
 }
 
-// Under which names a maker is said anywhere, and what stands there for the person or for others.
 export function maker_fields(world: World): { name: string; values: Scalar[] }[] {
   const { places, others } = known_get(world)
   const found = new Map<string, Set<Scalar>>()
   for (const { fields } of places.values()) for (const [path, { own, names }] of fields) {
     if (names.size === 0) continue
-    // A maker may be said by one word or by a few that stand together.
     for (const name of path.split(' ')) {
       found.set(name, new Set([...found.get(name) ?? [], ...own, ...others.keys()]))
     }

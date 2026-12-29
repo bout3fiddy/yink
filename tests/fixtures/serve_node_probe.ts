@@ -1,6 +1,3 @@
-// Run on Node by src/runtime/node.test.ts: the Node server tried as a stranger on the network
-// would try it. Prints what it found as one line of JSON; a crash of the server is its exit.
-
 import net from 'node:net'
 import { serve_node } from '../../src/runtime/serve_node'
 import { relay_upload } from './relay_upload'
@@ -9,7 +6,6 @@ await relay_upload()
 
 const idle_ms = 300
 const body_bytes_max = 1024
-// A certificate the test made, for the https server; its WebSocket is let past its trust.
 const tls = JSON.parse(process.env.PROBE_TLS!) as { cert: string; key: string }
 
 let [upgrade_aborted, live_signal] = [false, null as AbortSignal | null]
@@ -71,7 +67,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-// What the server says to `text`, and whether it closes the connection itself within `wait_ms`.
 function exchange(
   text: string,
   wait_ms: number,
@@ -94,7 +89,6 @@ function exchange(
   })
 }
 
-// A refused upgrade, read and then reset by its peer; and one reset while its route still works.
 async function resets(): Promise<void> {
   for (let round = 0; round < 5; round++) {
     await new Promise<void>((resolve) => {
@@ -119,7 +113,6 @@ function status(said: string): string {
 }
 
 await resets()
-// An upgrade with a body still to come: Node hands over no connection, and the process ended.
 await exchange(upgrade_text('/x', 'websocket', ['Content-Length: 1']), 200)
 await exchange(upgrade_text('/x', 'websocket', ['Transfer-Encoding: chunked']), 200)
 const alive = (await fetch(`http://127.0.0.1:${port}/`)).status
@@ -137,7 +130,6 @@ const stalled = await exchange(
   idle_ms * 4,
 )
 
-// Stopped with a body stalled, an upgrade its route never answers and a live socket, it stops.
 const holders = [net.connect(port, '127.0.0.1'), net.connect(port, '127.0.0.1')]
 for (const holder of holders) holder.on('error', () => undefined)
 holders[0]!.write('POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 500\r\n\r\nabc')
@@ -149,8 +141,6 @@ await server.stop(true)
 const stop_ms = Date.now() - stop_began
 live.close()
 
-// On https, a connection that never finishes its handshake is closed when silent, and holds no
-// stop open, as a certificate's rotation stops the server to start it again.
 const secure = await probe_serve(true)
 const secure_live = await open(`wss://127.0.0.1:${secure.port}/live`)
 secure_live.close()

@@ -1,12 +1,3 @@
-// What the list of boards shows right after a board's name, and after a folded project's: a tally
-// of what waits there, in the order it came. Each answer not yet read on this device is a short
-// evergreen stroke, each question an agent waits on the person to answer an amber one, and every
-// fifth is tied across the four before it. Past ten it says the number instead, amber while any
-// question waits. While an agent works, a sprout stroke is drawn after them over and over, and
-// the answer it brings stands in its place. Drawn here, moved only by `rail_mark.css`, so a
-// reader who asked for stillness sees the strokes drawn. The words are said by the row or the
-// heading the tally sits in (`mark_words`).
-
 import './rail_mark.css'
 import { assert } from '../shared/assert'
 import type { Tally } from './chat_lanes'
@@ -15,16 +6,12 @@ export type { Tally }
 
 export const tally_none: Tally = { marks: [], more: false }
 
-// Past this many marks the tally says their number.
 export const tally_strokes_max = 10
 
-// One stroke's place in a tally of strokes, and how wide that many strokes are, all in pixels:
-// four strokes a hand's width apart, then the fifth across them, and room before the next five.
 const stroke_pitch = 6
 const gate_pitch = 32
 const tally_height = 16
 
-// Where a stroke begins and ends, from the foot: the nib lands where it begins.
 type Stroke = readonly [x1: number, y1: number, x2: number, y2: number]
 
 export function tally_stroke(index: number): Stroke {
@@ -48,8 +35,6 @@ export function tally_width(strokes: number): number {
   return last % 5 === 4 ? gate + 27 : gate + 1 + (last % 5) * stroke_pitch + 5
 }
 
-// What the tally shows: its strokes, or past ten their number, and whether that number is
-// amber because a question waits.
 export type TallyShown =
   | { readonly kind: 'strokes'; readonly marks: Tally['marks'] }
   | { readonly kind: 'number'; readonly count: string; readonly asks: boolean }
@@ -63,7 +48,6 @@ export function tally_shown(tally: Tally): TallyShown {
   return { kind: 'number', count: `${marks.length}${more ? '+' : ''}`, asks }
 }
 
-// Several boards' tallies as one, for the project that holds them: each in its own order.
 export function tally_sum(tallies: readonly Tally[]): Tally {
   const marks = tallies.flatMap((tally) => tally.marks)
   return { marks, more: tallies.some((tally) => tally.more) }
@@ -129,7 +113,6 @@ export function RailMark({ tally, working }: MarkProps) {
   )
 }
 
-// A board's row says too whether an agent is there, as its dot shows (`.rail__listening`).
 export function mark_words({ tally, working, listening, sleeping }: WordsProps): string {
   const answers = tally.marks.filter((kind) => kind === 'answer').length
   const questions = tally.marks.length - answers

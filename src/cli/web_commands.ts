@@ -1,8 +1,3 @@
-// Read-only sandboxed web research commands powered by blood-browser:
-//   yink web-search --query <text> [--limit <n>] [--search-url <url>] [--timeout <ms>] [--json]
-//   yink web-read --url <url> [--selector <css>] [--limit <chars>] [--no-js] [--timeout <ms>]
-//   yink web-shot --url <url> --out <path> [--full-page] [--viewport <WxH>] [--timeout <ms>]
-
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -113,8 +108,6 @@ type Scratch =
   | { readonly ok: true; readonly dir: string }
   | { readonly ok: false; readonly outcome: Outcome }
 
-// A temp folder that cannot be created, resolved or written is an ordinary disk failure: the
-// command reports it as an outcome instead of letting the raw filesystem error escape.
 function scratch_failure(err: unknown): Outcome {
   const reason = err instanceof Error ? err.message : String(err)
   return failure('web_failed', sentence(`Could not prepare the web scratch folder: ${reason}`), {
@@ -138,7 +131,6 @@ function scratch_create(): Scratch {
   }
 }
 
-// Detects client-side SPA crash screens or near-empty JS renders so web-read can retry --no-js.
 export function looks_like_spa_failure(markdown: string): boolean {
   const trimmed = markdown.trim()
   if (trimmed.length >= 300) return false
@@ -146,7 +138,6 @@ export function looks_like_spa_failure(markdown: string): boolean {
   return spa_crash_patterns.some((pattern) => pattern.test(trimmed))
 }
 
-// Detects when --main-only clipped an event grid/directory down to a single card or cookie modal.
 export function looks_like_clipped_main(markdown: string): boolean {
   const trimmed = markdown.trim()
   if (trimmed.length < 600) return true
@@ -154,7 +145,6 @@ export function looks_like_clipped_main(markdown: string): boolean {
   return false
 }
 
-// Parses DuckDuckGo rendered Markdown into structured search results, skipping DDG chrome/nav.
 export function ddg_markdown_parse(markdown: string, limit: number): SearchHit[] {
   const lines = markdown.split(/\r?\n/)
   const hits: SearchHit[] = []

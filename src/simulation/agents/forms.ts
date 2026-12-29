@@ -1,7 +1,3 @@
-// Answers that end with questions, in every form agents write them. Yink tells them of one
-// ("Asks:", then a numbered line each, src/cli/whiteboard_directives.ts); others come near it.
-// What was asked is kept, to be compared with what the person is shown and what comes back.
-
 import { pick } from '../outside/chance'
 import type { Program } from '../outside/program'
 import type { Prng } from '../prng'
@@ -11,22 +7,16 @@ import { untroubled } from './untroubled'
 
 export type Asked = {
   readonly text: string
-  // The one word of it that stands nowhere else.
   readonly word: string
-  // What it may be answered with: none for a yes or no.
   readonly choices: readonly string[]
 }
 
 export type Form = {
   readonly board: string
-  // As Yink told the agent to write it.
   readonly told: boolean
   readonly questions: readonly Asked[]
-  // What the answer says, given its own words.
   text(plain: string): string
-  // Whether nothing went wrong since it was thought of.
   readonly well: () => boolean
-  // Once an agent answered in it.
   said: { readonly agent: Agent; readonly program: Program; readonly ids: readonly string[] } | null
 }
 

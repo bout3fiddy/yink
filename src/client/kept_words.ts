@@ -1,6 +1,3 @@
-// A prompt write compares its base with the words on disk. A blur or another
-// idle timeout can arrive while a write is on the wire. Let that write supply
-// the next base before sending the most recent edit.
 type Keep = (text: string, base: string) => Promise<string | null>
 export type Kept =
   | { phase: 'saved' | 'typed' | 'writing' }

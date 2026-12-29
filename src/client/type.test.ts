@@ -1,8 +1,3 @@
-// The type system holds (type.css): the font says who is speaking. Only type.css names a
-// typeface or a size; every other stylesheet asks for a role and may change only its weight
-// to 400, 600 or 700. The serif is kept to what waits on the person, nothing is italic but a
-// comment in code, and no label is tracked or set in capitals.
-
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -28,7 +23,6 @@ const waits = new Set([
 
 type Declaration = { sheet: string; selector: string; property: string; value: string }
 
-// Every declaration of every innermost rule, with its selector.
 function declarations(sheet: string, text: string): Declaration[] {
   const bare = text.replace(/\/\*[\s\S]*?\*\//g, '')
   const found: Declaration[] = []
@@ -94,7 +88,6 @@ test('the serif is kept to what waits on the person', () => {
 })
 
 test('nothing is italic but a comment in code, and no label is tracked or in capitals', () => {
-  // The browser's own italic of em and i is taken away where the faces are set.
   const type = readFileSync(join(dir, 'type.css'), 'utf8')
   expect(type).toMatch(/:where\(em, i,[^)]*\):not\(\.tl-container \*\) \{\s*font-style: normal;/)
 

@@ -1,5 +1,3 @@
-// The commands for to-dos, for workflows and for who belongs to a board.
-
 import { pick } from '../outside/chance'
 import type { Given, Json, Makings } from './commands'
 import { bind, said } from './commands'
@@ -39,7 +37,6 @@ export const makings_work: Makings = {
       const { mark, text } = said(given, 'to-do', 80, given.board)
       return {
         args: [...bind(given), '--title', text, '--note', 'Do it. Then it is done.', '--json'],
-        // Only so many may wait at once.
         leaves: { mark, where: 'todos' }, works: false,
       }
     },
@@ -87,7 +84,6 @@ export const makings_work: Makings = {
       return {
         args: [...bind(given), '--id', one.id, ...what, '--json'],
         ...(said_new && { leaves: { mark, where: 'workflows' as const } }),
-        // One without a schedule has none to switch off.
         works: said_new,
         done: () => said_new && workflow_noted(given.world, one.id, mark.word),
       }
@@ -102,7 +98,6 @@ export const makings_work: Makings = {
       const key = prng.chance(0.4) ? `key-${prng.below(4)}` : null
       return {
         args: [...bind(given), '--id', one.id, ...(key === null ? [] : ['--key', key]), '--json'],
-        // One plays at a time.
         works: false,
         done: ({ run }: Json) => key !== null && workflow_played(given.world, one.id, key, run?.id),
       }
@@ -144,7 +139,6 @@ export const makings_work: Makings = {
       const label = pick(prng, ['Terminal', 'Otter', 'Badger', 'Heron', 'Stoat'])
       return {
         args: ['--session', board, '--label', label, '--out', out, '--json'],
-        // Names are taken once, and a board has room for so many.
         works: false,
         done: () => ledger_of(world).joined(out, board),
       }
@@ -184,8 +178,6 @@ export const makings_work: Makings = {
     make: (given) => {
       const { prng } = given
       const some = prng.below(3)
-      // Whoever goes on in a terminal links again with the file they had, or brings it as a proof
-      // for another.
       const files = [...given.world.mac.files.all()].map(({ file }) => file).filter((file) =>
         file.startsWith(`${given.cwd}/`) && /\/(owner|attached)-[^/]*\.binding$/.test(file))
       const kept = files.length > 0 && prng.chance(0.6) ? pick(prng, files) : null

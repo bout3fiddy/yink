@@ -1,7 +1,3 @@
-// A page within the page: a document of its own that may run scripts, reaches nothing of the page
-// around it, and speaks with it by messages alone. Yink runs there what somebody else wrote: the
-// scripts of a drawing and live components. Its text is run as it stands.
-
 import { probes } from '../yink/pack'
 import { canvas_fill_in } from './canvas'
 import type { PageWindow } from './dom'
@@ -20,7 +16,6 @@ const language = new Set([...names_language, 'btoa', 'atob', 'queueMicrotask'])
 const frames = new WeakMap<object, Frame>()
 export const frame_of = (element: object): Frame | null => frames.get(element) ?? null
 
-// Called whenever a frame's element gets a document, or is put into the page or taken out of it.
 export function frame_load(page: Page, element: HTMLIFrameElement): void {
   const html = element.isConnected ? element.getAttribute('srcdoc') ?? '' : ''
   const before = frames.get(element)
@@ -34,9 +29,7 @@ export function frame_load(page: Page, element: HTMLIFrameElement): void {
 }
 
 export class Frame {
-  // What others hold of it: a frame, with those in it by number.
   readonly outside: Record<string | number, unknown>
-  // The document in it, when it shows something.
   window: PageWindow | null = null
   private readonly inner: Frame[]
   private readonly heard = new Set<Heard>()
@@ -49,7 +42,6 @@ export class Frame {
     private readonly page: Page,
     readonly html: string,
     private readonly size: Size,
-    // The frame it is in, if any.
     private readonly above: Frame | null,
   ) {
     this.timers = beside_timers(page)
@@ -66,14 +58,12 @@ export class Frame {
     this.page.beside(() => this.ended || run())
   }
 
-  // The page itself is told as a browser tells it.
   private readonly tell_page = (data: unknown): void => this.post(() => {
     const { window } = this.page
     window.dispatchEvent(Object.assign(new window.Event('message'),
       { data, source: this.outside, origin: 'null' }))
   })
 
-  // What its scripts find as the page around them, and as the one around that.
   private readonly parent = {
     postMessage: (data: unknown) => {
       const { above } = this
@@ -95,7 +85,6 @@ export class Frame {
     for (const frame of this.inner) frame.start()
   }
 
-  // Any name its text uses is looked for here, and nowhere else.
   private scope(): object {
     const { page } = this
     const window = () => this.window
@@ -162,7 +151,6 @@ export class Frame {
     canvas_fill_in(window, (bytes, type) => new Blob([bytes as Uint8Array<ArrayBuffer>], { type }),
       (run) => void this.timers.set(run, 1, false))
     window.document.write(this.html.replace(script, ''))
-    // A script put into the document runs there and then.
     const { body } = window.document
     const append = body.append.bind(body)
     body.append = (...nodes) => {
@@ -175,7 +163,6 @@ export class Frame {
     return window
   }
 
-  // Presses a button in what it shows, or in what a frame in it shows. False when there is none.
   press(choose: (count: number) => number): boolean {
     const all = [...(this.window?.document.querySelectorAll('button') ?? [])]
     if (all.length === 0) return this.inner.some((frame) => frame.press(choose))

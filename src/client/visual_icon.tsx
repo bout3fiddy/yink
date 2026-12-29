@@ -1,5 +1,3 @@
-// The icons an agent may name in a visual: Yink's own, by what they show.
-
 import {
   icon_agent, icon_boards, icon_computer, icon_copy, icon_delete, icon_done, icon_download,
   icon_failed, icon_home, icon_lock, icon_microphone, icon_offline, icon_pages,

@@ -1,14 +1,3 @@
-// Scrolling a block that is seen through a window (`src/shared/block_window.ts`). Where each
-// window is belongs to this screen, as its camera does: it is kept here by shape id and never
-// written to the board.
-//
-// What moves a window: one finger dragged from the block, the wheel over it, or its keys when
-// it has the focus. A Pencil is never read here, so it draws on a block as it does anywhere,
-// and a finger laid down while it writes is a resting hand and moves nothing. Two fingers are
-// the canvas's pinch, as everywhere. The listeners sit on the canvas's container in the
-// capture phase and decide by where the contact is on the page, so no element of a block
-// takes a pointer and every other path of an event is as it was.
-
 import {
   atom,
   getDisplayValues,
@@ -31,19 +20,13 @@ import { block_card_box } from './block_reach'
 import { finger_holds_tool, finger_uses_board } from './finger'
 import { rich_lines } from './code_lines'
 
-// Windows remembered on one screen. Past it the one moved longest ago starts from its top.
 export const block_tops_count_max = 256
 
-// A finger within this long of the Pencil is the hand that holds it.
 export const pencil_quiet_ms = 1500
 
-// Wheel events closer than this are one gesture, and stay with what it began on: a block
-// scrolled to its end does not hand the rest of a swipe to the canvas, nor the canvas a pan
-// to a block that passes under the pointer.
 const wheel_gesture_ms = 180
 const wheel_line_px = 16
 
-// A lift later than this after the last move is a finger that stopped, not a flick.
 const flick_rest_ms = 80
 
 const tops = atom<ReadonlyMap<TLShapeId, number>>('block tops', new Map())
@@ -59,8 +42,6 @@ function lines_count(rich_text: object): number | null {
   return count
 }
 
-// The window a shape is seen through, or null when all of it is shown: it is no block, it
-// has no window or fits in it, its lines are not plain lines, or it is being edited.
 export function block_window_of(editor: Editor, shape: TLShape): Window | null {
   if (!editor.isShapeOfType(shape, 'text') || !shape.props.autoSize) return null
 
@@ -78,12 +59,10 @@ export function block_window_of(editor: Editor, shape: TLShape): Window | null {
   }
 }
 
-// Where a window is, in the text's own pixels from its first line. Read by what draws it.
 export function block_top_px(id: TLShapeId, shown: Window): number {
   return window_clamp(tops.get().get(id) ?? 0, shown)
 }
 
-// Moves a window to `top_px`, kept within its text. Says whether it moved.
 export function block_scroll_to(id: TLShapeId, top_px: number, shown: Window): boolean {
   const before_px = block_top_px(id, shown)
   const after_px = window_clamp(top_px, shown)
@@ -106,8 +85,6 @@ export function block_scroll_to(id: TLShapeId, top_px: number, shown: Window): b
 
 type Under = { id: TLShapeId; shown: Window; unit_px: number }
 
-// The windowed block whose card is under a point of the screen, the one in front first.
-// `unit_px` is how many screen pixels one of its text's pixels takes.
 const chosen_under_finger = (editor: Editor, id: TLShapeId) =>
   finger_uses_board(editor) && editor.getSelectedShapeIds().includes(id)
 
@@ -171,15 +148,12 @@ class BlockScroll {
     }
   }
 
-  // Ends a drag and a glide where they are.
   private rest() {
     if (this.motion.phase === 'gliding') cancelAnimationFrame(this.motion.frame)
     this.motion = { phase: 'idle' }
   }
 
   private down = (event: PointerEvent) => {
-    // Any new contact stops a window that is still gliding, and ends a drag: a second finger
-    // makes it the canvas's pinch, and a Pencil makes the first finger a resting hand.
     this.rest()
 
     if (event.target instanceof HTMLVideoElement) return
@@ -191,16 +165,12 @@ class BlockScroll {
     const on_canvas = event.target instanceof Element && event.target.closest('.tl-canvas')
     const resting = event.timeStamp - this.pen_at_ms < pencil_quiet_ms
 
-    // A finger holding the pen where it is the pen draws over a block as anywhere else.
     if (!on_canvas || resting || finger_holds_tool(this.editor)) return
 
     const block = block_under(this.editor, event.clientX, event.clientY)
 
-    // A chosen block moves under a finger that is the pen, as what else is chosen does.
     if (block === null || chosen_under_finger(this.editor, block.id)) return
 
-    // Beside a Pencil while drawing, the canvas already ignores a finger. Otherwise the finger
-    // would pan or draw as well, so the canvas is not told of this one.
     const taken =
       !this.editor.getInstanceState().isPenMode || this.editor.getCurrentToolId() === 'select'
     const { pointerId: pointer, clientY: y, timeStamp: at_ms } = event
@@ -211,14 +181,12 @@ class BlockScroll {
   }
 
   private move = (event: PointerEvent) => {
-    // A Pencil that only hovers is being held, not written with: the hand may scroll.
     if (event.pointerType === 'pen' && event.buttons !== 0) this.pen_at_ms = event.timeStamp
 
     if (this.motion.phase !== 'drag') return
     const { drag } = this.motion
     if (event.pointerId !== drag.pointer) return
 
-    // The lines follow the finger: its travel on the screen, in the text's own pixels.
     const { id, shown, unit_px } = drag.block
     const by_px = (drag.y - event.clientY) / unit_px
     const elapsed_ms = Math.max(1, event.timeStamp - drag.at_ms)
@@ -246,8 +214,6 @@ class BlockScroll {
     }
   }
 
-  // Carries a flicked window on, a frame at a time, until it slows to rest or meets an end.
-  // The shape is read again each frame: it may have been edited or taken away since.
   private glide(id: TLShapeId, speed_px_ms: number, at_ms: number) {
     const frame = requestAnimationFrame((now_ms) => {
       if (this.motion.phase !== 'gliding' || frame !== this.motion.frame) return
@@ -269,7 +235,6 @@ class BlockScroll {
   private wheeled = (event: WheelEvent) => {
     const on_canvas = event.target instanceof Element && event.target.closest('.tl-canvas')
 
-    // With a modifier the wheel zooms the canvas, over a block as anywhere.
     if (!on_canvas || event.ctrlKey || event.metaKey) return
 
     const same = this.wheel !== null && event.timeStamp - this.wheel.at_ms < wheel_gesture_ms
@@ -287,8 +252,6 @@ class BlockScroll {
     event.stopPropagation()
   }
 
-  // What a new wheel gesture is for: the block under it, when it scrolls mostly up or down
-  // and the block has lines left that way. Otherwise the canvas, as before.
   private wheel_begin(event: WheelEvent): Under | null {
     const block = block_under(this.editor, event.clientX, event.clientY)
 
@@ -300,7 +263,6 @@ class BlockScroll {
   }
 }
 
-// Scrolls the windowed blocks of `editor` by finger and wheel until the returned stop is called.
 export function block_scroll_install(editor: Editor): () => void {
   return new BlockScroll(editor).listen()
 }

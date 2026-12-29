@@ -1,15 +1,5 @@
 -------------------------- MODULE VoiceMeter --------------------------
 EXTENDS Naturals, Sequences, FiniteSets
-\* Bounded in-flight recorder clip sampling, silence streak reset, and WebRTC
-\* fallback latch across pauses, fallback restarts, and consecutive recordings
-\* (src/client/voice_heard.ts, src/client/voice_record.ts). At most Cap clips
-\* may be unreadable or in flight at once across live and retired recordings
-\* (including uncancellable decoders left behind by recording stops, fallback
-\* stops, or read timeouts), audio from before a pause is never shown after it,
-\* every finished clip updates the consecutive unreadable streak, and pausing
-\* clears both the silence streak and WebRTC's prior-hearing latch so a resumed
-\* speaker starts with a fresh silence window and a deaf resumed call path
-\* cannot suppress recorder clips.
 CONSTANTS
     Unbounded, KillAtCap, LeakPaused, IgnoreDiscarded, KeepCallLatch,
     LeakOnStop, IgnoreOrphan, KeepSilence, FreshBudget

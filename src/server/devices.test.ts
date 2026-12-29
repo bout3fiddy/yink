@@ -1,7 +1,3 @@
-// The devices kept: each with a name and its times, listed by an id that is no key to anything,
-// and removed one at a time. What is kept on the disk opens again, the list of bare digests a
-// Mac wrote before devices had names among it.
-
 import { createHash } from 'node:crypto'
 import { expect, test } from 'bun:test'
 import { frame, frame_decode } from '../shared/relay_frames'
@@ -32,7 +28,6 @@ function registry_read(disk: SimulatedDisk): unknown {
   return JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
 }
 
-// The dates in these histories can go back. Only a new high advances elapsed time.
 function registry_timed(disk = new SimulatedDisk()) {
   const time = new VirtualTime()
   time.wall_step(-time.now_ms())
@@ -63,7 +58,6 @@ test('a registry of bare digests, as an older Mac wrote it, still opens', () => 
     { id: device_id(sha(old)), name: 'Device', paired_ms: 0, seen_ms: 0, this: true },
   ])
 
-  // The next write is in the new form, and opens again with the old devices in it.
   const token = pair(at_ms(5000), 'iPad')
   const kept = registry_read(disk) as Record<string, unknown>[]
   expect(kept.map((device) => Object.keys(device))).toEqual(
@@ -115,7 +109,6 @@ test('a name is bounded and cleaned, and a device names only itself', () => {
   const second = pair(at_ms(2000), 'iPhone')
   const names = () => devices.list(first).map((device) => device.name)
 
-  // A guess that cannot be a name is no name: the device is a Device.
   expect(names()).toEqual(['iPhone', 'Device'])
 
   expect(devices.name(first, '  Kitchen   iPad ')).toBe(true)
@@ -128,7 +121,6 @@ test('a name is bounded and cleaned, and a device names only itself', () => {
   }
   expect(names()).toEqual(['iPhone', 'x'.repeat(device_name_length_max)])
 
-  // No token, one not paired, an id, a digest: none of them names a device.
   const id = devices.list(second)[0]!.id
   for (const shown of [null, 'f'.repeat(64), id, id.repeat(4), sha(second)]) {
     expect(devices.name(shown, 'Mine now')).toBe(false)
@@ -151,8 +143,6 @@ test('the list is newest first, marks this device, and holds nothing to come in 
   expect(devices.list('f'.repeat(64)).some((device) => device.this)).toBe(false)
   expect(new Set(listed.map((device) => device.id)).size).toBe(3)
 
-  // An id is a digest of the token's digest, cut short: no part of a token or of its digest,
-  // and nothing the Mac or the handshake server lets in by.
   const text = JSON.stringify(listed)
   for (const token of tokens) {
     const id = devices.id_of(token)!
@@ -203,7 +193,6 @@ test('one device forgotten is refused at once; the others stay, and the disk agr
   expect(again.paired(gone)).toBe(false)
   expect(again.paired(kept) && again.paired(other)).toBe(true)
 
-  // A device may be the last, and may be paired again after: a new token, a new entry.
   expect(devices.forget_one(devices.id_of(kept)!)).toBe(true)
   expect(devices.forget_one(devices.id_of(other)!)).toBe(true)
   expect(at_ms(4000).admitted().devices).toEqual([])
@@ -223,7 +212,6 @@ test('when a device was last seen is kept in memory, and on the disk once an hou
   }
   const seen_ms = (from: Devices) => from.list(token).find((device) => device.this)!.seen_ms
 
-  // `paired` asks without noting; `seen` notes. A token not paired is noted nowhere.
   expect(devices.paired(token)).toBe(true)
   expect(seen_ms(devices)).toBe(1000)
   expect(at_ms(5000).seen('f'.repeat(64))).toBe(false)
@@ -238,12 +226,10 @@ test('when a device was last seen is kept in memory, and on the disk once an hou
   for (let at = 1; at < 100; at += 1) at_ms(1000 + seen_keep_ms + at).seen(token)
   expect(writes).toBe(1)
 
-  // A clock that steps back moves no time back; the other device's time is its own.
   at_ms(500).seen(token)
   expect(seen_ms(devices)).toBe(1000 + seen_keep_ms + 99)
   expect(devices.list(other).find((device) => device.this)!.seen_ms).toBe(1000)
 
-  // A disk that will not take the time refuses no one, and is tried again an hour on.
   disk.write_atomic = () => {
     writes += 1
     throw new Error('disk full')
@@ -260,11 +246,9 @@ test('the limits on codes and on devices are as they were', () => {
   const { devices, at_ms } = registry_timed()
   const codes = [1, 2, 3, 4, 5].map((at) => at_ms(at).code())
 
-  // Four codes wait at a time: a fifth puts the oldest out.
   expect(at_ms(10).admitted().codes).toHaveLength(4)
   expect(at_ms(10).pair(codes[0])).toBeNull()
 
-  // A code pairs three devices, then is spent; another is too old after its ten minutes.
   for (let pairs = 0; pairs < code_pairs_max; pairs += 1) {
     expect(at_ms(10).pair(codes[1])).toMatch(/^[0-9a-f]{64}$/)
   }
@@ -273,9 +257,6 @@ test('the limits on codes and on devices are as they were', () => {
   expect(at_ms(3 + device_code_ms).pair(codes[2])).toBeNull()
   expect(at_ms(4 + device_code_ms).pair(codes[3])).toBeNull()
 
-  // At most 32 devices are kept, and a full list takes no one more: the security review of
-  // 2026-12-09 found that a device let in, which can now make codes, put out all the others
-  // by pairing 32 times. One is forgotten first.
   const first = pair(at_ms(20))
   while (devices.list(null).length < devices_max) pair(at_ms(21))
   const code = at_ms(100).code()
@@ -286,8 +267,6 @@ test('the limits on codes and on devices are as they were', () => {
   expect(at_ms(101).pair(devices.code())).not.toBeNull()
 })
 
-// The blind handshake server receives only frame.app and never any device list, token, or name;
-// Devices.admitted() still tracks only digests and notifies listeners on revocation, not rename.
 test('the handshake server hears one device forgotten, and is sent only digests', () => {
   const sent: Uint8Array[] = []
   const socket = {
@@ -325,7 +304,6 @@ test('the handshake server hears one device forgotten, and is sent only digests'
   const told = JSON.stringify(devices.admitted()) + sent.map((b) => JSON.stringify(frame_decode(b)))
   expect(told.includes(kept) || told.includes(gone) || told.includes('iPad')).toBe(false)
 
-  // A name is the Mac's own: it triggers no change notification and sends nothing to the worker.
   expect(devices.name(kept, 'Kitchen iPad')).toBe(true)
   expect(changes).toBe(1)
   expect(sent).toHaveLength(1)
@@ -333,8 +311,6 @@ test('the handshake server hears one device forgotten, and is sent only digests'
   client.stop()
 })
 
-// The security review of 2026-12-09: a device made itself a code while it was let in, and came
-// back in with it after it was forgotten.
 test('a forgotten device does not come back with a code it made before', () => {
   const { devices, at_ms } = registry_timed()
   const owner = pair(at_ms(1))
@@ -349,7 +325,6 @@ test('a forgotten device does not come back with a code it made before', () => {
   expect(devices.paired(owner)).toBe(true)
 })
 
-// Pairing.tla's Expire is for good, whatever the clock reads later.
 test('a code that has ended stays ended', () => {
   const { at_ms } = registry_timed()
   const code = at_ms(1_000_000).code()

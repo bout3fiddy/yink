@@ -1,14 +1,3 @@
-// On a phone, Home's asks hold no message with no way out, and a tap opens the line pressed.
-// On 2026-12-14 an ask's sheet showed a recording under "One message is waiting above", with
-// nothing above it, and a cross that did nothing: one message the computer never confirmed,
-// anywhere on the board, held every chat's composer. Each chat keeps its own message now: one
-// waiting in another chat holds up nothing, and one waiting here stands above the composer with
-// Send again and Discard, and its recording's cross takes it back. The same day, a tap on a
-// card to check opened the next card down: the column was drawn again, a card shorter, between
-// the press and its click. Home's cards are lines now, and the same holds for them.
-//
-// Run: bun run build && npx playwright test tests/waiting_message.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,7 +28,6 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 }
 
-// An ask an agent answered, to check on Home: the board's first, or the one bound by `binding`.
 async function answered({ ipad, session, cli, file }: Linked, words: string, binding = file) {
   const bound = (action: string, ...args: string[]) =>
     cli(`whiteboard-${action}`, '--binding', binding, ...args)
@@ -54,10 +42,6 @@ async function answered({ ipad, session, cli, file }: Linked, words: string, bin
   return event.id
 }
 
-// A microphone that hears a steady tone. Its sound is made as the press asks for it: WebKit lets
-// a page's sound play only from a press (as in voice_recovery.e2e.ts). It notes each sound
-// context the page makes, the tone's and the meter's, and how loud the tone is where it is made,
-// for `recording_seen`.
 async function microphone_tone(page: Page) {
   await page.evaluate(() => {
     const contexts: string[] = []
@@ -72,7 +56,6 @@ async function microphone_tone(page: Page) {
     let tone_peak = () => 'none made'
     Object.defineProperty(navigator, 'mediaDevices', {
       value: {
-        // Asked by the report a silent microphone sends (`voice_report.ts`).
         enumerateDevices: async () => [],
         getUserMedia: async () => {
           const context = new AudioContext()
@@ -98,11 +81,6 @@ async function microphone_tone(page: Page) {
   })
 }
 
-// What became of a recording whose strip stayed silent, so a failure says which part went
-// quiet: whether it began and the composer that held it is still the one pressed, what the
-// sheet says, each sound context's states, the tone where it is made, and what the page told
-// the board of a silent microphone (`voice_report.ts`). On 2026-12-14 a Mac on GitHub saw no
-// loud bar for ten seconds, once, and no run since has done it again.
 async function recording_seen(page: Page, root: string): Promise<string> {
   const seen = await page.evaluate(() => {
     const sheet = document.querySelector('[role="group"]')
@@ -126,9 +104,6 @@ async function recording_seen(page: Page, root: string): Promise<string> {
 
 const waiting_for_you = (page: Page) => page.getByRole('region', { name: 'Waiting for you' })
 
-// The next messages sent go as told: lost on the way, or answered only after the board's chat
-// has given the page its own copy. One route for all of them: a route put in place of a spent
-// one can be dropped, and the message then goes to the computer after all.
 async function sends_steered(page: Page) {
   const ahead: ('lost' | 'late')[] = []
   await page.route(/\/api\/whiteboard\/event\/(v2|voice)\?/, async (route) => {
@@ -145,9 +120,6 @@ async function sends_steered(page: Page) {
   return (how: 'lost' | 'late') => void ahead.push(how)
 }
 
-// Navigation can cancel the earlier tab's write of Pip's lane. Have another tab
-// select Pip on the real board and deliver that snapshot only once the reply is open.
-// A concurrent post of read marks can also deliver the initial state, so hold both.
 async function hold_follow(page: Page, origin: string, session: string) {
   const follow = Promise.withResolvers<FollowState>()
   const delivered = Promise.withResolvers<void>()
@@ -179,7 +151,6 @@ test('a message that never confirms holds no composer with no way out', async ({
     expect(joined.code).toBe('joined')
     await answered(board, 'Measure the paired board')
 
-    // A message to Pip that the computer never confirmed waits in Pip's chat.
     await ipad.reload()
     await chat_open(ipad)
     await chat_choose(ipad, 'Pip')
@@ -189,12 +160,10 @@ test('a message that never confirms holds no composer with no way out', async ({
     await send_button(ipad).click()
     await expect(mine(ipad, 'For Pip, later')).toContainText('Not confirmed')
 
-    // On the phone, the first agent's ask: its composer is free, whatever waits in Pip's.
     await ipad.setViewportSize(phone)
     const late_place = await hold_follow(ipad, origin, session)
     await ipad.goto(`${origin}/`)
     await microphone_tone(ipad)
-    // Read in the chat already, its line may wait among those opened.
     await (await home_line(ipad, /^Measure the paired board/)).click()
     const sheet = ipad.getByRole('group', { name: 'Measure the paired board' })
     await expect(field(ipad)).toBeVisible({ timeout: navigation_ms })
@@ -202,8 +171,6 @@ test('a message that never confirms holds no composer with no way out', async ({
     await panel_arrived(sheet)
     await ipad.unroute('**/api/follow')
     expect(await sheet.locator('.ask-sheet__gone').count()).toBe(0)
-    // A visible field can still be below the phone. Focusing it there scrolls
-    // the whole sheet while a press is on its way to the microphone.
     expect(await sheet.evaluate((panel) => panel.getAnimations().length)).toBe(0)
     await expect(field(ipad)).toBeInViewport()
     const waiting = sheet.getByRole('list', { name: 'Waiting to be sent' })
@@ -214,8 +181,6 @@ test('a message that never confirms holds no composer with no way out', async ({
     await field(ipad).fill('')
     await expect(send_button(ipad)).toHaveCount(0)
 
-    // A recording sent from the sheet that never confirms stands above the composer, with
-    // its ways on, and its cross takes it back.
     next('lost')
     await sheet.locator('.chat__field').evaluate((box) => box.setAttribute('data-pressed', ''))
     await sheet.getByRole('button', { name: 'Record a voice message' }).click()
@@ -231,7 +196,6 @@ test('a message that never confirms holds no composer with no way out', async ({
     await expect(waiting.getByRole('button', { name: 'Send again' })).toBeEnabled()
     await expect(waiting.getByRole('button', { name: 'Discard' })).toBeEnabled()
     await expect(sheet.locator('.chat__caption')).toHaveText('One message is waiting above.')
-    // What waits folds open over the field, and the caption under it: read once they stand.
     await settled(ipad)
     expect(await layout_faults(ipad)).toEqual([])
     await shot(ipad, '1-recording-waiting-phone')
@@ -243,7 +207,6 @@ test('a message that never confirms holds no composer with no way out', async ({
     await expect(sheet.locator('.chat__caption')).toHaveCount(0)
     await expect(sheet.getByRole('button', { name: 'Record a voice message' })).toBeEnabled()
 
-    // Words that never confirm come back to the field when let go.
     next('lost')
     await field(ipad).fill('Try the relay')
     await send_button(ipad).click()
@@ -253,7 +216,6 @@ test('a message that never confirms holds no composer with no way out', async ({
     await expect(waiting).toHaveCount(0)
     await field_holds(field(ipad), 'Try the relay')
 
-    // Sent again, the same message reaches the board once.
     next('lost')
     await send_button(ipad).click()
     await expect(waiting).toContainText('Try the relay')
@@ -263,8 +225,6 @@ test('a message that never confirms holds no composer with no way out', async ({
       (bound('poll').events as { text: string }[]).filter((one) => one.text.endsWith('relay'))
     await expect.poll(() => sent().length).toBe(1)
 
-    // An answer that comes after the chat has shown the message: the words leave the field
-    // all the same. On 2026-12-14 the chat's copy settled the message first, and they stayed.
     next('late')
     await field(ipad).fill('Thanks, that is all')
     await send_button(ipad).click()
@@ -275,14 +235,11 @@ test('a message that never confirms holds no composer with no way out', async ({
   })
 })
 
-// WebKit gives a tap's click to what is under the finger when it lifts. The lines are drawn
-// again between the press and the click, without the line above: the line pressed opens.
 test('a tap opens the line pressed, though the lines moved under it', async ({ browser }) => {
   await board_linked(browser, async (board) => {
     const { ipad, origin, session, root, cli } = board
     const ids = new Map<string, string>()
 
-    // Only an agent's last answer waits to be checked: each of three agents has one.
     const asked = ['Paired board latency', 'Video and game freezes', 'Artifacts and UX']
     const bindings = [board.file]
 
@@ -301,20 +258,17 @@ test('a tap opens the line pressed, though the lines moved under it', async ({ b
     await ipad.goto(`${origin}/`)
     const cards = waiting_for_you(ipad).locator('.lines__row .lines__what')
     await expect(cards).toHaveCount(3, { timeout: navigation_ms })
-    // The finger finds the lines still.
     await settled(ipad)
     const titles = await cards.allTextContents()
     const [above, pressed, below] = titles as [string, string, string]
     const box = (await cards.nth(1).boundingBox())!
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 
-    // The press comes down on the second line.
     await ipad.evaluate(({ x, y }) => {
       const down = { bubbles: true, clientX: x, clientY: y, pointerType: 'touch', isPrimary: true }
       document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', down))
     }, at)
 
-    // The line above it is ticked checked elsewhere, and Home draws the lines again.
     const status = await ipad.evaluate(
       async ({ url, id }) => {
         const generation = document.documentElement.dataset.boardGeneration
@@ -334,7 +288,6 @@ test('a tap opens the line pressed, though the lines moved under it', async ({ b
       ipad.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent ?? '', at)
     expect(await under()).toContain(below)
 
-    // The finger lifts where it came down, and the click goes to what is there now.
     await ipad.evaluate(({ x, y }) => {
       const up = { bubbles: true, clientX: x, clientY: y, pointerType: 'touch', isPrimary: true }
       const there = document.elementFromPoint(x, y)!

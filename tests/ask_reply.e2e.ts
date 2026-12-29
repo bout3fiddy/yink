@@ -1,12 +1,3 @@
-// The person answers an agent from the ask's sheet on Home, as they asked on 2026-12-11: they
-// looked at a task and wanted to reply to it, and could only by opening the board's chat first.
-// Behind the `ask_reply` flag, on for everyone since the person tried it on 2026-12-11, the
-// chat's own composer stands at the sheet's foot: its draft is the board chat's own, what is
-// sent reaches the ask's agent as the chat sends it, and the sheet turns to the new ask.
-// Switched off, the sheet shows nothing of it.
-//
-// Run: bun run build && npx playwright test tests/ask_reply.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -27,8 +18,6 @@ test.use({ trace: 'off' })
 
 const phone = { width: 390, height: 844 }
 
-// An agent's staying listener, there until it is stopped: Home tells only of agents that are.
-// What it hears is kept, a line of JSON for each request.
 function listener(root: string, binding: string) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
   const child = spawn(process.env.BUN ?? 'bun', args, {
@@ -64,7 +53,6 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
     const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
     await expect.poll(there, { timeout: navigation_ms }).toBe(1)
 
-    // Switched off, the sheet is as it was: Open in chat, and no composer.
     expect(cli('feature-off', '--name', 'ask_reply')).toMatchObject({ code: 'feature_off' })
     await ipad.goto(`${origin}/`)
     const home = ipad.getByRole('main', { name: 'Home' })
@@ -77,7 +65,6 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
     await expect(field(ipad)).toHaveCount(0)
     await sheet.getByRole('button', { name: 'Close' }).click()
 
-    // Switched on, the chat's composer stands under Open in chat, a word now, not a pill.
     expect(cli('feature-on', '--name', 'ask_reply')).toMatchObject({ code: 'feature_on' })
     await ipad.reload()
     await card.click()
@@ -91,15 +78,12 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
     expect(await layout_faults(ipad)).toEqual([])
     await shot(ipad, '1-sheet-reply-ipad')
 
-    // What is typed is the board chat's own draft: it is there again when the sheet is.
     await field(ipad).fill('Skip the legend.')
     await sheet.getByRole('button', { name: 'Close' }).click()
     await expect(sheet).toHaveCount(0)
     await card.click()
     await field_holds(field(ipad), 'Skip the legend.')
 
-    // Sent while the agent works, it reaches the agent as a message of its board's chat, and
-    // the sheet turns to it once Home lists it.
     await send_button(ipad).click()
     const steer = () =>
       heard()
@@ -116,7 +100,6 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
     await field_holds(field(ipad), '')
     await shot(ipad, '2-sheet-turned-ipad')
 
-    // Nothing overlaps or runs past its place, on an iPad held upright and on a phone.
     for (const [size, name] of [
       [ipad_portrait, '3-sheet-reply-upright'],
       [phone, '4-sheet-reply-phone'],
@@ -127,7 +110,6 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
       await shot(ipad, name)
     }
 
-    // Switched off again, nothing of it is left.
     expect(cli('feature-off', '--name', 'ask_reply')).toMatchObject({ code: 'feature_off' })
     await ipad.setViewportSize(ipad_landscape)
     await ipad.reload()

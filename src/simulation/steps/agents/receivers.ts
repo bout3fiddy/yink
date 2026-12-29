@@ -1,6 +1,3 @@
-// Agents whose requests Yink hands to a program of the person's own, at a socket file: it is set
-// up from a terminal, falls over, is started again, and is switched off.
-
 import { command_judged, command_start, printed_json } from '../../agents/command_checks'
 import { sessions_of } from '../../agents/by_hand'
 import type { Json } from '../../agents/commands'
@@ -13,7 +10,6 @@ import type { World } from '../../world/world'
 import { boards_list } from '../boards'
 import { board_rests, chat_read } from './life'
 
-// As many as a board hands requests to.
 const receivers_max = 4
 
 const cwd_of = (world: World) => `${world.mac.home}/notes`
@@ -63,13 +59,11 @@ const set_up: Step = {
     const name = `notes-${prng.below(1000)}`
     if (taken.has(name)) return
     const woken: Woken = { agent: some, name, program: null }
-    // Now and then it is started only after it was named.
     const later = !world.calm && prng.chance(0.2)
     if (!later) receiver_start(world, woken)
     const works = world.calm && all.size < receivers_max
     const told = await wake_said(world, some, ['enable', '--receiver', name], works)
     if (later) receiver_start(world, woken)
-    // Without an answer it may be switched on all the same: that is looked at before all rests.
     all.set(some, woken)
     if (told === null) return
     if (world.calm) {
@@ -114,9 +108,6 @@ function switched_off(world: World, agent: Agent): void {
   all.delete(agent)
 }
 
-// Before all comes to rest the person sees to each: one that fell over is started again, and where
-// nobody knows whether a request was done, which `status` says, it is switched off. A command that
-// failed says nothing of it: Yink may hand it requests as before.
 export async function receivers_rest(world: World): Promise<void> {
   for (const woken of [...woken_of(world).values()]) {
     const { agent } = woken
@@ -130,8 +121,6 @@ export async function receivers_rest(world: World): Promise<void> {
   }
 }
 
-// Whether Yink says itself that it does not know what became of a request it handed to a receiver
-// of this board: it hands over no other until the person has seen to it, which they then do.
 export async function handed_unsure(world: World, board: string): Promise<boolean> {
   for (const { agent } of [...woken_of(world).values()]) {
     if (agent.board !== board) continue

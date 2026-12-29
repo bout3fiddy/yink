@@ -1,8 +1,3 @@
-// What a browser gives one page: its address, its storage, its clock, its live connections, and
-// word of being hidden, shown and closed. A page out of sight is stopped after a moment, as a
-// phone or tablet does it, and what it held open is dead when it runs again. At an address on the
-// internet it gives the page as well what its own way to the computer is made of.
-
 import type { Job } from '../outside/clock'
 import type { Peer } from '../outside/meetings'
 import { peer_class } from '../outside/meetings_page'
@@ -13,9 +8,7 @@ import { fetch_plain, socket_class, type Live, type SocketClass } from '../world
 import type { World } from '../world/world'
 
 const frame_ms = 16
-// How long a page out of sight still runs.
 const stop_after_ms = 5000
-// What a page asked for is lost when it was stopped for longer.
 const asked_kept_ms = 5000
 const platforms = { ipad: 'iPad', phone: 'iPhone', mac: 'MacIntel' }
 
@@ -24,16 +17,12 @@ type Timer = { run: () => void; every_ms: number | null; at_ms: number; job: Job
 export class Window {
   readonly page = Object.create(globalThis) as Record<string, unknown>
   readonly sockets = new Set<ClientSocket>()
-  // What was sent to it and never came, as too much waited for it.
   get dropped(): number {
     return [...this.sockets].reduce((sum, { pipe }) => sum + (pipe?.dropped ?? 0), 0)
   }
   state: 'shown' | 'hidden' | 'stopped' | 'closed' = 'shown'
-  // What the page said was wrong.
   readonly said: string[] = []
-  // Told of each message the page sends on a live connection.
   on_sent: ((message: string, url: string) => void) | null = null
-  // Told after anything of the page ran.
   on_turn: (() => void) | null = null
   private readonly events = new EventTarget()
   private readonly document = Object.assign(new EventTarget(), {
@@ -44,9 +33,7 @@ export class Window {
   private readonly frames = new Map<number, () => void>()
   private numbers = 0
   private frame: Job | null = null
-  // Its sides of meetings with the computer.
   private readonly peers = new Set<Peer>()
-  // What came for it while it was stopped, in order.
   private readonly late: (() => void)[] = []
   private stopped_ms = 0
   private readonly network_told = (event: 'online' | 'offline') => this.network(event)
@@ -55,7 +42,6 @@ export class Window {
     private readonly world: World,
     readonly browser: Browser,
     path: string,
-    // What this tab keeps while it is open, over reloads too.
     tab: Map<string, string>,
   ) {
     this.program = browser.program
@@ -103,7 +89,6 @@ export class Window {
       ...this.road_make(),
       board_render_heard: () => {},
       devicePixelRatio: 2, innerWidth: 1180, innerHeight: 820,
-      // Kept apart from what the run itself may have loaded.
       [Symbol.for('com.tldraw.state')]: undefined,
       __TLDRAW_LIBRARY_VERSIONS__: undefined,
     }
@@ -127,10 +112,8 @@ export class Window {
     return this.state !== 'closed' && !this.program.gone
   }
 
-  // An error nobody caught shows in a browser's console, and the page goes on.
   failed(error: unknown): void {
     if (error instanceof Gone || !this.there) return
-    // A drawing whose file was damaged is no longer one a page can show.
     if (this.world.trouble.damaged !== null) return
     const words = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
     const stack = error instanceof Error ? error.stack ?? '' : ''
@@ -141,7 +124,6 @@ export class Window {
       `${where.join('\n')}\n${stack.slice(0, 1500)}`)
   }
 
-  // Runs something of the page, unless it is gone or stopped.
   enter(run: () => void): void {
     if (!this.there || this.state === 'stopped') return
     try {
@@ -151,8 +133,6 @@ export class Window {
     }
     this.on_turn?.()
   }
-
-  // Its clock.
 
   private clock_make() {
     const set = (repeats: boolean) => (run: (...args: unknown[]) => void, ms: unknown,
@@ -196,7 +176,6 @@ export class Window {
     })
   }
 
-  // Nothing is painted out of sight.
   private frame_next(): void {
     if (this.frame !== null || this.state !== 'shown' || this.frames.size === 0) return
     this.frame = this.world.clock.after(frame_ms, this.program, () => {
@@ -208,8 +187,6 @@ export class Window {
       this.frame_next()
     })
   }
-
-  // Its live connections, and its way to the computer.
 
   private socket_make(): SocketClass {
     const { browser, world } = this
@@ -226,7 +203,6 @@ export class Window {
     })
   }
 
-  // The page puts a `fetch` and a `WebSocket` of its own over these (`src/client/roads.ts`).
   private road_make(): Record<string, unknown> {
     const { browser, program, world: { roads, network: { meetings } } } = this
     if (meetings === null || !browser.origin.startsWith('https:')) return {}
@@ -238,8 +214,6 @@ export class Window {
     }
   }
 
-  // What the page's own text finds by name. Some of it the page itself replaces on its window, and
-  // finds that by name from then on.
   names(): Record<string, unknown> {
     const { page } = this
     return {
@@ -257,7 +231,6 @@ export class Window {
     }
   }
 
-  // What comes for a page while it is stopped waits until it runs again.
   private heard(run: () => void): void {
     if (this.state === 'stopped') this.late.push(run)
     else this.enter(run)
@@ -286,7 +259,6 @@ export class Window {
     }
   }
 
-  // What the page does on hearing something is the page's, and so is what it throws.
   private guarded(socket: ClientSocket): ClientSocket {
     return new Proxy(socket, {
       get: (own, name) => {
@@ -313,8 +285,6 @@ export class Window {
     this.sockets.clear()
     return dead
   }
-
-  // Out of sight, back, and closed.
 
   private seen_set(hidden: boolean): void {
     Object.assign(this.document, { hidden, visibilityState: hidden ? 'hidden' : 'visible' })
@@ -358,12 +328,10 @@ export class Window {
     this.frame_next()
   }
 
-  // The network is known to be gone, or back.
   network(event: 'online' | 'offline'): void {
     this.enter(() => this.events.dispatchEvent(new Event(event)))
   }
 
-  // Left as a person leaves a page, which is told of it, or ended by the system, which is not.
   close(told: boolean): void {
     if (!this.there) return
     if (told && this.state !== 'stopped') {

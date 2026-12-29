@@ -79,8 +79,6 @@ test('a project overview includes nested boards and excludes unrelated boards', 
   expect(boards_in(inner, list, [top, inner]).map((board) => board.id)).toEqual([board_b])
 })
 
-// Home said 7 working on a project's row while its page said 2 agents working: Thistle and
-// Juniper had each been sent more messages while they worked, and each message was counted.
 test('an agent sent more messages while it works counts as one at work, as its page says', () => {
   const by = (who: string | null, state: AskState, at_ms: number, board = board_a): Ask => ({
     ...ask(board, state, at_ms),
@@ -103,7 +101,6 @@ test('an agent sent more messages while it works counts as one at work, as its p
   const asks = [...thistle, ...juniper, elsewhere, ...waiting, ...done]
   const at_work = (some: readonly Ask[]) =>
     some.filter((one) => one.state === 'working' || one.state === 'attention')
-  // Thistle on each board, Juniper asking something, and the two no agent has taken yet.
   expect(at_work(asks_at_work(asks))).toEqual([thistle[3]!, juniper[1]!, elsewhere, ...waiting])
   expect(asks_at_work(asks).filter((one) => !at_work([one]).length)).toEqual(done)
   const now = asks_now(asks)
@@ -148,8 +145,6 @@ test('times are said in few words', () => {
   expect(took_words(0, 3 * 60 * 60_000)).toBe('in 3 h')
 })
 
-// The open sheet went blank on the iPad (2026-12-11): a held question answered with nothing new
-// was read as the request gone.
 test('an open ask keeps its request when the chat has nothing new', () => {
   const item = { id: 'a', reply: null } as unknown as ChatItem
   const chat = (items: readonly ChatItem[] | null) =>
@@ -217,20 +212,15 @@ test('unread agent messages join to check without duplicating asks and fold per 
     board: string, seq: number, chat: string, who: string, text: string, at_ms: number,
   ): LatestEntry => ({ board, seq, chat, who, text, page: null, page_name: null, at_ms })
   const entries: LatestEntry[] = [
-    // Unread standalone say from Fern newer than Fern's unchecked ask.
     entry(board_a, 5, 'm-1', 'Fern', 'Finished drawing', 50),
-    // Already covered by moss_done (checked): must not reappear.
     entry(board_a, 4, 'm-2', 'Moss', 'Checked answer', 20),
-    // Unread standalone say from Birch on board_b.
     entry(board_b, 2, 'm-3', 'Birch', 'Ready for review', 40),
-    // Already read standalone say: must not appear.
     entry(board_b, 1, 'm-4', 'Alder', 'Old note', 5),
   ]
 
   const unread = (one: LatestEntry) => one.seq !== 1
   const combined = asks_with_unread([fern_ask, moss_done], entries, list, unread)
   const now = asks_now(combined)
-  // Fern's newer unread say replaces Fern's older ask; Birch appears; Moss and Alder do not.
   expect(now.check.map((one) => [one.who, one.title, ask_is_message(one)])).toEqual([
     ['Fern', 'Finished drawing', true],
     ['Birch', 'Ready for review', true],

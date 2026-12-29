@@ -1,8 +1,3 @@
-// The pictures that stand for GIFs, kept a while so that a message only names them
-// (formal/GifSent.tla). One from Giphy is fetched and drawn here, and the device that chose it
-// sends its id; one of the person's own comes once, as it is chosen. They are in memory alone:
-// for one let go, or lost to a restart, the page sends the picture itself.
-
 import { assert } from '../shared/assert'
 import { base64_length, crop_bytes_max } from '../shared/chat_crop'
 import { gif_moment, gif_pictures, gif_read, pixels_plain, pixels_shrunk } from '../shared/gif'
@@ -21,7 +16,6 @@ export type Sheet = {
 
 const kept_max = 16
 
-// Drawing is work of a tenth of a second or two: the boards are served in the middle of it.
 type Breathe = () => Promise<void>
 const work_ms = 6
 
@@ -39,7 +33,6 @@ function breather(time: Time): Breathe {
   }
 }
 
-// Puts the frame on the picture, over white where it is clear.
 function placed(sheet: Pixels, pixels: Uint8ClampedArray, frame: SheetLaid['frame']): void {
   assert(pixels.length === 4 * frame.width * frame.height, 'every pixel is there')
   assert(frame.x + frame.width <= sheet.width, 'the frame is on the picture')
@@ -52,8 +45,6 @@ function placed(sheet: Pixels, pixels: Uint8ClampedArray, frame: SheetLaid['fram
   }
 }
 
-// The same GIF always gives the same picture, so a message sent again is the same message. Null
-// for one that does not move, or cannot be read.
 export async function gif_sheet_made(bytes: Uint8Array, time: Time): Promise<Sheet | null> {
   const gif = gif_read(bytes)
 
@@ -77,7 +68,6 @@ export async function gif_sheet_made(bytes: Uint8Array, time: Time): Promise<She
 }
 
 export class GifSheets {
-  // By id on Giphy or by name, the newest last.
   private readonly kept = new Map<string, Promise<Sheet | null>>()
 
   hold(sheet: Sheet): void {
@@ -93,8 +83,6 @@ export class GifSheets {
     return sheet
   }
 
-  // One at a time is made for each GIF. Who made it may have gone away in the middle: whoever
-  // waited then makes it.
   async giphy(id: string, make: () => Promise<Sheet | null>): Promise<Sheet | null> {
     assert(id.length > 0, 'a GIF has its id')
     const key = `giphy ${id}`

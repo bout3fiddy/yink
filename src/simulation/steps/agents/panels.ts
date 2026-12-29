@@ -1,6 +1,3 @@
-// An agent started from the panel of a workflow, to change it or to look into one of its runs with
-// the person: the panel then keeps the chat with it.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import type { Browser } from '../../world/browser'
@@ -15,7 +12,6 @@ type Kept = {
 
 const read = async (browser: Browser) => (await browser.ask('/api/workflows')).json as Kept | null
 
-// One of the board's, when there is any.
 export async function about_some(
   prng: Prng, browser: Browser, board: string,
 ): Promise<About | null> {
@@ -27,7 +23,6 @@ export async function about_some(
   return { workflow: id, ...(runs.length > 0 && prng.chance(0.5) && { run: pick(prng, runs).id }) }
 }
 
-// Whether the panel holds a chat with one of those who are there now.
 export async function panel_check(
   world: World, browser: Browser, about: About, chat: Chat | null,
 ): Promise<void> {

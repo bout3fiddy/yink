@@ -1,7 +1,3 @@
-// The board as a release runs it: the one built file (`bun run build:cli`) serves on Node, a pen
-// draws and a stage sees it live through Node's server, and the same file on Bun opens what Node
-// saved. The rest of the tests run on Bun alone; this is where the two must agree.
-
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -23,8 +19,6 @@ const running: ChildProcess[] = []
 beforeAll(async () => {
   if (node_major < 22) return
 
-  // Build the exact release command in isolation. Old hosts respawn the old entry point
-  // when handing their board to a newer version.
   fs.copyFileSync(path.join(repo_root, 'package.json'), path.join(work, 'package.json'))
   fs.symlinkSync(path.join(repo_root, 'src'), path.join(work, 'src'), 'dir')
   const built = Bun.spawnSync([process.execPath, 'run', 'build:cli'], { cwd: work })
@@ -32,9 +26,7 @@ beforeAll(async () => {
   expect(fs.realpathSync(path.join(work, 'lib', 'tldraw-sync.mjs'))).toBe(
     fs.realpathSync(path.join(work, 'lib', 'yink.mjs')),
   )
-  // Every entry point launched from the bundle must travel with the installed CLI.
   expect(fs.statSync(path.join(work, 'lib', 'picture_copy_thread.mjs')).isFile()).toBe(true)
-  // Marked as Bun's own, the file is read by Bun as Latin-1: its ✓ came out as â.
   const head = fs.readFileSync(path.join(work, 'lib', 'yink.mjs'), 'utf8').slice(0, 200)
   expect(head).not.toContain('@bun')
   fs.mkdirSync(path.join(work, 'dist'))
@@ -54,7 +46,6 @@ on_node_22('Node serves the board live, and Bun opens what it saved', async () =
   const built = path.join(work, 'lib', 'yink.mjs')
   const on_node = await within('Node starting', board_start([node!, built], port), 30_000)
 
-  // Deflate is agreed, as Bun agrees it: a large opening goes compressed.
   const connect = JSON.stringify({
     type: 'connect',
     connectRequestId: 'node',
@@ -81,9 +72,6 @@ on_node_22('Node serves the board live, and Bun opens what it saved', async () =
   await within('Bun stopping', board_stop(on_bun))
 }, 60_000)
 
-// Each found by reviewers playing a stranger on the network, each failing here first: a reset
-// after a refused upgrade ended the process, as did an upgrade with a body; and stalled
-// connections, on https one still in its handshake, were held forever.
 on_node_22('Node’s server outlasts a stranger’s resets, stalls and oversized bodies', async () => {
   const built = await Bun.build({
     entrypoints: [path.join(repo_root, 'tests', 'fixtures', 'serve_node_probe.ts')],
@@ -122,7 +110,6 @@ on_node_22('Node’s server outlasts a stranger’s resets, stalls and oversized
   expect(found.port_after_stop).toBeGreaterThan(0)
 }, 60_000)
 
-// Each step bounded, so that one which never ends says which it was.
 function within<T>(step: string, promise: Promise<T>, ms = 10_000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => {
@@ -158,9 +145,6 @@ function node_version(program: string): number {
   return Number(/^v(\d+)\./.exec(result.stdout.toString())?.[1] ?? 0)
 }
 
-// A release meets its devices itself (server/direct.ts), with a library that reaches for the
-// runtime's own sockets and ciphers: built into one file, it must still open a channel and
-// carry a request, on Node as on Bun.
 on_node_22('one built file meets a device and carries a request, on Node and on Bun', async () => {
   const built = await Bun.build({
     entrypoints: [path.join(repo_root, 'src', 'runtime', 'direct_meet_fixture.ts')],
@@ -177,8 +161,6 @@ on_node_22('one built file meets a device and carries a request, on Node and on 
     const ran = Bun.spawnSync([runtime, file], { cwd: work, stdout: 'pipe', stderr: 'pipe' })
     const said = ran.stdout.toString().trim()
     expect(`${ran.exitCode} ${ran.stderr.toString()}`).toStartWith('0 ')
-    // The request arrived at the board as from a page of the handshake server, and its answer came
-    // back.
     expect(said).toBe(`met 200 GET /api/thing?x=1 ${origin}`)
   }
 }, 60_000)

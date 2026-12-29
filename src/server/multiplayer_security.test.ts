@@ -1,8 +1,3 @@
-// End-to-end security & isolation tests for board-scoped multiplayer:
-// feature flag gate, knock-to-admit, deny-by-default guest gate, sync shape protection + script
-// stripping, agent blindfold (native/scene + brief_text), people chat history isolation, frozen
-// Draft & Approve (TOCTOU + text extraction + agent queueing), and immediate kick revocation.
-
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { TLSyncClient } from '@tldraw/sync-core'
 import { createHash } from 'node:crypto'
@@ -118,7 +113,6 @@ async function admit_guest(session: string, name: string) {
   const inv_res = await post(`/api/multiplayer/invite?session=${session}`, {}, mac)
   expect(inv_res.status).toBe(200)
   const { code, url } = (await json_of(inv_res)) as { code: string; url: string }
-  // The handshake server turns guests away: the link never leads there.
   expect(new URL(url).protocol).toBe('http:')
   expect(url).toEndWith(`/s/${session}?guest=${code}`)
 
@@ -379,7 +373,6 @@ test('a queued drawing cannot land between a guest kick and the close callback',
   const before = board.document_state()
   expect(before.shapes_count).toBe(1)
 
-  // The socket finishes decoding the second message while its close is still pending.
   const queued = Promise.resolve(push(2)).then(deliver)
   expect(guests.kick(id, guest.id)).toBe(true)
   expect(page.readyState).toBe(WebSocket.CLOSING)
@@ -421,7 +414,6 @@ test("a page's connection is taken over only by the same person reconnecting", (
   expect(board.sessions_count('draw')).toBe(2)
 })
 
-// A guest's pages leave the owner places of their own: the owner always opens their board.
 test('a guest cannot take every connection of the board', () => {
   const { id, board } = open_new_board('Drawing')
   const guests = guests_store()
@@ -504,7 +496,6 @@ test('Draft & Approve freezes shapes, verifies hash, and queues only on accept',
   )
   expect(bad.status).toBe(403)
 
-  // Named twice, attached once, and approved without a fault (#161).
   const good = await post(
     `/api/multiplayer/draft?session=${id}`,
     { text: 'Add a retry step here', shape_ids: ['shape:guest2', 'shape:guest2'], agent: 'Birch' },
@@ -541,7 +532,7 @@ test('Draft & Approve freezes shapes, verifies hash, and queues only on accept',
   })
   expect(accepted.status).toBe(200)
   expect(board.events.chat().events[0]!.text).toBe('@Birch Add a bounded retry step here')
-  expect(board.events.latest()!.guest_name).toBe('Sam') // Never taken for the person's own.
+  expect(board.events.latest()!.guest_name).toBe('Sam')
 
   const replay = await decide({
     draft_id: draft.id,
@@ -686,8 +677,6 @@ test('the owner sees every guest shape id that the agent will read', () => {
   expect(draft.extracted_texts.join('", "')).toContain(id)
 })
 
-// In-process fetch enters the actual gate synchronously. End the credential
-// before the body read resumes, with no sleep or network timing assumption.
 async function in_flight(
   id: string, route: string, headers: Record<string, string>, data: object, revoke: () => void,
 ) {
@@ -888,7 +877,6 @@ async function socket_rules_fixture() {
   const vid_webm = await video_keep_raw(board, webm_bytes, 'video/webm')
   const owner = sync_peer_open(board, 'rules-owner', null)
   const guest = sync_peer_open(board, 'rules-guest', guest_sam)
-  // Keep pic_file on disk while removing its canvas asset so file-only cases exercise asset_own.
   owner.push({ [picture_asset_id(pic_file.hash)]: ['remove'] })
   expect(board.picture_kept(pic_file.hash)).toBe(false)
   expect(board.picture_info(pic_file.hash)).toEqual(pic_file)
@@ -1116,7 +1104,6 @@ test('a guest cannot fill a board with bindings past the record limit', () => {
     const guest_shape = geo_record('shape:guest', 'Guest', { guest: guest_sam })
     visitor.push({ 'shape:guest': ['put', guest_shape] })
 
-    // Push most bindings in batches so each push tests per-push counting without scanning per row.
     const batch_size = 500
     let created = 0
     while (created < canvas_records_count_max - 10) {
@@ -1131,14 +1118,12 @@ test('a guest cannot fill a board with bindings past the record limit', () => {
       expect(count_spy).toHaveBeenCalledTimes(1)
     }
 
-    // Push single bindings across the cap and verify the board stops at canvas_records_count_max.
     for (let i = 0; i < 20; i += 1, created += 1) {
       const id = `binding:guest-${created}`
       visitor.push({ [id]: ['put', binding_record(id, 'shape:guest', 'shape:owner')] })
     }
     expect(room_snapshot(board).size).toBe(canvas_records_count_max)
 
-    // Deleting one binding in the same push frees room for one new binding, not two.
     const replace_1 = binding_record('binding:guest-replace-1', 'shape:guest', 'shape:owner')
     const replace_2 = binding_record('binding:guest-replace-2', 'shape:guest', 'shape:owner')
     visitor.push({
@@ -1175,7 +1160,6 @@ test('guest chat and drafts refuse bidi marks outside right-to-left chat', () =>
   })
   if (typeof draft === 'string') throw new Error('draft refused: ' + draft)
 
-  // Chat alone lets a guest keep U+200E and U+200F, and only beside Arabic or Hebrew.
   for (const mark of ['\u061c', '\u200e', '\u200f', '\u200e\u200f', '\u202e', '\u2066']) {
     expect(multiplayer.post_message('guest', guest.id, guest.name, `safe${mark}text`)).toBeNull()
     expect(

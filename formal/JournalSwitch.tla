@@ -1,12 +1,8 @@
 --------------------------- MODULE JournalSwitch ---------------------------
 EXTENDS Naturals
-\* A legacy event journal is replaced by a complete database in the same
-\* path. The file boundary and SQLite's commit boundary each have one owner.
-\* A crash loses temporary work. A lost acknowledgement can follow a commit.
 CONSTANTS PublishEarly, ReadTemp, DropOld
 VARIABLES disk, prepared, visible, confirmed, next, serving
 vars == <<disk,prepared,visible,confirmed,next,serving>>
-\* Version 1 is the existing file. Versions 2 and 3 include earlier events.
 Init == /\ disk = 1 /\ prepared = 0 /\ visible = 1 /\ confirmed = 1
         /\ next = "idle" /\ serving = TRUE
 Begin ==

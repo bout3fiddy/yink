@@ -1,6 +1,3 @@
-// An AI program asked once, with everything on its input, and answered in words: a note on a page,
-// or a board's notes made shorter. What it gives for those is noted, to be compared with the file.
-
 import { pick, pick_weighted } from '../outside/chance'
 import type { Program } from '../outside/program'
 import type { Prng } from '../prng'
@@ -13,7 +10,6 @@ import { board_of, input_whole } from './wire'
 const asked_shorter = /^Condense the AGENTS\.md of the whiteboard [^]*?\nThe file:\n([^]*)$/
 const chars_wanted = 1000
 
-// The file as somebody makes it shorter who does as told, and as one does who does not.
 function shorter(prng: Prng, text: string, more: string): string {
   const all = text.trim().split('\n')
   const kept = all.filter((line, at) =>
@@ -25,7 +21,6 @@ function shorter(prng: Prng, text: string, more: string): string {
   const good = kept.join('\n')
   return pick_weighted<() => string>(prng, [
     [() => good, 6], [() => `\`\`\`md\n${good}\n\`\`\``, 1], [() => '', 0.5],
-    // Without its title or what the board is about, longer than before, or with words around it.
     [() => kept.slice(1).join('\n'), 0.7],
     [() => kept.filter((line) => !/^About:/i.test(line)).join('\n'), 0.7],
     [() => good.replace(/^# .*/, `# ${more}`), 0.5], [() => `${text}\n${more}`, 0.7],

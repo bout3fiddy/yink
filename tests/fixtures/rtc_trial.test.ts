@@ -13,7 +13,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { child_start, RustPeer } from './rtc_trial'
 
-// Drive each side of the pipe explicitly. No compiler, socket or real timer.
 function fixture() {
   const pipe = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(),
@@ -98,8 +97,6 @@ test('an unfinished answer settles once on exit or cancellation', async () => {
   }
 })
 
-// Killed, the helper told its page nothing, and an iPhone held a dead line for 18 seconds at
-// each restart of its computer (2026-12-24).
 test('a peer that leaves lets its helper say so, for a moment; one closed is killed', async () => {
   for (const [how, slow] of [['leave', false], ['leave', true], ['close', false]] as const) {
     const { peer, pipe, receive, end } = fixture()
@@ -114,7 +111,6 @@ test('a peer that leaves lets its helper say so, for a moment; one closed is kil
     const answer = peer.createAnswer()
     receive(frame(0, 1))
     await answer
-    // One stuck does not end with its input.
     if (slow) pipe.stdin.removeAllListeners('finish')
     await peer[how]()
     expect(pipe.stdin.writableEnded).toBe(true)
@@ -157,7 +153,6 @@ test('pending writes count even with zero writableLength', async () => {
   }) as typeof pipe.stdin.write
   const lane = Buffer.alloc(part_bytes_max)
   peer.onDataChannel.subscribe((channel) => {
-    // At 512 parts the headers alone put the final part over the limit.
     for (let i = 0; i < 511; i++) channel.send(lane)
     expect(pipe.stdin.writableLength).toBe(0)
     next?.()

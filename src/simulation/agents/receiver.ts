@@ -1,7 +1,3 @@
-// A program of the person's own that waits at a socket file for the requests of one agent, which
-// Yink hands to it (`yink whiteboard-wake`): one request in a line for each connection, and one
-// line back with the answer. It runs apart from Yink, and now and then does not do as it should.
-
 import type { EventEmitter } from 'node:events'
 import type { Program } from '../outside/program'
 import { net_module } from '../outside/sockets'
@@ -17,7 +13,6 @@ const answer_length_max = 4000
 
 type Line = EventEmitter & { end(text?: string): void; destroy(): void; write(text: string): void }
 
-// One agent whose requests go to a receiver, by the name both know.
 export type Woken = { readonly agent: Agent; readonly name: string; program: Program | null }
 
 const all_of = new WeakMap<World, Map<Agent, Woken>>()
@@ -28,8 +23,6 @@ export function woken_of(world: World): Map<Agent, Woken> {
   return all
 }
 
-// The board said to another program, that asked with an agent's right, which receiver its requests
-// go to from now on, or that they go to none. The person then sees to that one as to any other.
 export function woken_told(world: World, by: Person, said: Json | null): void {
   const agent = [...ledger_of(world).agents.values()].find(({ person }) => person === by)
   if (agent === undefined || typeof said?.enabled !== 'boolean') return
@@ -42,7 +35,6 @@ export function woken_told(world: World, by: Person, said: Json | null): void {
   if (name === null) return
   const woken: Woken = { agent, name, program: null }
   all.set(agent, woken)
-  // At any other time it is started when somebody sees to it.
   if (ledger_of(world).calm()) receiver_start(world, woken)
 }
 
@@ -61,13 +53,11 @@ export function receiver_start(world: World, woken: Woken): void {
   const file = `${folder}/${name}.sock`
   try {
     mkdirSync(folder, { recursive: true, mode: 0o700 })
-    // One that was killed left its file.
     rmSync(file, { force: true })
     program.umask = 0o177
     const server = net_module(program).createServer((line: Line) => served(world, woken, line))
     server.listen(file, () => chmodSync(file, 0o600))
   } catch {
-    // No room on the disk for it now.
     program.finish({ code: 1, signal: null, error: null })
   }
 }
@@ -109,12 +99,10 @@ function answers(world: World, agent: Agent, program: Program, line: Line, asked
   const reply = random.chance(0.8) ? `${mark.word} it is done`
     : `${mark.word} ${'long '.repeat(random.below(answer_length_max / 5 - 5))}done`
   line.end(`${JSON.stringify({ version: 1, session: asked.session, id: asked.id, reply })}\n`)
-  // Whether it came there in time, the board says: else the person is told that nobody knows.
   ledger_of(world).answered({ mark, agent, end: 'handed over', ids: [asked.id], program,
     host: world.server })
 }
 
-// It falls over, says nothing, or says what is no answer.
 function badly(program: Program, line: Line, asked: Json): void {
   const { random } = program
   const right = { version: 1, session: asked.session, id: asked.id, reply: 'done' }
@@ -132,6 +120,5 @@ function badly(program: Program, line: Line, asked: Json): void {
 }
 
 export function receiver_install(world: World): void {
-  // What it does is done above, for as long as it runs.
   world.mac.install(receiver_file, { live: () => {} })
 }

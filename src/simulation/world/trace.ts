@@ -1,15 +1,9 @@
-// What came of a run, in a few short texts: a run with the same ones went the same way. Where Yink
-// was broken on purpose and nothing noticed, they say whether that did anything at all, and where.
-
 import { screens_of } from '../screen/screens'
 import type { World } from './world'
 
 export type Trace = {
-  // Everything that was asked, answered and said over the network.
   readonly told: string
-  // What each page showed as each step began.
   readonly shown: string
-  // The files on the computer at the end.
   readonly kept: string
 }
 export const trace_parts = ['told', 'shown', 'kept'] as const satisfies (keyof Trace)[]
@@ -26,7 +20,6 @@ class Sum {
   }
 }
 
-// To be called before anything runs. What it gives is asked for after the end.
 export function traced(world: World): () => Trace {
   const [told, shown] = [new Sum(), new Sum()]
   const { network } = world

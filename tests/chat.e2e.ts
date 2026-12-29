@@ -1,12 +1,3 @@
-// A board's chat in real browsers, on a disposable linked board: the iPad and the Mac stage,
-// words alone and the sketch, the agent's answers under what they answer, news that waits on
-// the Chat button of its own board only, history that outlives a reload, and recovery from a
-// lost reply, an old Mac and a refusal without a word lost or a request sent twice. A fresh
-// browser with only the link chats too, and gains no host control. The board's earlier note,
-// bell, tabs and Side by side are gone.
-//
-// Run: bun run build && npx playwright test tests/chat.e2e.ts
-
 import { expect, test, type Page, type Request } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -46,7 +37,6 @@ import {
 import { settled, shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
-// Disposable host bindings belong neither in traces nor in screenshots.
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
 type Json = Record<string, any>
@@ -103,7 +93,6 @@ test('a board with unread answers is marked in the list of boards on another boa
     await expect(boards.locator('.rail__link')).toHaveCount(3)
     await expect(marks).toHaveCount(0)
 
-    // Two answers come while another board is on screen: its row tallies them, a stroke each.
     expect(say(2).code).toBe('message_sent')
     expect(say(3).code).toBe('message_sent')
     await expect(marks).toHaveAttribute('data-answers', '2')
@@ -111,7 +100,6 @@ test('a board with unread answers is marked in the list of boards on another boa
     await expect(boards.getByRole('link', { name: /2 new answers/ })).toHaveCount(1)
     await shot_checked(ipad, 'rail-unread.png')
 
-    // On the board itself the count is on Chat, and read there it is gone from the list too.
     await boards.getByRole('link', { name: /2 new answers/ }).click()
     await expect(ipad).toHaveURL(`${origin}/s/${session}`)
     await expect(unread(ipad)).toHaveText('2')
@@ -125,7 +113,6 @@ test('a board with unread answers is marked in the list of boards on another boa
   })
 })
 
-// A listener as an agent leaves one running, for as long as the test wants it there.
 async function agent_there(root: string, file: string) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl']
   const child = spawn(process.env.BUN ?? 'bun', args, {
@@ -162,8 +149,6 @@ test('a dot stands before a board in the list while an agent is there, at work o
       await expect(there).toHaveCount(1)
       await expect(dots).toHaveCount(1)
 
-      // In the slot before the name, where a project's caret stands, in the row's middle.
-      // All in one frame: the agent can be shown while the new project still slides in.
       const { dot, caret, name, row } = await boards.evaluate((rail, id) => {
         const board = rail.querySelector(`[data-board="${id}"]`)!
         const middle = (part: Element | null) => {
@@ -185,7 +170,6 @@ test('a dot stands before a board in the list while an agent is there, at work o
       await agent.leave()
     }
 
-    // Gone, it is not there.
     await expect(dots).toHaveCount(0)
     await expect(there).toHaveCount(0)
   })
@@ -197,7 +181,6 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
   await board_pad(browser, async ({ root, file, ipad, bound, session, origin }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const strokes = boards.locator('.rail__tally-working')
-    // Boards at work: a folded project's name, a link too, says so on its own.
     const at_work = boards.getByRole('listitem').getByRole('link', { name: /, agent working/ })
     const open = async () => {
       await strip_open(ipad)
@@ -214,7 +197,6 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(at_work).toHaveCount(0)
       ack(bound, agent.event, 'working', '--message', 'Building')
 
-      // On the board itself, and from another one (with chat closed so answers arrive unread).
       await expect(at_work).toHaveCount(1)
       await expect(strokes).toHaveCount(1)
       await shot_checked(ipad, 'rail-tally-here.png')
@@ -232,8 +214,6 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(strokes.locator('path')).toBeVisible()
       await ipad.emulateMedia({ reducedMotion: 'no-preference' })
 
-      // Right after the name, not at the row's end: read once the list has come in, as the
-      // name and the mark are read one after the other.
       await settled(ipad)
       const row = boards.locator(`[data-board="${session}"]`)
       const gap = async () => {
@@ -244,7 +224,6 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       expect(await gap()).toBeGreaterThanOrEqual(0)
       expect(await gap()).toBeLessThanOrEqual(12)
 
-      // An answer comes while it works: an evergreen stroke, and the sprout still after it.
       const key = '00000000-0000-7000-8000-000000000004'
       expect(bound('say', '--idempotency-key', key, '--message', 'Halfway').status).toBe('success')
       const both = boards.getByRole('link', { name: /, agent working, 1 new answer/ })
@@ -255,7 +234,6 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(kinds.last()).toHaveAttribute('data-kind', 'working')
       await shot_checked(ipad, 'rail-tally.png')
 
-      // Folded away in a project, its heading has both.
       await rail_new(boards, 'New project')
       await boards.getByRole('textbox', { name: 'Project name' }).fill('Garden')
       await ipad.keyboard.press('Enter')
@@ -270,7 +248,6 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(at_work).toHaveCount(1)
       await expect(strokes).toHaveCount(1)
 
-      // An agent that went away is not at work; one that comes back to it is, until it ends.
       await agent.leave()
       await expect(strokes).toHaveCount(0)
       agent = await agent_there(root, file)
@@ -319,9 +296,6 @@ test.describe('shared board chat with pinned cross-board switch', () => {
   })
 })
 
-// A view saved by an older board, the retired Side by side or the Agent canvas tab, opens the
-// canvas with the chat closed and is written over. Chat is one button, at the top right, on a
-// 44px target, and there are no tabs.
 async function canvas_only({ ipad }: Linked) {
   for (const retired of ['side', 'cleaned']) {
     await ipad.evaluate((view) => localStorage.setItem('tldraw-sync.view.draw', view), retired)
@@ -381,7 +355,6 @@ async function sends({ ipad, bound, cli, session }: Linked) {
   await expect(chip).toBeVisible()
   await compact_chat(ipad, chip, test.info().outputPath('compact-chat.png'))
 
-  // Words alone: no sketch in the request, and none in what the host is handed.
   const alone = event_posted(ipad)
   await chat_send(ipad, 'And words alone.')
   expect((await alone).postDataJSON()).not.toHaveProperty('sketch_hash')
@@ -400,15 +373,12 @@ async function sends({ ipad, bound, cli, session }: Linked) {
 async function news({ ipad, bound }: Linked) {
   const [first, second] = bound('poll').events as Json[]
 
-  // Seen as it arrives: the chat is on screen, so the answer is read.
   for (const state of ['received', 'working']) ack(bound, first!.id, state)
 
   ack(bound, first!.id, 'updated', '--message', 'Tidied: three boxes, two arrows.')
   await expect(answers(ipad, 'Tidied: three boxes')).toBeVisible()
   await expect(unread(ipad)).toHaveCount(0)
 
-  // Not on screen: the answer waits as news on the Chat button, through a reload. A status
-  // line is not news.
   await sketch_open(ipad)
   ack(bound, second!.id, 'received')
   ack(bound, second!.id, 'working', '--message', 'Thinking it over')
@@ -420,7 +390,6 @@ async function news({ ipad, bound }: Linked) {
   await ipad.reload()
   await expect(unread(ipad)).toBeVisible()
 
-  // Read once the chat is opened; the history is all there, in order, after a reload too.
   await chat_open(ipad)
   await expect(unread(ipad)).toHaveCount(0)
   const failed = answers(ipad, 'I could not tell which box you meant.')
@@ -438,8 +407,6 @@ async function news({ ipad, bound }: Linked) {
   await expect(answers(ipad, 'Thinking it over')).toHaveCount(0)
 }
 
-// Each board has its own chat, draft and news. An answer on this board while another is shown
-// is news here only. The other board, with no agent linked, says so and sends nothing.
 async function boards_apart({ ipad, stage, bound, cli, session }: Linked) {
   const boards = ipad.getByRole('complementary', { name: 'Boards' })
   const board_open = async (id: string) => {
@@ -480,28 +447,22 @@ async function boards_apart({ ipad, stage, bound, cli, session }: Linked) {
   await field(ipad).fill('')
   await sketch_open(ipad)
   await expect(chat_button(stage)).toHaveAttribute('aria-expanded', 'false')
-  // Choosing a board from the list opens on its home; return to its page for drawing.
   const pages = ipad.getByRole('navigation', { name: 'Pages' })
   await pages.getByRole('button', { name: 'Page 1', exact: true }).click()
   await expect(pages).toBeHidden()
 }
 
-// The stage opens its own board's link on the Mac. It shows what the iPad sent and what the
-// agent answered, sends words alone, and renders the sketch for the agent while it does.
 async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await chat_open(stage)
   await expect(standing_trouble(stage)).toHaveCount(0)
   await expect(answers(stage, 'Tidied: three boxes')).toBeVisible()
   await expect(mine(stage, 'Is the gateway the slow part?')).toBeVisible()
 
-  // The Mac only watches the canvas: it attaches a picture, and never a selection or a crop.
   await expect(selection_button(stage)).toHaveAccessibleName('Add attachment')
   const edge = stage.getByRole('separator', { name: 'Chat width' })
   await expect(edge).toHaveAttribute('aria-valuenow', '440')
   await chat_send(stage, 'From the Mac: and the retry?')
   const ink = '.surface .tl-shape[data-shape-type="draw"]'
-  // The chat takes its room once it has come in, and the stage glides to the frame that
-  // leaves: the drawing is read where that puts it, before the chat is drawn wider.
   await settled(stage)
   const fitted = await at_rest(stage, ink)
   await edge.press('End')
@@ -514,7 +475,6 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await sketch_open(ipad)
   await chat_open(stage)
 
-  // A new stroke on the iPad is rendered by the stage, though it shows the chat.
   await pen_take(ipad)
   await stroke(ipad, { x: 320, y: 420 }, { x: 25, y: -10 })
   await expect.poll(() => cli('status', '--session', session).shapes_count).toBe(3)
@@ -522,9 +482,6 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await sketch_open(stage)
 }
 
-// A browser that never saw the stage or its QR opens the board's plain link in a fresh profile:
-// it reads the history, sends, and sees the agent's answer. It holds no credential, and the
-// host's routes still refuse it.
 async function stranger_chats({ ipad, origin, session, bound }: Linked) {
   const profile = await ipad.context().browser()!.newContext({
     viewport: ipad.viewportSize()!,
@@ -548,8 +505,6 @@ async function stranger_chats({ ipad, origin, session, bound }: Linked) {
     const stored = await stranger.evaluate(() => Object.keys(localStorage).join(' '))
     expect(stored).not.toContain('board.pair')
 
-    // Same origin, this page's generation, the host's owner named, no credential: every host
-    // operation is still refused, and nothing it answers carries a token.
     const generation = await stranger.evaluate(
       () => document.documentElement.dataset.boardGeneration,
     )
@@ -602,8 +557,6 @@ test('a lost reply, an old Mac and a refusal keep every word and send nothing tw
   })
 })
 
-// The Mac has the message but its reply is lost. The board's chat shows it, once, and the
-// field is free again; nothing is waiting to be sent.
 async function lost({ ipad, bound }: Linked) {
   await chat_open(ipad)
   await ipad.route(
@@ -626,8 +579,6 @@ async function lost({ ipad, bound }: Linked) {
   expect(bound('poll').events).toHaveLength(1)
 }
 
-// The message never reached the Mac. It waits above the field as not confirmed, through a
-// reload, while a new draft is written; Send waits for it. Send again sends it once.
 async function unreached({ ipad, bound }: Linked) {
   const words = 'Redraw it that way.'
   await sketch_open(ipad)
@@ -664,12 +615,9 @@ async function unreached({ ipad, bound }: Linked) {
   expect((bound('poll').events as Json[]).filter((event) => event.text === words)).toHaveLength(1)
 }
 
-// An old Mac is found before a byte of the message is sent; a refusal from the Mac hands the
-// words back into the field, before what was written since.
 async function refused({ ipad, bound }: Linked) {
   const words = 'And label the retry with its timeout'
 
-  // The ordinary link poll and the pre-send capability check both see the old server.
   await ipad.route('**/api/status?*', (route) => route.fulfill({ json: { protocol: 3 } }))
   await send_button(ipad).click()
   await expect(mine(ipad, words)).toHaveAttribute('data-local', 'true')
@@ -693,7 +641,6 @@ async function refused({ ipad, bound }: Linked) {
   await expect(mine(ipad, words)).toHaveCount(0)
   expect(bound('poll').events).toHaveLength(2)
 
-  // Sent from the field, the words go once.
   await send_button(ipad).click()
   await field_holds(field(ipad), '')
   await expect.poll(() => bound('poll').events.length).toBe(3)

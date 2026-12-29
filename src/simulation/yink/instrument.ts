@@ -1,7 +1,3 @@
-// Changes Yink's source as it is packed, for two questions about the simulation itself: which lines
-// of Yink did the runs reach, and would they notice if one of those lines were wrong? The second is
-// asked by breaking them one at a time. Nothing here is known of any real bug.
-
 import ts from 'typescript'
 import { assert } from '../../shared/assert'
 import type { Instrument } from './pack'
@@ -15,7 +11,6 @@ export type BreakKind =
   | 'statement left out'
   | 'answer turned around'
   | 'not waited for'
-  // Most real bugs are of these kinds: something that comes seldom was not thought of.
   | 'taken for false'
   | 'taken for true'
   | 'left out where nothing is there'
@@ -26,15 +21,12 @@ export type BreakKind =
 export type Break = Line & {
   readonly kind: BreakKind
   readonly text: string
-  // The counted statement it is in: without it being reached, the break is not either.
   readonly statement: number
 }
 
 export type Marked = {
   readonly instrument: Instrument
-  // By number: `__reached[n]` counts how often a statement ran.
   readonly statements: Line[]
-  // By number, from 1. What `probes_make` gives breaks the one whose number it is told.
   readonly breaks: Break[]
 }
 
@@ -47,22 +39,14 @@ const uncounted = new Set([
   ts.SyntaxKind.ModuleDeclaration, ts.SyntaxKind.EmptyStatement, ts.SyntaxKind.Block,
   ts.SyntaxKind.ImportEqualsDeclaration,
 ])
-// What the pack writes around the last part of a command, which has a statement in it that is none
-// of Yink's own.
 export const entry_begins = 'export const finished = (async () => {'
-// Each comparison is made by a function that is told which one it is.
 const limits = new Map([
   [ts.SyntaxKind.LessThanToken, '__less'], [ts.SyntaxKind.LessThanEqualsToken, '__at_most'],
   [ts.SyntaxKind.GreaterThanToken, '__more'], [ts.SyntaxKind.GreaterThanEqualsToken, '__at_least'],
 ])
 
-// How a break mattered in a run, in `met`: any number above 0 says that it did.
 export const [met_plainly, met_as_given] = [1, 2]
 
-// What the changed source calls wherever it may be broken, by the names it has there. `broken[0]`
-// is the number of the break that is made now. Where a break would have come to something else
-// than what is right, `met` says so: a limit moved by one matters only once something stands right
-// at the limit, and the second part of a condition only once it says otherwise than the first.
 export function probes_make(broken: Int32Array, met: Uint8Array) {
   const judged = (at: number, right: boolean, wrong: boolean): boolean => {
     if (right !== wrong) met[at] = met_plainly
@@ -74,7 +58,6 @@ export function probes_make(broken: Int32Array, met: Uint8Array) {
     __more: (at: number, a: number, b: number) => judged(at, a > b, a >= b),
     __at_least: (at: number, a: number, b: number) => judged(at, a >= b, a > b),
     __turned: (at: number, value: unknown) => judged(at, !!value, !value),
-    // Three breaks of one condition: turned around, never so, always so.
     __choice: (at: number, value: unknown) => {
       const right = !!value
       met[at] = met_plainly
@@ -82,7 +65,6 @@ export function probes_make(broken: Int32Array, met: Uint8Array) {
       const one = broken[0]! - at
       return one === 0 ? !right : one === 1 ? false : one === 2 ? true : right
     },
-    // What is to be done when something fails is not done: it fails.
     __caught: (at: number, act: unknown) => typeof act !== 'function' ? act
       : (error: unknown) => {
         met[at] = met_plainly
@@ -92,14 +74,10 @@ export function probes_make(broken: Int32Array, met: Uint8Array) {
     __pattern: (at: number, right: RegExp, wrong: RegExp) =>
       new JudgedPattern(right, wrong, at, broken, met),
     __whole: (at: number) => judged(at, true, false),
-    // Left out, the second part is taken for true after an `and`, and for false after an `or`.
     __second: (at: number, left_out: boolean, value: unknown) => {
       if (!value === left_out) met[at] = met_plainly
       return value
     },
-    // The same where what comes of it is not only asked whether it is so, but shown, given on or
-    // kept: there an element or an object is something else than a plain “true”. That it matters
-    // for this alone is kept apart.
     __given: (at: number, left_out: boolean, value: unknown) => {
       if (!value === left_out) met[at] = met_plainly
       else if (value !== left_out && met[at] === 0) met[at] = met_as_given
@@ -112,10 +90,7 @@ export const probe_names = [
   '__given', '__choice', '__caught', '__pattern',
 ] as const
 
-// A pattern, and the same with a part of it left out. Which of the two is meant is asked each time
-// it is used, and where they say something else of a text, the break matters.
 class JudgedPattern extends RegExp {
-  // What JavaScript makes of it by itself is a plain one.
   static override get [Symbol.species]() {
     return RegExp
   }
@@ -157,10 +132,7 @@ const same_found = (a: RegExpExecArray | null, b: RegExpExecArray | null): boole
   a === null || b === null ? a === b
     : a.index === b.index && a.length === b.length && a.every((one, at) => one === b[at])
 
-// Two breaks of one condition stand beside each other. Of the two the one that comes in fewer runs
-// is like a real bug: nobody thought of it.
 export const of_two = { 'taken for false': 1, 'taken for true': -1 } as const
-// Whoever turns something plain around sees it at once, and no real bug is like that.
 export const unlike_bugs: ReadonlySet<BreakKind> =
   new Set(['condition turned around', 'answer turned around'])
 const text_max = 90
@@ -171,8 +143,6 @@ export function marked(breaking: boolean, wanted: (file: string) => boolean): Ma
   const breaks: Break[] = [{
     file: '', line: 0, kind: 'statement left out', text: '', statement: 0,
   }]
-  // A file that the board and the pages both have is counted once: a statement of it is reached
-  // when either of them reached it.
   const made = new Map<string, { source: string; text: string }>()
   const instrument: Instrument = (file, source) => {
     if (!wanted(file)) return source
@@ -206,8 +176,6 @@ function edited(source: string, edits: Edit[]): string {
 
 class Visitor {
   private statement = 0
-  // What opens at a place comes after what opened there before it, and what closes, before it. So
-  // whatever has something inside it writes both its own ends first.
   private opened = 0
   private closed = 0
 
@@ -215,12 +183,10 @@ class Visitor {
     private readonly file: string,
     private readonly tree: ts.SourceFile,
     private readonly statements: Line[],
-    // Null where nothing may be broken.
     private breaks: Break[] | null,
     private readonly edits: Edit[],
   ) {}
 
-  // Counts what runs in it, and breaks nothing of it.
   private unbroken(node: ts.Node | undefined): void {
     if (node === undefined) return
     const { breaks } = this
@@ -247,7 +213,6 @@ class Visitor {
     return `__reached[${this.statement}]++`
   }
 
-  // The number of a new break.
   private broken(node: ts.Node, kind: BreakKind): number {
     const text = node.getText(this.tree).replace(/\s+/g, ' ').slice(0, text_max)
     this.breaks!.push({
@@ -270,7 +235,6 @@ class Visitor {
     })
   }
 
-  // The one statement of an `if` or a loop, which may have no braces.
   private body(node: ts.Statement): void {
     if (ts.isBlock(node)) return this.visit(node)
     this.open(node, `{${this.count(node)};`)
@@ -290,7 +254,6 @@ class Visitor {
     } else if (ts.isIfStatement(node)) this.choice(node)
     else if (ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node) ||
       ts.isWhileStatement(node) || ts.isDoStatement(node)) {
-      // What decides how long a loop goes on is never broken: it would not end.
       this.body(node.statement)
       if (ts.isForOfStatement(node)) this.visit(node.expression)
       else if (!ts.isForStatement(node)) this.unbroken(node.expression)
@@ -302,7 +265,6 @@ class Visitor {
       this.close(node.body, ')')
       this.visit(node.body)
     } else if (is_assertion(node)) {
-      // What Yink checks of itself is never broken.
       for (const given of (node as ts.CallExpression).arguments) this.unbroken(given)
     } else this.expression(node)
     this.statement = before
@@ -377,7 +339,6 @@ class Visitor {
     this.close(node, `, ${less})`)
   }
 
-  // A list of plain words or numbers: which one is left out is decided by where it stands.
   private break_list({ elements }: ts.ArrayLiteralExpression): void {
     const plain = elements.length > 1 && elements.every((one) =>
       ts.isStringLiteral(one) || ts.isNumericLiteral(one))
@@ -413,7 +374,6 @@ class Visitor {
   }
 }
 
-// Whether nothing comes of a value but a yes or a no.
 function only_asked(node: ts.Expression): boolean {
   const above = node.parent
   if (ts.isParenthesizedExpression(above)) return only_asked(above)
@@ -435,7 +395,6 @@ function is_assertion(node: ts.Node): boolean {
     node.expression.text === 'assert'
 }
 
-// Statements whose loss could go unseen: something is called, set or waited for.
 function left_out(node: ts.Expression): boolean {
   if (is_assertion(node) || ts.isStringLiteral(node)) return false
   if (ts.isCallExpression(node)) return node.expression.kind !== ts.SyntaxKind.SuperKeyword

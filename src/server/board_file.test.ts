@@ -1,24 +1,3 @@
-// The code against formal/BoardFile.tla: a board's events, takes and asks live in one SQLite
-// file, board.sqlite, and until the new build is accepted every change is also written to the
-// old files exactly as release 1.13.0 writes them. The old file is written first; the change
-// commits to the board file with a stamp of each old file (its first line, which carries its
-// size and checksum); only then is the write answered. An opening reads the board file while
-// every stamp names its old file, and the old files themselves otherwise, writing nothing: the
-// next write makes the board file from them, all at once. Reading never writes.
-//
-// The interface (src/server/board_file.ts):
-//   board_file_name = 'board.sqlite'; board_file_held = ['events.state', 'takes.state',
-//   'asks.state']; HeldName = one of those.
-//   OldFiles = { header(name): string | null    the old file's first line, without its newline
-//                                               (the SQLite form of events.state: its stored
-//                                               header the same way), null when there is none
-//                read(name): Uint8Array | null   the old file whole, as today's reader gives it
-//                write(name, bytes, approval) }  today's writer, approval as today's write_atomic
-//   board_file_open(directory, old: OldFiles): BoardFile, which throws StorageError for a
-//   damaged board file. BoardFile = { read(name), write(name, bytes, approval = false),
-//   transaction(work) returning what work returns, close() }.
-//   disk_open(directory) keeps its Disk: the held names go through the board file.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -56,7 +35,6 @@ const first_line = (bytes: Uint8Array) => {
   return new TextDecoder().decode(end < 0 ? bytes : bytes.subarray(0, end))
 }
 
-// The old files as release 1.13.0 keeps them, in memory: each write and whole read is logged.
 function old_files(start: Partial<Record<HeldName, Uint8Array>> = {}) {
   const files = new Map(Object.entries(start) as [HeldName, Uint8Array][])
   const log = { reads: [] as string[], writes: [] as string[] }
@@ -123,13 +101,11 @@ test('the first write makes the board file from every old file; then only it is 
     expect(file.read('takes.state')).toEqual(takes)
     file.close()
 
-    // The old file is written as today; making the board file writes no other.
     expect(log.writes).toEqual(['takes.state'])
     expect(files.get('takes.state')).toEqual(takes)
     const board = path.join(directory, board_file_name)
     expect(fs.statSync(board).mode & 0o777).toBe(0o600)
 
-    // Every stamp names its old file: no old file is read past its first line.
     old.read = () => {
       throw new Error('an old file was read past its first line')
     }
@@ -224,7 +200,6 @@ test('old files another release wrote are read as they are, made whole by the ne
     const board = path.join(directory, board_file_name)
     const made = sha(board)
 
-    // Release 1.13.0 ran, and replaced its events.
     const theirs = kept('events.state', '{"events":[1,2]}')
     files.set('events.state', theirs)
     const opened = board_file_open(directory, old)
@@ -274,7 +249,6 @@ test('a damaged board file, or one beside a linked companion, is damaged storage
   }
 })
 
-// Requests, as boards before this build saved them.
 const hash = 'a'.repeat(16)
 const answered = (n: number) => ({
   id: n.toString(16).padStart(36, '0'),
@@ -304,7 +278,6 @@ const key = (n: number) => `01900000-0000-7000-8000-${n.toString(16).padStart(12
 const said = (directory: string) =>
   BoardEvents.open(disk_open(directory)).chat().messages.map((message) => message.text)
 
-// An old events.state, written as 1.13.0 writes it.
 function events_seed(directory: string, form: keyof typeof forms): void {
   const { sqlite, journal } = forms[form]
   const bytes = envelope_encode({ kind: 'events', label: '-', payload: text.encode(
@@ -315,7 +288,6 @@ function events_seed(directory: string, form: keyof typeof forms): void {
   fs.renameSync(`${file}.tmp`, file)
 }
 
-// What release 1.13.0 reads from the old file alone, with no board file beside it.
 function read_alone(directory: string) {
   const alone = directory_temporary('alone')
   try {
@@ -354,7 +326,6 @@ test('what 1.13.0 writes after an upgrade is read on the next opening, and kept'
       BoardEvents.open(disk_open(directory)).say(key(1), 'Upgraded', now_ms)
       expect(fs.existsSync(path.join(directory, board_file_name)), form).toBe(true)
 
-      // Back on 1.13.0: it reads its own file and replaces it.
       const file = path.join(directory, 'events.state')
       const sqlite = forms[form].sqlite
       const theirs = new SimulatedDisk()
@@ -411,7 +382,6 @@ test('a board whose board file is damaged opens as damaged, and its neighbours o
   }
 })
 
-// The old files on a real disk, read only as far as their first line.
 function headers_only(directory: string): OldFiles {
   const refuse = () => {
     throw new Error('only the first line of an old file may be read')
@@ -427,7 +397,6 @@ function headers_only(directory: string): OldFiles {
   }
 }
 
-// Node before 22.5 has no SQLite of its own; there the turn is not taken.
 const node = Bun.which('node')
 const node_sqlite = node !== null && Bun.spawnSync([node, '-e', "require('node:sqlite')"]).success
 
@@ -526,7 +495,6 @@ test('a refused second mirror in one transaction rolls back every earlier mirror
     const before_events = kept('events.state', JSON.stringify(counted))
     file.write('events.state', before_events)
 
-    // First file previously absent (asks.state), second file (takes.state) refused.
     refused.add('takes.state')
     expect(() => file.transaction(() => {
       file.write('asks.state', before_asks)
@@ -537,7 +505,6 @@ test('a refused second mirror in one transaction rolls back every earlier mirror
     expect(file.read('asks.state')).toBeNull()
     expect(file.read('takes.state')).toBeNull()
 
-    // First file previously present (events.state), second file (asks.state) refused.
     refused.clear()
     file.write('asks.state', before_asks)
     refused.add('asks.state')
@@ -551,7 +518,6 @@ test('a refused second mirror in one transaction rolls back every earlier mirror
     expect(file.read('events.state')).toEqual(before_events)
     expect(file.read('asks.state')).toEqual(before_asks)
 
-    // First file fails after replacing disk before the second file runs.
     refused.clear()
     const write = old.write
     old.write = (name, bytes, approval) => {
@@ -632,7 +598,6 @@ test('writing a take imports an old request without rewriting its envelope', () 
   }
 })
 
-// Layout from commit 2750445fe3: no chat_retired column, no event_crops or event_messages.
 const rebuild_v1_early_schema = `
   CREATE TABLE stamp (name TEXT PRIMARY KEY, header TEXT, bytes INTEGER NOT NULL);
   CREATE TABLE files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL,
@@ -723,13 +688,11 @@ test('boards from split-journal, canvas and revision v1 rebuild layouts all open
     }
   }
   try {
-    // 1. Split-journal v1 (commit 0801f95f): no canvas_* or revisions tables.
     BoardEvents.open(disk_open(root)).say(key(1), 'First', now_ms)
     rewind('DROP TABLE revisions; DROP TABLE revision_meta;')
     expect(said(root)).toEqual(['First'])
     expect(user_version_of(file)).toBe(board_file_version)
 
-    // 2. Canvas v1 (commit a10e8368): has canvas_* and its stamp, no revisions tables.
     const time = new VirtualTime()
     Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
     const board = Board.open({ disk: disk_open(root), time })
@@ -751,7 +714,6 @@ test('boards from split-journal, canvas and revision v1 rebuild layouts all open
     from_canvas.close()
     expect(user_version_of(file)).toBe(board_file_version)
 
-    // 3. Revision v1 (commit 6c502f79): all tables present, user_version still 1.
     rewind('')
     const from_revisions = Board.open({ disk: disk_open(root), time })
     expect(from_revisions.events.chat().messages.map((one) => one.text)).toEqual(['First'])

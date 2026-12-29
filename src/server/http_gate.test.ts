@@ -1,9 +1,3 @@
-// Coming in from elsewhere, as an attacker would: from the home network, and over the handshake
-// server. Each case is a request a stranger, another site's page, or a device not paired can make;
-// each must see nothing of a board. Method: a real listener, addressed over loopback with the Host
-// a visitor from elsewhere would send (or as the handshake server's own listener, which is never
-// the Mac).
-
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -78,7 +72,6 @@ async function listener(relay_origin?: string, env = registry_environment_simula
   }
 }
 
-// A token for a device paired the way a page pairs: the Mac mints a code, the device trades it.
 function paired(): string {
   const token = devices.pair(devices.code())
   if (token === null) throw new Error('Could not pair.')
@@ -118,19 +111,16 @@ test('a stranger on the home network sees only how to pair', async () => {
       await refused(await board.call(route, { headers: host }))
     }
 
-    // A live connection is refused before it opens.
     const sync = await board.call(`/sync?session=${board.id}`, {
       headers: { ...host, upgrade: 'websocket', origin: `http://${lan}` },
     })
     await refused(sync)
 
-    // No page elsewhere under tldraw-sync.com may frame the board or its pair page.
     const framed = await board.call(`/s/${board.id}/draw`, { headers: host })
     expect(framed.headers.get('x-frame-options')).toBe('DENY')
     expect(framed.headers.get('referrer-policy')).toBe('same-origin')
     await framed.arrayBuffer()
 
-    // The app's own files are the same for everyone, and hold nothing of the person's.
     expect((await board.call('/assets/app.js', { headers: host })).status).toBe(200)
   } finally {
     board.close()
@@ -147,8 +137,6 @@ test('a bearer that is no binding credential is no one; a real binding is an age
   })
 
   try {
-    // Every shape of a made-up credential, and the machine key itself from another computer:
-    // only the Mac's own programs use that, from the Mac.
     for (const headers of [
       bearer('x'),
       bearer('0'.repeat(64)),
@@ -162,7 +150,6 @@ test('a bearer that is no binding credential is no one; a real binding is an age
     const credential = board.registry.credential(machine_key, board.id, 'test-owner')
     expect((await board.call(chat, { headers: bearer(credential) })).status).toBe(200)
 
-    // A credential is for its own board.
     const other = board.registry.link('second')
     if (other.kind !== 'created') throw new Error('Missing second board.')
     const elsewhere = `/api/whiteboard/chat?session=${other.session.id}`
@@ -202,13 +189,11 @@ test('a paired device comes in by its cookie or header; another page cannot writ
       { host: lan, cookie: `tldraw-sync-device=${token}` },
       { host: lan, 'x-board-device': token },
       { host: lan, cookie: `other=1; tldraw-sync-device=${token}` },
-      // A page paired again keeps its new cookie, beside the token an older pairing left.
       { host: lan, cookie: `tldraw-sync-device=${token}`, 'x-board-device': '0'.repeat(64) },
     ] as Record<string, string>[]) {
       expect((await board.call(chat, { headers })).status).toBe(200)
     }
 
-    // A cookie named twice is neither; a token not ours is no one's.
     for (const cookie of [
       `tldraw-sync-device=${token}; tldraw-sync-device=${token}`,
       `tldraw-sync-device=${'0'.repeat(64)}`,
@@ -217,7 +202,6 @@ test('a paired device comes in by its cookie or header; another page cannot writ
       await refused(await board.call(chat, { headers: { host: lan, cookie } }))
     }
 
-    // A page of another site, even in the paired device's own browser, writes nothing.
     const event = `/api/whiteboard/event/v2?session=${board.id}`
     for (const origin of [null, 'http://evil.example', `http://${lan}.evil.example`]) {
       const sent = await board.call(event, {
@@ -244,8 +228,6 @@ test('over the handshake server nothing is the Mac; only the secure cookie count
   const secure = { cookie: `__Host-tldraw-sync-device=${token}` }
 
   try {
-    // Its listener is on loopback, yet neither the address nor the machine key make a request
-    // the Mac's own.
     for (const headers of [
       {},
       { authorization: `Bearer ${machine_key}` },
@@ -272,7 +254,6 @@ test('over the handshake server nothing is the Mac; only the secure cookie count
     const page = await board.call(`/s/${board.id}/draw`, { headers: secure })
     expect(await page.text()).toContain(`data-canvas-license="${license}"`)
 
-    // A write must come from the handshake server's own address, exactly.
     const event = `/api/whiteboard/event/v2?session=${board.id}`
     const plain = handshake.replace('https', 'http')
     for (const origin of [`http://127.0.0.1:${board.port}`, plain, null]) {
@@ -284,9 +265,6 @@ test('over the handshake server nothing is the Mac; only the secure cookie count
       await refused(sent, 'foreign_origin')
     }
 
-    // Found on the person's iPad: through the handshake server the chat said "Not authorized for
-    // this board", as each route matched the page's address against the listener's own. From the
-    // handshake server's address, a write reaches the chat, and the boards' own routes, as at home.
     const own = { ...secure, 'content-type': 'application/json', origin: handshake }
     const said = await board.call(event, { method: 'POST', headers: own, body: '{}' })
     expect(await said.json()).toMatchObject({ code: 'invalid_request' })
@@ -350,13 +328,11 @@ test('a page opened with a good code pairs once per code, and keeps a secure coo
     expect(set).not.toContain('Domain')
     expect(await opened.text()).toContain(license)
 
-    // A made-up code, or one that never was, pairs nothing.
     for (const made of ['0'.repeat(32), 'zz', `${code}0`]) {
       const page = await board.call(`${route}?device=${made}`)
       await refused(page, 'page')
     }
 
-    // A code opens pages only: an API read with it, or a live connection, is still refused.
     const next = devices.code()
     await refused(await board.call(`/api/whiteboard/chat?session=${board.id}&device=${next}`))
     expect(devices.pair(next)).not.toBeNull()
@@ -396,9 +372,6 @@ test('a device the Mac forgets is let in nowhere, and its open pages are closed'
   }
 })
 
-// Tailscale's front on the Mac (`tailscale serve`) passes a visitor's own Host through, from
-// 127.0.0.1: before this, `Host: localhost` from any device on the tailnet was the Mac itself,
-// and could start and allow agents. A request a proxy forwarded is from elsewhere.
 test('a request a proxy on the Mac forwarded is never the Mac itself', async () => {
   const board = await listener()
   const local = `localhost:${board.port}`
@@ -428,7 +401,6 @@ test('a request a proxy on the Mac forwarded is never the Mac itself', async () 
       await code.arrayBuffer()
     }
 
-    // The Mac's own programs, with no proxy between, are still the Mac.
     const own = await board.call('/api/devices/code', { method: 'POST', headers: key })
     expect(own.status).toBe(200)
     await own.arrayBuffer()
@@ -437,8 +409,6 @@ test('a request a proxy on the Mac forwarded is never the Mac itself', async () 
   }
 })
 
-// A web page open in the Mac's own browser reaches the board on localhost too. Before this, its
-// WebSocket opened the default board's live connection, to read and write it, with no question.
 test('a page elsewhere, in the Mac\'s own browser, may not write nor go live', async () => {
   const board = await listener()
   const local = `localhost:${board.port}`
@@ -471,7 +441,6 @@ test('a page elsewhere, in the Mac\'s own browser, may not write nor go live', a
       expect((await rename.json()).code).toBe('foreign_origin')
     }
 
-    // The stage, a page of this very address, and the Mac's own programs, with no page at all.
     const loopback = `127.0.0.1:${board.port}`
     expect(await live(`http://${local}`)).toBe('open')
     expect(await live(`http://${loopback}`, loopback)).toBe('open')
@@ -482,8 +451,6 @@ test('a page elsewhere, in the Mac\'s own browser, may not write nor go live', a
   }
 })
 
-// Found in review: Bun hands a CONNECT request on with "a:1" for its address, whose path is not
-// absolute, and the router's assertion ended the board for anyone on the network to send it.
 test('a request with no path of its own is refused, and the board goes on', async () => {
   const board = await listener()
 
@@ -590,9 +557,6 @@ test('saved preview addresses cannot reopen a board for a forgotten device', asy
   }
 })
 
-// Over the relay, a refused upload drops its body instead of draining it, so slow unpaired
-// bodies release every stream back to the handshake server right away (#178), as does one too
-// large, refused before its route (#188).
 test.each([
   [1, 403],
   [image_size_bytes_max + 1, 413],
@@ -636,7 +600,6 @@ test.each([
   }
 })
 
-// Every relay body_discard drops instead of draining, including guest route refusals (#181).
 test('over the relay, guest-refused uploads drop their bodies and free all streams', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-guest-relay-'))
   settings_serve(root)

@@ -1,5 +1,3 @@
-// The compiler runs in a short-lived worker. It returns JavaScript as text.
-// Only the inner document in live_frame.ts is ever allowed to execute it.
 import { parse, type Node } from 'acorn'
 import { transform } from 'sucrase'
 
@@ -39,8 +37,6 @@ function import_check(node: Tree) {
   }
 }
 
-// Help recover from accidental synchronous loops. This is a usability limit, not
-// CPU isolation. Include unbraced bodies and preserve the original line numbers.
 function checked(code: string): string {
   const edits: { at: number; text: string }[] = []
   const tree = parse(code, { ecmaVersion: 'latest', locations: true })
@@ -64,7 +60,6 @@ export function live_compile(source: string): string {
   if (new TextEncoder().encode(source).length > live_source_bytes_max) {
     throw Error(live_source_too_large)
   }
-  // Paper can return a JSX expression as well as an exported TSX component.
   const text = source.trimStart().startsWith('<') ? 'export default () => ' + source : source
   const result = transform(text, {
     transforms: ['jsx', 'typescript', 'imports'],

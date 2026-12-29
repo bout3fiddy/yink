@@ -40,7 +40,6 @@ test('install claims an identity once and waits for the handshake server', async
   expect(run.lines.at(-1)).toBe('  ✓ Works at home and away over HTTPS')
   expect(checks).toBe(3)
 
-  // Run again, it keeps the identity it has.
   expect(await https_setup(run.options)).toBe('handshake')
   expect(run.claims()).toBe(1)
 })

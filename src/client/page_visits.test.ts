@@ -50,7 +50,6 @@ describe('page_visits', () => {
     expect(page_visits_read(session, storage)).toEqual(after)
   })
 
-  // Clock's OrderScoped (formal/Clock.tla): a wall clock put back reorders nothing (#191).
   test('the page visited last stays first when the clock is put back', () => {
     const store = memory_storage()
     page_visit_keep(session, 'page:old', 7_200_000, () => store)
@@ -129,8 +128,6 @@ describe('home_page_visits', () => {
 })
 
 describe('home_page_visits order', () => {
-  // Clock's OrderScoped (formal/Clock.tla): cross-board visits keep their kept order across
-  // backward wall-clock steps, and sequenced visits always sort ahead of legacy unsequenced rows.
   test('a backward clock change does not reorder Home cross-board visited pages', () => {
     const store = memory_storage()
     const storage = () => store
@@ -138,7 +135,6 @@ describe('home_page_visits order', () => {
     const last = '0000000000000002'
     const legacy = '0000000000000003'
 
-    // Pre-upgrade visit with a high epoch timestamp and no sequence number.
     store.setItem(
       `yink-page-visits-${legacy}`,
       JSON.stringify([{ id: 'page:legacy', at_ms: 1_800_000_000_000, name: 'Legacy page' }]),
@@ -198,15 +194,12 @@ test('a damaged or missing counter recovers past stored sequences on other board
   page_visit_keep(older, 'page:older-1', 2_000, storage, 'Older 1')
   page_visit_keep(older, 'page:older-2', 3_000, storage, 'Older 2')
 
-  // Invalid JSON counter before a brand-new board's first visit.
   store.setItem('yink-page-visit-order', '{damaged')
   page_visit_keep(second, 'page:second', 1_000, storage, 'Second')
 
-  // Valid JSON non-sequence counter before another board's first visit.
   store.setItem('yink-page-visit-order', 'null')
   page_visit_keep(third, 'page:third', 500, storage, 'Third')
 
-  // Deleted counter before another board's first visit.
   store.removeItem('yink-page-visit-order')
   page_visit_keep(fourth, 'page:fourth', 100, storage, 'Fourth')
 
@@ -286,14 +279,12 @@ test('stored visits at MAX_SAFE_INTEGER - 1 and MAX_SAFE_INTEGER stay behind new
     }]),
   )
 
-  // First cross-board visit recovers past MAX_SAFE_INTEGER - 1 to MAX_SAFE_INTEGER.
   page_visit_keep(newer, 'page:newer', 1_000, storage, 'Newer')
   expect(
     home_page_visits_read([{ id: older }, { id: newer }], home_page_visits_shown, storage)
       .map((visit) => visit.page),
   ).toEqual(['page:newer', 'page:older'])
 
-  // A further visit past MAX_SAFE_INTEGER compacts ranks without losing relative order.
   page_visit_keep(newest, 'page:newest', 500, storage, 'Newest')
   page_visit_keep(older, 'page:same-board', 400, storage, 'Same board')
   expect(
@@ -312,8 +303,6 @@ test('compaction preserves equal sequence ranks across boards and backward clock
   const other = '000000000000000b'
   const lower = '000000000000000e'
 
-  // Equal top sequences across two boards keep their visit-time tie-break, and equal lower
-  // sequences stay behind them while keeping their own tie-break.
   store.setItem(
     `yink-page-visits-${other}`,
     JSON.stringify([
@@ -351,8 +340,6 @@ test('compaction preserves equal sequence ranks across boards and backward clock
     'page:bottom',
   ])
 
-  // Equal sequences on the same board keep stored newest-first order even when the wall clock
-  // stepped backward between them.
   const same_store = memory_storage()
   const same_storage = () => same_store
   same_store.setItem(
@@ -412,7 +399,6 @@ test('a failed peer compaction rewrite keeps new visits ahead across backward cl
   }
   const storage = () => store
 
-  // Two consecutive visits under a backward clock while the peer key refuses compaction.
   page_visit_keep(current, 'page:first-new', 1_000, storage, 'First new')
   page_visit_keep(current, 'page:second-new', 500, storage, 'Second new')
 

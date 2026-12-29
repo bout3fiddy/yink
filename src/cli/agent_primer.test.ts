@@ -7,9 +7,6 @@ import { sketch_read } from '../shared/living_sketch'
 
 const binding = '/Users/someone/Projects/git/tldraw-sync/data/agents/0123456789abcdef-x.binding'
 
-// The binding was written into each of a dozen commands, so a Mac whose path was a few
-// characters longer took the primer past its budget and the host stopped before the agent
-// joined: no agent started in the tests, whose boards sit in a long temporary folder.
 test('a binding of any length is named once, and every agent starts', () => {
   for (const file of [binding, `/private/var/folders/${'x'.repeat(900)}/agent.binding`]) {
     const text = primer(file)
@@ -31,13 +28,11 @@ test('every to-do command asks for what to do, not only a title', () => {
   for (const line of lines) expect(line).toContain('--note <what-to-do>')
 })
 
-// What an agent reads before its first stroke stays within its budget, the binding apart.
 test('the primer’s own words stay within their budget', () => {
   const lesson = [...visual_instructions(true), ...start_instructions].join(' ').length
   expect(primer(binding).length - binding.length - lesson).toBeLessThanOrEqual(primer_chars_max)
 })
 
-// The copyable living-sketch example in the primer parses as a valid one-edit request and runs.
 test('the primer living-sketch example parses and runs cleanly on first tap', async () => {
   const raw = JSON.parse(sketch_example) as { adds: Record<string, any>[] }
   const parsed = scene_request_parse({ adds: raw.adds, updates: [], deletes: [] })

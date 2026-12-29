@@ -1,8 +1,3 @@
-// Part of `yink install`: how much agents started from a board may do without asking, asked
-// of the person once, when their agents are first written. An agent that asks before every
-// command stops a person who looked away; one that never asks can do anything. Auto, between
-// them, is suggested: Claude's auto mode and Codex's own reviewer let the safe steps through and
-// ask only of the rest.
 import { assert } from '../shared/assert'
 import { permissions_modes, type Permissions } from '../server/agents_config'
 import { answer_bytes_max, type Terminal } from './install_terminal'
@@ -19,7 +14,6 @@ export const permissions_question = [
 const prompt = 'Choose 1, 2 or 3, or press Return for 1: '
 const tries_max = 3
 
-// One answer, as typed: a number, a mode's name, or nothing for the suggested one.
 export function permissions_answer(text: string): Permissions | null {
   const answer = text.trim().toLowerCase()
   assert(answer.length <= answer_bytes_max, 'an answer is one short line')
@@ -30,7 +24,6 @@ export function permissions_answer(text: string): Permissions | null {
   return null
 }
 
-// Asks until an answer is one of the three, a few times at most, then takes the suggested one.
 export function permissions_ask(terminal: Terminal): Permissions {
   terminal.write(`${permissions_question}\n`)
 

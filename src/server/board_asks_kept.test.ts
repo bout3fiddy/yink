@@ -1,5 +1,3 @@
-// A board keeps the person's asks past its last 64 requests, so Home counts weeks past them.
-
 import { expect, test } from 'bun:test'
 import { ask_title, asks_kept_max, type AskKept } from '../shared/board_asks'
 import { events_count_max } from '../shared/whiteboard'

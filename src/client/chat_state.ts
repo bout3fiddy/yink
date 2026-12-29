@@ -1,8 +1,3 @@
-// A board's chat as one page holds it: the conversation read from the Mac, a mark of the answers
-// this device has seen, and each chat's draft with its one request in flight. Any page with the
-// board's link reads and sends. Each belongs to one board: another board's page starts with its
-// own.
-
 import { lane_key } from './agent_open'
 import { use_chat_page } from './chat_page_link'
 import { chat_of } from '../shared/board_news'
@@ -98,56 +93,40 @@ export type Chat = {
   readonly items: readonly ChatItem[] | null
   readonly messages: readonly AgentMessage[]
 
-  // What the agents asked one another, shown in the asker's conversation.
   readonly asked?: readonly AskedItem[]
   readonly agents: readonly string[]
 
-  // The agents connected now. Read alongside the conversation, and told at once when one comes
-  // or goes, since the board lets a held question go then.
   readonly listening: readonly string[]
   readonly sleeping?: readonly string[]
   readonly answers_count: number
   readonly denied: boolean
 
-  // The agents the person could start here, set up on the Mac, and the one starting.
   readonly startable: readonly string[]
   readonly starting: string | null
 
-  // The agent the person last started here, by its name, once the board knows which it is.
   readonly started?: string
 
-  // Every agent of the board, even one alone, by name, and as the board knows each: with its id,
-  // and the chat it carries on when it carries on one another agent began.
   readonly crew: readonly string[]
   readonly members: Joined
 
-  // How hard each working agent thinks, by its id, where the person may change it.
   readonly thinking: Readonly<Record<string, ThinkingShown>>
 
-  // How much each working agent has left, by its id, where its board says.
   readonly gauges: Readonly<Record<string, AgentGauges>>
   readonly refresh: () => void
 }
 
-// Read one question at a time while the page is shown. The board holds each question until
-// the chat changes, so an answer shows as it is given; a board that cannot hold one is asked
-// again at the plain interval. A reply that says nothing changed is a few dozen bytes.
 export function use_chat(session: string, linked: boolean, viewing: boolean): Chat {
   const [chat, chat_set] = useState<Omit<Chat, 'refresh'>>(chat_unread)
   const wake = useRef<() => void>(() => undefined)
   const readable = linked || viewing
 
-  // Give up the old read during unmount, before the next board lays out its
-  // drawing. A passive cleanup left it running through that whole first paint.
   useLayoutEffect(() => {
-    // An unstaffed board has no live traffic, but its conversation can still be opened.
     if (!readable) return
 
     const reader = chat_reader(session, linked, chat_set)
     wake.current = reader.run
     reader.run()
 
-    // A question asked before the page was out of sight may never be answered: it is let go.
     const unreturned = on_return(reader.run)
     return () => {
       unreturned()
@@ -178,13 +157,11 @@ const chat_unread: ChatShown = {
   gauges: {},
 }
 
-// A refresh and a shutdown both cancel the read. Only a refresh asks for a successor.
 type Reader =
   | { phase: 'empty' | 'ended' }
   | { phase: 'reading' | 'restarting'; stop: AbortController }
   | { phase: 'waiting'; timer: number }
 
-// Who a reader shows as connected and as members, in the keys the board compares.
 function keys_shown(shown: ChatShown | null): { here?: string; roster?: string } {
   if (shown === null) return {}
 
@@ -199,16 +176,12 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
   let shown: ChatShown | null = null
   let starting = false
 
-  // Whether the board answered with something new, so the next question follows at once. A
-  // question that got no answer, as while the network is out, is told apart: the page asks
-  // again, rather than taking silence for the board's last word.
   const read = async (gone: AbortSignal): Promise<'news' | 'answered' | 'none'> => {
     const { here, roster } = keys_shown(shown)
     const chat = window.document.hidden ? null : await ask(session, since, gone, here, roster, away)
 
     if (reader.phase === 'ended' || chat === null) return 'none'
 
-    // While an agent starts, the board is asked again, at the plain interval, until it joins.
     starting = 'denied' in chat && chat.starting !== null
 
     if ('denied' in chat) {
@@ -241,8 +214,6 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
       if (reader.phase === 'ended') return
       const again = reader.phase === 'restarting'
 
-      // A board with no agent is read once its question is answered, unless asked again or
-      // while an agent starts: one that got no answer is asked again, after a pause.
       if (!linked && !again && !starting && read_out !== 'none') {
         reader = { phase: 'empty' }
         return
@@ -270,12 +241,8 @@ const chat_denied = ({ startable, starting }: Denied): ChatShown => ({
   starting,
 })
 
-// Between questions, so a board that fails at once is not asked in a tight loop.
 const chat_poll_pause_ms = 50
 
-// What an answer changes on screen, or null for nothing. Who is on the board, and who of them is
-// connected, can change while the conversation does not: that is news too, and the board is
-// asked again at once, so a coming or going just after it is not missed.
 function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | null {
   const agents = chat.agents ?? []
   const { items, listening, sleeping, answers_count } = chat
@@ -311,7 +278,6 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   return same ? null : { ...shown, agents, listening, sleeping, ...offer }
 }
 
-// What the board says of each agent's thinking, keeping only what is whole.
 function thinking_read(said: unknown): Record<string, ThinkingShown> {
   if (typeof said !== 'object' || said === null || Array.isArray(said)) return {}
 
@@ -323,7 +289,6 @@ function thinking_read(said: unknown): Record<string, ThinkingShown> {
 
 const agents_thinking_max = 64
 
-// What the board says of how much each agent has left, keeping only what is whole.
 function gauges_read(said: unknown): Record<string, AgentGauges> {
   if (typeof said !== 'object' || said === null || Array.isArray(said)) return {}
 
@@ -351,11 +316,6 @@ async function chat_read(
 export const read_key = (session: string) => `tldraw-sync.chat.read.${session}`
 const read_lanes_key = (session: string) => `tldraw-sync.chat.read.lanes.${session}`
 
-// The answers this device has seen on this board, as counts of the board's answers. The
-// first time a device reads a board, what is already there is history, not news. While the
-// chat is on screen every answer in the lane on screen is seen as it arrives; an answer in
-// another lane waits to be seen there. Other tabs on the device agree. The marks are kept by
-// chat and given back by lane, as the chat reads them.
 export function use_chat_read(session: string, chat: Chat, viewing: boolean, lane: string | null) {
   const [reads, reads_set] = useState<Reads>(() => reads_stored(session))
   const [visible, visible_set] = useState(() => !window.document.hidden)
@@ -396,8 +356,6 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
       reads_set(next)
       reads_store(session, next)
 
-      // The board list and Home stand outside the chat, and a page hears no storage event of
-      // its own: untold, they kept marking what was just read here.
       follow_reads_changed()
     }
     if (next.all !== null && follow_hub.active()) {
@@ -442,9 +400,6 @@ export function reads_stored(session: string): Reads {
   }
 }
 
-// One answer seen from elsewhere than its chat, as Home's tick sees it: its chat's mark goes up
-// to it. An answer in no chat is seen in every one. A board this device has never read is all
-// history already.
 export function answer_seen(session: string, seq: number, chat: string | null): void {
   assert(Number.isSafeInteger(seq) && seq > 0, 'an answer has a place among the answers')
   const reads = reads_stored(session)
@@ -470,7 +425,6 @@ export function answer_seen(session: string, seq: number, chat: string | null): 
   follow_hub.push_read({ board: session, chat, seq })
 }
 
-// Whether this device holds any read mark (overall or per-lane) ahead of the host's marks.
 function read_progress(local: Reads, remote: FollowReads | undefined) {
   if (local.all === null) return 'unread'
   if (remote === undefined || local.all > remote.all) return 'dirty'
@@ -484,7 +438,6 @@ export function reads_ahead(local: Reads, remote: FollowReads | undefined): bool
   return read_progress(local, remote) === 'dirty'
 }
 
-// Merge synced read watermarks from the host into this device's local marks, monotonically.
 export function reads_merge_remote(session: string, remote: FollowReads): boolean {
   const local = reads_stored(session)
   const next_all = Math.max(local.all ?? 0, remote.all)
@@ -506,20 +459,14 @@ function reads_store(session: string, reads: Reads): void {
   mark_set(read_lanes_key(session), JSON.stringify(lanes))
 }
 
-// The chat on screen, on a board with several: the one last chosen on this device, or the chat
-// it was carried on into, else the first. Null on a board with one. An agent started from this
-// device opens its chat once it joins.
 type LaneSelection =
   | { phase: 'selected' }
   | { phase: 'waiting'; crew: readonly string[]; at_ms: number; there?: true }
 
-// An agent started on a board from the chat of another, by the board: who was there before it.
-// The board's own chat, opened by the start, turns to the agent once the board names it.
 const started_there = new Map<string, LaneSelection>()
 
 type Waiting = Extract<LaneSelection, { phase: 'waiting' }>
 
-// Read only from the start on, a crew does not say who came last: the board does.
 function crew_new({ crew, there }: Waiting, chat: ChatShown): string | undefined {
   return chat.crew.find((name) => !crew.includes(name) && (!there || name === chat.started))
 }
@@ -531,9 +478,6 @@ export function chat_start_follow(board: string, crew: readonly string[]): void 
 
 type ChatSurface = 'board' | 'sheet'
 
-// Kept to some of the board's chats, as a workflow's panel is, the chat on screen is always
-// named, since the board has others, and the one chosen is the panel's alone: it neither turns
-// the board's chat nor is kept for it.
 function use_chat_lane(
   session: string,
   chat: ChatShown,
@@ -559,8 +503,6 @@ function use_chat_lane(
     [session, joined, lane_keep, kept],
   )
 
-  // A board follows another screen's chat. A sheet has its own recipient, chosen
-  // by the ask or workflow. A late place must not change who gets that reply.
   use_lane_kept(session, surface, kept, chosen_set)
   useEffect(() => {
     if (surface === 'sheet') return
@@ -569,9 +511,6 @@ function use_chat_lane(
     })
   }, [session, lane_keep, surface])
 
-  // The chat chosen is kept by its id once its agent is known here, as the marks of what has
-  // been read are: kept by the agent's name, ending the agent of the chat on screen turned the
-  // chat to another as soon as the board held a second earlier chat.
   useEffect(() => {
     const kept = chosen === null ? null : lane_chat(joined, chosen)
 
@@ -625,13 +564,11 @@ function use_lane_kept(
   }, [session, surface, kept, choose])
 }
 
-// The chat a board opens on, on this device: an agent's name, or its chat's id.
 export function chat_lane_keep(session: string, name: string): void {
   mark_set(lane_key(session), name)
   for (const listener of lane_kept_listeners) listener(session, name)
 }
 
-// As long as the board waits for a started agent to join.
 const follow_ms_max = 120_000
 
 export function lane_stored(session: string): string | null {
@@ -640,12 +577,9 @@ export function lane_stored(session: string): string | null {
 
 const thumbs_store = () => window.localStorage
 
-// A video that arrives goes into the message of the chat it was chosen for, wherever the person
-// is now.
 const film_landed: FilmLanded = (session, chat, video) =>
   slot_update(session, chat, (draft) => draft_filmed(draft, video))
 
-// The chat the field writes in, by its id, on a board with several; else none.
 function composer_chat(lane: string | null, joined: Joined): string | undefined {
   if (lane === null) return undefined
 
@@ -660,10 +594,8 @@ type ComposerProps = {
   editor: Editor | null
   chat: Chat
 
-  // The agent the field's words go to, on a board with several.
   lane: string | null
 
-  // Another board (and page) the person is currently viewing beside this chat.
   viewing_context?: { readonly board: string; readonly page?: string }
 }
 
@@ -676,14 +608,10 @@ type BoardChatProps = {
   viewing_context?: { readonly board: string; readonly page?: string }
   first?: ChatResponse
 
-  // The board has yet to say whether an agent is linked: until then none is said to be missing.
   linked_asking?: boolean
 
-  // The board on screen, where it is not this chat's: a new agent starts there.
   starts_on?: StartsOn
 
-  // Only these of the board's chats, by the id of the agent that began each, as a workflow's
-  // panel shows them. What is read and where a message goes are still the whole board's.
   chats?: readonly string[]
 }
 
@@ -691,13 +619,9 @@ export type StartsOn = {
   readonly board: string
   readonly title: string
 
-  // Its chat takes this one's place, to talk to the agent as it joins.
   readonly opened: () => void
 }
 
-// The board's chat kept to some of its chats, by the id of the agent that began each: their
-// lines, what their agents asked or were asked, and their agents. The board's other chats are
-// left out, so the list of chats, the agents shown and Start read as though they were not there.
 export function chat_kept<Shown extends ChatShown>(chat: Shown, chats: readonly string[]): Shown {
   const all = chat.members
   const kept = (id: string | null | undefined) => typeof id === 'string' && chats.includes(id)
@@ -709,8 +633,6 @@ export function chat_kept<Shown extends ChatShown>(chat: Shown, chats: readonly 
   const items = chat.items?.filter((item) => kept(chat_of(all, item.claim, item.text))) ?? null
   const messages = chat.messages.filter((said) => kept(chat_of(all, said.author, null)))
   const asked = chat.asked?.filter(
-    // A question from another board sits in the conversation of the agent asked here, and one
-    // asked there in the asker's: the other's name here is another board's, by chance.
     (one) =>
       one.at !== undefined ? kept(chat_named(one.by, one.by_chat))
         : one.from === undefined
@@ -736,13 +658,9 @@ export function chat_kept<Shown extends ChatShown>(chat: Shown, chats: readonly 
   }
 }
 
-// Everything a page needs for its board's chat, whichever view is shown: the unread mark
-// stays current on the tabs, and a message in flight settles even after the chat is left.
 export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const { session, linked, viewing } = props
   const live = use_chat(session, linked, viewing)
-  // Home has read the conversation to show an answer. Use that same
-  // response until the chat's own reader answers, never after a refusal.
   const first = useMemo(() => {
     if (props.first?.session !== session) return null
     return chat_news(null, props.first)
@@ -787,11 +705,7 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   }
 }
 
-// What the person does to the board's agents: start one, end one, answer one's question. Each
-// says how it went, for the place it was pressed: done, refused, or this device not paired.
 export type AgentActions = {
-  // In a new chat, or carrying on the chat named by the id of the agent that began it; with the
-  // model chosen, or the agent's own; for a workflow's Edit or Investigate panel, told which.
   start: (
     agent: string,
     chat?: string,
@@ -802,13 +716,10 @@ export type AgentActions = {
   end: (agent: string) => Promise<AgentOutcome>
   choose: (id: string, key: string, choice: number) => Promise<AgentOutcome>
 
-  // The models each agent may work with, or null when the board does not say.
   models: () => Promise<Record<string, Thinkers> | null>
 
-  // The level a working agent thinks at from the person's next message, by its id.
   think: (member: string, effort: Effort) => Promise<AgentOutcome>
 
-  // The board a new agent starts on, by its title, where that is not the chat's own.
   start_place?: string
 }
 
@@ -820,7 +731,6 @@ function use_agent_actions(
   follow: () => void,
   starts_on?: StartsOn,
 ): AgentActions {
-  // A stale picker must fetch a new offer before the person retries.
   const [revision, revise] = useState(0)
   return useMemo(() => {
     const told = async (sent: Promise<boolean | 'unpaired' | 'changed'>): Promise<AgentOutcome> => {
@@ -832,7 +742,6 @@ function use_agent_actions(
     }
     return {
       start: async (agent, chat, model, effort, about) => {
-        // One that carries a chat on joins the board that chat is on.
         if (starts_on !== undefined && chat === undefined) {
           const { board, opened } = starts_on
           const outcome = await told(agent_start(board, agent, chat, model, effort, about))
@@ -851,8 +760,6 @@ function use_agent_actions(
   }, [session, refresh, follow, revision, starts_on])
 }
 
-// Whether an agent is connected now to hear what is sent, or null until the board has said.
-// Without the Mac, or with no agent linked, none is.
 export function agents_present(chat: Chat, linked: boolean, online: boolean): boolean | null {
   if (!online || !linked || chat.denied) return false
 
@@ -863,9 +770,6 @@ export function agents_present(chat: Chat, linked: boolean, online: boolean): bo
 
 export type Composer = ReturnType<typeof use_composer>
 
-// The composer of the chat on screen. Its message and its request are that chat's own, held
-// apart from the composer (`composer_slots.ts`): turned to another chat, the field shows that
-// chat's, and a message that waits in one chat never holds up another's.
 function use_composer(props: ComposerProps) {
   const { session } = props
   const on = composer_chat(props.lane, props.chat.members)
@@ -886,8 +790,6 @@ function use_composer(props: ComposerProps) {
   const retry = () => void composer_retry(flight)
   const discard = () => composer_discard(flight)
 
-  // Something held by the message that waits is let go: the message comes back to the field,
-  // as Discard brings it, without that.
   const without = (remove: () => void) => {
     discard()
     remove()
@@ -917,15 +819,11 @@ function use_composer(props: ComposerProps) {
     say,
     returned_set,
   }
-  // What was sent is in the thread at once, and the field is free of it. Refused, it is back.
   const text = busy && view.leaving ? '' : view.draft.text
   const shown = { ...view.draft, text, readable, stored, busy, refusal, locals, returned, thumbs }
   return { ...shown, at: on, film, ...acts, ...carried }
 }
 
-// Keep a local field and make sure the other devices can catch up: only words this device
-// changed go out, so settling a waiting request never republishes stale ones over newer
-// words typed on another device.
 function slot_keep_synced(
   slot: Slot,
   draft: Draft,
@@ -946,9 +844,6 @@ function composer_change(slot: Slot, text: string): void {
   slot_keep_synced(slot, next, { refusal: null })
 }
 
-// On a board with several agents, a name finished in the field turns the chat to that agent's:
-// the words after the name go to that chat's message, after its own words where there is room,
-// else they stay in the chat they were typed in.
 function composer_carry(props: ComposerProps, slot: Slot, name: string, words: string): void {
   if (slot.view.busy || words.length > draft_typing_length_max) return
 
@@ -959,7 +854,6 @@ function composer_carry(props: ComposerProps, slot: Slot, name: string, words: s
 
   const there = slot_get(slot.session, to)
   const held = there.view.draft.text
-  // A local edit may follow an uncertain send. A remote draft may not replace it.
   const phase = slot_phase(there)
   const free = phase === 'editing' || phase === 'pending'
   const room = free && held.length + 2 + words.length <= draft_typing_length_max
@@ -974,8 +868,6 @@ function composer_carry(props: ComposerProps, slot: Slot, name: string, words: s
   slot_release(there)
 }
 
-// Once the board has several chats, the one draft an earlier page kept for the whole board is
-// given out to the chats it belongs to.
 function use_board_split({ session, chat }: ComposerProps, on: string | undefined) {
   const heard = chat.items !== null
   const joined = useRef(chat.members)
@@ -985,15 +877,12 @@ function use_board_split({ session, chat }: ComposerProps, on: string | undefine
   }, [session, on, heard])
 }
 
-// What is attached to the draft and how it changes. Nothing changes while a message is on
-// its way, or when the draft could not be read.
 function composer_carried(
   slot: Slot,
   editable: () => boolean,
   keep: (next: Draft) => void,
   film_drop: () => void,
 ) {
-  // Shapes take the place of a video too, even one still on its way.
   const attach = (fields: Pick<Draft, 'selection' | 'preview'>) => {
     if (!editable()) return
 
@@ -1002,8 +891,6 @@ function composer_carried(
     keep(draft_attached(slot.view.draft, fields))
   }
 
-  // One more picture for the message, after those it holds. Throws a `SendError` that says
-  // why when the message can carry no more.
   const picture_add = (picture: CropDraft) => {
     if (!editable()) return
 
@@ -1016,13 +903,10 @@ function composer_carried(
     const pictures = pictures_of(slot.view.draft).filter((_, at) => at !== index)
     keep({ ...slot.view.draft, ...pictures_fields(pictures) })
   }
-  // The next message's recording, which may be made while the last message is on its way.
   const voice_set = (voice: Draft['voice']) => {
     if (slot.view.readable) keep(draft_voiced(slot.view.draft, voice))
   }
 
-  // A video arrives while the field is free, or while a message made beside it is sent: that
-  // one never takes what the field holds.
   const video_set = (video: VideoRef | undefined) => {
     const next = draft_filmed(slot.view.draft, video)
 
@@ -1031,9 +915,6 @@ function composer_carried(
   return { attach, picture_add, picture_remove, voice_set, video_set }
 }
 
-// Shapes take the place of whatever was attached, and go without a recording or a video, as a
-// request must. With no shapes, nothing is attached: a recording or a video stays, for
-// pictures to go beside.
 function draft_attached(draft: Draft, fields: Pick<Draft, 'selection' | 'preview'>): Draft {
   const { selection, preview } = fields
   const voice = selection ? undefined : draft.voice
@@ -1041,8 +922,6 @@ function draft_attached(draft: Draft, fields: Pick<Draft, 'selection' | 'preview
   return { ...draft, selection, preview, crop: undefined, crops: undefined, voice, video }
 }
 
-// What this device holds that the board's chat may not show yet. A confirmed request is shown
-// as confirmed until the board's chat shows it itself; an unconfirmed one, until it is sent.
 function composer_locals(
   sent: { send: Send; receipt: Receipt } | null,
   pending: Send | null,
@@ -1066,14 +945,9 @@ function composer_locals(
   return locals
 }
 
-// What may be typed: one note and room for words handed back after a refusal.
 const draft_typing_length_max = 16384
 assert(draft_typing_length_max + 2 + 8000 <= draft_length_max, 'handed-back words always fit')
 
-// A request this device could not confirm, which the board turns out to hold, was sent: the
-// board shows it now, and it is never sent again. One still in flight is its send's to settle.
-// Asked again whenever the chat, the request or the chat on screen changes: a request moved
-// into a chat from the board's old draft is settled as soon as it is there.
 function use_pending_settled(items: readonly ChatItem[] | null, slot: Slot) {
   const { busy } = slot.view
   const pending = slot.view.draft.pending?.request_id ?? null
@@ -1086,23 +960,18 @@ function use_pending_settled(items: readonly ChatItem[] | null, slot: Slot) {
   }, [items, busy, pending, slot])
 }
 
-// A send of one chat's message: what it is sent from, and the chat it settles in, whichever
-// chat is on screen by then.
 type Flight = {
   props: ComposerProps
   slot: Slot
 
-  // Small copies of a request's pictures, kept on this device for the thread to show.
   thumbs_kept: {
     keep: (request_id: string, pictures: readonly CropDraft[], frame?: string) => Promise<void>
     forget: (request_id: string) => void
   }
 
-  // The message's video, which must have arrived before the message goes.
   film: Pick<Film, 'arriving' | 'frame_of' | 'film_of'>
 }
 
-// What a message made beside the field needs of the chat it goes to, on screen or not.
 type AsideFlight = {
   props: Pick<ComposerProps, 'session' | 'online' | 'linked' | 'editor' | 'viewing_context'> & {
     chat: Pick<Chat, 'refresh'>
@@ -1110,8 +979,6 @@ type AsideFlight = {
   slot: Slot
 }
 
-// What the message box shows as held for its message. A message on its way is in the thread, and
-// has left the box; where there is no thread over it, on Home, it stays to be seen and let go of.
 export function held_shown(
   composer: Pick<Composer, 'crop' | 'crops' | 'voice' | 'video' | 'pending'>, threadless = false,
 ) {
@@ -1128,7 +995,6 @@ export function held_shown(
   }
 }
 
-// A pinned selection is a complete message even without words or a live editor selection.
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
   const { online, linked } = props
   const words = composer.text.trim() !== ''
@@ -1146,9 +1012,6 @@ export function composer_ready(composer: Composer, props: ComposerProps): boolea
   )
 }
 
-// The words in the field, saved as a request before a byte is sent, then sent once. Lines made
-// elsewhere, such as the takes from the canvas, may lead the words, and go with all the field
-// holds. Says what came of it, or nothing where no request was made.
 async function composer_send(flight: Flight, lead?: string): Promise<Outcome | null> {
   const { props, slot } = flight
   const { online, linked, session } = props
@@ -1156,7 +1019,6 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   if (!online || !linked || slot_phase(slot) !== 'editing') return null
 
-  // A recording or takes may be sent while a video is still on its way: they wait for it.
   if (flight.film.arriving !== null) {
     slot_set(slot, { refusal: film_waiting[flight.film.arriving.state] })
     return null
@@ -1166,7 +1028,6 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   try {
     const { text, selection, crop, voice, crops, video } = current
-    // The thumbs pressed so far go with the words, before them.
     const yes = yes_held_lines(session, yes_open(flight))
     const typed = yes === '' ? text : words_join(yes, text.trim())
     const said = lead === undefined ? typed : words_join(lead, typed.trim())
@@ -1190,14 +1051,11 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
     return null
   }
 
-  // The request holds the pictures from here on: a device keeps one copy of each, not two.
   const own = { crop: undefined, crops: undefined, video: undefined }
   const held = { ...own, voice: undefined, strip: undefined }
   const sending = { ...current, ...held, pending: request }
 
-  // Strict: a request that cannot be saved cannot be retried, so it is not sent.
   try {
-    // A reload starts with a free field. The request owns every word already sent.
     slot_store(slot, { ...draft_empty, pending: request, chat: current.chat })
   } catch (error) {
     if (error instanceof AssertionError) throw error
@@ -1208,7 +1066,6 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   slot_set(slot, { draft: sending, stored: true })
   const frame = request.video && flight.film.frame_of(request.video.sha256)
-  // A GIF is remembered by its first frame, not by the picture of all of them its agent is given.
   const looks = pictures_of(request).map((one) => gif_shown(one)?.still ?? one)
   void flight.thumbs_kept.keep(request.request_id, looks, frame)
   const film = request.video ? flight.film.film_of(request.video.sha256) : null
@@ -1221,7 +1078,6 @@ const film_waiting = {
   failed: 'The video did not arrive. Send it again, or remove it.',
 } as const
 
-// Whether the message led by these lines is the board's, or waits to be sent again.
 async function composer_send_led(flight: Flight, lead: string): Promise<boolean> {
   const outcome = await composer_send(flight, lead)
   return outcome !== null && outcome.ok !== false
@@ -1236,9 +1092,6 @@ async function composer_retry(flight: Flight) {
   await composer_fly(flight, pending, { kind: 'retry' })
 }
 
-// The person lets the message that waits go: as far as this device knows it was never sent.
-// What it held comes back to the field, as a refusal brings it, before what was written since,
-// so nothing is lost. Should the board have it after all, its chat shows it.
 function composer_discard(flight: Flight): void {
   const { slot, thumbs_kept } = flight
   const request = slot.view.draft.pending
@@ -1256,8 +1109,6 @@ function composer_discard(flight: Flight): void {
   void media_forget(slot.session, request.request_id)
 }
 
-// The field once a request is handed back to it, with what was recorded while it was on its way
-// after what it carried: two recordings are joined as one. Null where they cannot be.
 export function request_handed_back(field: Draft, request: Send, words: string): Draft | null {
   const { voice, strip, ...rest } = field
 
@@ -1272,8 +1123,6 @@ export function request_handed_back(field: Draft, request: Send, words: string):
   return whole && draft_voiced(back, whole)
 }
 
-// A request's words as they were typed, less the thumb lines recorded when it was made: sent
-// in a chat of several, they went with its agent's name first, and come back without it.
 function request_words(flight: Flight, request: Send): string {
   const { lane, chat } = flight.props
   const entries = thread_entries(
@@ -1326,20 +1175,15 @@ function lines_removed(words: string, at: number, lines: string): string {
   return back.trim()
 }
 
-// The questions that wait in the chat the field writes in, past whatever this device has had
-// confirmed there. A request still pending is not a reply yet.
 function yes_open({ props, slot }: Pick<Flight, 'props' | 'slot'>): YesOpen | null {
   if (props.chat.items === null) return null
 
   return yes_chat(props.chat, composer_locals(slot.view.sent, null, false, ''), props.lane).open
 }
 
-// Yes to all an answer asks, sent beside the field: what is being written there stays.
-// Refused, the field says why, and the thumb is there to press again.
 const composer_yes = (flight: Flight, open: YesOpen, picks: YesPicks) =>
   composer_reply(flight, yes_reply(open.asks, picks))
 
-// An answer's questions answered beside the field, by thumbs or by a visual in it.
 async function composer_reply(flight: Flight, reply: string): Promise<AsideOutcome> {
   const { agents } = flight.props.chat
   const text = lane_addressed(reply, agents, flight.props.lane)
@@ -1358,8 +1202,6 @@ async function composer_reply(flight: Flight, reply: string): Promise<AsideOutco
   return outcome
 }
 
-// What became of a message sent beside the field: the board has it, nobody knows yet and it
-// waits above the field to be sent again, or it was refused and nothing happened.
 export type AsideOutcome =
   | { readonly kind: 'sent' }
   | { readonly kind: 'waiting' }
@@ -1370,10 +1212,6 @@ const aside_unreadable: Promise<AsideOutcome> = Promise.resolve({
   message: 'Cannot read this board’s draft. Check the chat before sending.',
 })
 
-// A complete message made elsewhere on the page, such as comments pinned to shapes, sent as
-// the field's own are: saved as the one request before a byte leaves, then sent once. The
-// field, and whatever is attached to it, are left as they were while it goes. `begun` is told
-// the request's id before it is saved, so its maker can tell after a reload what became of it.
 async function composer_aside(
   flight: AsideFlight,
   text: string,
@@ -1476,11 +1314,8 @@ function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcom
   return { kind: 'sent' }
 }
 
-// Retrying a pending request never takes the words now in the field, even when identical.
 type Origin = { kind: 'field'; text: string } | { kind: 'retry' }
 
-// One request of a chat in flight at a time. A second tap or key while it flies does nothing.
-// Another chat's message goes on its own.
 async function composer_fly(flight: Flight, request: Send, origin: Origin) {
   slot_set(flight.slot, { leaving: origin.kind === 'field' })
   return composer_flown(flight, request, (outcome) => {
@@ -1489,9 +1324,6 @@ async function composer_fly(flight: Flight, request: Send, origin: Origin) {
   })
 }
 
-// The chat stays locked until its request has settled. A chat on screen is drawn again as soon
-// as it changes, and the board's own copy of the request, read before its answer came, would
-// otherwise settle it first: on 2026-12-14 that left the sent words in the field.
 async function composer_flown<T>(
   { props, slot }: AsideFlight,
   request: Send,
@@ -1509,7 +1341,6 @@ async function composer_flown<T>(
   }
 }
 
-// `ok: null` means nobody knows whether the Mac has the request: it stays, to be sent again.
 async function request_fly(session: string, request: Send): Promise<Outcome> {
   try {
     return await send_event(session, request)
@@ -1523,9 +1354,6 @@ async function request_fly(session: string, request: Send): Promise<Outcome> {
 
 export const unconfirmed_detail = 'No confirmation. Send again to retry the same message.'
 
-// What the Mac's answer leaves. Confirmed: the request is the board's, the field is cleared of
-// the words it sent, and the sketch comes off. Refused: nothing happened, and the words go
-// back into the field. Unknown: the request waits above the field, and the field is free.
 function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin: Origin) {
   const { slot, props } = flight
   const current = slot.view.draft
@@ -1537,7 +1365,6 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   const sent_from_field = from_field && current.text === origin.text
   const selection = from_field ? undefined : current.selection
 
-  // The message stays the chat's it was written in.
   const chat = current.chat === undefined ? {} : { chat: current.chat }
 
   if (outcome.ok === true) {
@@ -1560,13 +1387,10 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   }
 
   if (outcome.ok === false) {
-    // From the field the words never left it. From above it, they are put back before what
-    // has been written since, so nothing is lost.
     const back = from_field ? '' : request_words(flight, request)
     const field = from_field ? current : { ...current, selection: undefined }
     const returned = request_handed_back(field, request, back)
 
-    // It cannot come back beside what has been recorded since: it waits above the field.
     if (returned === null) return slot_set(slot, { doubt: outcome.message })
 
     slot_keep_synced(slot, returned, { refusal: outcome.message }, current.text)
@@ -1581,9 +1405,6 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   slot_keep_synced(slot, left, { doubt: outcome.message }, sent_from_field ? current.text : null)
 }
 
-// A request made beside the field, sent again from the chat. The field keeps its own words and
-// attachment. Refused, a take stays waiting to be sent again; a Yes goes into the field once,
-// and a later Yes that goes takes it away. Anything else goes back to its maker.
 export function aside_settle({ slot, props }: AsideFlight, request: Send, outcome: Outcome) {
   const current = slot.view.draft
   assert(current.aside === true, 'only a request made beside the field settles here')
@@ -1609,8 +1430,6 @@ export function aside_settle({ slot, props }: AsideFlight, request: Send, outcom
   props.chat.refresh()
 }
 
-// Yes to the one question of an answer, from Home, where its chat is not on screen. The chat is
-// read first: the answer may have been replied to since, or its agent have left.
 export async function yes_from_afar(
   session: string, answer: string, who: string | null,
 ): Promise<AsideOutcome> {

@@ -1,10 +1,3 @@
-// A drawing with views opened in parts, by the real sync client against the real room, split
-// as the board splits it. Whatever happens while the parts arrive (the board changes the
-// drawing, the person draws or erases, the connection drops), the page ends with exactly the
-// board's drawing, never holds part of a group on the way, and opening writes nothing to the
-// board. A page that already held a drawing is never given one in parts.
-// Method: an in-process room and client on virtual time; the test hands out each batch's turn.
-
 import { afterEach, expect, test } from 'bun:test'
 import { TLSocketRoom, TLSyncClient, type RoomSnapshot } from '@tldraw/sync-core'
 import {
@@ -96,7 +89,6 @@ function made(id: TLShapeId, index: string, options: Made = {}): TLShape {
 const card = (n: number) => createShapeId(`card-${n}`)
 const index_of = (n: number) => index_key(n)
 
-// Four hundred cards, three in four of them winter's; every tenth is a winter group of two.
 function snapshot(pages: boolean): RoomSnapshot {
   const records: TLRecord[] = [
     DocumentRecordType.create({
@@ -194,7 +186,6 @@ class Page {
     this.to_client = []
     const queue = this.to_client
 
-    // As the board does it: only this page's first connection asks for parts.
     const parts = this.session === 1
     this.wire = {
       readyState: 1,
@@ -214,7 +205,6 @@ class Page {
     this.plain.status_set('offline')
   }
 
-  // One batch's turn, as the page gives one between frames.
   turn(): boolean {
     const run = this.turns.shift()
     run?.()
@@ -259,7 +249,6 @@ class World {
     return records.sort((a, b) => (a.id < b.id ? -1 : 1))
   }
 
-  // The page holds every shape of a group it holds any of, and nothing the board lacks.
   check(): void {
     const board = new Map(this.documents().map((record) => [record.id as string, record]))
 
@@ -282,7 +271,6 @@ class World {
     return records.sort((a, b) => (a.id < b.id ? -1 : 1))
   }
 
-  // Turns until the drawing is whole, checking the page at every one.
   finish(): number {
     let turns = 0
 
@@ -315,7 +303,6 @@ function opened(pages = false): World {
   world.settle()
   const shown = world.page.shapes().length
 
-  // The page's turns to mount and paint: nothing more arrives in them.
   for (let turn = 0; turn < turns_before_rest; turn++) {
     expect(world.page.turn()).toBe(true)
     world.settle()
@@ -331,8 +318,6 @@ test('a board opens on its view at rest, takes the rest in turns, and writes not
   const total = world.documents().filter((record) => record.typeName === 'shape').length
   const first = world.page.shapes()
 
-  // Every card of the view at rest, the whole of each winter group with a child it shows,
-  // and the two ends of the page's stack: a fraction of the drawing.
   expect(world.page.whole.get()).toBe(false)
   expect(first.filter((shape) => shape.meta.view === undefined).length).toBe(100 + 40)
   expect(first.some((shape) => shape.id === card(cards_count - 1))).toBe(true)
@@ -356,8 +341,6 @@ test('what the board changes while batches wait is told after them, in order', a
   const [waiting, group, removed] = absent as [TLShapeId, TLShapeId, TLShapeId]
   expect(absent.length).toBeGreaterThan(100)
 
-  // The board moves a card the page does not have yet, removes another, and adds one to a
-  // group still on its way.
   await world.room.updateStore((store) => {
     store.put({ ...(store.get(waiting) as TLShape), x: 77 })
     store.delete(removed)
@@ -404,13 +387,11 @@ test('a page that lost the board part way asks for the whole drawing again', () 
   expect(asked.lastServerClock).toBe(clock_unreached)
   world.settle()
 
-  // It is sent whole: a page that held a drawing is not given another in parts.
   expect(page.whole.get()).toBe(true)
   expect(page.shapes().length).toBeGreaterThan(held)
   expect(page.turns).toHaveLength(0)
   expect(world.page_documents()).toEqual(world.documents())
 
-  // Whole, it reconnects as any page does: from the clock it last saw.
   page.drop()
   page.connect()
   const again = page.sent.filter((message) => message.type === 'connect').at(-1)!
@@ -427,7 +408,6 @@ test('erasing a group while batches wait leaves none of it on the board', () => 
   const inside = world.documents().filter((record) => (record as TLShape).parentId === group.id)
   expect(inside).toHaveLength(2)
 
-  // What the eraser removes: the group and every child the page holds, which is all of them.
   const held = page.shapes().filter((shape) => shape.parentId === group.id)
   page.store.remove([group.id, ...held.map((shape) => shape.id)])
   world.settle()
@@ -445,7 +425,6 @@ test('what a page erased while away stays erased when the board has restarted', 
   page.drop()
   page.store.remove([gone.id])
 
-  // A board that restarted answers every page with its whole drawing.
   page.connect()
   page.sent.filter((message) => message.type === 'connect').at(-1)!.lastServerClock = -1
   page.to_server = page.sent.slice(-1).map((message) => JSON.stringify(message))
@@ -518,8 +497,6 @@ test('only another page’s cursor and a plain answer to an edit pass waiting ba
   expect(message_aside({ type: 'pong' })).toBe(true)
 })
 
-// Exercise the same transitions with a hidden view and with off-page groups. The client's
-// actual store, including every binding and child, must equal the room after every cut.
 for (const pages of [false, true]) {
   const name = pages ? 'other pages' : 'other views'
   for (const cut of ['before', 'between', 'flushed', 'confirmed']) {
@@ -546,9 +523,6 @@ for (const pages of [false, true]) {
     })
   }
 }
-
-// A page header and its stack ends can arrive before its middle. Every entry to another
-// page (a remote turn, chat target or camera fit) must see a complete store.
 
 for (const leave of [true, false]) {
   test('opening turn ' + (leave ? 'is cancelled' : 'waits for the store'), async () => {

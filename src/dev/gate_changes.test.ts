@@ -1,4 +1,3 @@
-// Exercise git's real raw records, merge base and CLI outputs without a remote or a token.
 import { expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -48,8 +47,6 @@ test('match Bun discovery even for a test written with mixed case', () => {
   }
 })
 
-// Each scenario starts from its own working tree. In the combined test 97
-// Git calls on a loaded runner consumed the deadline before the last check.
 type Git = (...args: string[]) => string
 
 function repository(check: (cwd: string, git: Git, commit: () => void) => void) {
@@ -171,7 +168,6 @@ function check_scope(cwd: string, git: Git) {
   expect(scope('[]')).toStartWith('scope=full')
   expect(scope('unavailable')).toStartWith('scope=full')
   expect(scope(undefined, 'true')).toStartWith('scope=full')
-  // The actual job has none of the changed files on disk.
   git('sparse-checkout', 'set', '--no-cone', '/src/dev/')
   expect(existsSync(join(cwd, 'tests/phone.e2e.ts'))).toBe(false)
   expect(scope()).toBe(focused)

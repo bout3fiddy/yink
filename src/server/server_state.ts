@@ -1,10 +1,3 @@
-// The running board announces itself in one small file in its data directory: which process it
-// is and which port it took. The file is also the lock that keeps a second board off the same
-// data directory, because two processes saving one board would lose drawings.
-//
-// The file is created exclusively and removed on a clean stop. A crash leaves it behind; a
-// file whose process is gone is stale, and the next board takes it over.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -20,8 +13,6 @@ const state_file_name = 'server.json'
 const state_size_bytes_max = 4096
 const claim_attempts_count_max = 3
 
-// Reads server.json through an O_NOFOLLOW descriptor, never by path: the file must be an
-// ordinary regular file owned by this process with a single name, within the byte bound.
 function read_state_file(file: string, second_name: boolean): string | null {
   assert(path.isAbsolute(file), 'the state file is named by its whole path')
   assert(state_size_bytes_max > 0, 'a byte limit is positive')
@@ -77,7 +68,6 @@ export function server_state_read(
   }
 }
 
-// Takes the data directory for this process, unless a live process already holds it.
 export function server_state_claim(data_directory: string, state: ServerState): Claim {
   assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
   assert(state.pid === process.pid, 'a process claims only for itself')
@@ -85,12 +75,8 @@ export function server_state_claim(data_directory: string, state: ServerState): 
   private_folder_ensure(data_directory)
   const file = path.join(data_directory, state_file_name)
 
-  // Each failed attempt removes a stale file, so a second attempt normally succeeds. More
-  // attempts than that only cover another process racing for the same stale file.
   for (let attempt = 0; attempt < claim_attempts_count_max; attempt += 1) {
     if (file_create_exclusive(file, `${JSON.stringify(state)}\n`)) return { kind: 'claimed' }
-    // A claim naming this very process was left by an earlier one with the same number, as in
-    // Docker, where every board is process 1: it is stale, as this process has claimed nothing.
     const holder = server_state_read(data_directory)
     if (holder !== null && holder.pid !== process.pid && process_is_board(holder.pid)) {
       return { kind: 'held', state: holder }
@@ -100,7 +86,6 @@ export function server_state_claim(data_directory: string, state: ServerState): 
   throw new Error(`${file} keeps reappearing. Another board may be starting; try again.`)
 }
 
-// Removes the file, but only while it is still this process's own.
 export function server_state_release(data_directory: string): void {
   assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
   const state = server_state_read(data_directory)
@@ -116,7 +101,6 @@ export function process_alive(pid: number): boolean {
     process.kill(pid, 0)
     return true
   } catch (error) {
-    // The process exists but belongs to someone else.
     return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }

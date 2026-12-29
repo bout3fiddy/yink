@@ -1,6 +1,3 @@
-// A recording is committed with its request, handed only to the member the request reached,
-// kept across a restart, and let go when the request is answered.
-
 import { expect, test } from 'bun:test'
 import { voice_bytes_max, voice_ref_valid } from '../shared/chat_voice'
 import { chat_item } from '../shared/board_chat'
@@ -14,7 +11,6 @@ import { whiteboard_route } from './http_whiteboard'
 import { wake_frame } from './local_wake'
 import { early_kept_ms, VoiceEarly } from './voice_early'
 
-// The first bytes of each container, then sound the board never looks at.
 const webm = (seed: number, length = 64) =>
   Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(length, seed)]).toString('base64')
 const mp4 = Buffer.concat([
@@ -68,7 +64,6 @@ test('a recording is saved with its request and served to its agent until answer
   expect(voice_ref_valid(sent.voice, session)).toBe(true)
   const fetch = () => visit(`voice?event=${sent.id}`)
 
-  // Not delivered, it is nobody's to hear. A retry is the same request; other sound is not.
   expect((await fetch()).status).toBe(404)
   expect(await (await visit('event/voice', body)).json()).toEqual(sent)
   const other = { ...body, voice: { ...body.voice, audio: webm(2) } }
@@ -83,8 +78,6 @@ test('a recording is saved with its request and served to its agent until answer
   expect(JSON.parse(request_line(frame, binding)!).voice).toEqual(sent.voice)
   expect(frame.includes(body.voice.audio)).toBe(false)
 
-  // A board newer than its listener may say more of the recording than the listener knows: the
-  // listener reads the request still, passing on only what it knows, and listens on.
   const newer = JSON.parse(frame)
   newer.voice = { ...newer.voice, heard_from: 'later' }
   expect(JSON.parse(request_line(JSON.stringify(newer), binding)!).voice).toEqual(sent.voice)
@@ -95,7 +88,6 @@ test('a recording is saved with its request and served to its agent until answer
   expect(served.headers.get('x-voice-sha256')).toBe(sent.voice.sha256)
   expect(Buffer.from(await served.arrayBuffer()).toString('base64')).toBe(body.voice.audio)
 
-  // Kept across a restart; gone, bytes and all, once the request is answered.
   const restored = BoardEvents.open(disk)
   expect(restored.voice_audio(sent.id)?.bytes.toString('base64')).toBe(body.voice.audio)
   restored.ack(sent.id, 'received')
@@ -124,7 +116,6 @@ test('only a bounded recording of this board, in a known container, is taken', a
     expect((await visit('event/voice', { ...body, voice })).status).toBe(400)
   }
 
-  // A recording goes alone, by its own route, and never with the sketch.
   expect((await visit('event/v2', body)).status).toBe(400)
   expect((await visit('event/crop', body)).status).toBe(400)
   expect((await visit('event/voice', { ...body, include_sketch: true })).status).toBe(400)
@@ -144,14 +135,12 @@ test('a recording reaches the listener while it is said, and its message names i
   const hear = (heard = '', pieces = 0, wait = false) =>
     visit(`voice/hear?draft=${heard}&pieces=${pieces}${wait ? '&wait=1' : ''}`)
 
-  // The first piece opens a recording; each after follows the last kept.
   expect((await piece(0, sound(1))).status).toBe(400)
   expect((await piece(0, webm(1), 'not-a-draft')).status).toBe(400)
   expect((await piece(0, webm(1))).status).toBe(200)
   expect((await piece(2, sound(3))).status).toBe(409)
   expect((await piece(1, sound(2))).status).toBe(200)
 
-  // The listener is handed it whole so far, and nothing more until it grows.
   const first = await hear()
   expect(first.headers.get('x-voice-draft')).toBe(draft)
   expect(first.headers.get('x-voice-pieces')).toBe('2')
@@ -163,7 +152,6 @@ test('a recording reaches the listener while it is said, and its message names i
   expect((await piece(2, sound(3))).status).toBe(200)
   expect((await held).headers.get('x-voice-pieces')).toBe('3')
 
-  // The message itself is whole, and names the draft its sound came in as, for the ear.
   const early = { ...body, voice: { ...body.voice, early: draft } }
   const sent = await (await visit('event/voice', early)).json()
   expect(sent.voice.early).toBe(draft)
@@ -192,7 +180,6 @@ test('a board keeps the sound of a few recordings, for a few minutes', () => {
 
   for (const draft of drafts) expect(early.put(draft, 0, start)).toBe('kept')
 
-  // The oldest went to make room; the newest is the one handed on.
   expect(early.put(drafts[0]!, 1, start)).toBe('order')
   expect(early.hear(null, 0)?.id).toBe(drafts[4])
   expect(early.put(drafts[1]!, 1, start)).toBe('kept')
@@ -213,14 +200,12 @@ test('a first voice piece arriving after Send does not bring back the sent draft
   const send = (id: string, request_id: string) =>
     visit('event/voice', { ...body, request_id, voice: { ...body.voice, early: id } })
 
-  // Piece 0 arrived before Send, then a late or retried piece 0 arrives after Send retired it.
   expect((await piece(draft, 0, webm(1))).status).toBe(200)
   expect((await send(draft, '00000000-0000-7100-8000-000000000001')).ok).toBe(true)
   expect(lookup.board.early.hear(draft, 0)).toBeNull()
   expect((await piece(draft, 0, webm(1))).status).toBe(409)
   expect(lookup.board.early.hear(draft, 0)).toBeNull()
 
-  // Send overtook piece 0 before any piece of the draft reached the board.
   const overtaken = '0190a0b0-0000-4000-8000-0000000000bb'
   expect((await send(overtaken, '00000000-0000-7100-8000-000000000002')).ok).toBe(true)
   expect((await piece(overtaken, 0, webm(2))).status).toBe(409)

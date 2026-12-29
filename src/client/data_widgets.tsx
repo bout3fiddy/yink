@@ -1,7 +1,3 @@
-// Generic, domain-agnostic boxless canvas widgets and live bound stones.
-// Zero domain logic: every title, figure, row, bar, and action comes from declarative shape
-// metadata and read-only SQLite queries evaluated through DataFeedStore.
-
 import './data_widgets.css'
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
@@ -26,15 +22,12 @@ function mark_class(tone: string): string {
   return `dw-row__mark dw-row__mark--${known}`
 }
 
-// What is inside is laid out in the room its scale leaves, then drawn that many times larger.
 function scaled(shape: TLGeoShape, scale = 1): CSSProperties | undefined {
   if (scale === 1) return undefined
   const { w, h } = shape.props
   return { width: w / scale, height: h / scale, transform: `scale(${scale})` }
 }
 
-// In the place of a block this app cannot draw, which would else be blank paper. A newer app is
-// fetched meanwhile, so the next opening is that one.
 export function WidgetNewer({ shape }: { shape: TLGeoShape }) {
   useEffect(kept_look, [])
   const { w: width, h: height } = shape.props
@@ -600,8 +593,6 @@ function TableWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
   )
 }
 
-// Generic live bound stone (`meta.bind`): ordinary, movable, arrow-connected tldraw shape
-// painted with live label, sublabel, and heat tint directly from a SQLite query.
 export function DataBoundShape(props: {
   shape: TLGeoShape
   meta: DataBoundMeta
@@ -662,7 +653,6 @@ export function DataBoundShape(props: {
   )
 }
 
-// Dynamic floating navigation stone built strictly from `meta.view_anchor` shapes on the page.
 export function DataNavOverlay() {
   const editor = useEditor()
   const store = use_data_feed()
@@ -672,7 +662,6 @@ export function DataNavOverlay() {
 
   if (!store || views.length === 0) return null
   const home = views.find((v) => v.home)
-  // The way back to the home view is that view's own word.
   const last = history.at(-1)
   const back = home && last?.view === 'all' ? undefined : last
 

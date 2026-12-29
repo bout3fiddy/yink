@@ -1,8 +1,3 @@
-// For node.test.ts: a device meets its computer, as a release would have it, in one built
-// file run by Node or by Bun. A listener stands for the board, the computer's side
-// (server/direct.ts) takes an offer, a channel opens between two peers on this machine, and
-// a request crosses it. Prints `met <what the board answered>`, or exits 1 with why not.
-
 import { time_real } from '../shared/time'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'

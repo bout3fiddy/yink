@@ -1,7 +1,3 @@
-// The window a long block is seen through. Goal: its rows are within bounds, it never shows
-// past either end of the text, the lines painted always cover the lines in view, and a flick
-// comes to rest.
-
 import { expect, test } from 'bun:test'
 import {
   block_rows_default,
@@ -73,7 +69,6 @@ test('the lines painted cover the lines in view wherever the window is, and are 
     starts.add(from)
   }
 
-  // The painted lines change every dozen lines of travel, not on every step of it.
   expect(starts.size).toBeLessThanOrEqual(Math.ceil(1000 / 12))
   expect(window_slice(0, shown, 12)).toEqual({ from: 0, to: 60 })
   expect(window_slice(0, long, 12)).toEqual({ from: 0, to: 61 })
@@ -85,7 +80,6 @@ test('a flick slows by half in its half-life, comes to rest, and stops at an end
   expect(moving.speed_px_ms).toBeCloseTo(0.5)
   expect(moving.top_px).toBeCloseTo(100 + 0.5 * glide_half_ms)
 
-  // Stepped a frame at a time it rests within the text, in a bounded count of frames.
   for (const speed_px_ms of [3, -3, 0.5, 900, -900]) {
     let glide = { top_px: 300, speed_px_ms }
     let frames = 0

@@ -92,7 +92,6 @@ for (const action of ['handoff', 'remove'] as const) {
         expect(lane ? restored.member_owner(session, lane) : restored.owner(session))
           .toBe(lane ? null : 'next')
         check(restored)
-        // The next write folds in a handoff. A second restart must preserve it.
         const reopened = restored.board(session)
         if (reopened.kind !== 'board') throw Error(reopened.kind)
         reopened.board.events.check(id, true, 10)

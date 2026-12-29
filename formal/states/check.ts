@@ -3,17 +3,13 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { catalog, step, type Behavior, type Phase } from './catalog'
 
-// Audit at 7cb9aaa6. The gaps were already explicit or a derived view.
 const areas = { A: 25, B: 18, C: 21, D: 13, F: 19, G: 18, M: 20, N: 40,
   P: 22, Q: 15, R: 16, S: 14, U: 5, V: 22, W: 7 }
-// F15 and F16 went with the packs feature; R03 and R04 went with presentation mode.
 const excluded = ['Q02', 'F07', 'F14', 'G01', 'G10', 'P14', 'F15', 'F16', 'R03', 'R04']
 const expected = Object.entries(areas).flatMap(([area, last]) =>
   Array.from({ length: last }, (_, n) => area + String(n + 1).padStart(2, '0')),
 ).filter(id => !excluded.includes(id))
 assert.deepEqual(Object.keys(catalog).sort(), expected)
-// Every audited operation has exactly one row pointing to its runtime decision.
-// Extra references in explanatory prose don't count as ownership.
 const maps = ['service', 'network_service', 'composer', 'interface', 'architecture']
 const mapped = maps.flatMap(name => {
   const doc = readFileSync(resolve(import.meta.dir, name + '.md'), 'utf8')
@@ -45,8 +41,6 @@ function visit<K extends Behavior>(id: K) {
 for (const id of ids) visit(id)
 console.log(ids.length, 'behaviors,', phases, 'phases and', edges, 'transitions')
 
-// These traces assert outcomes independently of the table. Include both
-// rejection and recovery, especially where a visible screen hides a wait.
 function path<K extends Behavior>(id: K, events: string, last: Phase<K> | null) {
   let phase: Phase<K> | null = catalog[id].initial as Phase<K>
   for (const event of events.split(' ')) {

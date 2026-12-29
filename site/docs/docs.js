@@ -1,7 +1,3 @@
-// The documentation's few moving parts: the drawer of pages on a narrow screen, copying code,
-// films that play while they are on screen, drawings drawn as they come into view, and a search
-// over an index built with the pages, read once and kept by the browser. Every page reads
-// without this file.
 const results_max = 12
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -23,7 +19,6 @@ side.addEventListener('click', (event) => {
 matchMedia('(min-width: 1000px)').addEventListener('change', close_drawer)
 document.querySelector('.tabs a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 
-// The list keeps its place from page to page of a section, as one list would (frame.ts reads it).
 addEventListener('pagehide', () => {
   sessionStorage.setItem('docs-side', JSON.stringify({ tab: side.dataset.tab, top: side.scrollTop }))
 })
@@ -37,7 +32,6 @@ async function copy(button) {
   try {
     await navigator.clipboard.writeText(pre.innerText.trimEnd())
   } catch {
-    // Without https there is no clipboard to write: the words are selected to be copied.
     if (copies.get(button) !== copying) return
     copies.delete(button)
     getSelection().selectAllChildren(pre)
@@ -59,8 +53,6 @@ document.addEventListener('click', (event) => {
   if (button) void copy(button)
 })
 
-// Films play muted while half of one is on screen, and stop when it goes. Where the reader asks
-// for stillness they wait for a press, and a press plays or stops any of them.
 const films = [...document.querySelectorAll('.shot video')]
 const playing = new IntersectionObserver((entries) => {
   for (const entry of entries) {
@@ -84,8 +76,6 @@ for (const film of films) {
   })
 }
 
-// A drawing is drawn, line by line, and a diagram settles in part by part, the first time each
-// comes into view.
 const seen = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue
@@ -104,8 +94,6 @@ const list = search.querySelector('ul')
 const none = search.querySelector('p')
 let index = { phase: 'cold' }
 
-// One outstanding read for preloading, opening and all keystrokes while
-// waiting. Closing the dialog leaves the cache alive, with no pending paint.
 function index_read() {
   if (index.phase !== 'cold') return
   index = { phase: 'reading' }
@@ -128,9 +116,6 @@ const find = document.querySelector('.find')
 find.addEventListener('pointerenter', index_read)
 find.addEventListener('focus', index_read)
 
-// A hit holds every word asked for. A title that is the words counts most, then one that has
-// them as whole words, then one with a word that begins with them; a page comes before its own
-// sections, and a section whose page is about the words a little after.
 const word_start = (title, word) => title.startsWith(word) || title.includes(` ${word}`)
 const whole_word = (title, word) => new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(title)
 
@@ -153,15 +138,12 @@ function hits(words) {
   return scored.sort((a, b) => b.score - a.score).slice(0, results_max)
 }
 
-// A short run of the words around the first word asked for that is not in the title, with the
-// words asked for marked.
 const snippet_chars = 110
 
 function snippet(entry, words) {
   const word = words.find((each) => !entry.low_title.includes(each)) ?? words[0]
   const at = entry.low_text.indexOf(word)
   if (at < 0) return null
-  // Whole words at both ends: the cut moves to the next space inside the run.
   let start = Math.max(0, at - snippet_chars / 3)
   let end = Math.min(entry.text.length, start + snippet_chars)
   if (start > 0) start = entry.text.indexOf(' ', start) + 1
@@ -220,7 +202,6 @@ search.addEventListener('click', (event) => {
   if (event.target === search || event.target.closest('a')) search.close()
 })
 input.addEventListener('keydown', (event) => {
-  // A search field would only clear its words on the first Escape: the search closes at once.
   if (event.key === 'Escape') {
     event.preventDefault()
     search.close()

@@ -4,8 +4,6 @@ import { canvas_editor } from './canvas_editor'
 import { force, position, top } from './ink_contact_probe'
 import { light_at, type Pixels } from './screen_pixels'
 
-// Ignore pre-existing grid dots. A missing contact or a displaced corner must fail, not
-// silently count as the outer radius. Positions are in CSS pixels, including pixel centers.
 export function ink_errors(before: Pixels, after: Pixels) {
   return [0, 8, 16, 24, 32].map((i) => {
     const { x, y } = position(i)
@@ -53,7 +51,6 @@ export async function check_scene(
         expect(s.x).toBe(position(0).x)
         expect(s.props.isPen).toBe(true)
         expect(s.props.segments.map(({ type }) => type)).toEqual(['free'])
-        // The scene API sends points, even when the editor stores a packed path.
         const segment = s.props.segments[0]!
         expect('points' in segment && segment.points).toEqual(
           Array.from({ length: count + 1 }, (_, i) => ({
@@ -73,8 +70,6 @@ export async function check_scene(
     .toBe(true)
 }
 
-// The native methods on the same mounted editor are the oracle for index allocation, ancestor
-// opacity, binding visibility, erasure and viewport culling. Only run after the timed strokes.
 export async function compare_layout(page: Page) {
   const handle = await canvas_editor(page)
 

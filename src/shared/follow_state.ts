@@ -1,7 +1,3 @@
-// One shared workspace state across every paired device: where the person is right now (board,
-// place, page, chat open, agent lane), what answers have been read on each board, and the few
-// latest unsent chat drafts. Kept small and strictly bounded so storage and memory stay flat.
-
 import { assert } from './assert'
 import { member_label_valid } from './board_member'
 import { project_id_pattern } from './board_project'
@@ -11,12 +7,9 @@ import { page_id_pattern } from './take'
 
 export const path_follow = '/api/follow'
 
-// Hard bounds on the one shared state: one place, bounded read marks, a handful of recent drafts.
 export const follow_state_bytes_max = 256 * 1024
 export const follow_file_bytes_max = follow_state_bytes_max + 15
 export const follow_body_bytes_max = 32 * 1024
-// Bound each write as before. The saved history is bounded by the Follow file's byte limit.
-// Ended chats still hold answers, so the active agent count cannot bound their read marks.
 export const follow_read_batch = 32
 export const follow_drafts_max = 8
 export const follow_text_length_max = 24576
@@ -275,7 +268,6 @@ function draft_patch_valid(patch: Record<string, unknown>): boolean {
   return ok
 }
 
-// A read stays read across devices. The board floor alone can replace a chat mark.
 export function read_lanes_merge(
   floor: number,
   previous: FollowReads['lanes'],
@@ -333,7 +325,6 @@ function drafts_bounded(
     assert(entries.every(([, one]) => draft_entry_valid(one)), 'draft entries remain valid')
     return { ...drafts }
   }
-  // Keep non-empty drafts ahead of cleared tombstones, newest first within each.
   const kept = [...entries]
     .sort((a, b) => Number(b[1].text !== '') - Number(a[1].text !== '') || b[1].seq - a[1].seq)
     .slice(0, follow_drafts_max)
@@ -407,7 +398,6 @@ function apply_draft(state: FollowState, patch: FollowDraftPatch): {
     patch.order ?? (prev !== undefined && prev.writer === patch.writer ? prev.order : undefined)
   const next_draft: FollowDraft = {
     text: patch.text,
-    // A device may remember this key after eviction. Order all keys on the same clock.
     seq: version,
     writer: patch.writer,
     ...(order !== undefined ? { order } : {}),

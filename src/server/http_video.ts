@@ -1,8 +1,3 @@
-// A video sent from a page on the board, ahead of the message that names it. It comes as the
-// file itself, not wrapped in JSON, so the page can show how far it has gone. It is written to
-// the board's disk as it arrives and hashed on the way; only a whole video in a known container
-// is kept, under its hash. The page is told that hash, and its message names it.
-
 import { createHash } from 'node:crypto'
 import { pdf_head, pdf_type } from '../shared/artifact'
 import { assert, AssertionError } from '../shared/assert'
@@ -70,7 +65,6 @@ export async function video_put_route(
   }
 }
 
-// Refused before a byte is read: a body that is not a video's, or not one of a size it may be.
 function video_put_refusal(request: Request, declared: number, pdf: boolean): Response | null {
   const type = request.headers.get('content-type') ?? ''
   assert(video_bytes_max > video_head_bytes, 'a video is longer than its first bytes')
@@ -102,8 +96,6 @@ type Arrival = {
   declared: number
 }
 
-// The video arrives into its partial, and is kept only whole, in a known container, and while
-// the board is still linked; otherwise its partial goes.
 async function video_arrive(arrival: Arrival): Promise<Response> {
   const { request, registry, session, current, upload, declared } = arrival
   assert(request.body !== null, 'a video with a length has a body')
@@ -130,12 +122,10 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
 
     if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
-    // Looked up after the body has arrived: the board may have been set aside meanwhile.
     const lookup = registry.board(session)
 
     if (lookup.kind !== 'board') return lookup_error(lookup)
 
-    // From here the disk owns the atomic rename. Never race it with discard.
     release()
     try {
       await lookup.board.videos.keep(upload, received.video.sha256, signal)
@@ -167,8 +157,6 @@ type Probe =
   | { kind: 'writing'; type: VideoType | typeof pdf_type }
   | { kind: 'draining' }
 
-// Reads the body to its end, writing it as it comes. A body whose first bytes are not a video's
-// is read to its end too, written nowhere, so the page that sent it reads why it was refused.
 async function video_receive(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   upload: VideoUpload,
@@ -212,7 +200,6 @@ async function video_receive(
       await upload.write(chunk.value)
     }
   } catch {
-    // The sender went away mid-video. Nobody is left to hear why it was not kept.
     return { kind: 'broken' }
   }
 

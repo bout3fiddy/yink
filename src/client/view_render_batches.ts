@@ -1,13 +1,8 @@
-// The pinned SDK rebuilds two scene-wide lists on each change to a draw record. Bound their
-// dependencies to blocks of siblings or page geometry. Neither membership, hit testing, export
-// nor any shared record is patched.
 import { computed, Editor, type TLShapeId, type TLStore } from 'tldraw'
 import type { NativeViewChoice } from './native_view_choice'
 import { shape_batches } from './shape_batches'
 import { sheet_paint_order } from './sheet_paint_order'
 
-// Identical to the SDK's viewport test, including non-cullable shapes. The SDK still applies
-// its selection and editing exemptions. If a stroke stays on screen, no merged set is rebuilt.
 function viewport_batch(editor: Editor, ids: readonly TLShapeId[]) {
   return computed(
     'viewport batch',
@@ -56,10 +51,6 @@ function lists_build(editor: Editor): Lists {
   return { painting: sheet_paint_order(editor), outside }
 }
 
-// The canvas asks both questions as it first renders, before a page is told it has mounted,
-// and its own answer to the second measures every shape on the page. So the board's answers
-// are in place from the start: a drawing's views are named with its store, before its canvas
-// is made, and the canvas's two methods ask here first.
 const views_named = new WeakMap<TLStore, NativeViewChoice>()
 const lists_kept = new WeakMap<Editor, Lists>()
 const stock = {
@@ -84,7 +75,6 @@ Editor.prototype.getNotVisibleShapes = function (this: Editor) {
   return lists_of(this)?.outside.get() ?? stock.not_visible.call(this)
 }
 
-// Called while the page renders, with the store its canvas is about to be made on.
 export function view_render_expect(store: TLStore, views: NativeViewChoice): void {
   if (views_named.get(store) !== views) views_named.set(store, views)
 }

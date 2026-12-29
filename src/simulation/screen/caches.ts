@@ -1,6 +1,3 @@
-// Answers a browser keeps for the program a site runs beside its pages: stores by name, and in each
-// one the answers by their address. They stay when that program and the browser end.
-
 import type { Kept } from './storage'
 
 type KeptAnswer = {
@@ -16,13 +13,11 @@ const bodiless = [204, 205, 304]
 type Around = {
   readonly origin: string
   readonly state: () => Kept['state']
-  // The next turn: nothing here is there at once.
   readonly turn: () => Promise<void>
 }
 
 type Asked = string | URL | Request
 
-// Made for each start of the program that uses them.
 export function caches_make(stores: Stores, { origin, state, turn }: Around): object {
   const address = (asked: Asked) =>
     new URL(asked instanceof Request ? asked.url : String(asked), origin).href
@@ -70,7 +65,6 @@ export function caches_make(stores: Stores, { origin, state, turn }: Around): ob
       stores.set(name, store)
       return new Cache(store)
     },
-    // Whoever has it open still goes on with it, by itself.
     delete: async (name: string) => allowed().then(() => stores.delete(name)),
     has: async (name: string) => allowed().then(() => stores.has(name)),
     keys: async () => allowed().then(() => [...stores.keys()]),

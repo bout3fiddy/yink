@@ -1,5 +1,3 @@
-// A person talks to a page, and what can happen to the microphone meanwhile.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Device } from '../../screen/device'
 import { Hand, type Pointer } from '../../screen/hand'
@@ -20,7 +18,6 @@ import {
 } from './said'
 import { shown_read } from './shown'
 
-// What a person who wants to talk, or is done talking, looks for on the screen.
 export const begins = /^(record|start talking|talk|speak|dictate)\b|\bhold to talk\b/i
 export const opens = /^(chat|message)\b/i
 export const sends = /\bsend\b/i
@@ -28,11 +25,8 @@ const stops = /\b(stop|done|finish)\b/i
 export const throws_away = /\bdiscard\b/i
 const pauses = /\bpause\b/i
 const goes_on = /^(continue|carry on|resume)\b/i
-// What a page calls a recording that goes on, and one that rests.
 const rests = /\bpaused$/i
 
-// Where somebody talks: in the chat, or to what they draw. A page may record in both at once, and
-// each has a name and buttons of its own.
 export type Into = 'the chat' | 'the drawing'
 const records: Record<Into, RegExp> = { 'the chat': /^recording$/i, 'the drawing': /^talking$/i }
 export const records_any = /^(recording|talking)$/i
@@ -40,14 +34,10 @@ const not_its: Record<Into, RegExp> = {
   'the chat': /\b(take|talking)\b/i, 'the drawing': /\brecording\b/i,
 }
 
-// How long a microphone may take, with the person's answer to the question about it.
 const begins_ms_max = 14_000
 const felt_ms_max = 3000
-// How often whoever talks looks at their page: what it tells may stand there for four seconds.
 const looks_ms = 2000
-// Whoever talks to a page that hears nothing is told so before they said it all.
 const told_ms = 12_000
-// So long may what a page told of the recording before still stand there.
 const stands_ms = 6000
 
 export const said_of = (one: Element) => ['aria-label', 'title', 'aria-description']
@@ -66,14 +56,12 @@ export const shows = (page: Page, words: RegExp) => !page.program.gone &&
   [...page.window.document.querySelectorAll('[aria-label]')]
     .some((one) => words.test(one.getAttribute('aria-label')!))
 
-// One person at one page, from the press that begins a recording to what they do with it.
 export class Speaker {
   private readonly hand: Hand
   private readonly mark: Mark
   private readonly words: string
   private readonly talk: Talk
   private readonly pressed_ms: number
-  // When the page last told that it hears nothing, and when it was last seen to record.
   private told_at_ms = -Infinity
   private seen_ms = 0
 
@@ -100,7 +88,6 @@ export class Speaker {
     return seen
   }
 
-  // They go on no longer, or see that the page does not: it may have ended while it was away.
   private readonly part_over = (): boolean => {
     this.records()
     return part_ended(this.talk, this.seen_ms)
@@ -116,7 +103,6 @@ export class Speaker {
     return this.hand.press(button, this.kind)
   }
 
-  // Presses what begins a recording, or holds it, and sees whether the page records.
   async begins(button: Element, hold_ms: number): Promise<void> {
     const pressed = this.hand.press(button, this.kind, hold_ms)
     await this.sees_it()
@@ -129,13 +115,11 @@ export class Speaker {
     if (seen) part_begun(this.world, this.talk)
   }
 
-  // Holds the recording, says something to somebody else, and goes on with it, or does not.
   async rests(): Promise<void> {
     const { world, prng, page: { device: { microphone, browser } } } = this
     const went_on = this.part_over()
     if (!(await this.press(pauses))) return void (went_on && part_begun(world, this.talk))
     const held = await until(world, () => shows(this.page, rests) && !this.records(), felt_ms_max)
-    // Another recording may go on beside this one.
     if (held && this.page.hearing.size === 0) {
       const aside = world.mark('said aside', browser.person, anywhere)
       aside.nowhere = 'while a recording was paused'
@@ -147,7 +131,6 @@ export class Speaker {
     if (prng.chance(0.75) && await this.press(goes_on)) await this.sees_it()
   }
 
-  // What the page tells while they talk.
   readonly looks = (): void => {
     if (this.page.program.gone) return
     if (!this.records()) this.part_over()
@@ -157,7 +140,6 @@ export class Speaker {
     }
   }
 
-  // Whoever talks for long to a microphone that gives nothing is told, and nobody else.
   async told(): Promise<void> {
     const { world, page } = this
     const { microphone } = page.device
@@ -184,7 +166,6 @@ export class Speaker {
     const { world, prng, talk } = this
     const way = chosen ?? pick_weighted(prng, [['send', 6], ['stop', 3], ['throw away', 2]])
     this.part_over()
-    // What is said to a drawing ends first: until then only an earlier take can be thrown away.
     if (way === 'throw away' && this.into === 'the drawing' && await this.press(stops)) {
       await settled(world, prng.between(300, 3000))
     }
@@ -200,8 +181,6 @@ export class Speaker {
   }
 }
 
-// What begins a recording there. Where one can talk is often behind something else, as it is
-// where others are talked to.
 async function ways_in(
   world: World, prng: Prng, page: Page, into: Into | null,
 ): Promise<Element[]> {
@@ -217,8 +196,6 @@ async function ways_in(
   return all()
 }
 
-// Somebody says one thing to a page, from the press that begins it to what they do with it.
-// Whether they found where to.
 export async function talked(
   world: World, prng: Prng, page: Page, into: Into | null = null,
 ): Promise<boolean> {
@@ -228,7 +205,6 @@ export async function talked(
   const ms = prng.between(50, pick(prng, [1500, 8000, 40_000]))
   const held = said_of(button).some((said) => /\bhold to\b/i.test(said))
   const holds = held || !world.calm && prng.chance(0.25)
-  // Whoever has to hold it lets go once it has begun, or holds it all the time they talk.
   const hold_ms = !holds ? 60 : held && prng.chance(0.7) ? prng.between(500, 1500) : ms
   world.note(`${page.device.name}, page ${page.number}: ${holds ? 'holds' : 'presses'} ` +
     `${label_of(button)} and talks for ${ms} ms`)
@@ -237,13 +213,11 @@ export async function talked(
   await talks_on(world, prng, page, ms - hold_ms, speaker.looks)
   await speaker.told()
   if (!page.program.gone) sounding_check(world, page, true)
-  // Some say all they want to say, and rest a while before they do anything else.
   if (prng.chance(0.4)) await silence(world, prng, page)
   for (let count = 0; count < 3 && prng.chance(0.35); count += 1) {
     await speaker.rests()
     await talks_on(world, prng, page, prng.between(200, 6000), speaker.looks)
   }
-  // Some do something else meanwhile, and end it later.
   if (!world.calm && prng.chance(0.2)) {
     world.clock.after(prng.between(1000, 90_000), page.program, () => void speaker.ends())
     return true
@@ -260,7 +234,6 @@ const talk: Step = {
   }),
 }
 
-// They talk, and may draw what they talk of.
 async function talks_on(
   world: World, prng: Prng, page: Page, ms: number, looks: () => void,
 ): Promise<void> {
@@ -289,8 +262,6 @@ async function silence(world: World, prng: Prng, { device }: Page): Promise<void
   device.microphone.talking = true
 }
 
-// Nobody goes away and lets their device listen, or holds a take on for hours. What lies over the
-// page is closed first, as they would.
 const closes_max = 3
 export async function left_quiet(device: Device, own_hand = false): Promise<void> {
   for (let count = 0; count < closes_max; count += 1) {
@@ -339,8 +310,6 @@ const change: Step = {
 export const sound_ways: readonly (readonly [Way, number])[] =
   [['well', 5], ['slow', 2], ['never', 2], ['fails', 2]]
 
-// The pages that are open measure only noughts, as after the device was used for something else:
-// for a while, or until they are loaded again.
 export function pages_deaf(world: World, prng: Prng, { microphone, pages }: Device): void {
   for (const page of pages) microphone.deaf.add(page)
   measures_changed(world)

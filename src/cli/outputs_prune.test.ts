@@ -55,15 +55,12 @@ test('a scene read leaves recent scenes and the newest, and boards idle for days
   expect(fs.existsSync(idle)).toBe(false)
   expect(fs.existsSync(recent)).toBe(true)
 
-  // An hour apart at most: a board gone idle since is left for the next time.
   fs.mkdirSync(idle)
   aged(idle, outputs_kept_ms + 60_000)
   outputs_prune(written, now, null)
   expect(fs.existsSync(idle)).toBe(true)
 })
 
-// Each render left its picture beside the scenes, and each start of an agent host its log:
-// Board UX held 66 pictures, the agents' folder 139 logs.
 test('rendered pictures go a day after, and agent logs a week after their host has ended', () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-prune-')))
   const sessions = path.join(root, 'sessions')
@@ -119,8 +116,6 @@ test('rendered pictures go a day after, and agent logs a week after their host h
   }
 })
 
-// A board that renders bundles or pictures without reading scenes still prunes expired older
-// scenes while keeping the newest finished scene whatever its age.
 test('a non-scene output prunes expired older scenes while keeping the newest', () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-scenes-')))
   const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
@@ -152,8 +147,6 @@ test('a non-scene output prunes expired older scenes while keeping the newest', 
   }
 })
 
-// A board's folder that is a link is left alone, with what it leads to (#194), and so is the
-// folder in it (#203).
 test.each(['6a4e7f0b7700000e', '6a4e7f0b7700000e/native'])('cleanup never follows %s', (link) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-link-'))
   const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
@@ -176,7 +169,6 @@ test.each(['6a4e7f0b7700000e', '6a4e7f0b7700000e/native'])('cleanup never follow
   }
 })
 
-// Nor is the agents folder, its parent data folder, or a link swapped in after it is read.
 test.each(['agents', 'parent', 'swapped'])(
   'cleanup never follows a linked or swapped agents folder: %s',
   (way) => {
@@ -240,8 +232,6 @@ test.each(['agents', 'parent', 'swapped'])(
   },
 )
 
-// Nor is the folder a scene was just written to, when that is a link (#206), or the board's is
-// (#209), or one is put there once it has been checked (#210).
 test.each(['native', 'board', 'swapped'])('cleanup beside a scene removes nothing: %s', (way) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-link-'))
   const board = path.join(root, 'sessions', 'acc4ecca1f00000c')
@@ -279,8 +269,6 @@ test.each(['native', 'board', 'swapped'])('cleanup beside a scene removes nothin
   }
 })
 
-// Nor is the sessions folder above them, whether already a link or swapped before or after it is
-// opened (#213).
 test.each(['sessions', 'before-open', 'after-open'])(
   'cleanup never follows a linked or swapped sessions folder: %s',
   (way) => {
@@ -332,7 +320,6 @@ test.each(['sessions', 'before-open', 'after-open'])(
   },
 )
 
-// A scene read never writes through a pre-placed temporary link or a linked output folder.
 test('native_scene never writes through a temporary or ancestor link', async () => {
   const session = '0123456789abcdef'
   const now = 1_700_000_000_000

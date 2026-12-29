@@ -1,5 +1,3 @@
-// Run each worker in a fresh process. Misses include worker dispatch, all IPC and encoding.
-// Distinct hashes force cache misses for identical bytes. Fixture setup happens in the parent.
 import { strict as assert } from 'node:assert'
 import { PictureCopies } from '../../src/server/picture_copies'
 import { native_pixels_min, picture_native } from '../../src/server/picture_native'
@@ -59,7 +57,6 @@ function compare(name: string, png: Uint8Array, width: number) {
     })
     assert(child.success)
     const result = JSON.parse(child.stdout.toString())
-    // Outside the timed process, require an actual Rust response for large pictures.
     if (mode === 'rust' && area >= native_pixels_min) {
       const scale = picture_native(binary)
       let called = false

@@ -6,7 +6,6 @@ import { answer_seen, chat_reader, reads_merge_remote, reads_stored } from './ch
 
 type Ask = NonNullable<Parameters<typeof chat_reader>[3]>
 
-// A page in sight, as far as the reader asks: its document, and its timers.
 async function in_sight(run: () => Promise<void>) {
   const page = { document: { hidden: false }, setTimeout, clearTimeout }
   const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -27,7 +26,6 @@ test('a board with no agent is read, also when its first read is ended to ask ag
     const chat = { items: [], changes_count: 1, answers_count: 0, messages: [] }
     const answer = { ...chat, agents: [], listening: [] }
 
-    // The first question is held until it is let go, as one under way when the page returns.
     const ask = ((_session, _since, gone) => {
       asked += 1
 
@@ -42,15 +40,12 @@ test('a board with no agent is read, also when its first read is ended to ask ag
     await Bun.sleep(150)
     expect([asked, items_shown]).toEqual([2, 1])
 
-    // And then no more: nobody is there to answer.
     await Bun.sleep(150)
     expect(asked).toBe(2)
     reader.stop()
   })
 })
 
-// An agent coming or going changes nothing in the conversation, but it is shown, and the board
-// is asked again at once, as for news: a going just after a coming is not left unseen.
 test('who is connected is shown when only that changes, and asked again at once', async () => {
   await in_sight(async () => {
     const chat = {
@@ -69,7 +64,6 @@ test('who is connected is shown when only that changes, and asked again at once'
     const heres: (string | undefined)[] = []
     const rosters: (string | undefined)[] = []
 
-    // Then held, as a board holds a reader that has seen everything.
     const ask = ((_session, _since, gone, here, roster) => {
       asked += 1
       heres.push(here)
@@ -86,11 +80,9 @@ test('who is connected is shown when only that changes, and asked again at once'
     reader.run()
     await Bun.sleep(400)
 
-    // The same names again are not news: the next question waits the plain interval.
     expect(shown).toEqual(['', 'Agent', 'sleep', 'Agent'])
     expect(asked).toBe(5)
 
-    // Each question after the first says whom the reader shows connected.
     const awake = listening_key(['Agent'])
     const asleep = listening_key(['Agent'], ['Agent'])
     expect(asleep).not.toBe(awake)
@@ -351,9 +343,6 @@ async function follow_until(done: () => boolean) {
   for (let turn = 0; turn < 200 && !done(); turn += 1) await Bun.sleep(2)
 }
 
-// A board with no agent whose question got no answer, as with its computer starting again and
-// the network out, keeps being asked: the person still reaches the conversation and the Start
-// offer once an answer arrives, instead of a page that says nothing for good.
 test('a board with no agent is asked again until its question is answered', async () => {
   await in_sight(async () => {
     const chat = { items: [], changes_count: 1, answers_count: 0, messages: [] }
@@ -547,20 +536,16 @@ test('a kept chat shows no question in a chat left out of the panel', async () =
     created_at_ms: 1, answered_at_ms: null, prior_answers: 0,
     by_chat: reviewer.id, to_chat: builder.id,
   }
-  // The asker's own conversation keeps the question; the other chat gains no room.
   const entries = of([asked], [reviewer.id])
   expect(lane_entries(entries, 'Reviewer', reads_none).map((e) => e.text)).toEqual([
     "Builder's private question",
   ])
   expect(chat_rooms(entries, [reviewer], reads_none).map((r) => r.lane)).toEqual(['Reviewer'])
   expect(lane_entries(entries, builder.id, reads_none)).toEqual([])
-  // With both chats kept, the question sits in the conversation of the agent asked too.
   const both = of([asked], [reviewer.id, builder.id])
   expect(chat_rooms(both, [builder, reviewer], reads_none).map((r) => r.lane).sort()).toEqual([
     'Builder', 'Reviewer',
   ])
-  // A question from another board sits only in the asked agent's conversation: the asker's
-  // name, equal to a kept agent's by chance, keeps no other chat open.
   const afar: Asked = {
     id: '0000000a-0000-4000-8000-000000000000', by: 'Reviewer', to: 'Builder',
     text: 'From afar: is the gap 48?', state: 'queued', reply: null,
@@ -570,7 +555,6 @@ test('a kept chat shows no question in a chat left out of the panel', async () =
   const out = of([afar], [reviewer.id])
   expect(chat_rooms(out, [reviewer], reads_none).map((r) => r.lane)).toEqual(['Reviewer'])
   expect(lane_entries(out, 'Builder', reads_none)).toEqual([])
-  // With the asked agent's chat kept, the question from afar is shown there.
   const shown = of([afar], [reviewer.id, builder.id])
   expect(shown.map((e) => e.type)).toEqual(['asked'])
   expect(lane_entries(shown, 'Builder', reads_none)).toHaveLength(1)

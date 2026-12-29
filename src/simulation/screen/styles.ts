@@ -1,6 +1,3 @@
-// What of Yink's own stylesheets says whether a thing can be seen and pressed. A run draws
-// nothing, but a person cannot press what is not shown, so these rules are kept, and no others.
-
 import { assert } from '../../shared/assert'
 import type { PageWindow } from './dom'
 
@@ -15,15 +12,11 @@ type Rule = {
   readonly selector: string
   readonly weight: number
   readonly order: number
-  // The conditions around it, all of which must hold.
   readonly when: readonly string[]
   readonly values: Values
   readonly strong: boolean
-  // What the element itself must have, and whether that is all the selector asks for.
   readonly classes: readonly string[]
   readonly plain: boolean
-  // Its kind of element and the attributes it must have, and the classes that must be somewhere on
-  // the page at all.
   readonly tag: string | null
   readonly names: readonly string[]
   readonly there: readonly string[]
@@ -32,11 +25,8 @@ type Rule = {
 type Named = { readonly name: string; readonly value: string; readonly when: readonly string[] }
 
 export type Styles = {
-  // By a class the element must have, or '' for the rest.
   readonly by_class: Readonly<Record<Name, ReadonlyMap<string, readonly Rule[]>>>
-  // The values with a name that the whole page has, such as how long its motions take.
   readonly named: readonly Named[]
-  // What may fill all of the part it stands in.
   readonly filling: readonly Rule[]
   readonly count: number
 }
@@ -46,7 +36,6 @@ const placed = /^(absolute|fixed|relative|sticky)$/
 
 const comment = /\/\*[\s\S]*?\*\//g
 
-// Splits at a sign that stands outside of brackets and quotes.
 function split_at(text: string, sign: string): string[] {
   const parts: string[] = []
   let depth = 0
@@ -67,7 +56,6 @@ function split_at(text: string, sign: string): string[] {
   return [...parts, text.slice(from)].map((part) => part.trim()).filter((part) => part !== '')
 }
 
-// How strongly a selector counts against others: ids, then classes, then names.
 function weight_of(selector: string): number {
   const plain = selector.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '')
   const ids = plain.match(/#[\w-]+/g)?.length ?? 0
@@ -79,7 +67,6 @@ function weight_of(selector: string): number {
 const classes_in = (text: string): string[] =>
   [...text.replace(/\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)].map(([, name]) => name!)
 
-// Without what stands in brackets after a colon, which says no more than that it may be so.
 function bare(selector: string): string {
   let text = selector
   for (let last = ''; last !== text;) {
@@ -89,11 +76,9 @@ function bare(selector: string): string {
   return text
 }
 
-// What the element itself must have, as the last part of the selector names it.
 function asked_of(selector: string): Pick<Rule, 'classes' | 'plain' | 'tag' | 'names' | 'there'> {
   const all = bare(selector)
   const own = split_at(all.replace(/\s*[>+~]\s*/g, ' '), ' ').at(-1) ?? ''
-  // Of what is wholly in brackets nothing is known here.
   const ends = /[\s>+~]$/.test(all) || all === ''
   return {
     classes: ends ? [] : classes_in(own),
@@ -178,18 +163,15 @@ type Seen = {
 }
 const plain: Seen = { gone: false, visible: true, takes: true, inert: false }
 
-// How high something lies among what is laid in the same layer of the page.
 type Layer = { readonly of: Element; readonly height: number }
 const in_line = -0.5
 
-// Where the style of an element says anything of each, by its own name or with others.
 const said_in: Readonly<Record<Name, RegExp>> = {
   'display': /display/, 'visibility': /visibility/, 'pointer-events': /pointer-events/,
   'position': /position/, 'inset': /inset|top|right|bottom|left/, 'z-index': /z-index/,
   'overflow': /overflow/, 'overflow-y': /overflow/, 'clip-path': /clip-path/,
 }
 
-// The words of a class, each once. They are the same for many elements.
 const parts_known = new Map<string, readonly string[]>()
 const parts_most = 20_000
 export function parts_of(text: string | null): readonly string[] {
@@ -202,11 +184,9 @@ export function parts_of(text: string | null): readonly string[] {
   return known
 }
 
-// The selectors the document could not answer, over all pages.
 const unread_all = new Set<string>()
 export const selectors_unread = (): string[] => [...unread_all]
 
-// One look at a page: what is worked out is good until something changes.
 export class Look {
   private readonly known = new Map<Element, Seen>()
   private readonly unread = unread_all
@@ -226,7 +206,6 @@ export class Look {
     if (held !== undefined) return held
     if (when.startsWith('@supports')) held = !when.includes('corner-shape')
     else {
-      // What a part's own width decides is decided by the screen's: nothing here is laid out.
       const asked = when.replace(/^@(media|container)\s*([a-z]+\s*(?=\())?/, '')
       held = this.window.matchMedia(asked).matches
     }
@@ -234,13 +213,11 @@ export class Look {
     return held
   }
 
-  // The last word on it wins.
   named(name: string): string {
     return this.styles.named.filter((one) => one.name === name &&
       one.when.every((when) => this.holds(when))).at(-1)?.value ?? ''
   }
 
-  // The elements of the page by their classes, each in the order of the page.
   private get classed(): ReadonlyMap<string, readonly Element[]> {
     if (this.classed_known !== null) return this.classed_known
     const classed = new Map<string, Element[]>()
@@ -256,7 +233,6 @@ export class Look {
   }
 
   private value(element: Element, name: Name): string | null {
-    // To read a style costs, and most say nothing of what is asked.
     const style = element.getAttribute('style')
     const own = style !== null && said_in[name].test(style)
       ? (element as HTMLElement).style?.getPropertyValue?.(name) : ''
@@ -274,7 +250,6 @@ export class Look {
     return own && !best?.strong ? own : best?.values[name] ?? null
   }
 
-  // To ask the document costs much more than to look at the classes and names first.
   private matches(element: Element, classes: readonly string[], rule: Rule): boolean {
     if (rule.classes.some((name) => !classes.includes(name))) return false
     if (rule.plain) return true
@@ -309,7 +284,6 @@ export class Look {
     return found
   }
 
-  // Whether what is longer than it is moved within it.
   scrolls(element: Element): boolean {
     let known = this.scrolls_known.get(element)
     if (known !== undefined) return known
@@ -319,7 +293,6 @@ export class Look {
     return known
   }
 
-  // What an element's place is counted from.
   placed_in(element: Element): Element | null {
     let at = element.parentElement
     while (at !== null && at.tagName !== 'BODY') {
@@ -339,7 +312,6 @@ export class Look {
     return takes && !inert && this.drawn(element)
   }
 
-  // Cut down to nothing: only who has the page read out to them finds it.
   read_out_only(element: Element): boolean {
     return this.value(element, 'clip-path') === 'inset(50%)'
   }
@@ -350,8 +322,6 @@ export class Look {
     return /^-?\d+$/.test(value ?? '') ? Number(value) : null
   }
 
-  // The layers that an element lies in, from the page's own to its innermost, and its place there:
-  // over what stands in a line, once it or what holds it has a place of its own.
   private layers(element: Element): readonly Layer[] {
     const known = this.layers_known.get(element)
     if (known !== undefined) return known
@@ -377,12 +347,9 @@ export class Look {
       if (one.height !== other.height) return one.height > other.height
       break
     }
-    // Of two that lie equally high the later one is seen.
     return (element.compareDocumentPosition(cover) & 4) !== 0
   }
 
-  // What fills all of the part it stands in and takes the presses there, such as the tint behind a
-  // sheet, or a page over another.
   private get covers(): readonly Element[] {
     if (this.covers_known !== null) return this.covers_known
     const all = new Set(this.styles.filling.flatMap((rule) => this.fitting(rule)))
@@ -401,13 +368,10 @@ export class Look {
       : all.filter((one) => this.matches(one, parts_of(one.getAttribute('class')), rule))
   }
 
-  // Those of them that hold nothing: they are there to be pressed, which puts away what is over
-  // them.
   shades(): readonly Element[] {
     return this.covers.filter((one) => one.childElementCount === 0 && one.textContent === '')
   }
 
-  // What a finger meets there instead, if anything. An open dialog lies over the whole page.
   covered_by(element: Element): Element | null {
     const dialog = element.closest('dialog[open]')
     return this.covers.find((cover) => {

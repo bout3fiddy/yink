@@ -1,7 +1,3 @@
-// An agent offered on another board (formal/Starts.tla): a press starts one there and hands it the
-// task once, whatever is pressed twice or stops in between, and only the person can press.
-// Method: the store and its route on a simulated registry, with a launch the test holds.
-
 import { afterAll, expect, test } from 'bun:test'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'

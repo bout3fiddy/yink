@@ -1,7 +1,3 @@
-// A file drawn as a leaf (data_leaf_layout.ts), and the beetle at work on it. The beetle walks
-// only while the file is being read, and otherwise sits where the claim points: it never
-// pretends to know more than the rows say.
-
 import './data_leaf.css'
 import { useMemo, type CSSProperties, type ReactNode } from 'react'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
@@ -23,8 +19,6 @@ const spots = 'M6 -12h.1M-10 -14h.1M-19 -6h.1M5 11h.1M-11 13h.1M-20 8h.1'
 const stitches = 'M-19 -8L-9 -4M-6 -20L-4 -9M12 -17L7 -7M21 3L10 3M12 16L6 6M-10 17L-6 7'
 const small_leaf = 'M0 0C10 -20 40 -28 78 -4C48 20 14 20 0 0Z'
 
-// Drawn once for the board, in the hand of the front door's figures: a flat colour, and an ink
-// line that does not quite meet it.
 function Beetle(props: {
   at?: Spot
   turn?: number
@@ -78,7 +72,6 @@ function HoleMark(props: { hole: Hole; mended: boolean }) {
   )
 }
 
-// Beside a hole, looking at it from the tip's side.
 const sits = (hole: Hole): Spot => ({ x: hole.x + 52, y: hole.y - hole.side * 8 })
 const faces = (hole: Hole): Spot => ({ x: hole.x - 50, y: hole.y - hole.side * 10 })
 
@@ -185,7 +178,6 @@ function Leaf(props: { rows: readonly SqlRow[]; w: number; h: number }): ReactNo
   )
 }
 
-// The same in words, for a reader that does not see the leaf.
 function spoken(rows: readonly SqlRow[]): string {
   const main = rows.find((row) => cell_text(row, 'kind') === 'leaf')
   if (!main) return ''

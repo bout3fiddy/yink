@@ -1,6 +1,3 @@
-// The marks of each form of live plot, drawn at the places data_plot_layout.ts gives them, and
-// what is read at a place on it.
-
 import type { CSSProperties, ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
@@ -32,7 +29,6 @@ export type Readout = {
   readonly y: number
   readonly head: string
   readonly lines: readonly ReadLine[]
-  // The row a press acts on, when it leads somewhere.
   readonly row: SqlRow | null
 }
 export type Drawn = {
@@ -46,8 +42,6 @@ export type Frame = {
   readonly w: number
   readonly h: number
   readonly active: Readout | null
-  // The words under a plot's places, where they are names and not numbers: 0 is the first. Given
-  // for a few columns, each keeps its name, in two lines where one is too narrow.
   readonly x_names?: readonly string[]
 }
 
@@ -111,7 +105,6 @@ export function Axes(props: {
   )
 }
 
-// Names along the foot, as many as stand clear of one another, counted back from the last.
 function names_ticks(names: readonly string[], x: (v: number) => number): Tick[] {
   const room = Math.max(...names.map(word_w)) + 12
   const apart = names.length > 1 ? Math.abs(x(1) - x(0)) : room
@@ -160,7 +153,6 @@ function plane(frame: Frame, right: number) {
 const points_of = (all: readonly Series[], name: string) =>
   all.find((each) => each.name === name)?.runs.flat() ?? []
 
-// What every line says at one place along the plot.
 function line_read(all: readonly Series[], stop: number, meta: DataWidgetMeta): Readout | null {
   const here = all.flatMap(({ name, runs }) => {
     const point = runs
@@ -316,7 +308,6 @@ function dots_draw(frame: Frame): Drawn {
               r={dot.r}
             />
           ))
-          // The first rows matter most, so they lie on top.
           .reverse()}
         {[...names].map(([index, at]) => (
           <text key={index} className="dp-name dp-halo" x={at.x} y={at.y} textAnchor={at.anchor}>
@@ -328,7 +319,6 @@ function dots_draw(frame: Frame): Drawn {
   }
 }
 
-// One stack of columns from the ground up, the last with a round top.
 function Column(props: {
   rows: readonly SqlRow[]
   x: number
@@ -368,7 +358,6 @@ function column_read(
   }
 }
 
-// A few columns each bear their value, and need no scale. Of many, the tallest alone bears it.
 const columns_told_max = 8
 
 function column_told(totals: readonly number[], index: number): boolean {
@@ -387,7 +376,6 @@ function columns_draw(frame: Frame): Drawn {
   }
   const names = [...slots.keys()]
   const totals = names.map((name) => slots.get(name)!.reduce((sum, row) => sum + num(row.y), 0))
-  // The tallest column bears its value, so it may fill the plot.
   const domain = [0, Math.max(1e-9, ...totals)] as const
   const unit = meta.y_unit ?? 'count'
   const top = head_room(meta) + 12
@@ -449,7 +437,6 @@ function columns_draw(frame: Frame): Drawn {
   }
 }
 
-// A heat grid's columns may stand in named groups, a little apart.
 function heat_places({ rows, w, h }: Frame) {
   const down = [...new Set(rows.map((row) => cell_text(row, 'y')))]
   const groups = new Map<string, string[]>()

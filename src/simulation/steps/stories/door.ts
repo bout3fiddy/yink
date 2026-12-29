@@ -1,9 +1,3 @@
-// Guests at the door of a board, held against what the documentation says of them. A code works
-// once, for ten minutes, and a board has two: a third one takes the place of the oldest. Whoever
-// has knocked waits until they are let in or turned away. They are in for four hours, or until
-// they are sent away, and then nothing of theirs works any more. They see what people said since
-// they came, their own requests to the agents and what became of them, and no more than that.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import type { Browser } from '../../world/browser'
@@ -17,7 +11,6 @@ import {
 const most = { codes: 2, knocks: 8, guests: 8, drafts: 24, name: 24 } as const
 const code_ms = 10 * minute_ms
 const pass_ms = 4 * hour_ms
-// A board nobody has open for so long is closed, as the documentation says.
 const pause_ms = 9 * minute_ms
 const beside_ms = 20_000
 const did = { least: 30, most: 70 }
@@ -29,20 +22,16 @@ const rule = 'what the documentation promises'
 
 type Code = {
   readonly code: string; readonly board: string; readonly by: Someone; readonly made: Moment
-  // Why it does not work any more.
   over: string | null
 }
 type Someone = {
   readonly browser: Browser; readonly person: Person
-  // Where they stand: outside, at the door, inside, or gone for a reason.
   state: 'outside' | 'waiting' | 'denied' | 'inside' | 'gone' | 'unsure'
   board: string; name: string; why: string
   knock: { id: string; secret: string } | null
   came: Moment; from: number; id: string | null
 }
-// What is lost need not be told any more.
 type Said = { readonly text: string; readonly board: string; lost: boolean }
-// Whoever comes a second time is somebody else to the board.
 type Draft = {
   readonly id: string; readonly by: Someone; readonly text: string; readonly hash: string
   readonly board: string; readonly pass: string | null
@@ -71,12 +60,10 @@ class Door {
     this.world.finding(rule, `guests: ${key}`, words, JSON.stringify(detail).slice(0, 2000))
   }
 
-  // What a pause or a new start may have taken away is asked for once at most.
   forget(): void {
     for (const one of [...this.drafts, ...this.said]) one.lost = true
   }
 
-  // Null when only one of the computer's clocks says that it is too old.
   live(code: Code): boolean | null {
     if (code.over !== null) return false
     const old = gone_by(this.world, code.made, code_ms)
@@ -97,7 +84,6 @@ class Door {
       (board === undefined || one.board === board))
   }
 
-  // Everybody there is, of the run as well as of this story.
   async all_inside(): Promise<number> {
     const { json } = await this.world.stage.ask('/api/sessions')
     let count = 0
@@ -118,7 +104,6 @@ class Door {
 
 const calls: readonly Someone['state'][] = ['outside', 'denied', 'gone']
 
-// Somebody new, or one who was turned away or sent away and is asked to come again.
 function somebody(door: Door): Someone | null {
   const { world, prng, people } = door
   const outside = people.filter(({ state }) => calls.includes(state))
@@ -128,7 +113,6 @@ function somebody(door: Door): Someone | null {
   if (people.length >= people_max) return null
   const person = new Person(`caller${people.length + 1}`, 'guest')
   const browser = world.device(person, 'phone', `${person.name}-${prng.below(1e6)}`)
-  // Only this story knows of them.
   world.browsers.splice(world.browsers.indexOf(browser), 1)
   const one: Someone = { browser, person, state: 'outside', board: '', name: '', why: '',
     knock: null, came: moment(world), from: 0, id: null }
@@ -139,7 +123,6 @@ function somebody(door: Door): Someone | null {
 async function invited(door: Door): Promise<void> {
   const { world, prng, codes } = door
   const board = pick(prng, door.boards)
-  // Now and then it is somebody who is in another room.
   const elsewhere = door.inside().filter((one) => one.board !== board)
   const by = elsewhere.length > 0 && prng.chance(0.15) ? pick(prng, elsewhere) : somebody(door)
   if (by === null) return
@@ -153,7 +136,6 @@ async function invited(door: Door): Promise<void> {
   for (const old of live.slice(0, -most.codes)) old.over = 'the oldest of three'
 }
 
-// Reading what a code is for does not use it up.
 async function looked(door: Door): Promise<void> {
   if (door.codes.length === 0) return
   const one = pick(door.prng, door.codes)
@@ -170,11 +152,9 @@ function code_judged(door: Door, code: Code, ok: boolean, how: string): void {
       : `A code does not work that was made ${
         Math.round((door.world.clock.elapsed_ms() - code.made.ms) / 1000)} s ago and never used.`,
     { how, board: code.board })
-  // Somebody else may still use one that was only refused to them.
   if (where === '') code.over ??= 'refused'
 }
 
-// The name of the person, of an agent there or of a part somebody has is not for guests.
 async function name_not(door: Door, board: string): Promise<string> {
   const { json } = await door.world.stage.ask(`/api/whiteboard/chat?session=${board}`)
   const owner = await door.world.stage.ask(`${path}/name`)
@@ -283,7 +263,6 @@ async function suggested(door: Door): Promise<void> {
   }
 }
 
-// Taken back by whoever wrote it, or decided by the person; once, and only as they were shown it.
 async function settled_draft(door: Door): Promise<void> {
   const { prng, drafts } = door
   const inside = new Set(door.inside())
@@ -300,7 +279,6 @@ async function settled_draft(door: Door): Promise<void> {
   if (answer.status === 0) return
   const may = pending && how !== 'wrong hash'
   if (answer.ok && may) one.state = how
-  // Said twice it may be answered as it was the first time.
   if (answer.ok === may || (answer.ok && one.state === how)) return
   door.tell(may ? `a suggestion cannot be ${how}` : `a suggestion is ${how} after it was over`,
     `A suggestion that is ${one.state} is ${how}, and that is ${answer.ok ? 'done' : 'refused'}.`,
@@ -322,13 +300,11 @@ async function sent_away(door: Door): Promise<void> {
   }
   if (!all) return
   for (const code of door.codes) if (code.board === one.board) code.over ??= 'the room was ended'
-  // Whether those at the door still wait is said nowhere.
   for (const each of door.people) {
     if (each.board === one.board && each.state === 'waiting') each.state = 'unsure'
   }
 }
 
-// Just before a code or a pass is over, or just after.
 async function while_passes(door: Door): Promise<void> {
   const { prng, world } = door
   if (door.time_left === 0) return
@@ -342,11 +318,9 @@ async function while_passes(door: Door): Promise<void> {
   await time_passes(world, ms)
   await held(door, ms > pause_ms ? ', after a pause' : '')
   if (ms > pause_ms) door.forget()
-  // How long somebody waits at the door is said nowhere.
   for (const one of door.people) if (one.state === 'waiting') one.state = 'unsure'
 }
 
-// Codes and passes are kept in the board's memory only, and with them all that guests said.
 async function begun_again(door: Door): Promise<void> {
   await restarted(door.world, door.prng)
   door.forget()
@@ -390,7 +364,6 @@ function drafts_held(door: Door, chat: Chat, drafts: readonly Draft[], whom: str
     if (lost) continue
     const found = (chat.drafts ?? []).find((one) => one.id === id)
     if (state !== 'pending' && found === undefined) continue
-    // One that was taken back was not sent, as one that was dismissed.
     const told = state === 'taken back' ? 'dismissed' : state
     if (found?.state === told && found.text.trim() === text) continue
     door.tell(`a suggestion is not told as it is, to ${whom}`,
@@ -444,7 +417,6 @@ export async function door_story(
   world: World, prng: Prng, boards: readonly string[],
 ): Promise<void> {
   const door = new Door(world, prng, boards.slice(0, boards_max))
-  // An agent is there too, whose name is not for guests.
   const agent = prng.chance(0.4) ? await hand_made(world, prng, pick(prng, door.boards)) : null
   const work = work_begins(world)
   for (let left = prng.between(did.least, did.most); left > 0 && !work.over(); left -= 1) {
@@ -458,7 +430,6 @@ export async function door_story(
     person.end(world.clock.elapsed_ms())
     browser.program.finish({ code: 0, signal: null, error: null })
   }
-  // Guests of the run in those rooms were sent away with the others.
   for (const { person } of world.browsers) {
     if (person.kind !== 'guest') continue
     for (const board of door.boards) person.end(world.clock.elapsed_ms(), board)

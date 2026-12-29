@@ -1,9 +1,3 @@
-// The models an agent may work with, as its program lists them: which are offered, which is
-// ticked, how the lists are kept fresh, and the two programs asked for real (a stand-in for
-// each, speaking as Claude Code and Codex's app server do).
-// Method: the parsers on answers shaped as the real programs gave them on 2026-12-09; the
-// book on a clock of its own; the asking on stand-in programs in a temporary folder.
-
 import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -24,7 +18,6 @@ import {
 } from './agent_models'
 import type { AgentConfig } from './agents_config'
 
-// Claude Code's answer to initialize, as it listed its models on 2026-12-09, in brief.
 const claude_models = [
   { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)' },
   {
@@ -59,7 +52,6 @@ const claude_models = [
   },
 ]
 
-// Codex's model/list, as it answered on 2026-12-09, in brief.
 const codex_list = {
   data: [
     {
@@ -124,8 +116,6 @@ test("Claude offers its first three current models, without Haiku", () => {
   })
   expect(thinkers_checked({ Claude: offered }, 8)).toEqual({ Claude: offered })
 
-  // The agent's own model is ticked; an older one is shown after the few, by its own name, and
-  // one its program does not list at all by the name it was given.
   expect(thinkers_offered(listed, 'fable').chosen).toBe('fable')
   const older = thinkers_offered(listed, 'claude-opus-4-8')
   expect(ids(older)).toEqual(['opus', 'fable', 'sonnet', 'claude-opus-4-8'])
@@ -149,7 +139,6 @@ test("Codex's few are its first, the one its config names ticked, else its defau
   expect(codex_listed(codex_list, undefined)!.usual).toBe('gpt-6.2-sol')
   expect(codex_listed(codex_list, 'gpt-gone')!.usual).toBe('gpt-6.2-sol')
 
-  // Hidden ones are offered only when they are the agent's own.
   expect(ids(thinkers_offered(listed, 'gpt-reserve'))).toContain('gpt-reserve')
   expect(codex_listed({ data: [] }, undefined)).toBeNull()
   expect(codex_listed(null, undefined)).toBeNull()
@@ -212,7 +201,6 @@ test('agy lists only Gemini families and launches each thinking level as its var
   expect(book.levels(agent, 'gemini-helium-medium')).toEqual({
     model: 'gemini-helium-high', efforts: levels, level: 'medium',
   })
-  // Non-Gemini models listed by agy stay hidden unless configured as the agent's own model.
   const configured = { ...agent, model: 'claude-opus-5-5-medium' }
   expect((await book.offered(configured))?.models.at(-1)?.name).toBe('Claude Opus 5.5')
   expect(book.resolve_effort(configured, 'claude-opus-5-5-medium', 'high')).toEqual({
@@ -237,7 +225,6 @@ test("agy's own model is offered when it lists no Gemini model", () => {
   })
   expect(agy_listed(lines.join('\n'))).toBeNull()
   expect(agy_listed(lines.join('\n'), 'not-listed')).toBeNull()
-  // Beside Gemini models it is no more than added after them.
   expect(agy_listed(agy_models_sample, own)).toEqual(agy_listed(agy_models_sample))
 })
 
@@ -249,7 +236,6 @@ test('agy offers as many families as a picker holds, however many it lists', () 
   const full = names(agy_listed(lines(offer_max))!)
   expect(full).toHaveLength(offer_max)
 
-  // Of a thousand, each is looked at once for each family offered, not once for every other.
   const many = agy_listed(lines(1000))!
   const last = many.models.at(-1)!
   const { variant } = last
@@ -257,7 +243,6 @@ test('agy offers as many families as a picker holds, however many it lists', () 
   Object.defineProperty(last, 'variant', { get: () => (looks++, variant) })
   expect(names(many)).toEqual(full)
   expect(looks).toBeLessThanOrEqual(offer_max)
-  // The agent's own, from further down, takes the last place.
   expect(names(many, last.id)).toEqual([...full.slice(0, -1), 'Gemini 999'])
 })
 
@@ -320,7 +305,6 @@ test('the book asks a program once, again an hour on, and sooner when it did not
   )
   const listed = claude_listed(claude_models)!
 
-  // The first wanting waits for the program; then what it said is kept, and allows a start.
   answers.push(listed)
   expect((await book.offered(claude))?.chosen).toBe('opus')
   expect(await book.offered({ ...claude, model: 'fable' })).toMatchObject({ chosen: 'fable' })
@@ -329,7 +313,6 @@ test('the book asks a program once, again an hour on, and sooner when it did not
   expect(book.allows(claude, 'gpt-9')).toBe(false)
   expect(book.allows({ ...claude, model: 'gpt-9' }, 'gpt-9')).toBe(true)
 
-  // An hour on it is asked again; while it says nothing new, what was kept stands.
   now_ms += fresh_ms
   expect(await book.offered(claude)).not.toBeNull()
   await Bun.sleep(0)
@@ -338,8 +321,6 @@ test('the book asks a program once, again an hour on, and sooner when it did not
   await book.offered(claude)
   expect(asked).toBe(2)
 
-  // A changed command is another program: asked at once. One that never says is asked again
-  // a minute on, not at every look.
   const other = { ...claude, start: 'claude --other' }
   expect(await book.offered(other)).toBeNull()
   expect(asked).toBe(3)
@@ -351,7 +332,6 @@ test('the book asks a program once, again an hour on, and sooner when it did not
   expect(asked).toBe(4)
 })
 
-// Its list without a Gemini model offers nothing until the agent has a model of its own (#205).
 test('the book asks agy again at once when the agent is given a model', async () => {
   const own = 'claude-opus-5-5-medium'
   const list = `${own}\tClaude Opus 5.5 (Medium)`
@@ -408,8 +388,6 @@ test("a program's settings are stamped with when each last changed", () => {
   }
 })
 
-// Stand-ins for both programs, in a folder of their own: Claude Code's, which this repository
-// keeps for its journeys, and an executable named codex that answers as its app server does.
 const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-models-')))
 afterAll(() => fs.rmSync(folder, { recursive: true, force: true }))
 

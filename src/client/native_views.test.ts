@@ -1,7 +1,3 @@
-// The views of a native board as a page reads them from records any page can write: controls
-// that do not read whole are none, and a mark that does not read whole, or names what the
-// controls lack, shows its shape in every view. A choice is a view of these controls or none.
-
 import { expect, test } from 'bun:test'
 import { JsonReader } from '../shared/json_reader'
 import { conditions_read, scene_controls_read } from '../server/scene_control_reader'
@@ -30,7 +26,6 @@ const winter = { visible_when: [{ control: 'season', values: ['winter'] }] }
 
 test('native views validate declared entries without counting possible states', () => {
 
-  // More possible views than safe integers. Only the chosen one exists.
   const flags = Array.from({ length: 64 }, (_, n) => ({ id: `f${n}`, kind: 'toggle', label: 'F' }))
   const options = Array.from({ length: 64 }, (_, n) => ({ value: `v${n}`, label: `V${n}` }))
   const all = [{ id: 'topic', kind: 'choice', label: 'Topic', options }, ...flags]
@@ -40,8 +35,6 @@ test('native views validate declared entries without counting possible states', 
     { control: 'topic', values: options.map((option) => option.value) },
     ...flags.map(({ id }) => ({ control: id, values: ['on'] })),
   ]
-
-  // The legacy proposal still rejects each expanded dimension independently.
 
   for (const declarations of [flags, [all[0]]]) {
     const reader = new JsonReader()

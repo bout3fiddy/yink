@@ -1,7 +1,3 @@
-// The page's road to its computer from away, with meetings a test decides and real lines
-// joined in memory (direct_line_fixture.ts): when a line is met for, what a request does while
-// there is none, and that a network in the way is never gone round by the handshake server.
-
 import { expect, test } from 'bun:test'
 import { direct_why, found_in, found_read, why_words, blocked_words } from '../shared/direct_why'
 import { road_send } from './roads'
@@ -11,13 +7,11 @@ import { DirectRoad, line_bound, type DirectState } from './direct_road'
 
 const origin = 'https://handshake.example'
 
-// A road whose meetings come out as the test says next, and whose waits end when it says.
 function road_fixture(first: 'line' | Met = 'line') {
   const lines: ReturnType<typeof line_fixture>[] = []
   const waits: { ms: number; end: () => void }[] = []
   const handshake: string[] = []
   const noted: DirectState[] = []
-  // The clock runs on only when a test says: a line "lasts" by the test moving it.
   const state = { next: first as 'line' | Met | 'throws' | 'never', meetings: 0, now: 100_000 }
 
   const road = new DirectRoad({
@@ -56,7 +50,6 @@ const failed = (promise: Promise<unknown>) => promise.then(() => null, (error: u
 test('only the board\'s own api goes down the line', () => {
   for (const path of ['/api/latest', '/api/picture/abc?x=1', '/api/devices', '/api/roads']) {
     expect(line_bound(path, origin)).toBe(path)
-    // However the page names it: its own address in full, a URL, a Request.
     expect(line_bound(origin + path, origin)).toBe(path)
     expect(line_bound(new URL(origin + path), origin)).toBe(path)
     expect(line_bound(new Request(origin + path), origin)).toBe(path)
@@ -108,7 +101,6 @@ test('a request named by a URL or a Request goes down the line like any other', 
   expect(sent.method).toBe('POST')
 })
 
-// Found in review: a caller's own time limit was not heard while its request waited for a line.
 test('a request given up while its line is met for fails then, not later', async () => {
   const { road, state } = road_fixture()
   state.next = 'never'
@@ -138,11 +130,9 @@ test('the first request meets for a line; those made meanwhile wait for the same
   expect(noted).toEqual([{ at: 'meeting' }, { at: 'open' }])
   expect(road.open).toBe(true)
 
-  // What is not the board's goes by the handshake server, line or no line.
   expect(await text(road.fetch('/api/devices/cookie'))).toBe('handshake')
   expect(await text(road.fetch('https://elsewhere.example/x'))).toBe('handshake')
   expect(handshake).toEqual(['/api/devices/cookie', 'https://elsewhere.example/x'])
-  // A write's body is read before it is sent, so it may follow a read asked after it.
   expect(lines[0]!.seen.map((one) => one.path).sort()).toEqual(['/api/a', '/api/b', '/api/c'])
 })
 
@@ -154,11 +144,9 @@ test('a network in the way fails the request, and the handshake server is not as
   expect(await failed(write)).toBeInstanceOf(TypeError)
   expect(handshake).toEqual([])
   expect(road.now).toEqual({ at: 'blocked', why: 'no_way_between' })
-  // Asked twice, met for once: the next meeting waits its turn.
   expect(state.meetings).toBe(1)
   expect(waits.map((wait) => wait.ms)).toEqual([1000])
 
-  // The live connection fails here too, as one that could not connect.
   await road.socket(`${origin}/sync`)
   const socket = road.live(`${origin}/sync`)!
   const closes: number[] = []
@@ -169,8 +157,6 @@ test('a network in the way fails the request, and the handshake server is not as
   expect(noted.at(-1)).toEqual({ at: 'blocked', why: 'no_way_between' })
 })
 
-// A picture asked of the worker just as the first retry started waited for the
-// entire meeting. Hold it forever and check every caller at the next turn.
 for (const trigger of ['timer', 'online']) {
   test('a blocked network stays refused during a pending ' + trigger + ' check', async () => {
     const { road, state, waits, handshake } = road_fixture(blocked)
@@ -265,7 +251,6 @@ test('a blocked line is tried again after waits that grow, and opens when it can
   await tick()
   expect(road.open).toBe(true)
   expect(noted.at(-1)).toEqual({ at: 'open' })
-  // The live connection that could not be made is made again, now there is a line.
   expect(turned).toBe(1)
   expect(await text(road.fetch('/api/a'))).toBe('/api/a')
 })
@@ -273,7 +258,6 @@ test('a blocked line is tried again after waits that grow, and opens when it can
 test('the page in sight again tries at once, and the wait cut short ends nothing', async () => {
   const { road, waits, state } = road_fixture(blocked)
   road.look()
-  // Nothing has asked for the line yet: looking makes no meeting.
   expect(state.meetings).toBe(0)
 
   await failed(road.fetch('/api/a'))
@@ -283,7 +267,6 @@ test('the page in sight again tries at once, and the wait cut short ends nothing
   expect(state.meetings).toBe(2)
   expect(waits.map((wait) => wait.ms)).toEqual([1000, 3000])
 
-  // The first wait, ending late, neither meets again nor ends the second.
   waits[0]!.end()
   await tick()
   expect(state.meetings).toBe(2)
@@ -305,7 +288,6 @@ test('no meeting had: the handshake server answers, and a later request asks ane
     expect(handshake).toEqual(['/api/a', '/api/b'])
     expect(road.live(`${origin}/sync`)).toBeNull()
 
-    // The wait over, nothing is met for until something wants the line.
     waits[0]!.end()
     await tick()
     expect(state.meetings).toBe(1)
@@ -366,7 +348,6 @@ test('a computer gone a moment is looked for each second, unasked, until it is b
   await tick()
   expect(road.open).toBe(true)
 
-  // Back, it is one that hardly lasted if it goes at once: the waits are the ordinary ones.
   state.next = { unmet: 'now' }
   lines.at(-1)!.cut()
   await tick()
@@ -416,8 +397,6 @@ test('the live connection is made on the line, and only the board\'s own', async
   expect(lines[0]!.lives[0]!.path).toBe('/sync?a=1')
 })
 
-// Found in review: a line at rest was met for again the moment it closed, and one with the
-// live connection on it never closed at all.
 test('a line at rest closes once nothing is on it, and is not met for until wanted', async () => {
   const { road, lines, waits, state } = road_fixture()
   await text(road.fetch('/api/a'))
@@ -428,7 +407,6 @@ test('a line at rest closes once nothing is on it, and is not met for until want
   road.rest()
   road.rest()
   await tick()
-  // Something is still on it: it is looked at again, by one looker.
   expect(road.open).toBe(true)
   expect(waits.map((wait) => wait.ms)).toEqual([2000])
   lines[0]!.respond(lines[0]!.seen.at(-1)!.id, 204, [], new Uint8Array(0))
@@ -446,7 +424,6 @@ test('a line at rest closes once nothing is on it, and is not met for until want
   expect(lines).toHaveLength(2)
   expect(state.meetings).toBe(2)
 
-  // Wanted again before it closed: it stays.
   road.rest()
   await tick()
   expect(lines[1]!.line.ended).toBe(true)
@@ -465,8 +442,6 @@ test('a line at rest closes once nothing is on it, and is not met for until want
   expect(await held).toBeInstanceOf(TypeError)
 })
 
-// Found in review: three pages of one device closed each other's lines in turn, each asking
-// again at once, some eighty meetings a page in a third of a second.
 test('a line that hardly lasted is met for after waits that grow, never at once', async () => {
   const { road, lines, waits, state, handshake } = road_fixture()
   await text(road.fetch('/api/a'))
@@ -475,8 +450,6 @@ test('a line that hardly lasted is met for after waits that grow, never at once'
     state.now += 100
     lines.at(-1)!.cut()
     await tick()
-    // Lost, and nothing met for yet. What is asked meanwhile waits for the next line: it is
-    // not sent by the handshake server, which carries nothing of the board.
     expect(state.meetings).toBe(n + 1)
     expect(waits.at(-1)!.ms).toBe(expected)
     const meanwhile = text(road.fetch(`/api/meanwhile-${n}`))
@@ -488,7 +461,6 @@ test('a line that hardly lasted is met for after waits that grow, never at once'
     expect(road.open).toBe(true)
   }
 
-  // One that lasted is met for at once, and the waits begin again from the least.
   state.now += 60_000
   lines.at(-1)!.cut()
   await tick()
@@ -546,15 +518,12 @@ test('where each side was found says why they could not meet', () => {
   const network = 'Your computer cannot be reached from this network. '
   for (const why of Object.keys(why_words) as (keyof typeof why_words)[]) {
     const mine = why === 'pages_full' || why === 'browser_cannot'
-    // What is not the network's doing does not blame it.
     expect(blocked_words(why).startsWith(network)).toBe(!mine)
     expect(blocked_words(why)).toEndWith('.')
     expect(blocked_words(why)).not.toMatch(/[·—/]/)
   }
 })
 
-// Left open by a review: a video sent down the line was first read whole into memory, as part
-// of a request. A blob is handed to the line as it is, and cut from as it goes.
 test('a blob sent down the line goes as it is, with its kind and its length', async () => {
   const { road, lines } = road_fixture()
   const video = new Blob([new Uint8Array(300_000).fill(7)], { type: 'video/mp4' })
@@ -573,8 +542,6 @@ test('a blob sent down the line goes as it is, with its kind and its length', as
   expect(told.length).toBeGreaterThan(1)
 })
 
-// Found on an iPhone: it stopped the page halfway through a meeting, and the page, back in
-// sight, waited that meeting out, twelve seconds and more, where opening the app anew took one.
 test('a meeting the page was away from is had anew, and its requests answered', async () => {
   const { road, state, lines, noted } = road_fixture('line')
   state.next = 'never'
@@ -582,7 +549,6 @@ test('a meeting the page was away from is had anew, and its requests answered', 
   await tick()
   expect(state.meetings).toBe(1)
 
-  // Looked at as it begins (the page shown, then in sight): it is left to go on.
   road.look()
   await tick()
   expect(state.meetings).toBe(1)
@@ -660,8 +626,6 @@ test('a meeting let go that opens all the same is closed, and the new line kept'
   expect(road.open).toBe(true)
 })
 
-// Found in review: while a computer that restarted was looked for, a board write went to the
-// handshake server instead of waiting for the line, and failed even though it came back.
 test(
   'a board request while a lost line is looked for waits, not the handshake server',
   async () => {
@@ -688,8 +652,6 @@ test(
   },
 )
 
-// Found in review: a request left waiting on a retry stayed bound to the abandoned wait when the
-// page looked and had the line at once, instead of going down the line that was opened.
 test('a request waiting on a retry goes down a line looked for at once', async () => {
   const { road, lines, waits, handshake, state } = road_fixture()
   expect(await text(road.fetch('/api/first'))).toBe('/api/first')

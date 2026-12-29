@@ -1,6 +1,3 @@
-// What goes wrong around a program: it is stopped at any moment, the power goes, the disk fills,
-// the network comes and goes, a device sleeps, the clock is set. Nothing saved may be lost by it.
-
 import { assert } from '../../shared/assert'
 import { pick } from '../outside/chance'
 import type { Program } from '../outside/program'
@@ -16,7 +13,6 @@ const board_stopped: Step = {
     const how = pick(prng, ['SIGTERM', 'SIGKILL', 'SIGKILL', 'SIGHUP'])
     world.note(`the board is sent ${how}`)
     world.server!.signal(how)
-    // Told to stop, it ends well, and launchd leaves it so until it is started again.
     world.clock.after(prng.between(1, 5000), null, () => world.board_start_again())
   },
 }
@@ -65,7 +61,6 @@ const computer_restarted: Step = {
   },
 }
 
-// What little room is left may take a few more changes.
 const disk_full: Step = {
   name: 'the disk is full for a while', weight: 0.7,
   run: (world, prng) => {
@@ -83,7 +78,6 @@ const disk_full: Step = {
   },
 }
 
-// Now and then the disk fails to do what it is asked, as one does that is worn out.
 const disk_fails: Step = {
   name: 'the disk fails now and then', weight: 0.7,
   run: (world, prng) => {
@@ -113,7 +107,6 @@ const disk_slow: Step = {
   },
 }
 
-// As when too many programs run, or a program was taken off the computer.
 const programs_refused: Step = {
   name: 'no program can be started for a while', weight: 0.5,
   run: (world, prng) => {
@@ -123,8 +116,6 @@ const programs_refused: Step = {
   },
 }
 
-// Somebody starts the board while it runs. The second says so and goes, and the first goes on. When
-// the first happens to end meanwhile, the second serves, until whoever started it stops it.
 const board_twice: Step = {
   name: 'the board is started a second time', weight: 0.7, calm: true,
   run: async (world, prng) => {
@@ -132,7 +123,6 @@ const board_twice: Step = {
     const first = world.server!
     const stop_ms = prng.between(5000, 60_000)
     const port = prng.chance(0.5) ? ['--port', '7357'] : []
-    // Only this one: the person may run a board of their own beside it.
     let second: Program | null = null
     const starts = (program: Program) => void (second ??= program)
     world.starting.add(starts)
@@ -190,7 +180,6 @@ const device_sleeps: Step = {
   },
 }
 
-// A weekend, or longer than anything is kept. They wake one after another.
 const nobody_there: Step = {
   name: 'nobody is there for days', weight: 0.4,
   run: (world, prng) => {
@@ -205,8 +194,6 @@ const nobody_there: Step = {
   },
 }
 
-// Mostly a computer corrects itself by a time server, by less than a second. A clock is wrong by a
-// lot only after an empty battery, or when somebody set the date by hand.
 const clock_set: Step = {
   name: 'a clock is set', weight: 0.7,
   run: (world, prng) => {

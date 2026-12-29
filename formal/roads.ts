@@ -1,5 +1,3 @@
-// Recreate each Route decision with the real request and response framing.
-// Meetings, elapsed time and the first line loss are controlled by the fixture.
 import { strict as assert } from 'node:assert'
 import { line_fixture, tick } from '../src/client/direct_line_fixture'
 import { DirectRoad } from '../src/client/direct_road'

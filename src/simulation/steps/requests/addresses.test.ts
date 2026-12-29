@@ -1,12 +1,9 @@
-// Every address of the board is asked by somebody in a run, or is left out for a given reason.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'bun:test'
 import { packs_make } from '../../yink/install'
 import { addresses_asked, addresses_left, addresses_uncovered } from './addresses'
 
-// Yink is built for it first.
 const built_ms_max = 60_000
 test('every address of the board is asked, or left out with a reason', async () => {
   const { command } = await packs_make()

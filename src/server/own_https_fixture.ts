@@ -1,6 +1,3 @@
-// Certificates for the tests, made by openssl when a test asks, in a fresh temporary folder:
-// self-signed, for a made-up name, valid for a hundred years from now. None is kept in the
-// repository: no certificate or private key is ever checked in.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

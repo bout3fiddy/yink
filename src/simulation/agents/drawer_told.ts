@@ -1,13 +1,9 @@
-// What a program that draws for an agent says it drew reaches somebody: it is said on the board, or
-// told to the agent that waits for it.
-
 import type { Program } from '../outside/program'
 import type { Mark } from '../world/marks'
 import type { World } from '../world/world'
 import { ledger_of } from './ledger'
 import { untroubled } from './untroubled'
 
-// Longer than an agent waits for a drawing, and than the board needs to show it.
 const told_ms_max = 90_000
 
 export function drawing_followed(world: World, program: Program, mark: Mark): void {
@@ -21,7 +17,6 @@ export function drawing_followed(world: World, program: Program, mark: Mark): vo
     if (host.gone || agent === undefined || agent.ended_ms !== null || !well()) return
     const { ok, text } = await asked('/api/whiteboard/chat?session=')
     if (!ok || !well() || host.gone || text.includes(mark.word)) return
-    // One that waited too long is told to look at the board.
     const told = world.mac.ended.some(({ program: { name, printed: { out } } }) =>
       name === 'yink whiteboard-draw' && (out.includes(mark.word) || out.includes('unconfirmed')))
     if (told) return

@@ -1,6 +1,3 @@
-// How long things take, wait or last, as Yink's own source names it, whatever each is for. Just
-// after so long something else begins, so what is done next in a run is now and then done then.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { root } from '../yink/version'

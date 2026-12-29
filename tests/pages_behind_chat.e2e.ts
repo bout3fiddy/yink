@@ -1,6 +1,3 @@
-// Every page lies behind the chat at its full width: a board's home, Home and Settings stand
-// still, word for word, as the chat comes and as its edge is drawn wider.
-
 import { expect, test, type Locator, type Page } from './journey'
 import { board_pad, chat_open, ipad_landscape, navigation_ms } from './whiteboard_board'
 import { board_home_open } from './top_strip'
@@ -13,7 +10,6 @@ test.use({
   },
 })
 
-// The place of the page and of everything in it that has words.
 const laid_out = (place: Locator) =>
   place.evaluate((root) => {
     const parts = [root, ...root.querySelectorAll('h1, h2, h3, p, button, a')]
@@ -23,7 +19,6 @@ const laid_out = (place: Locator) =>
     })
   })
 
-// What a page asks the computer for has come: its parts stand where they did a moment ago.
 async function settled(place: Locator) {
   let last = ''
   await expect

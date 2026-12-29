@@ -1,6 +1,3 @@
-// What Home tracks of each board: the person's requests, named in a few words, each Working,
-// Needs attention, To check or Done, as the board keeps them.
-
 import { expect, test } from 'bun:test'
 import {
   ask_days_count,
@@ -49,7 +46,6 @@ test('an ask is working, needs attention, waits to be checked, or is done', () =
   expect(ask_state(ended(), 0)).toBe('check')
   expect(ask_state(ended({ state: 'failed', message: 'It broke.' }), 0)).toBe('check')
 
-  // Looked at, stopped, handed over or carried on: nothing is left to check.
   expect(ask_state(ended({ checked_at_ms: now_ms }), 0)).toBe('done')
   expect(ask_state(ended({ state: 'failed', stopped: true }), 0)).toBe('done')
   expect(ask_state(ended({ state: 'failed', message: undefined, interrupted: true }), 0)).toBe(
@@ -57,7 +53,6 @@ test('an ask is working, needs attention, waits to be checked, or is done', () =
   )
   expect(ask_state(ended({ message: carried_message }), 0)).toBe('done')
 
-  // Answered before asks could be ticked: nobody could tick it.
   expect(ask_state(ended(), now_ms)).toBe('done')
   expect(ask_state(event(), now_ms)).toBe('working')
 })
@@ -73,8 +68,6 @@ test('an ask goes by its title, else the opening of what the person said', () =>
   )
   expect(ask_title({ text: 'Line one,\nline\ttwo' })).toBe('Line one, line two')
   expect(ask_title({ text: `${'a'.repeat(80)} more` })).toHaveLength(60)
-  // A take is named by what was heard of it, else the words typed under it: never its line,
-  // even after the name of the agent it is for.
   const take = 'Talked while sketching: take 0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
   expect(ask_title({ text: take })).toBe('A drawing')
   expect(ask_title({ text: `@Hazel ${take}` })).toBe('A drawing')
@@ -124,21 +117,18 @@ test('an ask carried on by the next waits as that one does, and is done with it'
   const states = (events: BoardEvent[]) =>
     board_asks(board, events, [], joined, now_ms, 0).map((ask) => [ask.id, ask.state])
 
-  // Nobody looked at the first: it is to check while the answer under the next is.
   const carrier = ended(second)
   expect(states([carried, carrier])).toEqual([
     [carrier.id, 'check'],
     [carried.id, 'check'],
   ])
 
-  // A tick on the answer is a look at both.
   const ticked = { ...carrier, checked_at_ms: now_ms }
   expect(states([carried, ticked])).toEqual([
     [carrier.id, 'done'],
     [carried.id, 'done'],
   ])
 
-  // Going on from the answer goes on from both.
   const next = event({ claim, created_at_ms: now_ms - 500 })
   expect(states([carried, carrier, next]).map(([, state]) => state)).toEqual([
     'working',
@@ -146,7 +136,6 @@ test('an ask carried on by the next waits as that one does, and is done with it'
     'done',
   ])
 
-  // One whose carrier the board no longer holds is done, as before.
   expect(states([carried])).toEqual([[carried.id, 'done']])
 })
 
@@ -186,7 +175,6 @@ test('a page takes only asks it can show, each once, as many as are sent', () =>
   expect(merged[0]!.at_ms).toBe(asks_max + 5)
   expect(asks_valid(many)).toBe(false)
 
-  // Past the bound, the done go first: an old ask still to check is kept.
   const old = { ...sound, id: '00000000-0000-7000-9000-ffffffffffff', at_ms: 0 }
   const done = many.map((ask) => ({ ...ask, state: 'done' as const }))
   const kept = asks_merge([...done, old])
@@ -205,7 +193,6 @@ test('an ask the board has let go of is told from what it kept', () => {
   expect(asks.map((ask) => ask.id)).toEqual([held.id, gone.id, gone_done.id])
   expect(asks.map((ask) => ask.state)).toEqual(['check', 'check', 'done'])
 
-  // The request it still holds speaks for it: its answer's place comes with it.
   expect(asks[0]).toMatchObject({ seq: 2 })
   expect(asks[1]).toMatchObject({ seq: null, chat: null, ended_ms: now_ms - 40 })
   expect(asks_valid(asks)).toBe(true)
@@ -255,11 +242,9 @@ test('an answer the person went on from, asking that agent again, is not to chec
   const asks = board_asks(board, told, [], [initial_member, fern, wren], now_ms, 0)
   const state = (one: BoardEvent) => asks.find((ask) => ask.id === one.id)?.state
 
-  // Asked again after Fern answered: read. Asked before Fern's answer came: still to check.
   expect(state(first)).toBe('done')
   expect(state(asked_before)).toBe('check')
 
-  // Another agent's answer waits for its own reader.
   expect(state(other)).toBe('check')
   expect(state(again)).toBe('working')
 })

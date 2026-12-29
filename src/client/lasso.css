@@ -1,6 +1,3 @@
-/* The lasso overlay: its live evergreen stroke, fading lifted trails, and
-   live shape outlines while gesturing. Never intercepts presses. */
-
 .lasso-layer {
   position: absolute;
   inset: 0;
@@ -47,7 +44,6 @@
   }
 }
 
-/* Active Lasso stone while microphone is listening: quiet breathing halo, no drawer expansion. */
 .strip__button[data-listening='true'] {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent);
 }

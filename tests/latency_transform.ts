@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import config from '../vite.config'
 
-// Execute the same pinned passage as the production build.
 export function transformed(file: string, name: string, library = '@tldraw/editor') {
   type Patch = {
     name: string

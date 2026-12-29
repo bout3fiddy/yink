@@ -1,8 +1,3 @@
-// The live words and numbers of a visual: `${/gb * 0.02}` inside a string, and
-// {"$calc": "/gb * 0.02"} where a number goes. A sum reads places in the visual's state and does
-// arithmetic, and nothing else: there is no name it can call but the few here, and no text is
-// ever run as code. What does not read as a sum stays as it was written.
-
 import { assert } from '../shared/assert'
 
 type State = Readonly<Record<string, unknown>>
@@ -25,7 +20,6 @@ export function place_read(state: State, path: string): unknown {
   return at
 }
 
-// The state with one place set. What stood in its way, if it holds nothing, is made room of.
 export function place_put(
   state: State, path: string, value: unknown,
 ): Record<string, unknown> {
@@ -54,8 +48,6 @@ const calls: Readonly<Record<string, (...given: number[]) => number>> = {
 
 class NoSum extends Error {}
 
-// A sum, read once from left to right: + and -, then * / %, then a sign, a number, a place, a
-// call or brackets. A "/" where a value belongs opens a place; anywhere else it divides.
 class Sum {
   private at = 0
   private depth = 0
@@ -183,7 +175,6 @@ const live_pattern = /\$\{([^{}]{1,200})\}/gu
 
 export type Filled = { readonly text: string; readonly blank: readonly string[] }
 
-// A string with its live words in place, and the places it read that hold nothing yet.
 export function text_filled(text: string, state: State): Filled {
   const blank: string[] = []
   const filled = text.replace(live_pattern, (written, inner: string) => {
@@ -200,7 +191,6 @@ export function text_filled(text: string, state: State): Filled {
   return { text: filled, blank }
 }
 
-// A part's props with every live word and sum in place, but for those named in `kept`.
 export function props_filled(value: unknown, state: State, kept: readonly string[] = []): unknown {
   if (typeof value === 'string')
     return value.includes('${') ? text_filled(value, state).text : value

@@ -26,14 +26,12 @@ test('a scale runs from one end of its place to the other, bent or straight', ()
     expect(place(10)).toBeGreaterThan(0)
   }
 
-  // The crowded low end has more room on a bent scale.
   expect(scale_to([0, 100], [0, 100], 'sqrt')(25)).toBeCloseTo(50)
 })
 
 test('a domain holds every value, and one value or none still has a span', () => {
   expect(domain_of([], 'linear')).toEqual([0, 1])
   for (const scale of ['linear', 'sqrt', 'log', 'time'] as const) {
-    // A plot is laid out before its rows have come.
     expect(scale_to(domain_of([], scale), [0, 9], scale)(1)).toBeFinite()
     for (const values of [[0], [7], [0, 0], [3, 88, 41]]) {
       expect(scale_to(domain_of(values, scale), [0, 9], scale)(1)).toBeFinite()

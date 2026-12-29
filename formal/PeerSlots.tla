@@ -1,6 +1,4 @@
 --------------------------- MODULE PeerSlots ---------------------------
-\* One device, two simultaneous meetings. Every child occupies a slot until exit,
-\* including children detached from the meeting table during shutdown.
 EXTENDS Naturals
 CONSTANTS FreeOnClose, StaleReply, FailedProbe
 VARIABLES paired, active, retiring, ready, leak

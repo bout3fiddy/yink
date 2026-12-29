@@ -1,9 +1,3 @@
-// The Mac's side of the handshake server, with the network: it calls the handshake server
-// (src/relay/worker.ts) and keeps calling, and does what RelayClientCore says. Each visitor the
-// handshake server passes becomes a request, or a live connection, to this board's relay listener
-// on loopback (http.ts, relay_origin), which treats everything as from elsewhere and judges every
-// device and pairing code itself. The handshake server keeps no device list.
-
 import { assert } from '../shared/assert'
 import { reason_cut } from '../shared/relay_frames'
 import type { App } from '../shared/app_pack'
@@ -13,23 +7,16 @@ import { RelayCarrier } from './relay_carrier'
 export { headers_local } from './relay_carrier'
 
 export type RelayOptions = {
-  // Where the handshake server is called: wss://<label>.yink.app/.relay/mac.
   readonly handshake_url: string
   readonly secret: string
-  // The relay listener, http://127.0.0.1:<port>.
   readonly local: string
-  // The build of the app this board serves, which the handshake server serves in its place.
   readonly app: App
-  // Whether this Mac meets its devices itself (direct.ts): the handshake server then carries
-  // nothing of its board, so it is said only by a Mac that can.
   readonly direct?: boolean
   readonly time?: Time
   readonly log: (line: string) => void
-  // How the handshake server is called; tests reach a handshake server on loopback by it.
   readonly connect?: (url: string, headers: Record<string, string>) => WebSocket
 }
 
-// Bun's WebSocket and Node's take headers as well, which the browser's type does not know.
 type SocketOptions = { headers?: Record<string, string>; protocols?: string[] }
 const SocketWithHeaders = WebSocket as unknown as new (url: string, o: SocketOptions) => WebSocket
 
@@ -77,7 +64,6 @@ export class RelayClient {
     this.call()
   }
 
-  // Whether the handshake server has this Mac now: its QR may lead there.
   get up(): boolean {
     const call = this.connection
     return call.phase === 'connected' && call.socket.readyState === WebSocket.OPEN
@@ -130,7 +116,6 @@ export class RelayClient {
     }
   }
 
-  // The call to the handshake server is over, however it ended: what it carried ends with it.
   private dropped(phase: 'idle' | 'closed'): void {
     const call = this.connection
     if (call.phase === 'closed') return
@@ -142,7 +127,6 @@ export class RelayClient {
     try {
       socket.close(1000)
     } catch {
-      // Already closing.
     }
     this.carrier.closed()
     assert(this.carrier.core.streams_open === 0, 'nothing is carried without the handshake server')
@@ -164,8 +148,6 @@ export class RelayClient {
     this.connection = { phase: 'backoff', retry }
   }
 
-  // The handshake server answers a ping by itself, even while asleep. A handshake server silent too
-  // long, as after the Mac slept, is called again.
   private ping(): void {
     const call = this.connection
     if (call.phase !== 'connected' || call.socket.readyState !== WebSocket.OPEN) return
@@ -190,8 +172,6 @@ export class RelayClient {
   }
 }
 
-// Why the handshake server closed the call, as one plain line: the rule a handshake server says the
-// Mac broke is what finds the bug.
 export function closed_why(event: { code: number; reason: string }): string {
   const reason = reason_cut(event.reason).replace(/[^\x20-\x7e]/g, ' ').trim()
   return reason === '' ? String(event.code) : `${event.code}: ${reason}`

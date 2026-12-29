@@ -1,6 +1,3 @@
-// Shared rules for board-scoped multiplayer: names, guest provenance on canvas shapes, frozen
-// draft bundles, and the deny-by-default route allowlist a guest may ever reach.
-
 import { path_pdf } from './artifact'
 import { assert } from './assert'
 import { script_key } from './board_script'
@@ -21,15 +18,11 @@ export const person_name_length_max = 24
 export const invite_ttl_ms = 10 * 60_000
 export const guest_ttl_ms = 4 * 60 * 60_000
 export const guest_shapes_max = 500
-// How far a number in a guest's shape may be from none: twice what the widest screen shows at once.
-// tldraw draws as many points as a shape is long, so one without end keeps every page at work that
-// shows it.
 export const guest_shape_units_max = 100_000
 export const guest_chat_messages_max = 200
 export const guest_drafts_max = 24
 export const guest_draft_shapes_max = 64
 export const guest_message_length_max = 4000
-// The URL-safe alphabet tldraw's createShapeId() (nanoid) mints, bounded to match selection ids.
 export const guest_shape_id_pattern = /^shape:(?!(?:new|edit)-)[A-Za-z0-9_-]{1,128}$/
 
 const reserved_names = new Set([
@@ -86,8 +79,6 @@ export type GuestDraftView = {
   readonly request_id?: string | null
 }
 
-// A display name for the owner (in Settings) or a guest (at the Knock screen): one plain line,
-// bounded length, never holding control or bidi override marks.
 export function person_name_clean(value: unknown): string | null {
   assert(person_name_length_max > 0, 'a person name has a positive cap')
   if (typeof value !== 'string' || unplain_pattern.test(value)) return null
@@ -96,7 +87,6 @@ export function person_name_clean(value: unknown): string | null {
   return cleaned
 }
 
-// A guest name may not impersonate the owner, a system role, or any agent currently on the board.
 export function guest_name_clean(
   value: unknown,
   agent_names: readonly string[] = [],
@@ -115,7 +105,6 @@ export function guest_name_clean(
   return cleaned
 }
 
-// Whether a shape record carries a server-stamped guest provenance marker.
 export function shape_guest_stamp(record: unknown): GuestStamp | null {
   assert(guest_meta_key.length > 0, 'the guest provenance key is named')
   if (record === null || typeof record !== 'object') return null
@@ -149,13 +138,10 @@ export function shape_shows_media(record: unknown): boolean {
   return !(typeof meta === 'object' && meta !== null && guest_meta_key in meta)
 }
 
-// The pen and the room put the same stamp on a new mark. Only the id and name travel.
 export function guest_shape_meta({ id, name }: GuestStamp) {
   return { [guest_meta_key]: { id, name } }
 }
 
-// Server-side stamping on a guest shape write: removes any executable script key and forces the
-// authenticated guest's own provenance stamp so a guest cannot forge owner authorship.
 export function shape_as_guest<T extends { readonly meta?: Record<string, unknown> }>(
   record: T,
   guest: GuestStamp,
@@ -169,7 +155,6 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
   return { ...record, meta }
 }
 
-// Whether a number in what a guest says of a shape is too large to be drawn.
 export function shape_too_far(props: unknown): boolean {
   assert(guest_shape_units_max > 0, 'a shape of a guest has a size')
   const left: unknown[] = [props]
@@ -183,7 +168,6 @@ export function shape_too_far(props: unknown): boolean {
   return false
 }
 
-// Style props hold one of tldraw's names, checked by the schema when a shape is written.
 const style_props = new Set([
   'color', 'labelColor', 'fill', 'dash', 'size', 'font', 'geo', 'align', 'verticalAlign',
   'textAlign', 'spline', 'arrowheadStart', 'arrowheadEnd', 'kind',
@@ -194,10 +178,6 @@ const index_key_pattern = new RegExp(
     '(?:[0-9A-Za-z]{0,2}|[0-9A-Za-z]{2}V)$',
 )
 
-// Every human-readable string inside a shape record (id, a group parent's id, an index that is
-// not a short ordinary key, every string prop but styles, richText, meta): surfaced verbatim in
-// the owner's Draft & Approve preview so hidden text cannot ride along.
-// Null when the rich text is too large to read whole: the draft is refused, never cut short.
 export function shape_texts_extract(record: unknown): string[] | null {
   assert(guest_draft_shapes_max > 0, 'attached shapes are bounded')
   if (record === null || typeof record !== 'object') return []
@@ -243,18 +223,14 @@ export function shape_texts_extract(record: unknown): string[] | null {
   return found
 }
 
-// More nodes than a 16 MiB sync message can carry, at two bytes a node.
 const rich_text_nodes_max = 1 << 24
 
-// Kinds of rich text node and mark, and the way a paragraph runs: names tldraw writes, not words.
 const rich_names = new Set([
   'type', 'attrs', 'marks', 'dir', 'auto', 'ltr', 'rtl', 'doc', 'paragraph', 'text', 'hardBreak',
   'bulletList', 'orderedList', 'listItem', 'heading', 'blockquote', 'codeBlock', 'bold', 'italic',
   'code', 'strike', 'underline', 'highlight', 'link',
 ])
 
-// The words, read in order. Anything else a node carries, such as a link's address, goes to the
-// agent too: `aside` gets it, a line for each string.
 function rich_text_collect(value: unknown, aside: string[]): string | null {
   assert(guest_message_length_max > 0, 'message size is bounded')
   const parts: string[] = []
@@ -308,7 +284,6 @@ function value_texts_collect(
   return found
 }
 
-// Meta goes to the agent with the shape: each key and string in it, all but the guest's stamp.
 function meta_texts_collect(value: unknown): string[] | null {
   return value_texts_collect(value, guest_meta_key)
 }
@@ -316,8 +291,6 @@ function meta_texts_collect(value: unknown): string[] | null {
 const guest_take_actions = new Set(['take/piece', 'take/stop', 'take/view', 'take/now'])
 const guest_mp_actions = new Set(['/me', '/chat', '/draft', '/draft/cancel'])
 
-// Deny-by-default allowlist for an authenticated guest token bound to ONE board.
-// Every route not explicitly named here returns 403 before reaching any handler.
 export function guest_route_allowed(method: string, url: URL, board_id: string): boolean {
   assert(board_id_pattern.test(board_id), 'a guest is bound to one valid board id')
   assert(url.pathname.startsWith('/'), 'a request path is absolute')

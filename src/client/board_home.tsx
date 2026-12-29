@@ -1,14 +1,3 @@
-// The board's home, opened from the board's name in the top strip: the board's own Home, over
-// its canvas, under the top row. On the left, the board's name and what it is about, what waits
-// on the person here, who is at work here, and its newest files; on the right, its pages in
-// folders (page_folders_view.tsx), with New folder and New page beside their heading. On a
-// phone, one column: the name, About, what waits, the pages, then who works and the files.
-//
-// Every line goes where it says. A page turns the canvas to it; an agent, or what it asks or
-// answered, opens its chat on the page it worked on (agent_open.ts); a file goes to it on the
-// board, and All files opens the board's files. Each puts the home away; so does the board's
-// name pressed again, and Escape.
-
 import './board_home.css'
 import { useEffect, useMemo, useState } from 'react'
 import { useValue, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
@@ -54,7 +43,6 @@ type Props = {
   session: string
   title: string
 
-  // Opens the board's chat, as an agent is chosen; opens the board's files.
   onChat: () => void
   onFiles: () => void
 }
@@ -75,12 +63,10 @@ export function BoardHome(props: Props) {
     [props.editor, current],
   )
 
-  // Remember which page this device is on while the drawing is in front, not while home is open.
   useEffect(() => {
     if (!open) page_visit_keep(props.session, current, Date.now(), undefined, current_title)
   }, [open, props.session, current, current_title])
 
-  // Leaving this board puts its home away; a board chosen from a list has opened its own.
   useEffect(() => () => board_home_close(props.session), [props.session])
 
   if (!presence.mounted) return null
@@ -92,7 +78,6 @@ export function BoardHome(props: Props) {
   )
 }
 
-// What the home shows of the board from Home's own news: what waits here, and who works here.
 function use_board_news(session: string) {
   const latest = use_latest()
   const flags = use_features()
@@ -110,7 +95,6 @@ function use_board_news(session: string) {
   return { waiting, agents, about, tick }
 }
 
-// What waits on each page, and whether an agent is there or works there.
 function page_marks(waiting: readonly Ask[], agents: readonly AgentNow[]) {
   return (page: string): PageMarks => {
     const here = waiting.filter((ask) => ask.page === page)
@@ -137,7 +121,6 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
   const current = useValue('page in front', () => editor.getCurrentPageId(), [editor])
   const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
   const listed = useMemo(() => pages_listed(pages, null), [pages])
-  // The folders are read again whenever the pages or the document change.
   const tree = useMemo(() => folders_now(editor, listed), [editor, listed, meta])
   const [naming, naming_set] = useState(false)
   const now_ms = Date.now()
@@ -205,8 +188,6 @@ const page_named = (listed: readonly PageListed[], page: string | null) => {
   return found === undefined ? null : page_title(found)
 }
 
-// The folders open as the home opens: the one the page in front is in, and each that an agent
-// at work belongs to.
 function opening(tree: FolderTree, current: string, working: readonly AgentNow[]): string[] {
   const pages = [current, ...working.flatMap((agent) => (agent.page === null ? [] : [agent.page]))]
   const folders = pages.flatMap((page) => {
@@ -216,7 +197,6 @@ function opening(tree: FolderTree, current: string, working: readonly AgentNow[]
   return [...new Set(folders)]
 }
 
-// Where each line of the home goes, each putting the home away.
 function use_goes(editor: Editor, session: string, onChat: () => void) {
   const away = () => board_home_set(null)
   const turn = (page: string | null) => {
@@ -369,10 +349,8 @@ function AtWork({ working, where, now_ms, onAgent }: WorkProps) {
   )
 }
 
-// How many of the board's files the home shows; All files opens the rest.
 const files_shown_max = 2
 
-// The newest files: those of the newest pages, the last laid down first.
 function files_newest(pages: readonly PageFiles[]) {
   const newest = [...pages].reverse().flatMap(({ files }) => [...files].reverse())
   return newest.slice(0, files_shown_max)

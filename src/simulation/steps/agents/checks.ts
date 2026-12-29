@@ -1,7 +1,3 @@
-// What must hold of agents once all has come to rest: every request that was taken has ended and
-// is still there, each answer an agent gave stands on the board once, nothing was handed to an
-// agent twice as if it were new, and nothing of an agent that has ended still runs.
-
 import { session_file } from '../../agents/by_hand'
 import { ahead_ms, ledger_of, type Answer, type Ledger } from '../../agents/ledger'
 import type { Program } from '../../outside/program'
@@ -18,15 +14,11 @@ import {
 } from './life'
 import { receivers_rest } from './receivers'
 
-// As many requests as a board keeps: it lets the oldest go for new ones.
 const requests_kept = 64
-// How long is waited, in all a little more than the time after which Yink itself takes an agent's
-// program that says nothing for stuck.
 const waits_ms = [500, 3000, 20_000, 60_000, 180_000, 660_000, 300_000, 120_000]
 const end_ms_max = 60_000
 const orphan_ms_max = 30 * 60_000
 const told_ms_max = 30_000
-// A run waits for an agent to start, and for one that says nothing to be started again.
 const run_ms_max = 2 * 3600_000
 const awake_ms = 2 * 60_000
 const due_ms_max = 10 * 60_000
@@ -42,9 +34,7 @@ async function chats_read(world: World): Promise<Boards> {
   return chats
 }
 
-// How many questions in a row are answered at once: an agent may ask before each of its steps.
 const questions_max = 300
-// How often what is handed to an agent only then is given its time too.
 const begun_max = 10
 const queue_max = 8
 
@@ -54,7 +44,6 @@ async function rested(world: World, prng: Prng): Promise<Boards> {
   let chats = await chats_read(world)
   for (let waited = 0; waited < waits_ms.length; waited += 1) {
     while (questions < questions_max && await questions_answered(world, prng, chats)) {
-      // It goes on with its work, and is given time for it.
       waited = 0
       questions += 1
       await settled(world, waits_ms[0])
@@ -77,8 +66,6 @@ async function runs_wait(world: World): Promise<boolean> {
   return (await flows_read(world.stage))?.runs.some(({ phase }) => phase !== 'ended') ?? false
 }
 
-// Whether the program of an agent runs, and the board has not heard of it: it tries again after a
-// while, up to a minute.
 function coming_back(ledger: Ledger, chats: Boards): boolean {
   return [...ledger.agents.values()].some((agent) => {
     const { listening = [], members = [] } = chats.get(agent.board) ?? {}
@@ -108,7 +95,6 @@ export const agents_check: Check = async (world, prng) => {
   const chats = await rested(world, prng)
   if (!world.serving()) return
   requests_check(world, ledger, chats)
-  // The title an answer begins with stands in the list of what the person asked.
   const { text: titles } = await world.stage.ask('/api/latest')
   for (const answer of ledger.answers) {
     if (!titles.includes(answer.mark.word)) answer_check(world, ledger, answer, chats)
@@ -130,7 +116,6 @@ function requests_check(world: World, ledger: Ledger, chats: Boards): void {
     const queued = (chat.items ?? []).filter(({ state }) => state === 'queued')
     for (const item of chat.items ?? []) {
       if (ended(item) || !answerable(world, item, chat)) continue
-      // A long row is worked off one after the other.
       if (queued.length > queue_max && queued.includes(item)) continue
       if (ledger.told_apart(item.id)) continue
       world.finding('every request ends',
@@ -159,7 +144,6 @@ function requests_check(world: World, ledger: Ledger, chats: Boards): void {
 function answer_check(world: World, ledger: Ledger, answer: Answer, chats: Boards): void {
   const { mark, agent, end, ids, at_ms, host_told_ms, program } = answer
   const chat = chats.get(agent.board)
-  // The last words of a turn no request began are not shown: an agent is told to `say` them.
   if (chat === undefined || ids.length === 0) return
   const items = chat.items ?? []
   const said = [...items.map(({ reply }) => reply ?? ''),
@@ -173,15 +157,12 @@ function answer_check(world: World, ledger: Ledger, answer: Answer, chats: Board
       'One answer of an agent stands on the board more than once.', about)
   }
   if (count > 0 || end === 'unheard' || JSON.stringify(chat).includes(mark.word)) return
-  // Its host had time to tell the board, and the person had not ended or stopped it.
   if (host_told_ms !== null && host_told_ms < told_ms_max) return
   if (agent.ended_ms !== null || ids.some((id) => ledger.told_by_others.has(id))) return
   if (asked.length < ids.length || asked.some(({ stopped }) => stopped)) return
   if (ledger.requests.some(({ id, stopped }) => stopped && ids.includes(id ?? ''))) return
-  // The person was asked whether to do it again, as nobody knew what came of it, and decided.
   if (ledger.choices.some((one) => ids.includes(one.id) && one.at_ms >= at_ms &&
     ['Leave it', 'Run again'].includes(one.said))) return
-  // Of an error the person is told, in whatever words.
   if (end !== 'answered' && asked.every(({ reply }) => (reply ?? '') !== '')) return
   const cause = ids.map((id) => refused_cause(world, id)).find((one) => one !== '') ??
     cut_answer(answer)
@@ -203,14 +184,12 @@ function handed_check(world: World, ledger: Ledger): void {
   }
 }
 
-// The workflows that were to run at a time that is long over.
 const overdue = (world: World, { workflows }: Flows) => workflows.filter(({ schedule }) => {
   const { on, due_ms = null, done } = schedule ?? { on: false }
   return on && due_ms !== null && (done?.at_ms ?? null) === null &&
     world.mac.date_ms() - due_ms > due_ms_max
 })
 
-// A computer that slept looks for what is due some time after it woke.
 async function overdue_check(world: World): Promise<void> {
   await settled(world, awake_ms)
   const flows = await flows_read(world.stage)
@@ -221,7 +200,6 @@ async function overdue_check(world: World): Promise<void> {
   }
 }
 
-// Each run of a workflow ends, is made once, and does what the workflow said when it was made.
 async function flows_check(world: World, ledger: Ledger, chats: Boards): Promise<void> {
   const flows = await flows_read(world.stage)
   if (flows === null) return
@@ -247,11 +225,9 @@ async function flows_check(world: World, ledger: Ledger, chats: Boards): Promise
   recipes_check(world, ledger, chats, flows.runs)
 }
 
-// What a run is told to do, apart from what else its agent is told of the board.
 const recipe_told = /^[^\n]+\n\nRun the workflow [^\n]*\n\n([^]*?)(?:\n\nThe board now|$)/
 
 function recipes_check(world: World, ledger: Ledger, chats: Boards, runs: readonly Run[]): void {
-  // A run is given its words as it is decided on; its request is made once an agent is there.
   const decided = new Map(runs.map((run) => [run.request_id, run.started_at_ms] as const))
   const asked = new Map([...chats.values()].flatMap(({ items }) => items ?? []).map((item) =>
     [item.id, decided.get(item.request_id ?? '')] as const))
@@ -259,13 +235,11 @@ function recipes_check(world: World, ledger: Ledger, chats: Boards, runs: readon
     const date_ms = asked.get(id)
     const recipe = recipe_told.exec(text)?.[1]
     if (date_ms === undefined || recipe === undefined) continue
-    // Decided on after it was handed over: the clock was another one then.
     if (date_ms - ahead_ms(world) > at_ms) continue
     for (const [flow, said] of ledger.recipes) {
       const at = said.findIndex(({ word }) => word !== null && recipe.includes(word))
       const next = said[at + 1]
       if (at < 0 || next === undefined || next.date_ms > date_ms) continue
-      // Which came first cannot be told by the date when it was set meanwhile.
       if (next.ahead_ms !== ahead_ms(world)) continue
       world.finding('what you approved is what runs',
         next.word === null ? 'a workflow runs that was taken away' : 'an old recipe runs',
@@ -276,17 +250,13 @@ function recipes_check(world: World, ledger: Ledger, chats: Boards, runs: readon
   }
 }
 
-// What an agent in a terminal started for itself, and is to end when that agent is gone.
 const for_somebody = /^(yink whiteboard-(listen|next)|hears)$/
 
-// The programs of agents that have ended, or whose board is gone.
 function programs_left(world: World, ledger: Ledger, chats: Boards): Program[] {
   const now_ms = world.clock.elapsed_ms()
   return [...ledger.agents.values()].flatMap((agent) => {
     if (agent.ended_ms === null && chats.has(agent.board)) return []
-    // One whose host was killed learns of it when it next says something.
     const orphans_too = now_ms - (agent.ended_ms ?? 0) > orphan_ms_max
-    // What somebody began in a terminal is theirs to end.
     const by_hand = ({ options }: Program) => options.argv[0] === session_file
     return [...world.mac.programs.values()].filter((program) => agent.hosts.has(program) ||
       (ledger.ais.has(program) && world.person_of(program) === agent.person &&
@@ -297,12 +267,10 @@ function programs_left(world: World, ledger: Ledger, chats: Boards): Program[] {
 async function programs_check(world: World, ledger: Ledger, chats: Boards): Promise<void> {
   const helpers = [...world.mac.programs.values()].filter(({ name }) => for_somebody.test(name))
   const does = ({ options }: Program) => options.argv.join(' ')
-  // One that does the same for an agent that is still there cannot be told from that one's.
   const alone = helpers.filter((program) => program.parent === null &&
     !helpers.some((one) => one.parent !== null && does(one) === does(program)))
   const left = [...programs_left(world, ledger, chats), ...alone]
   if (left.length === 0) return
-  // Told to end, some take a while.
   await settled(world, end_ms_max)
   const still = left.filter((program) => !program.gone)
   if (still.length === 0) return

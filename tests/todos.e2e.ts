@@ -1,11 +1,3 @@
-// To-dos on Home and project pages, at iPad wide, iPad upright, and phone sizes:
-// - Off by default: no tabs on Home or Project, /api/todos returns 404, CLI commands refuse.
-// - On: agent suggests items (capped at 2 per board), person keeps/skips, adds personal item,
-//   checks Home (amalgamated) vs Project (scoped), opens detail side panel / phone sheet,
-//   views empty project, and passes layout_faults on every screen.
-//
-// Run: bun run build && bunx playwright test tests/todos.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import os from 'node:os'
 import path from 'node:path'
@@ -28,7 +20,6 @@ function network_origin(scanned: URL): string {
 }
 
 async function check_shot(page: Page, name: string) {
-  // A motion cancelled while it is awaited (a node re-rendered away) has stopped all the same.
   await page.evaluate(() =>
     Promise.allSettled(document.getAnimations().map((moving) => moving.finished)),
   )
@@ -44,7 +35,6 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
     const scanned = await scan(stage)
     const origin = network_origin(scanned)
 
-    // Create two projects and move boards cleanly.
     const proj_main = cli('project-create', '--name', 'yink')
     const proj_empty = cli('project-create', '--name', 'Rowing')
     const proj_main_id = (proj_main.project as { id: string }).id
@@ -54,19 +44,16 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
     const b_empty = cli('session-create', '--name', 'Erg Coaching', '--project', proj_empty_id)
     expect(b_empty.status).toBe('success')
 
-    // Join an agent so we can test bound CLI todo-suggest.
     const binding = path.join(root, 'flint.binding')
     expect(
       cli('whiteboard-join', '--session', session, '--label', 'Flint', '--out', binding).code,
     ).toBe('joined')
 
-    // 1. Switched off: zero tabs, 404 route, refused CLI commands.
     expect(cli('feature-off', '--name', 'todos')).toMatchObject({ code: 'feature_off' })
     await ipad.setViewportSize(ipad_landscape)
       await ipad.goto(`${origin}/s/${session}${scanned.search}`)
       await ipad.goto(`${origin}/`)
 
-      // Another feature's tab may stand; none of the to-dos' does.
       await expect(ipad.getByRole('tab', { name: /^To do/ })).toHaveCount(0)
       const status_off = await ipad.evaluate(async () => {
         const answer = await fetch('/api/todos')
@@ -79,13 +66,11 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
         cli('todo-suggest', '--binding', binding, '--title', 'Flag off'),
       ).toMatchObject({ status: 'failure', code: 'feature_off' })
 
-      // 2. Switch todos flag ON and refresh visibility.
       expect(cli('feature-on', '--name', 'todos')).toMatchObject({ code: 'feature_on' })
       await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
       const tablist = ipad.getByRole('tablist', { name: 'View' })
       await expect(tablist).toBeVisible()
 
-      // Agent suggests 2 items; 3rd hits the per-board cap.
       const today = new Date()
       const tomorrow = new Date(today.getTime() + 24 * 60 * 60_000).toISOString().slice(0, 10)
       const yesterday = new Date(today.getTime() - 24 * 60 * 60_000).toISOString().slice(0, 10)
@@ -133,14 +118,12 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
         ),
       ).toMatchObject({ status: 'failure', code: 'board_slots_full' })
 
-      // A title alone leaves the person not knowing what to do: an agent's to-do says it.
       for (const command of ['todo-suggest', 'todo-add']) {
         expect(
           cli(command, '--binding', binding, '--title', 'Only a title', '--note', ' '),
         ).toMatchObject({ status: 'failure', code: 'note_required' })
       }
 
-      // Open To do tab on Home: sees Suggested 2, zero open count on tab yet.
       const todo_tab = tablist.getByRole('tab', { name: /To do/ })
       await todo_tab.click()
       const suggested = ipad.getByRole('region', { name: 'Suggested' })
@@ -148,14 +131,11 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await expect(suggested.getByText('Decide on the follow flag')).toBeVisible()
       await expect(suggested.getByText('Choose user data folder for issue 5')).toBeVisible()
 
-      // Keep the first suggestion -> moves to confirmed list and tab count becomes 1.
       await suggested.getByRole('button', { name: 'Keep' }).first().click()
       await expect(todo_tab).toHaveText('To do1')
 
-      // To-do is one-way from agents: no manual New button in the tab bar.
       await expect(tablist.getByRole('button', { name: 'New' })).toHaveCount(0)
 
-      // Add a second item via CLI (outside yink) so Home has 2 and yink has 1.
       expect(
         cli(
           'todo-add',
@@ -167,16 +147,13 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       ).toMatchObject({ status: 'success' })
       await expect(todo_tab).toHaveText('To do2')
 
-      // Visual + layout check: Home To do at iPad wide.
       await check_shot(ipad, '1-home-todo-ipad-wide')
 
-      // Open Detail side panel on iPad wide.
       await ipad.getByRole('button', { name: /Decide on the follow flag/ }).click()
       const detail = ipad.getByRole('group', { name: 'Decide on the follow flag' })
       await expect(detail).toBeVisible()
       await expect(detail.getByText(/Live follow passed/)).toBeVisible()
 
-      // What to do reads as an agent's answer does in the chat: steps as a list, marks set.
       const note = detail.locator('.todo-sheet__note')
       await expect(note.getByRole('listitem')).toHaveCount(2)
       await expect(note.locator('strong')).toHaveText('Settings')
@@ -184,11 +161,9 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await check_shot(ipad, '2-detail-ipad-wide')
       await detail.getByRole('button', { name: 'Close' }).click()
 
-      // Visual + layout check: Home To do at iPad upright.
       await ipad.setViewportSize(ipad_upright)
       await check_shot(ipad, '3-home-todo-ipad-upright')
 
-      // Visual + layout check: Home To do at phone size + phone detail sheet.
       await ipad.setViewportSize(phone)
       await expect(ipad.locator('.shell')).toHaveAttribute('data-narrow')
       await check_shot(ipad, '4-home-todo-phone')
@@ -197,8 +172,6 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await check_shot(ipad, '5-detail-phone')
       await detail.getByRole('button', { name: 'Close' }).click()
 
-      // Delete only asks, as deleting a board does: Cancel has the focus, Escape puts the
-      // question away and leaves the sheet open, and only the question's Delete sends one.
       await ipad.setViewportSize(ipad_landscape)
       await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'docked')
       const deletes: string[] = []
@@ -223,7 +196,6 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await expect(todo_tab).toHaveText('To do1')
       expect(deletes).toHaveLength(1)
 
-      // Project page (yink): scoped to 1 open item (the cake, deleted, was never in yink).
       await ipad.goto(`${origin}/?at=project-${proj_main_id}`)
       const proj_tab = ipad.getByRole('tablist').getByRole('tab', { name: /To do/ })
       await expect(proj_tab).toHaveText('To do1')
@@ -237,14 +209,12 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await ipad.setViewportSize(ipad_landscape)
       await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'docked')
 
-      // Empty project (Rowing): no badge at 0, calm empty state.
       await ipad.goto(`${origin}/?at=project-${proj_empty_id}`)
       const empty_tab = ipad.getByRole('tablist').getByRole('tab', { name: 'To do' })
       await empty_tab.click()
       await expect(ipad.getByText('Nothing to do')).toBeVisible()
       await check_shot(ipad, '7-empty-project-ipad-wide')
 
-      // Switch off again -> tabs vanish cleanly on next visibility event.
       expect(cli('feature-off', '--name', 'todos')).toMatchObject({ code: 'feature_off' })
       await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
       await expect(ipad.getByRole('tab', { name: /^To do/ })).toHaveCount(0)

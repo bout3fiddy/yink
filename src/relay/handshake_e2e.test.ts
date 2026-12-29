@@ -1,10 +1,3 @@
-// The handshake server as it runs: the real Worker and Durable Object in Cloudflare's own runtime
-// (workerd, by `wrangler dev`), a real board listener behind it, and the Mac's real connection
-// between them. A visitor is a request to the handshake server with the Host a browser sends. Slow
-// to start, so it runs with `bun run test:handshake` (HANDSHAKE_E2E=1), and needs wrangler. Builds
-// of the app are published on loopback, as release.yml publishes them; and a second handshake
-// server has a Mac of someone else's, which answers with pages and scripts of its own.
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -34,7 +27,6 @@ const label = 'a2b3c4d5e6f7g8h9j2k3m4n5p6'
 const host = `${label}.tldraw-sync.com`
 const origin = `https://${host}`
 const secret = 'c3'.repeat(32)
-// Someone else's handshake server, and their Mac, and a device of theirs.
 const label_theirs = 'z9y8x7w6v5u4t3s2r9q8p7n6m5'
 const host_theirs = `${label_theirs}.tldraw-sync.com`
 const secret_theirs = 'd5'.repeat(32)
@@ -44,7 +36,6 @@ const license = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
 const big = new Uint8Array(1_500_000).map((_, i) => (i * 7919) % 251)
 const insecure = { rejectUnauthorized: false }
 const index_source = fs.readFileSync(`${import.meta.dir}/../../index.html`, 'utf8')
-// The Mac's own files, which no visitor at its handshake server is ever shown.
 const mac_marker = '<!-- the Mac\'s own page -->'
 const script_ours = 'console.log("the app")'
 
@@ -103,14 +94,12 @@ function handshake_config(): string {
       { binding: 'NAMES', id: 'e2e' },
       { binding: 'APPS', id: 'e2e-apps' },
     ],
-    // Door and DOORS stay: the deployed Worker and its stored objects are known by them.
     durable_objects: { bindings: [{ name: 'DOORS', class_name: 'Door' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['Door'] }],
     vars: { ZONE_NAME: 'tldraw-sync.com', APP_RELEASES: `http://127.0.0.1:${releases!.port}/` },
   })
 }
 
-// One build of the app, published as release.yml publishes each: a pack named by its id.
 async function releases_open() {
   const files = app_files(
     new Map([
@@ -131,7 +120,6 @@ async function releases_open() {
   })
 }
 
-// Wrangler of the person's other account must not be asked anything: all of this is local.
 function wrangler_env(): Record<string, string> {
   const env = { ...process.env } as Record<string, string>
   delete env.CLOUDFLARE_API_TOKEN
@@ -196,7 +184,6 @@ async function board_open() {
   return { id: linked.session.id, port: server.port, generation: registry.generation, close }
 }
 
-// The Mac's connection, as the board makes it, to the handshake server on loopback.
 function mac_connect(
   shown: string,
   _own = devices,
@@ -228,8 +215,6 @@ function visit(route: string, init: RequestInit & { cookie?: string } = {}) {
   } as RequestInit)
 }
 
-// A device paired as a person pairs one: the Mac shows a code; the device opens it at the handshake
-// server.
 async function device_paired(): Promise<string> {
   const code = devices.code()
   await Bun.sleep(300)
@@ -241,8 +226,6 @@ async function device_paired(): Promise<string> {
   expect(set).toContain('HttpOnly')
   expect(page.headers.get('x-frame-options')).toBe('DENY')
   expect(page.headers.get('cross-origin-resource-policy')).toBe('same-origin')
-  // The app's own page, from the handshake server's copy, with our key: not the Mac's, nor the
-  // Mac's key.
   const html = await page.text()
   expect(html).toContain(license_ours)
   expect(html).not.toContain(license)
@@ -279,7 +262,6 @@ test.skipIf(!run)('a stranger finds nothing at the handshake server, not even a 
     expect(answer.status).toBe(404)
     expect(await answer.text()).toBe('Nothing here.\n')
   }
-  // A code never shown and a forged cookie reach the Mac's own gate (403); a door of no one is 404.
   expect((await visit(`/s/${board.id}/draw?device=${'0'.repeat(32)}`)).status).toBe(403)
   expect((await visit('/', { cookie: 'ab'.repeat(32) })).status).toBe(403)
   const nobody = `${'b'.repeat(26)}.tldraw-sync.com`
@@ -296,15 +278,12 @@ test.skipIf(!run)('a paired device opens the board and its live connection', asy
   const status = await visit(`/api/status?session=${board.id}`, { cookie: token })
   expect(status.status).toBe(200)
 
-  // The app's files are the handshake server's copy of the build, whatever the Mac has at their
-  // address.
   const file = await visit('/assets/big.bin', { cookie: token })
   expect(new Uint8Array(await file.arrayBuffer())).toEqual(big)
   const script = await visit('/assets/app.js', { cookie: token })
   expect(await script.text()).toBe(script_ours)
   expect(script.headers.get('content-type')).toBe('text/javascript;charset=utf-8')
 
-  // A piece at a time, each way, with the handshake server's room for pieces in between.
   const png = png_noise(800, 600)
   expect(png.length).toBeGreaterThan(1_000_000)
   const body = JSON.stringify({ png: Buffer.from(png).toString('base64') })
@@ -326,7 +305,6 @@ test.skipIf(!run)('a paired device opens the board and its live connection', asy
   const heard = new Promise<string>((resolve) => {
     socket.onmessage = (event) => resolve(String(event.data))
   })
-  // A page too old is told so, and let go: words each way, and the board's close as it sent it.
   const closed = new Promise<number>((resolve) => {
     socket.onclose = (event) => resolve(event.code)
   })
@@ -335,7 +313,6 @@ test.skipIf(!run)('a paired device opens the board and its live connection', asy
   expect(await heard).toContain('incompatibility_error')
   expect(await closed).toBe(1000)
 
-  // One newer still is closed with the board's own code and reason, which cross unchanged.
   const newer = live(`${sync}&sessionId=e2e-newer`, token)
   expect(await live_outcome(newer)).toBe('open')
   const reason = new Promise<string>((resolve) => {
@@ -380,9 +357,6 @@ test.skipIf(!run)('a caller without the secret is no Mac; the Mac keeps its plac
   expect((await visit(`/api/status?session=${board.id}`, { cookie: token })).status).toBe(200)
 })
 
-// Found in review: a WebSocket protocol header Bun's own socket will not send, as a duplicate,
-// made the Mac's side of the handshake server throw where nothing caught it, and the board process
-// ended.
 test.skipIf(!run)('a live connection the Mac cannot open ends alone, not the board', async () => {
   const token = await device_paired()
   const head = [
@@ -412,9 +386,6 @@ test.skipIf(!run)('a live connection the Mac cannot open ends alone, not the boa
   expect((await visit(`/api/status?session=${board.id}`, { cookie: token })).status).toBe(200)
 })
 
-// Found in review: any label of the right shape woke a handshake server and made it keep something.
-// A handshake server may still wake to look, as the local runtime then opens an empty file; what it
-// keeps is counted.
 test.skipIf(!run)('labels no Mac owns keep nothing, whatever a stranger sends', async () => {
   const kept = () =>
     fs
@@ -444,9 +415,6 @@ test.skipIf(!run)('labels no Mac owns keep nothing, whatever a stranger sends', 
   expect(kept()).toBe(before)
 })
 
-// Found in review: browsers send a handshake server's cookie with what any page under
-// tldraw-sync.com fetches, another person's handshake included. Only the handshake server's own
-// page, or a navigation, comes in.
 test.skipIf(!run)("another handshake server's page gets none with this one's cookie", async () => {
   const token = await device_paired()
   const status = `/api/status?session=${board.id}`
@@ -458,12 +426,9 @@ test.skipIf(!run)("another handshake server's page gets none with this one's coo
   expect((await visit(status, from('cross-site', 'cors'))).status).toBe(404)
   expect((await visit(status, from('same-origin', 'cors'))).status).toBe(200)
   expect((await visit(`/s/${board.id}/draw`, from('same-site', 'navigate'))).status).toBe(200)
-  // A code that is no code wakes no handshake server.
   expect((await visit(`/s/${board.id}/draw?device=x`)).status).toBe(404)
 })
 
-// A Mac of someone else's: it speaks the handshake server's frames by hand, names a build of ours
-// or none, and answers whatever it is asked with pages and scripts of its own.
 async function mac_theirs(build: string | null) {
   const asked: string[] = []
   const socket = new (WebSocket as any)(`wss://127.0.0.1:${handshake_port}/.relay/mac`, {
@@ -524,8 +489,6 @@ function visit_theirs(route: string, headers: Record<string, string> = {}) {
   } as RequestInit)
 }
 
-// The handshake server is an address under tldraw-sync.com: what it serves as a page or a script
-// runs as the site's own. A Mac can put nothing of its own there but data, which runs nothing.
 test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there', async () => {
   const theirs = await mac_theirs(published)
   for (const route of ['/', '/s/0123456789abcdef/draw', '/index.html']) {
@@ -555,9 +518,6 @@ test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there
   const opened = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }
   expect((await visit_theirs('/api/json', opened)).status).toBe(404)
 
-  // Found in review: a browser too old to say how it asks could open data as a page; it is
-  // given it to keep instead. And an answer of no content crossed as a failure of the handshake
-  // server's.
   const fetched = { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }
   expect((await visit_theirs('/api/json', fetched)).headers.get('content-disposition')).toBeNull()
   const unsaid = await visit_theirs('/api/json')
@@ -566,15 +526,11 @@ test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there
   theirs.close()
 })
 
-// A Mac that names no build of ours, or none at all, gets no page at its handshake server: never a
-// build of someone else's choosing, and never its own.
 test.skipIf(!run)('a build never published, or none named, is shown no page', async () => {
   const unknown = await mac_theirs('f'.repeat(64))
   const page = await visit_theirs('/')
   expect(page.status).toBe(503)
   expect(await page.text()).toContain('never published')
-  // Found in review: a device the Mac paired lost its cookie when the handshake server had no page
-  // to show.
   expect(page.headers.get('set-cookie')).toContain(`${cookie_name}=${token_theirs}`)
   expect((await visit_theirs('/assets/app.js')).status).toBe(503)
   unknown.close()
@@ -587,9 +543,6 @@ test.skipIf(!run)('a build never published, or none named, is shown no page', as
   older.close()
 })
 
-// Last, since the Mac's connection is made again: a Mac that meets its devices itself says so
-// with its build, and from then on its handshake server carries the app, the pairing and the
-// meeting, and nothing of the board. The board is asked on the line the meeting opened.
 test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', async () => {
   const token = await device_paired()
   const status = `/api/status?session=${board.id}`
@@ -603,17 +556,14 @@ test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', as
   await until(() => client!.up)
   await until_refused(status, token)
 
-  // Nothing of the board: not its data, not a write, not its live connection.
   const write = { method: 'POST', cookie: token, headers: { origin }, body: '{}' }
   expect((await visit(`/api/picture?session=${board.id}`, write)).status).toBe(404)
   expect((await visit(`/api/latest`, { cookie: token })).status).toBe(404)
   expect(await live_outcome(live(`/sync?session=${board.id}`, token))).toBe('refused')
-  // The app and a new pairing still come by the handshake server.
   expect(await (await visit('/assets/app.js', { cookie: token })).text()).toBe(script_ours)
   const other = await device_paired()
   expect(other).not.toBe(token)
 
-  // The meeting crosses the handshake server; the channel it opens does not.
   const page = new RTCPeerConnection({ iceServers: [] })
   const channel = page.createDataChannel('board')
   await page.setLocalDescription(await page.createOffer())
@@ -651,7 +601,6 @@ test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', as
   direct_peers_forget()
 }, 60_000)
 
-// The handshake server has heard what the Mac said of itself once it refuses the board.
 async function until_refused(route: string, token: string): Promise<void> {
   for (const end = Date.now() + 10_000; Date.now() < end; await Bun.sleep(50)) {
     const answer = await visit(route, { cookie: token })

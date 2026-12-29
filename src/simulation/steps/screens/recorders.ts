@@ -1,8 +1,3 @@
-// A person talks to a page in any browser there is: one that records a single kind of file, whose
-// recorder fails as it starts, on the way or as it ends, or that hears nobody at all; and they
-// throw away what they said, also while it is on its way. Whatever happens, the microphone is
-// closed afterwards. What arrives is held against what was said (said.ts), by whichever way.
-
 import { pick } from '../../outside/chance'
 import { Hand } from '../../screen/hand'
 import { Keys } from '../../screen/keys'
@@ -34,7 +29,6 @@ const hows: readonly How[] = ['at its start', 'in the middle', 'at its end',
   'nobody says anything', 'thrown away', 'thrown away on its way', 'all well']
 const is_failing = (how: How): how is Failing => /^(at|in) /.test(how)
 
-// Another browser on the device: its page is opened anew.
 async function browser_changed(world: World, prng: Prng, page: Page): Promise<Page | null> {
   const { device } = page
   const what = pick(prng, Object.keys(formats) as (keyof typeof formats)[])
@@ -65,7 +59,6 @@ async function talk_found(world: World, prng: Prng, hand: Hand): Promise<Element
 const says_of = ({ device, number }: Page, how: How, what: string) =>
   `${device.name}, page ${number}, ${device.microphone.format.says}, ${how}: ${what}`
 
-// Nobody records any more, and nothing listens but what the person left on themselves.
 async function closed_judged(world: World, page: Page, how: How, what: string): Promise<void> {
   const { device } = page
   const { microphone } = device
@@ -100,7 +93,6 @@ async function once(world: World, prng: Prng, page: Page, how: How): Promise<voi
   const hold_ms = said_of(button).some((said) => /\bhold to\b/i.test(said)) ? 3000 : 60
   const speaker = new Speaker(world, prng, page, kind, into_of(button))
   if (how === 'nobody says anything') microphone.talking = false
-  // Words that tell of it may stand there for a while only.
   const told = how === 'at its start' ? says_soon(world, page) : false
   await speaker.begins(button, hold_ms)
   const recorded = shows(page, records_any)
@@ -120,7 +112,6 @@ async function once(world: World, prng: Prng, page: Page, how: How): Promise<voi
   await closed_judged(world, page, how, what)
 }
 
-// What is said is sent, its sending takes long, and meanwhile it is taken back.
 async function sent_and_thrown(world: World, hand: Hand): Promise<void> {
   const { page } = hand
   page.failing = async (request, send) => {

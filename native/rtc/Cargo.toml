@@ -17,7 +17,6 @@ tokio = { version = "=1.54.2", features = ["rt-multi-thread", "macros", "sync", 
 serde_json = "=1.0.157"
 bytes = "=1.12.2"
 
-# One change to how a path is chosen: vendor/rtc-ice/README.md says which, and when to drop it.
 [patch.crates-io]
 rtc-ice = { path = "vendor/rtc-ice" }
 

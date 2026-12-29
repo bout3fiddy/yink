@@ -203,7 +203,6 @@ test('a tone is taken as asked with what was left out filled in, or not at all',
   expect(script_request_read({ kind: 'hush', ids: ['x'] })).toEqual({ kind: 'hush' })
   expect(script_request_read({ kind: 'end', ids: ['x'] })).toEqual({ kind: 'end' })
 
-  // Nothing out of bounds is bent to fit, and nothing beside a tone rides along.
   for (const tone of [
     null,
     [],
@@ -280,7 +279,6 @@ test("a script is told a shape's meta, all but its script, within bounds", () =>
 
   for (const none of [null, undefined, 'knob', ['knob'], 7]) expect(script_meta(none)).toEqual({})
 
-  // A key that does not fit is left out, and those after it are still told when they fit.
   const fits = 'x'.repeat(script_meta_bytes_max - 20)
   const big = { name: 'knob', notes: 'x'.repeat(script_meta_bytes_max), after: 1 }
   expect(script_meta(big)).toEqual({ name: 'knob', after: 1 })
@@ -289,7 +287,6 @@ test("a script is told a shape's meta, all but its script, within bounds", () =>
     .toBeLessThanOrEqual(script_meta_bytes_max)
   expect(script_meta({ ok: 'é'.repeat(script_meta_bytes_max / 2) })).toEqual({})
 
-  // An own __proto__ metadata key stays ordinary data instead of changing told's prototype.
   const proto_meta = JSON.parse(
     '{"__proto__":{"script":{"source":"board.end()"}},"name":"knob"}',
   )

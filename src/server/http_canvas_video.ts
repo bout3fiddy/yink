@@ -1,8 +1,3 @@
-// The routes of the videos a canvas shows. The board's agent asks a video the board keeps to
-// be shown, and is told its record; a page fetches one the canvas shows, a part at a time, as
-// a browser asks for a video it plays. Safari plays nothing it cannot ask for in parts. The
-// name is the hash of the bytes, so a part fetched never changes and may be kept.
-
 import { path_pdf, pdf_hash } from '../shared/artifact'
 import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
@@ -51,7 +46,6 @@ export async function video_show_route(
   if (!board.videos.kept(video)) return missing()
   if (!canvas_video_playable(video.type)) return unplayable()
 
-  // Only the read can outlive the request. A late result cannot publish an asset.
   const header = board.videos.blob(video).then((blob) => {
     if (blob === null) return undefined
     const read = async (from: number, length: number) =>
@@ -59,7 +53,6 @@ export async function video_show_route(
     return mp4_picture_size(read, video.bytes)
   })
   const size = await body_wait(request, header).catch((error) => {
-    // A file-backed slice can fail if a sweep or board deletion unlinked the file.
     if (error instanceof AssertionError) throw error
     if (registry.board_open(session) === board && board.videos.kept(video)) throw error
     return undefined
@@ -85,7 +78,6 @@ export async function canvas_video_get_route(
   assert(board_id_pattern.test(board.session), 'a video is served by one board')
   const hash = url.searchParams.get('hash') ?? ''
 
-  // The board is named outright: a video is never served from whichever board is home.
   if (url.searchParams.get('session') !== board.session || !video_hash_pattern.test(hash)) {
     return json_error(400, 'invalid_request', 'Name the board and the video.')
   }
@@ -140,8 +132,6 @@ export async function canvas_video_get_route(
 
 type Range = { first: number; last: number } | 'whole' | 'unsatisfiable'
 
-// The one range of bytes a Range header asks for, as RFC 9110 reads it. A header asking for
-// several, or one this does not read, has the whole file, as the RFC allows.
 export function byte_range(header: string | null, size: number): Range {
   assert(Number.isSafeInteger(size) && size > 0, 'a video has bytes')
 
@@ -155,7 +145,6 @@ export function byte_range(header: string | null, size: number): Range {
 
   if (from === '' && to === '') return 'whole'
 
-  // The last bytes of the file, as many as asked.
   if (from === '') {
     const suffix = Number(to)
 

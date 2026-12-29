@@ -1,6 +1,3 @@
-// The agent's marks, read from the chat a page holds: the comments of its newest pinning
-// answer, less those resolved on this device, and the shapes of the request in hand.
-
 import { expect, test } from 'bun:test'
 import type { AgentMessage, ChatItem } from '../shared/board_chat'
 import { comments_text } from '../shared/shape_comments'
@@ -96,7 +93,6 @@ test('a resolved comment stays resolved on this device until the agent pins agai
   marks.toggle('1:1')
   expect(marks.open.get()).toBeNull()
 
-  // A reload reads what was resolved. Another board's page does not.
   const reloaded = new AgentMarks('board', storage)
   reloaded.read([], [said(1, pins('First', 'Second'))])
   expect(reloaded.marks.get().notes.map((note) => note.text)).toEqual(['Second'])
@@ -106,7 +102,6 @@ test('a resolved comment stays resolved on this device until the agent pins agai
   reloaded.read([], [said(1, pins('First', 'Second')), said(2, pins('Fresh'))])
   expect(reloaded.marks.get().notes.map((note) => note.key)).toEqual(['2:1'])
 
-  // A device that cannot store still resolves, for as long as the page is open.
   const sealed = new AgentMarks('board', () => {
     throw new Error('storage is withheld')
   })
@@ -135,7 +130,6 @@ test('resolving comments across two tabs merges storage and preserves newer answ
   reloaded.read([], [first])
   expect(reloaded.marks.get().notes).toEqual([])
 
-  // A stale tab resolving an older answer never clobbers resolutions saved for a newer answer.
   const second = said(2, pins('Old'))
   const third = said(3, pins('Fresh', 'Next'))
   const stale = new AgentMarks('board', storage)
@@ -161,7 +155,6 @@ test('resolving a comment stays stored after a newer pinning message retires', (
   marks.read([older], [newer])
   marks.resolve(marks.marks.get().notes[0]!)
 
-  // Once the newer message ages out of the log, resolving the older answer must still persist.
   marks.read([older], [])
   expect(marks.marks.get().notes.map((note) => note.key)).toEqual(['1:1', '1:2'])
   marks.resolve(marks.marks.get().notes[0]!)
@@ -171,8 +164,6 @@ test('resolving a comment stays stored after a newer pinning message retires', (
   reloaded.read([older], [])
   expect(reloaded.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
 
-  // Resolving a second comment from another tab merges with the persisted older sequence,
-  // while keeping the higher sequence intact for any tab still reading it.
   const second_tab = new AgentMarks('board', storage)
   second_tab.read([older], [])
   second_tab.resolve(second_tab.marks.get().notes[0]!)
@@ -182,8 +173,6 @@ test('resolving a comment stays stored after a newer pinning message retires', (
   after.read([older], [newer])
   expect(after.marks.get().notes).toEqual([])
 
-  // Even after more than 7 newer sequences are stored, resolving an aged-back answer keeps it
-  // bounded and ignores malformed older entries in storage.
   for (let seq = 3; seq <= 12; seq += 1) {
     const fresh = said(seq, pins('Later'))
     after.read([older], [fresh])
@@ -211,8 +200,6 @@ test('live older resolutions survive many newer answers while storage stays boun
   const older = item(1, { state: 'updated', reply: pins('One', 'Two'), answer_seq: 1 })
   const marks = new AgentMarks('board', storage)
 
-  // Resolve a newer answer, then the older answer after the newer retires, then 150 more newer
-  // pinning answers (past both 7 and the 128-entry live chat bound) while older stays in items.
   marks.read([older], [said(2, pins('New'))])
   marks.resolve(marks.marks.get().notes[0]!)
   marks.read([older], [])
@@ -224,7 +211,6 @@ test('live older resolutions survive many newer answers while storage stays boun
     marks.resolve(marks.marks.get().notes[0]!)
   }
 
-  // Retired messages are pruned so storage holds only live answers, never unbounded history.
   const raw = JSON.parse(held.get('tldraw-sync.agent-notes.board') ?? 'null') as {
     seq: number
     older?: { seq: number; resolved: number[] }[]
@@ -232,7 +218,6 @@ test('live older resolutions survive many newer answers while storage stays boun
   expect(raw.seq).toBe(152)
   expect(raw.older).toEqual([{ seq: 1, resolved: [1] }])
 
-  // Once the newer answers age out of chat, the older resolution stays gone, also after reload.
   marks.read([older], [])
   expect(marks.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
 
@@ -265,7 +250,6 @@ test('a full 64-item and 64-message chat keeps every live resolution within the 
     marks.read(items_64, window)
     marks.resolve(marks.marks.get().notes[0]!)
   }
-  // A stale tab resolving a retired message preserves all 128 live answers within 1 + 128 entries.
   stale.resolve(stale.marks.get().notes[0]!)
   const packed = JSON.parse(held.get('tldraw-sync.agent-notes.full') ?? 'null') as {
     seq: number
@@ -286,7 +270,6 @@ test('live older resolutions survive stale multi-tab churn and legacy storage', 
     setItem: (key: string, value: string) => void held.set(key, value),
   })
 
-  // Three tabs across 129 newer answers: a stale tab resolving an older answer still persists.
   const ahead = new AgentMarks('three', storage)
   ahead.read([], [said(200, pins('Far'))])
   ahead.resolve(ahead.marks.get().notes[0]!)
@@ -311,8 +294,6 @@ test('live older resolutions survive stale multi-tab churn and legacy storage', 
   reloaded.read([older], [])
   expect(reloaded.marks.get().notes.map((note) => note.key)).toEqual(['40:2'])
 
-  // A stale tab whose in-memory cache still holds 64 retired messages cannot evict live items
-  // or live newer messages when resolving another note on a retired message.
   const items_64 = Array.from({ length: 64 }, (_, i) =>
     item(i + 1, { state: 'updated', reply: pins(`E${i + 1}`, 'Keep'), answer_seq: i + 1 }),
   )

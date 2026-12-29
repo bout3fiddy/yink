@@ -1,6 +1,3 @@
-// The native control's page (`control/`), built by the board's own Vite and React plugin and
-// served from loopback by a small static server for as long as the benchmark runs.
-
 import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -37,7 +34,6 @@ export async function control_build(out_directory, profile) {
   })
 }
 
-// Serves the built page on loopback. Resolves with its address and a function that stops it.
 export function control_serve(out_directory) {
   const root = fs.realpathSync(out_directory)
   const server = http.createServer((request, response) => {

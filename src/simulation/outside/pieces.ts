@@ -1,12 +1,7 @@
-// How what one program writes reaches the one that reads it. The system promises the order of the
-// bytes and nothing more: a part may come alone, cut at any byte and within a letter too, and what
-// was written in two turns may come in one.
-
 import { Prng } from '../prng'
 import type { Clock, Owner } from './clock'
 
 export class Pieces {
-  // How much of it is cut, and how much waits for more: none, where all comes as it was written.
   share = 0
   private prng = new Prng(1)
 
@@ -15,7 +10,6 @@ export class Pieces {
     this.share = share
   }
 
-  // How many of so many bytes come now.
   size(length: number): number {
     if (length < 2 || !this.prng.chance(this.share)) return length
     return 1 + this.prng.below(length - 1)
@@ -26,12 +20,10 @@ export class Pieces {
   }
 }
 
-// One way from a program to another. `null` is the end of it.
 export class Carried {
   private held: Uint8Array[] = []
   private ends = false
   private on_way = false
-  // All of it has come, and its end.
   over = false
 
   constructor(
@@ -49,7 +41,6 @@ export class Carried {
     this.clock.after(this.takes_ms + this.pieces.wait_ms(), this.reader, () => this.arrives())
   }
 
-  // Brings what is there now.
   arrives(): void {
     this.on_way = false
     if (this.held.length > 0) {

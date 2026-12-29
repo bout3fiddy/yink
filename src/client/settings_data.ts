@@ -1,8 +1,3 @@
-// What Settings reads from the Mac and writes to it: the person's words to every agent, how
-// each agent asks, where recordings become words, the paired devices, and a code that pairs one
-// more. Each write is one small POST from this page; an answer that is not the expected shape
-// reads as no answer.
-
 import qrcode from 'qrcode-generator'
 import { assert } from '../shared/assert'
 import { page_write, reply_unused } from './page_generation'
@@ -73,7 +68,6 @@ async function read(path: string, gone: AbortSignal): Promise<ReadResult<unknown
   }
 }
 
-// The answer's own words when the Mac refuses, so a refused key says why; null when kept.
 export async function write(path: string, body: object): Promise<string | null> {
   assert(path.startsWith('/api/'), 'settings are written to this Mac')
 
@@ -150,7 +144,6 @@ export async function board_prompt_read(
   return typeof value?.text === 'string' ? value.text : unread(null, null)
 }
 
-// `base` is what was read: the Mac refuses the write if an agent has changed the words since.
 export const board_prompt_write = (session: string, text: string, base: string) =>
   write(`/api/board/prompt?session=${encodeURIComponent(session)}`, { text, base })
 
@@ -166,14 +159,11 @@ export async function pair_code(): Promise<PairCode | null> {
   }
 }
 
-// The address that pairs the device opening it: the pen's page with the code in its query, at
-// the https address this Mac is reached by from anywhere, or else where this page came from.
 export function pair_link(link: string | null, code: string): string {
   assert(/^[0-9a-f]{32}$/.test(code), 'a pairing code is 128 bits of hex')
   return `${link ?? window.location.origin}/?device=${code}`
 }
 
-// Least error correction, as the Mac's own code has: a screen is not torn or smudged.
 export function qr_modules(text: string): string[] {
   assert(text.length > 0, 'a code says something')
   const code = qrcode(0, 'L')
@@ -194,14 +184,12 @@ export function qr_modules(text: string): string[] {
   return modules
 }
 
-// What kind of thing a device is, by its name: the icon beside it.
 export function device_kind(name: string): 'phone' | 'tablet' | 'computer' {
   if (/iphone|phone|android|pixel/i.test(name)) return 'phone'
 
   return /ipad|tablet/i.test(name) ? 'tablet' : 'computer'
 }
 
-// What this device calls itself. An iPad may say it is a Mac, and is told apart by its touch.
 export function device_guess(agent = navigator.userAgent, touches = navigator.maxTouchPoints) {
   if (/iPhone/.test(agent)) return 'iPhone'
 
@@ -212,7 +200,6 @@ export function device_guess(agent = navigator.userAgent, touches = navigator.ma
   return /Macintosh/.test(agent) ? 'Mac' : 'Computer'
 }
 
-// A device paired before devices had names gives itself one, once, when it opens Settings.
 export async function device_name_own(devices: readonly Device[]): Promise<boolean> {
   const own = devices.find((device) => device.this)
 

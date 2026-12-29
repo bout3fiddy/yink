@@ -1,6 +1,3 @@
-/* Live plots on the canvas (data_plot.tsx). Ink and stone carry the reading; rosehip is trouble
-   and the only loud mark. Every series is told by its name or its shape as well as its colour. */
-
 .dp {
   width: 100%;
   height: 100%;
@@ -59,7 +56,6 @@
 }
 
 .dp-plot text {
-  /* Words keep their places at every zoom, not to the nearest whole letter size. */
   text-rendering: geometricprecision;
   font: var(--text-small);
   fill: var(--ink);

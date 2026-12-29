@@ -1,7 +1,3 @@
-// What the Workflows tab says of a workflow, from the state alone: when it runs, where it
-// stands, two weeks of bars, the week's count, a run's title, length and who started it, and
-// the schedule the When sheet asks for.
-
 import { expect, test } from 'bun:test'
 import type { RunOutcome } from '../shared/run_outcome'
 import type { Schedule } from '../shared/workflow_schedule'
@@ -31,7 +27,6 @@ import {
 } from './workflow_words'
 
 const hour_ms = 60 * 60_000
-// A Wednesday, at noon on this computer's clock.
 const now_ms = new Date(2026, 11, 16, 12, 0).getTime()
 
 const id = (n: number) => n.toString(16).padStart(16, '0')
@@ -107,7 +102,6 @@ test('times are said in few words', () => {
   expect(ago_said(now_ms - 5 * 60_000, now_ms)).toBe('5 min ago')
   expect(ago_said(now_ms - 30 * hour_ms, now_ms)).toBe('yesterday')
   expect(ago_said(new Date(2026, 11, 11, 9).getTime(), now_ms)).toBe('11 Dec')
-  // The same clock as the steps under it, as the chat gives them: one format on one sheet.
   expect(run_when_said(new Date(2026, 11, 16, 14, 20).getTime(), now_ms)).toBe('Today 14:20')
   expect(run_when_said(new Date(2026, 11, 16, 2, 7).getTime(), now_ms)).toBe('Today 02:07')
   expect(run_when_said(new Date(2026, 11, 15, 18).getTime(), now_ms)).toBe('Yesterday 18:00')
@@ -122,7 +116,6 @@ test('a run is titled by its answer, else its first line, else how it ended', ()
     'Nothing changed',
   )
   expect(run_title(run(1, 1, now_ms, { outcome: 'failed' }))).toBe('Failed')
-  // A stopped run says so in a word, never the board's sentence with its full stop.
   expect(run_title(run(1, 1, now_ms, { outcome: 'stopped', output: 'Stopped.' }))).toBe('Stopped')
 })
 
@@ -193,7 +186,6 @@ test('a line says one time, or how many; a count of none is not said', () => {
 
 test('the days of a window, and a time, are said as the schedule says them', () => {
   expect(date_said('2026-12-31', now_ms)).toBe('31 Dec')
-  // A day already past says its year, as a day of another year does.
   expect(date_said('2026-01-31', now_ms)).toBe('31 Jan 2026')
   expect(date_said('2027-01-31', now_ms)).toBe('31 Jan 2027')
   expect(minute_said(18 * 60)).toBe('6 pm')
@@ -238,8 +230,6 @@ test('Done switches a kept schedule, keeping its settings, or sets them as asked
     kind: 'missing',
     missing: 'The first day is after the last.',
   })
-  // A last day set now that has passed is refused, with its year; one kept from before has
-  // ended the schedule, and other changes still save.
   expect(schedule_write(kept, { ...asked, until: '2026-03-01' }, now_ms)).toEqual({
     kind: 'missing',
     missing: '1 Mar 2026 has passed. Choose a later last day, or clear it.',

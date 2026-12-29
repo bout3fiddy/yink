@@ -1,7 +1,4 @@
 import { chat_item } from '../shared/board_chat'
-// A native board through the routes a host and a paired iPad use: one shared scene, edited by
-// the agent with its binding and taken back by the iPad's Undo through its pairing. Boards run
-// on simulated disks in virtual time, so every crash point below is replayed exactly.
 
 import { record_packed, segment_points, segments_free } from '../shared/ink_points'
 import { afterEach, expect, test } from 'bun:test'
@@ -147,7 +144,6 @@ async function native_linked(name = owner): Promise<Native> {
   expect(binding.native).toBe(true)
   const session = String(binding.session)
 
-  // The chat credential earlier boards issued: retired, it is only a stray bearer now.
   const pad = createHmac('sha256', key).update(`event:${session}:${name}`).digest('hex')
   const native: Native = { env, registry, session, host: String(binding.token), pad, run: null! }
   native.run = (request: Request) => whiteboard_route(request, native.registry, session, key, true)
@@ -160,7 +156,6 @@ function board_of(native: Native): Board {
   return lookup.board
 }
 
-// An orderly stop saves everything; a crash keeps only what was on disk.
 function restart(native: Native, orderly: boolean): void {
   const index = registries.indexOf(native.registry)
   assert(index >= 0, 'the registry is open')
@@ -173,7 +168,6 @@ function restart(native: Native, orderly: boolean): void {
   registries.push(native.registry)
 }
 
-// Runs the board's timers, such as its debounced save, until none is due.
 function timers_settle(native: Native): void {
   const time = native.env.time as VirtualTime
   let ran = 0
@@ -183,7 +177,6 @@ function timers_settle(native: Native): void {
   assert(ran < 100, 'the timers settle')
 }
 
-// The iPad's sync connection, as the room sees one: a connect, then whole-record pushes.
 function human(board: Board) {
   const socket = { readyState: 1, send: (_data: string) => {}, close: () => {} }
   let clock = 0
@@ -207,7 +200,6 @@ function record(board: Board, id: string): SceneRecord | undefined {
   return board.shapes().find((shape) => shape.id === id) as SceneRecord | undefined
 }
 
-// A stroke's samples as the board keeps them, and what plain points become once kept.
 const kept_points = (record: unknown) =>
   segment_points(((record as { props: Json }).props as Json).segments[0])
 const packed = (points: { x: number; y: number; z: number }[]) =>
@@ -339,7 +331,6 @@ test('a page on the board takes an agent tidy of a stroke back exactly', async (
   const original = record_canonical(record(board_of(native), 'shape:rough')!)
   const edit = await tidy_edit(native)
 
-  // Only the host's binding edits: not a visitor's stray bearer, nor a page of another origin.
   expect((await native.run(request('native/edit', native.pad, edit))).status).toBe(403)
   const crossing = request('native/edit', native.host, edit, 'http://elsewhere')
   expect((await native.run(crossing)).status).toBe(403)
@@ -352,8 +343,6 @@ test('a page on the board takes an agent tidy of a stroke back exactly', async (
   const document = board_of(native)['room'].getRecord(TLDOCUMENT_ID)
   expect(native_marker_read(document?.meta)).toEqual({ sequence: 1, reverts: null })
 
-  // A page on this board reverts by naming it, with or without a bearer of any kind. Not a
-  // page of another origin, one naming another board, or one naming none.
   const address = `native/revert?session=${native.session}`
   const revert = (token: string, sequence: number, route = address, origin?: string) =>
     native.run(request(route, token, { sequence }, origin))
@@ -370,7 +359,6 @@ test('a page on the board takes an agent tidy of a stroke back exactly', async (
   expect(record(board_of(native), 'shape:rough')).toEqual(tidied)
   expect(((await (await revert(native.pad, 1)).json()) as Json).code).toBe('already_reverted')
 
-  // A stale read is refused whole: the person moved the stroke since the agent read it.
   const stale = await tidy_edit(native, 'tidy-request-2')
   push({ ...record(board_of(native), 'shape:rough')!, x: 140 })
   const conflict = (await (
@@ -398,7 +386,6 @@ test('a retried edit is answered from the journal across a restart, never twice'
   expect(first.result).toBe('written')
   const minted = first.minted
 
-  // An orderly restart: the same request is a replay, naming the same box.
   restart(native, true)
   const replay = (await (
     await native.run(request('native/edit', native.host, edit))
@@ -411,7 +398,6 @@ test('a retried edit is answered from the journal across a restart, never twice'
   ).json()) as Json
   expect(reuse.code).toBe('request_id_reused')
 
-  // Once the revision has expired, the board cannot tell whether the request ran: it refuses.
   for (let index = 0; index < revisions_retained_max; index += 1) {
     const base = (await scene(native)).base_sequence
     const other = {
@@ -429,8 +415,6 @@ test('a retried edit is answered from the journal across a restart, never twice'
   expect(board_of(native).shapes()).toHaveLength(shapes_count)
 })
 
-// The first two failures leave no edit. Each later crash loses the reply
-// after the one commit, including either side of each copy for 1.13.0.
 const edit_crashes = ['rows', 'commit', 1, 2, 3, 'answered'] as const
 
 function crash_edit(disk: SimulatedDisk, at: typeof edit_crashes[number]): void {
@@ -468,7 +452,6 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
     disk.on_write = () => undefined
     disk.revive()
 
-    // The process dies; everything in memory is lost, the disk is what is left.
     restart(native, false)
     const points = kept_points(record(board_of(native), 'shape:rough')!)
     const landed = crash_at !== 'rows' && crash_at !== 'commit'
@@ -488,8 +471,6 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
   }
 })
 
-// A restart empties the room's tombstones. A delete-only edit still has its
-// receipt and document marker. Each crash point is replayed exactly once.
 test('a delete-only edit crashed before its settle is still known after a restart', async () => {
   for (const crash_at of edit_crashes) {
     const native = await native_linked()
@@ -512,7 +493,6 @@ test('a delete-only edit crashed before its settle is still known after a restar
     disk.revive()
     restart(native, false)
 
-    // The room on disk decides: the delete landed exactly when the room was saved with it.
     const landed = crash_at !== 'rows' && crash_at !== 'commit'
     expect(record(board_of(native), 'shape:rough') === undefined).toBe(landed)
     const retry = (await (
@@ -521,9 +501,6 @@ test('a delete-only edit crashed before its settle is still known after a restar
     expect([retry.result, retry.sequence]).toEqual([landed ? 'replayed' : 'written', 1])
     expect(board_of(native).shapes()).toHaveLength(0)
 
-    // A restart forgets when the stroke was deleted, so the board cannot prove nobody drew it
-    // again since: that revert is refused and nothing is resurrected. A delete made in this
-    // lifetime still reverts, under the next sequence, so no sequence is ever named twice.
     const undone = (await (
       await native.run(
         request(`native/revert?session=${native.session}`, native.pad, { sequence: 1 }),
@@ -725,7 +702,6 @@ test('view control edits refuse bidi, tag, and control characters in labels', as
   expect(await scene(native)).toEqual(read)
 })
 
-// An agent wrote an update as the bare record, and the board's process stopped on it.
 test('an update without its record is refused, and the board stays up', async () => {
   const native = await native_linked()
   human(board_of(native))(stroke('shape:rough', rough_points))
@@ -766,8 +742,6 @@ test('independent writers share CAS and Undo but not their edit replay keys', as
   human(board_of(native))(initial)
   const a = await tidy_edit(native)
 
-  // Ask to revoke at the first durable write. Even the earliest subsequent
-  // turn has to see the receipt. The writer holds its grant through both copies.
   const disk = native.env.disks.get(session)!
   const proof = registry.membership_revision(key, session)
   const grant = registry.agent_grant(session, 'initial')
@@ -788,7 +762,6 @@ test('independent writers share CAS and Undo but not their edit replay keys', as
   expect(grant.live).toBe(false)
   expect((await native.run(request('native/edit', native.host, a))).status).toBe(403)
 
-  // Even identical request bytes from the second member are a new transaction, not a replay.
   expect((await second(a)).status).toBe(409)
   const read = await native.run(request('native/scene', token, undefined, undefined, member.id))
   expect(read.status).toBe(200)
@@ -827,9 +800,6 @@ test('two edits read from the same bytes: one lands, the other is refused whole'
   expect(record(board_of(native), 'shape:rough')!.x).toBe(100)
 })
 
-// A page that was away sees only the newest marker, so each revision's push also lists the
-// retained revisions that lead to it. Checked on the room's own document, across a restart
-// and past the retention bound, where the oldest are no longer named.
 test('every revision writes the trail of retained revisions beside its marker', async () => {
   const native = await native_linked()
   const push = human(board_of(native))
@@ -855,7 +825,6 @@ test('every revision writes the trail of retained revisions beside its marker', 
   expect((await revert(2)).status).toBe(200)
   expect(trail()).toEqual(three)
 
-  // A refused revert writes nothing: the trail still ends at the last revision applied.
   expect((await revert(1)).status).toBe(409)
   expect(trail()).toEqual(three)
 
@@ -872,7 +841,6 @@ test('every revision writes the trail of retained revisions beside its marker', 
   const journal = journal_read(native.env.disk_board(native.session))!
   expect(journal.entries.map((entry) => entry.sequence)).toEqual(full!.map((r) => r.sequence))
 
-  // A page may overwrite meta: a trail that no longer leads to the marker is not relied on.
   const meta = board_of(native)['room'].getRecord(TLDOCUMENT_ID)!.meta
   const marker = native_marker_read(meta)!
   const cut = { ...meta, [native_trail_key]: full!.filter((r) => r.sequence !== 5) }
@@ -888,9 +856,6 @@ test('every revision writes the trail of retained revisions beside its marker', 
   ])
 })
 
-// A board saved by the canvas library the app used before (4.2.3): strokes as lists of points,
-// a room clock beside the document's, shapes without the fields added since. It opens, is
-// brought up to date once, and is the same drawing; an agent still reads and writes points.
 test('a board saved by the earlier canvas library opens as the same drawing', async () => {
   const native = await native_linked()
   const disk = native.env.disks.get(native.session)!
@@ -926,7 +891,6 @@ test('a board saved by the earlier canvas library opens as the same drawing', as
     }
   }
 
-  // The agent's side of the board is unchanged: points out, points in.
   const read = await scene(native)
   const seen = read.records.find((r: SceneRecord) => r.id === 'shape:rough') as Json
   expect(seen.props.segments[0].points).toHaveLength(rough_points.length)
@@ -936,7 +900,6 @@ test('a board saved by the earlier canvas library opens as the same drawing', as
   expect(kept_points(record(board_of(native), 'shape:rough')!)).toEqual(packed(tidy_points))
 })
 
-// An agent can try an edit before making it, and write a shape's words plainly.
 test('a dry run decides an edit and writes nothing; plain words become rich text', async () => {
   const native = await native_linked()
   const read = await scene(native)
@@ -965,14 +928,12 @@ test('a dry run decides an edit and writes nothing; plain words become rich text
   expect(await run(edit('Gateway', true))).toMatchObject({ status: 200, result: 'checked' })
   expect(await run(edit('Gateway', true))).toMatchObject({ status: 200, result: 'checked' })
 
-  // A record the room would refuse, and a flag that is not one, are refused the same way dry.
   expect(await run(edit(7, true))).toMatchObject({ status: 400, code: 'invalid_records' })
   expect((await run(edit('Gateway', 'yes'))).status).toBe(400)
   expect(board_of(native).native.revision).toBe(before)
   expect(board_of(native).shapes()).toEqual([])
   expect((await scene(native)).base_sequence).toBe(read.base_sequence)
 
-  // The same request, not dry, is written once: the dry runs did not use its id up.
   const written = await run(edit('Gateway'))
   expect(written).toMatchObject({ status: 200, result: 'written' })
   const kept = record(board_of(native), written.minted[0].id)!.props as Json
@@ -981,8 +942,6 @@ test('a dry run decides an edit and writes nothing; plain words become rich text
   expect(await run(edit('Gateway', true))).toMatchObject({ status: 200, result: 'replayed' })
 })
 
-// Each shape tldraw makes has its defaults without an editor, so a tldraw that changed that
-// fails here, not on the first edit an agent sends.
 test('tldraw gives the default props of every shape and binding it makes', async () => {
   const defaults = await edit_defaults_load()
   const shapes = ['group', 'text', 'draw', 'geo', 'note', 'line', 'frame', 'arrow', 'highlight']
@@ -996,14 +955,11 @@ test('tldraw gives the default props of every shape and binding it makes', async
   expect(defaults.indices_above('a1', 2)).toEqual(['a2', 'a3'])
 })
 
-// The routes' answer to an edit, with its status.
 const edit_run = (native: Native) => async (body: object): Promise<Json> => {
   const response = await native.run(request('native/edit', native.host, body))
   return { status: response.status, ...((await response.json()) as Json) }
 }
 
-// An agent sends what it means, the board fills in the rest from tldraw, and answers with what
-// the next edit needs: the hashes it wrote and the base to give. No scene read in between.
 test('an edit is filled in from tldraw and answers with its hashes and the next base', async () => {
   const native = await native_linked()
   human(board_of(native))(stroke('shape:rough', rough_points))
@@ -1027,7 +983,6 @@ test('an edit is filled in from tldraw and answers with its hashes and the next 
   const ids = written.minted.map((pair: Json) => pair.id) as string[]
   const [a, l, b] = ids.map((id) => record(board_of(native), id)!) as Json[]
 
-  // tldraw's own defaults, on the page, stacked above the stroke in the order given.
   const based = { parentId: page_id, rotation: 0, opacity: 1, isLocked: false, meta: {} }
   expect(a).toMatchObject(based)
   expect(a!.props).toMatchObject({ geo: 'rectangle', dash: 'draw', w: 100, h: 60, growY: 0 })
@@ -1039,7 +994,6 @@ test('an edit is filled in from tldraw and answers with its hashes and the next 
   expect(points.every((point) => point.id === point.index)).toBe(true)
   expect(points[0]!.index < points[1]!.index).toBe(true)
 
-  // The hashes are the scene's, and its base is the one to give next. A retry is the same.
   const after = await scene(native)
   expect(written.base_sequence).toBe(after.base_sequence)
   expect(written.hashes).toEqual(Object.fromEntries(ids.map((id) => [id, after.hashes[id]])))
@@ -1047,7 +1001,6 @@ test('an edit is filled in from tldraw and answers with its hashes and the next 
   expect(replayed).toMatchObject({ status: 200, result: 'replayed', sequence: 1 })
   expect([replayed.minted, replayed.hashes]).toEqual([written.minted, written.hashes])
 
-  // An update names only what changes, from the hashes the edit gave; props merge.
   const box_id = ids[0]!
   const moved = await run({
     request_id: 'filled-request-2', base_sequence: written.base_sequence, adds: [], deletes: [],
@@ -1062,7 +1015,6 @@ test('an edit is filled in from tldraw and answers with its hashes and the next 
   expect(kept.props.richText).toEqual(schema_text('hi'))
   expect(moved.hashes).toEqual({ [box_id]: (await scene(native)).hashes[box_id] })
 
-  // A base behind the scene is fine while the records it names are as read.
   const behind = await run({
     request_id: 'filled-request-3', base_sequence: read.base_sequence, adds: [], deletes: [],
     updates: [{ record: { id: box_id, type: 'geo', y: 40 }, base_hash: moved.hashes[box_id] }],
@@ -1070,7 +1022,6 @@ test('an edit is filled in from tldraw and answers with its hashes and the next 
   expect(behind).toMatchObject({ status: 200, result: 'written', sequence: 3 })
 })
 
-// The room refuses a record with tldraw's own message, which names the field to fix.
 test('a record the schema refuses is named with its field, written or tried', async () => {
   const native = await native_linked()
   const read = await scene(native)
@@ -1091,8 +1042,6 @@ test('a record the schema refuses is named with its field, written or tried', as
   expect(board_of(native).shapes()).toEqual([])
 })
 
-// A delete names every record it would leave behind, nearest first, each with the hash its own
-// delete needs, so one retry holds together. A delete is never carried on to them.
 test('a delete that leaves records behind names each of them, and one retry lands', async () => {
   const native = await native_linked()
   const read = await scene(native)
@@ -1125,7 +1074,6 @@ test('a delete that leaves records behind names each of them, and one retry land
   expect(board_of(native).shapes()).toEqual([])
 })
 
-// With more than one page, an added shape names the page it goes on.
 test('an added shape without parentId needs one when the scene has two pages', async () => {
   const native = await native_linked()
   const second = PageRecordType.create({ name: 'Two', index: 'a2' as never })
@@ -1143,8 +1091,6 @@ test('an added shape without parentId needs one when the scene has two pages', a
   expect(await edit_run(native)(named)).toMatchObject({ status: 200, result: 'written' })
 })
 
-// An agent puts work on a page of its own: it adds the page, named, and moves shapes onto it in
-// one edit, renames it later, and the iPad's Undo takes both back. Nobody's screen is turned.
 test('an edit adds a named page, moves shapes to it, renames it; Undo takes it back', async () => {
   const native = await native_linked()
   human(board_of(native))(stroke('shape:rough', rough_points))
@@ -1181,12 +1127,9 @@ test('an edit adds a named page, moves shapes to it, renames it; Undo takes it b
   expect(renamed).toMatchObject({ status: 200, result: 'written', sequence: 2 })
   expect(await page_of(page!)).toMatchObject({ name: 'Sign-in flow', index: made.index })
 
-  // The board opens again over a journal that holds pages: one that did not kept every board
-  // from starting.
   restart(native, true)
   expect(await page_of(page!)).toMatchObject({ name: 'Sign-in flow', index: made.index })
 
-  // A page is named on one line, has no type, and is not deleted by an edit.
   const wrong = async (body: Json) => {
     const base = { base_sequence: renamed.base_sequence, adds: [], updates: [], deletes: [] }
     return (await run({ ...base, ...body })).status
@@ -1211,7 +1154,6 @@ test('an edit adds a named page, moves shapes to it, renames it; Undo takes it b
   expect(record(board_of(native), note!)).toBeUndefined()
 })
 
-// A board holds no more pages than tldraw's editor makes.
 test('an edit that would put more than forty pages on a board is refused', async () => {
   const native = await native_linked()
   const read = await scene(native)
@@ -1254,7 +1196,6 @@ test('a chat link keeps its page past undo expiry and restart', async () => {
   const answer = board.event_ack(id, 'updated', 'Done.')
   expect(answer).toMatchObject({ page: page_id, canvas_page: second.id, revision_answered: 1 })
 
-  // An older answer lacking the new field uses the edit while retained, then its request page.
   const older = { ...board.events.latest()!, canvas_page: undefined }
   expect(board.native.answer_page(older)).toBe(second.id)
   for (let i = 0; i < revisions_retained_max; i++) {
@@ -1284,7 +1225,6 @@ test('an answer offers no way to the canvas for what only others drew', async ()
   })
   expect(await draw(1)).toMatchObject({ result: 'written' })
 
-  // The one edit is the first agent's; asked of another, it is not that one's.
   const event = { ...board.events.latest()!, revision_answered: 1 }
   const another = { ...event, claim: { id: 'm-0123456789abcdef-1', label: 'Wren' } }
   expect(board.native.answer_page(event)).toBe(page_id)
@@ -1292,7 +1232,6 @@ test('an answer offers no way to the canvas for what only others drew', async ()
   expect(chat_item(event, undefined, page_id)).toMatchObject({ canvas_revision: 1 })
   expect(chat_item(another, undefined, null).canvas_revision).toBeNull()
 
-  // Once the edits made meanwhile are no longer kept, who drew is not known.
   for (let i = 0; i <= revisions_retained_max; i++) await draw(i + 2)
   expect(board.native.answer_page(another)).toBe(page_id)
 })

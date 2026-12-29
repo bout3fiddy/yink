@@ -1,12 +1,8 @@
-// What a page has of the program its site runs beside it (`navigator.serviceWorker`).
-
 import type { PageWindow } from './dom'
 import type { Page } from './page'
 import type { Port } from './ports'
 
-// How the browser tells the page of it.
 export type Container = {
-  // Another one stands beside the page now, or the first.
   readonly changed: () => void
   readonly told: (data: unknown, ports?: readonly Port[]) => void
 }
@@ -25,7 +21,6 @@ export function container_make(page: Page, window: PageWindow): object {
   }
   const say = (name: string, more: object) => page.enter(() =>
     container.dispatchEvent(Object.assign(new window.Event(name), more)))
-  // Words that come before the page is there wait for it.
   let waiting: (() => void)[] | null = []
   const start = () => {
     const all = waiting ?? []

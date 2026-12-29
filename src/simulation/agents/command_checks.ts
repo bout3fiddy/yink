@@ -1,6 +1,3 @@
-// Runs a command as a program of its own, and says whether what came of it can be right: it ends,
-// it says why when it fails, it did what it says it did, and nothing when it says it did not.
-
 import type { Program } from '../outside/program'
 import type { Person } from '../world/person'
 import { settled } from '../world/run'
@@ -23,25 +20,20 @@ export type Who = {
 }
 type Asked = { readonly args: readonly string[]; readonly input?: string | null }
 
-// Longer than anything a command may be asked to wait for.
 const ends_ms_max = 20 * 60_000
 const exits = new Set([0, 1, 2, 3, 4, 5])
 const inner = /^\s+at .+:\d+|\b(Assertion|Type|Reference|Range|Syntax)Error\b|\[object Object\]/m
-// Words such as “1 boards” at the beginning of what is said. Names people gave come later.
 const one_of_several = /^1 (?!is\b|was\b|has\b|this\b)[a-z]+[a-rt-z]s\b/
-// Those print what they were asked for, and no word on how it went.
 const plain = new Set(['whiteboard-key', 'pair', 'whiteboard-directives'])
 
 export function command_start(
   { world, by, cwd, env, parent }: Who, { args, input }: Asked,
-  // Whether that is all there is to read.
   whole = true,
 ): Program {
   const child = world.mac.start(yink_file(world), args, {
     name: `yink ${args[0] ?? ''}`, env, cwd, stdin: input == null ? 'none' : 'open',
     ...(parent && { parent }),
   })
-  // One that names no private file does what the person at the computer may.
   world.person_is(child, args.includes('--binding') ? by : world.you)
   if (input != null) {
     child.input(Buffer.from(input))
@@ -58,16 +50,11 @@ export function printed_json(out: string): Json | null {
   }
 }
 
-// How commands are used is told to anyone, whatever else is given.
 const told_to_anyone = ({ name, args }: { name: string; args: readonly string[] }) =>
   name === 'whiteboard-directives' || args.includes('--help') || args.includes('-h')
 
-// How long the program that looks after an agent takes to end, once the agent has no place on the
-// board any more.
 const host_ends_ms = 2000
 
-// Whether the agent that gave a command ends just then, as anybody may end one while it works: its
-// private file is taken away at once, and what its programs still do is refused.
 async function agent_ends(world: World, child: Program): Promise<boolean> {
   let host = child.options.parent ?? null
   while (host !== null && !host.options.argv.includes('agent-host')) {
@@ -89,7 +76,6 @@ export async function command_judged(
   const line = made.args.join(' ').slice(0, 600)
   const from_ms = world.clock.elapsed_ms()
   const late = world.clock.after(ends_ms_max, null, () => {
-    // It stands still while its computer sleeps.
     if (child.gone || world.mac.asleep_until_ms > from_ms) return
     world.finding('every request is done once', `never ends: ${made.name}`,
       `The command ${made.name} still runs after 20 minutes.`, line)
@@ -102,7 +88,6 @@ export async function command_judged(
   gave.code = code
   gave.changes = changes_asked(world, gave)
   world.note(`${made.name} ${child.pid}: ${signal ?? code}`)
-  // Somebody ended it, or its computer did.
   if (signal !== null || code === null || code > 128) return
   const shown = `${line}\n${out.slice(0, 600)}${err.slice(0, 600)}`
   said_check(world, made, { code, out, err }, line)
@@ -118,7 +103,6 @@ export async function command_judged(
     made.done?.(json)
     if (!told_to_anyone(made)) await tells(json)
   }
-  // Its folder may be gone, when the board was renamed: that is told of where it happens.
   const { node } = world.mac.files.find(child.cwd, 0, 'look')
   if (made.works !== false && node !== undefined && node !== null && well() &&
     (code === 0 || !(await agent_ends(world, child)))) {
@@ -149,7 +133,6 @@ export function said_check(
   if (code !== 0 && all.trim() === '') {
     wrong('silent', `The command ${name} fails and says nothing.`)
   }
-  // Said to a person: one of something is not called several.
   const one = args.includes('--json') ? null : one_of_several.exec(out)
   if (one !== null) wrong('one of several', `The command ${name} says “${one[0].trim()}”.`)
   if (!args.includes('--json') || plain.has(name)) return
@@ -173,7 +156,6 @@ const places: { readonly [Where in Leaves['where']]: (board: string) => string }
   scene: (board) => `/api/whiteboard/native/scene?session=${board}`,
 }
 
-// The board also shows which commands an agent runs, or asks to run. That is not what they did.
 function said_there(text: string, word: string): boolean {
   const said = JSON.parse(text, (key, value: unknown) =>
     key === 'question' || typeof value === 'string' && /yink [a-z]+-/.test(value)
@@ -195,9 +177,7 @@ async function leaves_check(
   if (ok && dry !== true) {
     return world.works(`keep what ${name} wrote`, { ok: there, status: 0, text: shown })
   }
-  // One whose right was taken while it waited for an answer cannot be told how it went.
   const right_taken = args.includes('--wait') && shown.includes('"not_authorized"')
-  // One that says it cannot know whether it was done says no more than is so.
   if (!there || right_taken || /"code":"(\w+_)?unconfirmed"/.test(shown)) return
   world.finding('every request is done once', `done all the same: ${name}`,
     dry === true ? `The command ${name} was to try only, and did it.`

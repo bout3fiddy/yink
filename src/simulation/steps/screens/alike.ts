@@ -1,7 +1,3 @@
-// Two of a kind that are called the same. They come by two names, so that it is known which row is
-// whose, and are then given one name for both, a plain one or that of something every object has.
-// Each thing one can press in the row of the one does what it does to that one alone.
-
 import { pick } from '../../outside/chance'
 import { Hand } from '../../screen/hand'
 import { Keys } from '../../screen/keys'
@@ -25,7 +21,6 @@ type Pair = {
   readonly kind: string; readonly ids: readonly string[]; readonly rows: readonly Row[]
 }
 
-// The rows of both, on whatever part of the page shows them.
 async function rows_found(
   world: World, prng: Prng, hand: Hand, marks: readonly string[],
 ): Promise<Row[] | null> {
@@ -44,7 +39,6 @@ async function rows_found(
   return null
 }
 
-// Something in the row of one is pressed, down to its last yes. The other stays as it is.
 async function one_pressed(it: Pair, at: number): Promise<boolean> {
   const { world, prng, page, hand, kind, ids, rows } = it
   const [mine, others] = [ids[at]!, ids[1 - at]!]

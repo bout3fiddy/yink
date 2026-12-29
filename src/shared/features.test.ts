@@ -1,6 +1,3 @@
-// The flag list itself: what a switch says against what a build says, a damaged file, and the
-// ways in each feature names.
-
 import { expect, test } from 'bun:test'
 import { commands } from '../cli/help'
 import {

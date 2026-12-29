@@ -1,7 +1,3 @@
-// What a simulated AI program does, whichever it is: it takes messages, works in turns, uses
-// tools, says things on the way, answers, and goes wrong in the ways the real ones do. How that is
-// written down for Yink differs by program: see claude.ts, codex.ts and agy.ts.
-
 import { pick, pick_weighted, prng_fork } from '../outside/chance'
 import type { Ending, Program } from '../outside/program'
 import type { Prng } from '../prng'
@@ -22,23 +18,18 @@ import { command_judged, command_start, printed_json } from './command_checks'
 
 export type Message = { readonly id: string; readonly text: string }
 export type Helper = { readonly id: string; readonly text: string; readonly since_ms: number }
-// How a turn ends. `limit`: the plan is used up. `broken`: the vendor could not be reached.
 export type End = 'answered' | 'nothing' | 'failed' | 'limit' | 'broken' | 'interrupted'
-// `dies`: its program ends within the turn, or as it writes something down.
 export type How = Exclude<End, 'interrupted'> | 'dies' | 'dies writing'
 
-// How one kind of program writes things down.
 export type Tongue = {
   readonly begins: (own: boolean) => void
   readonly took: (message: Message) => void
   readonly says: (text: string) => void
   readonly step_begins: (tool: Tool) => void
   readonly step_ends: (tool: Tool, output: string, failed: boolean) => void
-  // Asks before a step. What it is told goes to `Ai.told`.
   readonly asks: (tool: Tool) => void
   readonly helpers: (now: readonly Helper[]) => void
   readonly odd: () => string
-  // Prints a line as it is, after those before it.
   line: (text: string) => void
   readonly ends: (end: End, words: string) => void
 }
@@ -53,26 +44,19 @@ const tool_ms_max = 120_000
 const wait_ms_max = 30_000
 const long_chance = 0.08
 
-// What only some programs do.
 type Ways = {
-  // A turn stopped leaves the commands it began running, as Codex does.
   readonly leaves_children?: boolean
-  // Which tools it asks about, when not all those that may do harm.
   readonly asks_about?: ReadonlySet<ToolName>
-  // A turn ends once its helpers have, as src/cli/agy_bridge.ts says of agy.
   readonly waits_for_helpers?: boolean
 }
 
 export class Ai {
   readonly prng: Prng
   readonly ledger: Ledger
-  // Null for one that has no place on a board, such as one that writes notes.
   agent: Agent | null = null
   asks_first = false
-  // One that only draws, for the agent.
   draws = false
   private readonly inbox: Message[] = []
-  // The requests it has in hand.
   private ids: readonly string[] = []
   private phase: 'idle' | 'working' = 'idle'
   private stopping = false
@@ -97,8 +81,6 @@ export class Ai {
       (this.phase === 'working' || this.helping.length > 0))
   }
 
-  // What comes to it.
-
   hear(message: Message): void {
     if (this.agent !== null) {
       this.world.told(this.agent.person, message.text, 'what an agent is told')
@@ -114,8 +96,6 @@ export class Ai {
     this.alarm?.()
   }
 
-  // The one who started it closed its input: it finishes what it has in hand, and ends. What it
-  // asked is not answered any more.
   closed(): void {
     this.closing = true
     if (this.allowing !== null) this.told(null)
@@ -123,26 +103,21 @@ export class Ai {
     if (this.phase === 'idle') this.end({ code: 0, signal: null, error: null })
   }
 
-  // It was told to end, and does so in a moment. It takes up nothing new.
   quit(): void {
     this.quitting = true
   }
 
-  // It ends, and the commands it runs with it.
   end(ending: Ending): void {
     for (const child of this.children) if (!child.gone) child.signal('SIGKILL')
     this.program.finish(ending)
   }
 
-  // It was told whether it may do what it asked about, and with what: null when it may not.
   told(input: Record<string, unknown> | null): void {
     const allowing = this.allowing
     this.allowing = null
     allowing?.(input)
   }
 
-  // Waiting, by the run's clock. Cut short when it is told to stop, and once all is to come to
-  // rest.
   async wait(ms: number): Promise<void> {
     for (let left_ms = ms; left_ms > 0 && !this.stopping; left_ms -= wait_ms_max) {
       const part_ms = Math.min(left_ms, wait_ms_max)
@@ -178,8 +153,6 @@ export class Ai {
     long_given(mark, text)
     return { text, mark }
   }
-
-  // Working.
 
   private async work(): Promise<void> {
     this.phase = 'working'
@@ -237,7 +210,6 @@ export class Ai {
     return slow ? prng.between(5000, 20 * 60_000) : prng.between(5, 4000)
   }
 
-  // How a step of the run wants this turn to end.
   private end_wanted(ids: readonly string[]): How | null {
     const { ledger, agent } = this
     const at = ledger.calm() && !this.draws
@@ -298,7 +270,6 @@ export class Ai {
     ledger.answered({ mark, agent, end, ids: [...ids], program, host: program.parent })
   }
 
-  // It ends by itself, badly, or somebody ends it.
   private die(): Promise<void> {
     const ending = pick(this.prng, [
       { code: 1, signal: null }, { code: 137, signal: null }, { code: null, signal: 'SIGKILL' },
@@ -342,12 +313,10 @@ export class Ai {
     const tool = tool_other(prng, this.next_id('tool'), about)
     if ((await this.allowed(tool)) === null) return
     await this.wait(prng.between(1, 2000))
-    // A picture it looks at comes back in one line of a few hundred thousand characters.
     const output = prng.chance(0.03) ? 'iVBOR'.repeat(70_000) : 'some words'
     if (!this.stopping) this.tongue.step_ends(tool, output, prng.chance(0.1))
   }
 
-  // Writes down for the next agent of the board what it should know.
   private async notes(board: string): Promise<void> {
     const file = notes_file(this.world, board)
     if (file === null) return
@@ -358,7 +327,6 @@ export class Ai {
     this.tongue.step_ends(tool, 'The file is written.', false)
   }
 
-  // A command of the person's own computer, such as a build: some take minutes.
   private async command(): Promise<void> {
     const { prng, world } = this
     const soon = this.ledger.calm() || prng.chance(0.8)
@@ -382,7 +350,6 @@ export class Ai {
     await this.child_ended(child, tool)
   }
 
-  // Asks whether it may, when it is to ask. What it may do then, or null.
   private async allowed(tool: Tool): Promise<Record<string, unknown> | null> {
     const { tongue, ledger, world, agent } = this
     tongue.step_begins(tool)
@@ -423,7 +390,6 @@ export class Ai {
     return given
   }
 
-  // Several drawings are handed over one after another.
   private async yinks(): Promise<void> {
     const name = await this.yink()
     if (name !== 'whiteboard-draw' || !this.prng.chance(0.4)) return
@@ -463,7 +429,6 @@ export class Ai {
       this.world.clock.after(tool_ms_max, this.program, done)
     })
     if (child.gone) return void this.children.delete(child)
-    // One stopped leaves it running, or ends it; one that waited long enough ends it.
     if (this.stopping && this.ways.leaves_children) return
     this.world.note(`${child.name} ${child.pid} is ended by ${this.program.name}`)
     child.signal('SIGTERM')
@@ -477,8 +442,6 @@ export class Ai {
     this.tongue.step_ends(tool, `${out}${err}`.slice(0, 30_000), code !== 0)
   }
 
-  // Another agent of its own that works beside it. When that one is done, it goes on in a turn
-  // nobody asked for.
   private async helper(): Promise<void> {
     const { prng, world, tongue } = this
     const { text } = this.write('agent step', 100)

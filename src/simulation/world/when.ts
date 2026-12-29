@@ -1,7 +1,3 @@
-// Where and when a run takes place. Often near a moment at which a clock or a calendar does
-// something that is easily forgotten: an hour left out or had twice, the end of a month or a year,
-// a day that not every year has.
-
 import { license_end_ms, license_ours } from '../../server/canvas_license'
 import { assert } from '../../shared/assert'
 import { pick, prng_named } from '../outside/chance'
@@ -16,8 +12,6 @@ const special_days = [
   '2024-02-28', '2024-02-29', '2024-03-01', '2026-12-31', '2027-01-31', '2027-03-14',
   '2027-03-28', '2027-04-04', '2027-10-03', '2027-10-31', '2027-11-07',
 ]
-// The drawing library shows no drawing over https once its key has ended, and every release since
-// then has another key. A run may go on for weeks.
 const first_ms = Date.UTC(2026, 11, 26)
 const last_ms = license_end_ms(license_ours)! - 60 * day_ms
 

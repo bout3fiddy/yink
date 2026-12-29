@@ -1,9 +1,3 @@
-// Recordings of one message joined into one, without encoding them again. A recorder's file
-// cannot be opened to add to it, and two laid end to end are not one: Safari's decoder lost
-// seconds of them (2026-12-16). So the first's header is kept, and every block of each is
-// written into new clusters whose times follow on. Only what a browser's recorder writes is
-// read: WebM with one track of Opus.
-
 const id = {
   ebml: 0x1a45dfa3,
   segment: 0x18538067,
@@ -31,8 +25,6 @@ type Recorded = {
   blocks: Block[]
 }
 
-// A variable length number: an id keeps its marker, a size does not. A size of all ones is
-// unknown, as a recorder writes what it has not finished.
 function number_read(bytes: Uint8Array, at: number, marked: boolean) {
   const first = bytes[at]
 
@@ -56,7 +48,6 @@ function number_read(bytes: Uint8Array, at: number, marked: boolean) {
   return { value: ones ? -1 : value, length }
 }
 
-// The element at `at`, its end -1 where its size is unknown.
 function element_read(bytes: Uint8Array, at: number): Element | null {
   const name = number_read(bytes, at, true)
   const size = name && number_read(bytes, at + name.length, false)
@@ -98,8 +89,6 @@ function block_read(body: Uint8Array, cluster_ms: number): Block | null {
   }
 }
 
-// The segment and its clusters are walked into, so their sizes may be unknown. What was cut
-// off at the end is left out.
 function recording_read(bytes: Uint8Array): Recorded | null {
   const head = element_read(bytes, 0)
 
@@ -149,7 +138,6 @@ function recording_read(bytes: Uint8Array): Recorded | null {
   return { header, info, tracks, scale, blocks }
 }
 
-// The segment's facts without its length, which would cut a longer recording short.
 function info_read(body: Uint8Array) {
   const kept = children(body).filter((child) => child.one.id !== id.duration)
   const scale = kept.find((child) => child.one.id === id.scale)
@@ -172,7 +160,6 @@ function joined(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 const bytes_of = (value: number, length: number) =>
   Uint8Array.from({ length }, (_, at) => Math.floor(value / 256 ** (length - 1 - at)) % 256)
 
-// An element with its size in four bytes, room for more than a recording may be.
 function element(name: number, body: Uint8Array) {
   const length = name > 0xffffff ? 4 : name > 0xffff ? 3 : name > 0xff ? 2 : 1
   return joined([bytes_of(name, length), bytes_of(0x10000000 + body.length, 4), body])
@@ -187,7 +174,6 @@ function clusters_write(blocks: readonly Block[]) {
 
     for (; next < blocks.length && blocks[next]!.ms - start < cluster_ms_max; next++) {
       const { ms, track, flags, data } = blocks[next]!
-      // A block from a group has no keyframe mark; every Opus block is one.
       const marks = Uint8Array.of(flags | 0x80)
       body.push(element(id.block, joined([track, bytes_of(ms - start, 2), marks, data])))
     }
@@ -198,7 +184,6 @@ function clusters_write(blocks: readonly Block[]) {
   return clusters
 }
 
-// The recordings as one, each after the last; null when one of them cannot be read.
 export function webm_join(files: readonly Uint8Array[]): Uint8Array<ArrayBuffer> | null {
   const read = files.map(recording_read)
   const first = read[0]
@@ -218,7 +203,6 @@ export function webm_join(files: readonly Uint8Array[]): Uint8Array<ArrayBuffer>
     offset = blocks.at(-1)!.ms + Math.max(1, step)
   }
 
-  // A segment of unknown size, as the recorder itself writes it.
   const unknown = Uint8Array.of(1, 255, 255, 255, 255, 255, 255, 255)
   const segment = joined([bytes_of(id.segment, 4), unknown])
   const clusters = clusters_write(blocks)

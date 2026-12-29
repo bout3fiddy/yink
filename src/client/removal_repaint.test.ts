@@ -1,7 +1,3 @@
-// The repaint that follows a removed stroke, without a browser: frames pass only when the test
-// says so. iPad Safari left removed ink painted until the next tap; no browser here shows that,
-// so what is checked is that the canvas is put on its own layer after the removal and taken off.
-
 import { expect, test } from 'bun:test'
 import type { Editor } from 'tldraw'
 import { removal_repaint_install, repaint_layer } from './removal_repaint'
@@ -50,7 +46,6 @@ test('a removed stroke repaints the canvas after its nodes leave, then lets go',
   const stop = removal_repaint_install(editor, true, frames)
   remove('shape:a')
 
-  // React has not taken the nodes out yet: a layer made now would paint the old ink again.
   expect(canvas.style.willChange).toBe('')
   frame()
   expect(canvas.style.willChange).toBe(repaint_layer)
@@ -58,7 +53,6 @@ test('a removed stroke repaints the canvas after its nodes leave, then lets go',
   expect(canvas.style.willChange).toBe('')
   expect(waiting.size).toBe(0)
 
-  // The next removal starts again; one already under way covers a second in the same frame.
   remove('shape:b')
   remove('shape:c')
   expect(waiting.size).toBe(1)

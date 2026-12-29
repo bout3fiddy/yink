@@ -1,7 +1,3 @@
-// The program a site has a browser run between its pages and the network (a service worker): here
-// Yink's own, public/sw.js, as the computer gives it out. The browser starts it when something
-// comes for it and ends it soon after. Only what it put in its stores is there the next time.
-
 import { generation_header } from '../../shared/generation'
 import { prng_named } from '../outside/chance'
 import type { Job } from '../outside/clock'
@@ -14,7 +10,6 @@ import { channel_class } from './ports'
 
 const script_path = '/sw.js'
 const idle_ms_max = 30_000
-// Nothing may take it longer than this.
 const event_ms_max = 5 * 60_000
 const start_ms_max = 60
 const turn_ms_max = 4
@@ -23,19 +18,16 @@ type Heard = (event: object) => void
 type Kind = 'install' | 'activate' | 'fetch' | 'message'
 export type Destination = '' | 'document' | 'image' | 'video' | 'script'
 
-// What a request is for, and the page that makes it, where the browser says that.
 export type About = {
   readonly mode: 'navigate' | 'cors' | 'no-cors'
   readonly destination: Destination
   readonly client: string
 }
 
-// What it said to an event, and all it goes on with for it.
 type Told = { answer: Promise<Response> | null; readonly works: Promise<unknown>[] }
 
 const failed = () => new TypeError('Load failed')
 
-// Until all of it is done. More may be added while the first is awaited.
 async function done_all(works: Promise<unknown>[], from = 0): Promise<unknown[]> {
   const some = await Promise.allSettled(works.slice(from))
   const wrong = some.flatMap((one) => one.status === 'rejected' ? [one.reason as unknown] : [])
@@ -43,14 +35,12 @@ async function done_all(works: Promise<unknown>[], from = 0): Promise<unknown[]>
   return works.length > count ? [...wrong, ...await done_all(works, count)] : wrong
 }
 
-// One start of it, until the browser ends it.
 class Running {
   readonly program: Program
   readonly end = new AbortController()
   private readonly heard: Record<Kind, Heard[]> =
     { install: [], activate: [], fetch: [], message: [] }
   private readonly ready_ms: number
-  // How many events are not dealt with yet, and channels still open.
   private open = 0
   private idle: Job | null = null
 
@@ -98,7 +88,6 @@ class Running {
     }
   }
 
-  // Something begins, for which it has to go on running. Its end is told by what this gives back.
   private waits(): () => void {
     const { clock } = this.program.computer
     clock.cancel(this.idle)
@@ -126,7 +115,6 @@ class Running {
     this.program.finish({ code: 0, signal: null, error: null })
   }
 
-  // Tells it of something, in a moment: what it said, once its listeners ran.
   tell(kind: Kind, more: object): Promise<Told> {
     const { program, site: { prng } } = this
     const { clock } = program.computer
@@ -158,13 +146,10 @@ class Running {
 }
 
 export class SiteWorker {
-  // What the browser keeps for it, and drops when it needs the room.
   readonly stores: Stores = new Map()
   readonly prng: Prng
-  // Resolves once there is one.
   readonly ready: Promise<void>
   private ready_told: () => void = () => {}
-  // Its text, and the site it is of: from then on it stands between that site and its pages.
   private taken: { readonly text: string; readonly origin: string } | null = null
   private running: Running | null = null
   private readonly controlled = new Set<Page>()
@@ -183,28 +168,23 @@ export class SiteWorker {
     if (this.running === running) this.running = null
   }
 
-  // The browser ends it whenever it likes.
   stop(): void {
     this.running?.stop()
   }
 
-  // It needs the room for something else.
   dropped(): void {
     this.stores.clear()
-    // While a page is open the program itself stays.
     if (this.device.pages.length > 0) return
     this.stop()
     this.taken = null
   }
 
-  // As another window of the same browser has it.
   as_of(other: SiteWorker): void {
     this.taken = other.taken
     for (const [name, store] of other.stores) this.stores.set(name, new Map(store))
     if (this.taken !== null) this.ready_told()
   }
 
-  // What it threw, which nobody caught.
   wrong(error: unknown): void {
     const words = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
     this.device.pages[0]?.say('beside the page', words)
@@ -214,8 +194,6 @@ export class SiteWorker {
     return this.running ??= new Running(this, this.taken!.text)
   }
 
-  // A page asks for it. Its text comes from the computer, brought by the browser itself, and
-  // another one than before takes the place of that.
   register(): Promise<void> {
     if (this.device.local.state === 'refused') {
       return Promise.reject(new DOMException('The operation is insecure.', 'SecurityError'))
@@ -242,8 +220,6 @@ export class SiteWorker {
     for (const page of this.controlled) page.container?.changed()
     await next.tell('activate', {})
   }
-
-  // Pages.
 
   controls(page: Page): boolean {
     return this.controlled.has(page)
@@ -281,15 +257,11 @@ export class SiteWorker {
     }
   }
 
-  // Something a page tells it.
   hears(page: Page, data: unknown): void {
     const event = { data: structuredClone(data), source: this.client_of(page), ports: [] }
     void this.run().tell('message', event).catch(() => {})
   }
 
-  // Requests.
-
-  // Its answer to a request, or null when it leaves it to the browser.
   async answer(asked: Request, { mode, destination, client }: About): Promise<Response | null> {
     const running = this.run()
     const request = new Request(asked)
@@ -305,12 +277,10 @@ export class SiteWorker {
     if (!(given instanceof Response) || given.type === 'error') throw failed()
     const { status, headers, body } = given
     if (body === null) return given
-    // What it still had to give ends with it.
     const { signal } = running.end
     return new Response(body.pipeThrough(new TransformStream(), { signal }), { status, headers })
   }
 
-  // What it asks the network itself, with the cookies of the browser.
   async fetch(
     program: Program, input: string | Request, init: RequestInit = {},
   ): Promise<Response> {

@@ -1,6 +1,3 @@
-// Makes the runs that simulation.test.ts asks for, in processes of their own: bun's tests take
-// every error that nobody caught for their own, and in a run those belong to the programs in it.
-
 import { assert } from '../shared/assert'
 import { given, pieces_do, share_out } from './processes'
 import { kits_all } from './steps/all'
@@ -10,10 +7,8 @@ import { traced, type Trace } from './world/trace'
 import { packs_of, type Packs, type Texts } from './yink/install'
 
 export type Asked = {
-  // Which of the packs it is given.
   readonly yink: string
   readonly seed: number
-  // What the run found before, when it is to be cut down to the steps that needs.
   readonly cut: string | null
 }
 export type Came = {
@@ -24,13 +19,10 @@ export type Came = {
 }
 
 export const steps_count = 25
-// Cutting down goes on as long as it may. The test needs to see it remove something, so it gets
-// little time first, and twice as much each time it was too little for a slow computer.
 const cut_ms_first = 2000
 const cut_ms_max = 32_000
 const work_ms_max = 90_000
 
-// Asks for one run after another, two at a time, and tells what came of each.
 export async function runs_try(
   yinks: Readonly<Record<string, Texts>>, asked: Iterable<Asked>,
   heard: (one: Asked, came: Came) => void,

@@ -1,4 +1,3 @@
-/* The walk round an answer's places: a line on the sheet over the message field, no box. */
 .place-walk {
   display: flex;
   align-items: center;
@@ -7,8 +6,6 @@
   padding-inline: var(--frame);
 }
 
-/* Where the walk is: pale moss, as where you are in a list of places is, its number on
-   evergreen as on its pin. Pressed, the thread comes back to its words. */
 .place-walk__here {
   display: flex;
   flex: 1;

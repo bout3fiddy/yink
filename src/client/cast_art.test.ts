@@ -7,8 +7,6 @@ import { cast_art } from './cast_art'
 
 const site = readFileSync(join(import.meta.dir, '../../site/index.html'), 'utf8')
 
-// The art breaks long lines at a space inside a tag, so the two are compared by their words and
-// marks, with each run of white space as one.
 const spaced = (markup: string) => markup.replace(/\s+/g, ' ').trim()
 
 test('the door draws the cast the landing page draws', () => {

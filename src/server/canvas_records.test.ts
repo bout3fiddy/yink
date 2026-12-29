@@ -63,8 +63,6 @@ const drawable = {
   ],
 }
 
-// The room's gate must refuse every rich text tldraw's renderer throws on, not only the two
-// shapes the report named, and must keep the formatted text tldraw itself writes.
 test('a native record keeps only rich text tldraw can draw', () => {
   for (const richText of undrawable) {
     expect(record_schema_problem(shape_with(richText))).not.toBeNull()

@@ -1,5 +1,3 @@
-// Feed every reachable edge through HostCore's ordinary wire protocol. Observe
-// a turn through its replay, interrupt and final acknowledgements, with no clock.
 import { strict as assert } from 'node:assert'
 import { HostCore, type HostAction, carried_message } from '../src/cli/agent_host_core'
 import { compare, type Machine } from './edges'
@@ -37,7 +35,6 @@ function turns(): Machine {
     handed(actions.slice(1), [i])
   }
 
-  // Exactly these are handed over, in this order.
   function handed(actions: HostAction[], ids: number[]) {
     assert.equal(actions.length, ids.length)
     for (const [index, action] of actions.entries()) {

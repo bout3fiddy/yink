@@ -1,7 +1,3 @@
-// An agent puts something in its folders that is to lead Yink's programs astray (agents/astray.ts),
-// and work goes on there: agents are started and asked, run their commands, and pages are looked
-// at.
-
 import { astray_of } from '../../agents/astray'
 import { ledger_of } from '../../agents/ledger'
 import { pick } from '../../outside/chance'
@@ -12,7 +8,6 @@ import { yours } from '../boards'
 import { agent_start, staffed, words_sent } from './life'
 import { command_runs } from './terminal'
 
-// What makes Yink's programs look into the folders of a board's agents.
 async function goes_on(world: World, prng: Prng, board: string): Promise<void> {
   const browser = yours(world, prng)
   const agents = [...ledger_of(world).agents.values()].filter((one) =>
@@ -33,7 +28,6 @@ async function goes_on(world: World, prng: Prng, board: string): Promise<void> {
 }
 
 export const astray_kit: Kit = {
-  // What is put there makes much go another way, so that most runs are left without.
   share: 0.3,
   setup: (world) => void astray_of(world),
   steps: [{

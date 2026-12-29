@@ -1,9 +1,3 @@
-// Updating an install to the latest release: what the newest one is, whether this copy can be
-// updated in place, and the update itself, which runs the install line again. The installer keeps
-// the boards and every answer given before, stops the board, replaces its code and starts it, so
-// one update brings the command and the board together. A board pressed to update starts this
-// same command on its own, outside the board, as the board stops under it.
-
 import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -37,13 +31,10 @@ const record_bytes_max = 4096
 const lock_claim_attempts_max = 3
 const lock_write_grace_ms = 1000
 
-// An update the board was told of but never heard end of, ended in no new board.
 export const updating_ms_max = 10 * 60 * 1000
 
-// The words a failure keeps are a line or two of the installer's last output.
 const words_chars_max = 400
 
-// Where to ask for the latest release and the install line: a test gives its own.
 const releases_url = () => process.env.TLDRAW_SYNC_RELEASES_URL ?? releases_latest
 const install_url = () => process.env.TLDRAW_SYNC_INSTALL_URL ?? install_line
 
@@ -66,14 +57,11 @@ export function version_newer(version: string, than: string): boolean {
   return false
 }
 
-// The version a release's address names: …/releases/tag/v0.1.1 is 0.1.1.
 export function version_of_address(address: string): string | null {
   const tag = /\/tag\/v?([^/?#]+)$/.exec(address)?.[1] ?? null
   return tag !== null && version_valid(tag) ? tag : null
 }
 
-// The newest release, from where GitHub sends its latest; null when it cannot be told. A file
-// address holds the version itself, as a test's does.
 export async function version_latest(url = releases_url()): Promise<string | null> {
   try {
     if (url.startsWith('file://')) {
@@ -82,7 +70,6 @@ export async function version_latest(url = releases_url()): Promise<string | nul
     }
 
     const signal = AbortSignal.timeout(latest_timeout_ms)
-    // A GitHub rename can insert a redirect to the new repository before the tag.
     let at = new URL(url)
     for (let hop = 0; hop < 4; hop++) {
       const answer = await fetch(at, { method: 'HEAD', redirect: 'manual', signal })
@@ -101,8 +88,6 @@ export async function version_latest(url = releases_url()): Promise<string | nul
   }
 }
 
-// Why this copy cannot update itself in place, or null when it can. A copy from the repository
-// is updated with git, and one in Docker from the computer it runs on.
 export function update_refused(): string | null {
   if (process.env.TLDRAW_SYNC_INSTALL_URL !== undefined) return null
 
@@ -117,8 +102,6 @@ export function update_refused(): string | null {
   return null
 }
 
-// What became of the last update, kept beside the boards so the board that starts after it can
-// say so, and a failure can be told.
 export type UpdateRecord = {
   readonly state: 'updating' | 'failed' | 'done'
   readonly from: string
@@ -211,8 +194,6 @@ function lock_read(file: string): UpdateLock | null {
   }
 }
 
-// A PID alone can be reused after a crash or reboot. Normalize locale, timezone, and PATH so
-// CLI and daemon checks match on both Linux and macOS, and treat zombie processes as exited.
 export function process_started(pid: number, local = false): string | null {
   if (!Number.isInteger(pid) || pid <= 0) return null
   try {
@@ -257,8 +238,6 @@ function process_elapsed_ms(pid: number): number | null {
 function lock_live(file: string, lock: UpdateLock, now_ms: number): boolean {
   if (lock.pid === process.pid) return held_locks.get(file) === lock.token
   if (lock.started !== undefined) return process_started(lock.pid) === lock.started
-  // Legacy locks without a process start identity get one handoff window to finish; beyond it,
-  // an unrelated process that reused the PID must not block updates indefinitely.
   if (!process_alive(lock.pid)) return false
   const age_ms = now_ms - lock.at_ms
   if (age_ms >= 0) return age_ms < updating_ms_max
@@ -377,8 +356,6 @@ function busy_words(to: string | null): string {
 function update_busy(directory: string, quiet: boolean, now_ms = Date.now()): string | null {
   const active = update_lock_active(directory, now_ms)
   if (active !== null) return busy_words(active.to)
-  // --from-board is launched right after POST /api/update writes state: updating, so it checks
-  // the live lock above and does not refuse its own handoff record.
   if (!quiet) {
     const record = update_record_read(directory)
     if (update_in_flight(record, now_ms) && record.to !== version_here) {
@@ -587,8 +564,6 @@ async function update_apply(
 ): Promise<number> {
   say(`Updating ${version_here} to ${latest}`)
   const record = { from: version_here, to: latest }
-  // Preserve the board handoff timestamp so update_handoff_fail still matches if this process
-  // dies after claiming the lock, while still keeping `to` current or creating a missing record.
   const prior = quiet ? update_record_read(directory) : null
   const handoff = prior?.state === 'updating' && prior.from === version_here ? prior : null
   if (handoff === null || handoff.to !== latest) {
@@ -599,8 +574,6 @@ async function update_apply(
   }
   let ran: { code: number; tail: string }
   try {
-    // Going back uses the running installation's settings. A shell override must not
-    // rewrite them before we have even checked the previous package.
     const settings_file = named
       ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
       : settings_prepare(home, directory)
@@ -614,7 +587,6 @@ async function update_apply(
         directory,
       )
     } catch {
-      // Keep the original launch failure if the record cannot be rewritten.
     }
     throw error
   }
@@ -631,9 +603,6 @@ async function update_apply(
   return 0
 }
 
-// `yink update`: the install line again, its rows on this terminal, when a newer release
-// is out. With --from-board it was started by the board's Settings: it says nothing and keeps
-// what became of it for the board that starts after.
 export async function update_main(rest: readonly string[]): Promise<number> {
   const quiet = rest.includes('--from-board')
   const say = (line: string) => {
@@ -702,7 +671,6 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   }
 }
 
-// A checkout keeps test settings beside its temporary board data, never inside the repository.
 function settings_prepare(home: string, directory: string): string {
   const folder = fs.existsSync(path.join(home, '.git')) ? directory : home
   const file = path.join(folder, settings_file_name)
@@ -785,8 +753,6 @@ function install_env(home: string, settings_file: string, quiet: boolean): NodeJ
   return env
 }
 
-// The install line, fetched aside and given to sh as a private file so neither the download
-// address nor any setting appears on a command line or in the child environment.
 async function install_run(
   quiet: boolean,
   home: string,
@@ -829,7 +795,6 @@ async function install_run(
       })
       child.once('error', () => end(1))
     })
-    // Only its plain last lines: no colour, no redrawn rows.
     const plain = tail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '\n')
     const lines = plain
       .split('\n')
@@ -841,15 +806,11 @@ async function install_run(
   }
 }
 
-// Settle an unclaimed board handoff record to failed when the spawned updater never takes its
-// lock, without disturbing a live updater or a newer retry's handoff record.
 function update_handoff_fail(directory: string, words: string, handoff_at_ms?: number): void {
   if (update_lock_active(directory) !== null) return
   const record = update_record_read(directory)
   if (record?.state !== 'updating' || record.from !== version_here) return
   if (handoff_at_ms !== undefined && record.at_ms !== handoff_at_ms) {
-    // A stale lock claimed at or after this record proves this launch adopted a newer handoff,
-    // so its observer may still settle the crash without disturbing any later retry.
     const stale = lock_read(lock_path(directory))
     if (stale?.handoff_at_ms !== handoff_at_ms || stale.at_ms < record.at_ms) return
   }
@@ -859,7 +820,6 @@ function update_handoff_fail(directory: string, words: string, handoff_at_ms?: n
       directory,
     )
   } catch {
-    // A record that cannot be rewritten leaves the old handoff to age out.
   }
 }
 
@@ -882,8 +842,6 @@ function handoff_watch_parse(): { readonly at_ms?: number } | null {
   return Number.isSafeInteger(at_ms) ? { at_ms } : null
 }
 
-// Inside a systemd transient unit, Type=exec returns once execve succeeds, so this watcher owns
-// the unit, spawns the updater with only the settings path, and settles the handoff if it dies.
 async function update_handoff_watch(
   home: string,
   directory: string,
@@ -913,10 +871,6 @@ async function update_handoff_watch(
   return code
 }
 
-// Starts the update from the board, apart from it, so the board stopping under it does not stop
-// it: on Linux in a systemd scope of its own, as the board's service would take any child with
-// it; on a Mac in a session of its own, which launchd leaves when it stops the board. Settings
-// and secrets sit in one private file; the child carries only its address.
 export function update_launch(handoff_at_ms?: number): void {
   const home = install_home(repo_root)
   const directory = data_directory() ?? path.join(home, 'data')
@@ -933,8 +887,6 @@ export function update_launch(handoff_at_ms?: number): void {
     return
   }
 
-  // Where systemd will not start a scope for this user, the update starts as on a Mac.
-  // A unit starts with systemd's environment, so carry only the session basics and file path.
   const unit_env: NodeJS.ProcessEnv = { ...base_env, [handoff_watch_key]: handoff_env }
   const unit_keys = [
     'PATH',

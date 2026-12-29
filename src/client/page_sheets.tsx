@@ -1,7 +1,3 @@
-// The sheets a page of work opens, Home's and a project's: an ask's, a to-do's and a workflow's.
-// They are the page's one panel (use_page_views): at most one of them is ever open, and turned
-// from one to another the panel stands.
-
 import { useEffect, useRef } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
@@ -31,8 +27,6 @@ export function PageSheets({ views, asks, list, projects, agents, ...props }: Pr
   const onChoose = use_left_first(props.onChoose)
   const kind =
     ask !== null ? 'ask' : todo.selected !== null ? 'todo' : flow.selected !== null ? 'flow' : null
-  // Turned from one kind of sheet to another, the page's panel stands: the sheet turned to is
-  // drawn in its place, and the other is gone at once rather than going down as it comes up.
   const { turns, turned } = use_sheet_turns(kind)
   return (
     <>
@@ -69,9 +63,6 @@ export function PageSheets({ views, asks, list, projects, agents, ...props }: Pr
   )
 }
 
-// Going to a board, a sheet is put away first, and the page is left once it has gone: the
-// board's chat comes in where the sheet stood only after the sheet has gone from there. A page left
-// before that chooses no board, and holds none to its page.
 function use_left_first(go: (id: string) => void) {
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => {

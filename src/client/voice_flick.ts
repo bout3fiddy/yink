@@ -1,17 +1,3 @@
-// The microphone flicked to the left (`hold_record`): sound alone, recorded until it is tapped.
-// The button goes with the finger and draws a pill out behind it. Let go, it flies to the left
-// end, gives against it and springs to rest as Stop; tapped there it rolls home, and the sound
-// waits with its chat to be sent. Pulled too little, it springs home and nothing is recorded.
-// Held still, it records until the finger lifts. A tap on the button stays what it was.
-//
-// An iPhone takes a touch away (`pointercancel`) as a microphone opens under it, and tells of no
-// lift. So a pull asks for no microphone: a flick asks as the finger lifts, and nothing breaks
-// it. A hold must ask under the finger: taken away then, it goes left as a flick does, where the
-// button shows Stop, and a tap ends it. It never ends by itself under a finger still down.
-//
-// Moved a frame at a time, as a line swiped to be checked is: the springs are drawn motion, and
-// where the reader asks for stillness (motion_ms is 0) nothing travels.
-
 import {
   useEffect,
   useLayoutEffect,
@@ -26,24 +12,18 @@ import { motion_ms } from './motion'
 import { use_press_hold } from './press_hold'
 import type { PrimeEvents } from './voice_record'
 
-// How far a finger goes before the button follows; how far a pull records wherever it is let
-// go; and how far, at what speed in px/ms, a flick does.
 const slop = 6
 const arm = 44
 const flick_px = 12
 const flick = 0.3
 
-// A lift later than this after the last move is a finger that stopped, not a flick.
 const flick_rest_ms = 80
 
-// The button's room within the pill, how much of the pill shows behind a press and a hold, and
-// how far past an end the button gives.
 const room = 4
 const peek_press = 18
 const peek_hold = 148
 const give_most = 12
 
-// The springs, per ms: left it is loose, so that it lands with a bounce; home is quicker.
 const left = { k: 0.00024, c: 0.0125 }
 const home = { k: 0.0004, c: 0.019 }
 const swell = { k: 0.0009, c: 0.02 }
@@ -51,12 +31,9 @@ const draw_out = { k: 0.0005, c: 0.03 }
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
 
-// Whether a pull let go here, at this speed, records. Left is below 0.
 export const flicked = (x: number, speed: number) =>
   x <= -arm || (x <= -flick_px && speed <= -flick)
 
-// Where the button is drawn, and how flat it lies against the end it ran into, from 0 to 1. Past
-// an end it gives less the further it goes.
 export function button_at(x: number, far: number): { x: number; flat: number } {
   const over = x < -far ? x + far : Math.max(0, x)
   if (over === 0) return { x, flat: 0 }
@@ -86,13 +63,10 @@ type Parts = {
   pill: RefObject<HTMLElement | null>
 }
 
-// The button's place from home, left of it below 0, its size, and how much of the pill shows
-// before it has moved.
 export class Flick {
   readonly x = spring(0)
   readonly size = spring(1)
   readonly peek = spring(0)
-  // Told as it comes to rest at home.
   rested: () => void = () => {}
   finger = -1
   pulled = false
@@ -107,7 +81,6 @@ export class Flick {
 
   constructor(private readonly parts: Parts) {}
 
-  // The button's way to the left end, and what stands to its right, as they are laid out now.
   private measure() {
     const button = this.parts.button.current
     const around = this.parts.pill.current?.offsetParent
@@ -135,8 +108,6 @@ export class Flick {
     const still = x === 0 && wide === 1 && tall === 1
     button.style.transform = still ? '' : `translate3d(${x}px, 0, 0) scale(${wide}, ${tall})`
 
-    // The pill goes from the button's left to the well's right, and what it holds keeps clear of
-    // the button at either end.
     const out = Math.max(-x, this.peek.at, 0)
     const own = this.width + 2 * room
     pill.style.width = `${own + this.tail + out}px`
@@ -175,7 +146,6 @@ export class Flick {
 
     this.clock = performance.now()
     const tick = (now: number) => {
-      // Steps of 4 ms at most: the springs are stiff, and a slow frame must not throw them.
       let ms = Math.min(40, Math.max(0, now - this.clock))
       this.clock = now
       for (; ms > 0; ms -= 4) this.step(Math.min(4, ms))
@@ -186,7 +156,6 @@ export class Flick {
     this.frame = requestAnimationFrame(tick)
   }
 
-  // The button is gone. The pill, which may outlast it, is not left where it was.
   stop() {
     cancelAnimationFrame(this.frame)
     this.frame = 0
@@ -203,7 +172,6 @@ export class Flick {
     this.run()
   }
 
-  // The button goes with the finger. Whether it has gone far enough to record is shown on it.
   move({ clientX, timeStamp }: PointerEvent) {
     const x = clientX - this.from_x
     if (!this.pulled && Math.abs(x) < slop) return
@@ -222,7 +190,6 @@ export class Flick {
 
   private armed = () => this.parts.button.current?.hasAttribute('data-armed') === true
 
-  // The finger is gone. Says whether it flicked.
   up({ timeStamp }: PointerEvent): boolean {
     this.finger = -1
     if (timeStamp - this.last_ms >= flick_rest_ms) this.x.speed = 0
@@ -240,7 +207,6 @@ export class Flick {
     this.run()
   }
 
-  // To the left end, at the finger's speed or a good one of its own.
   go_left() {
     this.settle()
     this.measure()
@@ -258,7 +224,6 @@ export class Flick {
     this.run()
   }
 
-  // The well has another width: Stop stays at its left end.
   refit() {
     if (this.x.to === 0) return
     this.measure()
@@ -277,10 +242,8 @@ export class Flick {
 type Flicks = {
   readonly pill: RefObject<HTMLElement | null>
   readonly holdable: boolean
-  // Sound alone is being taken, or its microphone is opening; and the finger is not needed.
   readonly sounding: boolean
   readonly locked: boolean
-  // The same, asked now rather than as last drawn.
   readonly sounds: () => boolean
   readonly hold: () => void
   readonly lock: () => void
@@ -288,7 +251,6 @@ type Flicks = {
   readonly away_set: (away: boolean) => void
 }
 
-// The recording locks and the button goes left. Where no recording would start, it goes home.
 function flick_record(flick: Flick, voice: Flicks) {
   if (!voice.sounds()) voice.hold()
   if (!voice.sounds()) return flick.go_home()
@@ -303,7 +265,6 @@ function flick_up(flick: Flick, voice: Flicks, event: PointerEvent) {
   const flicked = flick.up(event)
   const sounds = voice.sounds()
 
-  // Pressed as Stop: the click that follows ends it.
   if (sounds && voice.locked) return flick.go_left()
 
   const taken = event.type === 'pointercancel'
@@ -313,8 +274,6 @@ function flick_up(flick: Flick, voice: Flicks, event: PointerEvent) {
   flick.go_home()
 }
 
-// The button's handlers beside those that ready a microphone for a tap, and the question its
-// click asks.
 export function use_voice_flick(voice: Flicks) {
   const button = useRef<HTMLButtonElement>(null)
   const latest = useRef(voice)
@@ -353,7 +312,6 @@ export function use_voice_flick(voice: Flicks) {
   })
   const props = (primed: Partial<PrimeEvents>) =>
     voice.holdable || voice.sounding ? flick_events(flick, latest, primed, press.events) : primed
-  // A pull is no press: the click it may end with starts nothing.
   const tapped = (event: MouseEvent) => press.tapped(event) && (event.detail === 0 || !flick.pulled)
   return { button, props, tapped }
 }

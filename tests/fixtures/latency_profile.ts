@@ -1,4 +1,3 @@
-// Profiling belongs to a synthetic browser visit. Leave unprofiled timing runs alone.
 import { writeFileSync } from 'node:fs'
 import { test, type Page } from '../journey'
 import { canvas_editor } from '../canvas_editor'
@@ -6,11 +5,9 @@ import { preview_costs, trace_probe } from './latency_probe'
 
 const profiling = process.env.BOARD_PROFILE === '1'
 
-// The functions that took longest themselves, in milliseconds, while `run` ran.
 export async function profiled<T>(page: Page, label: string, run: () => Promise<T>): Promise<T> {
   if (!profiling) return run()
   if (page.context().browser()?.browserType().name() !== 'chromium') {
-    // WebKit has no profiler to ask: the calls inside each stall are timed instead.
     await page.evaluate(() => {
       const trace = (window as unknown as { boardTrace?: unknown }).boardTrace
       if (trace === undefined) return false
@@ -56,8 +53,6 @@ export async function profiled<T>(page: Page, label: string, run: () => Promise<
   return result
 }
 
-// Keep this separate from production timings. A profile counts calls inside the
-// unprepared list, including things too short to show up as single slow tasks.
 export async function profile_list<T>(page: Page, name: string, run: () => Promise<T>) {
   if (!profiling) return run()
   const editor = await canvas_editor(page)

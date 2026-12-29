@@ -1,5 +1,3 @@
-/* Shared discs and activity bars, a project's boards and the open ask sheet. */
-
 .home {
   container: home / inline-size;
 }
@@ -12,8 +10,6 @@
   background: var(--sprout);
 }
 
-/* An agent's disc on Home is the chat's (.chat__disc): its creature on its colour, at Home's
-   two sizes. */
 .chat__disc.home__disc {
   width: 28px;
   height: 28px;
@@ -49,7 +45,6 @@
   margin-top: 4px;
 }
 
-/* A fold's caret points the way its list goes: down for more, up for fewer. */
 .work__more .home__fold {
   rotate: 90deg;
 }
@@ -58,7 +53,6 @@
   rotate: -90deg;
 }
 
-/* Two weeks of a board's asks: a bar a day, a dash for a day with none, today a lighter green. */
 .work__bars {
   display: flex;
   align-items: flex-end;
@@ -82,7 +76,6 @@
   background: var(--rule);
 }
 
-/* A day something failed on, as a workflow's run can. */
 .work__bar[data-failed] {
   background: var(--rose);
 }
@@ -157,13 +150,10 @@
   min-height: 34px;
 }
 
-/* The discs stand in a slot as wide as two, held empty where nobody is, so every board's name,
-   busy or quiet, starts in one column. */
 .work__board-name > .work__discs {
   width: 48px;
 }
 
-/* A quiet board's line is a busy one's, its name quieter. */
 .work__line[data-quiet] {
   color: var(--lead);
 }
@@ -207,18 +197,11 @@
   }
 }
 
-/* One ask opened (ask_sheet.tsx): a sheet from the foot on a phone, and on a wider screen a
-   panel standing at the right, the whole height, with the page beside it. It looks as the chat
-   does: square, one hairline where it meets the page, and on a phone nothing dimmed. Its heading
-   is in the page's own face. Its body scrolls up and down only. */
 .ask-sheet .bottom-sheet {
   border-radius: 0;
   box-shadow: 0 -1px 0 var(--rule);
 }
 
-/* On a phone the sheet stands at its full height from its first frame, so the X is where it
-   stays: it rose as tall as the heading, grew to the answer when the chat came, and the X went
-   up from under the finger, a tap there falling on the page behind. */
 @media (max-width: 759px) {
   .ask-sheet .bottom-sheet {
     height: calc(100% - var(--edge));
@@ -270,7 +253,6 @@
   white-space: nowrap;
 }
 
-/* The cross stands on the sheet's edge, its target reaching past it. */
 .ask-sheet__close {
   margin: -6px -12px -6px auto;
 }
@@ -286,8 +268,6 @@
     visibility var(--quick);
 }
 
-/* While the agent works its tray says where it stands: the line keeps its room, unseen, so
-   nothing under it moves as the work turns into the answer. */
 .ask-sheet__state[data-hidden] {
   visibility: hidden;
   opacity: 0;
@@ -333,21 +313,16 @@
   font: var(--text-waits);
 }
 
-/* What a sheet holds, which rises in as it turns to another ask, to-do or workflow: laid out
-   as the sheet's body lays out its rows. */
 .ask-sheet__turn {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
-/* The work, as the chat's tray shows it, under the person's words. */
 .ask-sheet__work {
   margin-top: 12px;
 }
 
-/* The chat's tray stands here without the room it keeps over the composer, and grows whole:
-   the panel scrolls it, not a window of its own. */
 .ask-sheet__work .chat__dock {
   padding: 0;
 }
@@ -360,8 +335,6 @@
   overflow: visible;
 }
 
-/* Here the row opens downwards, not up from a composer: its caret points down while shut and
-   up once open, as every other fold on the page does. */
 .ask-sheet__work .chat__task-open svg {
   transform: none;
 }
@@ -370,8 +343,6 @@
   transform: rotate(180deg);
 }
 
-/* What the person asked, what the agent asked, and what the agent answered can be selected
-   and copied, as in the chat panel. */
 .ask-sheet .bottom-sheet__title,
 .ask-sheet__said,
 .ask-sheet__question,
@@ -381,7 +352,6 @@
   -webkit-touch-callout: default;
 }
 
-/* The answer under its steps, folded as the chat folds them. */
 .ask-sheet__answer {
   display: grid;
   gap: 14px;
@@ -399,18 +369,11 @@
   flex: 1;
 }
 
-/* The panel comes in from the foot on a narrow screen and from the right at the side. Both ways
-   in are named at every width, and the width only says which of them takes time: turned across
-   that width, the panel is in already and does not come in again. */
 .ask-sheet .bottom-sheet {
   animation-name: from-foot, from-right;
   animation-duration: var(--open), 0s;
 }
 
-/* At the side the panel holds still: nothing pulls it, and its buttons stand at its foot. As
-   wide as ask_side_query in use_media.ts. It lies over the page, which keeps its
-   width, so no line wraps anew. Where enough of the page shows beside it nothing dims; where
-   little does, as beside the list of boards on an iPad held upright, the page is dimmed. */
 @media (min-width: 760px) {
   .ask-sheet .bottom-sheet {
     top: 0;
@@ -423,8 +386,6 @@
     animation-duration: 0s, var(--open);
   }
 
-  /* Match the chat drawer's composer inset (12px sides and bottom) so both composers sit on the
-     same baseline when the Ask panel stands beside the Chat drawer. */
   .ask-sheet .bottom-sheet:has(.ask-sheet__foot[data-reply='true']) {
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
@@ -450,8 +411,6 @@
     flex: 1;
   }
 
-  /* Where the page beside it dims, all of it does, the list of boards too, evenly; the panel
-     lies over the shade. */
   .ask-sheet .bottom-sheet__tint {
     position: fixed;
     z-index: var(--layer-drawer);
@@ -463,7 +422,6 @@
 }
 
 @media (min-width: 900px) {
-  /* The page lies behind a panel at the side at its full width, and is not dimmed. */
   .shell:not([data-rail='docked']) .ask-sheet .bottom-sheet__tint {
     display: none;
   }
@@ -474,8 +432,6 @@
     display: none;
   }
 }
-/* Behind the `ask_reply` flag, the sheet's foot is the chat's own composer, as wide as the
-   sheet: the sheet's margins stand for the chat panel's. */
 .ask-sheet__foot[data-reply='true'] {
   flex-direction: column;
 }

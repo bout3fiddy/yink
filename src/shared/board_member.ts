@@ -6,10 +6,6 @@ import {
   text_shows_words,
 } from './board_session'
 
-// An agent that carries on a chat another agent began names that chat, by the id of the agent
-// that began it. An agent that began its own chat names none: its chat is its own id, so an agent
-// that takes the name of one that has left begins a chat of its own. Lines keep the member that
-// took or wrote them, so they stay in their chat after their agent leaves.
 export type BoardMember = { readonly id: string; readonly label: string; readonly chat?: string }
 export const initial_member: BoardMember = { id: 'initial', label: 'Agent' }
 export const member_id_valid = (id: unknown): id is string =>
@@ -73,15 +69,12 @@ export const member_valid = (value: unknown): value is BoardMember => {
   )
 }
 
-// The chat an agent is in, by the id of the agent that began it: the one it carries on, else its
-// own.
 export function member_chat(member: BoardMember): string {
   assert(member_id_valid(member.id), 'an agent has an id')
   assert(member.chat === undefined || member.chat !== member.id, 'a chat is carried by another')
   return member.chat ?? member.id
 }
 
-// Where a member joined among its board's members: the first agent before any other.
 function member_place(id: string): number {
   assert(member_id_valid(id), 'a member is placed by its id')
   const place = id === initial_member.id ? 0 : Number(id.slice(id.lastIndexOf('-') + 1))
@@ -89,10 +82,6 @@ function member_place(id: string): number {
   return place
 }
 
-// Until 2026-12-09 a chat was named by the name of the agent that began it, so an agent that took
-// the name of one that had left was put in its chat. A member that carries on a chat named so is
-// read as carrying on the chat of the last agent of that name to join before it, of those heard
-// on the board; else of the first agent heard to carry that chat on.
 export type ChatsRead = (member: BoardMember) => BoardMember
 export function chats_by_id(heard: readonly BoardMember[]): ChatsRead {
   assert(heard.every(member_valid), 'the members heard are whole')

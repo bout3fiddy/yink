@@ -3,7 +3,6 @@ import path from 'node:path'
 import { expect, test } from './journey'
 import { answers, board_linked, chat_send, mine, protocol, read_event } from './whiteboard_board'
 
-// Private binding material must not enter a Playwright trace.
 test.use({ trace: 'off' })
 
 test('the local stage has no host controls and chat survives a terminal handoff', async ({
@@ -15,7 +14,6 @@ test('the local stage has no host controls and chat survives a terminal handoff'
     await expect(stage.getByRole('button', move)).toHaveCount(0)
     await expect(stage.getByRole('dialog', move)).toHaveCount(0)
 
-    // The retired stage chat route hands out nothing.
     const response = await fetch(`${origin}/api/whiteboard/stage?session=${session}`, {
       headers: { 'x-board-stage': 'chat' },
     })

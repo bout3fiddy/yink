@@ -1,8 +1,3 @@
-// A pen and a stage for tests that run a real server: real sync clients over real WebSockets.
-// The pen draws one shape; the stage only stays connected, as the Mac page does. The sync
-// library's own socket adapter needs a browser, so this bridges a plain WebSocket to the
-// client.
-
 import { TLSyncClient } from '@tldraw/sync-core'
 import { atom, createTLSchema, createTLStore, type TLRecord, type TLStore } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -15,7 +10,6 @@ const applied_check_interval_ms = 10
 
 type Connected = { store: TLStore; close: () => void }
 
-// One page's connection to a board session, loaded and in sync.
 export async function client_connect(
   port: number,
   role: Role,
@@ -53,8 +47,6 @@ export async function client_connect(
   }
 }
 
-// Draws a square with the given id on the given board session, and returns once `applied` says
-// the server has it. `shape` draws that shape instead, such as a pen stroke.
 export async function test_pen_draw(
   port: number,
   shape_id: string,
@@ -78,10 +70,6 @@ export async function test_pen_draw(
   pen.close()
 }
 
-// Connects a stage to the given board session and returns how to disconnect it. While it is
-// connected the board counts a stage as open. It renders nothing: a test that needs an image
-// or a draft's picture sends one itself, as the Mac page would, and hears what the board asks
-// of a stage with `heard`.
 export async function test_stage_open(
   port: number,
   session = 'default',

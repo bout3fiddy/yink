@@ -1,5 +1,3 @@
-// Independent projections of real implementations. Each named edge is run
-// from a shortest history. Require every variable and every action to match.
 import { strict as assert } from 'node:assert'
 
 type State = Record<string, boolean | string | number | number[] | string[]>

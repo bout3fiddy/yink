@@ -94,7 +94,6 @@ function admission(): Machine {
       const active = guests.list(board).length === 1
       const invite = guests.invite_board(code) === board
       const usable = guests.authenticate(token)?.board === board
-      // Never consume an unclaimed token while observing the state.
       const approved = active && !token && time.elapsed_ms() < invite_ttl_ms
       const knock = approved ? 'approved' : poll()?.state ?? 'none'
       return { active, invite, usable, knock, revoked, delivered }

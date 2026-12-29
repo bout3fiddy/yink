@@ -1,41 +1,9 @@
-// A script an agent gives a board, so its drawing can behave: answer taps, run on a timer,
-// show and hide, move and rewrite shapes. A script is the text of a JavaScript program kept on
-// one shape, in its meta under `script_key`. So it is seen on the canvas, travels with the
-// scene, and is added, changed, erased and undone as that shape is.
-//
-// A script is never run by the board, and never by a page until the person at that page starts
-// it, by its content: a changed script is a new script. It runs apart from the page, with no
-// network, storage or document, and reaches the board only by the messages below
-// (`src/client/script_sandbox.ts`). What it asks is checked here before anything is done.
-//
-// Any touch on the shape that carries a script starts it, or on any part of it: on a group, the
-// script is that of the whole drawing. A tap on empty paper stops it.
-//
-//   board.on('tap', ({ id }) => …)       a finger tap on a shape
-//   board.on('scene', (shapes) => …)     the shapes now, and again whenever they change
-//   board.on('drag', ({ id, phase, x, y }) => …)  a finger dragged from a shape it grabs
-//   board.grab(ids)                      the shapes a finger can drag, on this screen only
-//   board.pose([{ id, x, y, rotation, scale, opacity }])  how shapes are shown, on this screen
-//   board.hide(ids)  board.show(ids)     on this screen only
-//   board.label(id, text)                words beside a shape, on this screen only; null clears
-//   board.look(ids, line)                glide this screen's view to these shapes, or to a
-//                                        line of the one block of code named
-//   board.choose(control, value)         set one of the drawing's view controls, on this screen
-//   board.edit({ update, remove, add })  change the shared drawing, as one step Undo takes back
-//   board.tone({ hz, at, for, gain, wave })  sound one pitch, on this screen only
-//   board.hush()                         silence this script's tones
-//   board.end()                          stop this script, as the person's stop does
-//
-// `script_api` below is that list as agents are told it, and a test holds the worker to it.
-
 import { assert } from './assert'
 import { document_hash } from './document_hash'
 
 export const script_key = 'script'
 export const script_source_bytes_max = 48 * 1024
 
-// One edit changes a bounded number of shapes, and a script a bounded number of edits a
-// second: a loop that runs away is refused, not obeyed.
 export const script_edit_changes_max = 64
 export const script_edits_burst_max = 20
 export const script_edits_per_second = 10
@@ -44,14 +12,10 @@ export const script_poses_max = 256
 export const script_text_length_max = 2000
 export const script_scene_shapes_max = 2000
 
-// A shape's meta, as a script is told it, is at most this many bytes of JSON: its keys are kept
-// in order while they fit, and the rest are left out. So a scene of many shapes stays bounded.
 export const script_meta_bytes_max = 2048
 
-// A pose stretches a shape at most this many times, either way.
 export const script_scale_max = 1000
 
-// Why an edit a script asked for was not made, as the script is answered.
 export const script_edit_refused = {
   shapes: 'a shape is missing, locked or a script',
   rate: 'too many edits: wait and try again',
@@ -59,11 +23,8 @@ export const script_edit_refused = {
   props: 'props tldraw refuses',
 } as const
 
-// The props one change of an edit may set, as compact JSON. Words go as text.
 export const script_props_bytes_max = 16 * 1024
 
-// A tone is one pitch a person can hear, begun within ten minutes and at most half a minute
-// long. A script holds a bounded number waiting or sounding; more are not taken.
 export const script_tone_hz_min = 20
 export const script_tone_hz_max = 20000
 export const script_tone_at_max = 600
@@ -77,7 +38,6 @@ export type Script = { readonly source: string; readonly hash: string }
 const id_pattern = /^shape:[\w.-]{1,128}$/
 const add_types = ['geo', 'text', 'note'] as const
 
-// The script a shape carries, or null. Anything else under the key is no script.
 export function script_read(meta: unknown): Script | null {
   const held = meta !== null && typeof meta === 'object' ? (meta as Record<string, unknown>) : {}
   const value = held[script_key] as { source?: unknown } | null | undefined
@@ -105,8 +65,6 @@ export type ShapeChange = {
   readonly rotation?: number
   readonly opacity?: number
   readonly text?: string
-  // Any of the shape's own props, as the scene has them, over those it has. A line's points
-  // may be a list of {x, y}.
   readonly props?: Readonly<Record<string, unknown>>
 }
 export type ShapeAdd = {
@@ -117,8 +75,6 @@ export type ShapeAdd = {
   readonly h?: number
   readonly text?: string
 }
-// A change that moves, turns or fades a shape, and with a group or frame all it holds: one of
-// its words or props alone changes only the shape itself.
 export const change_moves = (change: ShapeChange): boolean =>
   Object.keys(change).some((key) => key !== 'id' && key !== 'text' && key !== 'props')
 export type ScriptEdit = {
@@ -127,9 +83,6 @@ export type ScriptEdit = {
   readonly add: readonly ShapeAdd[]
 }
 
-// How a shape is shown on one screen, in the terms of an edit. What it leaves out is as the
-// drawing has it, so one that gives only an id puts the shape back. A scale is about the corner
-// the shape turns about, along the shape's own sides; an opacity is of what the drawing shows.
 export type Pose = {
   readonly id: string
   readonly x?: number
@@ -139,7 +92,6 @@ export type Pose = {
   readonly opacity?: number
 }
 
-// Whether a pose puts its shape back as the drawing has it.
 export function pose_back(pose: Pose): boolean {
   const { x, y, rotation, scale, opacity } = pose
   assert(typeof pose.id === 'string', 'a pose names a shape')
@@ -147,8 +99,6 @@ export function pose_back(pose: Pose): boolean {
   return [x, y, rotation, scale, opacity].every((value) => value === undefined)
 }
 
-// A shape as a script is told it. x, y, rotation and parent are those an edit sets; w and h are
-// the box it takes on the page; meta is the shape's own, without its script.
 export type SceneShape = {
   readonly id: string
   readonly type: string
@@ -165,9 +115,6 @@ export type SceneShape = {
 
 const byte_length = (text: string) => new TextEncoder().encode(text).length
 
-// A shape's meta as a script is told it: all but the script, in at most
-// `script_meta_bytes_max` bytes. A key that does not fit is left out, and those after it are
-// still given if they fit.
 export function script_meta(meta: unknown): Record<string, unknown> {
   const held = meta !== null && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}
   const told: Record<string, unknown> = {}
@@ -198,9 +145,6 @@ export function script_meta(meta: unknown): Record<string, unknown> {
   return told
 }
 
-// A finger on a shape the script grabs: the shape, and where the finger is, in the terms of that
-// shape's own x and y: on the page, or in the group the shape is in. It ends with a lift, or is
-// cancelled when the canvas takes it, for a second finger or the Pencil.
 export type Drag = {
   readonly id: string
   readonly phase: 'start' | 'move' | 'end' | 'cancel'
@@ -208,7 +152,6 @@ export type Drag = {
   readonly y: number
 }
 
-// One pitch: how high, how many seconds from now it begins, how many it lasts, how loud.
 export type Tone = {
   readonly hz: number
   readonly at: number
@@ -217,7 +160,6 @@ export type Tone = {
   readonly wave: (typeof script_waves)[number]
 }
 
-// Bounded palette (existing DESIGN.md tokens) and stroke weights for local sketch paths.
 export const sketch_path_colors = [
   'green',
   'ink',
@@ -238,7 +180,6 @@ export type SketchPath = {
 }
 export type SketchPaths = readonly SketchPath[]
 
-// What a script asks of the page. `call` numbers an edit, so its answer finds its promise.
 export type ScriptRequest =
   | { readonly kind: 'paths'; readonly paths: SketchPaths }
   | { readonly kind: 'tone'; readonly tone: Tone }
@@ -286,7 +227,6 @@ function change_valid(value: unknown): value is ShapeChange {
   )
 }
 
-// Plain JSON of a bounded size, with no words in it: those go as text, kept as tldraw keeps them.
 function props_valid(value: unknown): boolean {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
 
@@ -307,8 +247,6 @@ function props_valid(value: unknown): boolean {
   }
 }
 
-// A line's points given as a list of {x, y}, keyed as tldraw keeps them: a0 to az, then b00 on.
-// Anything else is left as given, for tldraw's schema to take or refuse.
 export function points_keyed(props: Readonly<Record<string, unknown>>) {
   const points = props['points']
 
@@ -369,8 +307,6 @@ function add_valid(value: unknown): value is ShapeAdd {
   )
 }
 
-// The tone a script asked for, with what it left out filled in, or null. Nothing is bent to
-// fit: a pitch out of hearing or a length out of bounds is refused, not played as another.
 export function script_tone_read(value: unknown): Tone | null {
   const asked = value as Partial<Tone> | null
   assert(script_tone_for_min < script_tone_for_max, 'a tone has a length')
@@ -392,7 +328,6 @@ export function script_tone_read(value: unknown): Tone | null {
   return valid ? { hz, at, for: length, gain, wave } : null
 }
 
-// The edit a script asked for, whole and within bounds, or null.
 export function script_edit_read(value: unknown): ScriptEdit | null {
   const asked = value as Partial<ScriptEdit> | null
   assert(script_edit_changes_max <= script_ids_max, 'an edit names a bounded number of shapes')
@@ -435,7 +370,6 @@ function path_points_read(raw: unknown, left: number): SketchPoint[] | null {
   return Array.from(raw, (point) => ({ x: point.x, y: point.y }))
 }
 
-// Local line work. Accept points plus bounded palette color and width, never SVG or raw CSS.
 function paths_read(paths: unknown): SketchPaths | null {
   if (!Array.isArray(paths) || paths.length > 64) return null
   let left = 4096
@@ -464,7 +398,6 @@ function paths_read(paths: unknown): SketchPaths | null {
   return read
 }
 
-// What a script sent, as a request the page understands, or null for anything else.
 export function script_request_read(value: unknown): ScriptRequest | null {
   const sent = value as Record<string, unknown> | null
   assert(script_text_length_max >= 200, 'a label fits in the words a script may send')
@@ -534,7 +467,6 @@ export function script_request_read(value: unknown): ScriptRequest | null {
   return read === null ? null : { kind: 'edit', call: call as number, edit: read }
 }
 
-// How many edits a script may make now: a bucket that fills at a steady rate.
 export type Budget = { readonly tokens: number; readonly at_ms: number }
 
 export function budget_full(now_ms: number): Budget {
@@ -543,7 +475,6 @@ export function budget_full(now_ms: number): Budget {
   return { tokens: script_edits_burst_max, at_ms: now_ms }
 }
 
-// The budget after one more edit is asked for, or null when the script must be refused.
 export function budget_spend(budget: Budget, now_ms: number): Budget | null {
   assert(Number.isFinite(now_ms), 'time is a number')
   const earned = (Math.max(0, now_ms - budget.at_ms) / 1000) * script_edits_per_second
@@ -552,8 +483,6 @@ export function budget_spend(budget: Budget, now_ms: number): Budget | null {
   return tokens < 1 ? null : { tokens: tokens - 1, at_ms: now_ms }
 }
 
-// What a script hears and does, as an agent is told it: the help is written from these rows
-// and from nothing else. `names` are what the worker must offer for the row to be true.
 const told = (call: string, ...says: string[]) =>
   [call.padEnd(36) + (says[0] ?? ''), ...says.slice(1).map((line) => ' '.repeat(36) + line)]
     .map((line) => line.trimEnd())

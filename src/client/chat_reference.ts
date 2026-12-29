@@ -1,8 +1,3 @@
-// Which bare words in a chat message name something technical: a path, a directory, a file,
-// an environment or key name, or a name from code. Conservative by design: a word is a
-// reference only when its form says so, so ordinary prose (iPad, and/or, e.g., Node.js,
-// JavaScript, 21/11/2026, well-known) stays prose. Pure, and linear in the word.
-
 import { assert } from '../shared/assert'
 
 const reference_length_min = 2
@@ -32,7 +27,6 @@ const flag_name = /^--[a-z][a-z0-9-]+$/
 const member_name = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
 const call_name = /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\(([\w$.,:'"/-]*)\)$/
 
-// A product name, not a file: Node.js, Vue.js.
 const product_name = /^[A-Z][a-z]+\.js$/
 
 export function reference_test(word: string): boolean {
@@ -42,7 +36,6 @@ export function reference_test(word: string): boolean {
 
   if (word.includes('@') && !word.includes('/')) return false
 
-  // A reference names something: `_()` or `--42` is punctuation and numbers.
   if (!has_letter.test(word)) return false
 
   return (
@@ -58,8 +51,6 @@ export function reference_test(word: string): boolean {
   )
 }
 
-// /run/example, ~/notes, ./build, src/timers/, server/main/index.ts. A single slash between
-// words (and/or, TCP/IP) is prose; so is a date or a fraction.
 function path_test(word: string): boolean {
   if (!word.includes('/') || !has_letter.test(word)) return false
 
@@ -78,14 +69,12 @@ function path_test(word: string): boolean {
 
   if (directory) return segments.every((segment) => has_letter.test(segment))
 
-  // Within a path even a one-letter name is a file: src/a.ts.
   if (extension_known(last) !== null) return true
 
   const marked = segments.some((segment) => /[._-]/.test(segment))
   return segments.length >= 3 && marked
 }
 
-// schedule.ts, README.md, .env, .gitignore; not e.g, v1.2, example.com or Node.js.
 function file_test(word: string): boolean {
   if (dot_file.test(word)) return !word.includes('..')
 
@@ -96,13 +85,11 @@ function file_test(word: string): boolean {
   const base = word.slice(0, word.length - extension.length - 1)
   assert(base.length >= 1, 'a file name has a base')
 
-  // a.m., p.m. and U.S. are abbreviations: a short extension needs a longer name.
   if (extension.length <= 2 && base.length < 2) return false
 
   return !/^\d+$/.test(base)
 }
 
-// The extension of a file name, if it is one that files have.
 function extension_known(word: string): string | null {
   const extension = file_name.exec(word)?.[1]?.toLowerCase()
 
@@ -112,14 +99,12 @@ function extension_known(word: string): string | null {
   return extension
 }
 
-// timer.endsAt, process.env.NODE_ENV: a dotted name with a part that only code would write.
 function member_test(word: string): boolean {
   if (!member_name.test(word)) return false
 
   return word.split('.').some((part) => code_part(part))
 }
 
-// cancelByTag(), alarms.cancelByTag(timer.id); not file(s) or f(x).
 function call_test(word: string): boolean {
   const match = call_name.exec(word)
 

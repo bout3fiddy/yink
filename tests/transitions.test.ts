@@ -9,17 +9,12 @@ import { asks_now } from '../src/client/home_asks'
 import { asks, titles } from './fixtures/component_data'
 import { explore } from './fixtures/transitions'
 
-// The phone presses the second row, then the first goes away. Catch a folded
-// or missing row before either component journey waits for an impossible press.
 test('Home keeps all three controls distinct and moves the next under the finger', () => {
   const rows = (items: typeof asks) => asks_now(items).check.map((ask) => ask.title)
   assert.deepEqual(rows(asks), titles)
   assert.deepEqual(rows(asks.slice(1)), [titles[1], titles[2]])
 })
 
-// A positive number joins the pinch, its negative lifts. Finger 2 returns
-// with the same pointer number, possibly while the last finger is draining.
-// No fresh primary press here, so even late joins must leave a free canvas free.
 test('only fingers still down keep the canvas, and a hold belongs to one press', async () => {
   for (const phase of ['press', 'pan', 'select'] as const) {
     for (const control of [false, true]) {
@@ -29,7 +24,6 @@ test('only fingers still down keep the canvas, and a hold belongs to one press',
         let owner: Gesture<typeof press> = { phase, press }
         assert.equal(holding(owner, press), phase === 'press')
         assert(!holding(owner, { ...press }))
-        // A control takes a pointer. Only its touchstart reaches the canvas.
         if (control) {
           owner = join(owner)
           assert.equal(owner.phase, 'pinch')
@@ -44,7 +38,6 @@ test('only fingers still down keep the canvas, and a hold belongs to one press',
           } else {
             down.delete(-step)
             owner = lift(owner, -step)
-            // A second signal for the same lift must pass through unchanged.
             assert.equal(lift(owner, -step), owner)
           }
           assert(!holding(owner, press))
@@ -83,8 +76,6 @@ test('a late read belongs to its visit even when the same board reopens', async 
       const first = new Response(new ReadableStream({ cancel() { discarded = true } }))
       const next = new Response('current')
       let current!: Promise<Response>
-      // The wire can resolve before the turn but resume after it. Only a
-      // completed handoff may win against cancellation by either owner.
       const end = Math.min(steps.indexOf('leave'), steps.indexOf('cancel'))
       const delivered = steps.indexOf('resume') < end
       for (const [at, step] of steps.entries()) {
@@ -105,8 +96,6 @@ test('a late read belongs to its visit even when the same board reopens', async 
   }
 })
 
-// A and B are echoes of the person's requests. A third request, from an
-// agent, must wait until both have finished, then get a turn of its own.
 type Echo = 'A' | 'B'
 type Step = Echo | `stop ${Echo}` | 'result'
 

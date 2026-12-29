@@ -1,9 +1,3 @@
-// One synchronous read of a native room, and the content hash of a record in it. Nothing a
-// client sends is trusted for concurrency checks: `meta` is client-writable and forgeable, so
-// an edit is guarded by the room's per-record change clock and a hash of the record's bytes.
-// Any human change, including an undo or redo that restores identical bytes, moves the room
-// clock, and clocks never run backwards within one room epoch.
-
 import { createHash } from 'node:crypto'
 import { assert } from '../shared/assert'
 
@@ -15,8 +9,6 @@ export type SceneRecord = {
 
 export type RoomDocument = { readonly state: SceneRecord; readonly lastChangedClock: number }
 
-// A synchronous read of one room. The next document change, from a page or a server
-// transaction, lands at `clock + 1`. `document_clock` is the last document change.
 export type RoomView = {
   readonly room_epoch: string
   readonly clock: number
@@ -25,9 +17,7 @@ export type RoomView = {
   readonly tombstones: ReadonlyMap<string, number>
 }
 
-// The subset of sync-core's `RoomSnapshot` a view reads, as `getCurrentSnapshot()` returns.
 export type RoomSnapshotLike = {
-  // Rooms saved by the earlier sync library also kept a clock that presence advanced.
   readonly clock?: number
   readonly documentClock?: number
   readonly documents: readonly { readonly state: unknown; readonly lastChangedClock: number }[]
@@ -37,7 +27,6 @@ export type RoomSnapshotLike = {
 export type RoomViewOutcome =
   { readonly ok: true; readonly view: RoomView } | { readonly ok: false; readonly reason: string }
 
-// Planning an edit indexes a whole room per request; this bounds that work to a few milliseconds.
 export const room_records_max = 20_000
 export const room_tombstones_max = 20_000
 export const room_epoch_pattern = /^[A-Za-z0-9_-]{1,64}$/
@@ -45,9 +34,6 @@ export const id_namespace_pattern = /^[a-z0-9]{8,32}$/
 export const record_hash_pattern = /^[0-9a-f]{64}$/
 const record_id_length_max = 256
 
-// Key order is not part of a record's meaning; sorting keys makes the hash independent of the
-// path that built the record. Keys are copied onto prototype-free objects, so a `__proto__` key
-// is ordinary data here.
 export function record_canonical(record: SceneRecord): string {
   const json = JSON.stringify(record, (_key, value: unknown) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return value

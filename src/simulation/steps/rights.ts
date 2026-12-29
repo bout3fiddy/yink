@@ -1,7 +1,3 @@
-// Somebody's right ends in the middle of what they do with it: the rest of a body is still to come,
-// a connection is about to open, an answer is awaited. From then on nothing of theirs is taken, and
-// nothing goes on with them.
-
 import { pick, pick_weighted } from '../outside/chance'
 import type { Prng } from '../prng'
 import type { Browser } from '../world/browser'
@@ -15,29 +11,22 @@ import { device_given_away } from './people'
 import { address_of } from './requests/other_ways'
 
 const acts_max = 6
-// How soon it ends, and how much later the last of a body comes than that.
 const ends_ms_max = 4000
 const later_ms = [2500, 9000] as const
-// Whatever was open is closed soon.
 const closed_ms_max = 20_000
 
 type Holder = {
   readonly browser: Browser
-  // What of theirs the right is for.
   readonly theirs: (asked: Recorded) => boolean
-  // Takes it from them. False when nobody knows whether it did.
   readonly takes: () => Promise<boolean>
 }
-// How often it is a guest whose time runs out by itself, and how often a clock is set until then.
 const time_over_chance = 0.2
 const clock_set_chance = 0.4
 const date_off_ms_max = 24 * 3600_000
 
-// Their page's own way to the computer hands over a body at once.
 const plain = ({ road_make, origin, program }: Browser) =>
   !program.gone && (road_make === null || !origin.startsWith('https:'))
 
-// The board a guest is let in to now, and until when.
 function guest_on(world: World, { person }: Browser): { board: string; until_ms: number } | null {
   const { board, until_ms } = person.rights.at(-1) ?? { board: 'none', until_ms: 0 }
   return person.allowed(board, world.clock.elapsed_ms()) ? { board, until_ms } : null
@@ -60,8 +49,6 @@ function guest_some(world: World, prng: Prng): Holder | null {
   }
 }
 
-// The same guest, just before their time is over: hours pass until then, in which somebody may set
-// the computer's clock. Nobody takes the right away.
 async function guest_until_over(
   world: World, prng: Prng, before_ms: number,
 ): Promise<Holder | null> {
@@ -80,7 +67,6 @@ async function guest_until_over(
     world.note(`the computer’s clock is ${mac.date_skew_ms} ms off now`)
   }
   await settled(world, left_ms - first_ms)
-  // They were sent away before that, or let in anew.
   if (guest_on(world, holder.browser)?.until_ms !== on.until_ms) return null
   return {
     ...holder,
@@ -100,7 +86,6 @@ async function holder_some(world: World, prng: Prng, before_ms: number): Promise
   }
   if (devices.length < 2) return null
   const browser = pick(prng, devices)
-  // The page on the computer’s own screen cannot do it: a paired device does.
   const by = pick(prng, devices)
   return {
     browser, theirs: ({ by, headers }) => by === world.you && headers.authorization === undefined,
@@ -113,8 +98,6 @@ async function holder_some(world: World, prng: Prng, before_ms: number): Promise
   }
 }
 
-// What goes on as the right ends, and what must have become of it a while after that. Null when
-// nobody knows whether it ended.
 type Act = { readonly check: (ended_ms: number | null) => void }
 
 function connects(world: World, { browser }: Holder, asked: Recorded): Act {
@@ -133,7 +116,6 @@ function connects(world: World, { browser }: Holder, asked: Recorded): Act {
   }
 }
 
-// A body whose last piece comes only after the right ended, and with it the words in it.
 function sends_late(
   world: World, prng: Prng, { browser }: Holder, asked: Recorded, ends_ms: number,
 ): Act {
@@ -142,7 +124,6 @@ function sends_late(
   const tried = `${address_of(asked)}, after the right ended`
   const made: Mark[] = []
   const text = Buffer.from(asked.body!).toString('latin1')
-  // Without an answer it is not known whether it was still in time, nor which board it makes.
   const body = marks.in(text).reduce((now, was) => {
     const mark = marks.make(was.kind, late, anywhere, clock.elapsed_ms() + ends_ms)
     mark.readers.add(browser.person)
@@ -161,7 +142,6 @@ function sends_late(
   }).then(({ ok, status }) => (answered = { ok, status, at_ms: clock.elapsed_ms() }))
   return {
     check: (ended_ms) => {
-      // All of it had come before that.
       if (ended_ms === null || whole_ms <= ended_ms) return
       for (const mark of made) mark.tried = tried
       if (answered === null || !answered.ok || answered.at_ms < whole_ms) return
@@ -174,7 +154,6 @@ function sends_late(
   }
 }
 
-// One that asks for something is awaited: what comes of it is looked at wherever words are told.
 function asks(_world: World, { browser }: Holder, asked: Recorded): Act {
   void browser.ask(asked.path)
   return { check: () => {} }
@@ -218,7 +197,6 @@ const ends: Step = {
     const ended_ms = world.clock.elapsed_ms()
     world.note(`${name} loses its right in the middle of ${acts.length} things: ${known}`)
     await settled(world, closed_ms_max)
-    // Without an answer nobody knows, and one that was started anew knows nothing of those before.
     for (const act of acts) act.check(known && world.server === server ? ended_ms : null)
   },
 }

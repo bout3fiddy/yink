@@ -1,6 +1,5 @@
 ------------------------ MODULE Outages ------------------------
 EXTENDS Naturals, FiniteSets
-\* Five failure ids, two slots. A second page can fail while a batch awaits its receipt.
 CONSTANT ClearNewFailures
 VARIABLES pending, flight, next, expired, online
 vars == <<pending,flight,next,expired,online>>

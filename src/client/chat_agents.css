@@ -1,6 +1,3 @@
-/* Start, end and answer the board's agents: the parts of the Paper design "Agents from the chat:
-   start, stop, end", in the chat's own tokens. */
-
 .chat__start {
   display: grid;
   gap: 14px;
@@ -19,7 +16,6 @@
   font: var(--text-body);
 }
 
-/* One starting: its chip, its ring turning, until it joins under the name it chose. */
 .chat__agent--joining {
   cursor: default;
 }
@@ -31,8 +27,6 @@
   margin-top: 6px;
 }
 
-/* Open, the plus turns into a cross on pale moss, as every open stone: pressed again, it puts
-   the offer away. */
 .chat__crew-button[aria-expanded='true'] {
   background-color: var(--moss);
   color: var(--green);
@@ -42,8 +36,6 @@
   transform: rotate(45deg);
 }
 
-/* On a phone held upright the offer is a sheet over the chat, put away from its tint, and the
-   plus stays a plus. */
 @media (max-width: 720px) and (min-height: 481px) {
   .chat__crew-button[aria-expanded='true'] {
     background-color: var(--blotter);
@@ -78,7 +70,6 @@
   font: var(--text-body);
 }
 
-/* Only the start picker scrolls within this limit. The chat list fills the whole pane. */
 .chat__start-sheet {
   max-height: 65dvh;
   overflow-y: auto;
@@ -89,8 +80,6 @@
   margin: 0;
 }
 
-/* 24 on every side, as a dialog has. Words ending a card are 44 tall, so they reach 12 into
-   its foot and 24 stands under what shows. */
 .chat__question > .chat__sheet-actions:last-child {
   margin-bottom: -12px;
 }
@@ -100,7 +89,6 @@
   font: var(--text-heading);
 }
 
-/* An agent's choices are words, the last the one to take, on the right as a sheet ends. */
 .chat__sheet-actions {
   display: flex;
   flex-wrap: wrap;
@@ -109,8 +97,6 @@
   margin-top: 6px;
 }
 
-/* What an agent asks before it acts: who and what, the command set as code, where, then the
-   choices, the one that lets it go on last. */
 .chat__question {
   display: grid;
   gap: 10px;
@@ -180,7 +166,6 @@
   color: var(--lead);
 }
 
-/* Who is here, and at the row's end the crew's buttons. */
 .chat__head-row {
   position: relative;
   display: flex;
@@ -201,8 +186,6 @@
   margin-top: 0;
 }
 
-/* An agent's name that can be held to bring up End: no callout or selection takes the press,
-   and it grows a little once the press is sure to be a hold. */
 .chat__agent {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -214,11 +197,6 @@
   transform: scale(1.06);
 }
 
-/* Offered agents, each in a place of its own: its mark, its name and what it is, then Start. */
-/* The agents to start, one row each on the sheet itself, parted by a hairline: the mark, the
-   name over the model it works with, and Start, a small disc with an arrow whose press reaches
-   past it. The model and thinking level open in green, and their choices
-   lie under the row, the mark's lane holding each one's tick, its name over what it is for. */
 .chat__start-places {
   display: grid;
   container: agents / inline-size;
@@ -260,7 +238,6 @@
   min-width: 0;
 }
 
-/* The name and where it runs keep a line each, cut short rather than wrapped. */
 .chat__start-name,
 .chat__start-line {
   max-width: 100%;
@@ -298,7 +275,6 @@
   font: var(--text-small);
 }
 
-/* Keep the level and its chevron intact. A model on its own has the full line. */
 .chat__start-picks {
   display: grid;
   grid-template-columns: minmax(var(--control), 1fr) max-content;
@@ -321,8 +297,6 @@
   font-weight: 400;
 }
 
-/* The phone sheet and the iPad popover both have narrow rows. Give the repeated
-   agent mark's space to the choices before shortening the thinking label. */
 @container agents (width < 25rem) {
   .chat__start-mark {
     display: none;
@@ -360,8 +334,6 @@
   padding: 0 2px 12px;
 }
 
-/* A model is a row of the list; its tick stands under the agent's mark, as the row reaches
-   into the margin by its own inset. */
 .chat__model {
   align-items: flex-start;
   gap: 14px;
@@ -413,14 +385,11 @@
   font: var(--text-small);
 }
 
-/* With no agent yet, the same rows stand where the chat would be. */
 .chat__start-offer {
   justify-self: stretch;
   text-align: left;
 }
 
-/* In a sheet from the foot of the chat the rows follow its heading straight on, each as wide
-   as the sheet, never wider. */
 .bottom-sheet__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -431,9 +400,6 @@
   margin: 0;
 }
 
-/* An earlier chat, carried on: in the field's own place and at its height, on the field's
-   blotter, one line saying who has left and the agent to add at its end, framed as the field
-   frames Send. */
 .chat__carry {
   display: flex;
   align-items: center;
@@ -462,7 +428,6 @@
   height: 28px;
 }
 
-/* Joining, its chip stands where the agent to add stood, on the blotter itself. */
 .chat__carry .chat__agent {
   order: 1;
   padding-right: 4px;

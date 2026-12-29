@@ -1,4 +1,3 @@
-// bun tests/rtc_frames.ts. Compare the actual Rust pipe with the browser's part codec.
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -43,7 +42,6 @@ function sizes() {
   return cases
 }
 
-// A repeatable body, different on each lane and across piece boundaries.
 function message(length: number, id: number) {
   if (length === 5) return frame_encode({ type: frame.end, id })
   let word = id
@@ -80,7 +78,6 @@ function differential() {
       hear(2, b[i]!)
       hear(1, line_ping)
     }
-    // The browser may fragment at any byte, even inside the relay header.
     hear(1, Uint8Array.of(1, board[0]!))
     for (const part of parts_cut(board.subarray(1))) hear(1, part)
   }
@@ -100,7 +97,6 @@ function mutations() {
         const mutated = Buffer.from(source)
         mutated[index] = mutated[index]! ^ bit
         if (index < 5) {
-          // A shorter declared part might be valid on its own. Only grow the declaration.
           if (index === 0 || mutated[index]! > source[index]!) check(mode, mutated, null)
         } else if (mode === 'cut') {
           check(mode, mutated, pipe(1, parts_cut(mutated.subarray(5))[0]!))

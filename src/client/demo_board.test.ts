@@ -1,6 +1,3 @@
-// A board kept as a file is read whole and checked before any of it is shown: nothing of a file
-// that fails is used, and a picture comes only from the board's own folder.
-
 import { expect, test } from 'bun:test'
 import type { TLAsset } from 'tldraw'
 import {

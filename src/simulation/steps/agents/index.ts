@@ -1,6 +1,3 @@
-// All that has to do with agents: their programs, their life, the commands they and the person run,
-// and what must hold of them.
-
 import { agents_install } from '../../agents/install'
 import { pages_told_check } from '../../agents/pages_told'
 import type { Kit } from '../../world/run'
@@ -37,6 +34,5 @@ export const agents_kit: Kit = {
     ...own_folder_steps, ...form_steps, ...turn_end_steps, ...name_steps,
     ...settings_from_steps, ...moment_steps, ...offered_steps,
   ],
-  // What becomes of those asked after a rest is looked at with all else.
   checks: [rest_check, agents_check, features_on, carried_check, shortened_check, pages_told_check],
 }

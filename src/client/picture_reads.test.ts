@@ -129,8 +129,6 @@ test('a browser read keeps its slot until the SDK can take the image', async () 
   turns.shift()!()
 })
 
-// An HTTP image may finish from cache within a microtask. The export library
-// still has to start its own read of the address. Simulate a whole page of hits.
 for (const safari of [false, true]) {
   const name = safari ? 'WebKit' : 'Chromium'
   test(name + ' holds local image slots through handoff, even from cache', async () => {
@@ -157,8 +155,6 @@ for (const safari of [false, true]) {
   })
 }
 
-// A local stage can keep exporting after its tab loses visibility. Even an already
-// requested paint may never run, or run much later when the tab is visible again.
 for (const safari of [false, true]) {
   const name = safari ? 'WebKit' : 'Chromium'
   test(name + ' still loads pictures if painting stops between two cached reads', async () => {
@@ -182,8 +178,6 @@ for (const safari of [false, true]) {
     const late = frames.splice(0)
     const until = clock.now_ms() + 500
     for (let i = 0; i < slots; i++) expect(clock.run_next(until)).toBe(true)
-    // Handoffs can wake together. The second local file still waits
-    // for the first transfer, even if it is already in cache.
     expect(starts).toEqual(urls.slice(0, slots + 1))
     await microtasks_drain()
     expect(starts).toEqual(urls.slice(0, 2 * slots))
@@ -230,8 +224,6 @@ for (const hidden of [true, false]) {
   }
 }
 
-// A real stage stalled with the first chat body and two pictures outstanding.
-// Mix the queues in both orders. The phone's direct line has its own budget.
 for (const safari of [false, true]) {
   const name = safari ? 'WebKit' : 'Chromium'
   test(name + ' shares local chat, photos, stills and the page list through the body', async () => {

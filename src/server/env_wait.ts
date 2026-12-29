@@ -1,6 +1,3 @@
-// A wait a journey may shorten, read from the environment the board was started with. Anything
-// but a whole number of milliseconds within the bound leaves the wait as it is.
-
 import { assert } from '../shared/assert'
 
 export function env_ms(name: string, fallback: number, min: number): number {

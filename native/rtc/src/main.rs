@@ -1,4 +1,3 @@
-//! One admitted WebRTC meeting per process. No board files or tokens.
 #![forbid(unsafe_code)]
 mod checks;
 #[cfg(test)]
@@ -31,12 +30,8 @@ use webrtc::{
 
 const QUEUE_MESSAGES_MAX: usize = 128;
 const BUFFER_BYTES_MAX: usize = 8 * 1024 * 1024;
-// How often the paths to a page are tried while none is chosen. The page often finds its own
-// places a moment after our first try, and nothing is secured until the next: the library's
-// 200 ms was most of a phone's wait at home. The tries last 1.4 s in all, as they did.
 const CHECK_EVERY: Duration = Duration::from_millis(50);
 const CHECKS_MAX: u16 = 28;
-// Match direct.ts: a slow STUN lookup yields the host candidates, then rests.
 const GATHER_MAX: Duration = Duration::from_secs(2);
 const OPERATION_MAX: Duration = Duration::from_secs(5);
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -56,7 +51,6 @@ struct Inbox {
 }
 
 impl Inbox {
-    // A callback must never block the peer's own receiver waiting for capacity.
     fn post(&self, input: Input) {
         if self.tx.try_send(input).is_err() {
             self.failed.send_replace(true);
@@ -78,8 +72,6 @@ impl PeerConnectionEventHandler for Handler {
     }
 
     async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
-        // The router can map a port as soon as the first IPv4 reflexive address
-        // is known. A quiet second interface must not hold that answer back.
         let place = event.candidate;
         if place.typ == RTCIceCandidateType::Srflx
             && place.address.parse::<std::net::Ipv4Addr>().is_ok()
@@ -89,8 +81,6 @@ impl PeerConnectionEventHandler for Handler {
     }
 
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
-        // A phone can recover from Disconnected. Only the transport's final states
-        // retire the meeting, even if its data channel never reports a close.
         if matches!(
             state,
             RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
@@ -128,8 +118,6 @@ async fn read_channel(inbox: Inbox, lane: Lane, channel: Channel) -> Result<()> 
     Err("channel lost".into())
 }
 
-// A full inbox leaves at most one more frame in this thread. The process owns
-// the blocking stdin thread so a pipe read cannot hold up runtime shutdown.
 fn read_parent(tx: mpsc::Sender<Input>, mode: wire::Mode) {
     let mut pipe = io::stdin().lock();
     loop {
@@ -165,7 +153,6 @@ struct Session<'a> {
     line: wire::Line,
     channels: [Option<Channel>; 2],
     peer: &'a dyn PeerConnection,
-    // State admits each lane once. Dropping the session aborts both readers.
     readers: JoinSet<Result<()>>,
     inbox: Inbox,
     gather: watch::Receiver<bool>,
@@ -238,7 +225,6 @@ impl Session<'_> {
                 }
             }
             (Effect::Ice, _) => {
-                // One unsupported candidate need not strand other paths (direct.ts).
                 if let Ok(ice) = network::trickle(&body) {
                     let _ = self.peer.add_ice_candidate(ice).await;
                 }
@@ -288,14 +274,11 @@ async fn serve(
 
 #[tokio::main(worker_threads = 2)]
 async fn main() -> std::process::ExitCode {
-    // Third-party parse errors can include the entire source line.
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args == ["--check"] {
         println!("yink-rtc-1");
         return std::process::ExitCode::SUCCESS;
     }
-    // A panic in a third-party parser must not print its input or leave a
-    // partially live worker behind. The parent owns cleanup on any exit.
     std::panic::set_hook(Box::new(|_| std::process::exit(1)));
     if run(&args).await.is_err() {
         eprintln!("RTC peer failed");
@@ -309,10 +292,7 @@ fn settings() -> SettingEngine {
         .with_multicast_dns_mode(MulticastDnsMode::Disabled)
         .with_ice_connection_attempts(Some(CHECK_EVERY), Some(CHECKS_MAX))
         .with_sctp_max_message_size(SctpMaxMessageSize::Bounded(wire::PART_BYTES_MAX as u32))
-        // Browsers allocate either even or odd stream numbers for our two channels.
         .with_sctp_max_inbound_streams(4)
-        // Keep live edits moving through a picture backlog. A missing final datagram
-        // has no later sequence gap to report, so also probe for tail loss.
         .with_sctp_weighted_fair_queueing(true)
         .with_sctp_rack_tlp(true)
         .build()
@@ -337,8 +317,6 @@ async fn run(args: &[String]) -> Result<()> {
         .with_handler(Arc::new(handler))
         .with_configuration(network.configuration())
         .with_udp_addrs(network.addresses()?)
-        // try_send accounts for the incoming body under the channel lock. The pipe
-        // rejects any single message larger than a part, including on an empty lane.
         .with_data_channel_send_buffer_limit(BUFFER_BYTES_MAX);
     let peer = timeout(OPERATION_MAX, builder.build()).await??;
     std::thread::Builder::new()

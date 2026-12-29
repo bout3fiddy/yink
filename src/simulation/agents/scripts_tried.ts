@@ -1,8 +1,3 @@
-// Programs for shapes, tried before they are put on a board. Half of them are those an agent puts
-// on boards, tried with the drawing that is there and the touches of a hand. The others are made
-// of doings whose outcome is known beforehand, by what the help says of each, so that all that the
-// try tells of them can be compared.
-
 import {
   script_edits_burst_max, script_edits_per_second, script_text_length_max,
 } from '../../shared/board_script'
@@ -17,12 +12,10 @@ type Touch = { at: number; tap?: unknown; drag?: Json }
 type Line = { readonly ms: number; readonly text: string }
 
 const id = (name: string) => `shape:new-${name}`
-// One inside a group, one that is locked, and one that carries the program.
 const shape_names = ['own', 'one', 'group', 'inside', 'locked']
 const page = { id: 'page:page', typeName: 'page', name: 'Page 1', index: 'a1', meta: {} }
 const phases = ['start', 'move', 'move', 'end', 'cancel']
 
-// What of a drawing a program changed, for the screen it runs on or for all.
 class Drawn {
   readonly there = new Set(shape_names)
   readonly hidden = new Set<string>()
@@ -44,7 +37,6 @@ class Drawn {
     this.calls.push({ ms, text: JSON.stringify([kind, ...about]) })
   }
 
-  // An edit is made whole or not at all, and only so many in a while.
   edit(ms: number, names: readonly string[], remove: boolean, add: number): void {
     const earned = (ms - this.edited_ms) * script_edits_per_second / 1000
     this.tokens = Math.min(script_edits_burst_max, this.tokens + earned)
@@ -59,7 +51,6 @@ class Drawn {
     if (remove) for (const one of names) this.there.delete(one)
     if (remove && names.includes('group')) this.there.delete('inside')
     this.added += add
-    // The scene is told once the changes have settled.
     this.scenes.push({ ms: ms + 60, text: `scene ${this.there.size + this.added}` })
   }
 }
@@ -122,7 +113,6 @@ const doings: readonly (readonly [Doing, number])[] = [
   edit({ update: [{ id: '${id('one')}', y: at }] })
 }`
   }, 1],
-  // Not what the help says a screen takes: told as refused, and the program goes on.
   [(prng, _, drawn) => {
     drawn.refused += 1
     return pick(prng, [
@@ -157,7 +147,6 @@ type Plan = { source: string; touches: Touch[]; seconds: number; drawn: Drawn
 
 function plan_made(prng: Prng): Plan {
   const drawn = new Drawn()
-  // Never the very moment of a picture, which may count as before the end or after.
   const hundredths = pick(prng, [51, 201, 501, 1201])
   const seconds = hundredths / 100
   const ended = pick(prng, [null, null, 'end', 'failed'] as const)
@@ -166,7 +155,6 @@ function plan_made(prng: Prng): Plan {
   const moments = Array.from({ length: prng.between(1, 25) }, () => prng.below(hundredths))
   for (const moment of [...new Set(moments)].sort((a, b) => a - b)) {
     const ms = moment * 10 + 3
-    // What was to come after the end does not.
     const heard = ms < ended_ms ? drawn : new Drawn()
     if (prng.chance(0.4)) {
       touches.push(touch_made(prng, ms, heard))
@@ -186,10 +174,8 @@ function plan_made(prng: Prng): Plan {
   return { source: lines.join('\n'), touches, seconds, drawn, ended, ended_ms }
 }
 
-// What goes on by itself, by the clock or with each picture the screen draws.
 function beat_made(prng: Prng, drawn: Drawn, ended_ms: number): string {
   if (prng.chance(0.5)) {
-    // Which comes first is open where the last beat and the end are at the same moment.
     let every_ms = prng.between(2, 40) * 10
     while (ended_ms % every_ms === 0) every_ms += 10
     for (let ms = every_ms; ms <= ended_ms; ms += every_ms) drawn.call(ms, 'choose', 'step', 'on')
@@ -207,14 +193,12 @@ requestAnimationFrame(draw)`
 const in_order = (lines: readonly Line[]) =>
   lines.map(({ ms, text }) => `${String(ms).padStart(6)} ${text}`).sort()
 
-// Each call in the words of `Drawn.call`.
 function call_told({ ms, kind, ...rest }: Json): Line {
   const about = kind === 'edit' ? [rest.result?.ok] : kind === 'tone' ? [rest.tone?.hz]
     : Object.values(rest)
   return { ms, text: JSON.stringify([kind, ...about]) }
 }
 
-// Of two lists, only what one of them has.
 function apart(is: unknown, due: unknown): string {
   if (!Array.isArray(is) || !Array.isArray(due)) return `is ${quoted(is)}, due ${quoted(due)}`
   const more = is.filter((one) => !due.includes(one))
@@ -272,15 +256,12 @@ export function script_known(given: Given): Made {
       '--touches', put('touches', plan.touches), `--seconds=${plan.seconds}`, '--json'],
     works: false,
     judge: (told, code) => {
-      // With its folder renamed meanwhile, the files are elsewhere. A try needs a program of its
-      // own, which the computer may refuse to start.
       if (file_text(given.world, scene_file) === null) return
       if (refused_ms.length === refused_before) plan_judged(given, plan, told, code)
     },
   }
 }
 
-// One of those agents put on boards, laid over the drawing of the board.
 export async function script_real(given: Given): Promise<Made | null> {
   const { prng, board, world } = given
   const read = await given.ask(['whiteboard-scene', ...bind(given), '--json'])

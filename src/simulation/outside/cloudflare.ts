@@ -1,7 +1,3 @@
-// As much of Cloudflare as Yink's two Workers use: a program that answers what is asked of its
-// names, objects that live once each, keep a little, and sleep with their connections open while
-// nothing happens, and a store of values by key that others see a little later.
-
 import { assert } from '../../shared/assert'
 import type { Pack } from '../yink/pack'
 import type { Computer } from './computer'
@@ -9,7 +5,6 @@ import type { ServerSocket } from './network'
 import type { Program } from './program'
 
 type Message = string | ArrayBuffer
-// What Yink's object is to the runtime.
 type RoomObject = {
   fetch(request: Request): Promise<Response>
   webSocketMessage(ws: End, message: Message): Promise<void>
@@ -20,7 +15,6 @@ type Worker = { fetch(request: Request, env: unknown): Promise<Response> }
 const sleeps_after_ms = 10_000
 const seen_elsewhere_ms_max = 60_000
 
-// Values by key. One just written is there at once for whoever wrote it, for others after a while.
 export class Store {
   private readonly values = new Map<string, {
     value: string | ArrayBuffer; writer: string; ends_ms: number; seen_ms: number
@@ -52,12 +46,10 @@ export class Store {
   }
 }
 
-// One end of a pair of live connections. What one end sends, the other hears.
 class End {
   static readonly OPEN = 1
   readyState = 0
   other: End | null = null
-  // The visitor this end speaks to, once its connection is there.
   visitor: ServerSocket | null = null
   room: Room | null = null
   tags: readonly string[] = []
@@ -89,7 +81,6 @@ class End {
     this.other!.visitor?.close(code, reason)
   }
 
-  // The visitor's connection is there.
   joined(visitor: ServerSocket): void {
     this.visitor = visitor
     const inside = this.other!
@@ -98,8 +89,6 @@ class End {
   }
 }
 
-// One object by its name. It is made when it is asked something, and forgotten while nothing goes
-// on: what it keeps and its connections stay.
 class Room {
   private object: RoomObject | null = null
   private ready: Promise<void> = Promise.resolve()
@@ -111,7 +100,6 @@ class Room {
 
   constructor(private readonly edge: Edge) {}
 
-  // Looked at when it is asked something, not on a clock of its own: nobody sees the difference.
   private woken(): RoomObject {
     const now_ms = this.edge.now_ms()
     if (this.busy === 0 && now_ms - this.last_ms >= sleeps_after_ms) this.object = null
@@ -159,7 +147,6 @@ class Room {
   }
 
   heard(end: End, message: string | Uint8Array): void {
-    // Answered without waking it.
     if (this.answers !== null && message === this.answers.request) {
       return end.send(this.answers.response)
     }
@@ -175,7 +162,6 @@ class Room {
       }))
   }
 
-  // Its place is given to a new copy of the program: every connection breaks off.
   restarted(): void {
     this.object = null
     for (const end of this.ends.splice(0)) {
@@ -190,13 +176,11 @@ export type EdgeOptions = {
   readonly computer: Computer
   readonly pack: Pack
   readonly env: Record<string, unknown>
-  // The object's class among what the pack gives, and the name the Worker finds it by.
   readonly object?: { readonly class: string; readonly binding: string }
 }
 
 const far_file = (name: string) => `/cloudflare/${name}`
 
-// One Worker, on a computer of its own that everybody reaches.
 export class Edge {
   private readonly rooms = new Map<string, Room>()
   private program: Program | null = null
@@ -221,7 +205,6 @@ export class Edge {
     this.program = computer.start(far_file(name), [], { name })
   }
 
-  // A new copy of it is put in place, as when it is published anew.
   restart(): void {
     for (const room of this.rooms.values()) room.restarted()
     this.program?.finish({ code: 0, signal: null, error: null })
@@ -234,12 +217,10 @@ export class Edge {
     return new made(state, { ...env, ...this.bindings() })
   }
 
-  // What an object throws ends that one event.
   apart(work: Promise<unknown>): void {
     void work.catch((error: unknown) => this.said(error))
   }
 
-  // Errors it met, for whoever looks on.
   on_error: ((error: unknown) => void) | null = null
   private said(error: unknown): void {
     if (this.program !== null && !this.program.gone) this.on_error?.(error)
@@ -262,7 +243,6 @@ export class Edge {
 
   private serve(program: Program): void {
     const { computer, pack, env } = this.options
-    // It goes on after an error nobody caught. That a visitor broke off is none.
     for (const kind of ['unhandledRejection', 'uncaughtException']) {
       program.on(kind, (error) => {
         if ((error as Error | null)?.name !== 'AbortError') this.said(error)
@@ -305,7 +285,6 @@ export class Edge {
   }
 }
 
-// An answer that opens a live connection has a status that plain ones may not have.
 class FarResponse extends Response {
   readonly end?: End
 

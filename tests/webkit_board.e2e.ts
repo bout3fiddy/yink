@@ -1,8 +1,3 @@
-// The board in the iPad's own engine. WebKit has no way to press a synthetic Pencil, so this
-// journey draws there with the mouse, and judges what the engine painted:
-// ink appears, Undo and Redo repaint it, and a crop encoded by this engine's canvas is accepted
-// by the board and reaches the agent. It also runs in Chromium, which must agree.
-
 import { expect, test, type Page } from './journey'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -18,7 +13,6 @@ import {
   stroke,
 } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const from = { x: 240, y: 420 }
@@ -33,7 +27,6 @@ async function drag(page: Page, start: typeof from, end: typeof from) {
   await page.mouse.up()
 }
 
-// How much of the stroke's place is as dark as ink, on the screen as it was painted.
 const inked = async (page: Page) =>
   ink_in(await pixels_read(page, 5000), around, 90).dark_count
 
@@ -44,12 +37,8 @@ test('ink is painted and repainted, and a crop of it reaches the agent', async (
   await board_from_qr(browser, async ({ ipad, bound, root }) => {
     expect(await inked(ipad)).toBe(0)
 
-    // The same board is painted the same each time, so ink can be counted to the pixel. The
-    // paper's lines once lay across two pixels, which WebKit painted one way or the other, and
-    // an edge pixel of the ink over one went with them (`grid_tile` in dot_grid.ts).
     expect(await paint_drift(ipad, 6, 5000)).toBeLessThanOrEqual(1)
 
-    // Chromium's emulated iPad draws only with a Pencil, which only Chromium can press.
     if (browserName === 'chromium') await stroke(ipad, from, { x: 30, y: 27 })
     else await drag(ipad, from, to)
 
@@ -73,8 +62,6 @@ test('ink is painted and repainted, and a crop of it reaches the agent', async (
     await send_button(ipad).click()
     await field_holds(field(ipad), '')
 
-    // An engine that draws squircles gives them a longer radius; one that does not, as the
-    // iPad's, must be left the round corners, never a long radius drawn as an arc.
     const squircle = await ipad.evaluate(() => CSS.supports('corner-shape', 'squircle'))
     const turned = (selector: string) =>
       ipad.locator(selector).last().evaluate((shape) => getComputedStyle(shape).borderTopLeftRadius)
@@ -89,7 +76,6 @@ test('ink is painted and repainted, and a crop of it reaches the agent', async (
     const png = fs.readFileSync(out)
     expect(createHash('sha256').update(png).digest('hex')).toBe(event.crop.sha256)
 
-    // The picture the agent holds shows the stroke.
     const dark = await ipad.evaluate(async (base64) => {
       const image = new Image()
       image.src = `data:image/png;base64,${base64}`

@@ -1,6 +1,3 @@
-// A chart in an answer: the canvas's own plots (data_plot_marks.tsx), fed by the numbers the
-// answer holds in place of a query. A mouse at rest or a tap reads the nearest mark.
-
 import './data_plot.css'
 import { useMemo, useState } from 'react'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
@@ -8,7 +5,6 @@ import { forms_plain, type Drawn, type Readout } from './data_plot_marks'
 import type { PartProps, Tone } from './visual_catalog'
 import { use_width } from './visual_width'
 
-// Ours first, then ink and stone: rosehip marks trouble, so it is only ever asked for.
 const tones: readonly Tone[] = ['green', 'ink', 'quiet', 'blue', 'amber', 'ink']
 const chart_h = 220
 

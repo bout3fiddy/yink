@@ -1,9 +1,3 @@
-// What the owner sees of guests. The invite: its code to scan or type, how long it works, who
-// is at the door and who is in. Who is here, in a line under the chat's head. A guest's words
-// for an agent, waiting in the agent's chat as the guest's own message, until the owner sends
-// them on. The people's chat is a chat of the list (`people_chat.tsx`). The approved Paper
-// design "Redesign, gently rounded (12 Dec)".
-
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   invite_ttl_ms,
@@ -39,12 +33,8 @@ type InviteSheetProps = {
   onClose: () => void
 }
 
-// What the owner is asked about: one guest to remove, or the room to end.
 type Asking = GuestListed | 'room'
 
-// The invite, and what it asks before a guest is removed or the room is ended, as the board
-// asks before a board is deleted: beside the invite, not in it, so the invite hears neither
-// the question's Escape nor its presses.
 export function InviteSheet(props: InviteSheetProps) {
   const [asking, asking_set] = useState<Asking | null>(null)
   return (
@@ -65,7 +55,6 @@ export function InviteSheet(props: InviteSheetProps) {
   )
 }
 
-// The question, in the words the owner reads, and the press that does it.
 const asked = (asking: Asking) =>
   asking === 'room'
     ? {
@@ -75,10 +64,6 @@ const asked = (asking: Asking) =>
       }
     : { title: `Remove ${asking.name}?`, said: 'They leave this board at once.', action: 'Remove' }
 
-// The invite: the code on its own side, to scan or type; the people on the other. On a phone
-// the two stand one above the other, in a sheet from the foot of the screen. The code comes a
-// moment after the sheet, and people knock and come in while it is open: each side grows to
-// what it holds rather than jumping.
 function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void }) {
   const { board_title, invite, knocks, guests, error, ask, onClose } = props
   const minted = useRef(false)
@@ -166,8 +151,6 @@ function people_words_back(came: HTMLElement | null): void {
     plain_text_focus(field)
 }
 
-// The code, crisp, inside green crop marks on white; under it the same code as words, how long
-// it works, and what can be done with it.
 function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => void }) {
   const [copied, copied_set] = useState(false)
   const modules = useMemo(() => qr_modules(invite.url), [invite.url])
@@ -201,7 +184,6 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
 }
 
 
-// How long the code still works, as a thin bar that empties and the minutes left.
 function TimeLeft({ expires_ms }: { expires_ms: number }) {
   const [now_ms, now_set] = useState(() => Date.now())
   useEffect(() => {
@@ -303,7 +285,6 @@ function InTheRoom({
   )
 }
 
-// A person's initial in a disc: a guest's in slate, the owner's in moss, as their words are.
 export function PersonDisc({ name, owner = false }: { name: string; owner?: boolean }) {
   return (
     <span className="mp-disc" data-owner={owner} aria-hidden="true">
@@ -319,7 +300,6 @@ type LineProps = {
   onAdmit: (id: string) => void
 }
 
-// Who is here, under the chat's head in every chat: a knock first, since it waits.
 export function GuestsLine({ guests, knocks, onManage, onAdmit }: LineProps) {
   const knock = knocks[0]
 
@@ -362,8 +342,6 @@ type Decide = (
   edited?: string,
 ) => Promise<string | null>
 
-// A guest's words for an agent, waiting in the agent's chat as the guest's message: frozen as
-// they sent them, seen by no agent until the owner sends them on.
 export function GuestAsks(props: {
   drafts: readonly GuestDraftView[]
   onDecide: Decide
@@ -462,8 +440,6 @@ type RoomProps = {
   onPost: (text: string) => Promise<string | null>
 }
 
-// The owner's people's chat, for the list of chats: there once a guest has knocked, come in or
-// said something, and not before.
 export function people_room(props: RoomProps): PeopleRoom | undefined {
   const { messages, guests, knocks } = props
 
@@ -487,7 +463,6 @@ export function people_room(props: RoomProps): PeopleRoom | undefined {
     last: last ? `${last.author_name}: ${last.text}` : null,
     at_ms: last?.created_at_ms ?? null,
     unread: props.open ? 0 : Math.max(0, heard - props.seen),
-    // Nobody at the door, no line: the fold shuts with its words still in it.
     line:
       guests.length > 0 || knocks.length > 0 ? (
         <GuestsLine
@@ -510,8 +485,6 @@ export function people_room(props: RoomProps): PeopleRoom | undefined {
   }
 }
 
-// While the chat is put away, who is at the door or here, in one stone at the top of the board
-// that opens the invite.
 export function GuestsStone(props: {
   guests: readonly GuestListed[]
   knocks: readonly KnockListed[]

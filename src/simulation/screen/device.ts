@@ -1,6 +1,3 @@
-// A browser with pages in it, as a person has it in their hands: its size, which page is on the
-// screen, and what the browser keeps and allows.
-
 import type { Job } from '../outside/clock'
 import type { Browser, BrowserKind } from '../world/browser'
 import type { World } from '../world/world'
@@ -22,10 +19,8 @@ const sizes: Record<BrowserKind, Size> = {
   mac: { width: 1440, height: 900 },
 }
 
-// A page on a lit screen asks after everything each second, which costs.
 const dark_touch_ms = 90_000
 const dark_mac_ms = 2 * 60_000
-// How many people ask their device for less motion.
 const still_chance = 0.2
 
 export type Allowed = 'granted' | 'denied' | 'prompt'
@@ -36,37 +31,27 @@ export class Device {
   readonly tabs: Tab[] = []
   readonly local
   size: Size
-  // The tab on the screen, and whether the screen shows the browser at all.
   shown: Tab | null = null
   awake = true
   online = true
-  // The page that is told it is hidden as it closes.
   leaving: Page | null = null
-  // Scripts the browser has already, by address: their names change with what is in them.
   readonly scripts = new Set<string>()
   clipboard = ''
-  // How often a page of it kept something there.
   kept_count = 0
   readonly microphone: Microphone
   microphone_allowed: Allowed = 'prompt'
   notifications: Allowed = 'prompt'
 
   readonly databases: Databases = new Map()
-  // What the site runs in this browser between its pages and the network.
   readonly site_worker: SiteWorker
 
-  // Whether somebody's hand is at it: there is one mouse, and one person at a time.
   hand = false
 
-  // Whether the person asked for less motion, and how they answer when a page asks them.
   readonly still: boolean
   agrees = true
-  // How often it tells of a touch otherwise than it should.
   readonly faults_share: number
 
-  // When somebody last pressed or wrote on any of its pages.
   touched_ms = Number.NEGATIVE_INFINITY
-  // When it was last touched. Left alone, its screen goes dark by itself.
   private used_ms = 0
   private dark_job: Job | null = null
 
@@ -95,7 +80,6 @@ export class Device {
     const wait_ms = Math.max(0, dark_ms - this.world.clock.elapsed_ms())
     this.dark_job = this.world.clock.after(wait_ms, null, () => {
       this.dark_job = null
-      // Whoever has it in their hand looks at it, and keeps it alight.
       if (this.hand) this.used_ms = this.world.clock.elapsed_ms()
       if (this.used_ms + (this.touch ? dark_touch_ms : dark_mac_ms) >
         this.world.clock.elapsed_ms()) return this.dark_plan()
@@ -103,7 +87,6 @@ export class Device {
     })
   }
 
-  // Asleep with its whole system, as a run has it now and then.
   get asleep(): boolean {
     return this.browser.computer.asleep_until_ms > this.world.clock.elapsed_ms()
   }
@@ -116,8 +99,6 @@ export class Device {
     return this.browser.kind !== 'mac'
   }
 
-  // As browsers have it: a page that came over plain http from another computer is given no
-  // microphone, clipboard, worker or key.
   get secure(): boolean {
     const { protocol, hostname } = new URL(this.browser.origin)
     return protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1'
@@ -149,18 +130,15 @@ export class Device {
     this.tab_drop(tab)
   }
 
-  // Its browser ended with the page in it, and tells it nothing.
   tab_drop(tab: Tab): void {
     this.tabs.splice(this.tabs.indexOf(tab), 1)
     if (this.shown === tab) this.change(() => (this.shown = this.tabs.at(-1) ?? null))
   }
 
-  // Another app in front, or the screen off.
   awake_set(awake: boolean): void {
     this.change(() => (this.awake = awake))
   }
 
-  // Changes what is on the screen, and tells each page that came or went.
   private change(run: () => void): void {
     const before = new Set(this.pages.filter((page) => this.shows(page)))
     run()
@@ -177,7 +155,6 @@ export class Device {
     }
   }
 
-  // Turned in the hand, or a window drawn larger.
   size_set(size: Size): void {
     this.size = size
     for (const page of this.pages) {
@@ -190,7 +167,6 @@ export class Device {
     }
   }
 
-  // A change of what is kept, told to the browser's other pages.
   stored(by: Page, key: string | null, was: string | null, is: string | null): void {
     this.kept_count += 1
     if (key !== null && is !== null) by.kept.add(key)

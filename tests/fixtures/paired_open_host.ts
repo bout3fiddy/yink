@@ -1,8 +1,3 @@
-// A board on loopback for tests/paired_open.e2e.ts, with a small board and one shaped like the
-// person's large ones (real_board.ts). Its relay listener stands behind a handshake stand-in, so
-// a phone pairs, meets this process and opens boards over its real WebRTC channels, as away.
-// Prints one line of JSON once listening: the boards, the home address, the handshake address
-// and a pairing code.
 import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -27,7 +22,6 @@ import { port_free } from '../board_child'
 import { handshake_stand_in } from '../handshake_stand_in'
 import { real_board_payload, real_pages } from './real_board'
 
-// A board of one page and a line of text, `small-0-0`, to tap away to.
 function small_payload(): string {
   const page = PageRecordType.createId('page')
   const records: TLRecord[] = [
@@ -61,7 +55,6 @@ function small_payload(): string {
   })
 }
 
-// A live dashboard: a block whose words are the feed's, and one of a kind made after this app.
 function dashboard_payload(): string {
   const small = JSON.parse(small_payload()) as { documents: { state: TLRecord }[] }
   const block = (id: string, y: number, widget: object) => {
@@ -155,7 +148,6 @@ const relay_start = (static_files = common.static_files) =>
     ...common, static_files, handshake_origin: () => handshake, relay_origin: handshake,
   })
 let relay = await relay_start()
-// The same app as a newer build would be: its page names one more file.
 function newer_files() {
   const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
   const files = new Map(common.static_files)
@@ -180,8 +172,6 @@ console.log(
   }),
 )
 
-// What home_open.e2e.ts does to the computer, said on this process's input, each answered by
-// a line: it turns its devices away, the way to it goes and comes back, or it takes a newer build.
 const done: Record<string, () => void | Promise<void>> = {
   unpair: () => devices.forget_all(),
   away: () => fronted.stop(),

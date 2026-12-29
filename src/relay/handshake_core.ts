@@ -1,11 +1,3 @@
-// The blind rendezvous worker's judgement, with no clock, network, storage or device list of its
-// own: what a visitor may ask for, and what each frame from the Mac means. Cloudflare's part
-// (worker.ts) turns requests and sockets into calls here, and does what comes back. The Mac alone
-// judges every device and pairing code; a Mac that breaks the rules of its frames is cut off.
-// Every handshake server is an address under yink.app, where a page or a script runs as the site's
-// own: so the handshake server serves the app's pages and files itself, from the copy of the build
-// the Mac names (app_pack.ts), and of a Mac's answers lets through only data, which nothing runs.
-
 import { handshake_carries } from '../shared/handshake_carries'
 import type { App } from '../shared/app_pack'
 import { assert } from '../shared/assert'
@@ -38,7 +30,6 @@ export type Visit = {
   readonly body: boolean
   readonly ip: string
   readonly origin: string | null
-  // Whether the browser is opening it as a page, or in a frame, rather than fetching it.
   readonly navigates: boolean
 }
 
@@ -61,13 +52,8 @@ export type HandshakeAction =
   | { kind: 'shut'; id: number; code: number; reason: string }
   | { kind: 'drop_mac'; reason: string }
   | { kind: 'mac_keep'; state: MacState }
-  // The Mac answered a page: the handshake server shows the app's own, with the device's cookie if
-  // it set one.
   | { kind: 'page'; id: number; status: number; cookie: string | null }
 
-// What a visitor asks for: the app's page, one of its files, the board's data, or a live
-// connection. Only the last two are the Mac's to answer; a page goes by the Mac only for its
-// word on the device, which pairs there.
 export type Route = 'page' | 'file' | 'data' | 'live'
 
 type LiveHeld = Live & { lost?: boolean }
@@ -77,8 +63,8 @@ type Http = {
   page: boolean
   answering: boolean
   uploading: boolean
-  send_credit: number // pieces the handshake server may still send the Mac
-  recv_room: number // pieces the Mac may still send the handshake server
+  send_credit: number
+  recv_room: number
 }
 
 export const nothing_here: Refusal = { status: 404, words: 'Nothing here.' }
@@ -100,9 +86,6 @@ export const mac_outdated: Refusal = {
     'and this computer runs a version from before.',
 }
 
-// What a handshake server holds of live messages its Mac has begun and not finished, over all of
-// them: two boards at their largest. Cloudflare may run other people's handshake servers in the
-// same memory.
 const live_held_bytes_max = 2 * live_message_bytes_max
 const epoch_max = 0xffff
 const seq_max = 0xffff
@@ -144,9 +127,6 @@ export class HandshakeCore {
     assert(https_origin, 'the handshake server has its own origin')
   }
 
-  // After the handshake server slept: the live connections still open, and the Mac socket state
-  // (its build and stream-id epoch). Waking advances the epoch past any surviving stream so
-  // post-sleep streams never collide with in-flight work on the Mac.
   restore(
     live: readonly number[],
     mac: boolean,
@@ -210,12 +190,10 @@ export class HandshakeCore {
     return stream?.kind === 'live' && stream.parts.length > 0
   }
 
-  // The build the Mac connected now runs, once it has said.
   get app_running(): App | null {
     return this.binding.phase === 'bound' ? this.binding.app : null
   }
 
-  // A Mac came: any streams of one before it end, unanswered, and it says its build anew.
   mac_open(): HandshakeAction[] {
     const actions = this.all_failed()
     this.binding = { phase: 'bound', app: null }
@@ -233,14 +211,11 @@ export class HandshakeCore {
     return actions
   }
 
-  // A visitor at the handshake server: refused, given one of the app's files, or passed as a
-  // stream to the Mac, which alone judges devices and pairing codes.
   visit(v: Visit): VisitResult {
     const writes = v.websocket || (v.method !== 'GET' && v.method !== 'HEAD')
 
     if (v.path.startsWith('/.relay')) return { refused: nothing_here }
 
-    // A page elsewhere may not write here, nor open a live connection, with this device's key.
     if (writes && v.origin !== this.own_origin) return { refused: nothing_here }
 
     if (!methods.some((method) => method === v.method)) return { refused: not_allowed }
@@ -251,14 +226,12 @@ export class HandshakeCore {
 
     if (route === null) return { refused: not_allowed }
 
-    // The board's data is fetched by its page, never opened as one: a page shows only the app.
     if (route === 'data' && v.navigates) return { refused: nothing_here }
 
     if (this.binding.phase === 'waiting') return { refused: mac_away }
 
     const app = this.binding.app
 
-    // A Mac that meets its devices itself is asked for its board by them, never through here.
     const board = route === 'data' || route === 'live'
     const direct = app?.direct === true || (app === null && this.direct_seen)
     if (board && direct && (v.websocket || !handshake_carries(v.method, v.path))) {
@@ -311,7 +284,6 @@ export class HandshakeCore {
     return id
   }
 
-  // A piece of a visitor's body, read after a pull.
   visitor_piece(id: number, bytes: Uint8Array): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http' || !stream.uploading) return []
@@ -330,8 +302,6 @@ export class HandshakeCore {
     return [mac({ type: frame.end, id })]
   }
 
-  // The visitor went away before the answer ended, or closed its live connection.
-  // Removing a live stream always closes its socket too so no socket outlives its stream.
   visitor_gone(id: number, code = 1001, reason = ''): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream === undefined) return []
@@ -348,7 +318,6 @@ export class HandshakeCore {
     return [mac({ type: frame.abort, id })]
   }
 
-  // The visitor has taken a piece of the answer: the Mac may send one more.
   visitor_took(id: number): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http') return []
@@ -357,7 +326,6 @@ export class HandshakeCore {
     return [mac({ type: frame.credit, id, pieces: 1 })]
   }
 
-  // A live message from the visitor, cut into pieces for the Mac.
   visitor_live(id: number, data: string | Uint8Array): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'live' || stream.phase === 'connecting') {
@@ -378,7 +346,6 @@ export class HandshakeCore {
     return actions
   }
 
-  // A frame from the Mac. Legacy frame.keys from older Macs is accepted and ignored.
   from_mac(data: unknown): HandshakeAction[] {
     if (this.binding.phase === 'waiting') return []
     const f = frame_decode(data)
@@ -386,7 +353,6 @@ export class HandshakeCore {
 
     if (f.type === frame.keys) return []
 
-    // A Mac names its build once a connection: a build it runs does not change while it runs.
     if (f.type === frame.app) {
       const direct = f.direct === true
       this.direct_seen ||= direct
@@ -403,7 +369,6 @@ export class HandshakeCore {
     }
 
     const stream = this.streams.get(f.id)
-    // A stream the visitor has left: what the Mac sent before it heard is let fall.
     if (stream === undefined) return []
 
     if (stream.kind === 'http') return this.http_frame(f, stream)
@@ -419,7 +384,6 @@ export class HandshakeCore {
         if (stream.page) return this.page_answered(id, f.status, f.headers)
         const headers = data_answer(f.status, f.headers)
         if (headers !== null) return [{ kind: 'head', id, status: f.status, headers }]
-        // Not data: an honest Mac's mistake, or a page of a Mac's own. It goes no further.
         this.streams.delete(id)
         return [{ kind: 'fail', id }, mac({ type: frame.abort, id })]
       }
@@ -485,9 +449,6 @@ export class HandshakeCore {
     return this.violation('a frame not for a live connection')
   }
 
-  // The Mac's word on a page is its status, and the device cookie if it paired one: what it
-  // would show is not shown, and not carried. The handshake server shows the app's page in its
-  // place.
   private page_answered(id: number, status: number, headers: readonly Header[]): HandshakeAction[] {
     assert(this.streams.get(id)?.kind === 'http', 'a page is answered on its stream')
     this.streams.delete(id)
@@ -524,7 +485,6 @@ export class HandshakeCore {
 
 const mac = (f: Frame): HandshakeAction => ({ kind: 'mac', bytes: frame_encode(f) })
 
-// Which of the four a request is. Null for one that writes to anything but the board's data.
 export function route_of(method: string, path: string, websocket: boolean): Route | null {
   assert(path.startsWith('/'), 'a path is absolute')
   const pathname = path.split('?')[0]!
@@ -535,8 +495,6 @@ export function route_of(method: string, path: string, websocket: boolean): Rout
   return 'file'
 }
 
-// What a browser may be given as data from a Mac, by type: nothing it would run, nor lay out
-// as a page of its own. An SVG is a document with scripts, and is not among them.
 const data_types = new Set([
   'application/json',
   'application/octet-stream',
@@ -554,7 +512,6 @@ const data_types = new Set([
   'audio/mpeg',
 ])
 
-// The headers of a Mac's answer that reach a visitor: what describes the data, and no more.
 const data_headers = new Set([
   'accept-ranges',
   'cache-control',
@@ -573,12 +530,6 @@ const data_headers = new Set([
   'x-take-whole',
 ])
 
-// A Mac's answer to a request for data, as a visitor is given it: or null, for one that is not
-// data. No redirect leads elsewhere from a handshake server; a type is one of the data types, said
-// once and never guessed at; and a page opened from it anyway runs nothing, in an origin of its
-// own. Every handshake server shares tldraw-sync.com, so a cookie set for it would reach every
-// other person's handshake server: a Mac may set only the device cookie, which its __Host- name
-// keeps to this one address.
 export function data_answer(status: number, headers: readonly Header[]): Header[] | null {
   assert(Number.isInteger(status) && status >= 200 && status <= 599, 'a status is an answer')
   if (status >= 300 && status < 400 && status !== 304) return null
@@ -602,10 +553,6 @@ export function data_answer(status: number, headers: readonly Header[]): Header[
   return kept
 }
 
-// A device cookie as the handshake server writes it, from one the Mac set: its token, for this
-// address alone, sent only with what this address's own pages ask, for no longer than a browser
-// keeps one. A Domain would send it to every address under tldraw-sync.com, were it not for the
-// browser's rule for __Host- names: a cookie that names one is no device cookie.
 const cookie_age_s_max = 400 * 24 * 3600
 
 function cookie_own(value: string): string | null {
@@ -620,7 +567,6 @@ function cookie_own(value: string): string | null {
   return cookie
 }
 
-// A visitor's close code as the Mac may be told it: one only a server may send becomes 1001.
 const code_sent = (code: number) =>
   close_code_ok(code) && code !== 1011 && code !== 1012 && code !== 1013 && code !== 1014
     ? code

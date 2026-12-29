@@ -1,17 +1,8 @@
-// A canvas's picture file, made by a worker. WebKit makes a PNG on the main thread, and the
-// stage's picture of a whole board, up to 3072 pixels on its longest side, held a shown stage
-// for 0.2 to 0.4 s each time it was drawn. The worker is given a copy of the canvas as it is
-// when asked, so the page goes on while the file is made. Chromium already makes it elsewhere,
-// and the copy costs it little.
-
 import { assert } from '../shared/assert'
 import { time_real, type Time } from '../shared/time'
 
-// Pictures being made at once. The stage makes one at a time; many would mean a leak.
 const blobs_waiting_max = 64
 
-// The canvas is already drawn. An attachment has no canvas yet, so the
-// worker also decodes and scales it, without a readback on the page.
 const worker_source = `onmessage = async ({ data }) => {
   const { id, source, type, quality, size } = data
   let blob = null
@@ -36,16 +27,12 @@ const worker_source = `onmessage = async ({ data }) => {
     }
     if (!data.mask) blob = await canvas.convertToBlob({ type, quality })
   } catch {
-    // The page can use its native decoder and canvas instead.
   } finally {
     bitmap?.close()
   }
   postMessage([id, blob])
 }`
 
-// The stage will need a canvas for its first preview. WebKit's first read
-// can block all the windows for a second. Initialize the graphics context
-// once in the existing encoder, before the first picture is due.
 export function canvas_worker_script(prepare: boolean) {
   if (!prepare) return worker_source
   return worker_source + `
@@ -55,7 +42,6 @@ try {
   brush.fillRect(0, 0, 8, 8)
   brush.getImageData(0, 0, 1, 1)
 } catch {
-  // A missing 2D context still leaves the bitmap renderer available.
 }`
 }
 
@@ -78,8 +64,6 @@ type Encoder =
   | { phase: 'available'; worker: BlobWorker }
 let shared: Encoder = { phase: 'cold' }
 
-// One encoder per document. A worker that cannot start leaves both callers
-// with their browser path, as does a worker missing a particular codec.
 export function blob_worker_start(prepare = false): BlobWorker | null {
   if (shared.phase === 'available') return shared.worker
   if (shared.phase === 'unsupported') return null
@@ -109,8 +93,6 @@ export function canvas_encoder(
   worker.onmessage = ({ data: [id, blob] }: MessageEvent<[number, Blob | null]>) => {
     waiting.get(id)?.(blob)
   }
-  // A timed-out job may still own decoded pixels. Retire that worker
-  // before falling back, or old jobs could outlive the queue limit.
   const stop = () => {
     if (phase === 'stopped') return
     phase = 'stopped'
@@ -120,8 +102,6 @@ export function canvas_encoder(
 
   worker.onerror = worker.onmessageerror = stop
 
-  // Reserve the slot before taking a snapshot. A late bitmap owns no
-  // request but still owns pixels that the page must release.
   async function post(id: number, job: Job) {
     const bitmap = 'mask' in job ? job.source : job.size ? null : await snapshot(job.source)
     try {
@@ -155,8 +135,6 @@ export function canvas_encoder(
   }
 }
 
-// Called by the pinned image hit tester with its scaled bitmap. The mask
-// is at most 64 KiB. Keep its original canvas fallback for a refused job.
 export async function picture_alpha(bitmap: ImageBitmap, width: number, height: number) {
   try {
     if (bitmap.width !== width || bitmap.height !== height) return null

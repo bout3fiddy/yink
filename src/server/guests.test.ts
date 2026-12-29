@@ -1,5 +1,3 @@
-// Unit tests for board-scoped guest admission (Guests) and owner profile name storage.
-
 import { afterAll, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'

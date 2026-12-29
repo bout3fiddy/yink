@@ -1,7 +1,3 @@
-// Whether nothing went wrong around something while it was done: the board still runs, its computer
-// is awake and well, its folders are where they were, and no agent fell over. What is wrong after
-// such trouble comes of it, and the trouble is a finding of its own.
-
 import type { World } from '../world/world'
 
 export function untroubled(world: World): () => boolean {

@@ -1,5 +1,3 @@
-//! Peer policy. Validate the same parsed destinations ICE consumes for offers and trickle.
-//! Only the parent selects the mode. Neither an offer nor a candidate names a STUN server.
 use super::{wire, Result};
 use rtc::ice::candidate::unmarshal_candidate;
 use rtc::shared::ifaces::ifaces;
@@ -12,7 +10,6 @@ use webrtc::peer_connection::{
 const STUN: &str = "stun:stun.cloudflare.com:3478";
 const CANDIDATES_MAX: usize = 32;
 const CANDIDATE_BYTES_MAX: usize = 512;
-// One host candidate and at most one reflexive candidate per socket.
 const ADDRESSES_MAX: usize = CANDIDATES_MAX / 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,8 +100,6 @@ fn destination(value: &str) -> Result<()> {
     }
     let address = place.address();
     if let Some(name) = address.strip_suffix(".local") {
-        // Browser privacy aliases are valid but never resolved. The browser sends us
-        // its authenticated checks. An mDNS reply cannot redirect an outbound check.
         let valid = |c: u8| c.is_ascii_hexdigit() || c == b'-';
         if (8..=64).contains(&name.len()) && name.bytes().all(valid) {
             return Ok(());
@@ -144,8 +139,6 @@ pub fn trickle(bytes: &[u8]) -> Result<RTCIceCandidateInit> {
     Ok(candidate)
 }
 
-// Upstream advertises both RTP and RTCP for each socket, even for SCTP. A
-// data channel uses only component 1. Keep the answer and /more on one budget.
 pub fn data_answer(sdp: &str) -> Result<String> {
     let mut answer = String::with_capacity(sdp.len());
     let mut count = 0;

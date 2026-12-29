@@ -1,7 +1,3 @@
-// A sketch names roles on existing shapes. No reparenting, and no global meaning for a role.
-// The controls are the subset that take presses. Only writable roles may propose placements.
-// A gathered role also takes, while the sketch runs, every mark whose centre lies inside the
-// shapes of an area role: ink drawn there joins the drawing's rules as it is made.
 import { assert } from './assert'
 import {
   script_edit_read,
@@ -22,7 +18,6 @@ export type Sketch = {
   controls: Set<string>
   starts: Set<string>
   writable: Set<string>
-  // A role name to the area role whose shapes gather marks into it.
   gather: Map<string, string>
 }
 
@@ -149,7 +144,6 @@ export function sketch_check(meta: unknown): SketchCheck {
   if (!roles.ok) return roles
   const gather = gather_check(record.gather ?? {}, record.roles as object)
   if (!gather.ok) return gather
-  // A gathered role may take presses: a mark drawn mid-run is a control as the named ones are.
   const pressable = { ...(record.roles as object), ...Object.fromEntries(gather.gather) }
   const controls = list_check('controls', record.controls ?? [], pressable)
   if (!controls.ok) return controls
@@ -163,7 +157,6 @@ export function sketch_check(meta: unknown): SketchCheck {
   }
   const writable = list_check('writable', record.writable ?? [], record.roles as object)
   if (!writable.ok) return writable
-  // Gathered marks change as the person draws; a move must never rest on a stale read.
   if (gather.gather.size && writable.set.size) {
     return { ok: false, error: 'meta.sketch.gather cannot be used with writable roles' }
   }
@@ -191,7 +184,6 @@ export function sketch_read(meta: unknown): Sketch | null {
   return checked.ok ? checked.sketch : null
 }
 
-// Every shape id named in meta.sketch.roles, for placeholder checking and rewriting.
 export function sketch_role_ids(meta: unknown): string[] {
   assert(sketch_size_max > 0, 'role extraction is bounded')
   const checked = sketch_check(meta)
@@ -208,9 +200,6 @@ export type SketchArea = {
   readonly h: number
 }
 
-// The marks a running sketch gathers, each to its role: a mark not already in the sketch whose
-// centre lies inside a shape of an area role. Marks come in page order; the first area to hold
-// one takes it, and past the sketch's bound the rest are left out.
 export function sketch_gathered(
   sketch: Sketch,
   areas: ReadonlyMap<string, readonly SketchArea[]>,
@@ -235,8 +224,6 @@ export function sketch_gathered(
   return gathered
 }
 
-// A proposal can move existing objects. No additions, erasures or arbitrary props.
-// Use the same parser at the worker boundary and again on the computer that owns the board.
 export function sketch_moves(sketch: Sketch, edit: unknown): readonly ShapeChange[] | null {
   const read = script_edit_read(edit)
   if (!read || read.remove.length || read.add.length) return null

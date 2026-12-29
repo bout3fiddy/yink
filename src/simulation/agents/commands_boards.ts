@@ -1,6 +1,3 @@
-// The commands that say how things are and that put boards and projects in order, as the person or
-// an agent runs them.
-
 import { feature_names } from '../../shared/features'
 import { pick } from '../outside/chance'
 import { anywhere } from '../world/person'
@@ -8,7 +5,6 @@ import type { Given, Json, Makings } from './commands'
 import { bind, said } from './commands'
 import { ledger_of } from './ledger'
 
-// The boards and projects there are, as the command that lists them says.
 export async function listed(given: Given): Promise<{ boards: string[]; projects: string[] }> {
   const projects = await given.ask(['project-list', '--json'])
   const sessions = await given.ask(['session-list', '--json'])
@@ -28,7 +24,6 @@ export const makings_boards: Makings = {
   pair: { by: 'you', weight: 0.5, make: () => ({ args: [] }) },
   fetch: {
     by: 'both', weight: 1,
-    // Without a page that draws it, it says so.
     make: (given) => ({ args: [...session(given), '--no-open'], works: false }),
   },
   'session-list': { by: 'both', weight: 1, make: () => ({ args: [] }) },
@@ -91,7 +86,6 @@ export const makings_boards: Makings = {
       if (projects.length === 0) return null
       const top = given.prng.chance(0.4)
       const to = top ? ['--top'] : ['--in', pick(given.prng, projects)]
-      // One cannot be put into itself.
       return { args: ['--project', pick(given.prng, projects), ...to], works: top }
     },
   },

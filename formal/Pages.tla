@@ -1,8 +1,5 @@
 ----------------------------- MODULE Pages -----------------------------
 EXTENDS Naturals
-\* Two devices. One can switch or delete pages while the other is away.
-\* A missing remembered page falls back to the newest on reopen. A local
-\* deletion chooses its predecessor unless the first page was removed.
 CONSTANTS EmptyPad, ShareCursor, TrustGone
 VARIABLES pages, pad, phone, away
 vars == <<pages,pad,phone,away>>

@@ -1,10 +1,3 @@
-// The board's chats at the head of the chat, in one line: a pill names the chat open, with the
-// other chats here as small discs beside it and a count of their news. Touched, it opens the
-// list of every chat on the board, those here now and those whose agents have all left; held,
-// it brings up End for the open chat's agent. However many agents there are, the head stays
-// one line, so the conversation keeps its room. The parts of the Paper design "Chats, new or
-// joined", round 2.
-
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import { use_agent_status } from './agent_presence'
@@ -27,21 +20,16 @@ import { Button } from './button'
 
 export const rooms_sheet_id = 'chat-rooms'
 
-// The other chats shown as discs beside the open one's name; the rest are in the list.
 const others_shown_max = 3
 
-// A chat is named by its agent here, else by the last agent heard in it.
 export const room_name = (room: Room) => room.here ?? room.names.at(-1) ?? room.lane
 
-// The agents heard in a chat, as a list of names is said.
 export function room_names(room: Room): string {
   const names = room.here === null ? room.names : [room.here]
   const all = names.length === 0 ? [room.lane] : names
   return all.length === 1 ? all[0]! : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
 }
 
-// The people's chat, on a board that has had guests: a chat of the list like any other, which
-// no agent hears. Its line, who is here, stands under the head in every chat.
 export type PeopleRoom = {
   open: boolean
   choose: (open: boolean) => void
@@ -54,7 +42,6 @@ export type PeopleRoom = {
   foot: ReactNode
 }
 
-// The people's chat has a disc of its own, in the guests' slate: no agent's creature is in it.
 export function PeopleDisc() {
   return (
     <span className="chat__disc mp-people-disc" aria-hidden="true">
@@ -63,8 +50,6 @@ export function PeopleDisc() {
   )
 }
 
-// The head's pill while the people's chat is open: it opens the list of chats, as the agents'
-// pill does.
 export function PeopleSwitch({
   news,
   open,
@@ -106,7 +91,6 @@ export function PeopleSwitch({
   )
 }
 
-// Quiet pill when the current board has no agents yet, but chats exist on other boards.
 export function GlobalChatsSwitch({
   news,
   open,
@@ -152,15 +136,12 @@ type SwitchProps = {
   rooms: readonly Room[]
   named: readonly string[]
 
-  // Whether the open chat's agent is connected; null until the board has said, and false for a
-  // chat whose agents have left.
   connected: boolean | null
   working: (room: Room) => boolean
   open: boolean
   toggle: () => void
   end: ((name: string) => void) | undefined
 
-  // Optional total unread across all other chats in the workspace.
   other_unread?: number
 }
 
@@ -174,7 +155,6 @@ export function ChatSwitch(props: SwitchProps) {
   const sleeping = use_agent_status(room.here) === 'sleeping'
   const away = connected === false ? ', not connected' : sleeping ? ', sleeping' : ''
   const told = news > 0 ? `, ${news} new in other chats` : ''
-  // Turned to the list, or to another chat, it rises in with what the chat shows under it.
   const turned = use_turn<HTMLButtonElement>(`${open}:${room.lane}`)
   assert(others.length < rooms.length, 'the open chat is not among the others')
   return (
@@ -211,7 +191,6 @@ type WhoProps = {
   working: (room: Room) => boolean
 }
 
-// Closed, the pill names the open chat, with the others here beside it and their news.
 function SwitchWho({ name, others, news, named, working }: WhoProps) {
   return (
     <>
@@ -244,8 +223,6 @@ export type GlobalSheetProps = {
   readonly data: GlobalChatsData
   readonly boards: readonly BoardSession[]
   readonly projects: readonly BoardProject[]
-  // Whether the chat turned at once. Another board's is read first, and the list stands until
-  // the chat turns to it, which puts the list away.
   readonly choose_chat: (board: string, title: string, lane: string | null) => boolean
 }
 
@@ -263,10 +240,6 @@ type SheetProps = {
   global?: GlobalSheetProps
 }
 
-// Every chat of the board (or workspace, when `global` is provided): here now, other boards,
-// and earlier. A touch opens one. Open, the list is the chat's whole body: the conversation,
-// its field and what stands over them wait unseen below until it is put away, so nothing lies
-// across it.
 export function ChatsSheet(props: SheetProps) {
   if (props.global !== undefined) return <GlobalChatsSheet {...props} global={props.global} />
   return <LocalChatsSheet {...props} />
@@ -507,7 +480,6 @@ function GlobalChatsSheet(props: SheetProps & { global: GlobalSheetProps }) {
   )
   const key_down = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape') return
-    // Clear an active search first; otherwise put the list away and keep the chat open.
     event.stopPropagation()
     if (query !== '') return void query_set('')
     close()
@@ -613,7 +585,6 @@ function GlobalRoomRow({ item, chat_board, show_origin, open, when, choose }: Gl
   const news = item.unread > 0 ? `${item.unread} new` : null
   const at = item.at_ms === null ? null : when(item.at_ms)
   const away = item.connected === false && item.active ? ', not connected' : ''
-  // The amber badge is not read out: the row says its agent is waiting, after how it is.
   const state = item.sleeping ? ', sleeping' : `${item.working ? ', working' : ''}${away}`
   const said = `${state}${item.asking ? ', waiting for you' : ''}`
   const display_names =
@@ -666,8 +637,6 @@ function GlobalRoomRow({ item, chat_board, show_origin, open, when, choose }: Gl
   )
 }
 
-// A board to start a chat on. Found by a search it says its project, on a phone too; on this
-// board it is one line there, as the chats beside it are.
 function StartBoardRow({
   option,
   elsewhere,
@@ -707,8 +676,6 @@ type RowProps = {
   choose: () => void
 }
 
-// One chat: who is in it, its latest words, and its news or when it last spoke. Its agent at
-// work turns a ring round its creature, as on the chip.
 function RoomRow({ room, named, open, connected, working, when, choose }: RowProps) {
   const name = room_name(room)
   const news = room.unread > 0 ? `${room.unread} new` : null
@@ -747,7 +714,6 @@ function RoomRow({ room, named, open, connected, working, when, choose }: RowPro
   )
 }
 
-// The people's chat in the list: who is in it, its latest words, and its news.
 function PeopleRow(props: {
   people: PeopleRoom
   when: (ms: number) => string
@@ -783,7 +749,6 @@ function PeopleRow(props: {
   )
 }
 
-// When a chat last spoke, as the list says it: the hour today, else the day.
 export function room_when(ms: number, now_ms: number): string {
   const day = (at: number) => new Date(at).toDateString()
   const then = new Date(ms)

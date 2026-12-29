@@ -1,7 +1,3 @@
-// Films and documents that stand on a board. A page plays a film by asking for parts of it, as
-// browsers do, and saves a document whole. What it gets is what was put there, to the byte, for
-// as long as the board shows it.
-
 import { createHash } from 'node:crypto'
 import { path_pdf, pdf_hash } from '../../../shared/artifact'
 import { canvas_video_hash, path_canvas_video } from '../../../shared/canvas_video'
@@ -24,7 +20,6 @@ type Shape = { readonly type: string; readonly props?: Record<string, unknown>
   readonly meta?: Record<string, unknown> }
 type Film = { readonly kind: 'film' | 'document'; readonly hash: string; readonly path: string }
 
-// Those a board shows. One that a guest names is not shown as theirs.
 async function films_of(browser: Browser, board: string): Promise<Film[]> {
   const { text } = await browser.ask(`/api/drawing.json?session=${board}`)
   if (!text.startsWith('[')) return []
@@ -53,7 +48,6 @@ function whole_look(world: World, { kind, hash }: Film, board: string, got: Answ
   return false
 }
 
-// The parts browsers ask for: the first two bytes, all from a place on, one in the middle, the end.
 function parts_some(prng: Prng, size: number): { range: string; from: number; to: number }[] {
   const from = prng.below(size)
   const to = prng.between(from, size - 1)
@@ -74,7 +68,6 @@ async function part_look(
   const { range, from, to } = pick(prng, parts_some(prng, whole.length))
   const got = await browser.ask(film.path, { headers: { range } })
   if (!got.ok) return
-  // The whole of it is a right answer to a part that was asked for, too.
   const expected = got.status === 206 ? whole.subarray(from, to + 1) : whole
   const said = got.headers.get('content-range')
   const named = got.status !== 206 || said === `bytes ${from}-${to}/${whole.length}`
@@ -99,7 +92,6 @@ const played: Step = {
       const film = pick(prng, films)
       const whole = await browser.ask(film.path)
       world.note(`${browser.person.name} opens a ${film.kind} on ${board}: ${whole.status}`)
-      // It may be taken off the board meanwhile, or the guest's time end.
       if (whole.ok && whole.bytes.length > 0 && whole_look(world, film, board, whole)) {
         await part_look(world, prng, browser, film, whole.bytes)
       }

@@ -1,8 +1,3 @@
-// Hand the board a video to show on the canvas: the file is sent as it is, read from the disk
-// as it goes, and the board keeps it under its hash; then the board puts its record on the
-// canvas, sized as the file says. What comes back names it, with a video shape of it at its
-// own size for the edit that places it.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { file_blob } from '../runtime/runtime'
@@ -30,7 +25,6 @@ import { binding_headers } from './whiteboard_scope'
 const picture_help = 'yink whiteboard-picture --help'
 const check = 'yink whiteboard-scene --binding <file> --json'
 
-// A video goes to the canvas as a picture does, and plays there when touched.
 export async function native_picture_or_video(port: number, binding: Binding, options: Options) {
   const file = options.file
   const page = options.page ?? 'page:page'
@@ -44,7 +38,6 @@ export async function native_picture_or_video(port: number, binding: Binding, op
   return native_video(port, binding, file, type, page)
 }
 
-// The container a file's first bytes name, when it is a video; null for anything else.
 function video_file_type(file: string): VideoType | null {
   let descriptor: number
 
@@ -119,7 +112,6 @@ async function native_video(
   return success('video_kept', human, String(asset_id), data)
 }
 
-// The file goes as it is, read as it is sent, never held whole.
 async function video_send(
   port: number,
   binding: Binding,
@@ -153,8 +145,6 @@ async function video_send(
   return { kind: 'answer', status: response.status, body }
 }
 
-// A video shape of a video at its own size, for the adds of an edit. It shows its first
-// picture, and plays when the person touches it.
 function video_shape(asset_id: string, width: number, height: number) {
   assert(asset_id.startsWith('asset:'), 'the shape names a kept video')
   assert(width >= 1 && height >= 1, 'a video has a size')

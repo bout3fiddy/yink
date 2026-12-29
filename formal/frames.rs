@@ -1,4 +1,3 @@
-//! Replay an admitted history against the actual joiner. Rtc owns channel lifetime.
 #![forbid(unsafe_code)]
 #[path = "../native/rtc/src/join.rs"]
 mod join;

@@ -1,9 +1,3 @@
-/* How hard the agent in the open chat thinks (thinking_dial.tsx): a tuner the shape of the name's
-   pill beside it. A gauge of ticks with the levels written over it runs under a fixed needle
-   that stands on the gauge; dragged, the gauge follows the finger exactly and the levels either
-   side come into sight; let go, it settles onto the nearest level. */
-
-/* On the sheet an agent's held name brings up, over End: the width of the sheet. */
 .thinking {
   display: flex;
   margin-bottom: 16px;
@@ -24,7 +18,6 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The gauge's ends melt into the pill, gently, where more levels wait. */
 .thinking__tuner::before,
 .thinking__tuner::after {
   position: absolute;
@@ -45,9 +38,6 @@
   transform: scaleX(-1);
 }
 
-/* The gauge: each level a station its width, centred under the needle at --place. At rest it
-   settles with a little overshoot, like a dial finding its detent; under a finger it is the
-   finger's. */
 .thinking__tape {
   position: absolute;
   inset-block: 0;
@@ -62,7 +52,6 @@
   transition: none;
 }
 
-/* A level: its name over its own tall tick, with seven fine ticks to the next. */
 .thinking__level {
   position: relative;
   display: flex;
@@ -122,8 +111,6 @@
   stroke-linejoin: round;
 }
 
-/* The needle stands on the gauge, from the foot of the pill up to just under the level's name,
-   over the level's own tick. */
 .thinking__needle {
   z-index: 2;
   position: absolute;
@@ -137,12 +124,10 @@
   transition: background-color var(--quick) var(--ease);
 }
 
-/* Chosen, and taken up from the next message: the needle waits pale until the agent has it. */
 .thinking__tuner[data-pending] .thinking__needle {
   background: var(--sprout-pale);
 }
 
-/* The needle's head, a small round pointer over the gauge. */
 .thinking__needle::before {
   position: absolute;
   top: -3px;

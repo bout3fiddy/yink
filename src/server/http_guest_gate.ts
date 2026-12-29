@@ -1,7 +1,3 @@
-// Server-wide guest gate state: holds the active Guests registry, extracts guest tokens from
-// cookies or headers (never mixing with owner device cookies), and tracks guest live sockets so
-// a Kick or End Room closes every connection immediately.
-
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_page_parse } from '../shared/board_session'
 import {
@@ -34,7 +30,6 @@ const guest_end = (guest_id: string) => {
   assert(!guest_leases.has(guest_id), 'revocation releases the watched lease')
 }
 
-// Used by tests to isolate each run with a fresh Guests instance.
 export function guests_reset(replacement: Guests = new Guests()): Guests {
   assert(replacement instanceof Guests, 'replacement is a Guests instance')
   for (const grant of [...guest_leases.values()]) grant_end(grant)
@@ -61,8 +56,6 @@ export function guest_lease_holds(guest_id: string, grant = guest_grant(guest_id
   return live
 }
 
-// The first request or socket starts the single lease on the admitting clock.
-// Expiry withdraws the credential even when a socket notices before the timer.
 export function guest_grant(guest_id: string): Grant {
   assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
   const existing = guest_leases.get(guest_id)
@@ -81,7 +74,6 @@ export function guest_grant(guest_id: string): Grant {
   }
   assert(grant.until_ms !== null && grant.until_ms > 0, 'an admitted guest has a lease end')
   guest_leases.set(guest_id, grant)
-  // Ownership runs the same cleanup immediately if the lease has already elapsed.
   grant_own(grant, () => {
     guest_leases.delete(guest_id)
     active_guests.kick(guest.board, guest_id)
@@ -133,8 +125,6 @@ const guest_cookie_names = (header: string | null, relay: boolean): string[] => 
   return [...names]
 }
 
-// Extract the guest token from the request's guest cookie or header, and authenticate it.
-// Over the handshake server only the __Host- guest cookie is read.
 export function guest_from_request(
   request: Request,
   relay: boolean,
@@ -166,10 +156,6 @@ export function guest_from_request(
   return null
 }
 
-// Whether the request carries a guest cookie or, on this board's own listener, the guest header
-// (even if revoked/expired), so a kicked guest on localhost never silently escalates into the
-// computer's own owner session. The header never crosses the handshake server, so there it names
-// nobody and the stranger falls to the gate as anyone else.
 export function guest_credential_present(request: Request, relay: boolean): boolean {
   assert(typeof relay === 'boolean', 'relay flag is boolean')
   const cookies = request.headers.get('cookie')

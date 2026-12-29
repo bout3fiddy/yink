@@ -55,9 +55,8 @@ import {
   DefaultSizeStyle,
   GeoShapeGeoStyle,
 } from '@tldraw/tlschema'
-import '../shared/card_geo' // the card is one of the geo values listed
+import '../shared/card_geo'
 
-// The values tldraw takes for each style, as its schema has them, one style a line.
 const style_values = Object.entries({
   color: DefaultColorStyle,
   fill: DefaultFillStyle,
@@ -69,7 +68,6 @@ const style_values = Object.entries({
   .map(([name, style]) => wrapped(`  ${name}: `, style.values))
   .join('\n')
 
-// Words after a lead, in lines of at most 96 characters, each later line set under the first.
 function wrapped(lead: string, words: readonly string[]): string {
   const lines = [lead]
 
@@ -106,7 +104,6 @@ Notes that belong to no sentence may still end an answer, after an empty line:
   2. [shape:c] Too small to read
 Number from 1, name each comment's shapes once in sorted order, and keep each to one line.`
 
-// How an agent gives a drawing behaviour. Agents learn the board from this text.
 const source_max = script_source_bytes_max
 const changes_max = script_edit_changes_max
 const rate = script_edits_per_second
@@ -461,7 +458,6 @@ JSON failures include code, message, next_action and exit_code. Exit codes: 0 su
 
 Environment: BOARD_DATA_DIR (default: data/ in the repository).`
 
-// The heart of an edit: what an agent a host runs reads in its system prompt, before it draws.
 export const edit_essentials = `\
 Apply one edit to the shared scene, whole or not at all. Undo on a device takes it back in one step.
 With --dry-run the board decides the edit against the scene as it stands and writes nothing:

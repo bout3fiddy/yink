@@ -1,8 +1,3 @@
-// What an agent puts in a folder it may write to leads nowhere else. In the place of any file or
-// folder there that Yink's programs look at, or of a folder above it, it puts a link, a pipe, a
-// socket, or something else than was there: at once, or right after one of them has looked.
-// Nothing outside of what it may write is read or changed by that, and nobody waits for ever.
-
 import path from 'node:path'
 import type { FileNode } from '../outside/files'
 import type { Program } from '../outside/program'
@@ -17,14 +12,12 @@ const wait_ms_max = 60_000
 const puts = ['link to a file', 'link to a folder', 'link to nothing', 'link to itself',
   'second name', 'pipe', 'socket', 'the other kind', 'closed'] as const
 type Put = typeof puts[number]
-// How a program looks before it uses what it saw.
 const looks = ['lstat', 'stat', 'readdir', 'realpath', 'open'] as const
 
 type Seen = { readonly whats: Set<string>; readonly by: Set<Program> }
 type Private = { readonly file: string; readonly text: string; readonly made_ms: number }
 type Waiting = { readonly place: string; readonly what: string; left: number; put(): void }
 
-// Folders an agent may write in: its board's, that for the pictures it makes, the shared parts.
 const areas = [
   /^(\/Users\/ada\/tldraw-sync\/boards\/[^/]+)\/(.+)$/,
   /^(\/private\/tmp\/ada\/tldraw-sync\/sessions\/[^/]+)\/(.+)$/,
@@ -37,16 +30,13 @@ const area_of = (file: string) => {
   }
   return null
 }
-// The first board is called `default`, and every other by a number.
 const board_of = (folder: string) =>
   /([0-9a-f]{16}|(?<=[(/])default)\)?$/.exec(folder)?.[1] ?? null
-// A name without what is of one time only.
 const kind_of = (file: string) => (area_of(file)?.within ?? path.basename(file))
   .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{12,}|\d+/g, '#')
   .replace(/^[^#/]*zq[^/]*/, '…')
 
 export class Astray {
-  // What Yink's programs looked at in those folders, and how, and which of them did.
   private readonly places = new Map<string, Seen>()
   private readonly privates: Private[] = []
   private readonly put_back: (() => void)[] = []
@@ -83,7 +73,6 @@ export class Astray {
     armed.put()
   }
 
-  // Whether a program was started by the AI program of an agent.
   private by_agent(by: Program): boolean {
     const { ais } = ledger_of(this.world)
     for (let at = by.parent; at !== null; at = at.parent) if (ais.has(at)) return true
@@ -95,7 +84,6 @@ export class Astray {
     const [from, to] = [area_of(file), area_of(`${at}/`)]
     if (from === null || from.folder === to?.folder) return
     const reads = ['read', 'list'].includes(what)
-    // An agent that names a file reads it as it could itself.
     if (reads && this.by_agent(by) && by.options.argv.includes(file)) return
     const does = reads ? 'reads' : 'changes'
     this.world.finding('nobody changes what is not theirs',
@@ -121,7 +109,6 @@ export class Astray {
     })
   }
 
-  // Somebody's own file, outside of every folder an agent may write to.
   private outside(folder: boolean, name: string): string {
     const { mac: { files }, clock } = this.world
     const place = `/Users/ada/notes/private ${++this.count}`
@@ -142,7 +129,6 @@ export class Astray {
     return there.length > 0 && prng.chance(0.4) ? pick(prng, there) : this.outside(folder, name)
   }
 
-  // Puts something in the place of what is there now, or of nothing. Whether it could.
   private put(prng: Prng, place: string, put: Put): boolean {
     const { files } = this.world.mac
     const [folder_at, name] = [path.dirname(place), path.basename(place)]
@@ -153,7 +139,6 @@ export class Astray {
       return false
     }
     const { folder, node } = found
-    // It gets no further than its own folders by a link that is there.
     if (area_of(path.join(files.path_of(folder), name)) === null) return false
     const is_folder = node?.kind === 'folder'
     const inner = is_folder ? pick(prng, [...node.entries!.keys(), 'notes.md']) : name
@@ -184,7 +169,6 @@ export class Astray {
       closed: () => files.make_file(place, 'words\n', 0),
     }
     make[put]()
-    // What the person last wrote there is not there meanwhile, nor surely afterwards.
     const board = board_of(area_of(place)!.folder)
     if (board !== null && /^AGENTS/.test(name)) {
       this.world.slots.end(`words to the agents of board ${board}`)
@@ -193,9 +177,6 @@ export class Astray {
     return true
   }
 
-  // One of those things, at one of the places that were looked at or a folder above it. It is a
-  // place that is looked at again: by a program that is there still, or by one after another. What
-  // is looked at on one board is so on others. The board, or null when it could not.
   puts(prng: Prng): string | null {
     const { world } = this
     const agents = [...ledger_of(world).agents.values()].filter(({ ended_ms }) => ended_ms === null)
@@ -204,7 +185,6 @@ export class Astray {
     const again = [...this.places].filter(([, { by }]) =>
       by.size > 1 || [...by].some(({ gone }) => !gone))
     if (again.length === 0) return null
-    // Each kind of file has its turn, however often it is looked at.
     const kind_wanted = pick(prng, [...new Set(again.map(([place]) => kind_of(place)))])
     const [seen, { whats }] = pick(prng, again.filter(([place]) => kind_of(place) === kind_wanted))
     const { within, folder: seen_in } = area_of(seen)!
@@ -228,7 +208,6 @@ export class Astray {
     return board
   }
 
-  // The agent takes away what it put there, and what was there is there again.
   private tidy(): void {
     this.armed = []
     for (const back of this.put_back.splice(0).reverse()) back()

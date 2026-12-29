@@ -12,8 +12,6 @@ const request_id = '00000000-0001-7000-8000-000000000000'
 const send = { kind: 'sketch_notify', request_id, text: 'one', include_sketch: false } as const
 const id = '1'.repeat(36)
 
-// Local persistence and the network are the environment. The journal, polling
-// projection, thread deduplication, unread mark and Home status are production.
 function chat(): Machine {
   const disk = new SimulatedDisk()
   let journal = BoardEvents.open(disk)

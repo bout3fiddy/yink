@@ -1,7 +1,3 @@
-// Specification tests for src/shared/canvas_rules.ts: pure canvas locks and limits shared by
-// room, page and CLI. The record-authorization table below is shared with
-// src/server/multiplayer_security.test.ts, which drives the same rows through a real sync socket.
-
 import { expect, test } from 'bun:test'
 import {
   binding_record,
@@ -18,7 +14,6 @@ import { video_hash_pattern, type VideoKept } from './chat_video'
 import { canvas_records_count_max } from './constants'
 import { guest_shapes_max, shape_guest_stamp, type GuestStamp } from './multiplayer'
 
-// Exact interface the CODE role implements in src/shared/canvas_rules.ts.
 export type CanvasRuleRecord = {
   readonly id?: unknown
   readonly typeName?: unknown

@@ -3,8 +3,6 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { use_board_multiplayer } from './multiplayer_data'
 
-// Ending a room only retires the invitation once the server confirms it.
-// A failed kick leaves the room and its code live, so the client must keep it.
 test('a failed End room keeps the live invite and a later success retires it', async () => {
   const env = browser_install()
   const before = globalThis.fetch

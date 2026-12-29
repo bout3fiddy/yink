@@ -1,15 +1,9 @@
-// The screen's own pixels, for journeys that have to judge what was painted and not only what
-// was laid out. Decode in the runner. Shipping RGBA back from a CPU-throttled canvas took
-// a second per screenshot, freezing the surface while we measured its responsiveness.
-
 import { expect, type Page } from '@playwright/test'
 import { png_decode } from '../src/server/png_scale'
 
 export type Box = { left: number; top: number; right: number; bottom: number }
 export type Pixels = { width: number; height: number; data: Buffer; png: Buffer }
 
-// What a region holds: how many of its pixels are at least as dark as asked, the box those
-// dark pixels span, and the lightest and darkest light in it. Light is luminance, 0 to 255.
 export type Ink = {
   pixels_count: number
   dark_count: number
@@ -19,7 +13,6 @@ export type Ink = {
   light_max: number
 }
 
-// One screenshot is bounded like every other wait in these journeys.
 export async function pixels_read(
   page: Page,
   timeout_ms: number,
@@ -54,7 +47,6 @@ export function light_at(pixels: Pixels, x: number, y: number): number {
   return 0.299 * (r as number) + 0.587 * (g as number) + 0.114 * (b as number)
 }
 
-// Every whole pixel inside the box is judged once. A pixel is dark at or under `dark_max`.
 export function ink_in(pixels: Pixels, box: Box, dark_max: number): Ink {
   const found = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
   const ink = { pixels_count: 0, dark_count: 0, light_min: 255, light_max: 0 }
@@ -84,7 +76,6 @@ export function ink_in(pixels: Pixels, box: Box, dark_max: number): Ink {
   }
 }
 
-// The box drawn in by `px` on every side, or out when `px` is negative.
 export function inset(box: Box, px: number): Box {
   return {
     left: box.left + px,
@@ -94,8 +85,6 @@ export function inset(box: Box, px: number): Box {
   }
 }
 
-// How far a screen that does not change is painted differently from one screenshot to the next:
-// the most any pixel's light moved across `count` of them. Rounding moves a pixel by a level.
 export async function paint_drift(page: Page, count: number, timeout_ms: number): Promise<number> {
   expect(count).toBeGreaterThan(1)
   const first = await pixels_read(page, timeout_ms)

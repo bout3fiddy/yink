@@ -16,7 +16,6 @@ import {
   current_file, live_count_max, read_source, same_file, type LiveSession, type Run, type Source,
 } from './live_session'
 
-// A smaller imported shape keeps its native file label until resized.
 export const live_min = { minWidth: 260, minHeight: 140 }
 
 const LiveEditor = lazy(() => import('./live_editor'))

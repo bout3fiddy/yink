@@ -1,7 +1,3 @@
-// The project commands: list the projects, make one at the top or in another, move one, and
-// file a board in one or in none. A project is a name over some boards and projects. It changes
-// nothing about a board: the same id, address and binding before and after a move.
-
 import { generation_headers } from '../shared/generation'
 import { assert } from '../shared/assert'
 import {
@@ -50,7 +46,6 @@ export async function project_list(): Promise<Outcome> {
 
   const { sessions, projects } = listed
 
-  // A project inside another sits in two spaces from it, and its boards two more.
   const human = projects_ordered(projects).flatMap((project) => {
     const indent = '  '.repeat(project_path(projects, project.id).length)
     const line = (session: BoardSession) =>
@@ -100,8 +95,6 @@ export async function project_create(options: Options): Promise<Outcome> {
   return success('project_created', human, project.id, { project })
 }
 
-// Files --session in --project, or in no project with --loose. Where the board is now is read
-// first and sent with the move, so a move made on an old list is refused, not applied.
 export async function session_move(options: Options): Promise<Outcome> {
   const to = options.project ?? null
   const loose = options.loose === true
@@ -143,8 +136,6 @@ export async function session_move(options: Options): Promise<Outcome> {
   })
 }
 
-// Moves --project into --in, or to the top with --top. Where it is now is read first and sent
-// with the move, so a move made on an old list is refused, not applied.
 export async function project_move(options: Options): Promise<Outcome> {
   const to = options.in ?? null
   const id = options.project

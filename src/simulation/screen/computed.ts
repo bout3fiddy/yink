@@ -1,7 +1,3 @@
-// What a page is told of how a thing is drawn. The stylesheets are not in the page, so what no
-// style of its own says is answered as a browser would for a thing without any: never with nothing,
-// which Safari does not do.
-
 import type { PageWindow } from './dom'
 import type { Look } from './styles'
 

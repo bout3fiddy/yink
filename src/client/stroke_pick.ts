@@ -1,8 +1,3 @@
-// Pure spatial targeting for ephemeral comment strokes: no hardcoded gesture classifiers.
-// A stroke claims the shapes it touches (via tldraw's built-in shape geometry, in touch order)
-// union any visible shapes whose centers it wraps by at least 240 degrees, minus enclosing
-// backdrop containers whenever smaller shapes inside them also matched.
-
 import { Mat, type Box, type Editor, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
 import { selection_count_max } from '../shared/chat_selection'
@@ -34,7 +29,6 @@ export type Candidate = {
   readonly first_hit: number
 }
 
-// Bounds for recorded ephemeral strokes so memory and SVG rendering stay bounded.
 export const stroke_points_max = 512
 export const stroke_keep_max = 8
 export const finger_margin_px = 16
@@ -72,9 +66,6 @@ function point_in_rect(point: StrokePoint, rect: Rect): boolean {
   )
 }
 
-// Total signed angular travel of `points` around `center`, in radians. A full loop around a
-// shape's center is ~2*pi; a sloppy three-quarter circle is ~3*pi/2; an open U-curve stays well
-// below 4*pi/3.
 export function winding_radians(points: readonly StrokePoint[], center: StrokePoint): number {
   if (points.length < 3) return 0
 
@@ -115,9 +106,6 @@ function encloses(outer: Candidate, inner: Candidate): boolean {
   )
 }
 
-// When multiple shapes match, drop any container or backdrop whose box encloses another matched
-// shape. When nothing smaller inside a backdrop matched (for instance a flat screenshot image),
-// keep the backdrop.
 export function backdrop_filter(candidates: readonly Candidate[]): Candidate[] {
   if (candidates.length <= 1) return [...candidates]
 
@@ -128,8 +116,6 @@ export function backdrop_filter(candidates: readonly Candidate[]): Candidate[] {
   return kept
 }
 
-// Projection fraction of `center` along segment `a -> b`, used to preserve touch order when a
-// fast single segment crosses more than one shape.
 function segment_fraction(a: StrokePoint, b: StrokePoint, center: StrokePoint): number {
   const dx = b.x - a.x
   const dy = b.y - a.y
@@ -175,7 +161,6 @@ function candidate_from_box(
   return { id, type, box: rect, area: Math.max(0, box.w) * Math.max(0, box.h), first_hit }
 }
 
-// Cap to `selection_count_max`, keeping touched shapes in touch order before wrapped shapes.
 export function candidates_finalize(candidates: readonly Candidate[]): PickResult {
   if (candidates.length === 0) return { ids: [], crossed: 0 }
 
@@ -194,7 +179,6 @@ export function candidates_finalize(candidates: readonly Candidate[]): PickResul
   return omitted ? { ids, crossed, omitted } : { ids, crossed }
 }
 
-// Decimate raw pointer samples so strokes stay smooth yet bounded at `stroke_points_max`.
 export function stroke_append(
   points: readonly StrokePoint[],
   next: StrokePoint,
@@ -210,7 +194,6 @@ export function stroke_append(
 
   if (points.length < stroke_points_max) return [...points, next]
 
-  // Keep every second point to stay within the cap without losing the full path shape.
   const thinned = points.filter((_, index) => index % 2 === 0)
   thinned.push(next)
   return thinned

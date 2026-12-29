@@ -1,4 +1,3 @@
-// Keep the boundary of the manual checks visible as new journeys arrive.
 import { strict as assert } from 'node:assert'
 import { readdirSync } from 'node:fs'
 

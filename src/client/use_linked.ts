@@ -1,4 +1,3 @@
-// One bounded status request at a time. Losing the connection preserves the last known state.
 import { useEffect, useState } from 'react'
 import { board_query } from '../shared/board_session'
 import { chat_poll_interval_ms, path_status } from '../shared/constants'
@@ -19,7 +18,6 @@ export function use_linked(session: string): boolean {
   return use_linked_known(session) === true
 }
 
-// Whether the board has an agent linked, or null until the board has first said.
 export function use_linked_known(session: string | null): boolean | null {
   const [known, known_set] = useState<{ session: string; linked: boolean } | null>(null)
   useEffect(() => {
@@ -45,13 +43,11 @@ export function use_linked_known(session: string | null): boolean | null {
           }
         }
       } catch {
-        // Retry at the ordinary polling interval when the Mac is back.
       }
 
       if (!stopped) timer = window.setTimeout(() => void poll(), chat_poll_interval_ms)
     }
     void poll()
-    // A board left gives up its question and clears its remembered status.
     return () => {
       stopped = true
       window.clearTimeout(timer)

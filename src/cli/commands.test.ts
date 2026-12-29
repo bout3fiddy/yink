@@ -1,5 +1,3 @@
-// Fetch saving stays inside real folders and never writes through a planted symlink.
-
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -75,7 +73,6 @@ test('fetch never writes through a link at the partial path or default output fo
     fs.writeFileSync(path.join(data, 'server.json'), state)
     process.env.BOARD_DATA_DIR = data
 
-    // Planted symlink at the predictable partial path leaves the victim untouched.
     const victim = path.join(base, 'victim.txt')
     const out = path.join(base, 'drawing.png')
     fs.writeFileSync(victim, 'private')
@@ -87,7 +84,6 @@ test('fetch never writes through a link at the partial path or default output fo
     expect(fs.lstatSync(out).isSymbolicLink()).toBe(false)
     expect(fs.readFileSync(out, 'utf8')).toBe('picture')
 
-    // Planted symlink at the default board output folder is refused instead of followed.
     const output_root = path.join(base, 'tldraw-sync')
     const escape_dir = path.join(base, 'escape')
     fs.mkdirSync(path.join(output_root, 'sessions'), { recursive: true })

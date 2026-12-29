@@ -1,7 +1,3 @@
-// A drawing an agent composes from plain marks: lines, arrows, areas, boxes, circles and words,
-// in units of its own that stretch to the answer's width. Words keep the reader's
-// size, and shrink a little with a drawing that has less room than it was drawn for.
-
 import { useId } from 'react'
 import type { Mark, PartProps } from './visual_catalog'
 import { use_width } from './visual_width'
@@ -9,7 +5,6 @@ import { use_width } from './visual_width'
 type Point = readonly [number, number]
 const at = (value: number) => value.toFixed(1)
 
-// Through every point: straight, or eased from each to the next.
 function path_through(points: readonly Point[], k: number, curve: boolean): string {
   const scaled = points.map(([x, y]) => [x * k, y * k] as const)
   return scaled

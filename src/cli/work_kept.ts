@@ -1,5 +1,3 @@
-// The binding identifies the host's place on one board. A successor in that place reads
-// everything the host handed over, including answers whose acknowledgement was lost.
 import path from 'node:path'
 import { AssertionError } from '../shared/assert'
 import { event_message_valid, reply_size_bytes_max, turn_fits } from '../shared/whiteboard'
@@ -9,7 +7,6 @@ import { private_text } from './whiteboard_file'
 
 export { work_kept_file } from '../server/agent_sleep'
 
-// Quotes, backslashes and line breaks double in JSON. The remainder holds ids and field names.
 const work_bytes_max = work_kept_max * (2 * reply_size_bytes_max + 512)
 const answer_fields = ['kind', 'id', 'state', 'message', 'turn', 'rebind']
 

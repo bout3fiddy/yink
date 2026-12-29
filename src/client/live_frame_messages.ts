@@ -24,8 +24,6 @@ export type LiveMessage =
   | { kind: 'error'; message: string }
   | { kind: 'event'; name: string; value: boolean | number | string | null }
 
-// Only pixels cross from the frame, never document markup. Check the PNG
-// signature and declared dimensions before asking the browser to decode it.
 function still_read(png: unknown): LiveMessage | null {
   if (typeof png !== 'string' || png.length > still_chars_max || png.length < 60) return null
   const size = png_header(png)
@@ -33,8 +31,6 @@ function still_read(png: unknown): LiveMessage | null {
   return /[^A-Za-z0-9+/=]/.test(png) ? null : { kind: 'still', png }
 }
 
-// A component can report an event for local display. Never forward a board
-// operation or an arbitrary object from the preview, even a well-behaved one.
 export function live_message(input: unknown, key: string): LiveMessage | null {
   if (!input || typeof input !== 'object') return null
   const msg = input as Record<string, unknown>
@@ -58,8 +54,6 @@ export function live_message(input: unknown, key: string): LiveMessage | null {
   return null
 }
 
-// Bound both the events queued by the ordinary callback and those read by
-// the parent. Anything posted by a preview directly is still untrusted.
 export function live_event_budget() {
   const events_per_second_max = 60
   let start = performance.now()

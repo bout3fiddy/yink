@@ -1,8 +1,3 @@
-// Boards shaped like the ones a person keeps, made up from nothing of theirs: about 1,600
-// shapes and 1.2 MB each, over several pages, of labelled cards, notes of a sentence or three,
-// rules, arrows between cards and screenshots. The page a board opens on is its last, and
-// carries the most. Every word and picture is generated from a seed, so each run is the same.
-
 import { toRichText, type TLRecord } from '@tldraw/tlschema'
 import { crc32, deflateSync } from 'node:zlib'
 import { BoardPictures } from '../../src/server/board_pictures'
@@ -12,13 +7,11 @@ import type { Disk } from '../../src/server/storage'
 import { picture_asset } from '../../src/shared/board_picture'
 import type { SceneElement } from '../../src/shared/scene_types'
 
-// Shapes on each page, last opened first, and how many of them are screenshots.
 export const real_boards = [
   { name: 'atlas', pages: [240, 230, 160, 65, 76, 51, 260, 520], pictures: 72 },
   { name: 'ledger', pages: [320, 36, 195, 45, 1000], pictures: 16 },
 ] as const
 
-// One part of scene_records at a time: it takes a bounded scene.
 const part_elements = 400
 const cell_w = 300
 const cell_h = 210
@@ -48,8 +41,6 @@ function sentence(next: (max: number) => number, count: number) {
 
 const common = { rotation: 0, opacity: 1, visible_when: [], on_tap: null, parent: null }
 
-// The elements of one part, placed cell by cell from `first`, around the cells kept for
-// pictures. Arrows join the card before them to the card after, both in this part.
 function part(name: string, page: number, cells: readonly number[], seed: number) {
   const next = random(seed)
   const elements: SceneElement[] = []
@@ -118,7 +109,6 @@ function part(name: string, page: number, cells: readonly number[], seed: number
   return elements
 }
 
-// A card and an arrow from the last card placed on the same page.
 function connected_card(
   id: string, x: number, y: number, card: string, to: string, text: string,
 ): SceneElement[] {
@@ -162,8 +152,6 @@ function connected_card(
   ]
 }
 
-// A screenshot: flat panels and rows of words in grey, as a page of an app looks, and a
-// photograph in one panel.
 function picture_png(seed: number, width: number, height: number): Uint8Array {
   const next = random(seed)
   const rows = Buffer.alloc((width * 3 + 1) * height)
@@ -210,7 +198,6 @@ function picture_png(seed: number, width: number, height: number): Uint8Array {
   ])
 }
 
-// The board's records, with its pictures kept on its disk.
 export function real_records(
   session: string,
   disk: Disk,
@@ -231,7 +218,6 @@ export function real_records(
     records.push(page_id)
     const share = Math.round((spec.pictures * count) / total)
     const shown = Math.min(share, spec.pictures - pictured, count - first_picture_cell)
-    // Pictures among the rest, the first in view on a phone as the page opens.
     const every = Math.max(1, Math.floor((count - first_picture_cell) / Math.max(1, shown)))
     const pictured_cells = Array.from({ length: shown }, (_, i) => first_picture_cell + i * every)
     const cells = Array.from({ length: count }, (_, n) => n).filter(

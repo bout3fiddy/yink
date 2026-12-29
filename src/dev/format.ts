@@ -1,8 +1,3 @@
-// `bun run format`: wraps each line longer than the style allows (src/tiger_style.test.ts), and
-// touches nothing else. Prettier formats only the statement such a line is in: over the whole of
-// Yink it would push a hundred functions past their limit. A long comment goes on in a line of
-// its own. What cannot be wrapped, such as a long string, is named.
-
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,10 +6,8 @@ import * as prettier from 'prettier'
 export const line_columns_max = 100
 
 const src = path.resolve(import.meta.dir, '..')
-// Board benchmarks and their fixtures are maintained code too.
 const probes = '../tests/**/{latency*,board_latency*,paired_open*,phone_line,real_board,rtc*}.ts'
 
-// The files whose lines are measured, by their path from src.
 export function files_checked(): string[] {
   const globs = ['**/*.{ts,tsx,css}', probes].map((glob) => new Bun.Glob(glob))
   const files = globs.flatMap((glob) => [...glob.scanSync(src)])
@@ -26,13 +19,11 @@ export function lines_long(text: string): number[] {
   return text.split('\n').flatMap((line, index) => (line.length > line_columns_max ? [index] : []))
 }
 
-// From the last long line up, so that the lines still to come keep their numbers.
 export async function lines_wrap(filepath: string, text: string): Promise<string> {
   let wrapped = text
   for (const index of lines_long(text).reverse()) {
     const lines = wrapped.split('\n')
     const line = lines[index]!
-    // One statement may have held several long lines, all wrapped with the last of them.
     if (line.length <= line_columns_max) continue
     if (/^\s*\/\//.test(line)) {
       lines.splice(index, 1, ...comment_wrap(line))

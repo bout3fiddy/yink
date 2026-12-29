@@ -1,7 +1,3 @@
-// An answer told as it is written. The agent's words are piped in as they are produced; the
-// board's chat shows them growing, and what has arrived when the pipe closes is the answer.
-// The person reads the first words while the rest is still on its way.
-
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import {
@@ -17,14 +13,10 @@ import { unconfirmed } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_headers } from './whiteboard_scope'
 
-// Often enough to read as writing; each telling is saved by the board before it is shown.
 export const draft_pace_ms = 150
-// Enough raw headroom for a full answer with surrounding blank lines while bounding pure padding.
 const stream_bytes_max = reply_size_bytes_max * 2
 const protocol_text = String(whiteboard_protocol)
 
-// What to read after an answer whose reply never came: the request as the board still holds
-// it, before it is repeated.
 const ack_check = `yink whiteboard-poll --protocol ${protocol_text} --binding <file> --json`
 
 type Chunks = AsyncIterable<Uint8Array | string>
@@ -46,7 +38,6 @@ async function stream_read(input: Chunks, on_piece: (text: string) => void): Pro
     text += piece
     if (!seen_text && /\S/u.test(piece)) seen_text = true
     on_piece(text)
-    // Already too long to be an answer, whatever follows: the rest is not read.
     if (seen_text && Buffer.byteLength(text.trim()) > reply_size_bytes_max) return ''
   }
 
@@ -100,12 +91,6 @@ export const ack_delivery = (
 ): Promise<ApiAnswer> =>
   body === null ? api_request(port, route, body, headers) : ack_request(port, route, body, headers)
 
-// The board saves the finished answer before it answers, so only the board's own refusal
-// refuses it. A reply lost after the connection was made, a failure the board itself may not
-// have carried out, or a receipt that does not name this event leaves the save unknown,
-// however the earlier tells of this same answer went: what the board still holds is read
-// before the answer is repeated. Only a request that never left this machine failed without
-// writing anything, and that is the refusal it gets.
 async function answer_finish(
   port: number,
   route: string,
@@ -146,7 +131,6 @@ async function answer_finish(
   }
 
   if (answer.kind === 'unreachable' && !reached) {
-    // The request never left this machine, so nothing was written.
     return refusal(answer)
   }
 
@@ -164,8 +148,6 @@ export async function answer_stream(
   const query = `protocol=${whiteboard_protocol}&${board_query(binding.session)}`
   const route = `${whiteboard_path}ack?${query}`
   const tell = ack_teller(port, route, event, binding_headers(binding))
-  // From wherever the request stands, to working. A step already taken is refused, and is no
-  // matter: if the request is not this agent's to answer, the answer itself is refused below.
   const receipt = await tell('received')
   if (ack_unavailable(receipt)) return refusal(receipt)
   const working = await tell('working')

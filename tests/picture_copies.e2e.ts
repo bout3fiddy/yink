@@ -1,7 +1,3 @@
-// A picture on the board reaches a page no wider than the page draws it. Sent whole, a board of
-// screenshots cost an iPad hundreds of megabytes of graphics memory, and its canvas went blank,
-// the instruments with it, until a reload. Run in the iPad's own engine as well as Chromium.
-
 import { expect, test, type Page, type Response } from './journey'
 import { png_decode } from '../src/server/png_scale'
 import { path_picture } from '../src/shared/board_picture'
@@ -11,17 +7,11 @@ import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
 import { board_pad } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const picture = { width: 2880, height: 1800 }
 
-// WebKit can stall for a second even copying four pixels to a fresh canvas.
-// Check the decoded dimensions in the actual page. Read the same four pixels
-// from that image's response on the runner, without requesting another copy.
 async function watch_pictures(page: Page) {
-  // Match a reported frame gap to the request, decode or zoom that was
-  // happening at the time. Never log the picture address or the board id.
   const origin = await page.evaluate(() => performance.timeOrigin)
   const stamp = () => Math.round(Date.now() - origin)
   console.log('Picture fixture starts at', stamp())
@@ -62,8 +52,6 @@ async function watch_pictures(page: Page) {
   }
 }
 
-// Brings the view to the picture, drawn `drawn_px` wide on the screen, once the picture the
-// host placed has reached the page.
 async function drawn_at(page: Page, drawn_px: number) {
   const editor = await canvas_editor(page)
   await expect.poll(() => editor.evaluate((editor) => editor.getCurrentPageShapes().length)).toBe(1)
@@ -109,16 +97,12 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
     const scale = await ipad.evaluate(() => devicePixelRatio)
     const quarters = ['red', 'paper', 'paper', 'blue']
 
-    // Far out, a picture drawn 150 pixels wide is a copy 256 of the screen's pixels wide, or
-    // 512 on a screen of twice the density, and still the same picture.
     await drawn_at(ipad, 150)
     const small = String(2 ** Math.ceil(Math.log2(150 * scale)))
     await expect
       .poll(loaded)
       .toEqual([{ asked: small, width: Number(small), corners: quarters }])
 
-    // The alpha mask lets a tap pass through the clear middle. It must not
-    // need a second download of the original before the first zoom.
     const editor = await canvas_editor(ipad)
     await expect.poll(() => editor.evaluate((editor) => {
       const [shape] = editor.getCurrentPageShapes()
@@ -132,14 +116,12 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
     expect(await masks.jsonValue()).toEqual({ count: 0 })
     await masks.dispose()
 
-    // Closer, the page asks again once the zoom settles, for a copy as wide as is drawn.
     await drawn_at(ipad, 900)
     const closer = 2 ** Math.ceil(Math.log2(900 * scale))
     const wanted = closer < picture.width ? String(closer) : null
     const width = closer < picture.width ? closer : picture.width
     await expect.poll(loaded).toEqual([{ asked: wanted, width, corners: quarters }])
 
-    // At its own size or larger, the picture itself.
     await drawn_at(ipad, picture.width)
     await expect
       .poll(loaded)

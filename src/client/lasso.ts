@@ -1,9 +1,3 @@
-// The lasso: a stroke that draws nothing, freezing shapes against dragging, leaving a fading
-// green trail, and picking what it circles or crosses by pure geometry (`stroke_pick.ts`).
-// Pressed, it listens as the pen's hold does, and what is circled is given the words said with
-// it (`TalkTake.lasso`): the take waits in the chat and Send sends it. Without a microphone, what
-// is circled is selected, for the chat to send.
-
 import { atom, StateNode, type Editor, type TLPointerEventInfo, type TLShapeId } from 'tldraw'
 import { contacts_listen, tap_slop_px } from './contacts'
 import { stroke_append, stroke_pick, type StrokePoint } from './stroke_pick'
@@ -11,7 +5,6 @@ import type { TalkTake } from './talk_take'
 
 export const lasso_tool = 'lasso'
 
-// Trails fading at once, at most: each goes when its fade ends (`lasso.css`).
 const trails_max = 8
 const preview_interval_ms = 32
 
@@ -52,8 +45,6 @@ export class Lasso {
     return take !== null && take.mode.get() === 'lasso' && take.phase.get() !== 'idle'
   }
 
-  // Takes the lasso up and starts its take, or puts it down, which ends the take: stopped, it
-  // waits in the chat as the pen's does.
   toggle(editor: Editor): void {
     if (editor.getCurrentToolId() === lasso_tool) {
       editor.setCurrentTool('select')
@@ -121,7 +112,6 @@ export class Lasso {
 
     const target = this.listening() ? this.take : null
     if (target !== null) {
-      // Even a long fast stroke can be delivered in just two samples.
       const first = points[0]!
       const tap = ids.length === 0 && points.every(({ x, y }) =>
         Math.hypot(x - first.x, y - first.y) <= tap_slop_px * min_step,
@@ -147,12 +137,10 @@ export class Lasso {
     this.trails.set(next)
   }
 
-  // A trail has faded all the way out: it goes.
   trail_faded(id: number): void {
     this.trails.set(this.trails.get().filter((trail) => trail.id !== id))
   }
 
-  // Put away, it leaves no trail behind.
   dispose(): void {
     this.trails.set([])
   }

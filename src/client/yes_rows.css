@@ -1,6 +1,3 @@
-/* The questions at the end of an agent's answer (yes_rows.tsx): lines, not boxes, each with its
-   thumbs at the right, where a thumb is: yes outermost, under it Send. */
-
 .yes {
   display: flex;
   flex-direction: column;
@@ -88,7 +85,6 @@
   font: var(--text-small);
 }
 
-/* In an ask's sheet, the questions with their thumbs take the place of those only read. */
 .ask-sheet__yes > div:first-child:not(:empty) + .yes {
   display: none;
 }

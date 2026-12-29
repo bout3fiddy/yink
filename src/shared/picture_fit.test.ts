@@ -14,7 +14,6 @@ test('an iPad screenshot is fitted whole, in either orientation, and keeps its s
     expect(crop_dimensions_valid(size.width, size.height)).toBe(true)
     expect(Math.abs(size.width / size.height - width / height)).toBeLessThan(0.005)
 
-    // As large as the limits allow: within a row or column of pixels of one of them.
     const full =
       size.width * size.height > crop_pixels_max * 0.99 ||
       Math.max(size.width, size.height) >= crop_edge_max - 1
@@ -58,7 +57,6 @@ test('seeded sizes always fit, and shrinking converges on any byte budget', () =
 
     expect(crop_dimensions_valid(size.width, size.height)).toBe(true)
 
-    // A picture that costs four bytes a pixel, whatever its size, against a budget.
     const budget = 1000 + Math.floor(random() * 500_000)
     let shrink = 1
     let attempts = 0

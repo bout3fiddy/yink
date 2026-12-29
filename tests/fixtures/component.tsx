@@ -1,5 +1,3 @@
-// Browser entry for the component journeys. Only the surrounding screen and
-// the board's responses are fixtures. The controls own their normal state.
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import 'tldraw/tldraw.css'
@@ -14,8 +12,6 @@ import { asks, session } from './component_data'
 import '../../src/client/home_page.css'
 import '../../src/client/styles.css'
 
-// Home's lines of what waits. An answer checked on another device leaves them as Home's next
-// list would take it away: `checked_elsewhere` names it by its title.
 function Home() {
   const [shown, show] = useState(asks)
   const [ask, open] = useState<Ask | null>(null)
@@ -54,7 +50,6 @@ function Chat() {
 }
 
 if (location.hash === '#waiting') {
-  // A saved unconfirmed message, restored through the ordinary draft reader.
   const voice = { session, type: 'audio/webm', seconds: 2, audio: 'GkXfowAAAAAAAAAA' } as const
   const pending = send_prepare('', undefined, undefined, voice)
   const stores = { local: localStorage, tab: sessionStorage }

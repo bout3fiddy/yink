@@ -1,7 +1,3 @@
-// The board's bound on requests at work at once (http_work.ts): a page's held questions have room
-// of their own, so however many wait, a page, an agent's call or a drawing is never refused for
-// them, and none of them is refused for the rest.
-
 import { expect, test } from 'bun:test'
 import { HttpWork, held_waiting_max, requests_max } from './http_work'
 

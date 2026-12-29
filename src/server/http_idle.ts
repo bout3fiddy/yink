@@ -1,6 +1,3 @@
-// Server-side idle verdict for one authenticated board agent: ranks every listening agent across
-// all boards by recency and reports whether this board is open, busy, or has unread answers.
-
 import {
   agent_activity,
   idle_verdict_for,
@@ -20,7 +17,6 @@ import { json_no_store } from './http_sessions'
 
 const floor_max = 64
 
-// Optional bounded floor overrides for deterministic tests; invalid values fall back to defaults.
 function floor_read(raw: string | undefined, fallback: number): number {
   assert(fallback >= 0 && fallback <= floor_max, 'default floor is within bounds')
 
@@ -48,8 +44,6 @@ export function idle_verdict_route(
   return json_no_store(verdict)
 }
 
-// The idle verdict for one member on the board, listening or asleep, from in-memory boards,
-// listeners, and reads. Null for one not on it.
 export function idle_verdict(
   registry: BoardRegistry,
   session: string,

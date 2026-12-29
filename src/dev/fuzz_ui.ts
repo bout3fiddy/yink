@@ -1,6 +1,3 @@
-// Run Bombadil property-based UI exploration against a disposable seeded Yink board.
-// Usage: bun run fuzz:ui [--seconds 30] [--route draw|home] [--screenshots] [--trace <file>]
-
 import { chromium } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
@@ -186,7 +183,7 @@ async function board_start(): Promise<{
     url_draw: `${origin}/s/${String(linked.session)}`,
     url_home: `${origin}/`,
     stop: () => {
-      try { cli_run(env, 'stop') } catch { /* ignore shutdown errors */ }
+      try { cli_run(env, 'stop') } catch { }
       fs.rmSync(root, { recursive: true, force: true })
     },
   }

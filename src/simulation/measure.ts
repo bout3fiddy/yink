@@ -1,15 +1,3 @@
-// How good is the simulation? Asked in two ways that know of no real bug.
-//
-//   bun src/simulation/measure.ts reach --count 300
-//       which statements of Yink the runs reach, by file
-//   bun src/simulation/measure.ts breaks --count 200 --only src/server --seconds 600
-//       breaks Yink in that many places that runs do reach, one at a time and chosen by chance, and
-//       tells how many the runs notice. `--missed` lists those they did not, `--noticed` the
-//       others. With `--rare` only breaks like real bugs are made: what comes seldom goes wrong.
-//   bun src/simulation/measure.ts met --count 100 --only src/server
-//       in how many places the runs reach, breaking it would have mattered there. The others are
-//       listed by `--lines`: the runs never came into a situation in which it does.
-
 import { prng_named } from './outside/chance'
 import { given, memory_last, pieces_do, share_out } from './processes'
 import { in_order, statements_marked } from './reach'
@@ -34,8 +22,6 @@ const only = word_after('only') ?? 'src/'
 const work_ms_max = 90_000
 const what = process.argv[2]
 
-// Yink with what counts and breaks it, as one process makes it for all: a number means the same
-// statement in each of them.
 type Given = { readonly texts: Texts; readonly statements: number; readonly breaks: number }
 type Changed = { readonly marks: Marked; readonly given: Given }
 
@@ -62,8 +48,6 @@ function numbers_in(
 
 const run_one = (packs: Packs, seed: number, watch?: (world: World) => void) =>
   run(packs, kits_all, seed, plan_make(seed, kits_all, steps_count), watch)
-
-// Reach.
 
 async function reach_worker(): Promise<void> {
   const packs = await packs_given()
@@ -107,30 +91,20 @@ async function reach(): Promise<void> {
   if (lost.length > 0) console.log(`Not counted, as they did not end: ${lost.join(' ')}`)
 }
 
-// Breaks.
-
-// What a run reaches in Yink as it is, where breaking it would have mattered, what the run finds,
-// what comes of it, and how long the processor worked at it.
 type Seen = {
   readonly statements: number[]
   readonly met: number[]
-  // Those of `met` that mattered only as what was shown, given on or kept.
   readonly given: number[]
   readonly keys: string[]
   readonly trace: Trace
   readonly work_ms: number
 }
-// One break to try, in runs in which it matters. What those find anyway says nothing of it. `did`
-// is what went otherwise in those tried before.
 type Trial = {
   readonly at: number
   readonly seeds: readonly { readonly seed: number; readonly trace: Trace }[]
   readonly keys: readonly string[]
   readonly did: readonly (keyof Trace)[]
 }
-// What came of it: what the run with this seed said, or null when none noticed anything. Then
-// `did` tells where something went otherwise all the same, and `left` which runs another process
-// has to try, as this one has taken much memory.
 type Tried = {
   readonly at: number
   readonly noticed: string | null
@@ -141,8 +115,6 @@ type Tried = {
 
 const args_all = ['--worker', '--steps', String(steps_count)]
 
-// `shaken`: how often chance was asked once more before the run, so that all its messages take
-// other times and it goes another course, with the same steps.
 async function run_traced(packs: Packs, seed: number, shaken = 0) {
   let trace: (() => Trace) | null = null
   const { findings } = await run_one(packs, seed, (world) => {
@@ -168,8 +140,6 @@ async function look_worker(): Promise<void> {
   })
 }
 
-// Whether the break is what was noticed. It also sends a run on another course, and there it may
-// meet something that has nothing to do with it. That comes seldom, and it goes with the course.
 const courses = [1, 2, 3]
 async function comes_of_it(packs: Packs, at: number, seed: number, key: string, part: () => void) {
   const found = async (broken_at: number) => {
@@ -213,11 +183,9 @@ async function breaks_worker(): Promise<void> {
   })
 }
 
-// What the first runs reach, and in which of them each break matters.
 type Look = {
   readonly reached: ReadonlySet<number>
   readonly met: ReadonlyMap<number, readonly number[]>
-  // The runs of `met` in which it did only as what was shown, given on or kept.
   readonly given: ReadonlyMap<number, ReadonlySet<number>>
   readonly runs: ReadonlyMap<number, { readonly trace: Trace; readonly work_ms: number }>
   readonly keys: readonly string[]
@@ -244,8 +212,6 @@ async function looked({ given }: Changed, seeds_count: number): Promise<Look> {
   return { reached: statements, met: matters, given: as_given, runs, keys: [...keys] }
 }
 
-// The breaks in what some run reaches. Files are packed in any order, and what is chosen is to be
-// the same each time.
 const reachable_in = ({ marks }: Changed, look: Look): number[] =>
   in_order(marks.breaks).filter((at) => {
     const { file, statement } = marks.breaks[at]!
@@ -262,8 +228,6 @@ function like_a_bug({ breaks }: Marked, { met }: Look, at: number): boolean {
   return own! < other! || (own === other && beside > 0)
 }
 
-// Which breaks to try, chosen by chance among all in what some run reaches, each with runs in which
-// it matters. A run that takes less work is taken sooner: so there are more of them.
 function trials_made(look: Look, reachable: readonly number[]): Trial[] {
   return Array.from({ length: count }, (_, piece) => {
     const prng = prng_named(from + piece, 'break')
@@ -276,8 +240,6 @@ function trials_made(look: Look, reachable: readonly number[]): Trial[] {
   })
 }
 
-// What became of one break, and of all of a kind. `unmet`: in no run did it matter. `idle`: it did,
-// but nothing that Yink told, showed or kept was another for it.
 const outcomes = ['noticed', 'missed', 'idle', 'unmet'] as const
 type Outcome = typeof outcomes[number]
 const outcome_words = {
@@ -351,8 +313,6 @@ async function breaks(): Promise<void> {
   }
   tally.end()
 }
-
-// Where breaking Yink matters.
 
 async function met_all(): Promise<void> {
   const made = await changed(true)

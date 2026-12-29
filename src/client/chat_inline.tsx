@@ -1,7 +1,3 @@
-// The words inside a line of a message: its strong words, code, files, links and places. Apart
-// from the rest of a message, which can hold a drawing's files and takes: Home shows an agent's
-// step by these, and must not wait for the canvas to load (src/client/home_first.test.ts).
-
 import { Fragment, createContext, useContext, useMemo, type KeyboardEvent } from 'react'
 import { unreachable } from '../shared/assert'
 import { place_key, type ShapeComment } from '../shared/shape_comments'
@@ -17,18 +13,12 @@ import { use_place_press } from './place_context'
 import { place_state, use_walk, walk_to } from './place_walk'
 import './chat_message.css'
 
-// Keys pressed in a message's links and code stay in the chat: arrows scroll code, not the
-// canvas. Escape still reaches the drawer, which closes.
 export function keys_kept(event: KeyboardEvent<HTMLElement>) {
   if (event.key !== 'Escape') event.stopPropagation()
 }
 
-// The places an answer links on its words, numbered as their pins on the canvas are.
 export const Places = createContext<readonly ShapeComment[]>([])
 
-// Words an agent linked to shapes: pressed, the view goes to them, and the walk round the
-// answer's places begins there. Its number is its pin's. Where there is no canvas, or the
-// answer does not number it, it is the words alone.
 function PlaceWords({ text, place }: { text: string; place: ShapeComment }) {
   const { press: go, lost } = use_place_press(place)
   const places = useContext(Places)
@@ -64,8 +54,6 @@ function PlaceWords({ text, place }: { text: string; place: ShapeComment }) {
   )
 }
 
-// A step an agent took, as an answer's words are shown: its command in code, its files and
-// folders as names, its strong words strong.
 export function StepWords({ text }: { text: string }) {
   const content = useMemo(() => inline_parse(text), [text])
   return <InlineList content={content} />
@@ -114,8 +102,6 @@ export function LeafView({ leaf }: { leaf: Leaf }) {
   }
 }
 
-// A link that is its own address shows its place on one line, the middle giving way on a
-// narrow thread, and is named by the whole address. A link with its own words shows those.
 function LinkView({
   text,
   href,
@@ -153,9 +139,6 @@ function LinkView({
   )
 }
 
-// A link to this board's own address opens in place. From an icon on the home screen a new
-// window opens in the browser, which keeps none of what the icon keeps, its pairing above all:
-// a pairing link tapped in the icon's chat pairs the icon.
 export function link_own(href: string): boolean {
   if (typeof location === 'undefined') return false
 

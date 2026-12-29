@@ -1,7 +1,3 @@
-/* The board's home (board_home.tsx): over the drawing and its tools, under the top row, on the
-   page's own vellum. It lies behind the chat at its full width, as every page does
-   (home_page.css). Two columns beside each other on an iPad, one on a phone. */
-
 .board-home {
   position: absolute;
   inset: 0;
@@ -17,10 +13,6 @@
   animation: fade-out var(--standard) var(--ease-away) forwards;
 }
 
-/* On an iPad the chat stays beside the home: a board chosen opens here, and its talk goes on. */
-
-/* The board's name, About and what waits, who works and the files on the left; the pages on the
-   right, from the top to the foot. */
 .board-home__body {
   display: grid;
   grid-template-columns: minmax(0, 492px) minmax(0, 1fr);
@@ -130,7 +122,6 @@
   padding-top: 24px;
 }
 
-/* A line reaches past the column's edge by its own room, so its words stand on the column's. */
 .board-home :is(.lines__list, .lines__lanes) {
   margin-inline: -12px;
 }
@@ -180,8 +171,6 @@
   font: var(--text-heading);
 }
 
-/* The folders and pages stand as the list of boards does (styles.css, .rail), on the home's
-   own vellum: the same rows, lane and step. */
 .rail__nav.folders {
   --rail-row: 48px;
   --rail-inset: 16px;
@@ -201,7 +190,6 @@
   padding: 0 0 6px calc(var(--rail-lane) + var(--rail-step));
 }
 
-/* A narrow place, as an upright tablet beside the list of boards: one column. */
 @container (max-width: 760px) {
   .board-home__body {
     grid-template-columns: minmax(0, 1fr);
@@ -221,7 +209,6 @@
   }
 }
 
-/* A phone: one column, the pages after what waits, then who works and the files. */
 @media (max-width: 720px) {
   .board-home__body {
     grid-template-columns: minmax(0, 1fr);
@@ -230,7 +217,6 @@
       max(var(--edge), env(safe-area-inset-right));
   }
 
-  /* A phone's chat would cover the home's pages: it steps aside, and is back as the home goes. */
   .board:has(.board-home:not([data-leaving])) .drawer {
     visibility: hidden;
   }
@@ -246,8 +232,6 @@
   }
 }
 
-/* A page's row and a folder's name are pressed, so they are buttons, drawn as the list's links
-   are: no edge or fill of their own. */
 .folders :is(.folders__page, .folders__name) {
   border: 0;
   background: none;

@@ -1,8 +1,3 @@
-// The routes of a rendered picture (`shared/board_render.ts`). A host holding the board's
-// binding names some shapes or an area and waits for the picture; an open stage, told of the
-// request over its sync connection, sends the picture back here. The request's name is known
-// only to the stages it was sent to, and only an answer to a request still waiting is taken.
-
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import {
@@ -30,7 +25,6 @@ const ask_unreadable = () =>
     `Send {"shapes": [up to ${render_ids_count_max} ids]} or {"area": {"x", "y", "w", "h"}}.`,
   )
 
-// A host's request: answered with the picture, or with why there is none.
 export async function render_route(
   request: Request,
   registry: BoardRegistry,
@@ -49,7 +43,6 @@ export async function render_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  // A shape the board does not hold is told at once, with no stage asked.
   const missing = 'shapes' in ask ? lookup.board.shapes_missing(ask.shapes) : []
 
   if (missing.length > 0) return unknown_shapes(missing)
@@ -96,7 +89,6 @@ function picture_response(session: string, answer: Exclude<RenderAnswer, { error
   const bytes = Buffer.from(answer.png, 'base64')
   const size = png_size(bytes)
 
-  // Checked when it arrived: the picture is a whole PNG of bounded size.
   assert(size !== null, 'an answered picture is a PNG')
   assert(bytes.byteLength <= render_png_bytes_max, 'an answered picture is bounded')
   return json_no_store({
@@ -119,8 +111,6 @@ function unknown_shapes(missing: readonly string[]): Response {
   return json_error(404, 'unknown_shapes', message, { missing })
 }
 
-// A stage's answer to a request it was sent. Any page may send one, but only a stage the
-// request went to knows its name.
 export async function render_answer_route(
   request: Request,
   url: URL,
@@ -147,7 +137,6 @@ export async function render_answer_route(
     return json_error(400, 'invalid_answer', 'Send a rendered picture, or why there is none.')
   }
 
-  // A board with a request waiting is open: an answer never opens one.
   const board = registry.board_open(session)
 
   if (board === null || !board.render_answer(id, answer)) {
@@ -157,8 +146,6 @@ export async function render_answer_route(
   return json_no_store({ session, request: id })
 }
 
-// A picture is a whole PNG of bounded size, in canonical base64. An answer without one is
-// whole as it is.
 function picture_whole(answer: RenderAnswer): boolean {
   if ('error' in answer) return true
 

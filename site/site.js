@@ -1,12 +1,8 @@
-// Each part comes in as it reaches the screen; the page sounds only when pressed, and quietly; the
-// film loops on the board in the opening, silent, while it is on screen, and plays whole, with its
-// sound, when pressed.
 const $ = (selector, root = document) => root.querySelector(selector)
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 document.documentElement.classList.add('js')
 
-// Sounds, made in the browser. A browser lets a page play sound only after a press.
 const sound = {
   context: null,
   out: null,
@@ -32,8 +28,6 @@ const sound = {
     if (!this.context) return 'silent'
     return this.context.state === 'running' ? 'playing' : 'waking'
   },
-  // Plays a voice for a press. On the iPad the sound wakes only on a press and not at once, so the
-  // voice waits for it, and is dropped if it comes too late to belong to the press.
   say(voice) {
     const phase = this.phase()
     if (phase === 'playing') return voice()
@@ -88,8 +82,6 @@ const voices = {
 
 for (const name of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(name, () => sound.wake(), { passive: true })
 
-// The closing title comes in a letter at a time; each word is kept whole, so a narrow screen
-// breaks it between words, or after a hyphen.
 function split_letters(title) {
   const text = title.textContent
   title.setAttribute('aria-label', text)
@@ -115,33 +107,22 @@ function split_letters(title) {
 }
 split_letters($('.bye__title'))
 
-// The opening title keeps to the screen. Its words are never broken, and at its least size each
-// fits a phone 320 wide in the page's own font; in a wider font, where the page's own has not
-// come, a word and its ring could run past the edge and widen the whole page. So the widest is
-// measured, and the title set smaller by as much as it runs over. The ring is sized in the
-// title's own letters, so all of it scales with the one size.
 const hello = $('#hello-title')
 function hello_fit() {
   hello.style.removeProperty('--title')
   const size = parseFloat(getComputedStyle(hello).fontSize)
   const section = getComputedStyle(hello.parentElement)
   const room = hello.parentElement.clientWidth - parseFloat(section.paddingLeft) - parseFloat(section.paddingRight)
-  // The words are measured as laid out: they turn as they come in, the ring's box does not.
   const ring = $('.ring', hello)
   const words = $$(':scope > .word', hello).map((word) => word.offsetWidth)
   const wide = Math.max(...words, ring.offsetWidth)
   if (wide > room) hello.style.setProperty('--title', `${Math.floor(size * room / wide)}px`)
 }
-// Measured now, when the screen changes, and when the words do: as the styles and the page's
-// own font come, which in WebKit is after this runs. A fit leaves the words as it found them
-// or at the size it last set, so the watching settles; it waits a frame, since a browser calls
-// sizes changed while it reports them a loop, and an error.
 hello_fit()
 addEventListener('resize', hello_fit)
 const hello_words = new ResizeObserver(() => requestAnimationFrame(hello_fit))
 $$('.word', hello).forEach((word) => hello_words.observe(word))
 
-// Each part comes in as it reaches the screen.
 const seen = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue
@@ -152,8 +133,6 @@ const seen = new IntersectionObserver((entries) => {
 }, { rootMargin: '0px 0px -10% 0px', threshold: 0.15 })
 $$('[data-in]').forEach((part) => seen.observe(part))
 
-// The film's loop plays on the board while it is on screen and the whole film is not playing in
-// its place.
 const playing = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     const video = entry.target
@@ -164,7 +143,6 @@ const playing = new IntersectionObserver((entries) => {
   }
 }, { threshold: 0.35 })
 
-// The cast plays only on screen, and each one answers a tap in its own voice.
 const cast = $('#cast')
 new IntersectionObserver(([entry]) => cast.classList.toggle('off', !entry.isIntersecting)).observe(cast)
 const cast_voices = {
@@ -191,8 +169,6 @@ $$('.cast__who', cast).forEach((who) => {
   who.addEventListener('animationend', (event) => { if (event.animationName === 'cast-poke') who.classList.remove('poke') })
 })
 
-// The board in the opening plays a short loop of the film, silent. Play puts the whole film in its
-// place, from the start, with its sound and the browser's own controls; at its end the loop comes back.
 const easel = $('.easel')
 const easel_play = $('.easel__play', easel)
 const loop = $('.easel__loop', easel)
@@ -214,7 +190,6 @@ film.addEventListener('ended', () => {
   easel_play.focus({ preventScroll: true })
 })
 
-// Only the latest copy for a control can restart its feedback.
 const copies = new WeakMap()
 async function copy(button, text) {
   try {
@@ -239,8 +214,6 @@ $$('[data-copy]').forEach((button) => button.addEventListener('click', async () 
   button.done_timer = setTimeout(() => button.classList.remove('done'), 1300)
   sound.say(voices.bloops)
 }))
-// The address: a press sends the paper plane off and back with a whoosh, copies the address for
-// a mail on the web, and lets the link open the mail app.
 const mail = $('.hi__mail')
 mail.addEventListener('click', () => {
   sound.wake()

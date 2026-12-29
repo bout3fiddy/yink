@@ -1,7 +1,3 @@
-// The landing page's cast, in the app: the fern, the bird, and the cat with the person. Each
-// figure plays its loop and answers a tap in its own voice, as on the site (site/site.js), the
-// voices sounded by the board's own tone maker. They stand at the guest's door.
-
 import type { KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import { script_tones_max, type Tone } from '../shared/board_script'
@@ -11,7 +7,6 @@ import './cast.css'
 
 export type CastWho = keyof typeof cast_art
 
-// The site's voices as notes: a glide is a run of short steps between its two pitches.
 const note = (hz: number, at: number, length: number, gain: number): Tone => ({
   hz,
   at,
@@ -40,7 +35,6 @@ export const cast_voices: Readonly<Record<string, readonly Tone[]>> = {
   person: chord([523.25, 659.25, 783.99, 1046.5], 0.08, 0.55, 0.11),
 }
 
-// One per page: its audio is made at the first tap, which is what lets a page be heard.
 const cast_tones = new Tones()
 
 function poke(target: EventTarget | null): void {

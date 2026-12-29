@@ -2,9 +2,6 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// Each actual host opens agents/<session>-<pid>.log before it joins. A
-// process table alone is ambiguous. A child can still have its parent's
-// command before exec, and a prompt can include the command as text.
 export function hosts_started(root: string, session?: string): number[] {
   const directory = path.join(root, 'agents')
   if (!fs.existsSync(directory)) return []
@@ -34,9 +31,6 @@ function processes() {
   }).split('\n')
 }
 
-// The host leaves its board on SIGINT, closes its listener and stops its helpers. On SIGTERM it
-// would keep its place, and the board would start it again.
-// Only signal a live host with its own log inside this disposable board.
 export function hosts_stop(root: string) {
   for (const pid of host_pids(root)) {
     try {

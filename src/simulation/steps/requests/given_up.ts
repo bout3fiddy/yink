@@ -1,7 +1,3 @@
-// Questions that are given up before their answer is there. A page asks very many as it opens, some
-// of which wait until something changes, and gives most of them up as the person goes on. None of
-// them stands in the way of the next one, however the device reaches the computer.
-
 import { pick } from '../../outside/chance'
 import { settled } from '../../world/run'
 import type { Step } from '../../world/step'
@@ -14,7 +10,6 @@ const given_up_ms_max = 4000
 const answered_ms_max = 15_000
 const line_ms = 1000
 
-// What they asked before in this run and changes nothing.
 function questions(world: World, by: unknown): string[] {
   const plain = world.asked.filter((one) => one.by === by && one.method === 'GET' &&
     one.path.startsWith('/api/') && one.headers.authorization === undefined &&
@@ -44,7 +39,6 @@ const given_up: Step = {
     const { server } = world
     const asked_ms = clock.elapsed_ms()
     let answer = await browser.ask('/api/sessions')
-    // Without a line to the computer a page makes one first, and asks then.
     while (answer.unmet === true && clock.elapsed_ms() - asked_ms <= answered_ms_max) {
       await settled(world, line_ms)
       answer = await browser.ask('/api/sessions')

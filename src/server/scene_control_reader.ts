@@ -1,8 +1,3 @@
-// Reads a scene's controls, and the conditions and taps of its elements, from untrusted JSON.
-// Each is checked alone as it is read, and then against the others once the whole scene is
-// in: every condition and tap names a control of this scene and values that control has. A
-// scene that names anything else is refused before anything changes.
-
 import { assert } from '../shared/assert'
 import {
   native_view_controls_bytes_max,
@@ -33,10 +28,8 @@ const keys_option = ['value', 'label'] as const
 const keys_condition = ['control', 'values'] as const
 const keys_tap = ['control', 'value'] as const
 
-// What a tap may be on: an element that is one shape of its own.
 const tappable_types: readonly SceneElementType[] = ['text', 'geo', 'path', 'stroke', 'arrow']
 
-// The controls of a scene. Left out, a scene has none: one view, as before controls existed.
 export function scene_controls_read(reader: JsonReader, value: unknown): SceneControl[] {
   if (value === undefined || value === null) return []
 
@@ -50,8 +43,6 @@ export function scene_controls_read(reader: JsonReader, value: unknown): SceneCo
   return reader.problem === null ? controls : []
 }
 
-// The containing transport or saved record is already size bounded. Check the compact wire
-// representation before allocating parsed lists. Deep malformed JSON must degrade, not throw.
 const encoder = new TextEncoder()
 
 function metadata_fits(reader: JsonReader, value: unknown, path: string, bytes_max: number) {
@@ -81,7 +72,6 @@ export function native_controls_read(
 
   if (!metadata_fits(reader, value, 'view_controls.controls', budget)) return []
 
-  // Every list item takes at least one serialized byte: no additional count policy.
   return controls_read(reader, value, 'view_controls.controls', budget, budget, legacy)
 }
 
@@ -143,9 +133,6 @@ function control_read(
 }
 
 const line_break_pattern = /[\t\n\r\u2028\u2029]/
-// Whitespace, format, default-ignorable code points, blank braille, object replacement, Egyptian
-// hieroglyph blanks, and null notehead carry no visible words; a kept label must contain a letter,
-// digit, punctuation, or visible symbol.
 const invisible_pattern =
   /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 const visible_pattern = /[\p{L}\p{N}\p{P}\p{S}]/u
@@ -240,7 +227,6 @@ function options_read(
   return options
 }
 
-// The conditions an element is shown under. Left out, it is always shown.
 export function conditions_read(
   reader: JsonReader,
   source: Json,
@@ -285,7 +271,6 @@ export function conditions_read(
   return conditions
 }
 
-// What a tap on an element sets. Left out, a tap does nothing.
 export function tap_read(reader: JsonReader, source: Json, path: string): SceneTap | null {
   const value = source.on_tap
 
@@ -299,8 +284,6 @@ export function tap_read(reader: JsonReader, source: Json, path: string): SceneT
   return { control, value: chosen }
 }
 
-// Native marks use the same condition, tap and value vocabulary as scene elements. The page
-// fails open for an invalid mark; the edit planner instead refuses the entire revision.
 export function native_mark_read(
   reader: JsonReader,
   value: unknown,
@@ -336,7 +319,6 @@ export function native_mark_read(
   return { when, tap }
 }
 
-// Every condition and tap names a control of this scene, and values that control has.
 export function references_check(
   reader: JsonReader,
   elements: readonly SceneElement[],

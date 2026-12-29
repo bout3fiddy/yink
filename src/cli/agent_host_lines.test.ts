@@ -2,9 +2,6 @@ import { expect, test } from 'bun:test'
 import { PassThrough } from 'node:stream'
 import { ack_after, lines } from './agent_host'
 
-// A thinker that looks at a picture gets it back base64 in one line of megabytes. The host
-// reads none of it, and must not hold it: past the bound, the line is passed over to its end,
-// and the lines around it are read as ever, however the pipe cuts them.
 test('a line past the bound is passed over, and the lines around it are read', async () => {
   const stream = new PassThrough()
   const read: unknown[] = []

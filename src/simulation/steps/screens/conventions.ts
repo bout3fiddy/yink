@@ -1,7 +1,3 @@
-// What anybody expects of any page, whoever made it: a control does what it says of itself, a
-// second press brings back what was there before, what opened over the page goes away again, and
-// nothing is shown that only a program would write.
-
 import { ledger_of } from '../../agents/ledger'
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
@@ -18,12 +14,9 @@ import { held_by, held_more, type Held } from './left_behind'
 import { until } from './pages'
 import { shown_read } from './shown'
 
-// What a control can say of itself, in the order in which it counts where there are several.
 const states = ['aria-expanded', 'aria-checked', 'aria-selected', 'aria-pressed'] as const
 type State = typeof states[number]
 
-// These run what somebody wrote for the board, which may end at once, or do more when held, or
-// answer an agent.
 const does_more = '.scripts__marker,[aria-description*="old to "],[aria-label^="Yes: "],' +
   '[aria-label^="No: "]'
 const over = '[role="menu"],[role="listbox"],[role="dialog"],[role="alertdialog"],' +
@@ -39,7 +32,6 @@ const name_of = (one: Element) => (one.getAttribute('aria-label') ?? one.textCon
 const state_of = (one: Element): State | null =>
   states.find((name) => /^(true|false)$/.test(one.getAttribute(name) ?? '')) ?? null
 
-// Those of which one is chosen, or that stand together and say the same of themselves.
 function group_of(one: Element, state: State): Element[] {
   const box = one.closest('[role="radiogroup"],[role="tablist"],[role="menu"]') ?? one.parentElement
   return [...box?.querySelectorAll(`[${state}]`) ?? []].filter((other) =>
@@ -50,7 +42,6 @@ const one_only = (one: Element) => one_of.test(one.getAttribute('role') ?? '')
 
 export const text_now = (page: Page) => shown_read(page).text
 
-// Until the page says the same twice.
 export async function rest(world: World, page: Page): Promise<string> {
   let last = ''
   await until(world, () => page.program.gone, 1)
@@ -66,15 +57,12 @@ export async function rest(world: World, page: Page): Promise<string> {
 type Way = 'press' | 'key'
 type Undo = 'Escape' | 'end' | 'again' | 'beside'
 
-// One try of one control on one page.
 export class Try {
   readonly hand: Hand
   readonly state: State
   readonly label: string
-  // How it was undone, in words, and by which way, to undo it the same way again.
   by = 'a second press'
   how: Undo | null = null
-  // What else was open before it was pressed.
   readonly beside: string
 
   constructor(
@@ -94,19 +82,15 @@ export class Try {
     return this.one.getAttribute(this.state) === 'true'
   }
 
-  // Whether it stands there to be pressed, with nothing over it. One that is called something else
-  // now is another control in the same place.
   get there(): boolean {
     return this.one.isConnected && unmarked(this.one) === this.label &&
       this.hand.pressables().includes(this.one)
   }
 
-  // Whether something on another page is the same control.
   same(other: Element): boolean {
     return unmarked(other) === this.label && other.hasAttribute(this.state)
   }
 
-  // With a finger or a mouse, or with the keyboard, as some do.
   async press(one: Element): Promise<void> {
     const { world, page, hand } = this
     if (this.way === 'press') {
@@ -118,7 +102,6 @@ export class Try {
     await settled(world, look_ms)
   }
 
-  // With a finger or a mouse, which nobody can do by keys.
   async press_at(place: Element): Promise<void> {
     await this.hand.press(place, this.page.device.touch ? 'touch' : 'mouse')
     await settled(this.world, look_ms)
@@ -130,13 +113,11 @@ export class Try {
       `${detail}\n${page.device.name}, page ${page.number}, ${page.entry.url}`)
   }
 
-  // What lies over the page now, that was not there before.
   opened(before: ReadonlySet<Element>): Element | null {
     return over_all(this.hand).find((one) => !before.has(one)) ?? null
   }
 }
 
-// What is open at the side or over the page, for whoever reads the finding.
 const sheets = '.ask-sheet,.bottom-sheet,dialog[open]'
 export const lying = (hand: Hand): string => `also open: ${
   [...hand.document.querySelectorAll(`${sheets},.chat`)]
@@ -151,7 +132,6 @@ const over_all = (hand: Hand, what = over): Element[] => {
 }
 const all_open = (hand: Hand): Element[] => over_all(hand, `${over},${sheets}`)
 
-// Presses it, and looks whether what it says of itself is so. False when there is no more to see.
 async function turned(it: Try, was: boolean, before: string): Promise<boolean> {
   const { world, page, one, state, label } = it
   const refused = page.refused_count
@@ -160,7 +140,6 @@ async function turned(it: Try, was: boolean, before: string): Promise<boolean> {
   if (it.gone) return false
   const group = one.isConnected ? group_of(one, state) : []
   if (it.there && it.says === was && !(was && group.length > 1)) {
-    // It may say why it cannot be, or have been refused by the computer.
     if (page.refused_count === refused && text_now(page) === before) {
       it.find('says the same', `A press on ${label} leaves ${state} at “${was}”.`, before)
     }
@@ -176,8 +155,6 @@ async function turned(it: Try, was: boolean, before: string): Promise<boolean> {
   return true
 }
 
-// Where whoever is done with what lies over the page presses: on the shade behind it, or, beside a
-// menu, where there is nothing else to be pressed.
 function beside(hand: Hand, box: Element, prng: Prng): Element | null {
   const shade = hand.shades().at(-1)
   if (shade !== undefined || !box.matches('[role="menu"],[role="listbox"]')) return shade ?? null
@@ -188,7 +165,6 @@ function beside(hand: Hand, box: Element, prng: Prng): Element | null {
   return plain.length === 0 ? null : pick(prng, plain)
 }
 
-// Away again: by the key for it, by what closes it, or by the same control.
 async function closed(it: Try, prng: Prng, before: ReadonlySet<Element>): Promise<boolean> {
   const { world, hand, one } = it
   const box = it.opened(before)
@@ -197,7 +173,6 @@ async function closed(it: Try, prng: Prng, before: ReadonlySet<Element>): Promis
     const ends = hand.pressables().filter((other) => box.contains(other) &&
       goes.test(name_of(other)))
     const place = beside(hand, box, prng)
-    // Nobody finds that key on a phone.
     const phone = it.page.device.browser.kind === 'phone'
     const ways: [Undo, number][] = [['Escape', phone ? 0 : 2], ['end', ends.length === 0 ? 0 : 2],
       ['again', it.there ? 1 : 0], ['beside', place === null ? 0 : 2]]
@@ -222,7 +197,6 @@ async function closed(it: Try, prng: Prng, before: ReadonlySet<Element>): Promis
   return !it.gone
 }
 
-// Presses a control and undoes it, and looks whether the page is as it was.
 async function control_try(
   world: World, prng: Prng, page: Page, one: Element, way: Way,
 ): Promise<void> {
@@ -256,24 +230,17 @@ async function control_try(
   await keyboard_check(it)
   await kept_check(it, kept, kept_then)
   if (it.gone || !it.there || it.says !== was) return
-  // What was put away and is opened again may begin anew, as may what a tab leads to.
   if (was || one.getAttribute('role') === 'tab') return
-  // Where one thing at a time is open, what it took the place of stays away, and so does what a
-  // press beside it puts away.
   if (expanded(hand) < open || lay_open.some((box) => !all_open(hand).includes(box))) return
   await until(world, () => it.gone || text_now(page) === before, answer_ms_max)
   const after = it.gone ? before : text_now(page)
-  // What was sent by it, such as a yes, cannot be taken back.
   if (requests.length > sent) return
   if (after !== before) return differs(it, before, after)
   if (state === 'aria-expanded') await left_check(it, prng, others, held)
 }
 
-// Whoever works by the keyboard goes on from where they were. A page that puts away what had the
-// keyboard, and gives it to nothing else, sends them back to its beginning.
 async function keyboard_check(it: Try): Promise<void> {
   const { world, page, way, how, label, by } = it
-  // A press somewhere else takes the keyboard there.
   if (way !== 'key' || how === 'beside') return
   const { document } = it.hand
   const lost = () => [null, document.body].includes(document.activeElement as HTMLElement | null)
@@ -285,8 +252,6 @@ async function keyboard_check(it: Try): Promise<void> {
 
 const rounds = 2
 
-// What it leaves behind, there is more of each time. The first time may have made something that
-// is kept for the next.
 async function left_check(
   it: Try, prng: Prng, others: ReadonlySet<Element>, before: Held,
 ): Promise<void> {
@@ -318,10 +283,7 @@ async function left_check(
     left.map((name) => `${name}: ${now.get(name)}, before: ${before.get(name) ?? 0}`).join('\n'))
 }
 
-// Words that were there and are not, and that a page opened just now does show: what somebody else
-// ended meanwhile is gone there too. What is said besides may tell what was done.
 export async function differs(it: Try, before: string, after: string): Promise<void> {
-  // The drawing library shows no drawing once its licence is over.
   if (it.page.window.document.querySelector(licence_over) !== null) return
   const [was, is] = [before, after].map((text) => text.replace(since_here, '').split(' ')) as
     [string[], string[]]
@@ -340,7 +302,6 @@ export async function differs(it: Try, before: string, after: string): Promise<v
   const there = new Set(other === null ? [] : text_now(other).split(' '))
   fresh.browser.program.finish({ code: 0, signal: null, error: null })
   if (it.gone || !lost.every((word) => there.has(word))) return
-  // What came in its place came everywhere: it is somebody else's doing.
   const came = part(is).filter((word) => word !== '' && !part(was).includes(word))
   if (came.length > 0 && came.every((word) => there.has(word))) return
   const say = (all: string[]) => part(all).join(' ').slice(0, 600)
@@ -349,7 +310,6 @@ export async function differs(it: Try, before: string, after: string): Promise<v
     `${it.beside}\nwas: ${say(was)}\nis:  ${say(is)}`)
 }
 
-// What is new since this person was here last: a visit is counted for each page.
 const since_here = /(Since|Nothing new since) you were here …?[^.]*\./g
 
 const licence_over = '[data-testid="tl-license-expired"]'
@@ -366,7 +326,6 @@ function unnamed(document: Document, one: Element): boolean {
   return one.id === '' || document.querySelector(`label[for="${one.id}"]`) === null
 }
 
-// What can be seen of any page without touching it.
 export function said_check(world: World, page: Page): void {
   const hand = new Hand(world, page)
   const { document } = hand
@@ -389,7 +348,6 @@ export function said_check(world: World, page: Page): void {
   }
   for (const name of ['aria-labelledby', 'aria-describedby', 'aria-controls'] as const) {
     for (const one of document.querySelectorAll(`[${name}]`)) {
-      // What is closed need not be there.
       const shut = name === 'aria-controls' && one.getAttribute('aria-expanded') !== 'true' &&
         one.getAttribute('aria-selected') !== 'true'
       if (shut || !look.drawn(one)) continue
@@ -406,7 +364,6 @@ export function said_check(world: World, page: Page): void {
 const heads = 'h1,h2,h3,h4,h5,h6,[role="heading"],button,[role="button"]'
 const things = 'img,canvas,video,audio,iframe,input,textarea,select,[contenteditable="true"]'
 
-// What was opened over the page holds more than its name and a way to put it away again.
 async function empty_check(world: World, page: Page): Promise<void> {
   const hand = new Hand(world, page)
   const bare = (): Element | null => over_all(hand, 'dialog[open],[role="dialog"]').find((box) => {
@@ -425,7 +382,6 @@ async function empty_check(world: World, page: Page): Promise<void> {
     `${box.outerHTML.slice(0, 800)}\n${page.device.name}, page ${page.number}, ${page.entry.url}`)
 }
 
-// Holds none of the things a part of a page is there for, only its own name.
 function bare(hand: Hand, box: Element): boolean {
   const look = hand.look()
   if ([...box.querySelectorAll(things)].some((one) => look.drawn(one))) return false
@@ -434,9 +390,6 @@ function bare(hand: Hand, box: Element): boolean {
   return (rest_of.textContent ?? '').trim() === '' && rest_of.querySelector('button,svg') === null
 }
 
-// What lies over the whole page has the keyboard, wherever in it: else who works by it is left
-// behind what they see. And a part with a name of its own has something in it. `lived`: people
-// were at the page, and a press beside the controls takes the keyboard from all of them.
 export async function parts_check(world: World, page: Page, lived: boolean): Promise<void> {
   const hand = new Hand(world, page)
   const { document } = hand
@@ -466,7 +419,6 @@ export async function parts_check(world: World, page: Page, lived: boolean): Pro
   }
 }
 
-// Which controls were tried so far in a run, by what they are called.
 const tried_before = new WeakMap<World, Map<string, number>>()
 
 export async function conventions_check(world: World, prng: Prng, page: Page): Promise<void> {
@@ -485,7 +437,6 @@ export async function conventions_check(world: World, prng: Prng, page: Page): P
     [which, 1 / (1 + 4 * (counts.get(unmarked(one)) ?? 0))] as const))
   const one = all[at]!
   counts.set(unmarked(one), (counts.get(unmarked(one)) ?? 0) + 1)
-  // Few people have a keyboard at their phone.
   const keys = page.device.browser.kind !== 'phone' && prng.chance(0.25)
   await control_try(world, prng, page, one, keys ? 'key' : 'press')
 }

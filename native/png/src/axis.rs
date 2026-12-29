@@ -1,5 +1,3 @@
-// One input pixel has target units of length. One output pixel takes source units.
-// See formal/Png.tla. Both axes use this same transition, including a one-pixel side.
 pub struct Axis {
     source: usize,
     target: usize,

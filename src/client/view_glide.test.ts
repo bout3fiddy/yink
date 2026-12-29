@@ -2,8 +2,6 @@ import { expect, test } from 'bun:test'
 import type { Editor } from 'tldraw'
 import { camera_glide, glide_path, type Clock, type View } from './view_glide'
 
-// The board's clock as a test keeps it: an opening's time, and a curve that settles as it
-// arrives, as the board's does.
 const clock: Clock = { open_ms: 280, ease: (t) => 1 - (1 - t) ** 3 }
 
 const steps = (from: View, to: View) => {
@@ -31,10 +29,8 @@ test('it pulls back to travel, further the further it goes, and only so far as i
   expect(widest(far)).toBeGreaterThan(2 * widest(next))
   expect(widest(close)).toBeLessThan(1050)
 
-  // It travels on, never back, from one end to the other.
   for (let n = 1; n < far.length; n++) expect(far[n]!.x).toBeGreaterThanOrEqual(far[n - 1]!.x)
 
-  // It sets off at once, as an answer to the press, and settles as it arrives.
   expect(far[100]!.x - far[99]!.x).toBeLessThan(far[51]!.x - far[50]!.x)
   expect(far[100]!.x - far[99]!.x).toBeLessThan(far[1]!.x - far[0]!.x)
 })
@@ -65,7 +61,6 @@ test('a glide takes the time of an opening, longer the further it goes, within a
   expect(far).toBeGreaterThan(next)
   expect(far).toBeLessThan(1000)
 
-  // Where the reader asks for stillness the board's times are nothing, and so is a glide's.
   const still_clock = { ...clock, open_ms: 0 }
   expect(glide_path(from, { x: 80_000, y: 60_000, w: 300 }, still_clock).ms).toBe(0)
 })

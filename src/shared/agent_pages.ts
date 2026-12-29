@@ -1,18 +1,6 @@
-// Which page an agent's chat is about, and which chat a page is about, so the chat on screen and
-// the page in front agree. An agent works where it was asked, on the page the person was on as
-// they sent it, and draws where its answer moved the canvas; the last of these is the page it
-// last worked on. A page is the page of the agent that worked there last. An agent belongs to
-// the folder of the first page it worked on, the page it was started on.
-//
-// On 2026-12-18 Nanda opened an agent's chat and another page showed: the chat and the page were
-// chosen apart, each kept by itself on each device, and an agent pressed on Home opened its
-// board on whatever page that device was last on.
-
 import { assert } from './assert'
 import { chat_of, type Joined, type Who } from './board_news'
 
-// A request, as far as this reads it: who took it, its words, where it was sent from and where
-// its answer drew.
 export type WorkedItem = {
   readonly claim?: Who
   readonly text: string | null
@@ -22,11 +10,9 @@ export type WorkedItem = {
 }
 
 export type WorkPlaces = {
-  // Each chat, by the id of the agent that began it: the first page it worked on and the last.
   readonly first: ReadonlyMap<string, string>
   readonly last: ReadonlyMap<string, string>
 
-  // Each page: the chat that worked there last.
   readonly by_page: ReadonlyMap<string, string>
 }
 
@@ -37,8 +23,6 @@ function page_worked(item: WorkedItem): string | null {
   return page
 }
 
-// Read from the board's requests, oldest first. A request nobody has taken that names no agent
-// is in no chat, and says nothing of anyone's page.
 export function work_places(items: readonly WorkedItem[], joined: Joined): WorkPlaces {
   const first = new Map<string, string>()
   const last = new Map<string, string>()
@@ -62,7 +46,6 @@ export function work_places(items: readonly WorkedItem[], joined: Joined): WorkP
   return { first, last, by_page }
 }
 
-// The page a chat turns the canvas to, if it worked on one that is still the board's.
 export function chat_page(
   places: WorkPlaces,
   chat: string,
@@ -74,8 +57,6 @@ export function chat_page(
   return page !== null && pages.has(page) ? page : null
 }
 
-// The chat a page turned to by hand switches to: the one that worked there last, or none, and
-// the chat stays as it is.
 export function page_chat(places: WorkPlaces, page: string): string | null {
   assert(page.length > 0, 'a page is named')
   const chat = places.by_page.get(page) ?? null

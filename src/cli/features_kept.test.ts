@@ -1,6 +1,3 @@
-// This computer's switches on disk, and the command line's side of a flag: what the list shows
-// and the one refusal of every command of a feature switched off.
-
 import { start_instructions, visual_instructions } from './visual_lesson'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -50,7 +47,6 @@ test('agents are told of visuals only where the chat draws them', () => {
   expect(primer('a', home)).not.toContain('```visual')
 })
 
-// An agent builds what it shows and asks in it: it is told of no list to ask by.
 test('agents are taught to build by default and a local switch can still stop it', () => {
   expect(primer('a', home)).toContain('Send {ask,says')
   expect(primer('a', home)).not.toContain('"Asks:"')
@@ -93,7 +89,6 @@ test('a damaged or overlong switch file switches nothing', () => {
   expect(features_switched(home)).toEqual({})
   expect(feature_is_on('workflows', home)).toBe(features.workflows.on)
 
-  // Exact limit applies; one byte past it is ignored even when the read prefix is valid JSON.
   const exact = JSON.stringify({ workflows: false }).padEnd(features_file_bytes_max)
   fs.writeFileSync(features_file(home), exact)
   expect(features_switched(home)).toEqual({ workflows: false })

@@ -6,8 +6,6 @@ import { expect, type Page } from '@playwright/test'
 import { whiteboard_protocol } from '../../src/shared/whiteboard'
 import { conversation, session } from './component_data'
 
-// One immutable bundle per worker. The board and dist are never touched.
-// Pages get fresh storage, fixture replies and React roots.
 export async function component_bundle() {
   const { outputFiles } = await build({
     entryPoints: ['tests/fixtures/component.tsx'],
@@ -22,8 +20,6 @@ export async function component_bundle() {
     define: { 'process.env.NODE_ENV': '"production"' },
   })
   const files = new Map(outputFiles.map((file) => ['/' + basename(file.path), file.contents]))
-  // Fulfilling these from the route inlined the entire app twice in every
-  // trace. Node 26 stalled merging those ZIP entries, including inline fonts.
   const server = createServer((request, response) => {
     const path = request.url ?? ''
     const body = files.get(path)

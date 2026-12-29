@@ -1,11 +1,6 @@
-// A connection that drops and is back within a moment, as when an iPad tab is brought forward
-// again, is not announced: a notice shown for it only flashes, unread. A Mac that stays lost
-// is announced, and the notice goes as soon as it is back.
-
 import { expect, test } from './journey'
 import { board_pad, chat_open } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 test('a momentary drop shows no notice; a lost Mac does, until it is back', async ({ browser }) => {

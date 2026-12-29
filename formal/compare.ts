@@ -1,7 +1,3 @@
-// Manual conformance check for Requests.tla. Enumerate successors from the real
-// journal by replaying a shortest path on fresh disks. Compare both directions.
-// A disabled operation may refuse or stutter. A change must match its named
-// transition, even if a different operation would reach the same endpoint.
 import { strict as assert } from 'node:assert'
 import { BoardEvents, type HandoffCut } from '../src/server/board_events'
 import { envelope_encode } from '../src/server/storage'
@@ -10,8 +6,6 @@ import { SimulatedDisk } from '../src/simulation/simulated_disk'
 
 type Graph = Map<string, Set<string>>
 
-// TLC writes each node as a DOT label with one assignment per line. Ignore
-// fingerprints, field order, colors and action names. Fail closed on format drift.
 function label_key(label: string): string {
   function field(name: string, line = label) {
     const value = line.match(new RegExp(name + ' (?:=|[|]->) "?([a-zA-Z0-9]+)'))?.[1]
@@ -85,8 +79,6 @@ class Run {
       truth(view.checked_at_ms !== undefined)].join(' ')
   }
 
-  // The registry commits first. Restart and recovery are separate so the
-  // checker can observe the point between opening the journal and serving it.
   actions() {
     const e = this.journal.chat().events[0]!
     const restart = () => { this.journal = BoardEvents.read(this.disk) }
@@ -128,7 +120,6 @@ class Run {
     }
   }
 
-  // Synthetic upgrade input. The current server no longer creates this kind.
   retire(e: BoardEvent) {
     const events = [{ ...e, kind: 'interpret_request' }]
     const payload = new TextEncoder().encode(JSON.stringify({ events, retired_through_ms: -1 }))

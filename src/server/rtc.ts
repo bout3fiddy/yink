@@ -1,4 +1,3 @@
-// Each admitted meeting owns one helper. The browser uses its native WebRTC.
 import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -11,7 +10,6 @@ type Lane = Parameters<Parameters<Peer['onDataChannel']['subscribe']>[0]>[0]
 const queue_bytes_max = 8 * 1024 * 1024
 const queue_writes_max = 4096
 const exit_ms_max = 5000
-// A helper told to say goodbye has this long to have said it: a restart waits for no more.
 export const leave_ms_max = 300
 
 class EventOf<T> {
@@ -104,7 +102,6 @@ export class RustPeer implements Peer {
   private bytes: Buffer = Buffer.alloc(0)
   private exited: Promise<boolean>
 
-  // The helper reports presence only. Older helpers leave the observation unknown.
   private observed = false
   private received = false
   private replied = false
@@ -118,8 +115,6 @@ export class RustPeer implements Peer {
 
   constructor(private proc: ReturnType<typeof child_start>, readonly whole_frames = false) {
     if (!proc.stdin || !proc.stdout) {
-      // A launch with no descriptors can report its error on the next tick. There is no
-      // complete peer for that callback to close. Retire only resources that were created.
       proc.on('error', () => undefined)
       proc.stdin?.destroy()
       proc.stdout?.destroy()
@@ -180,8 +175,6 @@ export class RustPeer implements Peer {
     const header = Buffer.alloc(5)
     header.writeUInt8(type)
     header.writeUInt32BE(data.length, 1)
-    // Bun can report writableLength zero with pending pipe writes. Include the
-    // incoming write before handing it off. Its callback may be synchronous.
     this.queued_bytes += size
     this.queued_writes++
     assert(this.queued_bytes <= queue_bytes_max, 'pending bytes include the header')
@@ -199,7 +192,6 @@ export class RustPeer implements Peer {
     if (this.meeting.phase === 'closed') return
     assert(Buffer.isBuffer(data), 'the pipe has no text decoder')
     assert(this.bytes.length < 5 + whole_bytes_max, 'at most one incomplete message')
-    // Carry only the last incomplete frame across pipe reads.
     this.bytes = this.bytes.length ? Buffer.concat([this.bytes, data]) : data
     while (this.bytes.length >= 5) {
       const size = this.bytes.readUInt32BE(1)
@@ -219,9 +211,6 @@ export class RustPeer implements Peer {
       assert(payload.length <= part_bytes_max, 'an answer fits in the control budget')
       const answer = { type: 'answer', sdp: payload.toString() } as const
       this.meeting = { phase: 'answered', answer }
-      // A single SDP answer includes the host and reflexive candidates learned
-      // before the gather deadline. DirectPeers also needs them for /more and
-      // deciding when to rest a slow STUN lookup.
       const lines = answer.sdp.split(/\r?\n/)
       const mid = lines.find((line) => line.startsWith('a=mid:'))?.slice(6)
       for (const line of lines) {
@@ -288,9 +277,6 @@ export class RustPeer implements Peer {
     await this.retire(0)
   }
 
-  // Closes as `close` does, but the helper goes by itself, telling the page as it does: the
-  // page then looks for its computer at once. Killed, it says nothing, and an iPhone holds on
-  // to the dead connection for some 18 seconds.
   async leave() {
     assert(leave_ms_max < exit_ms_max, 'a goodbye is shorter than an exit')
     await this.retire(this.meeting.phase === 'answered' ? leave_ms_max : 0)
@@ -306,8 +292,6 @@ export class RustPeer implements Peer {
     this.meeting = { phase: 'closed' }
     this.bytes = Buffer.alloc(0)
     if (meeting.phase === 'waiting') meeting.reject(new Error('Peer closed'))
-    // Cancellation must not wait behind queued data or the STUN deadline.
-    // The child has no durable resources. Only signal this instance while live.
     const running = () => this.proc.pid && this.proc.exitCode === null && !this.proc.signalCode
     let timer: ReturnType<typeof setTimeout> | undefined
     const later = (ms: number, run: () => void) => void (timer = setTimeout(run, ms))
@@ -319,7 +303,6 @@ export class RustPeer implements Peer {
     }
     if (grace_ms === 0) stop()
     else later(grace_ms, stop)
-    // The end of its input is the helper's word to close the connection and go.
     this.proc.stdin.end()
     assert(timer !== undefined, 'a helper that will not go is ended')
     for (const lane of this.lanes.values()) lane.end()
@@ -328,15 +311,11 @@ export class RustPeer implements Peer {
     assert(this.connectionState === 'closed', 'a callback cannot resurrect a meeting')
     const clean = await this.exited
     clearTimeout(timer)
-    // Only the preflight probe closes before an offer. It must actually bind and exit cleanly
-    // before the handshake server may stop carrying this board.
     if (meeting.phase === 'new' && !clean) throw new Error('RTC peer unavailable')
     assert(this.bytes.length === 0 && !this.lanes.size, 'no retained lanes or reads after exit')
   }
 }
 
-// Check once before choosing a peer, outside a meeting. An incompatible binary, missing
-// runtime library or failed launch leaves the original peer available. No network or secrets.
 export function rtc_compatible(binary: string): boolean {
   assert(path.isAbsolute(binary), 'only an installed program')
   const result = spawnSync(binary, ['--check'], {

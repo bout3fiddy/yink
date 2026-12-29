@@ -1,6 +1,3 @@
-// The simulated disk answers as the real one does: the same random calls are made on both, and
-// every answer, every error that is asked for and all that is left on the disk must be the same.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -27,18 +24,14 @@ function simulated(): Api {
   return new FilesApi(files, caller, clock, () => 'abcdef', () => 0, owner).api as unknown as Api
 }
 
-// The simulated disk is that of macOS 27. What comes of a name that ends with a slash, and of the
-// folder above, is not the same on every other.
 const newest = Number(os.release().split('.')[0]) >= 27
 const names = ['a', 'b', 'c', 'd/a', 'd/b', 'd', 'd/e', 'd/e/f', 'l', 'a/x', 'none/a',
   ...newest ? ['d/', '..'] : []]
 const flags = ['r', 'r+', 'w', 'wx', 'a', 'ax', 'w+']
 
-// What comes before the folder both work in, which is not the same on the two disks.
 const within = (file: string, at: (name: string) => string) =>
   file.replace(at('').slice(0, -'/w/'.length), '').replace(/(.)\/$/, '$1') || '/'
 
-// One call, by name, with what it is given. `fds` are the files held open on that disk.
 type Call = (api: Api, at: (name: string) => string, fds: number[]) => unknown
 
 function call_random(prng: Prng): { call: Call; loose: boolean } {
@@ -93,13 +86,10 @@ function call_random(prng: Prng): { call: Call; loose: boolean } {
     (api, _at, fds) => fds[slot] !== undefined && api.ftruncateSync(fds[slot], size),
   ]
   const call = pick(prng, list)
-  // Of two things wrong with a call, these name one or the other, and about the folder above each
-  // macOS names another one.
   const loose = /linkSync|mkdirSync|renameSync/.test(call.toString()) || [one, two].includes('..')
   return { call, loose }
 }
 
-// What Yink asks for by name. How the others are called is not the same on every macOS.
 const asked_for = ['ENOENT', 'EEXIST', 'ENOTEMPTY']
 
 function answer(run: () => unknown): unknown {
@@ -121,7 +111,6 @@ function everything(api: Api, folder: string, at = ''): unknown[] {
   })
 }
 
-// The simulated disk is a Mac's. Linux gives some errors another name.
 test.skipIf(process.platform !== 'darwin')('the simulated disk answers as the real one', () => {
   for (let round = 0; round < rounds; round += 1) {
     const prng = prng_named(round, 'disk')
@@ -142,7 +131,6 @@ test.skipIf(process.platform !== 'darwin')('the simulated disk answers as the re
           const last = told.slice(-3).join('\n')
           throw new Error(`Round ${round}, call ${count}: ${JSON.stringify(same)}, not as\n${last}`)
         }
-        // Numbers of open files differ, but which are open does not.
         expect(fds.own.length).toBe(fds.real.length)
       }
       expect(everything(own, '/top/w')).toEqual(everything(fs, `${folder}/w`))

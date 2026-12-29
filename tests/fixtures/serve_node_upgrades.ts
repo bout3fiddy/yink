@@ -1,5 +1,3 @@
-// Which upgrade requests Node's server aborts, asked on Node itself: serve_node serves there
-// alone, and Bun 1.5.0's node:http does not tell of a connection lost during an upgrade.
 import net from 'node:net'
 import { serve_node } from '../../src/runtime/serve_node'
 
@@ -23,7 +21,6 @@ async function wait_until(done: () => boolean, ms = 1000): Promise<void> {
 
 const common = { port: 0, hostname: '127.0.0.1', max_body_bytes: 1024 }
 
-// A visitor who leaves before the answer: the request is aborted, and no socket opens.
 async function left_early() {
   let asked: AbortSignal | null = null
   let opened = 0
@@ -62,7 +59,6 @@ async function left_early() {
   }
 }
 
-// One taken and later closed, and one refused: both were answered, and neither is aborted.
 async function answered() {
   const signals: Record<string, AbortSignal> = {}
   const server = await serve_node<null>({
@@ -97,7 +93,6 @@ async function answered() {
   }
 }
 
-// A message sent behind the request, before its answer, is still heard once the socket opens.
 async function sent_early() {
   const heard = Promise.withResolvers<string>()
   const server = await serve_node<null>({
@@ -119,7 +114,6 @@ async function sent_early() {
     await new Promise<void>((resolve) => socket.once('connect', resolve))
     socket.write(upgrade_text('/early'))
     await new Promise((resolve) => setTimeout(resolve, 20))
-    // The text frame 'hi', masked with zeros.
     socket.write(Buffer.from([0x81, 0x82, 0, 0, 0, 0, 0x68, 0x69]))
     const late = new Promise<string>((resolve) => setTimeout(resolve, 2000, 'nothing'))
     const words = await Promise.race([heard.promise, late])

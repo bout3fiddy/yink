@@ -1,16 +1,10 @@
-// The board's server: pages, routes and live sync over WebSockets, on Bun's own server where it
-// runs and on Node's http with the ws package otherwise. Both give the routes the same Request,
-// and the sync room the same socket: the few members the board uses, and no more.
-
 import { assert } from '../shared/assert'
 import { serve_node } from './serve_node'
 
 export type ServerSocket<T> = {
   readonly data: T
   readonly readyState: number
-  // The bytes sent, 0 when the message was dropped, and on Bun -1 when it waits to go out.
   send(message: string | Uint8Array, compress?: boolean): number
-  // The bytes waiting to go out to a peer slow to read them.
   getBufferedAmount(): number
   close(code?: number, reason?: string): void
 }
@@ -18,9 +12,7 @@ export type ServerSocket<T> = {
 export type Server<T> = {
   readonly port: number
   readonly hostname: string | undefined
-  // From inside `fetch` only: true when the request asked for a WebSocket and will get one.
   upgrade(request: Request, options: { data: T }): boolean
-  // The address the connection came from, never one the request names.
   requestIP(request: Request): { address: string } | null
   stop(close_active?: boolean): Promise<void>
 }
@@ -29,7 +21,6 @@ export type ServeOptions<T> = {
   port: number
   hostname?: string
   tls?: { cert: string; key: string }
-  // A body larger is refused before `fetch` sees it.
   max_body_bytes: number
   fetch(request: Request, server: Server<T>): Response | undefined | Promise<Response | undefined>
   websocket: {
@@ -43,7 +34,6 @@ export type ServeOptions<T> = {
 type BunServe = <T>(options: object) => Server<T>
 const bun = (globalThis as { Bun?: { serve: BunServe } }).Bun
 
-// Listening when it resolves; a port in use rejects with EADDRINUSE, as on both runtimes.
 export async function serve<T>(options: ServeOptions<T>): Promise<Server<T>> {
   assert(Number.isInteger(options.port) && options.port >= 0, 'a port, or 0 for any')
   assert(options.max_body_bytes > 0, 'a body has a bound')
@@ -62,7 +52,6 @@ function serve_bun<T>(options: ServeOptions<T>, bun_serve: BunServe): Server<T> 
     fetch: options.fetch,
     websocket: {
       maxPayloadLength: websocket.max_message_bytes,
-      // One compressor for all sockets, reset after each message: no memory held per socket.
       perMessageDeflate: { compress: 'shared', decompress: 'shared' },
       open: websocket.open,
       message: websocket.message,

@@ -1,7 +1,3 @@
-// Changes to a drawing that no page of Yink would send: real records of the board with one thing in
-// them changed, taken away or given another's name. What of it may have an effect is said here, by
-// the run's own rule.
-
 import { pick } from '../outside/chance'
 import type { Prng } from '../prng'
 import { odd_value } from '../world/words'
@@ -10,7 +6,6 @@ import type { Change, RecordLike } from './ledger'
 
 export type Stamp = { readonly id: string; readonly name: string }
 export type Forged = {
-  // The place it is put in, which is not always the record's own id.
   readonly id: string
   readonly op: ['put', RecordLike] | ['patch', object] | ['remove']
   readonly before: RecordLike | null
@@ -25,7 +20,6 @@ const stamp_of = (record: RecordLike | null | undefined): Partial<Stamp> | undef
   return typeof meta === 'object' ? meta?.guest : undefined
 }
 
-// Another value for one thing in a record: what another record has there, or an odd one.
 function altered(prng: Prng, record: RecordLike, all: readonly RecordLike[]) {
   const holder = prng.chance(0.6) ? pick(prng, nested) : null
   const inside = holder === null ? record : (record[holder] ?? {}) as Record<string, unknown>
@@ -36,7 +30,6 @@ function altered(prng: Prng, record: RecordLike, all: readonly RecordLike[]) {
     const held = holder === null ? other : (other[holder] ?? {}) as Record<string, unknown>
     return Object.hasOwn(held, name) ? [held[name]] : []
   })
-  // What names another record is mostly made to name yet another.
   const names_one = all.some(({ id }) => id === inside[name]) && prng.chance(0.7)
   const value = names_one ? pick(prng, all).id
     : others.length > 0 && prng.chance(0.6) ? pick(prng, others) : odd_value(prng)
@@ -48,7 +41,6 @@ function altered(prng: Prng, record: RecordLike, all: readonly RecordLike[]) {
   }
 }
 
-// Gives a shape the name of a guest: its own, another's, or none.
 function stamped(prng: Prng, record: RecordLike, own: Stamp | null, all: readonly RecordLike[]) {
   const others = all.flatMap((one) => stamp_of(one) ?? [])
   const stamp = own !== null && prng.chance(0.6) ? own
@@ -82,15 +74,12 @@ export function forge(
     const after = { ...stamped(prng, next, own, all), id }
     return { id, op: ['put', after], before: null, after }
   }
-  // One record under the id of another.
   const other = pick(prng, all)
   return { id: other.id, op: ['put', next], before: other, after: next }
 }
 
 const id_of = (value: unknown) => typeof value === 'string' ? value : ''
 
-// Whether a guest may do it. They may make shapes and ties of their own, and change and remove
-// those, while they stay their own.
 export function guest_may(
   { id, before, after }: Forged,
   own: Stamp,
@@ -111,7 +100,6 @@ export function guest_may(
   return after === null || parent?.typeName !== 'shape' || is_own(parent)
 }
 
-// The change it makes to the drawing if the board takes it, as the ledger notes it.
 export function change_of({ id, before, after }: Forged): Change {
   if (after === null) return { added: {}, updated: {}, removed: { [id]: before! } }
   const record = { ...after, id }

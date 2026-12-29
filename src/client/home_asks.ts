@@ -1,6 +1,3 @@
-// Home and project activity. A tick is shown at once, ahead of the Mac's next word,
-// and marks the answer read in its chat too.
-
 import { useCallback, useState } from 'react'
 import { assert } from '../shared/assert'
 import type { AgentNow } from '../shared/board_agents_now'
@@ -35,9 +32,6 @@ export function ask_message_seq(ask: Pick<Ask, 'id'>): number | null {
   return Number.isSafeInteger(seq) && seq > 0 ? seq : null
 }
 
-// Unread agent messages (e.g. standalone `say` messages not tied to a request) also count as
-// something to check, alongside unchecked asks. Any entry already represented by an ask on the
-// same board and sequence is skipped so checked or already-listed asks are never duplicated.
 export function asks_with_unread(
   asks: readonly Ask[],
   entries: readonly LatestEntry[],
@@ -75,8 +69,6 @@ export function asks_with_unread(
   return [...asks, ...extra].sort((a, b) => (b.ended_ms ?? b.at_ms) - (a.ended_ms ?? a.at_ms))
 }
 
-// The asks of boards still listed, newest first, as the Mac sent them. A workflow's run is left
-// out while workflows are off (shared/features.ts): nothing of them is shown then.
 export function asks_listed(
   asks: readonly Ask[],
   list: readonly BoardSession[],
@@ -86,12 +78,9 @@ export function asks_listed(
   return asks.filter((ask) => listed.has(ask.board) && (workflows || ask.workflow !== true))
 }
 
-// The asks as a page shows them while thumbs are off: answers, and nothing asked.
 export const asks_yes = (asks: readonly Ask[], on: boolean): readonly Ask[] =>
   on ? asks : asks.map(({ yes: _, ...ask }) => ask)
 
-// One open ask per echoed turn. A pending question takes priority over newer
-// messages. Older hosts and requests awaiting an echo still group by agent.
 function work_key(ask: Ask): string {
   return ask.turn ? `${ask.board} turn ${ask.turn.id}` : `${ask.board} agent ${ask.who}`
 }
@@ -124,8 +113,6 @@ export function asks_at_work(asks: readonly Ask[]): Ask[] {
 
 export type Now = { readonly working: readonly Ask[]; readonly check: readonly Ask[] }
 
-// One entry per agent in Waiting for you: when an agent on a board has several waiting
-// responses, show only its latest one (with a pending question ahead of completed answers).
 function check_latest(asks: readonly Ask[]): Ask[] {
   const best = new Map<string, Ask>()
   const time = (one: Ask) => one.ended_ms ?? one.at_ms
@@ -151,8 +138,6 @@ function check_latest(asks: readonly Ask[]): Ask[] {
   return kept
 }
 
-// What is going on now: the asks at work, and those that wait on the person, the ones that need
-// their attention first, at most one entry per agent. Newest first in each.
 export function asks_now(asks_all: readonly Ask[]): Now {
   const asks = asks_at_work(asks_all)
   const check = check_latest([
@@ -167,9 +152,7 @@ export function asks_now(asks_all: readonly Ask[]): Now {
   return now
 }
 
-// Who worked on these asks, by name, the one who worked latest first.
 export function asks_who(asks: readonly Ask[]) {
-  // Names belong to a board. Two agents called Pip can be awake and asleep independently.
   const agents = new Map<string, { board: string; who: string }>()
   for (const { board, who } of asks) {
     if (who !== null) agents.set(`${board} ${who}`, { board, who })
@@ -177,7 +160,6 @@ export function asks_who(asks: readonly Ask[]) {
   return [...agents.values()]
 }
 
-// The boards of a project and of every project inside it, as a page lists them.
 export function boards_in(
   project: BoardProject,
   list: readonly BoardSession[],
@@ -193,7 +175,6 @@ export function boards_in(
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 
-// A day as a person says it: today, yesterday, a weekday this week, else the date.
 export function day_words(at_ms: number, now_ms: number): string {
   assert(Number.isFinite(at_ms) && Number.isFinite(now_ms), 'times are numbers')
   const midnight = new Date(now_ms).setHours(0, 0, 0, 0)
@@ -205,7 +186,6 @@ export function day_words(at_ms: number, now_ms: number): string {
   return date.format(at_ms)
 }
 
-// How long an ask took, in as few words as say it.
 export function took_words(from_ms: number, to_ms: number): string {
   const minutes = Math.max(0, Math.floor((to_ms - from_ms) / 60_000))
 
@@ -223,8 +203,6 @@ export type BoardAsks = {
   readonly done: readonly Ask[]
 }
 
-// A project's boards by where their asks stand, the busiest first; those with nothing open and
-// nothing done this week are quiet, apart.
 export function boards_asks(
   boards: readonly BoardSession[],
   asks: readonly Ask[],
@@ -246,7 +224,6 @@ export function boards_asks(
   return { busy, quiet }
 }
 
-// The newest ask on a board, if any.
 export function ask_latest(asks: readonly Ask[], board: string): Ask | null {
   const newer = (newest: Ask | null, ask: Ask) =>
     ask.board === board && (newest === null || ask.at_ms > newest.at_ms) ? ask : newest
@@ -255,8 +232,6 @@ export function ask_latest(asks: readonly Ask[], board: string): Ask | null {
   return latest
 }
 
-// A person may check, undo and check again before the first refusal reaches us.
-// Only the exact tap that failed may withdraw its optimistic result.
 type Tick = { readonly checked: boolean }
 type Ticks = ReadonlyMap<string, Tick>
 
@@ -275,8 +250,6 @@ export function review_phase(ask: Ask, tick: Tick | undefined) {
   return tick.checked === (ask.state === 'done') ? 'confirmed' : 'optimistic'
 }
 
-// The person's ticks, shown at once: each ask ticked here stands as ticked until the Mac says
-// the same. A tick the Mac refused is taken back.
 export function use_ticks() {
   const [ticks, ticks_set] = useState<Ticks>(new Map())
   const tick = useCallback((ask: Ask, checked: boolean) => {
@@ -297,8 +270,6 @@ export function use_ticks() {
       })
   }, [])
 
-  // The asks as the person ticked them here. Whether one may be unticked: only a tick of this
-  // page's, so a slip of the finger is undone; what the Mac counts done for another reason stays.
   const ticked = useCallback(
     (asks: readonly Ask[]): Ask[] =>
       asks.map((ask) => {
@@ -317,8 +288,6 @@ export function use_ticks() {
   return { tick, ticked, untickable }
 }
 
-// The ask an agent at work has in hand: the one sent when it says, on its board (a request
-// read before requests named who took them has nobody's name), else its newest still open.
 export function agent_ask(agent: AgentNow, asks: readonly Ask[]): Ask | null {
   const open = asks.filter((ask) => ask.board === agent.board && ask.ended_ms === null)
   const mine = (ask: Ask) =>
@@ -330,9 +299,6 @@ export function agent_ask(agent: AgentNow, asks: readonly Ask[]): Ask | null {
   return held ?? unnamed ?? open.find(mine) ?? null
 }
 
-// An ask's request in its board's chat, as a sheet reads it while open: undefined when the
-// board answered a held question with nothing new (items null), which keeps what is shown;
-// null when the request is not there. Taking nothing new for gone blanked the open sheet.
 export function ask_item_read(chat: ChatResponse, id: string): ChatItem | null | undefined {
   if (chat.items === null) return undefined
 

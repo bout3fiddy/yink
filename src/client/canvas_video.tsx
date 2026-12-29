@@ -1,9 +1,3 @@
-// A video on the canvas, one the board keeps (`shared/canvas_video.ts`). It shows a frame of
-// itself, with a play mark while it is still, and never plays by itself: a board of videos
-// playing would cost an iPad the memory its canvas needs. A touch on it opens the board's viewer
-// over the canvas, playing inline with its sound and a Close button; closing it stops where it
-// was, and the next touch goes on from there.
-
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -25,13 +19,11 @@ import { contacts_listen } from './contacts'
 import { contact_free } from './script_drags'
 import './canvas_video.css'
 
-// The board's own address for a video the canvas shows, or null for any other record.
 export function video_src_own(src: unknown): string | null {
   return typeof src === 'string' && src.startsWith(`${path_canvas_video}?`) ? src : null
 }
 
 export class BoardVideoShapeUtil extends VideoShapeUtil {
-  // A touch plays it: there is nothing in it to edit.
   override canEdit() {
     return false
   }
@@ -40,9 +32,6 @@ export class BoardVideoShapeUtil extends VideoShapeUtil {
     return <BoardVideo shape={shape} />
   }
 
-  // In a picture of the drawing, the frame it shows, no wider than the picture needs; or, if
-  // that frame is slow to come, the play mark alone where it lies. A render waits a few seconds
-  // in all, and a large video's first frame can take longer than that to arrive.
   override async toSvg(shape: TLVideoShape, ctx: SvgExportContext & { signal?: AbortSignal }) {
     const asset_id = shape.props.assetId
     const src = video_src_own(asset_id === null ? null : this.editor.getAsset(asset_id)?.props.src)
@@ -65,10 +54,8 @@ export class BoardVideoShapeUtil extends VideoShapeUtil {
   }
 }
 
-// How long a picture of the drawing waits for a video's frame before it shows the mark alone.
 const video_frame_wait_ms = 1500
 
-// The frame at `at` seconds, as a JPEG at most `width` wide, or null if it is not there soon.
 async function video_frame(
   editor: Editor,
   src: string,
@@ -100,8 +87,6 @@ async function video_frame(
   }
 }
 
-// The second a video shows while still: its first frame's, unless the shape names another, as
-// a video that opens on blank paper might.
 function shown_at(shape: TLVideoShape): number {
   const time = shape.props.time
   return Number.isFinite(time) && time > 0 ? time : 0.001
@@ -110,10 +95,6 @@ function shown_at(shape: TLVideoShape): number {
 const mark_size = (shape: TLVideoShape) =>
   Math.max(24, Math.min(shape.props.w, shape.props.h) * 0.16)
 
-// iPadOS standalone PWAs and some Safari builds bypass the service worker for AVPlayer media
-// requests, leaving <video src="/api/video?..."> unloaded over home/direct roads. Falling back to
-// window.fetch() -> Blob URL on tap rides the page's open road directly and gives AVPlayer a
-// local object URL it can decode inside the viewer.
 const video_blob_cache_max = 4
 const video_blobs = new Map<string, string>()
 const video_blobs_loading = new Map<string, Promise<string | null>>()
@@ -185,7 +166,6 @@ function use_video_open(
       const unloaded =
         film.dataset.blobSrc !== 'yes' && (film.error !== null || film.readyState === 0)
       if (!unloaded) {
-        // Mount the modal synchronously inside the tap gesture so Safari allows unmuted play().
         flushSync(() => change((prior) => ({ ...prior, phase: 'open' })))
         return
       }
@@ -232,8 +212,6 @@ function PlayMark({ mark, loading }: { mark: number; loading: boolean }) {
   )
 }
 
-// Mount the tap target immediately. Let the drawing paint before starting
-// native video I/O, even on a stage just following another device.
 function use_still(
   editor: Editor,
   ref: React.RefObject<HTMLVideoElement | null>,
@@ -242,7 +220,6 @@ function use_still(
   useLayoutEffect(() => {
     const film = ref.current
     if (!film || !src) return
-    // A cached movie is local. Install it in the same commit as its play target.
     if (src.startsWith('blob:')) {
       film.src = src
       return () => film.removeAttribute('src')
@@ -283,8 +260,6 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
     resume_ref.current = 0
   }, [src])
 
-  // The frame it shows while still is asked for by its time at the end of its address: Safari
-  // shows none of a video it has only the length of.
   return (
     <HTMLContainer id={shape.id} className="board-video">
       {effective_src !== null && (
@@ -345,9 +320,6 @@ function player_seek(player: HTMLVideoElement, seconds: number) {
   } catch {}
 }
 
-// A portal moves the dialog out of the canvas in the DOM. React still passes its events to
-// the canvas. Mark them as the player's so tldraw cannot capture a scrub or cancel the
-// touchend that turns into a click on Close or beside the film.
 function use_player_events() {
   const handled = useEditor().markEventAsHandled
   return {
@@ -360,9 +332,6 @@ function use_player_events() {
   }
 }
 
-// Plays the board's video in the viewer the chat's pictures and videos open in, inline over
-// everything: it keeps clear of the native fullscreen an iOS or iPadOS PWA can be trapped in,
-// and always offers Close. It ends as the video does.
 function CanvasVideoViewer({ on_close, ...film }: ViewerProps) {
   const events = use_player_events()
   return (
@@ -374,8 +343,6 @@ function CanvasVideoViewer({ on_close, ...film }: ViewerProps) {
 
 type FilmProps = Omit<ViewerProps, 'on_close'> & { ended: () => void }
 
-// The video plays at once, from where it was last stopped, and keeps where it stops as the
-// viewer goes, out of any fullscreen.
 function FilmResumed({ src, label, start_at, on_time, ended }: FilmProps) {
   const player_ref = useRef<Fullscreen>(null)
   useLayoutEffect(() => {
@@ -391,8 +358,6 @@ function FilmResumed({ src, label, start_at, on_time, ended }: FilmProps) {
       exit_fullscreen(player)
       player.pause()
     }
-    // Seeks and plays as it opens; `on_time` is read as it closes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start_at])
   return (
     <div className="viewer__page">
@@ -408,8 +373,6 @@ function FilmResumed({ src, label, start_at, on_time, ended }: FilmProps) {
   )
 }
 
-// A tap that no tool takes, on a video, opens its viewer: the Mac's hand, a finger while the
-// Pencil holds the tools, or a finger holding nothing where it is the pen (`script_drags.ts`).
 export function video_taps_install(editor: Editor): () => void {
   let candidate: number | null = null
   return contacts_listen({
@@ -427,7 +390,6 @@ export function video_taps_install(editor: Editor): () => void {
   })
 }
 
-// The video of the shape shown at this point on the screen, when it is a video.
 function video_at(editor: Editor, screen: { x: number; y: number }): HTMLVideoElement | null {
   const shape = editor.getShapeAtPoint(editor.screenToPage(screen), { hitInside: true })
 

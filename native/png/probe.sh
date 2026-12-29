@@ -1,5 +1,4 @@
 #!/bin/sh
-# Test the locally staged release or the lib directory unpacked from a release archive.
 set -eu
 cd "$(dirname "$0")/../.."
 if [ "$#" = 0 ]; then bun run build:cli; fi

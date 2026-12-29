@@ -1,7 +1,3 @@
-// The files of numbers behind dashboards, and the person's own program that keeps them: it writes
-// new numbers, puts a new file in the place of the old one, takes a file away, or leaves something
-// there that is no file of numbers. Yink only ever reads them.
-
 import path from 'node:path'
 import { pick, pick_weighted, prng_named } from '../../outside/chance'
 import { database_module, type Program } from '../../outside/program'
@@ -12,23 +8,17 @@ import { days, heads } from './feed_sql'
 
 type Database = InstanceType<ReturnType<typeof database_module>['Database']>
 
-// What a file held from a moment on. Null when there was none.
 type State = { readonly from_ms: number; readonly bytes: Uint8Array | null }
 
 export type Feed = {
   readonly name: string
   readonly file: string
-  // Which tables it has: those made here, or that of the file every run with agents has.
   readonly kind: 'runs' | 'spent'
-  // Whether changes go to a file beside it first, as Yink's own pages say to do.
   readonly wal: boolean
-  // The person's program goes on having it open, or opens it for each change.
   readonly stays_open: boolean
   open: { db: Database; program: Program } | null
   states: State[]
-  // Until when the program has the file to itself.
   busy_until_ms: number
-  // Something else is there: the program makes the file anew.
   spoiled: boolean
 }
 
@@ -56,7 +46,6 @@ function feeds_first(world: World): Feed[] {
   return feed_looked(world, feed) === null ? [] : [feed]
 }
 
-// Looks at the file as it is now. A power cut may have changed it as well.
 export function feed_looked(world: World, feed: Feed): Uint8Array | null {
   const bytes = world.mac.files.read(feed.file)
   const last = feed.states.at(-1)
@@ -69,7 +58,6 @@ export function feed_looked(world: World, feed: Feed): Uint8Array | null {
   return bytes
 }
 
-// All it held between two moments.
 export function feed_held(feed: Feed, from_ms: number, until_ms: number): (Uint8Array | null)[] {
   return feed.states.filter((state, at) => state.from_ms <= until_ms &&
     (feed.states[at + 1]?.from_ms ?? Infinity) >= from_ms).map(({ bytes }) => bytes)
@@ -103,7 +91,6 @@ function row_some(world: World, prng: Prng, kind: Feed['kind']): (string | numbe
   ]
 }
 
-// One change of the person's program, whole or not at all.
 function change(world: World, prng: Prng, { kind }: Feed, db: Database): void {
   const { rows } = db.query(`SELECT COUNT(*) AS rows FROM ${kind}`).get() as { rows: number }
   db.transaction(() => {
@@ -145,7 +132,6 @@ function let_go(feed: Feed): void {
 
 const beside = ['-wal', '-shm']
 
-// What stands in for the program's own file calls.
 type Calls = Record<'renameSync' | 'rmSync' | 'mkdirSync' | 'writeFileSync',
   (...args: unknown[]) => void> & { existsSync(file: string): boolean }
 const calls = (program: Program) => program.fs.api as unknown as Calls
@@ -158,7 +144,6 @@ function gone(feed: Feed, program: Program): void {
 type Way = 'writes' | 'replaces' | 'takes away' | 'spoils' | 'has to itself'
 const ways: Record<Way, (world: World, prng: Prng, feed: Feed, program: Program) => void> = {
   'writes': written_by,
-  // A new file is made beside it and takes its place, as many programs do it.
   'replaces': (world, prng, feed, program) => {
     const next = `${feed.file}.next`
     calls(program).rmSync(next, { force: true })
@@ -169,7 +154,6 @@ const ways: Record<Way, (world: World, prng: Prng, feed: Feed, program: Program)
     calls(program).renameSync(next, feed.file)
   },
   'takes away': (_, __, feed, program) => gone(feed, program),
-  // What a download that broke off leaves, or a list saved under the wrong name.
   'spoils': (_, prng, feed, program) => {
     const old = feed.states.at(-1)?.bytes ?? new Uint8Array(0)
     gone(feed, program)
@@ -178,7 +162,6 @@ const ways: Record<Way, (world: World, prng: Prng, feed: Feed, program: Program)
       new Uint8Array(prng.between(1, 5000)),
     ]))
   },
-  // A long change to a file without one beside it: nobody else reads it until that is done.
   'has to itself': (world, prng, feed, program) => {
     written_by(world, prng, feed, program)
     const { node } = world.mac.files.find(feed.file, 0, 'look')
@@ -193,7 +176,6 @@ const weights: readonly (readonly [Way, number])[] = [
   ['writes', 10], ['replaces', 2], ['takes away', 1], ['spoils', 1], ['has to itself', 1],
 ]
 
-// A dashboard's numbers go where Yink says they do.
 async function feed_new(world: World, prng: Prng): Promise<Feed | null> {
   const all = feeds_of(world)
   const free = names.filter((name) => !all.some((feed) => feed.name === name))
@@ -211,14 +193,12 @@ async function feed_new(world: World, prng: Prng): Promise<Feed | null> {
   return feed
 }
 
-// The one that every run has is asked for by commands that must be answered: it stays a file.
 function way_some(world: World, prng: Prng, { kind }: Feed): Way {
   if (world.calm) return pick(prng, ['writes', 'replaces'])
   const way = pick_weighted(prng, weights)
   return kind === 'spent' && ['takes away', 'spoils'].includes(way) ? 'writes' : way
 }
 
-// The numbers change. Null when they could not, as with a full disk.
 export async function numbers_change(world: World, prng: Prng): Promise<Feed | null> {
   const all = feeds_of(world)
   const more = all.length === 0 || (all.length < feeds_max && prng.chance(0.1))
@@ -228,7 +208,6 @@ export async function numbers_change(world: World, prng: Prng): Promise<Feed | n
   const spoiled = feed.spoiled || !is_ours(feed_looked(world, feed))
   try {
     const program = keeper(world)
-    // What is no file of numbers any more is made anew.
     if (spoiled) gone(feed, program)
     ways[how](world, prng, feed, program)
     feed.spoiled = how === 'spoils'

@@ -1,20 +1,13 @@
-// Which elements of a page a selector means. happy-dom reads the selectors and says what fits, and
-// this asks it for less: a list is made in one walk through the page, and is kept until anything in
-// that page changes. Its own way noted at each element every question that ever passed it, which
-// cost more than the questions. What is found, and in which order, is the same.
-
 import { dom_changes } from './dom'
 import { parts_of } from './styles'
 
 type Any = any
 type Found = { changes: number; readonly all: Map<string, Any>; readonly first: Map<string, Any> }
-// One question: the parts of a selector, and above what nothing counts any more.
 type Asked = {
   readonly items: Any[]; readonly scope: Any; readonly top: Any
   readonly ignore: boolean | undefined
 }
 
-// happy-dom itself refuses some of these.
 const odd = /^[.#[]?\d|[.#]$/
 const plain = (selector: unknown): selector is string =>
   typeof selector === 'string' && selector !== '' && !odd.test(selector)
@@ -31,7 +24,6 @@ class Selectors {
   private readonly founds = new WeakMap<object, Found>()
 
   constructor(
-    // Its search as it was, its reader of selectors, its list, and its names for what is inside.
     private readonly own: Any, private readonly Parser: Any, private readonly List: Any,
     private readonly is: Any,
   ) {}
@@ -39,12 +31,10 @@ class Selectors {
   private attribute(element: Any, name: string): Any {
     const known = element[this.is.attributes][this.is.itemsByName].get(name)
     if (known !== undefined) return known[0] ?? null
-    // Names of the page's own elements are kept in small letters.
     return /[A-Z]/.test(name) || element[this.is.namespaceURI] !== html
       ? element[this.is.attributes].getNamedItem(name) : null
   }
 
-  // How much one part of a selector counts for an element that fits it.
   fits_one(item: Any, scope: Any, given: Any, ignore?: boolean): number {
     if (item.isPseudoElement) return no
     const { is } = this
@@ -80,8 +70,6 @@ class Selectors {
     return found ? weight + found.priorityWeight : no
   }
 
-  // A selector is read from its end: `at` is the part this element is to fit, `last` the part
-  // after it.
   private fits(asked: Asked, at: number, given: Any, last: Any, sum: number): number {
     const { items, scope, top, ignore } = asked
     const item = items[at]
@@ -101,7 +89,6 @@ class Selectors {
     }
   }
 
-  // The part before that one, above the element or beside it.
   private fits_before(asked: Asked, at: number, element: Any, higher: Any, sum: number): number {
     const item = asked.items[at]
     if (item.combinator === 'adjacentSibling') {
@@ -142,7 +129,6 @@ class Selectors {
     return null
   }
 
-  // What was found in a part of the page, while nothing in the page changes.
   private found_of(node: Any): Found {
     const changes = dom_changes(node[this.is.window])
     let found = this.founds.get(node)
@@ -157,7 +143,6 @@ class Selectors {
     return found
   }
 
-  // An element counts among those above what is found in it, and is not found itself.
   private root_of(node: Any): Any {
     const type = node[this.is.nodeType]
     return type === element_type || (type === fragment && node.host) ? node : null
@@ -185,8 +170,6 @@ class Selectors {
     return found
   }
 
-  // happy-dom's own search, for what stands beside something: it finds less than a browser would
-  // in rare cases, and is left as it is.
   private by_place(node: Any, groups: Any[][], find: (given: object) => Any): Any[] {
     const rootElement = this.root_of(node)
     const children = rootElement ? [node] : node[this.is.elementArray]
@@ -233,7 +216,6 @@ export function selectors_fill_in(Search: Any, Parser: Any, Item: Any, List: Any
     matches: Search.matches.bind(Search), find_all: Search.findAll.bind(Search),
     find_first: Search.findFirst.bind(Search),
   }, Parser, List, is)
-  // What it notes at each element, for its own way alone.
   Search.affectsCache = () => {}
   Search.querySelectorAll = selectors.all
   Search.querySelector = selectors.first

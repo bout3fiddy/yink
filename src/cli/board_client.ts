@@ -1,6 +1,3 @@
-// The command line's view of a running board, over HTTP on localhost. The state file says
-// which port to ask; the board's own answer is what says it is running.
-
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_query } from '../shared/board_session'
 import {
@@ -19,7 +16,6 @@ import { process_is_board, server_state_read, type ServerState } from '../server
 export type Found =
   | { kind: 'running'; status: DaemonStatus }
   | { kind: 'not_running' }
-  // A live process holds the data directory but does not answer: starting, or stuck.
   | { kind: 'not_responding'; state: ServerState }
 
 export type ImageFetched =
@@ -62,7 +58,6 @@ async function status_get(port: number, signal?: AbortSignal): Promise<DaemonSta
     })
     if (!response.ok) return null
     const status = await response.json() as DaemonStatus
-    // Another program could hold a port the board once used.
     if (status.app !== 'tldraw-sync' || status.port !== port) return null
     if (!Number.isSafeInteger(status.pid) || status.pid <= 0) return null
     if (status.session !== null && !board_id_pattern.test(status.session)) return null
@@ -85,11 +80,8 @@ export async function pairing_get(port: number): Promise<Pairing | null> {
 
 export type ApiAnswer =
   | { kind: 'answer'; status: number; body: Record<string, unknown> }
-  // `sent` says the request left this machine: a reply that never came back is unknown only
-  // for one that was sent.
   | { kind: 'unreachable'; sent: boolean }
 
-// One JSON request to the board. Any answer, success or error, is a JSON object.
 export async function api_request(
   port: number,
   pathname: string,
@@ -122,9 +114,6 @@ export async function api_request(
   return { kind: 'answer', status: response.status, body: answer }
 }
 
-// The request was sent only when its connection was made: a refused connect never delivered
-// it, while a reset or a timeout after the connect may have been read before the reply was
-// lost. Anything not clearly refused reads as sent, so an unknown outage stays unknown.
 export function request_sent(error: unknown): boolean {
   const direct = error as { cause?: unknown } | null
   const inner = direct?.cause as { cause?: unknown } | null
@@ -143,7 +132,6 @@ export async function image_fetch(port: number, session: string): Promise<ImageF
   let response: Response
   try {
     response = await fetch(`http://127.0.0.1:${port}${path_drawing_png}?${board_query(session)}`, {
-      // The board itself waits up to `fetch_wait_ms_max` for a render.
       signal: AbortSignal.timeout(fetch_wait_ms_max + status_timeout_ms),
     })
   } catch {

@@ -1,7 +1,3 @@
-// Real requests of the run, sent again as they never should be: by others, about other things, with
-// odd values in them, twice, broken on the way, slowly or never whole, to odd addresses, and with
-// headers no page of Yink sends.
-
 import { pick } from '../outside/chance'
 import type { BodyWay } from '../outside/exchange'
 import type { Prng } from '../prng'
@@ -17,9 +13,6 @@ import { body_altered } from './requests/altered'
 const kept_headers = ['content-type', 'x-board-stage', 'x-board-generation', 'authorization',
   'x-board-owner', 'x-board-device']
 
-// The same request from another place. Its marks are made anew, so what comes of them is known to
-// come of this one: `tried` where whoever sends it may not. Null when it holds a secret of somebody
-// else's: that is not handed on.
 async function again(
   world: World,
   browser: Browser,
@@ -56,7 +49,6 @@ const others: Step = {
   },
 }
 
-// Changes something in a request: in what it says, or in its address.
 export function changed(world: World, prng: Prng, asked: Recorded): Recorded {
   const altered_one = prng.chance(0.75) ? body_altered(world, prng, asked) : null
   if (altered_one !== null) return altered_one
@@ -97,7 +89,6 @@ const repeated: Step = {
   },
 }
 
-// Mostly one that changes something, as others say little about how a body is read.
 function asked_some(world: World, prng: Prng): Recorded | null {
   const with_body = world.asked.filter(({ body }) => body !== null)
   const all = with_body.length > 0 && prng.chance(0.8) ? with_body : world.asked
@@ -110,7 +101,6 @@ const sender = (world: World, prng: Prng): Browser =>
 const deep_max = 20_000
 const long_max = 600_000
 
-// A body that is not what was sent, or not what its headers say.
 const spoils: readonly ((prng: Prng, body: Buffer) => Buffer)[] = [
   (prng, body) => body.subarray(0, prng.below(body.length)),
   (prng, body) =>
@@ -134,7 +124,6 @@ const spoils: readonly ((prng: Prng, body: Buffer) => Buffer)[] = [
     const [open, close] = pick(prng, [['[', ']'], ['{"a":', '}']])
     return Buffer.from(`${open.repeat(depth)}1${close.repeat(prng.chance(0.8) ? depth : 0)}`)
   },
-  // One of its texts, or the whole, much longer than anybody writes.
   (prng, body) => {
     const long = 'a'.repeat(prng.between(5000, long_max))
     const text = body.toString('latin1')
@@ -163,7 +152,6 @@ const spoiled: Step = {
   },
 }
 
-// Over a bad network a body comes piece by piece, or stops before its end; and nobody else waits.
 const slow: Step = {
   name: 'a request comes slowly', weight: 3,
   run: async (world, prng) => {
@@ -182,7 +170,6 @@ const slow: Step = {
 const files = ['server.json', 'data/server.json', 'package.json', 'etc/passwd', 'board.sqlite',
   '.tldraw-sync/data/server.json', 'home.sqlite']
 
-// The same address in ways that a server may read as another one, or as a file beside it.
 const paths: readonly ((path: string, prng: Prng) => string)[] = [
   (path) => `/${path}`,
   (path) => path.replace(/\?|$/, (end) => `/${end}`),
@@ -216,7 +203,6 @@ const elsewhere: Step = {
   },
 }
 
-// Headers that say who asks, from where, and for what part, as anybody may write them.
 const names_of_hosts = ['localhost', 'localhost:7357', '127.0.0.1:7357', '[::1]:7357', 'a.example',
   'a.example:7357', '0.0.0.0:7357', 'localhost.a.example:7357']
 const claims: readonly ((prng: Prng) => Record<string, string>)[] = [

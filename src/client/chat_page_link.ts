@@ -1,6 +1,3 @@
-// Chats belong to the board, not a single page. Switching chats, pressing an agent, or turning
-// pages never swaps the other out from under the person.
-
 import { useEffect } from 'react'
 import type { Editor } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -17,8 +14,6 @@ type Linked = {
   lane_set: (name: string) => void
 }
 
-// Choosing a chat (by hand or via on_lane_ask) switches only the chat lane and leaves the
-// current page untouched.
 export function use_chat_page({ session, board, lane_set }: Linked) {
   useEffect(() => {
     if (!board) return

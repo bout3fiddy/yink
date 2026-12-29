@@ -1,7 +1,3 @@
-// Some agents are left alone for hours or days, on boards nobody has open. All but the few that
-// Yink keeps ready end their programs then, and take no more of the computer. They keep their
-// place on the board, and are back when they are asked. After days, all but a few go for good.
-
 import {
   hibernate_idle_ms_default, kept_agents_min, retire_idle_ms_default, unread_stale_ms_default,
   unread_warm_ms_default, warm_agents_min,
@@ -19,25 +15,20 @@ import { deaf, hears_gone } from './causes'
 import { agent_start, board_rests, chat_read, there } from './life'
 
 const rest_chance = 0.01
-// So many that some are not needed.
 const agents_wanted = { least: warm_agents_min + 1, most: kept_agents_min + 3 }
 const hour_ms = 3600_000
 const day_ms = 24 * hour_ms
-// Each is looked after once a minute, and has a moment to end.
 const late_ms = 10 * 60_000
 const days_chance = 0.15
-// The computer sleeps for most of these days, and is used for a while on some of them.
 const days = { all: 10, apart: 2 }
 const used_ms = 70 * 60_000
 
-// How many stay ready, and how many stay at all, however long they have nothing to do.
 export const floor = ({ mac: { env } }: World, what: 'WARM' | 'KEPT') =>
   Number(env[`TLDRAW_SYNC_${what}_AGENTS`] ?? (what === 'WARM' ? warm_agents_min : kept_agents_min))
 
 const at_work = ({ hosts, ended_ms }: Agent) =>
   ended_ms === null && [...hosts].some((host) => !host.gone)
 
-// Those of Yink's own agents. One in a terminal is the person's.
 const own = (world: World): Agent[] => [...ledger_of(world).agents.values()].filter((agent) =>
   !woken_of(world).has(agent) &&
   [...agent.hosts].some(({ options }) => options.argv.includes('agent-host')))
@@ -53,7 +44,6 @@ async function agents_come(world: World, prng: Prng): Promise<void> {
   }
 }
 
-// Those of them whose program runs or sleeps, as their board tells, and how many others are there.
 type There = { readonly own: ReadonlyMap<Agent, string>; readonly others: number }
 async function all_there(world: World): Promise<There> {
   const found = new Map<Agent, string>()
@@ -74,7 +64,6 @@ async function all_there(world: World): Promise<There> {
   return { own: found, others: count - found.size }
 }
 
-// One the board does not hear of is never told that it may sleep, and is taken for lost once woken.
 const cause = (world: World) => hears_gone(world) ? deaf : ''
 
 function awake_check(world: World, away_ms: number): void {
@@ -100,7 +89,6 @@ function awake_check(world: World, away_ms: number): void {
 
 function gone_check(world: World, before: There, after: There, away_ms: number): void {
   const [had, has, kept] = [before.own.size, after.own.size, floor(world, 'KEPT')]
-  // Of days alone, those are kept that were at work last, whosever they are.
   const least = world.clock.elapsed_ms() < retire_idle_ms_default ? had
     : Math.min(had, Math.max(0, kept - before.others))
   if (has < least) {
@@ -116,7 +104,6 @@ function gone_check(world: World, before: There, after: There, away_ms: number):
     [...after.own.values()].join('\n'))
 }
 
-// How long, and whether nothing went wrong meanwhile.
 async function alone(world: World, prng: Prng): Promise<{ away_ms: number; well: boolean }> {
   const { server } = world
   if (!prng.chance(days_chance)) {
@@ -148,7 +135,6 @@ export const rest_check: Check = async (world, prng) => {
   const { away_ms, well } = await alone(world, prng)
   world.note(`${before.own.size} agents were left alone for ${
     (away_ms / hour_ms).toFixed(1)} hours`)
-  // A workflow whose time came asked for one.
   if (well && ledger_of(world).handed.length === handed) {
     awake_check(world, away_ms)
     gone_check(world, before, await all_there(world), away_ms)

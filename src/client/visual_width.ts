@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
-// The width a part is given, so its words keep their size and only its marks stretch.
 export function use_width<Sized extends HTMLElement>() {
   const ref = useRef<Sized>(null)
   const [w, set_w] = useState(0)

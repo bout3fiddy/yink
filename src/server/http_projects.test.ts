@@ -1,6 +1,3 @@
-// Projects at the network edge, on a real server and port: every body is untrusted, a refused
-// request changes nothing, and the list of boards carries the projects in the same answer.
-
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -71,7 +68,6 @@ test('a project is made, filled, renamed and listed with the boards', async () =
   expect((await json(await post('/api/sessions/move', move))).project.boards).toHaveLength(2)
   expect((await post('/api/sessions/move', move)).status).toBe(409)
 
-  // The newest filing is on top until a person arranges the boards, in a project or in none.
   const order = { project: tempo, boards: [bridge, loose.session.id] }
   expect((await listed()).projects[0].boards).toEqual([loose.session.id, bridge])
   expect(await json(await post('/api/sessions/order', order))).toEqual(order)
@@ -84,7 +80,6 @@ test('a project is made, filled, renamed and listed with the boards', async () =
   const renamed = await json(await post('/api/projects/rename', { project: tempo, name: 'Rhythm' }))
   expect(renamed.project).toMatchObject({ id: tempo, name: 'Rhythm', boards: order.boards })
 
-  // A board and a project are each put at a place by hand.
   const second = (await json(await post('/api/projects', { name: 'Second' }))).project.id
   const placed = { session: bridge, project: tempo, from: tempo, index: 1 }
   expect((await json(await post('/api/sessions/move', placed))).project.boards).toEqual([
@@ -95,7 +90,6 @@ test('a project is made, filled, renamed and listed with the boards', async () =
   expect((await json(await post('/api/projects/move', first))).project.id).toBe(second)
   expect((await listed()).projects.map((one: { id: string }) => one.id)).toEqual([second, tempo])
 
-  // The board's own address and name are untouched by any of it.
   expect((await listed()).sessions).toContainEqual(inside.session)
 })
 

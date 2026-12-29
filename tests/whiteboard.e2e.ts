@@ -1,9 +1,3 @@
-// A linked board end to end on the one canvas: an iPad opened from the stage QR sends words alone
-// and its sketch from chat. The answers arrive under their questions; an agent edit arrives
-// on both screens. Sending a message alone never writes to the drawing.
-//
-// Run: bun run build && npx playwright test tests/whiteboard.e2e.ts
-
 import { expect, test, type Page, type TestInfo } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,7 +29,6 @@ import {
   type Cli,
 } from './whiteboard_board'
 
-// Disposable host bindings belong neither in traces nor in screenshots.
 test.use({ trace: 'off' })
 
 type Target = {
@@ -47,7 +40,6 @@ type Target = {
   bottom: number
 }
 
-// Where every control that `selector` finds is on the screen, in CSS pixels.
 const targets = (page: Page, selector: string): Promise<Target[]> =>
   page.locator(selector).evaluateAll((controls) =>
     controls.map((control) => {
@@ -56,8 +48,6 @@ const targets = (page: Page, selector: string): Promise<Target[]> =>
     }),
   )
 
-// Everything wrong with a set of controls, in words: each is to be a target of at least 44px
-// and wholly on the screen. Pure, so that it can be shown to catch a fault without a browser.
 function target_problems(list: Target[], screen: { width: number; height: number }): string[] {
   const problems: string[] = []
 
@@ -78,10 +68,6 @@ function target_problems(list: Target[], screen: { width: number; height: number
 
 type Shown = { x: number; y: number; width: number; height: number }
 
-// What the iPad's one canvas is made of, as the design draws it: a surface from edge to edge,
-// the board's title and its Boards button (Menu, Home beside it) at the top left, Chat at the
-// top right, six tools at the left, with no legend at the foot. `retired_count` is every tab,
-// layer switch or control the board had before; `footers_count` every band under the canvas.
 type CanvasSeen = {
   screen: { width: number; height: number }
   footers_count: number
@@ -95,7 +81,6 @@ type CanvasSeen = {
 
 const edge_px = 0.5
 
-// Everything wrong with the one canvas, in words. Pure, so each fault can be shown to be named.
 function canvas_problems(seen: CanvasSeen): string[] {
   const { screen, surface } = seen
   const problems = target_problems([...seen.boards, ...seen.chat, ...seen.tools], screen)
@@ -114,7 +99,6 @@ function canvas_problems(seen: CanvasSeen): string[] {
     if (boards.left > 24 || boards.top > 24) problems.push('Boards is not top left')
   }
 
-  // Pen, Eraser, Lasso, Undo, Redo, and Fit and Paste, which the person asked for on the canvas.
   if (seen.tools.length !== 7) problems.push(`${seen.tools.length} tools, not 7`)
 
   if (seen.key !== null) problems.push('the canvas legend is back')
@@ -138,7 +122,6 @@ async function canvas_seen(page: Page): Promise<CanvasSeen> {
     screen: page.viewportSize()!,
     footers_count: await page.locator('footer, .agent-rail').count(),
     retired_count: await retired_controls(page).count(),
-    // Menu, the list's stone; Home beside it is not the list's.
     boards: await targets(page, '.rail-toggle:not(.title__home)'),
     chat: await targets(page, '.chat-toggle__button'),
     tools: await targets(page, '.strip .strip__button'),
@@ -153,8 +136,6 @@ async function capture(page: Page, info: TestInfo, name: string) {
   await info.attach(name, { path: file, contentType: 'image/png' })
 }
 
-// What the Mac stage is made of. It only presents: the same canvas from edge to edge, and its
-// one action, opening the board on an iPad, beside Chat at the top right.
 type StageSeen = {
   screen: { width: number; height: number }
   footers_count: number
@@ -206,8 +187,6 @@ async function stage_seen(stage: Page): Promise<StageSeen> {
   }
 }
 
-// Pressing Open on iPad shows the QR on a sheet over the canvas without moving or shrinking it.
-// Escape puts it away.
 async function geometry_stage(stage: Page, info: TestInfo, name: string) {
   await expect.poll(async () => stage_problems(await stage_seen(stage))).toEqual([])
   const pair = stage.getByRole('button', { name: 'Open on a phone or tablet' })
@@ -228,9 +207,6 @@ async function geometry_stage(stage: Page, info: TestInfo, name: string) {
   await expect(pair).toHaveAttribute('aria-expanded', 'false')
 }
 
-// The iPad's one canvas: every instrument where the design puts it, tldraw's notice whole and
-// uncovered, and, with the chat open over the canvas, nothing on the canvas moved and every
-// chat control a 44px target.
 async function geometry_ipad(ipad: Page, info: TestInfo, name: string) {
   const screen = ipad.viewportSize()!
   await expect.poll(async () => canvas_problems(await canvas_seen(ipad))).toEqual([])
@@ -243,7 +219,6 @@ async function geometry_ipad(ipad: Page, info: TestInfo, name: string) {
   expect(await at_rest(ipad, '.tl-shape[data-shape-type="draw"]')).toBe(ink)
   expect(await at_rest(ipad, '.tl-shape[data-shape-type="geo"]')).toBe(marker)
   const controls = await targets(ipad, '.chat__composer button')
-  // The paperclip, the GIFs and the microphone.
   expect(controls).toHaveLength(3)
   expect(target_problems(controls, screen)).toEqual([])
   expect(target_problems(await targets(ipad, '.chat__open'), screen)).toEqual([])
@@ -253,9 +228,6 @@ async function geometry_ipad(ipad: Page, info: TestInfo, name: string) {
   await sketch_open(ipad)
 }
 
-// The checks above are the safeguard against tabs, bands and misplaced instruments coming back.
-// Each fault below is one they must name, and the sound layout, read off the One canvas design,
-// is one they must pass.
 test('the one canvas check passes the design and names each old fault', () => {
   const screen = { width: 820, height: 1180 }
   const target = (left: number, top: number, width: number, height: number): Target => ({
@@ -279,7 +251,6 @@ test('the one canvas check passes the design and names each old fault', () => {
   }
   expect(canvas_problems(sound)).toEqual([])
 
-  // The tabs this design replaced, and the band that once held Replace.
   expect(canvas_problems({ ...sound, retired_count: 3 })).toEqual([
     'a tab or a retired control is back',
   ])
@@ -291,7 +262,6 @@ test('the one canvas check passes the design and names each old fault', () => {
     }),
   ).toEqual(['a band lies under the canvas', 'the canvas does not fill the screen'])
 
-  // Clear back on the strip; the tools short of the pen.
   expect(canvas_problems({ ...sound, tools: [...tools, target(20, 845, 44, 44)] })).toEqual([
     '8 tools, not 7',
   ])
@@ -396,12 +366,10 @@ async function delivery(ipad: Page, bound: Cli) {
   await chat_open(ipad)
   const attach = selection_button(ipad)
 
-  // Words alone need words: until there are some, Send stays quiet.
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
   await field(ipad).fill('   ')
   await expect(send_ready(ipad)).toHaveCount(0)
 
-  // Substitute a stale selection hash in transit. Keep the words and attachment, queue nothing.
   const question = 'Which way round is this?'
   await attach_shapes(ipad)
   await expect(attach).toHaveAccessibleName(/1 selected shape/)
@@ -424,7 +392,6 @@ async function delivery(ipad: Page, bound: Cli) {
   await expect(mine(ipad, question)).toHaveCount(0)
   expect(bound('poll').events).toEqual([])
 
-  // The original pinned selection succeeds without the injected fault.
   await send_button(ipad).click()
   await field_holds(field(ipad), '')
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
@@ -435,8 +402,6 @@ async function delivery(ipad: Page, bound: Cli) {
   await sketch_open(ipad)
 }
 
-// Words alone, sent with Return. Shift and Return is a new line; a key still being composed
-// sends nothing; and typing never reaches the canvas behind.
 async function words_alone(ipad: Page, bound: Cli): Promise<string> {
   const words = '  筆 📝\nr and d?  '
   await field(ipad).fill('d')
@@ -456,8 +421,6 @@ async function words_alone(ipad: Page, bound: Cli): Promise<string> {
 
 type Sent = { question: string; words: string }
 
-// The host sees both requests as they were sent, and its answers come back under each. A
-// status line is shown at the foot while the agent works, and is never the answer.
 async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
   const [drawn, alone] = bound('poll').events
   expect(drawn).toMatchObject({
@@ -473,8 +436,6 @@ async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
 
   const status = ['--state', 'working', '--message', 'Reading the sketch']
   expect(bound('ack', '--event', drawn.id, ...status).status).toBe('success')
-  // What the agent is doing is written in its row just above the composer: one row for the
-  // agent, however many requests it has in hand, and nothing says it is working.
   const place = ipad.locator('.chat__task')
   await expect(place.locator('.chat__task-line')).toHaveText(/, 2 messages, 1 step$/)
   await expect(place).toHaveCount(1)
@@ -492,14 +453,12 @@ async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
   await expect(answers(ipad, 'Reading the sketch')).toHaveCount(0)
   await expect(ipad.locator('.chat__answer[data-work="ended"]')).toHaveCount(2)
 
-  // Read as they came, on screen: nothing is left unread. None of these drew anything.
   await expect(ipad.getByTestId('chat-unread')).toHaveCount(0)
   expect(bound('poll')).toMatchObject({ events: [], agent_revision: 0 })
 }
 
 type Box = { x: number; y: number; width: number; height: number }
 
-// CSS transforms can leave fractional edges. Never excuse a whole pixel of clipped text.
 const label_edge_tolerance_px = 0.5
 
 function label_overflow_px(label: Box | null, pane: Box | null, viewport: Box): number {
@@ -526,7 +485,6 @@ test('label containment tolerates subpixels but rejects pane and viewport clippi
   const label = { x: -0.00001, y: 120, width: 90, height: 24 }
   expect(label_overflow_px(label, pane, viewport)).toBeLessThanOrEqual(label_edge_tolerance_px)
 
-  // Inside the pane but offscreen; inside the viewport but clipped by the pane.
   for (const clipped of [
     { ...label, x: -1 },
     { ...label, y: 99 },
@@ -535,8 +493,6 @@ test('label containment tolerates subpixels but rejects pane and viewport clippi
   }
 })
 
-// A printed label, measured in the picture the canvas shows, wholly inside the canvas and the
-// window.
 async function expect_label(page: Page, selector: string, text: string) {
   const label = page.locator(selector).getByText(text, { exact: true })
   await expect(label).toBeVisible()
@@ -549,15 +505,11 @@ async function expect_label(page: Page, selector: string, text: string) {
     .toBeLessThanOrEqual(label_edge_tolerance_px)
 }
 
-// Chromium on a desktop runner has no software keyboard. Drive its visualViewport contract while
-// keeping the layout viewport fixed, and check that only the chat follows the inset: the
-// composer moves up into what can still be seen, and the canvas is not resized.
 async function keyboard_geometry(page: Page, info: TestInfo) {
   const composer = page.locator('.chat__composer')
   const canvas = surface(page)
   await chat_open(page)
   await field(page).fill('One\nTwo\nThree\nFour\nFive\nSix\nSeven')
-  // The well glides to its new height: measured where it comes to rest.
   await settled(page)
   const before = await canvas.boundingBox()
   const rested = await composer.boundingBox()
@@ -574,13 +526,11 @@ async function keyboard_geometry(page: Page, info: TestInfo) {
     return box!.y + box!.height
   }
 
-  // The whole composer is in what the keyboard leaves in sight, and it moved up to get there.
   await expect.poll(bottom).toBeLessThanOrEqual(visible_px + 0.5)
   const lifted = await composer.boundingBox()
   expect(lifted!.y).toBeGreaterThanOrEqual(0)
   expect(lifted!.y).toBeLessThan(rested!.y)
 
-  // Six whole lines of 24px; the seventh scrolls.
   expect((await field(page).boundingBox())!.height).toBe(144)
   expect(await field(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
   expect(await canvas.boundingBox()).toEqual(before)
@@ -590,7 +540,6 @@ async function keyboard_geometry(page: Page, info: TestInfo) {
     visualViewport!.dispatchEvent(new Event('resize'))
   })
 
-  // With the keyboard gone the composer is back where it rested.
   await expect.poll(() => composer.boundingBox()).toEqual(rested)
   await field(page).fill('')
   await sketch_open(page)

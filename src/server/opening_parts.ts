@@ -1,26 +1,8 @@
-// A drawing page that asks for it is sent a board's opening message in parts: its whole front
-// page, or what its view at rest shows first, then the rest in batches the page takes in
-// behind what it has drawn (`src/client/staged_socket.ts`). A page that did
-// not ask, and every later connection of one that did, is sent the message whole.
-//
-// A part never holds half of anything a person can act on. Shapes are kept together with the
-// whole of every group they are in or hold, and with every arrow bound to them and what
-// those arrows are bound to: a set tied in these ways is sent in one part. So whatever the
-// page holds, erasing or moving it touches nothing the page has yet to receive. The first
-// part also carries the topmost and bottommost shape of every page, so a stroke drawn
-// before the rest arrives is stacked above everything, and every arrow that is bound: an
-// arrow is re-stacked over what it points at when it arrives on a board already drawn, and
-// one that arrives with the opening is left where its author put it.
-//
-// The first part says how many batches follow, and they follow it at once: nothing else the
-// board says can come between them, so the page always knows whether it holds everything.
-
 import { assert } from '../shared/assert'
 import { page_opening, pages_listed } from '../client/board_pages'
 import { view_state_rest } from '../shared/scene_controls'
 import { shape_view_read, shape_view_shown, views_controls_read } from '../client/native_views'
 
-// One entry of a sync diff: `['put', record]`, `['patch', changes]` or `['remove']`.
 export type DiffOp = readonly unknown[]
 export type OpenDiff = Readonly<Record<string, DiffOp>>
 export type OpeningSplit = {
@@ -29,18 +11,14 @@ export type OpeningSplit = {
   readonly rest: readonly OpenDiff[]
 }
 
-// Records to a batch: a frame's worth of work on an iPad. A batch is only cut between sets
-// that do not need one another, so one may run over.
 export const batch_records = 96
 
 const document_id = 'document:document'
 
-// How the sync room's own opening message begins, as it serializes it.
 const opening_prefix = '{"type":"connect"'
 
 type Read = {
   readonly front?: string
-  // Each shape or binding, with the member of its set that stands for the set.
   readonly lead: Map<string, string>
   readonly loose: string[]
   readonly wanted: string[]
@@ -53,7 +31,6 @@ const field = (record: object, name: string): string => {
   return typeof value === 'string' ? value : ''
 }
 
-// The member standing for the set `id` is in. Paths are shortened as they are walked.
 function lead_of(lead: Map<string, string>, id: string): string {
   let at = id
   assert(lead.has(id), 'only a member of the drawing has a set')
@@ -70,7 +47,6 @@ function lead_of(lead: Map<string, string>, id: string): string {
   return at
 }
 
-// Ties two records into one set. A name that is no record of this drawing ties nothing.
 function tie(lead: Map<string, string>, a: string, b: string): void {
   if (!lead.has(a) || !lead.has(b)) return
 
@@ -80,8 +56,6 @@ function tie(lead: Map<string, string>, a: string, b: string): void {
 
 type Shape = { readonly id: string; readonly parent: string; readonly index: string }
 
-// The topmost and bottommost child of every page: new work is stacked against these. A group
-// comes whole, so its own ends come with it.
 function edges(shapes: readonly Shape[]): string[] {
   const top = new Map<string, Shape>()
   const bottom = new Map<string, Shape>()
@@ -100,8 +74,6 @@ function edges(shapes: readonly Shape[]): string[] {
   return [...top.values(), ...bottom.values()].map((shape) => shape.id)
 }
 
-// Use the very order the page picker uses, including ties and a kept page since deleted.
-// Only pages that know how to wait for the other pages send a preference.
 function front_page(diff: OpenDiff, kept: string | undefined): string | undefined {
   if (!kept) return
 
@@ -118,7 +90,6 @@ function front_page(diff: OpenDiff, kept: string | undefined): string | undefine
   return front
 }
 
-// A view at rest or a complete front page. No partial records or reconnects.
 function opening_read(diff: OpenDiff, kept?: string): Read | null {
   const document = diff[document_id]?.[1]
   const meta = document && typeof document === 'object' ? (document as { meta?: unknown }).meta : 0
@@ -140,8 +111,6 @@ function opening_read(diff: OpenDiff, kept?: string): Read | null {
     const type = field(record, 'typeName')
 
     if (type === 'shape') {
-      // A script can read or edit targets anywhere in the document as soon as it
-      // starts. No page of such a drawing is independent of the other pages.
       const meta = (record as { meta?: { script?: unknown } }).meta
       if (meta?.script) return null
       shapes.push({ id, parent: field(record, 'parentId'), index: field(record, 'index') })
@@ -170,8 +139,6 @@ function opening_read(diff: OpenDiff, kept?: string): Read | null {
   return read
 }
 
-// Splits an opening diff, or returns null when it should be sent whole: it is no plain
-// opening, or the first page or view needs all of it.
 export function opening_split(diff: OpenDiff, kept?: string): OpeningSplit | null {
   const read = opening_read(diff, kept)
 
@@ -194,7 +161,6 @@ export function opening_split(diff: OpenDiff, kept?: string): OpeningSplit | nul
     }
   }
 
-  // Whole sets to a batch, in the order the drawing gave them.
   const rest: Record<string, DiffOp>[] = []
   let batch: Record<string, DiffOp> = {}
   let records = 0
@@ -225,7 +191,6 @@ export function opening_split(diff: OpenDiff, kept?: string): OpeningSplit | nul
   return rest.length === 0 ? null : { first, rest, ...(read.front && { front: read.front }) }
 }
 
-// The messages to send in place of the room's `data`, or null to send it as it is.
 export function opening_parts(data: string, kept?: string): string[] | null {
   assert(typeof data === 'string', 'the room sends text')
 

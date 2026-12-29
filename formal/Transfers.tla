@@ -1,7 +1,5 @@
 ----------------------------- MODULE Transfers -----------------------------
 EXTENDS FiniteSets
-\* The old board slot can hold two independent parts. Each goes to a
-\* different chat. Local storage can refuse either copy or the final cleanup.
 CONSTANTS ClearOnError, IgnoreBusy, LoseOther
 VARIABLES source, saved, copied, busy, overwritten
 vars == <<source,saved,copied,busy,overwritten>>

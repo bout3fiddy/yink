@@ -1,7 +1,3 @@
-// The pictures a board's hosts are waiting for (`shared/board_render.ts`). A request goes to
-// every open stage, and the first answer settles it; a later one finds nothing waiting. A
-// request no stage answers in time is settled as slow, so a host never waits without bound.
-
 import { assert } from '../shared/assert'
 import {
   render_id_pattern,
@@ -22,8 +18,6 @@ export class BoardRenders {
 
   constructor(private readonly time: Time) {}
 
-  // Sends the request to the stages `send` reaches, and resolves with the first answer.
-  // `send` returns how many stages it reached.
   ask(
     request: RenderRequest, send: (request: RenderRequest) => number, grant?: Grant,
   ): Promise<RenderResult> {
@@ -32,8 +26,6 @@ export class BoardRenders {
 
     if (this.waiting.size === render_requests_count_max) return Promise.resolve({ kind: 'busy' })
 
-    // Register before sending. Even a synchronous reply or a board closed
-    // during dispatch must find its waiter and settle exactly once.
     return new Promise((resolve, reject) => {
       let release: (() => void) | null | undefined
       const timer = this.time.timeout_set(
@@ -78,7 +70,6 @@ export class BoardRenders {
     return this.waiting.size === 0
   }
 
-  // The board is closing: nothing it was asked will be answered.
   close(): void {
     for (const id of this.waiting.keys()) {
       const released = this.settle(id, { kind: 'busy' })

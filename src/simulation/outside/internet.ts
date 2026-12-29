@@ -1,5 +1,3 @@
-// Sites elsewhere that a program asks. Each is a computer far away that answers one kind of thing.
-
 import type { Owner } from './clock'
 import { Host, type Network } from './network'
 

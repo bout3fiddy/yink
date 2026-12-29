@@ -1,11 +1,3 @@
-// Who may come in from anywhere but this Mac itself: a device paired with it, and no one else.
-// The built app's files are open, as they are the same for everyone and hold nothing of the
-// person's. A board's page, its drawing, chat, pictures, voice and agents need a paired device,
-// which shows its token in a cookie the board set when it paired, or in a header from the page.
-// Over the handshake server (relay_client.ts) this computer judges every device and code itself,
-// relying on nothing the handshake server filtered. A page elsewhere may not write here nor open
-// a live connection: a write must come from a page of this same address.
-
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
 import { path_sync } from '../shared/constants'
@@ -16,10 +8,6 @@ export const device_header = 'x-board-device'
 const token_pattern = /^[0-9a-f]{64}$/
 const cookie_age_s = 400 * 24 * 3600
 
-// The token a request shows that is known here: a page's header, or a cookie. A page may still
-// hold the token of an earlier pairing beside a newer cookie, so each is tried. Over the handshake
-// server only the secure cookie, which no other address could have set, is read; the handshake
-// server passes no other.
 export function device_token(
   request: Request,
   relay: boolean,
@@ -37,27 +25,20 @@ export function device_token(
   return found ?? null
 }
 
-// Whether the browser reached this page over https: the handshake server, the board's own https
-// port, or Tailscale's front, which passes it on here as plain http.
 export function request_secure(url: URL, relay: boolean): boolean {
   assert(typeof relay === 'boolean', 'a request came by the handshake server or not')
   assert(url.protocol === 'http:' || url.protocol === 'https:', 'a request is web')
   return relay || url.protocol === 'https:' || url.hostname.endsWith('.ts.net')
 }
 
-// The cookie a paired device keeps. Over https it is a __Host- cookie: only this exact address
-// may set or read it. It goes with the device's own visits, never with another site's.
 export function device_cookie_header(token: string, secure: boolean): string {
   assert(token_pattern.test(token), 'a cookie carries a device token')
   const name = secure ? device_cookie : cookie_plain
   const attributes = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${cookie_age_s}`
-  // A __Host- cookie is refused by every browser unless Secure, with Path=/ and no Domain.
   assert(!name.startsWith('__Host-') || secure, 'a __Host- cookie is a secure one')
   return `${name}=${token}; ${attributes}${secure ? '; Secure' : ''}`
 }
 
-// Whether a write or a live connection was sent by a page of this address. A browser always
-// names the page it writes from. Over the handshake server the address is the handshake server's.
 export function origin_ours(request: Request, url: URL, relay_origin: string | null): boolean {
   const secure = relay_origin === null || relay_origin.startsWith('https://')
   assert(secure, 'a handshake server is https')
@@ -83,8 +64,6 @@ export function request_writes(request: Request): boolean {
 
 export type GatePath = 'open' | 'page' | 'closed'
 
-// What a path is to a device not paired: open (the app's files, and pairing), a page (shown a
-// way to pair instead), or closed.
 export function gate_path(pathname: string): GatePath {
   assert(pathname.startsWith('/'), 'a request path is absolute')
   if (pathname === '/api/devices/pair' || pathname === '/api/devices/cookie') return 'open'
@@ -96,8 +75,6 @@ export function gate_path(pathname: string): GatePath {
   return 'open'
 }
 
-// A device paired before the board set cookies kept its token in this address's own storage: it
-// trades it for the cookie, once a visit, and opens the board it asked for.
 const cookie_restore = `try {
   const token = localStorage.getItem('tldraw-sync.device')
   if (token && /^[0-9a-f]{64}$/.test(token) && !sessionStorage.getItem('tldraw-sync.restore')) {
@@ -118,10 +95,6 @@ try {
   }
 } catch {}`
 
-// What a device not paired sees in a board's place: how to pair it, and nothing of the board.
-// Every address under tldraw-sync.com is the same site to a browser, another person's among
-// them: a board's page may be framed by none, where a tap could be steered onto Allow, and names
-// its own address to no other site.
 export const page_guard_headers = {
   'x-frame-options': 'DENY',
   'referrer-policy': 'same-origin',
@@ -161,12 +134,6 @@ ${cookie_restore}</script></body></html>
   })
 }
 
-// A request on the handshake server's listener as the board's routes expect it. It is at the
-// handshake server's address, which its page names as its own: each route that matches the two
-// finds them the same. A body that came in chunks (relay_client.ts) gets back the length the
-// visitor gave, and is held to it, so each route bounds it as it bounds any other. A body with no
-// length keeps none, and is refused by them. A live connection is upgraded as it came, and judged
-// by the handshake server's address.
 export function relay_request(request: Request, relay_origin: string): Request {
   assert(relay_origin.startsWith('https://'), 'a handshake server is https')
   const url = new URL(request.url)
@@ -179,7 +146,6 @@ export function relay_request(request: Request, relay_origin: string): Request {
   const headers = new Headers(request.headers)
   headers.delete(relay_length_header)
 
-  // A request sent to this listener whole, as the tests send one, keeps its own length.
   if (said === null) {
     const whole = { method: request.method, headers, body: request.body, signal: request.signal }
     return new Request(at, { ...whole, duplex: 'half' } as RequestInit)
@@ -198,7 +164,6 @@ export function relay_request(request: Request, relay_origin: string): Request {
   return new Request(at, init as RequestInit)
 }
 
-// The bytes of a body up to the length it said it has, and an error if it brings more or less.
 function body_held(body: ReadableStream<Uint8Array>, length: number): ReadableStream<Uint8Array> {
   assert(Number.isSafeInteger(length) && length >= 0, 'a body is held to a whole length')
   let read = 0

@@ -1,7 +1,3 @@
-// Starting, ending and answering agents from a board, at the routes a page uses: who may (the
-// Mac, or a device paired with it), what the page is told while one starts, and what is kept.
-// Method: drive `whiteboard_route` on a simulated registry, with the host's launch recorded.
-
 import type { WorkflowAbout } from '../shared/workflows'
 import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -98,7 +94,6 @@ async function board(models?: Models) {
   return { advance, registry, session, launched, devices, route, chat, end: () => ended() }
 }
 
-// The agents a board offers are one module's state: other files' boards offer none.
 afterAll(() =>
   agents_serve(
     Devices.open(new SimulatedDisk()),
@@ -111,7 +106,6 @@ test('the Mac starts an agent where none is; the page says it starts until it jo
   const { registry, session, launched, route, chat } = await board()
   expect(await chat()).toMatchObject({ code: 'not_linked', startable: ['Claude'] })
 
-  // From another device, unpaired, nothing starts; an unknown agent is no agent.
   const unpaired = await route(post('agent/start', session, { agent: 'Claude' }), false)
   expect(unpaired.status).toBe(403)
   expect((await unpaired.json()).code).toBe('unpaired')
@@ -122,11 +116,9 @@ test('the Mac starts an agent where none is; the page says it starts until it jo
   expect(launched).toEqual([`${session}:Claude`])
   expect(await chat()).toMatchObject({ starting: 'Claude' })
 
-  // One start at a time: a second press while it starts starts nothing more.
   expect((await route(post('agent/start', session, { agent: 'Claude' }), true)).status).toBe(409)
   expect(launched).toHaveLength(1)
 
-  // It joins under the name it chose, and the page sees that agent, no longer starting.
   expect(typeof registry.change_members(key, session, 'Quill')).toBe('object')
   const joined = await chat()
   expect(joined.crew).toEqual(['Quill'])
@@ -134,7 +126,6 @@ test('the Mac starts an agent where none is; the page says it starts until it jo
   registry.close()
 })
 
-// A member joined, or the reason it was refused.
 function member_joined(registry: BoardRegistry, session: string, label: string, chat?: string) {
   const joined = registry.change_members(key, session, label, undefined, undefined, chat)
 
@@ -158,8 +149,6 @@ test('an agent started into an earlier chat carries it on, and joins into it', a
   expect(launched).toEqual([`${session}:Claude:${fern.id}`])
   end()
 
-  // It joins carrying Fern's chat, by Fern's id, even by Fern's name; the page is told which
-  // chat each agent is in.
   const ash = member_joined(registry, session, 'Fern', fern.id)
   expect(ash).toMatchObject({ label: 'Fern', chat: fern.id })
   const moss = member_joined(registry, session, 'Moss')
@@ -168,8 +157,6 @@ test('an agent started into an earlier chat carries it on, and joins into it', a
   registry.close()
 })
 
-// A workflow's Edit or Investigate panel tells the agent it starts which workflow, and run, it
-// is for; that agent begins a chat of its own.
 test('an agent started from a workflow panel is told which workflow and run', async () => {
   const { session, launched, route, end } = await board()
   const start = (body: object) => route(post('agent/start', session, body), true)
@@ -183,7 +170,6 @@ test('an agent started from a workflow panel is told which workflow and run', as
     expect((await answer.json()).code).toBe('invalid_about')
   }
 
-  // A new chat, one of the workflow's carried on, and one about a run.
   const chat = 'm-' + 'c'.repeat(16) + '-1'
   expect(launched).toEqual([])
   expect((await start({ agent: 'Claude', about: { workflow } })).status).toBe(200)
@@ -198,8 +184,6 @@ test('an agent started from a workflow panel is told which workflow and run', as
   ])
 })
 
-// A page that started an agent knows it by name only once it is sure: a workflow run's own agent
-// may join in between, and a run's agent that has left may give its name to the new one.
 test('the board names the agent the person started, not a run agent joined meanwhile', async () => {
   const { registry, session, route, chat } = await board()
   const workflows = registry.workflows()
@@ -209,13 +193,11 @@ test('the board names the agent the person started, not a run agent joined meanw
   if (!played.ok || played.run === undefined) throw Error('expected a run')
   expect((await route(post('agent/start', session, { agent: 'Claude' }), true)).status).toBe(200)
 
-  // The run's agent joins first: while its run waits for it, nobody is named.
   const rook = member_joined(registry, session, 'Rook')
   expect(await chat()).not.toHaveProperty('started')
   expect(workflows.take(played.run.request_id, rook, 'Claude')).toBe('taken')
   expect(await chat()).not.toHaveProperty('started')
 
-  // The one started joins: it is named, and stays named.
   member_joined(registry, session, 'Wren')
   expect(await chat()).toMatchObject({ started: 'Wren', crew: ['Rook', 'Wren'] })
   member_joined(registry, session, 'Sage')
@@ -223,8 +205,6 @@ test('the board names the agent the person started, not a run agent joined meanw
   registry.close()
 })
 
-// An agent started from the plus took the name of one that had left, and the board put it in
-// that agent's chat. It is in a chat of its own: its id, and no chat carried on.
 test('an agent started by the name of one that has left begins a chat of its own', async () => {
   const { registry, session, chat } = await board()
   const before = member_joined(registry, session, 'Gimbal')
@@ -236,8 +216,6 @@ test('an agent started by the name of one that has left begins a chat of its own
   registry.close()
 })
 
-// Until 2026-12-09 an agent carried on a chat named by the name of the agent that began it. The
-// page is told that chat by the id of the agent of that name that joined last before it.
 test("a chat carried on by the name of its first agent is told by that agent's id", async () => {
   const { registry, session, chat } = await board()
   const fern = member_joined(registry, session, 'Fern')
@@ -296,7 +274,6 @@ test("the page is offered each agent's models, and Start takes one and keeps it"
   const get = (local: boolean) =>
     route(new Request(`http://mac.local/api/whiteboard/agent/models?session=${session}`), local)
 
-  // Only the Mac and its paired devices are told; they are told what Claude Code lists.
   expect((await get(false)).status).toBe(403)
   expect(await (await get(true)).json()).toMatchObject({
     code: 'models',
@@ -311,7 +288,6 @@ test("the page is offered each agent's models, and Start takes one and keeps it"
     },
   })
 
-  // A model it does not offer, or no model's name at all, starts nothing.
   const start = (body: object) => route(post('agent/start', session, body), true)
   for (const model of ['gpt-9', '--dangerously-skip-permissions', 7]) {
     const refused = await start({ agent: 'Claude', model })
@@ -320,7 +296,6 @@ test("the page is offered each agent's models, and Start takes one and keeps it"
   }
   expect(launched).toEqual([])
 
-  // One it offers starts the agent with it, and is kept for its next start.
   expect((await start({ agent: 'Claude', model: 'fable' })).status).toBe(200)
   expect(launched).toEqual([`${session}:Claude@fable`])
   expect(kept).toEqual(['Claude:fable'])
@@ -345,8 +320,6 @@ test('a paired device may end an agent; the agent leaves and what it said stays'
   const { advance, registry, session, devices, route, chat } = await board()
   expect(typeof registry.change_members(key, session, 'Quill')).toBe('object')
 
-  // A code from the Mac pairs one device, within its minutes: its browser, and the icon saved
-  // from it, which keeps its own storage. A few times, then it is spent.
   const code = devices.code()
   expect(devices.pair(code.replace(/.$/, code.endsWith('0') ? '1' : '0'))).toBeNull()
   const token = devices.pair(code)!
@@ -491,11 +464,9 @@ test("a model chosen on a board is kept in the agent's own table, the rest as wr
   ])
   expect(codex_set).not.toContain('gpt-6.2-sol')
 
-  // A file whose agent has no table of its own, or no such agent, is left as it is.
   expect(agents_model_set('Claude.start = "claude"', 'Claude', 'fable')).toBeNull()
   expect(agents_model_set(file, 'Gemini', 'fable')).toBeNull()
 
-  // Saved, the file is whole and keeps who may read it; a file not there is not made.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-model-'))
   const agents = path.join(folder, 'agents.toml')
   fs.writeFileSync(agents, file, { mode: 0o600 })
@@ -520,7 +491,6 @@ test('an agent started with codex is ChatGPT, through its app server, asking as 
     approval: 'untrusted',
     sandbox: 'workspace-write',
   })
-  // Auto is Codex's own reviewer, as --approve-for-me: the safe steps go ahead unasked.
   const auto = { ...chatgpt, permissions: 'auto' as const }
   expect(codex_thread(auto, 'board')).toMatchObject({
     approval: 'on-request',
@@ -626,8 +596,6 @@ test("a drawer is the agent's command on a small model, with the tools drawing t
   expect(draw_args).toContain('--dangerously-skip-permissions')
 })
 
-// The level a working agent thinks at is changed from the chat, for its next message: only to a
-// level its model offers, only from a device with the power, and let go once the agent takes it.
 test('a level chosen for an agent at work waits for it, and is let go once taken', async () => {
   const listed = claude_listed([{ value: 'opus', supportedEffortLevels: ['low', 'high'] }])
   const { registry, session, route, chat } = await board({
@@ -642,7 +610,6 @@ test('a level chosen for an agent at work waits for it, and is let go once taken
   const want = (effort: unknown, local = true) =>
     route(post('agent/thinking', session, { member: fern.id, effort }), local)
 
-  // The models are asked of the program once, and kept.
   await route(new Request('http://mac.local/api/whiteboard/agent/models?session=' + session), true)
   expect((await report({ agent: 'Claude', model: 'opus', effort: 'low' })).status).toBe(200)
   expect((await report({ agent: 'Nobody' })).status).toBe(400)
@@ -655,14 +622,12 @@ test('a level chosen for an agent at work waits for it, and is let go once taken
   expect((await chat()).thinking[fern.id]).toMatchObject({ effort: 'low', wanted: 'high' })
   expect(thinking_wanted(session, fern.id)).toEqual({ model: 'opus', effort: 'high' })
 
-  // The agent takes it on its next message, and says so: nothing waits any longer.
   expect((await report({ agent: 'Claude', model: 'opus', effort: 'high' })).status).toBe(200)
   expect((await chat()).thinking[fern.id]).toEqual({ efforts: ['low', 'high'], effort: 'high' })
   expect(thinking_wanted(session, fern.id)).toBeUndefined()
   registry.close()
 })
 
-// How much a working agent has left, as its host says, is shown in the chat, only whole.
 test("an agent's gauges reach the chat", async () => {
   const { registry, session, chat } = await board()
   const fern = member_joined(registry, session, 'Fern')
@@ -670,7 +635,6 @@ test("an agent's gauges reach the chat", async () => {
     gauges_report_route(post('gauges', session, body), registry, session, fern.id)
   const gauges = { model: 'claude-opus-5-5', memory: 62, plan: { left: 41, whole_at_ms: 1 } }
 
-  // Every agent has its sheet, before its host has said anything.
   expect((await chat()).gauges).toEqual({ [fern.id]: {} })
   expect((await report({ memory: 140 })).status).toBe(400)
   expect((await report(gauges)).status).toBe(200)
@@ -678,8 +642,6 @@ test("an agent's gauges reach the chat", async () => {
   registry.close()
 })
 
-// What an agent at work said of itself is kept: a board that restarts shows its sheet whole at
-// once, not when the agent next speaks; and a kept file that cannot be read is only forgotten.
 test("an agent's model, level and gauges outlive a board that restarts", async () => {
   let text: string | null = null
   const kept = { read: () => text, write: (said: string) => (text = said) }
@@ -700,7 +662,6 @@ test("an agent's model, level and gauges outlive a board that restarts", async (
   expect((await gauges_report_route(told, registry, session, fern.id)).status).toBe(200)
   const before = await chat()
 
-  // The board restarts: what it held in memory is gone, and read back from what was kept.
   agents_serve(Devices.open(new SimulatedDisk()), undefined, () => [claude], models)
   await route(new Request('http://mac.local/api/whiteboard/agent/models?session=' + session), true)
   const after = await chat()

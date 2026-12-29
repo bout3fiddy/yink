@@ -1,7 +1,3 @@
-// The canvas's paper, squared or plain, as the person chose it in Settings. It is this device's
-// own, as its page and camera are. Only what is seen changes: a picture cut from the canvas has
-// the paper the canvas shows (crop_render.ts).
-
 import { useSyncExternalStore } from 'react'
 import type { Editor } from 'tldraw'
 
@@ -15,7 +11,6 @@ export const paper_words: Readonly<Record<CanvasPaper, string>> = {
 const paper_key = 'tldraw-sync.canvas-paper'
 const listeners = new Set<() => void>()
 
-// Where storage refuses, the choice still holds until the page closes.
 let unkept: CanvasPaper | null = null
 
 export function canvas_paper(): CanvasPaper {
@@ -39,7 +34,6 @@ export function canvas_paper_choose(paper: CanvasPaper): void {
   for (const listener of [...listeners]) listener()
 }
 
-// Another window of this device may choose too: its storage event says so.
 function canvas_paper_watch(listener: () => void): () => void {
   listeners.add(listener)
   window.addEventListener('storage', listener)

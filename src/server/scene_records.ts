@@ -1,13 +1,3 @@
-// Native tldraw records for a valid scene: what a publish saves, what a preview renders and
-// what every page shows. One function makes all three, so a draft is rendered exactly as it
-// would be published.
-//
-// Each element becomes one shape where the agent put it. An arrow also gets a binding for each
-// end that lies on another element, and a sketch element becomes one pen stroke for each
-// stroke the board copied, each marked with the sketch stroke it came from. A scene gives page
-// positions throughout; tldraw places a grouped shape relative to its group, so that is worked
-// out here. Every record is checked against tldraw's own schema: a failure is a bug here.
-
 import { segments_free } from '../shared/ink_points'
 import { toRichText, type TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
@@ -40,8 +30,6 @@ export function scene_shape_id(id: string): string {
   return shape_id
 }
 
-// `places` gives each element's place in the scene it was projected from (see `scene_view.ts`),
-// so a shape has the same index in every view. Null when the elements are the whole scene.
 export function scene_records(
   elements: readonly SceneElement[],
   places: readonly number[] | null = null,
@@ -117,8 +105,6 @@ function element_records(
   records.push({ ...base, type, props } as unknown as TLRecord)
 }
 
-// Where each element's own origin is on the page. A leaf says so itself; a group begins at
-// the left and top of what it holds, so groups are placed from the innermost outward.
 function origins_place(
   elements: readonly SceneElement[],
   by_id: ReadonlyMap<string, SceneElement>,
@@ -158,7 +144,6 @@ function origins_place(
   return origins
 }
 
-// How many groups an element is inside. A valid scene nests within the limit.
 function depth_of(element: SceneElement, by_id: ReadonlyMap<string, SceneElement>): number {
   let depth = 0
   let parent = element.parent
@@ -190,8 +175,6 @@ function leaf_origin(
   return { x: element.x, y: element.y }
 }
 
-// Where an arrow's end is on the page: the point given, or the middle of the element it is on.
-// tldraw draws a bound end to the element's outline; this is only where it starts from.
 function end_point(end: SceneEnd, by_id: ReadonlyMap<string, SceneElement>): ScenePoint {
   if (end.kind === 'point') return { x: end.x, y: end.y }
 
@@ -262,7 +245,6 @@ function text_props(element: SceneText) {
   }
 }
 
-// `url` is always empty: a scene has no field that could set it.
 function geo_props(element: SceneGeoShape) {
   assert(element.w >= 1 && element.h >= 1, 'a valid shape has an area')
   return {
@@ -286,7 +268,6 @@ function geo_props(element: SceneGeoShape) {
   }
 }
 
-// tldraw's line: its points by key, in order, each relative to the first.
 function line_props(element: ScenePath) {
   const first = element.points[0]
   assert(first !== undefined && element.points.length >= 2, 'a valid path joins two points')
@@ -308,8 +289,6 @@ function line_props(element: ScenePath) {
   }
 }
 
-// tldraw's freehand stroke. The agent's strokes have no pen pressure of their own, so tldraw
-// draws them at an even weight.
 function draw_props(element: SceneStroke) {
   const first = element.points[0]
   assert(first !== undefined, 'a valid stroke has a point')
@@ -355,8 +334,6 @@ function arrow_props(element: SceneArrow, end: ScenePoint) {
   }
 }
 
-// A null anchor aims at the middle, and tldraw stops the arrow at the outline. A given anchor
-// is where on the element the arrow meets it.
 function binding_record(
   arrow_id: string,
   terminal: 'start' | 'end',
@@ -382,9 +359,6 @@ function binding_record(
   return record as unknown as TLRecord
 }
 
-// The strokes a sketch element holds, as native pen strokes: each as it was drawn, moved with
-// the element, and marked with where it came from. An id joins the element's id and the
-// stroke's place with a dot, which no element id holds, so it meets no other shape's.
 function ink_records(element: SceneSketch, placed: Placed): TLRecord[] {
   assert(element.ink !== null, 'a published sketch element holds its strokes')
   assert(element.ink.length === element.strokes.length, 'one held stroke for each id')
@@ -396,7 +370,6 @@ function ink_records(element: SceneSketch, placed: Placed): TLRecord[] {
   )
 }
 
-// One kept stroke as a native tldraw shape. Its turn and opacity are the stroke's own.
 export function ink_record(
   stroke: InkStroke,
   place: number,

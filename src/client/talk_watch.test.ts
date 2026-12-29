@@ -28,14 +28,12 @@ test('a watched take shows its phrases said, and the shapes of the one being sai
   expect(watched.said.map((p) => [p.n, p.ids])).toEqual([[1, ['shape:a']], [2, []]])
   expect(watched.pending).toEqual(['shape:b', 'shape:c'])
 
-  // Between phrases nothing is being said yet, and a stopped take shows nothing at all.
   expect(watched_of(view(said))).toMatchObject({ pending: [] })
   expect(watched_of(view(said)).said).toHaveLength(2)
   expect(watched_of(view(said, true))).toEqual({ said: [], pending: [] })
   expect(watched_of(null)).toEqual({ said: [], pending: [] })
 })
 
-// A board switch must free the old HTTP connection without interrupting the new board.
 test('stopping a recording watch cancels only its own pending request', () => {
   const fetch_before = globalThis.fetch
   const signals: (AbortSignal | null | undefined)[] = []

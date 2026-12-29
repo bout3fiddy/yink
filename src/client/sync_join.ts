@@ -1,6 +1,3 @@
-// The sync library gives us the schema and the address before it makes its socket,
-// but assigns a request id only after it opens. Match the first reply to that id.
-// Each store has a random storeId. Only the exact first address of that store wins.
 import { join_chars_max, join_header, join_id } from '../shared/sync_join'
 import { Resume, type SavedOpenings } from './sync_resume'
 import type { Header } from '../shared/relay_frames'

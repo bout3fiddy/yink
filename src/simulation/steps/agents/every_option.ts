@@ -1,8 +1,3 @@
-// Every command that was given in the run is given again and again, each time with one of its
-// options another way: left out, twice, empty, of the wrong kind, or with a file that is no such
-// file. Whatever comes of it: it ends soon, a refusal says in a few words why, and nothing that
-// was refused is found anywhere afterwards.
-
 import path from 'node:path'
 import { command_start, printed_json, said_check } from '../../agents/command_checks'
 import { given_kinds, type Gave } from '../../agents/commands_given'
@@ -25,15 +20,12 @@ import { all_rests, awake, ended, switches_off } from './terminal'
 const tries_max = 160
 const soon_ms = 90_000
 const folder = 'notes/tried'
-// These end or replace the board, or wait for somebody.
 const left_out = /^(stop|start|install|update|pair|whiteboard-(listen|next|wake))$/
-// The longest a command may be asked to wait.
 const waits = /^--(wait|timeout)/
 const said_max = 600
 const file_bytes_max = 5_000_000
 
 type Way = { readonly how: string; readonly args: readonly string[]; readonly file?: string }
-// One option of a command: where it stands, and its value where it has one.
 type Option = { readonly at: number; readonly name: string; readonly value: string | null }
 
 function options_in(args: readonly string[]): Option[] {
@@ -58,10 +50,8 @@ const without = (args: readonly string[], option: Option): string[] =>
   args.filter((_, at) => at !== option.at &&
     (option.value === null || joined(args, option) || at !== option.at + 1))
 
-// What stands where a file is meant to be.
 function files_odd(world: World, prng: Prng, words: string, like: Buffer): Map<string, string> {
   const { files, home } = world.mac
-  // Each has its own, as what stands in it may be a private file.
   const place = `${home}/${folder}/${prng.below(1e9)}`
   const all = new Map([
     ['a folder', place], ['a file that is not there', `${place}/gone.txt`],
@@ -118,7 +108,6 @@ function ways_of(world: World, prng: Prng, { made: { args }, cwd }: Gave, word: 
       ways.push({ how: `${name} names ${how}`, args: with_value(args, option, one), file: one })
     }
   }
-  // The command line of a program holds no zero, and half a letter is another sign there.
   return ways.filter(({ args: all }) => !all.some((one) => /\0|\p{Cs}/u.test(one)))
 }
 
@@ -131,7 +120,6 @@ function refusal_check(world: World, { name, how, args }: Tried, child: Program)
   const { code } = child.ending!
   const { out, err } = child.printed
   const line = `yink ${args.join(' ').slice(0, 600)}`
-  // One that shows its inner workings is told of by itself.
   const said = printed_json(out)?.message as unknown ?? err.trim()
   if (typeof said !== 'string' || said.length <= said_max || /\n\s+at /.test(said)) return
   world.finding('a refusal is said in a few words', `refused at length: ${name}`,
@@ -139,7 +127,6 @@ function refusal_check(world: World, { name, how, args }: Tried, child: Program)
     `${line}\nended with ${code}\n${said.slice(0, 1200)}`)
 }
 
-// Runs one and waits for it, no longer than any may take that is not told to wait.
 async function tried(world: World, gave: Gave, one: Tried): Promise<'taken' | 'refused' | null> {
   const { by, cwd, env, made: { input } } = gave
   const child = command_start({ world, by, cwd, env }, { args: one.args, input })
@@ -148,7 +135,6 @@ async function tried(world: World, gave: Gave, one: Tried): Promise<'taken' | 'r
   const from_ms = clock.elapsed_ms()
   const looks = () => {
     const now_ms = clock.elapsed_ms()
-    // Nothing runs while its computer sleeps.
     const left_ms = soon_ms - (now_ms - from_ms - mac.slept_between(from_ms, now_ms))
     if (left_ms > 0) {
       end = clock.after(Math.max(0, mac.asleep_until_ms - now_ms) + left_ms, null, looks)
@@ -179,16 +165,13 @@ async function every_option(world: World, prng: Prng): Promise<void> {
     code !== null && !made.odd && !left_out.test(made.name) && !switches_off(world, made))
   const refused: Tried[] = []
   let count = 0
-  // Such words may become the name of anything, which others then see.
   const all = kinds.flatMap((gave) =>
     ways_of(world, prng, gave, world.mark('option', gave.by, anywhere).word)
       .map((way) => ({ gave, way })))
   for (const { gave, way } of shuffled(prng, all).slice(0, tries_max)) {
-    // With words of its own, by which it is known what became of it.
     const { args, kept } = command_anew(world, prng, way)
     const one = { ...way, args, marks: world.marks.in(args.join(' ')), name: gave.made.name }
     const end = await tried(world, gave, one)
-    // Where answers are lost a command cannot know what became of it.
     if (end === 'refused' && world.network.loses_answer === null) refused.push(one)
     if (end === 'taken') kept()
     count += 1

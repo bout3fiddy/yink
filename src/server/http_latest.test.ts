@@ -1,8 +1,3 @@
-// The latest route on real boards of a registry: its answers beside the news of the list of
-// boards, what one agent asked another left out, pages carried, boards by when they were
-// touched, closed boards opened a few at a request, and the route behind the server's own handshake
-// server.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -32,7 +27,6 @@ const request_id = () => {
   return `00000000-${made.toString(16).padStart(4, '0')}-7aaa-8000-000000000000`
 }
 
-// A board with an agent of its own, unless it is to outlive a restart, which a link's key must.
 function board_make(registry: BoardRegistry, name: string, linked = true): Board {
   const created = registry.create(name, linked ? `owner-${name}` : undefined)
 
@@ -45,7 +39,6 @@ function board_make(registry: BoardRegistry, name: string, linked = true): Board
   return lookup.board
 }
 
-// A person's words sent at one time and answered at another, as the board's agent would.
 function answered(board: Board, sent_ms: number, at_ms: number, reply: string, page?: object) {
   const request = { request_id: request_id(), text: 'Do it', include_sketch: false, ...page }
   const event = board.events.queue('sketch_notify', hash, sent_ms, crypto.randomUUID(), request)
@@ -66,13 +59,11 @@ const latest_read = async (registry: BoardRegistry) => {
 
   if (!latest_valid(latest)) throw new Error('The route sent what a page refuses.')
 
-  // Where and when each board is placed; what it is about has a test of its own.
   return { ...latest, boards: latest.boards.map(({ id, at_ms }) => ({ id, at_ms })) }
 }
 const news_read = async (registry: BoardRegistry) =>
   (await sessions_list_response(registry).json()).news as Record<string, BoardNews>
 
-// One board's entries as its news names them: by place among its answers, newest first.
 const places = (latest: Latest, id: string) =>
   latest.entries
     .filter((entry) => entry.board === id)
@@ -93,7 +84,6 @@ test('the latest answers are the ones the news counts, with words, page and time
     answer_seq: 3,
   })
 
-  // What one agent asked another is answered between them: no news, and no entry.
   const asking = { request_id: request_id(), text: 'Measure it', include_sketch: false }
   const between = { by: sprocket, to: initial_member }
   const asked = board.events.ask(between, hash, now_ms + 50, crypto.randomUUID(), asking)
@@ -150,7 +140,6 @@ test('boards come most recently touched first, and closed ones open a few at a t
 
   if (closed.kind !== 'created') throw new Error('The list is full.')
 
-  // One board answered, one only sent words, one neither: each is placed by its last touch.
   answered(answering!, now_ms + 100, now_ms + 300, 'Done.')
   const waiting = { request_id: request_id(), text: 'Anyone?', include_sketch: false }
   asked!.events.queue('sketch_notify', hash, now_ms + 500, crypto.randomUUID(), waiting)
@@ -166,13 +155,10 @@ test('boards come most recently touched first, and closed ones open a few at a t
   const made_ms = closed.session.created_at_ms
   expect(latest.boards).toContainEqual({ id: closed.session.id, at_ms: made_ms })
   expect(latest.entries.map((entry) => entry.board)).toEqual([answering!.session])
-  // The closed board was read, and closed again: Home keeps no board open.
   expect(registry.board_open(closed.session.id)).toBeNull()
   expect(registry.summary(closed.session.id)?.touched_ms).toBe(made_ms)
   expect(registry.open_count()).toBe(open_count)
 
-  // A stop that saves every board keeps what Home shows of each: after the restart the first
-  // request tells of every board, quiet ones too, and opens none of them.
   registry.close()
   const again = BoardRegistry.open(env)
   const kept = again.open_count()
@@ -189,8 +175,6 @@ test('boards come most recently touched first, and closed ones open a few at a t
   expect(cold.boards[0]).toEqual({ id: asked!.session, at_ms: now_ms + 500 })
   expect(cold).toEqual(latest)
 
-  // One opened and then lost to a stop that saves nothing is not told of as it was: it is
-  // read again, two boards at a request, as every board was before its summary was kept.
   const reopened = again.board(answering!.session)
   if (reopened.kind !== 'board') throw new Error('The board did not open.')
   answered(reopened.board, now_ms + 600, now_ms + 700, 'Again.')
@@ -204,8 +188,6 @@ test('boards come most recently touched first, and closed ones open a few at a t
   crashed.destroy()
 })
 
-// Every board Home read stayed open, and Home read them all. Now a board closes when nobody
-// uses it, and Home tells of it as it was: the same answers, asks and days as were it open.
 test('a closed board is told of as it was, and Home opens none to tell of it', async () => {
   const time = new VirtualTime()
   const registry = BoardRegistry.open(registry_environment_simulated(time))
@@ -239,7 +221,6 @@ test('a closed board is told of as it was, and Home opens none to tell of it', a
   expect(registry.board_open(id)).toBeNull()
   expect(Object.keys(news)).toEqual([id, listened.session])
 
-  // Eight days on, the answered asks are done and past their week: gone, as from an open board.
   const titles = (latest: string) => JSON.parse(latest).asks.map((ask: Ask) => ask.title)
   expect(titles(closed)).toEqual(['Do it', 'Sort the notes', 'Header colour'])
   later(8 * 24 * 3_600_000)
@@ -269,7 +250,6 @@ test('the agents that are there are told of, at work or idle, and none that are 
     ])
   }
 
-  // Nobody listens yet: a board's agent that is not there is not on the list.
   expect(await agents_read()).toEqual([])
 
   for (const board of [busy!, idle!, away!]) {
@@ -293,11 +273,9 @@ test('the agents that are there are told of, at work or idle, and none that are 
     [idle!.session, name, 'idle', '', 0],
   ])
 
-  // One that stops listening in the middle of its work is no longer told of.
   left[0]?.()
   expect(await agents_read()).toEqual([[idle!.session, name, 'idle', '', 0]])
 
-  // One asleep with no process is still on its board: Home keeps it, as the board does.
   left[1]?.()
   registry.asleep_set(idle!.session, initial_member.id, true)
   expect(await agents_read()).toEqual([[idle!.session, name, 'idle', '', 0]])
@@ -318,7 +296,6 @@ test('an agent is at work while its helpers work after its request, until it goe
   }
   const report = { helpers: 1, text: 'Draft the vision', since_ms: 40, own_turn: false }
 
-  // No host listening: nothing it said of helpers is kept.
   expect(registry.helpers_set(board.session, member, report)).toBe(false)
   const leave = registry.subscribe(board.session, () => {})
   expect(await read()).toEqual([['idle', '', 0]])
@@ -329,7 +306,6 @@ test('an agent is at work while its helpers work after its request, until it goe
   const listed = (await sessions_list_response(registry).json()) as { working?: string[] }
   expect(listed.working).toEqual([board.session])
 
-  // The helper's work came back, and the agent goes on with it in a turn of its own.
   const own = { helpers: 0, text: '', since_ms: 50, own_turn: true }
   registry.helpers_set(board.session, member, own)
   expect(await read()).toEqual([['working', "Going on from my helper's work", 50]])
@@ -337,7 +313,6 @@ test('an agent is at work while its helpers work after its request, until it goe
   registry.helpers_set(board.session, member, { ...own, since_ms: 0, own_turn: false })
   expect(await read()).toEqual([['idle', '', 0]])
 
-  // A host that goes takes its helpers with it.
   registry.helpers_set(board.session, member, report)
   leave?.()
   expect(registry.helpers(board.session, member)).toBe(null)
@@ -359,7 +334,6 @@ test('each board comes with what it is about, from its folder, and its pages', a
   }
 
   try {
-    // No folders served, as under test: the pages alone are told.
     const bare = await boards_read()
     expect(bare.get(told!.session)).toEqual({ about: '', pages: 1, page_names: ['Page 1'] })
 
@@ -368,7 +342,6 @@ test('each board comes with what it is about, from its folder, and its pages', a
     expect(served.get(told!.session)?.about).toBe('The tide tables.')
     expect(served.get(untold!.session)).toEqual({ about: '', pages: 1, page_names: ['Page 1'] })
 
-    // The words are read as a plain file only: a link in their place says nothing.
     fs.rmSync(path.join(folder, 'AGENTS.md'))
     fs.writeFileSync(path.join(home, 'elsewhere.md'), 'About: Somewhere else.')
     fs.symlinkSync(path.join(home, 'elsewhere.md'), path.join(folder, 'AGENTS.md'))
@@ -399,7 +372,6 @@ test('many boards answer in a few kilobytes: twenty answers, ten of one board', 
   expect(latest.entries).toHaveLength(20)
   expect(latest.entries[0]).toMatchObject({ board: boards[2]!.session, seq: 12 })
 
-  // The newest board answered last each round: its ten are all here, as its news has them.
   for (const board of boards) {
     const mine = places(latest, board.session)
     const told = news[board.session]!.map((answer) => [...answer])
@@ -407,7 +379,6 @@ test('many boards answer in a few kilobytes: twenty answers, ten of one board', 
     expect(mine).toEqual(told.slice(0, mine.length))
   }
 
-  // The asks have a budget of their own: a short line each, whatever the answer's length.
   const { asks, ...rest } = latest as typeof latest & { asks: unknown[] }
   expect(JSON.stringify(rest).length).toBeLessThan(8_000)
   expect(asks).toHaveLength(36)
@@ -458,7 +429,6 @@ test('what the person asked of every board is told of, newest first, by its titl
   const waiting = { request_id: request_id(), text, include_sketch: false }
   notes!.events.queue('sketch_notify', hash, now_ms + 30, crypto.randomUUID(), waiting)
 
-  // What one agent asks another is theirs: no ask of the person's.
   const asking = { request_id: request_id(), text: 'Measure it', include_sketch: false }
   const between = { by: sprocket, to: initial_member }
   notes!.events.ask(between, hash, now_ms + 40, crypto.randomUUID(), asking)
@@ -470,7 +440,6 @@ test('what the person asked of every board is told of, newest first, by its titl
 
   if (!asks_valid(asks)) throw new Error('The route sent asks a page refuses.')
 
-  // Each board asked anything has two weeks of days, the person's asks counted on today's.
   if (!ask_days_valid(days)) throw new Error('The route sent days a page refuses.')
 
   expect(days.map(({ board, days }) => [board, days.at(-1)])).toEqual([
@@ -478,7 +447,6 @@ test('what the person asked of every board is told of, newest first, by its titl
     [notes!.session, 1],
   ])
 
-  // Answered before asks could be ticked, the first is done; the second is still open.
   expect(asks.map(({ board, title, state, who }) => [board, title, state, who])).toEqual([
     [notes!.session, 'Sort the notes by date', 'working', null],
     [plans!.session, 'Header colour', 'done', 'Agent'],
@@ -487,8 +455,6 @@ test('what the person asked of every board is told of, newest first, by its titl
   registry.destroy()
 })
 
-// Home is the person's screen: a binding admitted reads it for that board alone, another board's
-// answers stay its own, and a claim that admits no grant is refused as on the other routes.
 test('a board-bound agent reads only its own board latest on the server', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-latest-bound-'))
   fs.writeFileSync(path.join(directory, 'index.html'), '<!doctype html><html></html>')
@@ -531,12 +497,9 @@ test('a board-bound agent reads only its own board latest on the server', async 
     ])
     expect(await told(headers)).toEqual([[mine!.session, 'Mine.']])
 
-    // The computer's own key claims no agent and reads Home whole.
     const own = await fetch(address, { headers: { authorization: `Bearer ${machine_key}` } })
     expect(own.status).toBe(200)
 
-    // Every claim that admits no grant is refused: no session, a bad token, no binding header,
-    // another board to read, or a binding credential on its own.
     const refused: { headers: Record<string, string>; sought: string }[] = [
       { headers, sought: base },
       { headers: { ...headers, authorization: `Bearer ${'0'.repeat(64)}` }, sought: address },

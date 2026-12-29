@@ -1,7 +1,3 @@
-// Projects in the registry: a name over some boards, saved with them in one file. These hold
-// the promises a project makes: it files a board in one place at most, it never deletes one,
-// a change made on old news is refused, and a file from before projects reads as it did.
-
 import { expect, test } from 'bun:test'
 import { board_projects_count_max } from '../shared/constants'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -67,7 +63,6 @@ test('boards are listed in the order a person gave, and old news rearranges noth
   const [a, b, c] = names.map((name) => board(registry, name, tempo)) as [string, string, string]
   const [x, y] = [board(registry, 'X'), board(registry, 'Y')] as const
 
-  // A new board goes on top of its project.
   expect(registry.project_find(tempo)?.boards).toEqual([c, b, a])
   expect(registry.board_order(tempo, [a, c, b])).toBe('ordered')
   expect(registry.board_order(tempo, [a, c])).toBe('stale')
@@ -76,13 +71,11 @@ test('boards are listed in the order a person gave, and old news rearranges noth
   expect(registry.board_order('ffffffffffffffff', [a])).toBe('not_found')
   expect(registry.project_find(tempo)?.boards).toEqual([a, c, b])
 
-  // The boards in no project are arranged the same way, the first board among them.
   expect(registry.loose_order()).toEqual([])
   expect(registry.board_order(null, [x, y])).toBe('stale')
   expect(registry.board_order(null, [x, 'default', y])).toBe('ordered')
   expect(registry.loose_order()).toEqual([x, 'default', y])
 
-  // A board that is filed or deleted leaves the loose order; one set loose is not in it.
   registry.board_move(x, tempo, null)
   expect(registry.project_find(tempo)?.boards).toEqual([x, a, c, b])
   expect(registry.remove(y)).toBe('removed')
@@ -140,7 +133,6 @@ test('projects survive a restart, and a registry without them is the file it alw
   expect(reopened.remove('default')).toBe('removed')
   expect(reopened.loose_order()).toEqual([])
 
-  // With no projects and no order left, a daemon from before them can read the file again.
   const payload = (bytes: Uint8Array) => {
     const decoded = envelope_decode(bytes, 'registry')
 
@@ -199,13 +191,11 @@ test('a registry holding projects is one an older daemon refuses, and damage is 
     expect(() => registry_read(encode(projects))).toThrow(StorageError)
   }
 
-  // An order names loose, listed boards, each once.
   for (const arranged of [[board_id], ['default', 'default'], ['c'.repeat(16)], 'default', [1]]) {
     const bad = encode([project], (json) => (json.arranged = arranged))
     expect(() => registry_read(bad)).toThrow(StorageError)
   }
 
-  // The older formats never carried projects: finding them there is damage, not data.
   const smuggled = encode([project], (json) => {
     json.format = json.base
     delete json.base
@@ -261,18 +251,15 @@ test('a board is put at a place in its own list or another, as a page lists it',
   const [x, y] = [board(registry, 'X'), board(registry, 'Y')] as const
   expect(registry.project_find(tempo)?.boards).toEqual([b, a])
 
-  // Into another list at a place, counted without it: between B and A.
   expect(registry.board_move(x, tempo, null, 1)).toMatchObject({ kind: 'moved' })
   expect(registry.project_find(tempo)?.boards).toEqual([b, x, a])
 
-  // Within its own list, which rearranges it; past the end is old news.
   expect(registry.board_move(x, tempo, tempo, 2)).toMatchObject({ kind: 'moved' })
   expect(registry.project_find(tempo)?.boards).toEqual([b, a, x])
   expect(registry.board_move(x, tempo, tempo, 3)).toEqual({ kind: 'stale' })
   expect(registry.board_move(x, other, tempo, 1)).toEqual({ kind: 'stale' })
   expect(registry.board_move(x, other, null, 0)).toEqual({ kind: 'stale' })
 
-  // Out to the boards in none, which are then kept in the order the page showed, newest first.
   expect(registry.board_move(a, null, tempo, 1)).toMatchObject({ kind: 'moved', project: null })
   expect(registry.loose_order()).toEqual([y, a, 'default'])
   expect(registry.board_move('default', null, null, 0)).toMatchObject({ kind: 'moved' })

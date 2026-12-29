@@ -1,8 +1,3 @@
-// A page opens one board at a time. The address names the board,
-// so a page can be reloaded, bookmarked, or opened beside another on a different board, and the
-// server never has to know which board anyone is looking at. Switching boards changes the
-// address and mounts the new board afresh: nothing of one board's canvas carries to the next.
-
 import { board_home_chosen, board_home_hold } from './board_home_open'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { LineNotice } from './line_notice'
@@ -70,8 +65,6 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const opened = sessions.projects.find((one) => one.id === shown) ?? null
   const session = sessions.list?.find((candidate) => candidate.id === active) ?? null
 
-  // A page which actually had this board open returns to its role's default address. A
-  // stale bookmark still explains the missing board; it never silently opens another canvas.
   const last_known = useRef<string | null>(null)
   useEffect(() => {
     const previous = last_known.current
@@ -123,8 +116,6 @@ function pinned_title_for(sessions: SessionsState, pinned: ChatPin): string {
   return found === undefined ? pinned.title : board_label(found)
 }
 
-// Opening a board from the chat, on its page: for its own chat, or for a place in it pressed in
-// another board's, which stays open.
 function use_chat_leaves(onChoose: (id: string) => void) {
   const on_go_place = useCallback(
     (target_board: string) => {
@@ -143,8 +134,6 @@ function use_chat_leaves(onChoose: (id: string) => void) {
   return { on_go_board, on_go_place }
 }
 
-// Persistent chat state at the app shell so an open chat stays mounted and never reloads
-// across boards, Home, project pages, or Settings.
 function use_app_chat(
   role: Role,
   screen: Screen,
@@ -176,7 +165,6 @@ function use_app_chat(
 
   const chat_session = chat_open && pinned !== null ? pinned.board : board
   const chat_title = chat_open && pinned !== null ? pinned_title_for(sessions, pinned) : board_title
-  // On a phone, hide a board's chat on Home, project pages, and Settings unless opened there.
   const narrow = use_media('(max-width: 720px)')
   const showing =
     on_board ? chat_open : (!narrow || pinned?.on_own === true) && chat_open && pinned !== null
@@ -208,10 +196,7 @@ function use_app_chat(
   return { chat_open: showing, set_open, scope, canvas_set, linked, showing, host }
 }
 
-// On no board: what a press opens next is fetched once Home is up to date, and Home is kept as
-// it looks, for the next opening.
 function use_home_kept(apart: boolean, answered: boolean): void {
-  // The first screen of the app's own is up.
   useEffect(home_press_give, [])
   useEffect(() => {
     if (!apart) return
@@ -233,8 +218,6 @@ type OwnProps = {
   turn: RefObject<HTMLDivElement>
 }
 
-// Home, a project's page and Settings: the pages of their own, beside no board, in one
-// place, which stands as one turns to another and the page turned to rises in.
 function OwnPage({ screen, opened, sessions, address, turn }: OwnProps) {
   const { choose, go } = address
   const home = () => go('home')
@@ -249,7 +232,6 @@ function OwnPage({ screen, opened, sessions, address, turn }: OwnProps) {
   )
 }
 
-// The tab's title, said plainly: the place, the project a board is in, then the app.
 function use_app_title(
   screen: Screen,
   session: BoardSession | null,
@@ -267,8 +249,6 @@ function use_app_title(
   }, [title])
 }
 
-// Whether the place may be shown. A place of a feature this computer has switched off is not
-// there, and its address becomes Home's; until the computer has said, the place waits, empty.
 function use_place_open(place: Place, leave: () => void): boolean {
   const flags = use_features()
   const flagged = feature_of_place(place)
@@ -286,20 +266,15 @@ function address_write(source: Navigation, path: string): void {
   else window.history.replaceState(null, '', path)
 }
 
-// A board chosen from a list opens on its home: its pages, and what waits there.
 function board_chosen(visit: (source: Navigation, id: string) => void, id: string): void {
   visit('person', id)
   board_home_chosen(id)
 }
 
-// Where the page is: on a board, or on none, at Home, in Settings or on a project's page. The
-// address says it, and back and forward move between them as they do between pages.
 function use_address(role: Role, initial: string | null) {
   const [board, set] = useState(initial)
   const [settings_entry, enter] = useState(0)
   const [place, place_set] = useState(() => place_named(window.location.search))
-  // Back and Follow may name the same place again. Its open card still owns
-  // its first answer. Remember the address even before React renders the turn.
   const [visit, visit_set] = useState(() => new AbortController())
   const here = useRef({ board: initial, place, visit })
   const board_set = useCallback((next: string | null) => {
@@ -314,7 +289,6 @@ function use_address(role: Role, initial: string | null) {
     set(next)
   }, [])
 
-  // Back and forward move between boards and places as they do between pages.
   useEffect(() => {
     const pop = () => {
       const parsed = board_page_parse(window.location.pathname)
@@ -353,7 +327,6 @@ function use_address(role: Role, initial: string | null) {
   const follow_go = useCallback((to: Place) => place_visit('follow', to), [place_visit])
   const go = useCallback((to: Place) => place_visit('person', to), [place_visit])
 
-  // Home, in place of an address that names nowhere: back does not return to it.
   const leave = useCallback(() => follow_go('home'), [follow_go])
 
   const open = use_place_open(board === null ? place : 'home', leave)
@@ -400,7 +373,6 @@ function use_guest_screen(flags: ReturnType<typeof use_features>) {
   return null
 }
 
-// A project changes the list beside Home, never the board named by the address.
 function use_place(role: Role, board: string | null, sessions: SessionsState) {
   const [stand, stand_set] = use_stand(role)
   const standing = sessions.projects.some((one) => one.id === stand) ? stand : null
@@ -413,7 +385,6 @@ function board_content(
   sessions: SessionsState,
   chat: ReturnType<typeof use_app_chat>,
 ) {
-  // A board missing from the list this device kept may be newer than the list.
   if (sessions.list === null || (session === null && !sessions.answered)) {
     const unheard = sessions.failed ? 'The computer is not answering.' : 'Finding the board…'
     return <Notice text={unheard} />

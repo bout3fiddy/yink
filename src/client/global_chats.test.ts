@@ -225,8 +225,6 @@ describe('global_chats_build and global_chats_filter', () => {
 })
 
 test('lists the agents of this board and of the others by how active they are', () => {
-  // Joined in the worst order: asleep first, with news. Aster's later step does not lift it
-  // over Zinnia, at work before it.
   const names = ['Gone', 'Asleep', 'Awake', 'Zinnia', 'Aster', 'Asks']
   const room = (name: string, index: number): Room => ({
     lane: name,

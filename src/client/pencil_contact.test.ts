@@ -61,10 +61,7 @@ function boundary_harness(
   }
 }
 
-// On a phone the open chat is a full-width bottom sheet. Pen samples on the exposed canvas
-// above the sheet keep drawing, while samples on the sheet finish the stroke.
 test('phone bottom sheet keeps exposed canvas strokes and ends strokes over the sheet', () => {
-  // 375x812 board with a half-height sheet (438px tall) still sliding in from the foot.
   const drawer = { offsetWidth: 375, offsetHeight: 438, rect: { left: 0, top: 812 } }
   const run = boundary_harness({ right: 375, bottom: 812 }, drawer)
   try {
@@ -75,7 +72,6 @@ test('phone bottom sheet keeps exposed canvas strokes and ends strokes over the 
     run.move(200, 374)
     expect(run.completed()).toBe(1)
 
-    // Raised to full height, the sheet covers the board; lowered again, the top is exposed.
     drawer.offsetHeight = 812
     run.resize()
     run.move(200, 100)
@@ -90,8 +86,6 @@ test('phone bottom sheet keeps exposed canvas strokes and ends strokes over the 
   }
 })
 
-// On a wide board the right-hand drawer opens with a translate animation. Using layout size
-// from the board's edges finds the resting boundary even during the opening slide.
 test('wide right-hand drawer uses resting layout edge even while sliding in', () => {
   const drawer = { offsetWidth: 380, offsetHeight: 768, rect: { left: 1024, top: 0 } }
   const run = boundary_harness({ right: 1024, bottom: 768 }, drawer)

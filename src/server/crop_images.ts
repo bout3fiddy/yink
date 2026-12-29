@@ -20,7 +20,6 @@ import {
 import { event_pictures, event_state_terminal, type BoardEvent } from '../shared/whiteboard'
 import { StorageError } from './storage'
 
-// Accept the browser canvas encoder's noninterlaced 8-bit RGB(A) PNG, not arbitrary images.
 export function crop_decode(value: unknown, session: string) {
   if (!crop_draft_valid(value, session)) return null
 
@@ -89,8 +88,6 @@ export function crop_decode(value: unknown, session: string) {
   return { ref, png: value.png }
 }
 
-// A recording is kept as it came: only its size, its length and the container its first bytes
-// claim are checked. Nothing here decodes sound.
 export function voice_decode(value: unknown, session: string) {
   if (!voice_draft_valid(value, session)) return null
 
@@ -109,22 +106,17 @@ export function voice_decode(value: unknown, session: string) {
   return { ref, png: value.audio }
 }
 
-// Kept bytes are keyed by their request. A recording with a picture beside it keeps the
-// recording under the request's id and the picture under this second key. The second to
-// tenth pictures of a message each have a key of their own, named by their place.
 export type CropImages = ReadonlyMap<string, string>
 export const picture_beside_key = (id: string) => `${id}:picture`
 export const crop_key = (event: Pick<BoardEvent, 'id' | 'voice'>) =>
   event.voice ? picture_beside_key(event.id) : event.id
 
-// `place` counts the pictures of a message from one, as a host asks for them.
 export function picture_key(event: Pick<BoardEvent, 'id' | 'voice'>, place: number): string {
   assert(Number.isInteger(place) && place >= 1, 'pictures are counted from one')
   assert(place <= pictures_count_max, 'a message carries a few pictures')
   return place === 1 ? crop_key(event) : `${picture_beside_key(event.id)}:${place}`
 }
 
-// Every key a request's kept bytes may be under.
 export function image_keys(id: string): string[] {
   assert(id.length > 0, 'a request is named')
   const later = Array.from({ length: pictures_count_max - 1 }, (_, index) => index + 2)
@@ -133,16 +125,11 @@ export function image_keys(id: string): string[] {
   return keys
 }
 
-// Three megabytes of pictures and recordings may wait for an agent at once: three pictures at
-// their largest, or one message with its recording and all the pictures it may carry. The
-// journal's ceiling (`event_journal_bytes_max`) keeps 6 MiB for all notes, records and ACKs
-// beside them.
 export const crop_log_max = 3 * crop_base64_max
 export const crop_log_size = (images: CropImages) =>
   Array.from(images.values()).reduce((total, png) => total + png.length, 0)
 assert(crop_base64_max + pictures_base64_max <= crop_log_max, 'one whole message always fits')
 
-// What a host says it can be handed: no pictures, one a request, or several.
 export const header_board_crops = 'x-board-crops'
 export const header_board_pictures = 'x-board-pictures'
 export type PicturesLevel = 0 | 1 | 2
@@ -155,8 +142,6 @@ export function pictures_level(headers: Headers): PicturesLevel {
   return level
 }
 
-// Whether every one of these requests can be handed whole to a host of this kind. A host
-// that knows of one picture would show its agent the first and never the rest.
 export function pictures_deliverable(level: PicturesLevel, events: readonly BoardEvent[]) {
   assert(level >= 0 && level <= 2, 'a host is one of three kinds')
   const needed = (event: BoardEvent) => (event.crops ? 2 : event.crop ? 1 : 0)
@@ -208,7 +193,6 @@ export function crop_images_read(value: unknown, events: BoardEvent[]): CropImag
   return images
 }
 
-// One kept picture, proven to be the one its request names.
 function picture_read(crop: CropRef, png: unknown): string {
   if (typeof png !== 'string') throw new StorageError('Missing or damaged crop image.')
 

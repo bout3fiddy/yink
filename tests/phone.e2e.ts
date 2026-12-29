@@ -1,12 +1,3 @@
-// The board on a phone, either way up. Upright: the board's name stays, the drawing tools lie
-// along the bottom, the chat rises from the bottom and rests halfway with the drawing's middle
-// kept in sight above it, pulled up it shares its top row with Chat, and the list of boards
-// takes the whole screen with nothing over it: one face on one lane, its menus held rather than
-// dotted down the side, a new project named where it will stand. Its top row is round stones of
-// the phone's own size, none over another in any state. Sideways: every tool is on screen, and
-// the chat lies beside the drawing as on the iPad. The iPad itself keeps its column of tools and
-// its pills.
-
 import { expect, test, type Browser, type Locator, type Page } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -38,10 +29,8 @@ import {
 import { layout_faults, settled } from './layout_faults'
 import { strip_menu, strip_open } from './top_strip'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// An iPhone 15 Pro's page, in its browser, upright and sideways.
 const upright = { width: 393, height: 659 }
 const sideways = { width: 734, height: 343 }
 
@@ -60,7 +49,6 @@ async function phone(browser: Browser, url: string, size: { width: number; heigh
   return page
 }
 
-// Every tool wholly on the screen.
 async function tools_seen(page: Page) {
   for (const name of tools) {
     await expect(strip(page).getByRole('button', { name, exact: true })).toBeInViewport({
@@ -69,7 +57,6 @@ async function tools_seen(page: Page) {
   }
 }
 
-// The middle of what the canvas shows, on the page.
 async function middle(page: Page) {
   const editor = await canvas_editor(page)
 
@@ -80,7 +67,6 @@ async function middle(page: Page) {
   }
 }
 
-// The widest blur of any layer of an element's shadow.
 function blur_px(locator: Locator) {
   return locator.evaluate((element) => {
     const layer = /(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/g
@@ -89,7 +75,6 @@ function blur_px(locator: Locator) {
   })
 }
 
-// The masks an element is painted through: none, for one that never fades.
 function masks(locator: Locator) {
   return locator.evaluate((element) => {
     const style = getComputedStyle(element)
@@ -97,8 +82,6 @@ function masks(locator: Locator) {
   })
 }
 
-// How many lines of the field's words stand partly in its window, cut by its edge: the words
-// of each line, from their tallest letter to their deepest, not the space between lines.
 function lines_cut(locator: Locator) {
   return locator.evaluate((element) => {
     const shown = element.getBoundingClientRect()
@@ -120,10 +103,6 @@ function lines_cut(locator: Locator) {
   })
 }
 
-// The message field: one line between the attachment, the GIFs and the controls; more take the field's
-// whole width, with the attachment, the microphone and Send in a row beneath, and past six
-// lines they scroll with no line cut. It is a box of plain words, not a form control, so Chrome on the iPhone
-// lays no bar of passwords and cards over the keyboard.
 async function message_field(page: Page) {
   await chat_open(page)
   const input = field(page)
@@ -139,7 +118,6 @@ async function message_field(page: Page) {
   expect((await box(input)).x).toBe((await box(gif)).x + 44)
   await expect(voice).toBeVisible()
 
-  // The first line fits the whole width but not the room beside the controls.
   const five = [
     'Can you make the boards list easier',
     'to use on the phone?',
@@ -148,7 +126,6 @@ async function message_field(page: Page) {
     'and the names get cut off.',
   ]
   await input.fill(five.join('\n'))
-  // The well glides to its new height: measured where it comes to stand.
   await settled(page)
   const words = await box(input)
   expect([words.x, words.width]).toEqual([plate.x + 4, plate.width - 8])
@@ -159,8 +136,6 @@ async function message_field(page: Page) {
   expect(send.y).toBe(clip.y)
   expect(clip.x).toBe(plate.x + 4)
   expect(send.x + send.width).toBe(plate.x + plate.width - 4)
-  // The microphone stays with words typed first, long ones too: on the row beneath, before
-  // Send, and never over the words.
   await expect(voice).toBeVisible()
   const mic = await box(voice)
   expect(mic.y).toBeGreaterThanOrEqual(words.y + words.height)
@@ -186,9 +161,6 @@ async function message_field(page: Page) {
   await expect(voice).toBeVisible()
 }
 
-// Where the words of each row of the list of boards begin: Home's and Settings', each project's
-// and board's name, and the heading over the boards in none. A board in a project stands one
-// step in from its project's name, and is counted back by that step; `inside` is how far in.
 function lanes(list: Locator) {
   return list.evaluate((rail) => {
     const words = '.rail__place span, .rail__project-name, .rail__name, .rail__loose'
@@ -209,7 +181,6 @@ function lanes(list: Locator) {
   })
 }
 
-// The face of a project's name and of a board's, the one not on screen.
 function faces(list: Locator) {
   return list.evaluate((rail) =>
     ['.rail__project-name', '.rail__item:not([data-active="true"]) .rail__name'].map((one) => {
@@ -219,7 +190,6 @@ function faces(list: Locator) {
   )
 }
 
-// The buttons a row of the list shows: only a caret, and an open project's plus.
 function buttons_shown(list: Locator) {
   return list.locator('.rail__nav button').evaluateAll((buttons) =>
     buttons
@@ -232,8 +202,6 @@ function buttons_shown(list: Locator) {
   )
 }
 
-// During the list's arrival Chromium measured a clipped 1px control as
-// 1.0000004768px. Check the same control unclipped too, even at one pixel.
 test('a moving row hides only the controls clipped for screen readers', async ({ page }) => {
   const styles = fs.readFileSync('src/client/styles.css', 'utf8')
   const hidden = styles.match(/\.visually-hidden\s*\{[^}]+\}/)![0]
@@ -259,14 +227,11 @@ test('a moving row hides only the controls clipped for screen readers', async ({
   expect(await layout_faults(page)).toContainEqual(expect.stringContaining('is not clipped'))
 })
 
-// The drawer's top, once it has come to rest.
 async function rested_top(page: Page) {
   await panel_arrived(drawer(page))
   return (await box(drawer(page))).y
 }
 
-// A failed list phase can leave the canvas and its Chat button inert.
-// Close the list before trying to reach Chat in the next independent phase.
 async function phone_settle(page: Page) {
   await page.setViewportSize(upright)
   const list = page.getByRole('complementary', { name: 'Boards' })
@@ -456,13 +421,11 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               await expect(list.getByRole('button', { name: /^Actions for / })).toHaveCount(4)
               await shot(page, 'phone-boards.png')
 
-              // Folded, a project says how many boards it holds, in its plus's place.
               await list.getByRole('button', { name: 'Fold Coffee app' }).click()
               await expect(list.getByRole('link', { name: /^Coffee app/ })).toContainText('1 board')
               await expect(list.getByRole('button', { name: /^New board in/ })).toHaveCount(0)
               await list.getByRole('button', { name: 'Fold Coffee app' }).click()
 
-              // Held and let go, a row brings its menu; held and moved, it is filed.
               await rail_hold(page, untitled)
               await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Delete'])
               await page.keyboard.press('Escape')
@@ -489,7 +452,6 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               const field = list.getByRole('textbox', { name: 'Project name' })
               await expect(field).toBeFocused()
 
-              // The plus's menu folds away above the field, which then stands where it will.
               await rail_rest(list)
               const named = await box(field)
               expect(Math.abs(named.y - before.y)).toBeLessThan(1)
@@ -554,8 +516,6 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
   })
 })
 
-// An answer pulled up on a phone. On 2026-12-08 the person saw words smear under the chat's
-// head, Copy alone on a row below its code, and a long address broken mid-name across lines.
 const address = 'https://pnmgcjutgde9.tldraw-sync.com/s/7592756392000006/draw'
 const glide = 'const glide = row.animate([{ translate: `0 ${from_px}px` }, { translate: "0 0" }])'
 const pulled_up = [
@@ -586,12 +546,10 @@ test('an answer on a phone reads to its edges, cut clean', async ({ browser }) =
       const link = answer.getByRole('link', { name: address, exact: true })
       await expect(link).toBeVisible()
 
-      // Words under the head are cut clean: the thread is painted through no mask.
       const thread = page.locator('.chat__scroll')
       await thread.evaluate((one) => (one.scrollTop = one.scrollHeight / 3))
       expect(await masks(thread)).toEqual([])
 
-      // On the phone the address is too long for the line: its middle gives way, its end stays.
       await read_to_edges(page, answer, link, 'phone')
       const start = link.locator('.chat-text__link-start')
       expect(await start.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeGreaterThan(0)
@@ -606,8 +564,6 @@ test('an answer on a phone reads to its edges, cut clean', async ({ browser }) =
   })
 })
 
-// Pulled up, the head row is in the way of reading: read down, it slips up and the messages take
-// its room; the first move up brings it back. The way back down, Chat's stone, stays.
 test('a phone chat pulled up gives its head to the messages while they are read down', async ({
   browser,
 }) => {
@@ -622,7 +578,6 @@ test('a phone chat pulled up gives its head to the messages while they are read 
       const head = page.locator('.chat__head')
       const thread = page.locator('.chat__scroll')
       const at = (to: number) => thread.evaluate((one, top) => (one.scrollTop = top), to)
-      // A thread still growing, as the sheet rises or the head goes, is not being read.
       const settled = () =>
         expect
           .poll(async () => {
@@ -634,7 +589,6 @@ test('a phone chat pulled up gives its head to the messages while they are read 
       const foot = async () => (await box(head)).y + (await box(head)).height
       expect(await foot()).toBeGreaterThan(40)
 
-      // Read down from the middle of the thread: the head goes up out of the screen.
       await settled()
       await at(60)
       await page.evaluate(() => new Promise(requestAnimationFrame))
@@ -642,7 +596,6 @@ test('a phone chat pulled up gives its head to the messages while they are read 
       await expect.poll(foot).toBeLessThanOrEqual(1)
       await expect(chat_button(page)).toBeInViewport({ ratio: 1 })
 
-      // The first move up brings it back.
       await settled()
       await at(100)
       await expect.poll(foot).toBeGreaterThan(40)
@@ -652,10 +605,6 @@ test('a phone chat pulled up gives its head to the messages while they are read 
   })
 })
 
-// On 2026-12-08 the halfway chat rose only by its grip: a finger drawn up on the messages, as
-// anyone tries first, moved nothing. Now it rises from anywhere on it, and the messages still
-// scroll under a finger drawn down, and under any finger once it is up. A real finger, as
-// Chromium alone can be given one.
 test('a finger drawn up anywhere on the halfway chat of a phone takes it up', async ({
   browser,
   browserName,
@@ -682,29 +631,24 @@ test('a finger drawn up anywhere on the halfway chat of a phone takes it up', as
       await expect(answer).toBeVisible()
       expect(await thread.evaluate((one) => one.scrollHeight > one.clientHeight * 2)).toBe(true)
 
-      // Drawn down, the finger scrolls the messages back, and the chat stays halfway.
       await thread.evaluate((one) => (one.scrollTop = one.scrollHeight))
       const newest = await scrolled()
       await finger_draw(page, middle_of(await box(thread)), 120)
       await expect.poll(scrolled).toBeLessThan(newest - 40)
       expect(Math.abs((await rested_top(page)) - half)).toBeLessThan(2)
 
-      // Drawn up on the messages, the chat rises, and nothing scrolls under it: the list at its
-      // top stays there as it grows.
       await thread.evaluate((one) => (one.scrollTop = 0))
       await finger_draw(page, middle_of(await box(thread)), -160)
       await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
       expect(await rested_top(page)).toBe(0)
       expect(await scrolled()).toBe(0)
 
-      // Up, a finger drawn up scrolls the messages and leaves the chat where it is.
       await thread.evaluate((one) => (one.scrollTop = 0))
       await finger_draw(page, middle_of(await box(thread)), -160)
       await expect.poll(scrolled).toBeGreaterThan(40)
       await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
       expect(await rested_top(page)).toBe(0)
 
-      // Back halfway, the chat rises from its head too, not only from its messages.
       await grip(page).click()
       await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
       expect(Math.abs((await rested_top(page)) - half)).toBeLessThan(2)
@@ -718,9 +662,6 @@ test('a finger drawn up anywhere on the halfway chat of a phone takes it up', as
   })
 })
 
-// The list of chats on a phone, pulled up. On 2026-12-08 its rows ended two thirds across the
-// screen, the open chat's moss stopping mid-screen and a long name cut with a third of the
-// width empty, and the agent at work had a soft glow round its disc.
 const long_name = 'claude-projects-dashboard-and-the-landing-page'
 
 test('the list of chats on a phone runs the full width, at work with no glow', async ({
@@ -738,7 +679,6 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
     const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
 
     try {
-      // The first agent takes a request and says it is at work on it.
       await chat_open(page)
       await chat_choose(page, 'Agent')
       await chat_send(page, 'Check the rows')
@@ -752,7 +692,6 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
       await list_reads_across(page, 'phone')
       await expect(room(page, 'Agent')).toHaveAttribute('aria-current', 'true')
 
-      // A name is cut only where it meets the time.
       const long = room(page, long_name)
       const [name, time] = await Promise.all([
         box(long.locator('.chat__room-name')),
@@ -764,7 +703,6 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
         .evaluate((one) => one.scrollWidth - one.clientWidth)
       expect(cut).toBeGreaterThan(0)
 
-      // The agent at work swells and settles, with no ring and no glow: nothing blurred.
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       const disc = room(page, 'Agent').locator('.chat__disc')
       await expect(room(page, 'Agent')).toHaveAttribute('data-working', 'true')
@@ -774,7 +712,6 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
       await expect(disc).toHaveCSS('filter', 'none')
       await shot(page, 'phone-chats-full.png')
 
-      // The iPad keeps its list as it was, beside the drawing.
       await page.setViewportSize(ipad_portrait)
       await chats_open(page)
       await rested_top(page)
@@ -786,8 +723,6 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
   })
 })
 
-// The code's Copy is in its well, beside the first line and over none of the code, a full touch
-// target; the address is one line within the answer, named and opened by the whole of it.
 async function read_to_edges(page: Page, answer: Locator, link: Locator, size: string) {
   const well = answer.locator('.chat-code')
   const copy = well.getByRole('button', { name: 'Copy code' })
@@ -825,7 +760,6 @@ async function read_to_edges(page: Page, answer: Locator, link: Locator, size: s
   expect(sideways, size).toBeLessThanOrEqual(0)
   await shot(page, `${size}-answer.png`)
 }
-// A picture of the screen, once nothing on it lies over or runs past anything else.
 async function shot(page: Page, name: string) {
   expect.soft(await layout_faults(page), name).toEqual([])
   await page.screenshot({ path: test.info().outputPath(name) })
@@ -835,14 +769,12 @@ type Rect = { x: number; y: number; width: number; height: number }
 type Cli = (...args: string[]) => any
 type Row = { page: Page; root: string; cli: Cli; binding: string; session: string }
 
-// Half a pixel of rounding is not an overlap.
 const apart = (a: Rect, b: Rect) =>
   a.x + a.width <= b.x + 0.5 ||
   b.x + b.width <= a.x + 0.5 ||
   a.y + a.height <= b.y + 0.5 ||
   b.y + b.height <= a.y + 0.5
 
-// What is drawn of a stone: a disc is drawn 40 across within the 44 it is pressed at.
 async function drawn(stone: Locator): Promise<Rect> {
   const at = await box(stone)
   const inset = (await stone.getAttribute('data-kind')) === 'disc' ? 2 : 0
@@ -850,8 +782,6 @@ async function drawn(stone: Locator): Promise<Rect> {
   return { x: x + inset, y: y + inset, width: width - 2 * inset, height: height - 2 * inset }
 }
 
-// The stones of one top row: each 40px tall, on one line, on the screen, and none over another.
-// The count of new answers sits on Chat and over nothing else.
 async function row_apart(page: Page, stones: Record<string, Locator>) {
   const boxes = await Promise.all(
     Object.entries(stones).map(async ([name, stone]) => [name, await drawn(stone)] as const),
@@ -882,7 +812,6 @@ async function row_apart(page: Page, stones: Record<string, Locator>) {
   }
 }
 
-// Where a press at each point lands: on the stone, or on something else.
 function presses_land(stone: Locator, points: readonly (readonly [number, number])[]) {
   return stone.evaluate(
     (element, points) =>
@@ -894,8 +823,6 @@ function presses_land(stone: Locator, points: readonly (readonly [number, number
   )
 }
 
-// A press a pixel and a half outside what is seen still lands, on every side: 44px of reach
-// round 40px, and nothing else over it, the chat's grip included.
 async function reach_44(stone: Locator) {
   const at = await drawn(stone)
   const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
@@ -908,11 +835,9 @@ async function reach_44(stone: Locator) {
   expect(await presses_land(stone, sides)).toEqual([true, true, true, true])
 }
 
-// Text that shows all of itself.
 const uncut = (text: Locator) =>
   text.evaluate((element) => element.scrollWidth <= element.clientWidth)
 
-// A board of its own on an upright phone: one agent in, and one more offered to start.
 async function phone_board(browser: Browser, journey: (row: Row) => Promise<void>) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'phone-row-e2e-')))
   const config = path.join(root, 'config', 'tldraw-sync')
@@ -945,7 +870,6 @@ async function phone_board(browser: Browser, journey: (row: Row) => Promise<void
   }
 }
 
-// The agent gives the drawing one choice of view.
 function views_write({ root, cli, binding }: Row) {
   const scene_file = path.join(root, 'scene.json')
   expect(cli('whiteboard-scene', '--binding', binding, '--out', scene_file).code).toBe(
@@ -967,7 +891,6 @@ function views_write({ root, cli, binding }: Row) {
   expect(written.code, written.message).toBe('edit_written')
 }
 
-// The agent says something while the chat is closed: news on Chat.
 function answer_say({ cli, binding }: Row) {
   const key = '018f1f2e-7b3c-7a11-8a22-0123456789ab'
   const say = ['--binding', binding, '--message', 'Two things.', '--idempotency-key', key]
@@ -987,7 +910,6 @@ const top_row = (page: Page) => ({
   agent: page.locator('.chat__switch'),
 })
 
-// A name too long for the row ends in an ellipsis, short of Chat.
 async function name_long({ page, cli, session }: Row) {
   const { strip, name, chat } = top_row(page)
   const board = name.locator('.title__board')
@@ -1007,10 +929,6 @@ async function name_long({ page, cli, session }: Row) {
   await expect(name).toHaveText('Product Vision v3')
 }
 
-// Closed: the row is folded into Menu, and Chat is its bubble. Opened, the strip is one stone of
-// Boards and Home as icons and the board's name, which opens the board's home, and Chat, with the
-// count of news on it. Given views, the view on show keeps its room and the name gives way,
-// staying a heading for a screen reader.
 async function row_closed(row: Row) {
   const { page } = row
   const { menu, strip, boards, home, name, views, chat, count } = top_row(page)
@@ -1040,7 +958,6 @@ async function row_closed(row: Row) {
   await shot(page, 'row-views-news.png')
 }
 
-// Halfway, Chat is open, pale moss over the drawing, and the chat's head is a row of its own.
 async function row_half(page: Page) {
   const { strip, views, chat, count, plus, agent } = top_row(page)
   await chat_open(page)
@@ -1057,7 +974,6 @@ async function row_half(page: Page) {
   await shot(page, 'row-half.png')
 }
 
-// Pulled up, the head is the top row: the agent, the plus, and Chat as the way back down.
 async function row_full(page: Page) {
   const { strip, views, chat, plus, agent } = top_row(page)
   await grip(page).click()
@@ -1082,7 +998,6 @@ async function row_full(page: Page) {
   await row_apart(page, { Strip: strip, View: views, Chat: chat })
 }
 
-// The iPad keeps its pills: the word Chat, and the board's name beside its views.
 async function row_ipad(page: Page) {
   const { name, views, chat } = top_row(page)
   await page.setViewportSize(ipad_portrait)
@@ -1094,8 +1009,6 @@ async function row_ipad(page: Page) {
   await shot(page, 'row-ipad.png')
 }
 
-// On 2026-12-08 the phone wore the iPad's 52px pills: together wider than the screen, the
-// board's name cut to "Pro…", and a new answer's count running Chat into the views pill.
 test('the top row of an upright phone: no stone over another, whatever it shows', async ({
   browser,
 }) => {
@@ -1107,7 +1020,6 @@ test('the top row of an upright phone: no stone over another, whatever it shows'
   })
 })
 
-// Each agent of the board as if it worked at Extra high, every level on offer.
 async function tuners_shown(page: Page) {
   const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
   await page.route(/\/api\/whiteboard\/chat\?/, async (route) => {
@@ -1119,9 +1031,6 @@ async function tuners_shown(page: Page) {
   })
 }
 
-// 2026-12-15: beside the agent the tuner crowded the row and ran under the plus. It stands on
-// the sheet the held name brings up, over End, and the row has nothing of it. The sheet has no
-// Cancel; a press outside it puts it away.
 test("an agent's thinking is tuned on the sheet its held name brings up, over End", async ({
   browser,
 }) => {
@@ -1138,7 +1047,6 @@ test("an agent's thinking is tuned on the sheet its held name brings up, over En
     await expect(tuner).toHaveAttribute('aria-valuetext', 'Extra high')
     const at = await box(tuner)
     expect(at.width).toBeGreaterThan(upright.width / 2)
-    // No Cancel, which would read as undoing the level: a press above the sheet puts it away.
     await expect(sheet.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
     const drawn_at = await box(sheet)
     await page.mouse.click(upright.width / 2, drawn_at.y / 2)
@@ -1146,8 +1054,6 @@ test("an agent's thinking is tuned on the sheet its held name brings up, over En
   })
 })
 
-// Every row runs the sheet's width, 8pt in from each side, a row of 48 (buttons.css), with its
-// time at its end.
 async function list_reads_across(page: Page, size: string) {
   const sheet = await box(drawer(page))
   const rows = page.locator('.chat__room')

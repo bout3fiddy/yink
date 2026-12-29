@@ -1,11 +1,3 @@
-// Keeps the server's image of the drawing current. Once the pen has rested, the stage renders
-// the drawing and uploads it together with the hash of the records it rendered. The server
-// serves an image only while that hash matches its own document, so a late or lost upload can
-// make a fetch wait, but it can never make a fetch return the wrong drawing.
-//
-// This module touches no browser API: rendering and uploading are passed in, which lets the
-// simulator run it unchanged.
-
 import { assert } from '../shared/assert'
 import {
   render_delay_ms,
@@ -21,8 +13,6 @@ export type UploaderIO = {
   render(signal: AbortSignal): Promise<Uint8Array | null>
   upload(hash: string, bytes: Uint8Array): Promise<boolean>
 
-  // Resolves when rendering would cost the person nothing they would see. The drawing is
-  // read only after it, so what changes meanwhile is in this render, not the next.
   quiet?(): Promise<void>
 }
 
@@ -61,8 +51,6 @@ export function drawing_uploader_create(
     if (io.quiet) await io.quiet()
     if (stopped()) return
 
-    // Edits during quiet are part of this job. Edits after it begins belong
-    // to the next job, even when Undo restores the same document hash.
     const job = new AbortController()
     state = { phase: 'rendering', job }
     const outcome = await attempt(io, initial_image_hash, job.signal)
@@ -102,8 +90,6 @@ export function drawing_uploader_create(
   }
 }
 
-// One render and one upload. The hash is taken before rendering and checked after, so an
-// image is only ever sent under the hash of the records it actually shows.
 async function attempt(
   io: UploaderIO,
   initial_image_hash: string | undefined,
@@ -113,8 +99,6 @@ async function attempt(
   if (shapes_count(records) === 0) return 'nothing_to_draw'
   const hash = document_hash(records)
 
-  // A current image already exists for this exact document. This hint applies only on open,
-  // never to a later edit that happens to restore the initial hash.
   if (hash === initial_image_hash) return 'uploaded'
 
   let bytes: Uint8Array | null
@@ -123,7 +107,6 @@ async function attempt(
   } catch {
     return 'failed'
   }
-  // An edit and Undo during rendering can restore the hash without restoring the pixels.
   if (signal.aborted) return 'changed_meanwhile'
   if (bytes === null) return 'failed'
   if (document_hash(io.records()) !== hash) return 'changed_meanwhile'

@@ -1,5 +1,3 @@
-// Add generated media to Moss's disposable archive before any browser opens it. The
-// latency host opens only 'history' while seeding. Never read a board from the checkout.
 import { toRichText } from '@tldraw/tlschema'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -23,8 +21,6 @@ function media(root: string) {
   }
 }
 
-// The latency fixture repeats one sentence. Vary observations reproducibly so
-// compressing a board still has a cost proportional to the number of hidden pages.
 function note(day: number) {
   const plants = ['foxgloves', 'daisies', 'thistles', 'primroses', 'bluebells', 'mallows', 'irises']
   let seed = day + 1
@@ -60,8 +56,6 @@ export async function archive_illustrate(root: string, session: string) {
     type: 'video/mp4', bytes: film.length, width: 320, height: 240, sha256: hash,
   })
 
-  // Leave the opening label where the latency probe expects it and insert a row of
-  // pictures below it. The other nine pages keep their 1,080 long notes.
   const parentId = 'page:9'
   let day = 0
   for (const { state } of board.documents) {

@@ -1,11 +1,3 @@
-// What the host does between a board and the Claude Code it runs, with no clock, process or
-// network of its own: each thing that happens goes in, and what to do about it comes out. The
-// person's requests are handed to Claude as they come, even mid-turn, so a second message
-// steers the work in hand; one from someone else, such as another agent asking, waits for the
-// turn to end and has a turn of its own. The person never waits for such a turn: it is paused
-// once its step in hand has ended, and goes on after theirs. Claude's steps become the request's
-// work line; its last words are the answer. A request the person stops ends the turn it is in.
-
 import type { ThinkingWanted } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { member_id_valid, member_label_valid } from '../shared/board_member'
@@ -25,9 +17,6 @@ import {
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
 
-// Written before handing work over, then replaced with the answer before sending it. Work the
-// agent was stopped in from outside is marked with how many times it has been cut so; work
-// paused for the person is marked too, with none when nothing has cut it.
 export type WorkKept = {
   readonly id: string
   readonly answer?: Ack
@@ -42,8 +31,6 @@ export type WorkStore = {
 export const work_kept_max = 256
 const cuts_in_memory = new WeakMap<WorkStore, Readonly<Record<string, number>>>()
 
-// An agent stopped from outside goes on with a request this many times by itself. Stopped in it
-// once more, the person is asked: the request itself may be what stops it.
 export const cuts_max = 3
 
 export type HostAction =
@@ -62,27 +49,19 @@ export type HostAction =
   | { kind: 'named'; name: string }
   | { kind: 'ask'; key: string; tool: string; input: Record<string, unknown> }
 
-  // Words of the agent's own to be said on the board: the answer to a message of the host's,
-  // which has no request there to be answered under.
   | { kind: 'say'; text: string }
 
-  // The agent's program never echoed the message that named it: it does not speak as the host
-  // expects, so no request could be told apart from another, and none would ever be answered.
   | { kind: 'unechoed' }
 
-// A request as the listener prints it: only what the host reads of it.
 export type HostRequest = {
   id: string
   state: string
   text?: string
   transcript?: string
 
-  // The page the person was on, named only on a board of several pages, and its name.
   page?: string
   page_name?: string
 
-  // Another board (and page) the person was viewing when they sent this message, plus its local
-  // board folder if one exists on disk.
   viewing_board?: string
   viewing_board_name?: string
   viewing_page?: string
@@ -103,29 +82,19 @@ export type HostRequest = {
   asked_by?: string
   asked_from?: string
 
-  // Set when a guest wrote it and the person let it through.
   guest_name?: string
 
   workflow?: WorkflowMark
 
   agent_sent?: true
 
-  // The model and level the person chose, when the agent works at another: taken up first.
   thinking?: ThinkingWanted
 }
 
-// Said under a request whose turn went on with the person's next message.
 export { carried_message }
 
-// Said of a request in a turn that the person stopped from a later one.
 export const stopped_along_message = 'Stopped, with the message after it.'
 
-// Why a listener stopped decides what comes after it. Ended on the board, the board it joined
-// gone, or the boards' data deleted, the agent's work there is over. Anything else, such as a
-// request its code could not read once the board was updated, or a signal from any process (a
-// listener stopped so exits 0), and a fresh listener takes over, running the code as it is now:
-// the agent stays. The host's own stop is no stop here: it is ending already. Listeners that
-// keep stopping are started again less and less often.
 export const relisten_ms_first = 1000
 export const relisten_ms_max = 60_000
 const listener_reasons_final = [
@@ -143,16 +112,12 @@ export function relisten_after(gone: ListenerGone, waited_ms: number): number | 
 
   if (listener_reasons_final.includes(gone.reason)) return null
 
-  // A listener can spend its whole lifetime waiting for the server to come back.
   if (waited_ms === 0) return relisten_ms_first
   if (gone.reason !== 'daemon_gone' && gone.ran_ms >= relisten_ms_max) return relisten_ms_first
 
   return Math.min(waited_ms * 2, relisten_ms_max)
 }
 
-// A program nobody here ended was stopped from outside: it is started again at once, in its own
-// conversation. One that keeps ending soon after it starts cannot work, and is let go as before.
-// How many times in a row it has come back, or null when it is not to.
 export const return_ms_short = 60_000
 export const returns_max = 3
 
@@ -164,15 +129,10 @@ export function returns_after(returns: number, ran_ms: number): number | null {
   return returns < returns_max ? returns + 1 : null
 }
 
-// An earlier chat, as an agent that carries it on reads it: by the name of the agent that began
-// it, else of one heard in it.
 export type Earlier = { began: string; lines: string }
 
 type ChatLine = { at_ms: number; who: string; text: string }
 
-// What an earlier chat holds, named by the id of the agent that began it, as plain lines with who
-// said each, oldest first: the person's messages, the answers under them and what its agents said
-// unasked. Only the latest lines are kept, each cut short, so the chat is read in one message.
 export function earlier_lines(
   chat: string,
   items: readonly EarlierItem[],
@@ -225,7 +185,6 @@ export function earlier_lines(
   return { began, lines: said.join('\n\n') }
 }
 
-// The person's words, without the name of the agent they were sent to.
 function unaddressed(text: string | null, to: string | undefined): string {
   const said = (text ?? '').trim()
   return to !== undefined && addressed_to(said, [to]) === to ? address_set(said, [to], null) : said
@@ -256,33 +215,24 @@ type RunningTurn =
   | { phase: 'running' | 'interrupting' | 'pausing'; requests: HostRequest[] }
 
 export class HostCore {
-  // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
   private readonly sent = new Map<string, HostRequest>()
 
-  // Taken into the turn now running, in the order they were taken.
   private turn: RunningTurn = { phase: 'idle', requests: [] }
 
-  // Only the person can have several requests in hand. A guest or another agent has one
-  // turn to itself, including while its first message still awaits an echo.
   private sender: 'person' | 'guest' | { agent: string } | null = null
   private readonly held: HostRequest[] = []
 
-  // The steps of the turn in hand that have begun and not ended, by their ids.
   private readonly steps = new Set<string>()
 
-  // Whether helpers of the agent's are at work: an interrupt would end them, their work lost.
   private helping = false
   private readonly stopped = new Set<string>()
   private readonly saved_work = new Set<string>()
-  // Requests whose final outcome the board already holds, so a stale delivery never re-runs them.
   private readonly finished = new Set<string>()
   private readonly said = new Map<string, string>()
   private readonly spoken = new Map<string, string>()
   private kept: readonly WorkKept[]
-  // Waiting for the vendor's run, then for the person's choice under its question key.
   private readonly recovering = new Map<string, { request: HostRequest; key?: string }>()
 
-  // How many times each request in hand was cut, for as long as it is in hand.
   private readonly cuts = new Map<string, number>()
   private readonly rebounds = new Set<string>()
   private readonly after_stop = new Map<string, ReadonlySet<string>>()
@@ -290,14 +240,9 @@ export class HostCore {
   private naming = false
   private naming_echoed = false
 
-  // The host's own messages in hand, by the id the host gave each: none is a request of the
-  // board's, so the board is told nothing of them but their answers.
   private readonly owned = new Set<string>()
   private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
 
-  // What the agent is told of the board with a request, after its words: the board's brief with
-  // the first, and the note of each page it has not been told of yet. None by default.
-  // An agent that can only be stopped by ending its program is not paused.
   constructor(
     private readonly uuid: () => string,
     private readonly context: (request: HostRequest) => string | null = () => null,
@@ -327,7 +272,6 @@ export class HostCore {
     }
   }
 
-  // Replace all the records of a turn together. Without a store they live for this host alone.
   private keep(remove: readonly string[], add: readonly WorkKept[] = []): void {
     const rest = this.kept.filter(({ id }) => !remove.includes(id))
     if (rest.length === this.kept.length && add.length === 0) return
@@ -353,9 +297,6 @@ export class HostCore {
     }
   }
 
-  // Before it joins, the agent chooses what it is called on the board, apart from the names
-  // there and, as far as it can, from those on the person's other boards.
-  // An agent that carries on an earlier chat reads that chat first, in the same message.
   begin(
     taken: readonly string[],
     board: string | null,
@@ -388,12 +329,10 @@ export class HostCore {
     return [{ kind: 'write', line: user_line(naming_uuid, text) }]
   }
 
-  // The name is settled, given or not: a late reply to the naming is no answer to anyone.
   naming_done(): void {
     this.naming = false
   }
 
-  // A name for when the agent gave none that can be shown.
   static name_fallback(taken: readonly string[]): string {
     const held = new Set(taken.map((label) => label.toLowerCase()))
     const free = (name: string) => !held.has(name.toLowerCase())
@@ -406,9 +345,6 @@ export class HostCore {
     return name
   }
 
-  // A message of the host's own, such as a drawing the drawer gave back: it goes on with the
-  // person's work, so it is the person's, and a message of theirs steers it as any other. It is
-  // not on the board, so the board is told only its answer, said in the agent's name.
   own(text: string): HostAction[] {
     assert(text.trim() !== '', 'the host says something')
     const id = `host-${this.uuid()}`
@@ -421,8 +357,6 @@ export class HostCore {
     const { id, state } = request
     if (this.stopped.has(id) || this.finished.has(id)) return []
 
-    // Neither an answer nor a question can go on a queued request. Repeat a lost receipt
-    // even when we already have the work in hand.
     const receipt: Ack[] = state === 'queued' ? [{ kind: 'ack', id, state: 'received' }] : []
     if (this.held_all().includes(id)) return receipt
 
@@ -453,7 +387,6 @@ export class HostCore {
       return this.recovered({ kind: 'ack', id, state: 'updated', message })
     }
 
-    // Its conversation holds what the agent had done, so it goes on, and nobody is asked.
     const kept = this.kept.find((one) => one.id === id)
     const paused = kept !== undefined && (kept.paused === true || kept.cut === 0)
     const spent = paused &&
@@ -482,7 +415,6 @@ export class HostCore {
     if (sender !== null && (sender !== 'person' || !personal(request))) {
       this.held.push(request)
 
-      // The person's message held while the agent answers another agent says whose.
       if (typeof sender !== 'object' || !personal(request)) return [...actions, ...this.paused()]
 
       const message = this.pauses && !this.helping
@@ -494,8 +426,6 @@ export class HostCore {
     return this.outward([...actions, this.handed(request)])
   }
 
-  // The person's message goes before the work of anyone else: that turn is interrupted, once no
-  // step or helper of it is at work, so none is left half done (formal/Turns.tla, Pausing).
   private paused(): HostAction[] {
     if (!this.pauses || this.sender === null || this.sender === 'person') return []
 
@@ -507,7 +437,6 @@ export class HostCore {
     return [interrupt(this.uuid())]
   }
 
-  // A helper's own steps are part of the step that asked it.
   private steps_seen(message: Record<string, unknown>): void {
     if (typeof message.parent_tool_use_id === 'string') return
 
@@ -563,7 +492,6 @@ export class HostCore {
     return { kind: 'write', line: user_line(uuid, text) }
   }
 
-  // Each line Claude prints, parsed.
   claude(message: Record<string, unknown>): HostAction[] {
     const type = message.type
 
@@ -605,7 +533,6 @@ export class HostCore {
     return []
   }
 
-  // The person stopped a request on the board. The board has ended it already.
   stop(id: string): HostAction[] {
     const held = this.held.findIndex((request) => request.id === id)
 
@@ -631,8 +558,6 @@ export class HostCore {
     return [interrupt(this.uuid())]
   }
 
-  // Only an explicit yes to this request's question hands it over again, as its original
-  // sender. The ordinary rules for steering and waiting still apply.
   answer(key: string, allow: boolean): HostAction[] {
     for (const [id, pending] of this.recovering) {
       if (pending.key !== key) continue
@@ -659,13 +584,10 @@ export class HostCore {
     return [{ kind: 'write', line }]
   }
 
-  // Every request of the board's the host holds: those handed to Claude, then those waiting.
   holding(): readonly string[] {
     return this.held_all().filter((id) => !this.owned.has(id))
   }
 
-  // The requests of the board's handed to Claude: those not yet taken, then the turn's; the
-  // last is in front.
   in_hand(): readonly string[] {
     return this.hand().filter((id) => !this.owned.has(id))
   }
@@ -678,7 +600,6 @@ export class HostCore {
     return [...this.sent.values(), ...this.turn.requests].map(request => request.id)
   }
 
-  // What the board is told of the host's own messages: nothing but an answer, which is said.
   private outward(actions: HostAction[]): HostAction[] {
     return actions.flatMap((action): HostAction[] => {
       if (action.kind !== 'ack' || !this.owned.has(action.id)) return [action]
@@ -692,7 +613,6 @@ export class HostCore {
     })
   }
 
-  // Whether Claude has work in hand, so a new message would wait for a step to end.
   busy(): boolean {
     return this.sender !== null
   }
@@ -705,20 +625,14 @@ export class HostCore {
     )
   }
 
-  // A finished answer is kept until the board has it: the host may not leave without leaving
-  // a way for it to be delivered.
   owes(): boolean {
     return this.kept.some((one) => one.answer !== undefined)
   }
 
-  // Recovery, kept work or an unacknowledged answer holds the host open: it cannot sleep or
-  // retire while it still owes the board work or an answer.
   idle(): boolean {
     return !this.busy() && this.recovering.size === 0 && this.kept.length === 0
   }
 
-  // The supervisor replaced a silent engine. The listener stays up, so there may be no
-  // redelivery. Recover even an unechoed message, but hand waiting senders over as usual.
   restarted(): HostAction[] {
     const actions: HostAction[] = []
     this.stopped_forget()
@@ -732,7 +646,6 @@ export class HostCore {
     return [...actions, ...this.released()]
   }
 
-  // What the person stopped has ended on the board already: it is never taken up again.
   private stopped_forget() {
     for (const id of this.stopped) {
       if (!this.owned.has(id)) this.remember_finished(id)
@@ -740,9 +653,6 @@ export class HostCore {
     this.keep([...this.stopped])
   }
 
-  // The agent was stopped from outside, and its conversation is kept. The requests in hand are
-  // marked on disk before anything else, so whichever host opens that conversation next, this one
-  // or its successor, goes on with them (formal/Claims.tla, Cut).
   cut(): void {
     this.stopped_forget()
     const in_hand = [...this.turn.requests, ...this.sent.values()]
@@ -758,8 +668,6 @@ export class HostCore {
     assert(!this.busy(), 'nothing is in the hand of an agent that was stopped')
   }
 
-  // The same host opens the conversation again: each request cut is looked up as any whose end
-  // is not known, and what waited behind them is handed over.
   returned(): HostAction[] {
     const looked = [...this.recovering].flatMap(([id, { key }]): HostAction[] =>
       key === undefined ? [{ kind: 'recall', id }] : [],
@@ -782,8 +690,6 @@ export class HostCore {
     this.asks.clear()
   }
 
-  // The program exited. This host is leaving, but a crash before it tells the board must
-  // leave a successor the same failures, including for requests still waiting their turn.
   gone(message: string): Ack[] {
     const held = this.holding()
     const failed = held.filter(id => !this.stopped.has(id)).map((id): Ack =>
@@ -873,7 +779,6 @@ export class HostCore {
     return this.rebounds.has(id) ? { rebind: true as const } : {}
   }
 
-  // A periodic heartbeat from the host while a long-running child job keeps the engine quiet.
   heartbeat(message: string): HostAction[] {
     const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
     const text = message.trim()
@@ -884,7 +789,6 @@ export class HostCore {
     return this.outward([{ kind: 'ack', id, state: 'working', message: text }])
   }
 
-  // A progress update belongs to the newest request in this turn.
   private spoke(message: Record<string, unknown>): HostAction[] {
     const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
     const text = typeof message.text === 'string' ? message.text.trim() : ''
@@ -903,8 +807,6 @@ export class HostCore {
     const blocks = Array.isArray(content) ? content : []
     const actions: HostAction[] = []
 
-    // Claude Code writes mid-turn progress updates as text blocks alongside a tool_use block.
-    // Bridges that already emit their own `said` messages set `line` on tool_use, so skip those.
     const raw_tool = blocks.some(
       (block) =>
         block &&
@@ -933,7 +835,6 @@ export class HostCore {
     for (const block of blocks) {
       if (!block || typeof block !== 'object' || block.type !== 'tool_use') continue
 
-      // A bridge whose agent says what a step is for gives that line with the step.
       const input = (block.input ?? {}) as Record<string, unknown>
       const step =
         typeof block.line === 'string' ? block.line : step_text(String(block.name), input)
@@ -969,7 +870,6 @@ export class HostCore {
       : []
     const after_ids = new Set(after.map(({ id }) => id))
 
-    // A turn that ended by itself before it could be paused is answered as any other.
     const pausing = this.turn.phase === 'pausing' && message.subtype !== 'success'
     const waiting = pausing ? this.turn.requests.filter(({ id }) => !this.stopped.has(id)) : []
     const first = turn.find(one => !this.owned.has(one))
@@ -1016,8 +916,6 @@ export class HostCore {
     return [...answered, ...this.released()]
   }
 
-  // Work paused for the person waits ahead of any other agent's. It is marked on disk, so that a
-  // host started again before then goes on with it as this one would.
   private set_aside(requests: readonly HostRequest[]): Ack[] {
     assert(this.sender === null, 'only a turn that has ended is set aside')
     this.held.unshift(...requests)
@@ -1034,22 +932,16 @@ export class HostCore {
     return cut === 0 ? { id, cut: 0 } : { id, cut, paused: true }
   }
 
-  // The board took an answer: remember it as finished so a stale delivery is never run again,
-  // and drop its kept copy. One it did not take, a failure or a refusal, stays owed.
   heard(action: Ack, status: number): void {
     if (status === 200 && this.kept.some(one => one.answer === action)) this.finish(action.id)
   }
 
-  // The board's chat already holds a final outcome for a request we kept an obligation for: drop
-  // the kept record so a lost 200 followed by a 409 retry does not hold the host open forever.
   settled(id: string): void {
     if (this.held_all().includes(id) || !this.kept.some((one) => one.id === id)) return
 
     this.finish(id)
   }
 
-  // A complete chat read names every request the board still holds. Kept work for a request no
-  // longer there ended and was retired while this host slept, so it is not owed.
   settled_absent(present: ReadonlySet<string>): void {
     for (const one of [...this.kept]) {
       if (!present.has(one.id) && !this.held_all().includes(one.id)) this.finish(one.id)
@@ -1079,8 +971,6 @@ export class HostCore {
     const failed = message.is_error === true || message.subtype !== 'success'
     const answer = answer_text(words, failed)
 
-    // The answer goes under the newest request of the board's, and is said only when the turn
-    // was the host's alone.
     const last = open.filter((id) => !this.owned.has(id)).at(-1) ?? open.at(-1)!
     return [
       ...open
@@ -1098,9 +988,6 @@ export class HostCore {
     ]
   }
 
-  // Once Claude has nothing in hand, what was held is handed to it: the person's messages first
-  // and together, however long another agent has waited; else the oldest agent's request alone,
-  // so that none is left over to run a turn of its own while the person's next one waits.
   private released(): HostAction[] {
     if (this.busy() || this.held.length === 0) return []
 
@@ -1125,7 +1012,6 @@ export class HostCore {
   }
 }
 
-// Told with a request the agent was stopped in, after the person's words.
 export const cut_note = [
   'You were stopped from outside while you had this request in hand. Your conversation was kept:',
   'go on from where it ends, and do not start over. The step you were in may or may not have',
@@ -1133,7 +1019,6 @@ export const cut_note = [
   'ended. If you had not begun this request, begin it now.',
 ].join(' ')
 
-// Told with a request whose work was paused for the person's message, when it goes on.
 export const paused_note = [
   'You had begun this request when a message from the person came first, which paused it. Go on',
   'from where you stopped, and do not start over: the steps that ended are done, and commands',
@@ -1141,7 +1026,6 @@ export const paused_note = [
   'its beginning, even if you had begun to write it.',
 ].join(' ')
 
-// Told alone, when the agent was stopped with no request in hand and work of its own going on.
 export const cut_own_note = [
   'You were stopped from outside, and your conversation was kept. Commands and helpers you left',
   'running have ended without their results reaching you. Check what became of them, start again',
@@ -1170,8 +1054,6 @@ export function user_line(uuid: string, text: string): string {
   })
 }
 
-// Whose message a request is, as an agent is told: a guest or an agent by name, else the
-// person by the name they gave in Settings.
 export function request_sender(request: HostRequest, person: string | null): string {
   if (request.workflow !== undefined) return `${request.workflow.name}, a workflow,`
   if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
@@ -1207,8 +1089,6 @@ function viewing_sentence(request: HostRequest, person: string | null): string |
   )
 }
 
-// What Claude is told of a request: the person's words, and what came with them, each with the
-// line the listener printed so it can fetch a picture or a recording by the request's id.
 export function request_words(request: HostRequest, person: string | null = null): string {
   const words = request.transcript ?? request.text
   const from = request_sender(request, person)
@@ -1235,7 +1115,6 @@ export function request_words(request: HostRequest, person: string | null = null
 
   if (request.crop !== undefined) carried.push('pictures')
 
-  // Something the person filmed or chose: saved with whiteboard-video, and seen with its tools.
   if (request.video !== undefined) carried.push('a video')
 
   if (request.selection !== undefined) carried.push('a selection of shapes')
@@ -1257,11 +1136,8 @@ export function request_words(request: HostRequest, person: string | null = null
 
 const basename = (file: unknown) => (typeof file === 'string' ? file.split('/').pop() : '')
 
-// A command, a file's name, a pattern or a tool, as code: the board shows it in the code's face
-// (chat_markup.ts). A backtick of its own would end the code early, so it is shown as a quote.
 const code = (value: unknown) => `\`${String(value ?? '').replace(/`/gu, "'")}\``
 
-// One line of what Claude is doing, from the tool it is using, or null when it says nothing.
 export function step_text(tool: string, input: Record<string, unknown>): string | null {
   const said = (() => {
     switch (tool) {
@@ -1305,19 +1181,16 @@ export function step_text(tool: string, input: Record<string, unknown>): string 
 
   if (points.length <= message_length_max) return line
 
-  // Cut inside its code, the code is closed after the cut.
   const cut = points.slice(0, message_length_max - 2).join('')
   const open = (cut.match(/`/gu) ?? []).length % 2 === 1
   return open ? `${cut}…\`` : `${cut}${points[message_length_max - 2]}…`
 }
 
-// The answer as the board takes it: no control characters, and at most its length.
 export function answer_text(words: string, failed: boolean): string {
   const clean = request_text_clean(
     words.replace(/\r\n?/gu, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, ''),
   ).trim()
   const said = clean === '' ? (failed ? 'Stopped without an answer.' : 'Done.') : clean
-  // Through bytes and back, so half a character pair never stays in it.
   const bytes = Buffer.from(said, 'utf8')
   const room = reply_size_bytes_max - Buffer.byteLength('…')
   const answer =
@@ -1331,7 +1204,6 @@ export function answer_text(words: string, failed: boolean): string {
   return answer
 }
 
-// The first word of the reply, when it can be shown on the board as a name.
 export function name_from(words: string): string | null {
   const word = words
     .trim()

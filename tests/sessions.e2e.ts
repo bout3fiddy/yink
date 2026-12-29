@@ -1,12 +1,3 @@
-// Several boards in real browsers against the real board: the default board drawn as before,
-// new boards made and switched from the side rail on the iPad, two boards presented at once in
-// two Mac tabs and fetched with --session, two more linked as an agent's host links them, a
-// scene published to each with its own credentials and refused with the other's, a rename
-// that beats the agent's title, a restart, and the default board at its old addresses
-// afterwards.
-//
-// Run: bun run build && npx playwright test tests/sessions.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -23,7 +14,6 @@ import { strip_open } from './top_strip'
 
 
 test.use({ contextOptions: { reducedMotion: 'no-preference' } })
-// Each case owns its board and processes, so either Chromium worker can take it.
 test.describe.configure({ mode: 'parallel' })
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -31,7 +21,6 @@ const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
 const bun = process.env.BUN ?? 'bun'
 const protocol = String(whiteboard_protocol)
 
-// Every journey owns its daemon, output paths and browser opener, never a live board.
 let data_directory: string
 let out_directory: string
 let tools_directory: string
@@ -66,7 +55,6 @@ const serve = (at: number) =>
     stdio: ['ignore', 'ignore', 'inherit'],
   })
 
-// Pages are open on the board's port, so it comes back on the one it had.
 async function server_restart(): Promise<void> {
   await server_stop()
   server = serve(port)
@@ -88,7 +76,6 @@ async function status(session = 'default'): Promise<Record<string, unknown>> {
   return (await response.json()) as Record<string, unknown>
 }
 
-// A stroke drawn with the mouse, which tldraw treats as a pen when the page has no touch.
 async function stroke(page: Page, offset_px: number): Promise<void> {
   await expect(page.getByRole('region', { name: 'Canvas' })).toBeVisible()
   const box = await page.locator('section[aria-label="Canvas"]').boundingBox()
@@ -106,7 +93,6 @@ async function stroke(page: Page, offset_px: number): Promise<void> {
 }
 
 const rail = (page: Page) => page.getByRole('complementary', { name: 'Boards' })
-// It comes in from the left: what is pressed next is pressed where it comes to rest.
 const rail_open = async (page: Page) => {
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
@@ -116,8 +102,6 @@ const rail_open = async (page: Page) => {
 const board_link = (page: Page, name: RegExp) => rail(page).getByRole('link', { name })
 const board_id_of = (page: Page) => /\/s\/([0-9a-f]{16})/.exec(page.url())?.[1] ?? ''
 
-// Words in the agent's print on a linked board: in the picture the canvas shows, never the
-// hidden editor the print is drawn from.
 const shape_text = (page: Page, text: string) =>
   page.getByRole('region', { name: 'Canvas' }).locator('.tl-shape').getByText(text, { exact: true })
 
@@ -127,8 +111,6 @@ type Host = {
   bound: (action: string, ...args: string[]) => CliResult
 }
 
-// A board linked as an agent's host links it: one board for each owner, and a private file
-// with its credentials. Only a linked board has an Agent canvas an agent can publish to.
 function host_link(owner: string): Host {
   const binding = path.join(private_directory, `${owner}.json`)
   const link = () =>
@@ -137,7 +119,6 @@ function host_link(owner: string): Host {
   expect(linked.json).toMatchObject({ status: 'success', code: 'linked' })
   const session = String(linked.json.session)
 
-  // Linking again with the same owner and file is the same board, not another.
   expect(link().json).toMatchObject({ code: 'linked', session })
   expect(fs.statSync(binding).mode & 0o777).toBe(0o600)
   const bound = (action: string, ...args: string[]) =>
@@ -262,8 +243,6 @@ test('row actions preserve native links, confirm the exact target and isolate ot
     data: { session: second, name: 'Final review' },
   })
   expect(rename.ok()).toBe(true)
-  // The list behind the question has the new name already. The question keeps the one it asked
-  // about, and that board is not deleted under another.
   await expect(list.locator(`[data-board="${second}"]`)).toContainText('Final review')
   await expect(confirm).toBeVisible()
   await confirm.getByRole('button', { name: 'Delete board' }).click()
@@ -313,13 +292,11 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   const boards_in = (region: typeof tempo) => region.getByRole('list').getByRole('link')
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
 
-  // A board made under the heading is filed there, and its title says so.
   await tempo.getByRole('button', { name: 'New board in Tempo' }).click()
   const naming = tempo.getByRole('textbox', { name: 'Board name' })
   await expect(naming).toBeFocused()
   await expect(naming).toHaveAttribute('placeholder', 'Scratch pad')
 
-  // Escape takes the field away and makes nothing; Return on it empty makes a Scratch pad.
   await naming.press('Escape')
   await expect(naming).toHaveCount(0)
   await expect(boards_in(tempo)).toHaveCount(0)
@@ -331,8 +308,6 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await rail_open(page)
   await expect(boards_in(tempo)).toHaveCount(1)
 
-  // Filing a board changes where it is listed and nothing else; the list stays open. Held and
-  // slid onto a project's name, the name takes the moss, and let go there, the board goes in.
   const head = (name: string) => list.getByRole('region', { name }).locator('[data-project]')
   const sketch = list.getByRole('link', { name: 'Loose sketch' })
   const tempo_target = head('Tempo').and(list.locator('[data-target]'))
@@ -343,7 +318,6 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await shot_checked(page, 'rail-project.png')
   await rearrange(page, origin, [loose, inside])
 
-  // The caret only folds its boards away: it is not a board and opens nothing.
   await fold.click()
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await expect(boards_in(tempo)).toHaveCount(0)
@@ -353,15 +327,11 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await page.reload()
   await rail_open(page)
   await expect(boards_in(tempo)).toHaveCount(2)
-  // Held and let go where it lifted, a board brings its menu, which files nothing: a board is
-  // moved by hand.
   await rail_hold(page, list.getByRole('link', { name: 'Loose sketch' }))
   await shot_checked(page, 'rail-menu.png')
   await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Delete'])
   await page.keyboard.press('Escape')
 
-  // Slid down past its project's boards, it latches among the boards in none; the rows jump
-  // rather than glide where the reader asks for stillness.
   const loose_held = list.locator('.rail__list[data-headed="true"] > [data-held]')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const sketch_loose = list.getByRole('link', { name: 'Loose sketch' })
@@ -377,8 +347,6 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   expect(listed.sessions.map((s: { id: string }) => s.id)).toEqual(['default', loose, inside])
 })
 
-// A project renamed elsewhere while its end is asked about is kept: the question stays on the name
-// that was read. Deleted under the new one, it leaves every board in the list.
 async function project_end(page: Page, origin: string) {
   const list = rail(page)
   const region = (name: string) => list.getByRole('region', { name })
@@ -406,8 +374,6 @@ async function project_end(page: Page, origin: string) {
   await expect(region('Largo')).toHaveCount(0)
 }
 
-// A board held and dragged down its project's list changes places, on the page and on the
-// board; a press let go at once, or dragged without holding, is a click or a scroll as before.
 async function rearrange(page: Page, origin: string, [first, second]: [string, string]) {
   const tempo = rail(page).getByRole('region', { name: 'Tempo' })
   const links = tempo.getByRole('list').getByRole('link')
@@ -418,7 +384,6 @@ async function rearrange(page: Page, origin: string, [first, second]: [string, s
   const x = from.x + 40
   expect(await boards()).toEqual([first, second])
 
-  // Dragged at once, without a hold: nothing is lifted and nothing moves.
   await page.mouse.move(x, from.y + from.height / 2)
   await page.mouse.down()
   await page.mouse.move(x, to.y + to.height - 4, { steps: 4 })
@@ -436,7 +401,6 @@ async function rearrange(page: Page, origin: string, [first, second]: [string, s
   await expect(tempo.locator('[data-held]')).toHaveCount(0)
   await expect.poll(boards).toEqual([second, first])
 
-  // Letting go chose no board, and the keyboard moves one the same way.
   await expect(page).toHaveURL(`${origin}/s/${second}`)
   await links.nth(1).focus()
   await page.keyboard.press('Alt+ArrowUp')
@@ -450,8 +414,6 @@ async function rename_inactive(page: Page, peer: Page) {
   const link = list.getByRole('link', { name: 'Review sketch' })
   const rename = list.getByRole('menuitem', { name: 'Rename' })
 
-  // A right-click brings the row's menu in place of the browser's, at its first item, and
-  // Escape gives the focus back to the row.
   await expect(list.getByRole('menu')).toHaveCount(0)
   const opened = await link.evaluate((a) =>
     a.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })),
@@ -464,7 +426,6 @@ async function rename_inactive(page: Page, peer: Page) {
   await expect(rename).toBeFocused()
   await page.keyboard.press('Escape')
 
-  // From the keys, Shift+F10 on the row; for a screen reader, a button no one else sees.
   await link.press('Shift+F10')
   await expect(rename).toBeFocused()
   await page.keyboard.press('Escape')
@@ -490,7 +451,6 @@ async function delete_current(page: Page, origin: string) {
     .getByRole('button', { name: 'Delete board' })
     .click()
 
-  // The pen's own address is Home, which opens no other board in the deleted one's place.
   await expect(page).toHaveURL(`${origin}/`)
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await expect(page.locator('.tl-canvas')).toHaveCount(0)
@@ -557,7 +517,6 @@ test('both role homes follow deletion through an empty list and a new first boar
   await rail_open(ipad)
   await remove('Scratch pad')
 
-  // Browser Back was local. The other tab followed the last explicit board choice.
   await expect(ipad).toHaveURL(`${origin}/`)
   await expect(ipad).toHaveTitle('Home, Yink')
   await expect(ipad.getByRole('main', { name: 'Home' })).toBeVisible()
@@ -594,7 +553,6 @@ test('both role homes follow deletion through an empty list and a new first boar
   await expect(ipad.getByText(/There is no such board/)).toBeVisible()
 })
 
-// The default board first, at its own address; then two new boards from the rail and the CLI.
 async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   const origin = `http://127.0.0.1:${port}`
   await ipad.goto(`${origin}/s/default`)
@@ -602,7 +560,6 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await stroke(ipad, 0)
   await expect.poll(async () => (await status()).shapes_count).toBe(1)
 
-  // The rail is a drawer on the iPad: it opens over the canvas, and Escape gives it back.
   await rail_open(ipad)
   await expect(board_link(ipad, /Scratch pad/)).toHaveAttribute('aria-current', 'page')
   await ipad.keyboard.press('Escape')
@@ -619,7 +576,6 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await expect.poll(async () => (await status(one)).shapes_count).toBe(1)
   expect(await status()).toMatchObject({ shapes_count: 1 })
 
-  // A board made by the agent shows up in the rail without a reload.
   const made = cli('session-create')
   expect(made.json).toMatchObject({ code: 'session_created' })
   const two = String((made.json.session as { id: string }).id)
@@ -634,7 +590,6 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await expect.poll(async () => (await status(two)).shapes_count).toBe(2)
   expect(await status(one)).toMatchObject({ shapes_count: 1 })
 
-  // Back goes to the board before, as it would between pages.
   await ipad.goBack()
   await expect(ipad).toHaveURL(new RegExp(`/s/${one}$`))
   await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
@@ -643,14 +598,12 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   return [one, two]
 }
 
-// A board chosen from the list opens on its home: its first page is a tap away.
 async function home_page_open(ipad: Page): Promise<void> {
   const pages = ipad.getByRole('navigation', { name: 'Pages' })
   await pages.getByRole('button', { name: 'Page 1', exact: true }).click()
   await expect(pages).toBeHidden()
 }
 
-// Two Mac tabs present two boards at once; each is fetched by its own id.
 async function boards_present_and_fetch(
   stages: readonly [Page, Page],
   one: string,
@@ -664,7 +617,6 @@ async function boards_present_and_fetch(
   await expect(stages[0].locator('section[aria-label="Canvas"] .tl-shape')).toHaveCount(1)
   await expect(stages[1].locator('section[aria-label="Canvas"] .tl-shape')).toHaveCount(2)
 
-  // Each board's image is its own, saved where the other's is not.
   const fetched_one = cli('fetch', '--session', one, '--no-open')
   const fetched_two = cli('fetch', '--session', two, '--no-open')
   const hash_one = (await status(one)).document_hash
@@ -678,7 +630,6 @@ async function boards_present_and_fetch(
   expect(await status(one)).toMatchObject({ agent_revision: 0 })
 }
 
-// The agent snapshots an unnamed board; the person names it before the agent publishes.
 async function rename_beats_title(ipad: Page, host: Host): Promise<void> {
   const two = host.session
   const snapshot = host.bound('scene')
@@ -712,7 +663,6 @@ async function rename_beats_title(ipad: Page, host: Host): Promise<void> {
   await expect(rail(ipad)).toBeHidden()
 }
 
-// Everything comes back after a restart, and the default board is where it always was.
 async function restart_and_default(
   ipad: Page,
   stages: readonly [Page, Page],
@@ -735,14 +685,11 @@ async function restart_and_default(
   expect(await status(second.session)).toMatchObject({ session_name: 'Mine', shapes_count: 1 })
   await expect(shape_text(stages[0], 'Payments client')).toBeVisible()
 
-  // Each binding still speaks for its own board, and for no other.
   for (const host of hosts) {
     const polled = host.bound('poll', '--protocol', protocol)
     expect(polled.json).toMatchObject({ code: 'polled', session: host.session, agent_revision: 1 })
   }
 
-  // The default board: its own ink and its old addresses. It was never linked, so it has no
-  // Agent canvas to publish to, and nothing published elsewhere reached it.
   await stages[1].goto(`http://127.0.0.1:${port}/s/default`)
   await expect.poll(async () => (await status()).stage_connected).toBe(true)
   expect(await status()).toMatchObject({ shapes_count: 1, session: 'default', agent_revision: 0 })
@@ -753,7 +700,6 @@ async function restart_and_default(
   const fetched = cli('fetch', '--no-open')
   expect(fetched.json).toMatchObject({ code: 'image_saved', session: 'default' })
 
-  // Never linked and never published to: the canvas holds only the person's ink.
   await expect(ipad.locator('.surface .tl-shape')).toHaveCount(1)
   await expect(ipad.locator('.print__shape')).toHaveCount(0)
 }
@@ -781,8 +727,6 @@ test('a board held at the foot of a long list stays put, and its menu opens in s
   const scrolled = () => nav.evaluate((element) => element.scrollTop)
   const room = (await nav.boundingBox())!
 
-  // Held still at the list's foot, with more below, the row does not scroll away under the
-  // finger: the list scrolls only for a finger that slides.
   const held = list.getByRole('link', { name: /^Board \d\d/ }).nth(8)
   await held.evaluate((link) => {
     const nav = link.closest('.rail__nav')!
@@ -803,7 +747,6 @@ test('a board held at the foot of a long list stays put, and its menu opens in s
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
 
-  // The last board's menu opens below the list's foot: the list follows it into sight.
   await nav.evaluate((element) => (element.scrollTop = element.scrollHeight))
   await rail_hold(page, list.getByRole('link', { name: /^Board \d\d/ }).last())
   await expect(menu).toBeVisible()

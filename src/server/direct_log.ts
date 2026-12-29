@@ -1,10 +1,3 @@
-// When each device's own line (direct.ts) opened, closed or could not be had, kept across
-// restarts: server.log begins again at every start and says no times, so a phone that lost its
-// computer left nothing to look at. The start of each run is written too, since a restart
-// closes every line. A device is named by a few letters of a digest, enough to tell two apart;
-// no address is kept, and nothing of what a line carried. The oldest records go first.
-// Read it with `cat <data>/direct_log.jsonl`.
-
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +10,6 @@ export const direct_log_name = 'direct_log.jsonl'
 export const direct_log_records_max = 1000
 
 const mark_chars = 6
-// A reason may be all characters JSON writes as six.
 const why_chars_max = 120
 const record_chars_max = 1024
 const log_bytes_max = 2 * direct_log_records_max * record_chars_max
@@ -29,8 +21,6 @@ function device_mark(token: string): string {
   return mark
 }
 
-// Writes the run's start, and returns what writes each event. A record that cannot be written
-// costs the record, never the line; it is said once.
 export function direct_log_keep(
   directory: string,
   now_ms: () => number,
@@ -50,7 +40,6 @@ export function direct_log_keep(
     return false
   }
 
-  // Swept by the existing peer timer even on days no device tries to connect.
   const prune = () => {
     const now = now_ms()
     if (now < next && count < 2 * direct_log_records_max) return

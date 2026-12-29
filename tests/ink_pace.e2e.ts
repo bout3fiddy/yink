@@ -1,10 +1,3 @@
-// A pen alone on the board is heard as it writes. The canvas library's sync client sends a
-// page's changes once a second while no other page is in its room, and an iPad is often the
-// only page open: its ink reached the board, and so an agent, up to a second late. The build
-// sets the pace back to the screen's (`vite.config.ts`); this holds it there.
-//
-// Run: bun run build && npx playwright test tests/ink_pace.e2e.ts
-
 import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -14,7 +7,6 @@ import { command, ipad_portrait, pen_take, start_disposable, stroke } from './wh
 
 test.use({ viewport: ipad_portrait, hasTouch: true })
 
-// Far under the library's one second, with room for a slow host.
 const heard_within_ms = 400
 const strokes = 5
 
@@ -51,7 +43,6 @@ test('a pen alone on the board is heard as it writes', async ({ page }) => {
         await new Promise((resolve) => setTimeout(resolve, 15))
       }
 
-      // Each stroke starts at a different moment of the library's second.
       await page.waitForTimeout(130 + n * 70)
     }
   } finally {

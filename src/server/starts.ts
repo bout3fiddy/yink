@@ -1,9 +1,3 @@
-// Agents started on another board from an agent's offer (shared/starts.ts, formal/Starts.tla).
-// A press is saved before anything starts, with the id its request will have; the agent that
-// joins is handed the task under that id, so a board that stops at any step carries on from the
-// file, and a task is never handed over twice. One nobody joins for in time has failed, and can
-// be pressed again. How the work goes is read from the board it is on, until it ends.
-
 import { assert } from '../shared/assert'
 import { effort_valid, model_pattern } from '../shared/agent_models'
 import { member_label_valid } from '../shared/board_member'
@@ -29,12 +23,10 @@ type Start = {
   readonly request_id: string
   readonly at_ms: number
 
-  // Who was on the board before, by name: the one started is another.
   readonly before: readonly string[]
   readonly phase: 'starting' | 'sent' | 'failed'
   readonly who: string | null
 
-  // How its work ended, kept once it has: its request may leave the board's journal after.
   readonly end: { readonly phase: 'done' | 'stopped'; readonly said: string | null } | null
 }
 
@@ -65,7 +57,6 @@ export class Starts {
   private timer: TimerHandle | null = null
   private closed = false
 
-  // Launches of this run of the board whose host has ended, by request.
   private readonly ended = new Set<string>()
 
   constructor(private readonly registry: BoardRegistry) {
@@ -83,13 +74,10 @@ export class Starts {
     assert(this.closed && this.timer === null, 'closed, it looks no more')
   }
 
-  // The person pressed Start. Pressed again, on this device or another, it is the same start.
-  // One whose access ended while the models were asked, as `stands` says, starts nothing.
   async press(ask: StartAsk, grant?: Grant, stands = () => true): Promise<Pressed> {
     assert(start_ask_valid(ask), 'an offer pressed is whole')
     const pick = await start_wished(ask, grant)
 
-    // From here to the launch nothing waits, so two presses are one after the other.
     if (!stands()) return 'ended'
     if (this.closed || pick === null) return 'no_agent'
     if (this.registry.find(ask.board) === null) return 'no_board'
@@ -157,7 +145,6 @@ export class Starts {
     return { starts, boards: Object.fromEntries(boards) }
   }
 
-  // The oldest that is over makes room. One an agent is still coming for is never let go.
   private room_made(starts: readonly Start[]): readonly Start[] | null {
     if (starts.length < starts_max) return starts
 
@@ -254,8 +241,6 @@ export class Starts {
     }
   }
 
-  // The task, in the person's name as they pressed it, to the agent that came for it. Handed
-  // again under the same id, the board answers with the request it has.
   private hand(start: Start, who: string): boolean {
     const { ask, request_id } = start
     assert(start.phase === 'starting', 'a task is handed over once')
@@ -264,7 +249,6 @@ export class Starts {
 
     if (lookup.kind !== 'board') return false
 
-    // The other board is not named: its words are not for the agents of this one.
     const found = ask.from === ask.board ? '' : '\n\n(Offered by an agent on another board.)'
     const text = `@${who} ${ask.title}\n\n${ask.task}${found}`
     const result = lookup.board.queue_event(null, { request_id, text, include_sketch: false })
@@ -361,7 +345,6 @@ export class Starts {
         return starts
       }
     } catch {
-      // Told below, as any other file that does not read.
     }
     throw new StorageError(`The file ${file_name} does not read.`)
   }

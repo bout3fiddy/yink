@@ -1,6 +1,3 @@
-// Yink is updated, goes back to an earlier release and returns. As its own pages say, boards and
-// settings stay as they were, whichever release runs.
-
 import { pick, prng_named } from '../outside/chance'
 import type { Browser } from '../world/browser'
 import type { Prng } from '../prng'
@@ -18,35 +15,24 @@ import { boards_kit } from './boards'
 import { people_kit } from './people'
 import { drawing_kit } from './requests/drawing'
 
-// How many runs begin on an earlier release, and how often a quiet time goes back to one.
 const older_chance = 0.25
 const back_chance = 0.08
-// Whether one that begins on an earlier release goes over another one on its way to this.
 const over_another_chance = 0.4
 const rests_max = 8
 const rest_ms = 60_000
-// The one Yink says people can go back to.
 const kept_back = '1.13.0'
-// Fetching, stopping, starting and putting back, each with its own patience.
 const update_ms_max = 5 * 60_000
-// An update that was stopped is taken to go on for as long.
 const stuck_ms = 11 * 60_000
-// The copy an earlier release reads follows a change so long after.
 const copied_ms = 6000
 
-// Said of the release itself, or where its page is.
 const of_the_release = [...gone_with_program, /^\/api\/update /,
   /^\/api\/(settings|status) version$/, /^\/api\/pairing (url|modules)\b/,
   /^\/api\/status draw_url$/,
-  // Which answers still wait for the person each release works out by a rule of its own
-  // (`gone_on_from` in `src/shared/board_asks.ts`).
   /^\/api\/latest asks # (state|yes)$/]
 
-// What any release knows how to do.
 const plain_steps = [boards_kit, people_kit, drawing_kit].flatMap(({ steps }) => steps ?? [])
   .filter((step) => step.calm && !/second time/.test(step.name))
 
-// As the person types it. What it says when it did not do so is a finding of its own.
 async function updated(world: World, to: string, ...named: string[]): Promise<boolean> {
   const from = world.release()
   let { code, out, err } = await world.command(['update', ...named])
@@ -57,7 +43,6 @@ async function updated(world: World, to: string, ...named: string[]): Promise<bo
   await waited(world, () => world.serving(), update_ms_max)
   world.note(`from ${from} to ${to}: ${code}, now ${world.release()}`)
   if (code === 0 && world.release() === to && world.serving()) return true
-  // An update that somebody holds up holds up the next.
   if ([...world.mac.programs.values()].some(({ stands_still }) => stands_still)) return false
   const ways = [from, to].map((one) => older(one, version) ? one : 'this').join(' to ')
   const why = out.split('\n').find((line) => line !== '' && !line.startsWith('Updating '))
@@ -74,8 +59,6 @@ const names_in = (value: unknown, names = new Set<string>()): Set<string> => {
   return names
 }
 
-// What two releases both speak of. A field only one of them has is a change of how it is said, and
-// so is how much of a text is shown. Numbers by which Yink knows a thing are told to nobody.
 function in_common(world: World, was: View, now: View): View {
   const kept = (value: unknown, names: Set<string>): unknown => {
     if (typeof value === 'string') {
@@ -99,14 +82,11 @@ function same_said(world: World, was: View, now: View, words: string, key: strin
     { words, key, exempt: of_the_release, others: true })
 }
 
-// The person's own page is loaded anew, the board has its address on the internet again, and every
-// device has a line to the board that runs now: the one it had goes with the board of before.
 async function page_again(world: World): Promise<void> {
   await world.stage.open('/')
   await world.roads?.reached()
 }
 
-// What everybody is told once the agents are done with what they were asked, or do not end it.
 async function told_at_rest(world: World): Promise<View> {
   await settled(world, copied_ms)
   let said = await told(world)
@@ -117,12 +97,9 @@ async function told_at_rest(world: World): Promise<View> {
   return said
 }
 
-// What people do on an earlier release: first what any knows how to do, so that there are boards,
-// devices and guests, and then all this run has. What an earlier one does not know yet it refuses.
 async function used(world: World, prng: Prng, { calm_steps }: Looked): Promise<void> {
   const own = versions_kit.steps ?? []
   const all = calm_steps.filter((step) => !own.includes(step))
-  // What tries very much at once takes long, and leaves all kinds of things behind.
   const [much, single] = [true, false].map((wanted) =>
     all.filter(({ calm: often }) => (typeof often === 'number') === wanted)) as [Step[], Step[]]
   await calm(world, prng, plain_steps, prng.between(2, 15))
@@ -130,8 +107,6 @@ async function used(world: World, prng: Prng, { calm_steps }: Looked): Promise<v
   if (prng.chance(0.5)) await calm(world, prng, much, prng.between(1, 3))
 }
 
-// An update of its time: the newest release was the one after. Those up to 1.13.0 were put over
-// the one before by an install line of their own, which is not simulated.
 async function updated_then(world: World, to: string): Promise<void> {
   const { newest } = world
   world.newest = to
@@ -147,8 +122,6 @@ async function updated_then(world: World, to: string): Promise<void> {
   world.newest = newest
 }
 
-// Some runs begin on a release of before, and are brought to this one with something on it, at once
-// or over one in between.
 async function begin(world: World, looked: Looked): Promise<void> {
   if (!older(world.release(), version)) return
   const prng = prng_named(world.seed, 'an older release')
@@ -165,7 +138,6 @@ async function begin(world: World, looked: Looked): Promise<void> {
   const from = world.release()
   if (!older(from, version)) return
   await settled(world, copied_ms)
-  // What the earlier one did wrong until now is its own.
   await world.slots.check()
   world.sightings_check()
   await world.roads?.linked()
@@ -207,7 +179,6 @@ const yink_updated: Step = {
   },
 }
 
-// The computer reaches its own network and nothing beyond, or gets no answer from there.
 const internet_gone: Step = {
   name: 'the internet is gone for a while', weight: 0.3,
   run: (world, prng) => {
@@ -221,7 +192,6 @@ const internet_gone: Step = {
   },
 }
 
-// From Settings, on a paired device: no other page may.
 async function pressed(world: World, device: Browser, to: string): Promise<void> {
   const there = () => world.release() === to && world.serving()
   for (let count = 0; count < 2 && !there(); count += 1) {

@@ -1,6 +1,3 @@
-// What must hold of pages in a quiet time, when all trouble is over: no page fell over, none waits
-// for ever, and one that lived through it all shows what a page opened just now shows.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import type { Device } from '../../screen/device'
@@ -23,14 +20,11 @@ import { said_check, sounding_check } from './said'
 import { differences, marks_out, shown_read, type Difference } from './shown'
 import { visits_check } from './visited'
 
-// Each page looked at costs another one opened: mostly one is, and now and then two.
 const second_chance = 0.3
-// Long enough for a page that asks again by itself, now and then.
 const patience_ms = 45_000
 const looks_max = 4
 const view_ms_max = 20_000
 const looks_through = 4
-// A link opens one more page, which costs as much as all the looks before it.
 const link_chance = 0.4
 
 const page_words = (page: Page) => {
@@ -39,8 +33,6 @@ const page_words = (page: Page) => {
   return `${person.kind === 'you' ? 'the person' : `a ${person.kind}`} at ${path}`
 }
 
-// What a person ends who is done with a page: what they started there, and a question about it.
-// Where the page says it could not open the board and offers to load it again, they do that.
 const ends = '.notice__reload,.scripts__marker[aria-pressed="true"],.sketch__actions button,' +
   '.sketch__handle[aria-label="Done"]'
 const ends_max = 12
@@ -64,7 +56,6 @@ async function all_ended(world: World, device: Device): Promise<Page | null> {
 async function page_check(world: World, prng: Prng, device: Device): Promise<void> {
   const page = await all_ended(world, device)
   if (page === null) return
-  // One that is put away while it loads may never get its first script. The person loads it again.
   if (!(await until(world, () => page.started || page.program.gone, still_ms_max))) {
     page.unstarted = true
     return
@@ -94,7 +85,6 @@ async function page_check(world: World, prng: Prng, device: Device): Promise<voi
   fresh.browser.program.finish({ code: 0, signal: null, error: null })
 }
 
-// A new page may be refused, as when an invite ran out. One open since before then must close too.
 async function refused_check(world: World, page: Page): Promise<void> {
   const closed = () => page.program.gone || page.connected().size === 0
   if (await until(world, closed, patience_ms)) return
@@ -103,7 +93,6 @@ async function refused_check(world: World, page: Page): Promise<void> {
     shown_read(page).text.slice(0, 800))
 }
 
-// Whether there is nothing on it to compare.
 export function broken_check(world: World, page: Page): boolean {
   const document = page.window.document as unknown as Document
   const hand = new Hand(world, page)
@@ -111,7 +100,6 @@ export function broken_check(world: World, page: Page): boolean {
   const { text } = shown_read(page)
   const said = page.said.filter(({ how }) => how !== 'console.warn').slice(-5)
     .map(({ how, words }) => `${how}: ${words}`).join('\n')
-  // A page that fell over is empty from then on: its error was told already.
   const fell = page.said.some(({ words }) => /React error \(/.test(react_named(words)))
   if (text.length < 3 && hand.canvas() === null && fell) {
     page.unstarted = true
@@ -131,8 +119,6 @@ export function broken_check(world: World, page: Page): boolean {
       'A page shows an error in place of the board.',
       `${error.textContent?.slice(0, 500)}\n${said}`)
   }
-  // How long an agent works is its own affair, which steps/agents looks at. A recording it is to
-  // hear waits for it to come back, and for what it does before.
   const away = document.querySelector('.chat__switch[data-present="false"]') !== null
   const agents = `.chat__task,.chat__answer${away ? ',.chat__heard' : ''}`
   const waits = (one: Element) => one.matches('.chat__heard') &&
@@ -154,21 +140,16 @@ export function broken_check(world: World, page: Page): boolean {
   return false
 }
 
-// Questions go over this one, and for a while the plain way when it cannot be opened
-// (src/client/held_fetch.ts).
 const held_path = '/api/held'
 
-// A page that could not be opened in time says so, and waits for the person to load it anew.
 const anew = /^\s*(reload|retry|try again)\b/i
 
-// Whether it is connected as one opened now is. Without that, all it shows is old.
 async function connected_check(world: World, page: Page, fresh: Page): Promise<boolean> {
   const all = () => {
     const now = page.connected()
     return [...fresh.connected()].every((path) => now.has(path) || path === held_path)
   }
   if (await until(world, all, patience_ms)) return !page.program.gone
-  // It may offer that under a sheet that is open just now.
   const offers = [...page.window.document.querySelectorAll('button')]
     .some((one) => anew.test(one.textContent ?? ''))
   if (offers) return false
@@ -179,9 +160,6 @@ async function connected_check(world: World, page: Page, fresh: Page): Promise<b
   return false
 }
 
-// Whether a page holds something back by its own choice, until somebody does what anybody would:
-// closes the sheet that lies over the rest, or looks at the page again after a feature was
-// switched, which it asks for as it is looked at (src/client/features_data.ts).
 async function let_on(world: World, page: Page, fresh: Page): Promise<boolean> {
   const hand = new Hand(world, page)
   const features = (one: Page) => one.heard.get('/api/features')?.text
@@ -220,7 +198,6 @@ async function same_check(world: World, page: Page, fresh: Page): Promise<void> 
   }
 }
 
-// What a view knows it shows, when all has come to rest. Each view tells for itself what that is.
 async function views_check(world: World, page: Page): Promise<void> {
   visits_check(world, page)
   const now = () => unshown(page, new Hand(world, page).look())
@@ -238,11 +215,9 @@ async function views_check(world: World, page: Page): Promise<void> {
   }
 }
 
-// A person looks through the parts of the page that was just opened, one after another.
 const ways_on = '.home__settings,.todo__tab,.workflows__open,.todo__open,.lines__row,' +
   '.settings__row,.chat-toggle__button,.chat__switch,.rail-toggle,[aria-label="Home"],' +
   '.workflow-sheet__run-open,.yes__line button,.rail__place'
-// It looks, and changes nothing.
 const choice = '[role="radio"],[role="switch"],[aria-pressed],[aria-checked]'
 async function looked_through(world: World, prng: Prng, page: Page): Promise<void> {
   await views_check(world, page)
@@ -264,21 +239,16 @@ async function looked_through(world: World, prng: Prng, page: Page): Promise<voi
   if (!page.program.gone && prng.chance(link_chance)) await link_check(world, prng, page)
 }
 
-// A page that shows nothing of a recording does not listen either.
 const listens = new RegExp('\\b(recording|talking|listening|carry on)\\b|' +
   '^(discard|stop|done|cancel|pause)$', 'i')
 export async function microphone_check(world: World, page: Page): Promise<void> {
-  // Another page of the same device may listen, and shows it.
   const open = () => page.device.microphone.open_on(page)
-  // The lasso is marked while it listens (src/client/tool_strip.tsx), also behind the shade of
-  // something that lies over the board.
   const shows = () => {
     const hand = new Hand(world, page)
     const look = hand.look()
     return hand.pressables().some((one) => listens.test(label_of(one))) ||
       [...hand.document.querySelectorAll('[data-listening="true"]')].some((one) => look.drawn(one))
   }
-  // Said in words beside what is being said, but not of a recording that somebody else hears.
   const says = () => /\b(listening|recording…)/i.test(
     shown_read(page).text.replace(/listening to the recording/gi, ''))
   const quiet = () => page.program.gone || open() === 0 || shows() || says()
@@ -295,7 +265,6 @@ export async function microphone_check(world: World, page: Page): Promise<void> 
 
 const least = { timers: 12, 'watched elements': 30, 'live connections': 2 }
 
-// What a page holds on to grows with what it shows, not with how long it is open.
 function piles_check(world: World, page: Page, fresh: Page): void {
   const counts = (one: Page) => ({
     timers: one.timers.lasting(),
@@ -330,11 +299,8 @@ export const screens_check: Check = async (world, prng) => {
   said_check(world)
 }
 
-// What a request given up, or a network that is gone, leaves unanswered in the page's own console
-// is not seen by anybody.
 const unnoticed = /^(TypeError: Load failed|AbortError|TimeoutError|DOMException.*abort)/i
 
-// Packed for use, React gives its errors by number, and a finding's name holds none.
 const react_errors: Record<string, string> = {
   31: 'an object cannot be shown', 130: 'no such part', 185: 'updates without end',
   300: 'fewer hooks than before', 301: 'renders without end', 310: 'more hooks than before',
@@ -351,11 +317,9 @@ function endless_told(world: World, page: Page, words: string): void {
     `${where.join('\n')}\n${page.device.name}, page ${page.number}, ${page.entry.url}`)
 }
 
-// What a page fails at again and again, as fast as this, does not end by itself.
 const fails_max = 40
 const minute_ms = 60_000
 
-// How often a page wrote the same error in this minute, by its words.
 type Failed = { minute: number; readonly counts: Map<string, number> }
 
 function failing_check(world: World, failed: Failed, page: Page, words: string): void {

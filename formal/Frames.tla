@@ -1,7 +1,4 @@
 ------------------------------ MODULE Frames ------------------------------
-\* Ordered parts admitted by Rtc. Two lanes can both hold a nearly full frame.
-\* Four maximum pieces leave nine bytes. A ping can arrive between any two.
-\* Before Board opens, bound Live parts on the wire, including unfinished frames.
 EXTENDS Naturals
 CONSTANTS MixLanes, DropOnPing, AllowOverflow, FakePing, FreePing
 VARIABLES held, early, effect, emitted

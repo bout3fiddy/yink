@@ -1,5 +1,3 @@
-// How agent work ended, read from a request that ended: the table in formal/Workflows.md.
-
 import { expect, test } from 'bun:test'
 import { run_outcome_of, run_output_code_points_max, run_steps_max } from './run_outcome'
 import type { BoardEvent } from './whiteboard'

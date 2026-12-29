@@ -1,6 +1,3 @@
-// Yink's real page on every device of a run, the hands of the people who use it, and what must hold
-// of what they see.
-
 import { screens_of } from '../../screen/screens'
 import { pick, pick_weighted, prng_named } from '../../outside/chance'
 import type { Kit } from '../../world/run'
@@ -27,9 +24,7 @@ import { long_speech_steps } from './speech_long'
 import { thing_steps, things_first } from './things'
 import { visit_noted } from './visited'
 
-// Pages take most of the time of a run that has them, so that most have none.
 const share = 0.35
-// To open a page costs as much as many steps at it, so a run with pages uses them well.
 const often = 1
 
 const steps: readonly Step[] = [
@@ -39,8 +34,6 @@ const steps: readonly Step[] = [
   ...recorder_steps, ...broken_steps, ...meanwhile_steps,
 ]
 
-// People stay with a few things. Half of what is done at the pages of a run is of two or three
-// kinds, so that these are done often enough to meet themselves and each other.
 const goes_on: Step = {
   name: 'somebody goes on with what they like',
   weight: steps.reduce((sum, { weight }) => sum + weight, 0),

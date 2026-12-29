@@ -1,8 +1,3 @@
-// Puts words on the clipboard, from a press. A page served over https, or from this Mac,
-// writes with the clipboard API. A page served over plain HTTP has none, so the words are
-// selected in a field that takes no keyboard and copied as a selection is. Either is started
-// within the press, which is what a browser asks of a copy.
-
 import { assert } from '../shared/assert'
 
 export function text_copy(text: string): Promise<boolean> {
@@ -24,7 +19,6 @@ function text_copy_selected(text: string): boolean {
   field.value = text
   field.readOnly = true
   field.setAttribute('aria-hidden', 'true')
-  // At 16px a focused field does not make the iPad zoom.
   field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px;pointer-events:none'
   document.body.append(field)
   field.select()

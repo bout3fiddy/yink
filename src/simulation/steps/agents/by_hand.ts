@@ -1,6 +1,3 @@
-// Agents the person runs in a terminal of their own: one joins a board, its terminal is closed, and
-// it is started again with the same private file.
-
 import { command_judged, command_start } from '../../agents/command_checks'
 import { session_start, sessions_of, type Way } from '../../agents/by_hand'
 import { ledger_of, type Agent } from '../../agents/ledger'
@@ -18,7 +15,6 @@ const way_some = (prng: Prng): Way => ({
   hears: pick(prng, ['nothing', 'nothing', 'each', 'stays']),
 })
 
-// It listens, and takes up what waited for somebody to come.
 async function listens(
   world: World, prng: Prng, agent: Agent, way = way_some(prng),
 ): Promise<void> {
@@ -32,7 +28,6 @@ async function listens(
   await board_rests(world, prng, world.stage, agent.board, 'answer what waited for a terminal')
 }
 
-// An agent joins a board, and listens there. Null when the board has no room for it.
 export async function agent_joins(
   world: World, prng: Prng, board: string, more: Partial<Way> = {}, wanted: string | null = null,
 ): Promise<Agent | null> {
@@ -40,7 +35,6 @@ export async function agent_joins(
   world.mac.files.make_folder(cwd)
   const number = prng.below(1e6)
   const out = `${cwd}/by-hand-${number}.binding`
-  // Now and then as one is called that is there.
   const members = prng.chance(0.1) ? (await chat_read(world.stage, board))?.members ?? [] : []
   const label = wanted ?? (members.length > 0 ? pick(prng, members).label : `Hand${number}`)
   const made = { name: 'whiteboard-join', works: false,
@@ -48,7 +42,6 @@ export async function agent_joins(
       '--json'] }
   const child = command_start({ world, by: world.you, cwd, env: world.mac.env }, made)
   await command_judged(world, made, child)
-  // A board has room for so many.
   if (child.ending?.code !== 0) return null
   const ledger = ledger_of(world)
   ledger.joined(out, board)
@@ -94,8 +87,6 @@ const goes_on: Step = {
   },
 }
 
-// The same agent in a second terminal: only one of them listens at a time, and the other goes on
-// when that one is gone.
 const opened_twice: Step = {
   name: 'an agent is opened in a second terminal', weight: 0.5,
   run: (world, prng) => {

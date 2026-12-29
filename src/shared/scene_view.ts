@@ -1,19 +1,3 @@
-// One view of a scene with controls: the elements shown in one view state, and nothing else.
-// A projection is a pure function of the scene as published and the state. It never edits an
-// element: it only leaves some out, and lifts some out of a group that no longer holds enough.
-// So a shape keeps its id in every view, in a draft, in the publish and after a restore.
-//
-// The rules, in order:
-//
-// - An element is shown when its own conditions hold and every group around it is shown.
-// - An arrow is shown only when each element it ends on is shown: a binding never dangles.
-// - tldraw keeps no group of fewer than two shapes. A group left holding fewer is dissolved in
-//   that view: whatever it still shows is lifted to the nearest group around it that is kept,
-//   or to the page. Positions are page positions, so a lifted element stays where it was.
-//
-// Each shown element keeps its place in the scene's list, so its order among the others, and
-// the index its records are given, are the same in every view.
-
 import { assert } from './assert'
 import { proposal_shapes_count_max, scene_depth_max } from './constants'
 import { conditions_hold, type ViewState } from './scene_controls'
@@ -21,10 +5,8 @@ import type { SceneElement } from './scene_types'
 
 export type SceneProjection = {
 
-  // The shown elements, in scene order, each with the parent it has in this view.
   elements: SceneElement[]
 
-  // For each shown element, its place in the scene's list.
   places: number[]
 }
 
@@ -61,14 +43,11 @@ export function scene_project(
   return projection
 }
 
-// Whether a scene has nothing to project: every element is shown in every state.
 export function scene_static(elements: readonly SceneElement[]): boolean {
   assert(elements.length <= proposal_shapes_count_max, 'a scene is bounded')
   return elements.every((element) => element.visible_when.length === 0)
 }
 
-// The ids of the elements whose own conditions, and their groups', hold in this state, less
-// any arrow that ends on an element that is not shown.
 function visible_find(
   elements: readonly SceneElement[],
   by_id: ReadonlyMap<string, SceneElement>,
@@ -105,8 +84,6 @@ function visible_find(
   return visible
 }
 
-// The groups kept in this view: shown, and still holding at least two shapes once the groups
-// inside them have been kept or dissolved. Groups are settled from the innermost outward.
 function groups_keep(
   elements: readonly SceneElement[],
   by_id: ReadonlyMap<string, SceneElement>,
@@ -130,7 +107,6 @@ function groups_keep(
         continue
       }
 
-      // What this element leaves its group holding: itself, or what a dissolved group lifts.
       const count =
         element.type === 'group' ? group_settle(element.id, held, kept) : weight(element)
       held.set(element.parent, (held.get(element.parent) ?? 0) + count)
@@ -158,7 +134,6 @@ function group_settle(id: string, held: ReadonlyMap<string, number>, kept: Set<s
   return count
 }
 
-// How many shapes an element is in its group: a sketch element is one per stroke.
 function weight(element: SceneElement): number {
   assert(element.type !== 'group', 'a group is settled, not weighed')
   const count = element.type === 'sketch' ? element.strokes.length : 1
@@ -181,7 +156,6 @@ function depth_of(element: SceneElement, by_id: ReadonlyMap<string, SceneElement
   return depth
 }
 
-// The nearest group around an element that is kept in this view, or null for the page.
 function parent_kept(
   parent: string | null,
   by_id: ReadonlyMap<string, SceneElement>,

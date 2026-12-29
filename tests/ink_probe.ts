@@ -4,7 +4,6 @@ export const moves = 48
 export const pressure = (i: number) => [0.2, 0.4, 0.6][i % 3]!
 export const point = (i: number) => ({ x: 240 + 8 * i, y: Math.round(36 * Math.sin(i / 3)) })
 
-// Input travels through Chromium's native pointer pipeline, including pressure and pen capture.
 export async function scribble(cdp: CDPSession, top: number) {
   for (let i = 0; i <= moves + 1; i++) {
     const up = i === moves + 1
@@ -22,10 +21,6 @@ export async function scribble(cdp: CDPSession, top: number) {
   }
 }
 
-// Sample only between real pressed pen moves. The first frame after a changed SVG path is a
-// paint opportunity, not a physical display timestamp. Include the oldest outstanding move when
-// multiple events contribute to the same render. Count view mark reads separately on warmup so
-// instrumentation of the regression does not amplify its latency in the measured stroke.
 export async function probe(page: Page, count_work: boolean) {
   await page.evaluate(
     ({ count_work, moves }) => {
@@ -43,8 +38,6 @@ export async function probe(page: Page, count_work: boolean) {
       if (count_work) {
         Object.hasOwn = (object, key) => {
 
-          // Exclude scene membership changes at pen down / up. Count actual mark checks made
-          // on fixture shapes, not reads of a function's name or private SDK state.
           if (key === 'view' && delivered > 2 && delivered < moves && object.view?.on_tap) reads++
 
           return own(object, key)

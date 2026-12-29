@@ -1,4 +1,3 @@
-// The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
 import { BoardPages, page_opening_install } from './board_pages_view'
 import { DataFeedProvider } from './data_feed'
 import { LiveProvider } from './live_board'
@@ -80,8 +79,6 @@ import { use_board_multiplayer } from './multiplayer_data'
 import { GuestAsks, GuestsStone, InviteSheet, people_room } from './multiplayer_owner'
 import type { PeopleRoom } from './chat_rooms'
 
-// Hidden local tabs still answer agent image requests. Install only once, when
-// the canvas module arrives, leaving Home's initial bundle free of the editor.
 if (local_editor) hidden_frames_install()
 
 export type ActiveCanvas = {
@@ -107,8 +104,6 @@ type DrawProps = {
   onCanvas: (next: ActiveCanvas | null) => void
 }
 
-// The board canvas, keyed by board so switching boards replaces only the canvas while the
-// app-level chat stays mounted across boards, Home, and project pages.
 export function DrawPage(props: DrawProps) {
   return <DrawBoard key={`board:${props.session}`} {...props} />
 }
@@ -199,8 +194,6 @@ export function DrawChatHost(props: DrawChatHostProps) {
   )
 }
 
-// Whether the open chat has just turned to another board's: the drawer stands, and what it
-// holds rises in.
 function use_turned_in(session: string, open: boolean): boolean {
   const was = useRef({ session, open })
   useEffect(() => void (was.current = { session, open }), [session, open])
@@ -294,8 +287,6 @@ function DrawSession(props: SessionProps) {
   )
 }
 
-// A comment pressed in an answer on Home: this board goes to its place, and the other devices
-// follow to the page.
 function use_place_from_home(
   session: string,
   editor: Editor | null,
@@ -317,8 +308,6 @@ type PlacesProps = {
   onChat: (open: boolean) => void
 }
 
-// The board's home, from its name in the top strip, and the box of its files and pages, which
-// the home opens on its files.
 function BoardPlaces({ editor, session, title, started_ms, onChat }: PlacesProps) {
   const [files_asked, files_asked_set] = useState(false)
   const files_answered = useCallback(() => files_asked_set(false), [])
@@ -338,7 +327,6 @@ function BoardPlaces({ editor, session, title, started_ms, onChat }: PlacesProps
   )
 }
 
-// A page turned to here by hand: the other devices follow, and the chat turns to its agent.
 function page_turned(session: string, editor: Editor) {
   follow_page_turned(session, editor)
   page_turned_by_hand(session, editor.getCurrentPageId())
@@ -400,7 +388,6 @@ function use_draw_stores(session: string) {
   return { views, log, lasso, marks, scripts }
 }
 
-// What the chat and the canvas share on this board: one scope, its take and optional auto-send.
 function use_board_talk(
   session: string,
   editor: Editor | null,
@@ -420,8 +407,6 @@ function use_board_talk(
   return { take, talk_board }
 }
 
-// This page's talk while sketching: one take at a time, ended when the page lets go of the
-// board, and its troubles said where the canvas says its own.
 function use_talk_take(
   session: string,
   scope: ChatScope | null,
@@ -430,7 +415,6 @@ function use_talk_take(
 ): TalkTake {
   const take = useMemo(() => new TalkTake(session), [session])
   const trouble = useValue('talk trouble', () => take.trouble.get(), [take])
-  // The lasso's takes are left out: several are marked one after another, the canvas in sight.
   const newest = useValue(
     'talk newest',
     () => take.held.get().filter((held) => held.mode === 'sketch').at(-1)?.id ?? null,
@@ -442,14 +426,12 @@ function use_talk_take(
   useEffect(() => () => take.dispose(), [take])
   useEffect(() => page_holds(take.unsent), [take])
 
-  // A stopped take is a draft in the chat: the chat opens on the pen's, to be sent or thrown away.
   useEffect(() => {
     if (newest !== null && !take.sends_itself) chat_open_set(true)
   }, [take, newest, chat_open_set])
   useEffect(() => {
     if (trouble === '') return
 
-    // Said once: the same trouble again is said again.
     notice_show(trouble)
     take.trouble.set('')
   }, [take, trouble, notice_show])
@@ -464,13 +446,11 @@ type DrawChatProps = {
   title: string
   other_board?: { origin: string; onGoBoard?: () => void }
   sessions: SessionsState
-  // The canvas on screen, whichever board the chat is of.
   shown_editor: Editor | null
   onSelectChat: (board: string, title: string, lane: string | null) => void
   onGoPlace: (board: string) => void
   setOpen: (open: boolean) => void
 
-  // The drawer, which stands as the chat in it turns to another board's.
   slot: HTMLElement | null
   turned_in: boolean
 }
@@ -566,8 +546,6 @@ function use_draw_chat_toggle(
 ) {
   const narrow = use_media('(max-width: 720px)')
   const home = use_board_home(board_session)
-  // On a phone, the board's home hides the chat drawer (board_home.css), so the chat button
-  // shows closed there and one tap closes the home and reveals the chat.
   const chat_hidden = narrow && home
   const chat_shown = viewing && !chat_hidden
   const toggle_chat = useCallback(() => {
@@ -581,7 +559,6 @@ function use_draw_chat_toggle(
   return { chat_shown, toggle_chat }
 }
 
-// Beside another board's chat, a new agent starts on the board on screen, and its chat opens.
 function use_starts_on(props: DrawChatProps): StartsOn | undefined {
   const { board_session: board, chat, sessions, onSelectChat } = props
   const found = sessions.list?.find((one) => one.id === board)
@@ -601,8 +578,6 @@ function use_starts_on(props: DrawChatProps): StartsOn | undefined {
   }, [board, title, elsewhere])
 }
 
-// Where a place pressed in the chat is gone to: on the canvas in sight when its board is there,
-// else its board is opened with the place carried to it, the chat still beside it.
 function use_chat_place_go(props: DrawChatProps, close: () => void, reveal: () => void): Go {
   const { board_session: shown, shown_editor, chat, sessions, onGoPlace } = props
   const here = use_place_go(shown ?? chat.session, shown_editor, chat.viewing, close, reveal)
@@ -625,8 +600,6 @@ function use_chat_place_go(props: DrawChatProps, close: () => void, reveal: () =
   )
 }
 
-// Show on canvas where the chat's own board is not on screen: it is opened at the page drawn
-// on, the chat still beside it, as a place in the chat is.
 function canvas_go({ chat, onGoPlace }: DrawChatProps, page?: string): void {
   chat_lowered(() => {
     page_carry(chat.session, page ?? null, true)
@@ -636,7 +609,6 @@ function canvas_go({ chat, onGoPlace }: DrawChatProps, page?: string): void {
 
 function DrawChat(props: DrawChatProps) {
   const { chat, board_session, board_ready, canvas, title, other_board, setOpen, slot } = props
-  // Only as it takes the place of the chat before it, not each time it is opened again.
   const [turned, turned_set] = useState(props.turned_in)
   useEffect(() => turned_set(false), [])
   const starts_on = use_starts_on(props)
@@ -659,7 +631,6 @@ function DrawChat(props: DrawChatProps) {
     return pencil_chat_boundary(chat.editor, drawer, board)
   }, [chat.editor, chat.viewing])
   const close = useCallback(() => setOpen(false), [setOpen])
-  // The chat can sit beside Board Home. Reveal the drawing for both kinds of canvas link.
   const reveal = useCallback(
     () => { if (board_session !== null) board_home_close(board_session) },
     [board_session],
@@ -705,9 +676,6 @@ function DrawChat(props: DrawChatProps) {
 const lost_text = 'Lost the computer. Keep drawing: strokes sync when it is back.'
 const lost_notice = <Notice floating icon={icon_offline} text={lost_text} />
 
-// Guests, on a board whose multiplayer is on: the menu's Invite, the invite, a guest's
-// words for an agent in the agent's chat, the people's chat in the list of chats, and, while the
-// chat is put away, who is at the door or here, at the top of the board.
 function use_draw_multiplayer(session: string, title: string) {
   const flags = use_features()
   const mp_on = flags?.multiplayer === true
@@ -799,20 +767,14 @@ function use_draw_mount(
       const stop_repaint = removal_repaint_install(editor)
       const stop_pictures = canvas_pictures_install(editor, session, notice_show)
       const stop_eraser = eraser_ink_first_install(editor)
-      // The page this device was on comes to the front before its camera is taken up.
       const stop_page = page_opening_install(editor, session, started_ms)
       const stop_view = view_keep_install(editor, session)
       const stop_middle = canvas_middle_install(editor)
 
-      // A board opens with nothing held, so a finger that only meant to move around draws
-      // nothing: the person's phone scribbled where they had meant to move the board. The pen
-      // is put down once the board is on screen, as entering the pointer lays out every shape
-      // on the page, the views not shown too, and would hold up the first paint.
       const stop_held = after_paint(() => {
         if (editor.isIn('draw.idle')) editor.setCurrentTool(pointer_tool)
       })
 
-      // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
         stop_held()

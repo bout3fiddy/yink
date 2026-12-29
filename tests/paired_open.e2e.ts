@@ -1,9 +1,3 @@
-// bun run build && BOARD_LATENCY=1 bunx playwright test tests/paired_open.e2e.ts
-// A phone away from home, paired through the handshake stand-in, opens a board shaped like the
-// person's large ones (fixtures/real_board.ts) over its own WebRTC line. The board gzips what it
-// sends a page that asks (src/shared/sync_gzip_bounds.ts). One check runs with every journey:
-// the board's opening crosses the line gzipped, within a budget. The timings run on demand, on
-// an open line and on a weak cellular one (tests/board_latency.md, "Paired opens away").
 import { expect, test, type Browser, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -21,7 +15,6 @@ import { strip_open } from './top_strip'
 
 const line_cellular = { latency_ms: 35, up_ms: 35, bytes_sec: 500_000 }
 const benchmark = process.env.BOARD_LATENCY === '1'
-// The loopback handshake uses a test certificate, including for its worker.
 test.use({ trace: 'off', launchOptions: { args: ['--ignore-certificate-errors'] } })
 
 type Board = { id: string; name: string; pages: number; bytes: number }
@@ -34,8 +27,6 @@ type Host = {
   code: string
 }
 
-// The large board is 1.3 MB as the board sends it, and 0.18 MB gzipped. Everything that comes
-// down the line while the phone opens it must stay under this: ungzipped, it cannot.
 const real_open_bytes_max = 400_000
 
 async function with_host(
@@ -58,11 +49,9 @@ async function with_host(
 
 const board_named = (host: Host, name: string) => host.boards.find((one) => one.name === name)!
 
-// Shape 0 of the newest page, which a device opens first.
 const target = (board: Board) =>
   `[data-shape-id="shape:scene-${board.name}-${board.pages - 1}-0"] .tl-rich-text`
 
-// An old Mac advertises its second channel without the combined opening.
 function older_mac() {
   const browser: Window = window
   const request = browser.fetch.bind(browser)
@@ -75,7 +64,6 @@ function older_mac() {
   }
 }
 
-// A phone-sized page paired through the handshake stand-in, its line to the board open.
 async function phone_paired(
   browser: Browser, host: Host, line: PhoneLine | null, legacy = false,
 ): Promise<Page> {
@@ -98,7 +86,6 @@ async function phone_paired(
   return page
 }
 
-// From the tap on the board's link to its newest page drawn: timings and bytes down the line.
 async function board_open(page: Page, board: Board) {
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
@@ -107,7 +94,6 @@ async function board_open(page: Page, board: Board) {
   await page.waitForFunction(() => window.boardLatency.visit?.done, undefined, { timeout: 60_000 })
   const visit = await page.evaluate(() => window.boardLatency.visit!)
   expect(visit.connections).toBeGreaterThan(0)
-  // Stop the clock at first paint, but never count a fast partial opening as a success.
   await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
   const { ready_ms, sync_ms, message_ms, live_bytes, board_bytes, before_gap_ms } = visit
   return {
@@ -140,7 +126,6 @@ async function page_contents(page: Page) {
   )
 }
 
-// A first canvas read on WebKit can take a second, even for one pixel.
 async function pattern_reads(page: Page) {
   return page.evaluateHandle(() => {
     const original = HTMLCanvasElement.prototype.toDataURL
@@ -281,7 +266,6 @@ if (process.env.BOARD_RTC_LOAD === '1') {
     const which = process.env.BOARD_RTC ?? 'werift'
     const sides = which === 'all' ? ['werift', 'rust-parts', 'rust'] :
       which === 'both' ? ['werift', 'rust'] : [which]
-    // Rotate the first peer. Six repeats give every order of three peers.
     const first = info.repeatEachIndex % sides.length
     sides.push(...sides.splice(0, first))
     if (Math.floor(info.repeatEachIndex / sides.length) % 2) sides.reverse()

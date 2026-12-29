@@ -1,12 +1,7 @@
-// Same Chromium, probes and fixtures for both revisions. Only the server process and its
-// built app change with the working directory. Alternate the order on confirmation to avoid
-// calling one slow start or a busy neighbour a regression.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-// Each measurement names its journey and one JSON row from tests/board_latency.e2e.ts.
-// Compare the same pass of the same board. In particular a warm preview can hide a stall.
 const probes = [
   ['board latency on paired', 'paired', 'shell_ms'],
   ['board latency on local', 'local', 'shell_ms'],
@@ -34,14 +29,11 @@ const probes = [
 type Probe = (typeof probes)[number]
 type Measure = (revision: 'main' | 'candidate', journeys: string[]) => string
 
-// On 49789471204 each version took 42s on the stage, 35s on the two touch screens, and 22s
-// on Follow and the status reads. Keep each journey and its confirmation together.
 function partition([journey]: Probe) {
   if (journey === 'board latency on stage') return 'stage'
   return journey.startsWith('board latency on ') ? 'screens' : 'windows'
 }
 
-// Ignore Playwright's progress lines, require exactly one finite sample per probe.
 function samples(log: string, selected: readonly Probe[]) {
   const rows = new Map<string, Record<string, unknown>>()
   const record = /^(paired|local|stage|followed|\w+ windows .+|quick switches .+) (\{.*\})$/
@@ -63,8 +55,6 @@ function samples(log: string, selected: readonly Probe[]) {
   })
 }
 
-// Both a relative and an absolute change. A 3 ms read can double without mattering, and
-// the channel carries some unrelated messages in the same interval as a board open.
 function limit(field: string, main: number) {
   const bytes = field === 'live_bytes'
   return main + Math.max(bytes ? 16_384 : 200, Math.ceil(main * (bytes ? 0.15 : 0.4)))

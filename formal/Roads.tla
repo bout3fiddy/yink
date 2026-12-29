@@ -1,16 +1,10 @@
 ----------------------------- MODULE Roads -----------------------------
 EXTENDS Naturals, FiniteSets
-\* A board request waits for its first meeting. A background check of a blocked
-\* network leaves requests refused until it returns. Only reads retry on loss.
-\* The second gate at the handshake server knows whether a Mac is direct.
 CONSTANTS RetryPost, BypassBlock, AcceptData, RetryFallback
 CONSTANTS StopPolling, Recount, AckNew, ReserveLate
 VARIABLES line, direct, verb, phase, tries, path, carried
 road == <<line,direct,verb,phase,tries,path,carried>>
 
-\* One meeting owns one exchange. Number the page's frames in discovery order.
-\* The wire carries the candidates themselves. Retrying can extend the snapshot,
-\* so its old ids still belong to the same meeting. Two ids fill the last two slots.
 VARIABLES found, ack, sent, poll, delay, left, reserved, done, charged
 exchange == <<found,ack,sent,poll,delay,left,reserved,done,charged>>
 vars == <<road,exchange>>
@@ -25,8 +19,6 @@ Result == /\ line \in {"meeting","blocked"} /\ line' \in {"open","unmet","off","
           /\ delay' = 1 /\ left' = 1 /\ reserved' = {} /\ done' = {} /\ charged' = 0
           /\ UNCHANGED <<direct,verb,phase,tries,path,carried>>
 
-\* A tick is one ordinary poll interval. Only Result (open, refusal or the
-\* independent meeting deadline) retires the exchange, even during backoff.
 Find == /\ line = "meeting" /\ found < 2 /\ found' = found + 1
         /\ UNCHANGED <<road,ack,sent,poll,delay,left,reserved,done,charged>>
 Tick == /\ line = "meeting" /\ poll = "waiting" /\ left > 0 /\ left' = left - 1
@@ -34,7 +26,6 @@ Tick == /\ line = "meeting" /\ poll = "waiting" /\ left > 0 /\ left' = left - 1
 Poll == /\ line = "meeting" /\ poll = "waiting" /\ left = 0
         /\ poll' = "out" /\ sent' = found
         /\ UNCHANGED <<road,found,ack,delay,left,reserved,done,charged>>
-\* Keep ids as an enumerated set in the labeled graph read by roads.ts.
 Batch == {id \in {1,2} : ack < id /\ id <= sent}
 Admit ==
     /\ poll = "out"
@@ -46,7 +37,6 @@ Admit ==
           ELSE /\ poll' = "accepted" /\ reserved' = reserved \cup Batch
                /\ charged' = charged + cost
     /\ UNCHANGED <<road,found,ack,sent,delay,left,done>>
-\* RTC work can finish in any order, even after the page loses the reply.
 Apply == /\ \E id \in reserved \ done : done' = done \cup {id}
          /\ UNCHANGED <<road,found,ack,sent,poll,delay,left,reserved,charged>>
 Miss == /\ poll \in {"out","accepted"}

@@ -1,11 +1,5 @@
-// How a recording that waits was drawn while it was made, kept with its chat's draft so it
-// looks the same when it is shown again.
-
 import { voice_seconds_max } from '../shared/chat_voice'
 
-// The strip as it was drawn while recording, kept so it looks the same when it is shown again.
-// It is for the screen only and is never sent. `seconds` says which recording it is of, and
-// its levels are in hundredths, the steps a bar is drawn in.
 export const strip_level_max = 100
 
 export type VoiceStrip = { seconds: number; levels: number[]; pauses: number[] }

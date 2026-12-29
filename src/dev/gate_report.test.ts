@@ -116,7 +116,6 @@ test('a run passes only when it and every job of it passed', () => {
   const mixed = [job('unit', 'success'), job('browser', 'failure')]
   expect(gate_report(run('completed', 'failure', mixed)).exit_code).toBe(1)
   expect(gate_report(run('completed', 'failure', mixed)).text).toContain('1 of 2 jobs')
-  // GitHub's word alone is not taken: a job that did not pass fails the gate.
   expect(gate_report(run('completed', 'success', mixed)).exit_code).toBe(1)
   expect(gate_report(run('completed', 'success', [])).exit_code).toBe(1)
 })
@@ -124,7 +123,6 @@ test('a run passes only when it and every job of it passed', () => {
 test('the wait counts finished jobs only, including when a second wave appears', () => {
   const seen = new Set<string>()
   const jobs = [job('scope', 'success'), job('Mac', 'skipped'), job('unit', null, 'in_progress')]
-  // The initial run can still say queued while later polls have fresh jobs.
   const active = run('queued', null, jobs)
   expect(progress(active, seen)).toEqual(['1 job passed'])
   jobs.push(job('browser', null, 'queued'))
@@ -187,8 +185,6 @@ test('every job announced by the branch must finish even if GitHub calls it gree
   for (const required of web) expect(exit(web.filter((one) => one !== required))).toBe(1)
 })
 
-// Derive the names independently from the actual workflow so a new machine,
-// a missing one or a rename forces a review of the expected set as well.
 test.each(['main', 'branch'])('a green summary needs every machine on %s', (headBranch) => {
   type Machine = { name: string; strategy?: { matrix: Record<string, string[] | string> } }
   const text = readFileSync('.github/workflows/gate.yml', 'utf8')
@@ -239,7 +235,6 @@ test('main passes with Mac jobs only when scope announced Main plan mac-only', (
     const rest = [scope, ...mac.filter((one) => one !== required)]
     expect(gate_report({ ...ok, jobs: rest }).exit_code).toBe(1)
   }
-  // A malformed or missing Main plan step falls back to requiring every Linux + Mac job.
   const bad = {
     ...scope,
     steps: [{ name: 'Main plan mac-only ', status: 'completed', conclusion: 'success' }],
@@ -346,7 +341,6 @@ test('a failed job shows each failure with its own error, then the end of the lo
   expect(failure_lines(journey)).toContain('Error: no')
   const short = [heading, 'Error: no', '##[error]process exited']
   expect(failure_lines(short)).toEqual([...short, ''])
-  // A log of failures without end is cut at six.
   const many = Array.from({ length: 50 }, (_, index) => `(fail) test ${index}`)
   expect(failure_lines(many).filter((line) => line === '').length).toBe(6)
 })

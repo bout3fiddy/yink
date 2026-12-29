@@ -1,6 +1,3 @@
-// At each paint opportunity read the changed ink outline, not merely the dispatched input.
-// The scripted hairpin reverses y; x always advances, so its furthest painted x is an
-// unambiguous longitudinal gate. Spatial error at the turn is measured separately in pixels.
 import type { CDPSession, Page } from '@playwright/test'
 import { performance } from 'node:perf_hooks'
 import { path_sync } from '../src/shared/constants'
@@ -11,7 +8,6 @@ export const starts_x = 260
 export const top = (stroke: number) => 944 + stroke * 9
 export const position = (i: number) => ({
 
-  // Alternate a narrow out-and-back hairpin (1 px lateral advance) and a wider sharp V.
   x: starts_x + Math.floor(i / 32) * 96 + Math.min(16, i % 32) + 5 * Math.max(0, (i % 32) - 16),
   y: 6 * Math.abs((i % 16) - 8) - 48,
 })
@@ -31,8 +27,6 @@ export function pen(cdp: CDPSession, stroke: number, i: number, up = false) {
   })
 }
 
-// Don't wait for the browser to acknowledge one move before sending the next. Otherwise a
-// slower renderer gets a slower input device, and the worst input queue stalls disappear.
 export async function stream(cdp: CDPSession, strokes: number, sustained: number) {
   const start = performance.now()
   const pending: Promise<unknown>[] = []
@@ -53,7 +47,6 @@ export async function stream(cdp: CDPSession, strokes: number, sustained: number
   await Promise.all(pending)
 }
 
-// Instrument only warmup, never measured ink.
 export async function count_geometry(page: Page) {
   const handle = await canvas_editor(page)
 
@@ -86,15 +79,12 @@ export async function count_geometry(page: Page) {
   }
 }
 
-// Observe only this fixture's document pushes, on the test driver, not the renderer. All that
-// survives a measurement is the number in flight and the times of their acknowledgements.
 export function wire_probe(page: Page) {
   const pending = new Map<number, number>()
   const latency: number[] = []
   let recording = false
   let peak = 0
   page.on('websocket', (socket) => {
-    // The drawing's connection, not the one the page's held questions go on.
     if (new URL(socket.url()).pathname !== path_sync) return
 
     socket.on('framesent', ({ payload }) => {
@@ -215,8 +205,6 @@ export async function trace_start(page: Page) {
           stroke.next++
         }
 
-        // Three samples into the return: the two hairpin legs are now 6 px apart. The
-        // outline must actually cover the return leg, not simply have crossed the apex's x.
         while (stroke.turn < stroke.samples.length) {
           const s = stroke.samples[stroke.turn]!
           const local = new DOMPoint(s.x, s.y).matrixTransform(matrix.inverse())

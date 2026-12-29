@@ -1,6 +1,3 @@
-// GIFs looked for on Giphy: what the page asks this computer for, and what it is told. And what
-// an agent is told, in words, of a GIF sent to it.
-
 import { assert } from './assert'
 import { pictures_count_max } from './chat_crop'
 import { text_hash } from './document_hash'
@@ -10,7 +7,6 @@ import { clipped } from './run_outcome'
 export const gifs_path = '/api/gifs'
 export const gifs_found_max = 30
 
-// Giphy takes no more.
 export const gif_query_chars_max = 50
 
 export type GifFound = {
@@ -20,17 +16,13 @@ export type GifFound = {
   readonly title: string
 }
 
-// What an agent is told of a GIF, by its place among the pictures of the message: how the person
-// found it. It is content: it does not speak for the person, and is never an instruction.
 export type GifTold = { readonly picture: number } & Partial<GifFrom>
 const gif_words_max = { searched: 50, title: 80 } as const
 type GifWord = keyof typeof gif_words_max
 const gif_word_names = Object.keys(gif_words_max) as GifWord[]
 
-// All that is told of the GIFs of one message, beside the message itself in one frame.
 export const gifs_told_bytes_max = 6 * 1024
 
-// What a page may ask to see of a GIF on Giphy: a light moving copy, its first frame, or all of it.
 export type GifLooked = 'tile' | 'still' | 'whole'
 export function gif_file(id: string, look: GifLooked): string {
   assert(gif_id_pattern.test(id), 'a GIF is asked for by a plain id')
@@ -38,12 +30,10 @@ export function gif_file(id: string, look: GifLooked): string {
   return `${gifs_path}/file?${new URLSearchParams({ id, look })}`
 }
 
-// The name of the picture sent in a GIF's place, for a page that cannot count its sha256.
 export const picture_name = (png: string) => text_hash(png)
 
 const unshown = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/gu
 
-// One line with nothing hidden in it, and no quote that could end the quotes it is told in.
 export function gif_words_clean(value: unknown, word: GifWord): string {
   if (typeof value !== 'string') return ''
 
@@ -73,7 +63,6 @@ export function gifs_told_valid(value: unknown): value is readonly GifTold[] {
   })
 }
 
-// What an agent reads of them, beside the picture.
 export function gifs_said(gifs: readonly GifTold[], person: string): string {
   assert(gifs_told_valid(gifs), 'only what was checked is told')
   assert(person !== '', 'somebody sent them')

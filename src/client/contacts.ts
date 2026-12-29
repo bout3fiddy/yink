@@ -1,29 +1,11 @@
-// Every finger, Pencil tip and mouse button on the page, kept in one place. A browser does not
-// always say when a contact ends: a pointer-up is lost when the Pencil lifts over a sheet, when
-// the page is hidden mid-stroke, when capture moves. Each part of the board that needed to
-// know used to keep its own idea of what was down and its own repair for a lost lift. Now
-// there is one list, one set of rules for ending a contact, and everything else is told.
-//
-//   - A contact ends on its lift, on a cancel, or when capture is lost with nothing pressed.
-//   - A new primary contact of a type ends every earlier contact of that type: a second
-//     "first finger" proves the first one's lift was lost.
-//   - Losing the window (a blur of a page not framed, a hidden or unloading page) ends them all.
-//   - Each contact that began is reported ended exactly once, with why.
-//
-// `contacts_step` is the rule, as a pure function. `contacts_listen` feeds it the window's
-// pointer events and tells its listeners.
-
 import { assert } from '../shared/assert'
 
-// A tap: one contact alone on the page, lifted soon, where it went down.
 export const tap_slop_px = 8
 export const tap_duration_ms_max = 500
 
-// More simultaneous contacts than hands have. Past it the oldest is ended, never kept.
 export const contacts_live_max = 16
 
 export type Contact = {
-  // Unique for the page's life, unlike a pointer id, which the browser reuses.
   readonly serial: number
   readonly id: number
   readonly type: string
@@ -34,7 +16,6 @@ export type Contact = {
   readonly at_ms: number
   readonly target: unknown
 
-  // Nothing else was down when it began, and nothing else has gone down since.
   readonly alone: boolean
   readonly moved: boolean
 }
@@ -71,7 +52,6 @@ export type Ending = {
   readonly contact: Contact
   readonly reason: EndReason
 
-  // Lifted as a tap. Where, on what, and when it lifted, when it lifted at all.
   readonly tap: boolean
   readonly x: number
   readonly y: number
@@ -101,7 +81,6 @@ function down(
   event: ContactEvent & { kind: 'down' },
   video_active: boolean,
 ): ContactsStep {
-  // The same pointer going down again, or a new first contact of its type, proves a lost lift.
   const stale = (contact: Contact) =>
     contact.id === event.id || (event.primary && contact.type === event.type)
   const ended = state.live.filter(stale).map((contact) => ending(contact, 'superseded'))
@@ -165,7 +144,6 @@ export function contacts_step(
     return { state: { ...state, live }, began: null, ended: [ending(contact, 'cancel')] }
   }
 
-  // Once it has left where it went down it is a drag, even if it comes back.
   if (contact.moved || !far(contact, event.x, event.y)) return { state, began: null, ended: [] }
 
   const live = state.live.map((candidate) =>
@@ -212,7 +190,6 @@ function feed(event: ContactEvent): void {
   const step = contacts_step(state, event, video_live.length > 0)
   state = step.state
 
-  // Told in the order it happened: what a new contact ended, then the contact itself.
   for (const ended of step.ended) {
     for (const listener of [...listeners]) listener.ended?.(ended)
   }
@@ -230,8 +207,6 @@ function window_listen(): () => void {
 
   on('pointerdown', (event) => {
     const { pointerId: id, pointerType: type, isPrimary: primary, button, target } = event
-    // A full-screen player's buttons can lie over the very shape that started the film.
-    // Keep them out of canvas listeners, but still count them against a lone finger tap.
     if (target instanceof HTMLVideoElement) {
       video_down(id, type, primary)
       return
@@ -254,7 +229,6 @@ function window_listen(): () => void {
     feed({ kind: 'cancel', id: event.pointerId })
   })
 
-  // Capture can transfer while still down, as when the canvas takes the Pencil from a sheet.
   on('lostpointercapture', (event) => {
     if (event.buttons === 0) {
       video_end(event.pointerId)
@@ -266,17 +240,12 @@ function window_listen(): () => void {
     feed({ kind: 'reset' })
   }
 
-  // A framed page loses the focus to the page around it while a press goes on, and its pointer
-  // events still come: Chrome moves the focus at a mouse move once a script's sandbox, a frame
-  // run apart, is in it. A lift lost there is ended by the next contact of its type.
   if (window.parent === window) window.addEventListener('blur', reset, { signal: events.signal })
   window.addEventListener('pagehide', reset, options)
   document.addEventListener('visibilitychange', reset, options)
   return () => events.abort()
 }
 
-// Tells `listener` of every contact that begins and ends, until the returned stop is called.
-// The window is listened to while anyone is.
 export function contacts_listen(listener: ContactsListener): () => void {
   assert(!listeners.has(listener), 'a listener listens once')
   listeners.add(listener)
@@ -294,13 +263,10 @@ export function contacts_listen(listener: ContactsListener): () => void {
   }
 }
 
-// A hold timer must check the latest contact, including any intervening move or pinch.
 export function contact_still(serial: number): boolean {
   return state.live.some((one) => one.serial === serial && one.alone && !one.moved)
 }
 
-// Whether a single touch contact is alone across every tracked pointer type and has not moved
-// past tap slop (regardless of whether touch.identifier and pointerId match).
 export function contact_touch_alone(): boolean {
   if (video_live.length > 0) return false
   if (state.live.length === 0) return true
@@ -308,22 +274,15 @@ export function contact_touch_alone(): boolean {
   return state.live.length === 1 && touch.type === 'touch' && touch.alone && !touch.moved
 }
 
-// Advances whenever an ignored video pointer starts so touch fallback notices mid-touch presses.
 export function contact_video_serial(): number {
   return video_serial
 }
 
-// Chromium can deliver both pointer events to a button after drawing or
-// cropping, then omit the compatibility click. Complete a single touch on
-// its original button at lift and suppress the duplicate browser action.
-// Keep native mouse, keyboard and Pencil clicks.
 let tap_clicking = false
 let tap_at_ms: number | null = null
 export const button_tap_clicking = () => tap_clicking
 export const button_tap_started_ms = () => tap_at_ms
 
-// A synthetic replay of a held pointer/touch click carries detail 0: mark it while it runs so
-// touch recovery sees its activation without mistaking keyboard clicks.
 export function button_tap_click(click: () => void, at_ms?: number): void {
   const prev = tap_clicking
   const prev_at_ms = tap_at_ms
@@ -347,8 +306,6 @@ export function contact_touch_note(): void {
 let recovering_click: number | null = null
 export const touch_recovery_clicking = () => recovering_click
 
-// Mark a delayed touch-recovery synthetic click while it runs so cached Home can tell it apart
-// from a keyboard activation and avoid replacing a newer held press.
 export function touch_recovery_click(click: () => void, serial: number): void {
   const prev = recovering_click
   recovering_click = serial
@@ -369,7 +326,6 @@ function inert_within(button: HTMLElement): boolean {
 export function button_taps(root: HTMLElement) {
   type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLElement; at_ms: number }
   const idle: Tap = { phase: 'idle' }
-  // A word in a sentence is a button too, though not a <button> (button.tsx).
   const pressed = 'button, [data-kind="word"]'
   let tap_state: Tap = idle
   const stop = contacts_listen({
@@ -402,11 +358,6 @@ export function button_taps(root: HTMLElement) {
   }
 }
 
-// The iPhone gives no click for most presses beside a field with its keyboard open, and none of
-// the ways above make good a press held longer than a tap, or that rolled under the thumb. So a
-// button that must never be pressed twice is pressed by the lift itself, however long it took,
-// if the finger is still about where it came down or over the button. The field is left as the
-// browser's own press would leave it.
 export const lift_slack_px = 24
 
 let touch_epoch = 0

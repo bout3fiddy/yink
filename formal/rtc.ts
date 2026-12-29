@@ -1,4 +1,3 @@
-// Compare every edge and its effect to the same Rust reducer as the peer.
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { graph } from './edges'

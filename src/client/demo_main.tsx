@@ -1,6 +1,3 @@
-// The page of a board kept as a file (`demo_page.tsx`): `demo.html?board=<name>` opens the one
-// in `boards/<name>/` beside the page. It needs no Mac, and speaks to none.
-
 import './app_styles'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

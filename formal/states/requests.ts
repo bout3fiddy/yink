@@ -1,6 +1,4 @@
-// Requests, answers and local receivers. See README.md for the event and state conventions.
 export const requests = {
-  // Exposure and claim
   Q01: {
     source: 'src/server/board_events.ts',
     initial: 'fresh',
@@ -17,7 +15,6 @@ export const requests = {
       ended: {},
     },
   },
-  // Reason for termination
   Q03: {
     source: 'src/server/board_events.ts',
     initial: 'open',
@@ -38,7 +35,6 @@ export const requests = {
       failed: {},
     },
   },
-  // Submission identity and retention
   Q04: {
     source: 'src/server/board_events.ts',
     initial: 'unseen',
@@ -49,7 +45,6 @@ export const requests = {
       expired: { retry: 'expired' },
     },
   },
-  // Partial answer and progress
   Q05: {
     source: 'src/server/board_events.ts',
     initial: 'working',
@@ -60,7 +55,6 @@ export const requests = {
       ended: {},
     },
   },
-  // Permission question
   Q06: {
     source: 'src/server/board_events.ts',
     initial: 'absent',
@@ -71,7 +65,6 @@ export const requests = {
       ended: {},
     },
   },
-  // Review after retention
   Q07: {
     source: 'src/server/board_events.ts',
     initial: 'open',
@@ -84,7 +77,6 @@ export const requests = {
       hidden: {},
     },
   },
-  // Agent-to-agent wait graph
   Q08: {
     source: 'src/server/http_whiteboard.ts',
     initial: 'free',
@@ -93,7 +85,6 @@ export const requests = {
       waiting: { answer: 'free', leave: 'free' },
     },
   },
-  // Listener lease and presence
   Q09: {
     source: 'src/server/board_registry.ts',
     initial: 'detached',
@@ -103,7 +94,6 @@ export const requests = {
       sleeping: { wake: 'awake', detach: 'detached', replace: 'awake' },
     },
   },
-  // Listener demand and replay
   Q10: {
     source: 'src/server/request_listener.ts',
     initial: 'open',
@@ -113,7 +103,6 @@ export const requests = {
       closed: {},
     },
   },
-  // Receiver reservation
   Q11: {
     source: 'src/server/board_wake.ts',
     initial: 'disabled',
@@ -125,7 +114,6 @@ export const requests = {
       retiring: { finish: 'disabled' },
     },
   },
-  // Receiver dispatch and uncertainty
   Q12: {
     source: 'src/server/board_wake.ts',
     initial: 'scheduled',
@@ -137,7 +125,6 @@ export const requests = {
       settled: {},
     },
   },
-  // Piped CLI answer
   Q13: {
     source: 'src/cli/whiteboard_stream.ts',
     initial: 'receiving',
@@ -151,7 +138,6 @@ export const requests = {
       rejected: {},
     },
   },
-  // Receiver send boundary
   Q14: {
     source: 'src/server/local_wake.ts',
     initial: 'connecting',
@@ -165,7 +151,6 @@ export const requests = {
       finished: {},
     },
   },
-  // Agent CLI waiting for another agent
   Q15: {
     source: 'src/cli/whiteboard_commands.ts',
     initial: 'new',

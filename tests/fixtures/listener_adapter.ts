@@ -1,6 +1,5 @@
 import { stream_frame_bytes_max } from '../../src/shared/request_stream'
 
-// A test host that wakes on child exit. Only preserve a newline-terminated frame and never ACK.
 const cli = Bun.spawn([process.execPath, ...process.argv.slice(2)], {
   stdin: 'ignore',
   stdout: 'pipe',

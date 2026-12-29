@@ -1,11 +1,3 @@
-// Workflows: recipes an agent wrote, each run once on its own as an ordinary request on its
-// board, reporting back through the request's answer and steps. A run starts when someone plays
-// it, the person or an agent, and on its schedule if it has one. Pure; the host keeps the state
-// in one file (server/workflow_store.ts). See formal/Workflows.md.
-//
-// A run is decided before it starts: written `starting` with its own request id, then queued,
-// then `started`. One run per workflow and key, whoever plays it.
-
 import { assert } from './assert'
 import { board_id_pattern, text_shows_words } from './board_session'
 import { effort_valid, model_pattern, type Effort } from './agent_models'
@@ -24,7 +16,6 @@ export const path_workflows = '/api/workflows'
 
 export const workflows_count_max = 32
 
-// A workflow's panel keeps its latest chats; one let go stays in the board's own chat.
 export const workflow_chats_max = 8
 export const workflow_runs_max = 64
 export const run_cause_length_max = 69
@@ -64,33 +55,21 @@ export type Workflow = {
   readonly board: string
   readonly recipe: string
 
-  // Played by hand always; on this schedule too when it has one.
   readonly schedule: Schedule | null
   readonly schedule_extra?: ScheduleExtra
   readonly created_at_ms: number
 
-  // The model and level its runs use, each by a fresh agent of that kind started for the run.
-  // Every workflow has one; none is an older file's, given the default when the workflows open
-  // and run until then by the default agent at its own model. Never the board's agents.
   readonly thinking?: WorkflowThinking | null
 
-  // One fallback model and level tried when the primary model cannot start or take the run.
-  // Never the same agent and model as `thinking`.
   readonly fallback?: WorkflowThinking | null
 
-  // The chats begun from its Edit and Investigate panel, oldest first, each by the id of the
-  // agent that began it. The panel shows these of the board's chats, and no others.
   readonly chats?: readonly string[]
 
-  // What done means for it, in a line, as its agent wrote it: shown where the person chooses
-  // that it runs until it is done, and told to each run.
   readonly done_means?: string
   readonly retired_causes?: readonly string[]
   readonly request_key?: string
 }
 
-// What an agent started from a workflow's Edit or Investigate panel is for: that workflow, and
-// for Investigate the run it asks about.
 export type WorkflowAbout = { readonly workflow: string; readonly run?: string }
 
 export function workflow_about_valid(value: unknown): value is WorkflowAbout {
@@ -105,8 +84,6 @@ export function workflow_about_valid(value: unknown): value is WorkflowAbout {
   )
 }
 
-// One of this computer's agents (as agents.toml names it), a model it offers and, if chosen, a
-// level that model offers.
 export type WorkflowThinking = {
   readonly agent: string
   readonly model: string
@@ -115,7 +92,6 @@ export type WorkflowThinking = {
 
 export type RunPhase = 'starting' | 'started' | 'ended'
 
-// Who started a run: the person, an agent by its name, or the schedule.
 export type RunBy =
   | { readonly kind: 'person' }
   | { readonly kind: 'agent'; readonly name: string }
@@ -127,14 +103,12 @@ export type Run = {
   readonly board: string
   readonly request_id: string
 
-  // What started it: a play's key, or a due time. One run per cause and workflow.
   readonly cause: string
   readonly by: RunBy
   readonly phase: RunPhase
   readonly started_at_ms: number
   readonly outcome: RunOutcome | null
 
-  // The agent started for it that took it, by its name on the board; none until taken.
   readonly agent?: string
 
   readonly event_id?: string
@@ -145,7 +119,6 @@ export const event_id_pattern = /^[0-9a-f-]{36}$/u
 export type WorkflowState = {
   readonly version: number
 
-  // The reader's place in the board event stream, saved with the runs it ended.
   readonly cursor: number
   readonly stream_epoch?: string
   readonly workflows: readonly Workflow[]
@@ -163,7 +136,6 @@ export type WorkflowChange =
     }
   | { readonly ok: false; readonly code: WorkflowRefusal; readonly message: string }
 
-// Adding always answers with the workflow it added.
 export type WorkflowAddChange =
   | {
       readonly ok: true
@@ -208,7 +180,6 @@ export function workflow_recipe_clean(value: unknown): string | null {
   return fits && request_text_valid(recipe) && text_shows_words(recipe) ? recipe : null
 }
 
-// What done means, or why it is done: one short line.
 export function workflow_done_clean(value: unknown): string | null {
   if (typeof value !== 'string') return null
 
@@ -330,17 +301,13 @@ export type WorkflowEdit = {
   readonly recipe?: string
   readonly done_means?: string
 
-  // A schedule: its settings, and whether it is on. Off, it keeps its settings.
   readonly schedule?: Schedule
 
-  // Another model and level. Null is never asked: a workflow always has a model.
   readonly thinking?: WorkflowThinking | null
 
-  // One fallback model and level, or null to turn fallback off.
   readonly fallback?: WorkflowThinking | null
 }
 
-// A workflow changed: its words, or its schedule set, switched on or switched off.
 export function workflow_change(state: WorkflowState, id: string, edit: WorkflowEdit) {
   const prior = state.workflows.find((w) => w.id === id)
 
@@ -358,8 +325,6 @@ export function workflow_change(state: WorkflowState, id: string, edit: Workflow
     return refused('invalid', 'Fallback must be a different model than the primary model.')
   }
 
-  // What is left out, or given as undefined, stays as it was.
-  // If changing primary matches the kept fallback, clear fallback so they stay distinct.
   const given = Object.entries(edit).filter(([, value]) => value !== undefined)
   const merged: Workflow = { ...prior, ...Object.fromEntries(given) }
   const workflow: Workflow =
@@ -373,8 +338,6 @@ export function workflow_change(state: WorkflowState, id: string, edit: Workflow
   return { ok: true as const, state: next, workflow }
 }
 
-// The agent of a run says the work is done: nothing runs on the schedule from then. Said again,
-// what was said first stands. One that does not run until it is done is not ended by its agent.
 export function workflow_done(state: WorkflowState, id: string, why: string, now_ms: number) {
   assert(workflow_done_clean(why) === why, 'why it is done is a clean line')
   const prior = state.workflows.find((w) => w.id === id)
@@ -397,8 +360,6 @@ export function workflow_done(state: WorkflowState, id: string, why: string, now
   return { ok: true as const, state: next, workflow }
 }
 
-// A chat begun from a workflow's panel, by the id of the agent that began it, kept with the
-// workflow, the oldest let go past the bound. One kept already changes nothing.
 export function workflow_chat_add(state: WorkflowState, id: string, chat: string): WorkflowChange {
   assert(member_label_valid(chat), 'a chat is named by the id of the agent that began it')
   const prior = state.workflows.find((w) => w.id === id)
@@ -429,7 +390,6 @@ export function workflow_remove(state: WorkflowState, id: string): WorkflowChang
   return { ok: true, state: next }
 }
 
-// A board removed takes its workflows and their runs with it.
 export function workflows_board_removed(state: WorkflowState, board: string): WorkflowState {
   assert(board_id_pattern.test(board), 'a board removed is named by its id')
   const workflows = state.workflows.filter((w) => w.board !== board)
@@ -445,8 +405,6 @@ export function workflows_board_removed(state: WorkflowState, board: string): Wo
   return next
 }
 
-// What a run is told of a workflow that runs until it is done: what done means, and how to end
-// it. Nothing where it has another end, or has ended.
 function done_said(workflow: Workflow): string {
   const done = workflow.schedule?.done
   const means = workflow.done_means ?? 'everything the recipe asks for is done'
@@ -462,7 +420,6 @@ function done_said(workflow: Workflow): string {
   ].join(' ')
 }
 
-// The request a run asks of its board: the recipe, run once.
 export function workflow_request_text(workflow: Workflow): string {
   const head = `Run the workflow ${workflow.name} once, on your own, and report back.`
   const text = `${head}\n\n${workflow.recipe}${done_said(workflow)}`

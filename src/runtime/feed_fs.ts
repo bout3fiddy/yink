@@ -1,5 +1,3 @@
-// Filesystem helpers for read-only SQLite feed discovery and watching (runtime boundary).
-
 import fs from 'node:fs'
 
 export type FeedFileSig = {

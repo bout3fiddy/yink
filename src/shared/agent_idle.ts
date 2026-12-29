@@ -1,12 +1,7 @@
-// Pure idle lifecycle policy for board agents: helper shedding, thinker hibernation, and safe
-// retirement. No clock or process state lives here: callers pass measurements and timestamps in,
-// and get back a deterministic verdict and action.
-
 import { assert } from './assert'
 import { member_chat, member_id_valid, type BoardMember } from './board_member'
 import { board_id_pattern } from './board_session'
 
-// Default backend idle thresholds (all invisible to the person on the board).
 export const hearer_idle_ms_default = 5 * 60_000
 export const helper_idle_ms_default = 10 * 60_000
 export const hibernate_idle_ms_default = 30 * 60_000
@@ -16,7 +11,6 @@ export const unread_stale_ms_default = 7 * 24 * 60 * 60_000
 export const daemon_gone_ms_default = 5 * 60_000
 export const idle_tick_ms_default = 60_000
 
-// Warm and keep floors across all boards so not everything dies after a quiet stretch.
 export const warm_agents_min = 3
 export const kept_agents_min = 5
 
@@ -36,7 +30,6 @@ export const idle_policy_default: IdlePolicy = {
   unread_stale_ms: unread_stale_ms_default,
 }
 
-// One listening agent as the server summarizes it for recency ranking and safety checks.
 export type AgentActivity = {
   readonly board: string
   readonly member: string
@@ -48,7 +41,6 @@ export type AgentActivity = {
   readonly unread_age_ms?: number
 }
 
-// What the server tells one agent about its standing across all boards.
 export type IdleVerdict = {
   readonly board_open: boolean
   readonly busy: boolean
@@ -78,8 +70,6 @@ export type IdleMessage = {
   readonly author?: { readonly id: string }
 }
 
-// Derive one agent's activity and safety flags directly from its board's events, messages,
-// connected viewers, and read marks.
 export function agent_activity(input: {
   readonly board: string
   readonly member: BoardMember
@@ -149,7 +139,6 @@ export function agent_activity(input: {
   }
 }
 
-// Rank all listening agents across boards, newest first, and return one agent's verdict.
 export function idle_verdict_for(
   all: readonly AgentActivity[],
   board: string,
@@ -224,7 +213,6 @@ export type IdleHostState = {
 
 export type IdleDecision = 'keep' | 'hibernate' | 'retire'
 
-// Decide whether a locally idle agent should stay as is, hibernate its thinker, or retire.
 export function idle_decide(
   state: IdleHostState,
   policy: IdlePolicy = idle_policy_default,

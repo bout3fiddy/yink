@@ -1,6 +1,3 @@
-// Yink as it is installed on a simulated computer: the folders and links a release leaves, the
-// command on the person's PATH, and the programs of the system that Yink asks things of.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../../shared/assert'
@@ -20,27 +17,19 @@ import { version, older, version_after } from './version'
 export type Packs = {
   readonly command: Pack
   readonly picture_thread: Pack
-  // This source as it is installed, and other releases.
   readonly releases: Releases
-  // A page of Yink that draws, without a screen.
   readonly pen: Pack
-  // The whole page, and the document it is drawn in.
   readonly page: PagePack
-  // What Yink runs elsewhere, and the part of a page by which it reaches the board from there.
   readonly handshake: Pack
   readonly names: Pack
   readonly roads: Pack
-  // The page of each release there is, as it is published.
   readonly apps: readonly AppPacked[]
 }
 
-// The names the part of a page finds besides those of any program.
 const page_names = [
   'window', 'document', 'navigator', 'RTCPeerConnection', 'localStorage', 'sessionStorage',
 ] as const
 
-// Everything Yink is packed into, as plain texts. To make them takes seconds: of several processes
-// that share the runs, one makes them and gives them to the others.
 export type Texts = {
   readonly programs: Readonly<Record<PackName, string>>
   readonly pen: string
@@ -79,9 +68,7 @@ export async function packs_of({ programs, pen, page }: Texts): Promise<Packs> {
 export const packs_make = async (overlay?: Overlay, instrument?: Instrument): Promise<Packs> =>
   packs_of(await texts_make(overlay, instrument))
 
-// Where people find the board.
 export const port = 7357
-// What may run it. The installer takes Node where the computer has it, and Bun otherwise.
 const runtimes = { node: '/opt/homebrew/bin/node', bun: '/opt/homebrew/bin/bun' } as const
 
 export function runtime_install(
@@ -96,7 +83,6 @@ export function runtime_file(computer: Computer): string {
   return file
 }
 
-// Runs the command line of the install the program's first word names.
 export function yink_run(program: Program, packs: Packs): void {
   const { computer, options } = program
   const file = options.argv[1]
@@ -121,11 +107,9 @@ export function yink_run(program: Program, packs: Packs): void {
 export type Install = {
   readonly home: string
   readonly data: string
-  // The file the installer has the runtime run, by the name it calls it.
   readonly entry: string
 }
 
-// Which release lies in a folder.
 export function version_in(computer: Computer, folder: string): string | null {
   const text = computer.files.text(`${folder}/package.json`)
   return text === null ? null : (JSON.parse(text) as { version: string }).version
@@ -133,7 +117,6 @@ export function version_in(computer: Computer, folder: string): string | null {
 
 const helper = 'yink-rtc'
 
-// More than the updates there are in a run.
 const nexts_max = 20
 function numbers_next(): string[] {
   const found = [version_after(version)]
@@ -142,9 +125,7 @@ function numbers_next(): string[] {
 }
 
 function page_files(releases: Releases, number: string): [string, string][] {
-  // The build names the page's files in it (vite.config.ts), and the styles by what is in them.
   const [app, styles] = [`assets/index-${number}.js`, `assets/index-${number}.css`]
-  // One to come has the page of this source.
   const own = older(version, number) ? version : number
   const { page: written, worker } = releases.get(own)
   const page = written.replace('/src/client/main.ts', `/${app}`)
@@ -156,7 +137,6 @@ function page_files(releases: Releases, number: string): [string, string][] {
   ]
 }
 
-// The files of a release, by their names in its folder, and what each may be used for.
 export function release_files(packs: Packs, number: string): [string, string, number][] {
   const plain: [string, string][] = [
     ['package.json', `${JSON.stringify({ name: 'yink', version: number })}\n`],
@@ -176,7 +156,6 @@ export function yink_install(computer: Computer, packs: Packs, number = version)
   const { files } = computer
   const home = `${computer.home}/.tldraw-sync`
   const data = `${home}/data`
-  // Those up to 1.13.0 lie in the folder itself. Later ones have one each, and a link to it.
   const flat = number.startsWith('1.')
   const release = `releases/${number}.a1B2c3`
   for (const [name, contents, mode] of release_files(packs, number)) {
@@ -208,7 +187,6 @@ export function yink_install(computer: Computer, packs: Packs, number = version)
 export const settings_of = (home: string, port: number) =>
   `${JSON.stringify({ BOARD_DATA_DIR: `${home}/data`, YINK_PORT: String(port) })}\n`
 
-// What the system's own programs say. Each fails now and then, as they do in life.
 function system_install(computer: Computer): void {
   const { host } = computer
   computer.install('/usr/sbin/scutil', {

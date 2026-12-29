@@ -18,33 +18,24 @@ import { Button } from './button'
 type Props = {
   session: BoardSession
 
-  // The board on screen's own actions, offered by its page; empty for every other board.
   extra: readonly BoardMenuItem[]
 
-  // Whether the menu is open, and asking to open or close it: the list keeps one open at most.
   open: boolean
   onOpen(open: boolean): void
 
-  // The board's link, which the focus goes back to as the menu is put away.
   link: RefObject<HTMLAnchorElement>
   onRename(): void
   onRemove(id: string): void
   onError(): void
   onExtra(): void
 
-  // The row itself: the board's link and what waits on it.
   children: ReactNode
 }
 
-// The sheets a board's menu opens over the page. Its end is asked in a dialog of its own.
 const sheets = {
   prompt: BoardPrompt,
 }
 
-// A board's row, and its menu under it. The row carries no button for the menu: it is the
-// row's second thing, brought by a hold, a right-click or Shift+F10 (see rail_drag), and a
-// screen reader finds it at a button only it is given. A plain or modifier click on the link
-// still opens the board.
 export function BoardActions(props: Props) {
   const { session, extra, open, onOpen, link, onRename, onRemove, onError, onExtra } = props
   const [asking, asking_set] = useState<'prompt' | null>(null)
@@ -127,16 +118,12 @@ function extra_run(
     link.current?.focus({ preventScroll: true })
 }
 
-// What the board asks before a board is deleted.
 const board_delete_said = (session: BoardSession) => ({
   title: `Delete “${board_label(session)}”?`,
   said: 'This deletes the board and its contents. It cannot be undone.',
   action: 'Delete board',
 })
 
-// Deletes a confirmed board: busy while the board answers, then focus goes where the row was.
-// `ending` is the board as it stood when its end was asked about. The list goes on changing
-// under the question, and what is deleted is the name the person read: renamed since, it is kept.
 function use_board_delete(
   link: RefObject<HTMLAnchorElement>,
   onRemove: (id: string) => void,
@@ -159,7 +146,6 @@ function use_board_delete(
   return { busy, ending, ending_set, remove }
 }
 
-// Once React removes the row, restore keyboard focus without stealing it from a new choice.
 function restore_focus(rail: HTMLElement | null | undefined, row: HTMLAnchorElement | null) {
   window.requestAnimationFrame(() => {
     if (document.activeElement !== document.body) return
@@ -170,7 +156,6 @@ function restore_focus(rail: HTMLElement | null | undefined, row: HTMLAnchorElem
   })
 }
 
-// What a board's menu offers of its own: its name, its words to its agents, its end.
 type MenuAction = 'rename' | 'prompt' | 'delete'
 
 type MenuProps = {
@@ -221,9 +206,6 @@ function ActionMenu(props: MenuProps) {
   )
 }
 
-// Each time a menu opens, even turning back as it folds away, it takes the focus, and the list
-// it opens in follows it into sight as it grows. The focus scrolls nothing itself: the last
-// board's menu opened below the list's foot, out of sight, and the person could not reach it.
 export function use_menu_focus(menu: RefObject<HTMLDivElement>, open: boolean): void {
   useEffect(() => {
     const element = menu.current
@@ -235,8 +217,6 @@ export function use_menu_focus(menu: RefObject<HTMLDivElement>, open: boolean): 
   }, [menu, open])
 }
 
-// A press or a focus anywhere but the menu and its button closes the menu. A null menu is
-// one that is not open.
 export function use_menu_outside(
   menu: RefObject<HTMLDivElement> | null,
   trigger: RefObject<HTMLButtonElement>,

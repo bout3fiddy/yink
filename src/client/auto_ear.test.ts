@@ -25,7 +25,6 @@ afterEach(() => {
   saved.clear()
 })
 
-// A sheet opened over a board and closed again: what was said in it is not the board's to send.
 test('a chat closed over another takes what was said in it along', () => {
   const [loud, quiet] = [Array<number>(20).fill(0.6), Array<number>(40).fill(0.01)]
   const board = chat_scope('board', time)
@@ -45,7 +44,6 @@ test('a chat closed over another takes what was said in it along', () => {
   board.close()
 })
 
-// Safari may suspend the sound of a page sent to the back. Each microphone still tapped is woken.
 test('a chat closed over another leaves the one underneath able to wake its sound', async () => {
   const contexts: { state: string; resumes: number }[] = []
   class Context {
@@ -91,8 +89,6 @@ test('a chat closed over another leaves the one underneath able to wake its soun
   board.close()
 })
 
-// A board's recording goes on under a sheet's. Closed, the sheet leaves the board hearing its own
-// microphone again, not the sheet's finished loudness (Ear's Audible).
 test('a chat closed over another leaves the recording underneath heard', () => {
   const levels = Array<number>(20).fill(0.6)
   const board = chat_scope('board', time)
@@ -112,8 +108,6 @@ test('a chat closed over another leaves the recording underneath heard', () => {
   board.close()
 })
 
-// A microphone healed in the place of another, also under a sheet, goes on where it was: what
-// was already sent is not heard again.
 test('a healed microphone keeps what was sent', () => {
   const levels = Array<number>(20).fill(0.6)
   const board = chat_scope('board', time)
@@ -133,8 +127,6 @@ test('a healed microphone keeps what was sent', () => {
   board.close()
 })
 
-// A board's take begun again under a sheet, as auto-send's turn does, is the board's own
-// recording: closing the sheet leaves it heard (#66, Ear's Audible).
 test('a recording begun again under a sheet is heard once the sheet closes', () => {
   const board = chat_scope('board', time)
   const board_ear = board.auto_send(null).ear

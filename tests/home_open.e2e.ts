@@ -1,7 +1,3 @@
-// bun run build && bunx playwright test tests/home_open.e2e.ts
-// The app opened again, as from its icon: Home is on the screen from the device itself, before
-// the app's script runs and with no network at all. A newer build takes its place, and a device
-// the computer turns away is emptied. The rules are formal/KeptPage.tla's.
 import { canvas_editor } from './canvas_editor'
 import { expect, test, type Page } from './journey'
 import { first_visit, paired, weather } from './paired_host'
@@ -14,7 +10,6 @@ it('Home opens whole with no network, before the app runs, and a board opens fro
   await run.tell('away')
   const page = await context.newPage()
 
-  // What the page shows as its own first script begins, with the app still to be fetched.
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
       const shown = document.querySelector('.lines__weather')?.textContent ?? null
@@ -26,14 +21,11 @@ it('Home opens whole with no network, before the app runs, and a board opens fro
       if (had === undefined) Object.assign(window, { home_gone: false })
     }).observe(document, { childList: true, subtree: true })
   })
-  // As the icon opens it: by the address it was saved from, its code with it.
   await page.goto(`${host.handshake}/?device=${host.code}`)
   expect(await page.evaluate(() => (window as { first_shown?: string }).first_shown)).toBeTruthy()
   await expect(page.locator('html')).toHaveAttribute('data-home-kept', '')
   await expect(weather(page)).toBeVisible()
 
-  // The app itself takes over from the picture, still with no network.
-  // A press on the picture itself, at the first moment there is one, is the app's to answer.
   await page.getByRole('button', { name: /^Boards/ }).tap()
   await expect(page.locator('.rail__link').first()).toBeVisible()
 
@@ -42,7 +34,6 @@ it('Home opens whole with no network, before the app runs, and a board opens fro
   await page.locator('.rail__link').first().tap()
   await expect(page.locator('.tl-canvas')).toBeVisible()
   await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
-  // The canvas's rules come before the app's own, as they were written to.
   const first = await page.evaluate(() => {
     const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
     return links.map((link) => link.href.includes('/tldraw-'))
@@ -77,7 +68,6 @@ it('a board the device has not heard of is looked for, not called missing', asyn
   expect(await page.evaluate(() => 'called_missing' in window)).toBe(false)
 })
 
-// The kept page as an older build's would be.
 const older = (page: Page) =>
   page.evaluate(async () => {
     const cache = await caches.open('yink-app-1')
@@ -100,7 +90,6 @@ it('a newer build takes the place of the kept one', async ({ run }) => {
   await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
 })
 
-// Put away for a minute and come back to, as the browser tells the page of it.
 const come_back = (page: Page) =>
   page.evaluate(() => {
     const seen = (now: 'hidden' | 'visible') => {
@@ -113,13 +102,11 @@ const come_back = (page: Page) =>
     seen('visible')
   })
 
-// The strokes the computer has not answered for.
 const unsent = () => {
   const { tlsync } = window as unknown as { tlsync: { speculativeChanges: { added: object } } }
   return Object.keys(tlsync.speculativeChanges.added).length
 }
 
-// Loaded anew, a page has lost this mark.
 const marked = (page: Page) => page.evaluate(() => 'same_page' in window)
 const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { same_page: true }))
 
@@ -135,20 +122,16 @@ it('a page left open takes a newer build when come back to, and loses no stroke 
   await page.locator('.tl-canvas').tap({ position: { x: 200, y: 500 } })
   await mark(page)
 
-  // The computer is started again as a newer build. The page in hand stays as it is.
   await run.tell('newer')
   const editor = await canvas_editor(page)
   const stroke = (id: string) =>
     editor.evaluate(async (each, name) => {
       each.createShape({ id: `shape:${name}` as never, type: 'geo', x: 40, y: 200 })
-      // The sync library is told of it on the next frame.
       for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
     }, id)
   await stroke('sent')
   await expect.poll(() => page.evaluate(unsent)).toBe(0)
 
-  // One drawn with no way to the computer is only on this page: it is not taken away.
-  // Coming back makes the connection again, so here its answer is not heard.
   await page.evaluate(() => {
     const { tlsync } = window as unknown as { tlsync: Record<string, unknown> }
     Object.assign(tlsync, { isConnectedToRoom: false, didReconnect: () => undefined })
@@ -162,7 +145,6 @@ it('a page left open takes a newer build when come back to, and loses no stroke 
   await page.waitForTimeout(1500)
   expect(await marked(page)).toBe(true)
 
-  // Sent once there is a way again, and only then is the page the newer one, strokes and all.
   await page.evaluate(() => {
     type Client = { didReconnect?: unknown; resetConnection(hard: boolean): void }
     const { tlsync } = window as unknown as { tlsync: Client }

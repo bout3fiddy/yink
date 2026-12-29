@@ -1,7 +1,3 @@
-// Cross-platform sandboxing, URL/SSRF validation, and binary discovery for Blood Browser.
-// Supports macOS (sandbox-exec) and Linux (bubblewrap / bwrap) with cleared environments so
-// untrusted web pages cannot read host files, environment secrets, or loopback services.
-
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -16,7 +12,6 @@ export type SpawnSpec = {
   readonly args: readonly string[]
   readonly env: Record<string, string>
   readonly sandbox: SandboxKind
-  // Optional profile path created inside scratch_dir (macOS sandbox-exec).
   readonly profile_path?: string
 }
 
@@ -47,8 +42,6 @@ export function platform_current(raw: NodeJS.Platform = process.platform): WebPl
   return 'other'
 }
 
-// Rejects non-HTTP(S) schemes, embedded credentials, loopback, link-local, and RFC1918/ULA IPs
-// before spawning the browser (defense in depth on top of blood-browser's own network policy).
 export function web_url_validate(
   raw: string,
 ): { readonly ok: true; readonly url: string } | { readonly ok: false; readonly error: string } {
@@ -95,19 +88,18 @@ function is_private_ipv4(ip: string): boolean {
   if (a === 169 && b === 254) return true
   if (a === 172 && b >= 16 && b <= 31) return true
   if (a === 192 && b === 168) return true
-  if (a === 100 && b >= 64 && b <= 127) return true // CGNAT / Tailscale
+  if (a === 100 && b >= 64 && b <= 127) return true
   return false
 }
 
 function is_private_ipv6(ip: string): boolean {
   const lower = ip.toLowerCase()
   if (lower === '::' || lower === '::1') return true
-  if (lower.startsWith('fc') || lower.startsWith('fd')) return true // ULA fc00::/7
-  if (/^fe[89ab]/.test(lower)) return true // Link-local fe80::/10
+  if (lower.startsWith('fc') || lower.startsWith('fd')) return true
+  if (/^fe[89ab]/.test(lower)) return true
   if (lower.startsWith('::ffff:')) {
     const mapped = lower.slice('::ffff:'.length)
     if (net.isIP(mapped) === 4) return is_private_ipv4(mapped)
-    // WHATWG URL normalises ::ffff:a.b.c.d into two 16-bit hex groups ::ffff:aabb:ccdd.
     const hex_parts = mapped.split(':')
     if (hex_parts.length === 2) {
       const hi = Number.parseInt(hex_parts[0]!, 16)
@@ -121,13 +113,10 @@ function is_private_ipv6(ip: string): boolean {
   return false
 }
 
-// Escapes a path for Apple Seatbelt (.sb) double-quoted string literals.
 export function seatbelt_quote(value: string): string {
   return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }
 
-// Generates a macOS sandbox-exec profile that denies reading user homes/volumes, denies all
-// writes outside scratch_dir and /dev/null, and blocks outbound loopback connections.
 export function darwin_sandbox_profile(
   binary_dir: string,
   scratch_dir: string,
@@ -171,7 +160,6 @@ function linux_bwrap_args(ctx: SandboxContext): string[] {
   const container_work = '/tmp/work'
   const container_bin_dir = '/opt/blood-browser'
   const container_bin = `${container_bin_dir}/${binary_name}`
-  // Rewrite scratch_dir file arguments (such as screenshot -o paths) into /tmp/work.
   const mapped_args = ctx.binary_args.map((arg) =>
     arg.startsWith(ctx.scratch_dir)
       ? container_work + arg.slice(ctx.scratch_dir.length)
@@ -202,8 +190,6 @@ function linux_bwrap_args(ctx: SandboxContext): string[] {
   ]
 }
 
-// Builds the OS-specific sandboxed invocation. Fails closed on Linux/macOS when the OS sandbox
-// tool is missing unless allow_unsandboxed is explicitly enabled.
 export function sandbox_plan(ctx: SandboxContext): SandboxPlan {
   assert(path.isAbsolute(ctx.binary_path), 'binary_path is absolute')
   assert(path.isAbsolute(ctx.scratch_dir), 'scratch_dir is absolute')
@@ -266,8 +252,6 @@ function is_executable(file_path: string): boolean {
   }
 }
 
-// Finds the blood-browser binary across macOS and Linux:
-// 1. YINK_BLOOD_BROWSER env var  2. PATH  3. <data_dir>/bin  4. ~/.npm/_npx cache
 export function blood_browser_find(
   data_dir: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -295,7 +279,6 @@ export function blood_browser_find(
       if (is_executable(candidate)) return fs.realpathSync(candidate)
     }
   } catch {
-    // No npx cache present.
   }
 
   return null

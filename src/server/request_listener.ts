@@ -16,9 +16,6 @@ type Subscription =
 
 type Peer = Pick<ServerSocket<unknown>, 'send' | 'close'>
 
-// No subscription is installed until the authenticated upgrade opens. Register, then catch up
-// synchronously from the durable queue. A commit before registration is seen by catch-up; a later
-// commit wakes the same reader. Connections never keep a cold room or an event body alive.
 export class RequestListener {
   private readonly seen = new Set<string>()
   private subscription: Subscription = { phase: 'admitted' }
@@ -83,7 +80,6 @@ export class RequestListener {
   next(peer: Peer, message: unknown): void {
     if (!('unsubscribe' in this.subscription)) return
 
-    // The host can sleep or wake on either side of a delivery. This grants no credit.
     if (message === 'sleep' || message === 'awake') {
       return this.registry.listener_sleep(this.session, this.member.id, message === 'sleep')
     }
@@ -129,7 +125,6 @@ export class RequestListener {
       if (sent !== null && sent <= 0) this.stop(peer, 1013)
     } catch (error) {
 
-      // Exposure I/O may fail after the Send itself committed. Fail only this transport.
       if (error instanceof AssertionError) throw error
 
       this.stop(peer, 1011)

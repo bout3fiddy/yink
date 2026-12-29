@@ -1,13 +1,5 @@
 -------------------------------- MODULE Room --------------------------------
 EXTENDS Naturals, FiniteSets
-\* One board room deciding every input (a socket push, a sweep timer, or the
-\* result of an outside read) in one synchronous step on its current state.
-\* Nothing is checked before an await and acted on after it.
-\*
-\* Three pictures ({1, 2} kept at board capacity, 3 arriving for a page whose
-\* limit is PageMax = 2), one uploaded video whose header is read outside the
-\* room, guest shapes capped at GuestMax = 2, and board close. Access
-\* revocation during waits stays in InFlight.tla and Grant.tla.
 
 CONSTANTS CheckBeforeWait, SweepBeforeWait, GuestBeforeWait,
           StaleBatchCap, WriteAfterClose, TrustStaleVideo
@@ -36,9 +28,6 @@ Init ==
   /\ guest_shapes = 0
   /\ guest_wait = "idle"
 
-\* A page pushes an image shape for any picture the board currently keeps.
-\* record_authorize checks only that the picture is kept; picture_put owns
-\* the page limit.
 PagePlace(p) ==
   /\ open
   /\ p \in kept
@@ -47,8 +36,6 @@ PagePlace(p) ==
   /\ UNCHANGED <<open, wrote_closed, kept, pic_wait, pic_snap,
                  video_file, video_asset, vid_wait, guest_shapes, guest_wait>>
 
-\* Outside the room, an upload's HTTP body arrives before entering the room.
-\* No room state is checked before this wait.
 PicBodyStart ==
   /\ ~CheckBeforeWait /\ ~SweepBeforeWait
   /\ pic_wait = "idle"
@@ -57,8 +44,6 @@ PicBodyStart ==
   /\ UNCHANGED <<open, wrote_closed, kept, page, pic_snap,
                  video_file, video_asset, vid_wait, guest_shapes, guest_wait>>
 
-\* Synchronous room step for picture_put: check open and the page limit,
-\* sweep unshown pictures, keep NewPic and put its asset in one turn.
 PicPut ==
   /\ pic_wait = "reading"
   /\ pic_wait' = "idle"
@@ -72,9 +57,6 @@ PicPut ==
   /\ UNCHANGED <<open, page, pic_snap, video_file, video_asset,
                  vid_wait, guest_shapes, guest_wait>>
 
-\* Broken variants of picture_put / pictures_sweep (checking the page limit
-\* or snapshotting shown pictures before awaiting a sweep, letting a push
-\* interleave before the sweep and write commit).
 PicCheckAndWait ==
   /\ CheckBeforeWait \/ SweepBeforeWait
   /\ open
@@ -101,7 +83,6 @@ PicFinish ==
   /\ UNCHANGED <<open, page, video_file, video_asset,
                  vid_wait, guest_shapes, guest_wait>>
 
-\* Outside the room, read the MP4/MOV header of a kept video.
 VideoReadStart ==
   /\ open
   /\ vid_wait = "idle"
@@ -111,7 +92,6 @@ VideoReadStart ==
   /\ UNCHANGED <<open, wrote_closed, kept, page, pic_wait, pic_snap,
                  video_file, video_asset, guest_shapes, guest_wait>>
 
-\* A sweep drops an unreferenced video whose grace period elapsed.
 VideoSweep ==
   /\ open
   /\ video_file = "kept"
@@ -120,8 +100,6 @@ VideoSweep ==
   /\ UNCHANGED <<open, wrote_closed, kept, page, pic_wait, pic_snap,
                  video_asset, vid_wait, guest_shapes, guest_wait>>
 
-\* Synchronous room step for video_record_put: recheck open and file
-\* retention on current state after the outside header read completes.
 VideoRecordPut ==
   /\ vid_wait = "reading"
   /\ vid_wait' = "idle"
@@ -137,7 +115,6 @@ VideoRecordPut ==
   /\ UNCHANGED <<open, kept, page, pic_wait, pic_snap,
                  video_file, guest_shapes, guest_wait>>
 
-\* Synchronous guest pushes: single shape, 2-shape batch, and delete.
 GuestPush ==
   /\ open
   /\ guest_shapes < GuestMax
@@ -161,7 +138,6 @@ GuestDelete ==
   /\ UNCHANGED <<open, wrote_closed, kept, page, pic_wait, pic_snap,
                  video_file, video_asset, vid_wait, guest_wait>>
 
-\* Broken variant: checking the guest shape cap before an await and acting after.
 GuestCheckWait ==
   /\ GuestBeforeWait
   /\ open
@@ -178,8 +154,6 @@ GuestResume ==
   /\ UNCHANGED <<open, wrote_closed, kept, page, pic_wait, pic_snap,
                  video_file, video_asset, vid_wait>>
 
-\* The board closes (idle eviction, deletion, or shutdown) at any time,
-\* including while outside reads are in flight.
 Close ==
   /\ open
   /\ open' = FALSE

@@ -1,10 +1,3 @@
-// Ink stays legible however far out it is written or shown. The board that escaped was written
-// at tldraw's furthest zoom with a nib three page units wide: a seventh of a pixel on the iPad,
-// and cropped on a Mac window too small to show it at a twentieth. Here a stroke is written at
-// full size and another zoomed all the way out, and both pages are measured as rendered.
-//
-// Run: bun run build && npx playwright test tests/ink.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -20,12 +13,9 @@ const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
 const bun = process.env.BUN ?? 'bun'
 
-// The narrowest ink either page may show, in CSS pixels, with room for rounding.
 const ink_width_min_px = 1.4
 const zoom_floor_tldraw = 0.05
 
-// Made when the journey runs, not when the file loads: Playwright loads every file to list its
-// tests, and a folder made then was never removed.
 let data_directory = ''
 let port = 0
 let server: ChildProcess | null = null
@@ -75,13 +65,10 @@ const zoom_read = async (page: Page): Promise<number> =>
     await page
       .locator('section[aria-label="Canvas"] .tl-container')
 
-      // The Mac's off-screen render of the drawing is briefly a second one.
       .first()
       .evaluate((container) => getComputedStyle(container).getPropertyValue('--tl-zoom')),
   )
 
-// The width on the screen of the thinnest stroke drawn as a line, or null when every stroke
-// is a filled shape, which is as wide as its outline.
 async function line_width_min_px(page: Page): Promise<number | null> {
   const zoom = await zoom_read(page)
   const widths = await page
@@ -90,7 +77,6 @@ async function line_width_min_px(page: Page): Promise<number | null> {
   return widths.length === 0 ? null : Math.min(...widths) * zoom
 }
 
-// A blank 96px square clear of ink and instruments. Check painted pixels, not SVG presence.
 async function grid_contrast(page: Page, screenshot?: string) {
   const pixels = await pixels_read(page, 5000)
   let darkest = 255
@@ -127,11 +113,9 @@ test('ink written and shown far zoomed out is never a hairline', async ({ browse
     await expect(ipad.getByRole('tab')).toHaveCount(0)
     await pen_take(ipad)
 
-    // Exploring the empty stage cannot lose the first incoming ink, even after a large pan.
     await stage.mouse.move(300, 240)
     await stage.mouse.wheel(1500, 1600)
 
-    // At full size the nib is the nib.
     await stroke_draw(ipad, 500, 400)
     const first_ink = stage.locator('.surface .tl-shape[data-shape-type="draw"]').first()
     await expect.poll(async () => (await strokes()).length).toBe(1)
@@ -143,7 +127,6 @@ test('ink written and shown far zoomed out is never a hairline', async ({ browse
     const normal = await grid_contrast(ipad, info.outputPath('grid-normal.png'))
     expect(normal).toBeGreaterThanOrEqual(20)
 
-    // Zoomed all the way out, the stroke written at full size is still a line one can see.
     await ipad.mouse.move(500, 400)
     await ipad.keyboard.down('Control')
 
@@ -156,18 +139,15 @@ test('ink written and shown far zoomed out is never a hairline', async ({ browse
     const far = await grid_contrast(ipad, info.outputPath('grid-far.png'))
     expect(far).toBeLessThanOrEqual(6)
 
-    // Negative control: restoring full opacity must break the distant contrast limit.
     const unfaded = await ipad.addStyleTag({ content: '.surface .tl-grid { opacity: 1 }' })
     expect(await grid_contrast(ipad)).toBeGreaterThan(6)
     await unfaded.evaluate((style) => style.parentNode!.removeChild(style))
     console.log(`Grid contrast (of 255): normal ${normal}, far ${far}`)
 
-    // A stroke written out here is stored as wide as it looked: the nib follows the zoom.
     await stroke_draw(ipad, 150, 150)
     await stroke_draw(ipad, 950, 700)
     await expect.poll(scales).toEqual([1, 1 / zoom_floor_tldraw, 1 / zoom_floor_tldraw])
 
-    // Fit on the other editor goes past the normal zoom floor without creating hairlines.
     await fit_drawing(stage)
     await expect.poll(() => zoom_read(stage)).toBeLessThan(zoom_floor_tldraw)
     expect(await zoom_read(stage)).toBeGreaterThan(0)

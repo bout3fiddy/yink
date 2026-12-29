@@ -1,6 +1,4 @@
-// Navigation, visible controls and canvas history. See README.md for the event and state conventions.
 export const navigation = {
-  // Page address and board removal
   P01: {
     source: 'src/client/app.tsx',
     initial: 'loading',
@@ -13,7 +11,6 @@ export const navigation = {
       missing: { fallback: 'replaced' },
     },
   },
-  // Generation-bound browser session
   P02: {
     source: 'src/client/page_generation.ts',
     initial: 'loading',
@@ -23,7 +20,6 @@ export const navigation = {
       stale: { write: 'stale', sync: 'stale', reload: 'loading' },
     },
   },
-  // Rail visibility, focus and project choice
   P03: {
     source: 'src/client/session_rail.tsx',
     initial: 'restoring',
@@ -35,7 +31,6 @@ export const navigation = {
       restoring_focus: { finish: 'closed' },
     },
   },
-  // Board and project commands
   P04: {
     source: 'src/client/session_rail.tsx',
     initial: 'idle',
@@ -48,7 +43,6 @@ export const navigation = {
       removing: { finish: 'idle', reject: 'confirm' },
     },
   },
-  // Page selection through deletion
   P05: {
     source: 'src/client/board_pages.ts',
     initial: 'opening',
@@ -59,7 +53,6 @@ export const navigation = {
       checking: { exists: 'selected', missing: 'opening' },
     },
   },
-  // Page list and inline rename
   P06: {
     source: 'src/client/board_pages_view.tsx',
     initial: 'closed',
@@ -71,7 +64,6 @@ export const navigation = {
       settled: { finish: 'listed' },
     },
   },
-  // Deferred jump to a mark or page
   P07: {
     source: 'src/client/place_arrive.ts',
     initial: 'idle',
@@ -85,7 +77,6 @@ export const navigation = {
       missing: {},
     },
   },
-  // Camera restore and first fit
   P08: {
     source: 'src/client/view_keep.ts',
     initial: 'opening',
@@ -98,7 +89,6 @@ export const navigation = {
       flushed: {},
     },
   },
-  // Camera animation
   P09: {
     source: 'src/client/view_glide.ts',
     initial: 'idle',
@@ -107,7 +97,6 @@ export const navigation = {
       gliding: { internal: 'gliding', replace: 'gliding', external: 'idle', finish: 'idle' },
     },
   },
-  // Top controls and drawers
   P10: {
     source: 'src/client/top_strip_view.tsx',
     initial: 'closed',
@@ -116,7 +105,6 @@ export const navigation = {
       visible: { inside: 'visible', navigate: 'closed', outside: 'closed', escape: 'closed' },
     },
   },
-  // Text editing and composition
   P11: {
     source: 'src/client/plain_text.ts',
     initial: 'editing',
@@ -127,7 +115,6 @@ export const navigation = {
       submitted: {},
     },
   },
-  // Mounted versus shown
   P12: {
     source: 'src/client/motion.tsx',
     initial: 'absent',
@@ -137,7 +124,6 @@ export const navigation = {
       exiting: { finish: 'absent', show: 'shown', cancel: 'absent' },
     },
   },
-  // Deferred first paint and removal
   P13: {
     source: 'src/client/surface.tsx',
     initial: 'deferred',
@@ -149,7 +135,6 @@ export const navigation = {
       disposed: {},
     },
   },
-  // Undo ordering across two histories
   P15: {
     source: 'src/client/native_local_history.ts',
     initial: 'empty',
@@ -167,7 +152,6 @@ export const navigation = {
       barrier: { edit: 'local' },
     },
   },
-  // Ink spanning a shared edit
   P16: {
     source: 'src/client/native_history_flow.ts',
     initial: 'idle',
@@ -179,7 +163,6 @@ export const navigation = {
       applying: { change: 'applying', done: 'idle' },
     },
   },
-  // Undo queue and external effects
   P17: {
     source: 'src/client/native_history_flow.ts',
     initial: 'idle',
@@ -197,7 +180,6 @@ export const navigation = {
       closed: {},
     },
   },
-  // Viewport and software keyboard
   P18: {
     source: 'src/client/screen_keyboard.ts',
     initial: 'measuring',
@@ -208,7 +190,6 @@ export const navigation = {
       adjusting: { centered: 'keyboard' },
     },
   },
-  // Navigation waiting for staged records
   P19: {
     source: 'src/client/board_loading.ts',
     initial: 'ready',
@@ -220,7 +201,6 @@ export const navigation = {
       cancelled: {},
     },
   },
-  // Board menu registration
   P20: {
     source: 'src/client/board_menu.ts',
     initial: 'absent',
@@ -230,7 +210,6 @@ export const navigation = {
       replacing: { add: 'registered' },
     },
   },
-  // Temporary indicators
   P21: {
     source: 'src/client/notice.tsx',
     initial: 'hidden',
@@ -240,7 +219,6 @@ export const navigation = {
       lingering: { restart: 'visible', timeout: 'hidden', dispose: 'hidden' },
     },
   },
-  // Undo diagnostics and manual repaint
   P22: {
     source: 'src/client/undo_log.ts',
     initial: 'disabled',

@@ -1,10 +1,3 @@
-// Workflows over hours and days, held against what the documentation says of them. One runs on
-// its days, at one to twelve times of a day, and begins within half a minute of each. A time that
-// is missed while the computer is off or asleep runs once when it is back, if the last day is not
-// over. Nothing runs while it is switched off, before its first day or after its last, nor once
-// it is said to be done; what it was given is kept all that time. Each run is told to an agent
-// that is started for it, takes nothing else, and ends with it.
-
 import { ledger_of, workflow_noted } from '../../agents/ledger'
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
@@ -22,10 +15,8 @@ const path = '/api/workflows'
 const rule = 'what the documentation promises'
 const most = { flows: 3, times: 12, runs: 50 } as const
 const did = { least: 7, most: 13 } as const
-// A run begins within so long of its time, and a little is given for what is on its way.
 const begins_ms = 30_000
 const margin_ms = 4000
-// An agent that ends has told its board so by then.
 const leaves_ms = 3 * minute_ms
 const days_all = [0, 1, 2, 3, 4, 5, 6] as const
 
@@ -36,9 +27,7 @@ type Times = {
 type Flow = {
   readonly id: string; readonly board: string; name: string; recipe: string
   times: Times | null; on: boolean
-  // Whether it runs until it is done, and whether that was said.
   readonly ends: boolean; over: boolean
-  // Its times count from here on, and its words are these from here on.
   since_ms: number; said_ms: number
 }
 type Run = {
@@ -52,12 +41,9 @@ type Told = {
 const two = (value: number) => String(value).padStart(2, '0')
 const day_named = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
 
-// Whether a day is one it may run on.
 const within = ({ from, until }: Times, day: string) =>
   (from === null || day >= from) && (until === null || day <= until)
 
-// The moments at which it is due after one date and up to another. On a day the clock changes, a
-// time there is not, or there is twice, is left out: which moment it is meant for nobody says.
 function moments(times: Times, after_ms: number, until_ms: number): number[] {
   const all: number[] = []
   const start = new Date(after_ms)
@@ -90,7 +76,6 @@ class Flows {
     this.world.finding(rule, `workflows: ${key}`, words, JSON.stringify(detail).slice(0, 2000))
   }
 
-  // By the person, or by an agent there for a workflow of its own board.
   async asks(
     board: string, json: Json,
   ): Promise<{ ok: boolean; status: number; json: Json | null }> {
@@ -110,7 +95,6 @@ class Flows {
   }
 }
 
-// Mostly soon, so that many of them come while the story goes on.
 function times_some(all: Flows): Times {
   const { prng } = all
   const now = new Date(all.now_ms())
@@ -122,7 +106,6 @@ function times_some(all: Flows): Times {
     minutes.add((soon + (prng.chance(0.7) ? prng.between(1, 4) + at * step : prng.below(1440))) %
       1440)
   }
-  // Two times that follow at once are told apart by nobody.
   const apart = [...minutes].sort((a, b) => a - b).filter((minute, at, sorted) =>
     at === 0 || minute - sorted[at - 1]! >= 7)
   const day = (days: number) => day_named(new Date(all.now_ms() + days * day_ms))
@@ -158,7 +141,6 @@ async function made(all: Flows): Promise<void> {
     said_ms: now_ms })
 }
 
-// Its words, its times or whether it is on: what is not named stays as it is.
 async function changed(all: Flows): Promise<void> {
   const { world, prng, flows } = all
   if (flows.length === 0) return
@@ -182,11 +164,9 @@ async function changed(all: Flows): Promise<void> {
     return
   }
   if (what === 'times') return void Object.assign(flow, { times, since_ms: now_ms, over: false })
-  // Switched on again, it begins anew.
   Object.assign(flow, { on: !flow.on, since_ms: now_ms, over: flow.over && flow.on })
 }
 
-// The same key is the same run, whoever asks.
 async function played(all: Flows): Promise<void> {
   const { prng, flows } = all
   const open = new Set((await all.told())?.runs.filter(({ phase }) => phase !== 'ended')
@@ -223,14 +203,12 @@ async function removed(all: Flows): Promise<void> {
   if (!answer.ok) return
   workflow_noted(world, flow.id, null)
   const told = await all.told()
-  // A run that goes on ends first.
   const left = told?.workflows.some(({ id }) => id === flow.id) ||
     told?.runs.some(({ workflow, phase }) => workflow === flow.id && phase === 'ended')
   if (left) all.tell('one that was deleted is there', 'A workflow, or a run of it, is told of ' +
     'after it was deleted.', flow)
 }
 
-// Until each time that has come has had its half minute.
 async function none_just_due(all: Flows): Promise<void> {
   const { world, flows } = all
   for (let left = 5; left > 0; left -= 1) {
@@ -242,7 +220,6 @@ async function none_just_due(all: Flows): Promise<void> {
   }
 }
 
-// To just after a time of one of them, or for hours or days.
 async function goes_on(all: Flows): Promise<void> {
   const { world, prng, flows } = all
   await none_just_due(all)
@@ -253,7 +230,6 @@ async function goes_on(all: Flows): Promise<void> {
   const long = way === 'awake' ? prng.between(10, 180) * minute_ms
     : prng.between(1, prng.chance(0.3) ? 60 : 8) * hour_ms
   const at_ms = next.length > 0 && prng.chance(0.75) ? pick(prng, next) - now_ms : long
-  // Awake it costs more: the days after that go by asleep.
   const ms = (way === 'awake' ? Math.min(at_ms, 4 * hour_ms) : at_ms) + prng.between(70, 400) * 1000
   const up_ms = await time_passes(world, ms, way)
   await none_just_due(all)
@@ -288,11 +264,9 @@ function runs_held(
       rest.splice(found, 1)
       continue
     }
-    // One that still goes on, or has just begun to, is not begun a second time.
     const open = own.some(({ started_at_ms, outcome }) => started_at_ms <= at_ms + begins_ms &&
       (outcome?.ended_at_ms ?? Infinity) >= at_ms - margin_ms)
     if (open) continue
-    // Its first day may have come meanwhile: a time before that was not one to make up for.
     const [first] = moments({ ...flow.times, from: null }, Math.max(from_ms, flow.since_ms), now_ms)
     const began = first !== due[0] ? ', as its first day came' : ''
     return all.tell(at_ms === up_ms ? `a time that was missed is not made up for${began}`
@@ -306,7 +280,6 @@ function runs_held(
     `A workflow ran more often than its times say${why}.`, { rest, ...about })
 }
 
-// Whoever takes a run was started for it, takes nothing else, and is gone when it is over.
 async function agents_held(all: Flows, runs: readonly Run[]): Promise<void> {
   const { world, flows } = all
   const { handed } = ledger_of(world)
@@ -338,7 +311,6 @@ async function agents_held(all: Flows, runs: readonly Run[]): Promise<void> {
   }
 }
 
-// What each of them was given last is what is told of it, and when it runs next.
 async function held(all: Flows): Promise<void> {
   const told = await all.told()
   if (told === null) return
@@ -354,7 +326,6 @@ async function held(all: Flows): Promise<void> {
     const { name, recipe, times } = flow
     const was = JSON.stringify([name, recipe.trim(), times?.days, times?.minutes, times?.from,
       times?.until, flow.on])
-    // One that is done may be told as switched off.
     if (is !== was && !flow.over) {
       all.tell('one is not told as it was given', 'A workflow is told otherwise than it was given.',
         { is, was })
@@ -366,9 +337,7 @@ async function held(all: Flows): Promise<void> {
 function next_held(all: Flows, flow: Flow, due_ms: number | undefined): void {
   if (flow.times === null || !flow.on || flow.over || due_ms === undefined) return
   const now_ms = all.now_ms()
-  // Its first and last day are looked at when a time has come.
   const [next] = moments({ ...flow.times, from: null, until: null }, now_ms, now_ms + 9 * day_ms)
-  // One that is due just now is told until its run has begun.
   if (next === undefined || clock_changes(next) || next === due_ms) return
   if (due_ms <= now_ms && now_ms - due_ms < begins_ms + margin_ms) return
   all.tell('one is told to run at another time', 'When a workflow runs next is told wrongly.',
@@ -397,7 +366,6 @@ export async function flows_story(
   for (const id of ids) {
     await world.stage.ask(path, { json: { action: 'change', id, scheduled: false } })
   }
-  // What is done for them comes to its end before anything else begins.
   await at_rest(world)
   for (const id of ids) {
     await world.stage.ask(path, { json: { action: 'remove', id } })

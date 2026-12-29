@@ -41,7 +41,6 @@ test('late navigation delivery charges the departing board and spares the arrivi
     screen.start(2, url('/api/status?session=next'), 'GET', 600)
     screen.finish(2, 601, { startTime: 110, responseEnd: 310 })
     if (leak) screen.finish(1, 602, { startTime: 5, responseEnd: 415 })
-    // The runner got this after both ends. The page changed boards at 100.
     screen.visit(url('/s/next/draw'), 100)
     screen.sample(603)
     expect([...faults]).toEqual(leak ? ['lifetime'] : [])
@@ -187,9 +186,6 @@ test('a journey needs its own reason, and new journeys must import the guarded t
   }
 })
 
-// Drive the real chat reader, with only the browser clock and its HTTP transport replaced.
-// Advance through a late reply even when the network ignored an abort. A stale response
-// must never update the next board or restart a loop after its last subscriber left.
 test('a refresh and a board switch during a stalled chat leave no work behind', async () => {
   const time = new VirtualTime()
   const screen = window_open()

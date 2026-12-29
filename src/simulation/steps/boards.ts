@@ -1,6 +1,3 @@
-// Boards and projects: made, named, moved, put in order and deleted, by the person on any of their
-// devices, several at once.
-
 import { pick } from '../outside/chance'
 import type { Prng } from '../prng'
 import type { Browser } from '../world/browser'
@@ -16,7 +13,6 @@ type Listed = {
   projects: { id: string; name: string; parent?: string; boards: string[] }[]
 }
 
-// One of the person's own browsers that is there now.
 export function yours(world: World, prng: Prng): Browser {
   const there = world.browsers.filter((browser) =>
     browser.person === world.you && !browser.program.gone && browser.paged &&
@@ -29,13 +25,11 @@ export async function boards_list(browser: Browser): Promise<Listed> {
   return json?.sessions === undefined ? { sessions: [], projects: [] } : json as Listed
 }
 
-// As a name is kept: Yink takes the spaces around it and between its words together.
 export const clean = (name: unknown) =>
   typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : unsure
 
 export const board_name: SlotRead = async (world, name) => {
   const { sessions } = await boards_list(world.stage)
-  // No answer: there is always a board.
   if (sessions.length === 0) return unsure
   return sessions.find(({ id }) => name.endsWith(id))?.name
 }
@@ -50,7 +44,6 @@ export const board_made: Step = {
   run: async (world, prng) => {
     const browser = yours(world, prng)
     const { projects } = prng.chance(0.4) ? await boards_list(browser) : { projects: [] }
-    // Where it is becomes known with the answer, which may be lost.
     const mark = world.mark('board name', browser.person, anywhere)
     const name = world.words(prng, mark, 80)
     const project = projects.length > 0 ? pick(prng, projects).id : undefined
@@ -164,7 +157,6 @@ const board_filed: Step = {
       const index = { index: world.calm ? 0 : prng.below(5) }
       const json = { session: id, project, from, ...(prng.chance(0.5) && index) }
       const moved = await browser.ask('/api/sessions/move', { json })
-      // The first board stays outside of projects.
       return id === 'default' ? undefined : world.works('move a board', moved)
     }
     const inside = projects.find((one) => one.id === from)?.boards ??

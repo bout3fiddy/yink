@@ -1,4 +1,3 @@
-// On demand. Require actual Rust replies, so silent fallback cannot make an experiment pass.
 import './reply'
 import { strict as assert } from 'node:assert'
 import { spawnSync } from 'node:child_process'
@@ -35,7 +34,6 @@ function compare(png: Uint8Array, width: number) {
   assert(actual)
   assert.equal(calls, 1)
   assert.deepEqual(png_decode(actual), png_decode(expected))
-  // Match IHDR including opacity and every color chunk, before compressed bytes.
   const profile = (p: Uint8Array) => {
     const b = Buffer.from(p)
     return b.subarray(0, b.indexOf('IDAT') - 4)

@@ -91,9 +91,7 @@ test('tap hits a shape within finger margin and skips hidden or far shapes', () 
     { id: 'shape:far', type: 'geo', x: 400, y: 100, w: 80, h: 60 },
   ])
   expect(stroke_pick(editor, [{ x: 140, y: 130 }])).toEqual({ ids: ['shape:a'], crossed: 1 })
-  // Within 16px finger margin outside edge.
   expect(stroke_pick(editor, [{ x: 90, y: 130 }])).toEqual({ ids: ['shape:a'], crossed: 1 })
-  // Beyond finger margin.
   expect(stroke_pick(editor, [{ x: 60, y: 130 }])).toEqual({ ids: [], crossed: 0 })
 })
 
@@ -123,22 +121,17 @@ test('circling wraps shapes without touching them, while an open U-curve ignores
     { id: 'shape:b', type: 'geo', x: 130, y: 80, w: 40, h: 40 },
     { id: 'shape:out', type: 'geo', x: 350, y: 80, w: 40, h: 40 },
   ])
-  // Large 270-degree sloppy loop around a and b, never touching either box.
   const loop = arc_points(125, 100, 120, 0, Math.PI * 1.55)
   expect(stroke_pick(editor, loop)).toEqual({ ids: ['shape:a', 'shape:b'], crossed: 0 })
-  // Open 160-degree U-curve around the same shapes should not capture them.
   const u_curve = arc_points(125, 100, 120, 0, Math.PI * 0.88)
   expect(stroke_pick(editor, u_curve)).toEqual({ ids: [], crossed: 0 })
 })
 
 test('rotated shapes use local geometry instead of axis-aligned bounding box corners', () => {
-  // Long thin bar rotated 45 degrees from (100, 100).
   const editor = fake_editor([
     { id: 'shape:bar', type: 'geo', x: 100, y: 100, w: 200, h: 20, rotation: Math.PI / 4 },
   ])
-  // Point along the diagonal bar hits.
   expect(stroke_pick(editor, [{ x: 170, y: 170 }])).toEqual({ ids: ['shape:bar'], crossed: 1 })
-  // Point in the empty top-right corner of the axis-aligned bbox misses.
   expect(stroke_pick(editor, [{ x: 230, y: 110 }])).toEqual({ ids: [], crossed: 0 })
 })
 
@@ -147,18 +140,14 @@ test('backdrop filter drops enclosing containers, keeps solo images and equal pa
     { id: 'shape:screen', type: 'image', x: 0, y: 0, w: 800, h: 600 },
     { id: 'shape:btn', type: 'geo', x: 100, y: 100, w: 120, h: 48 },
   ])
-  // Circling the button inside the backdrop touches the backdrop and wraps the button:
-  // backdrop drops, leaving only the button.
   const around_btn = arc_points(160, 124, 95, 0, Math.PI * 2)
   expect(stroke_pick(editor, around_btn)).toEqual({
     ids: ['shape:btn'], crossed: 0, omitted: 1,
   })
 
-  // Circling an empty region on the flat image matches only the image: keep the image!
   const on_image = arc_points(550, 420, 60, 0, Math.PI * 2)
   expect(stroke_pick(editor, on_image)).toEqual({ ids: ['shape:screen'], crossed: 1 })
 
-  // Two equal-size overlapping candidates never drop each other.
   const twin: Candidate[] = [
     {
       id: 'shape:x',

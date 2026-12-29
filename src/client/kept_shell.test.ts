@@ -1,6 +1,3 @@
-// Contract and behavioral tests for "SHELL, kept whole" (formal/KeptPage.tla).
-// Drives the shipped service worker (public/sw.js) with real Mac and handshake responses,
-// and states the pure interface the worker exposes for header preservation and refusal handling.
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { expect, test } from 'bun:test'
@@ -131,8 +128,6 @@ function worker(fetcher: Fetcher) {
   }
 }
 
-// --- Pure shell-keeping interface in public/sw.js ---
-
 test('public/sw.js exposes page_refused for Mac and handshake refusal statuses', () => {
   const { page_refused } = shell_api()
   expect(typeof page_refused).toBe('function')
@@ -199,8 +194,6 @@ test('public/sw.js exposes page_headers_same comparing normalized header sets', 
   expect(page_headers_same!(a, changed)).toBe(false)
   expect(page_headers_same!(a, extra)).toBe(false)
 })
-
-// --- Header preservation end-to-end ---
 
 test('kept Mac page preserves all headers the Mac sent, including cache-control', async () => {
   const html = html_of(['/assets/app.js'])
@@ -317,8 +310,6 @@ test('same HTML with changed headers refreshes cache without spurious newer relo
   expect(third!.headers.get('content-security-policy')).toBe("default-src 'self'; report-to v2")
 })
 
-// --- A page left open ---
-
 test('a page open for days hears of a newer build when it asks, if the Mac is there', async () => {
   let build = html_of(['/assets/one.js'])
   let away = false
@@ -345,8 +336,6 @@ test('a page open for days hears of a newer build when it asks, if the Mac is th
   expect(page.messages).toContainEqual({ board_page: 'newer' })
   expect(await sw.kept_page()!.clone().text()).toContain('/assets/two.js')
 })
-
-// --- Refusal handling end-to-end ---
 
 test('direct Mac 403 refusal empties app and media caches and notifies open pages', async () => {
   const html = html_of(['/assets/app.js'])
@@ -478,8 +467,6 @@ test('board_keep leaves no pairing code cached when the computer refuses or is a
   await sw.message({ board_keep: { code: 'b'.repeat(32) } })
   expect(sw.kept_code()).toBeUndefined()
 })
-
-// --- Baseline shell and page guarantees ---
 
 test('baseline page_guard_headers stay kept on /draw and /s/<id>/draw', async () => {
   const html = html_of(['/assets/app.js'])

@@ -1,5 +1,3 @@
-// Production listeners on loopback, sharing the same disposable boards. The paired page
-// meets this process through the handshake stand-in, then uses its real WebRTC channels.
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import type { TLPage, TLRecord } from '@tldraw/tlschema'
 import { randomBytes } from 'node:crypto'
@@ -32,7 +30,6 @@ function snapshot(name: string, pages: number, labels: number) {
   for (let p = 0; p < pages; p++) {
     const { id } = page_record(p)
     records.push(page_record(p))
-    // Keep the visible page identical to 'book'. Only the other nine carry long notes.
     const extra =
       name === 'archive' && p < pages - 1
         ? ' One morning the sun rose over the fields.'.repeat(40)
@@ -112,10 +109,7 @@ for (const [name, pages, labels] of [
   boards.push({ name, id, pages, labels })
 }
 
-// Boards shaped like a person's own, only for the cases that ask for them: making their
-// pictures takes a few seconds.
 if (process.argv[3] === 'real') {
-  // The gate copies the small host into older checkouts without this fixture.
   const { real_boards, real_records } = await import('./latency_real')
   for (const spec of real_boards) {
     const made = registry.create(spec.name, 'latency-' + spec.name)
@@ -129,8 +123,6 @@ if (process.argv[3] === 'real') {
   }
 }
 const devices = Devices.open(disk)
-// The gate copies this fixture into main, where code requires the issue date.
-// Stores with their own clock ignore the extra argument.
 const pairing_codes: { code(now_ms: number): string } = devices
 agents_serve(devices)
 direct_peers({ stun: [] })

@@ -1,7 +1,3 @@
-// The way from any network to the board, in the runs that have it: the handshake server and the
-// register of names, the networks a device may be on with the router of each, and the channels
-// between a device and the computer. Whatever of a board passes outside those channels is wrong.
-
 import { cookie_read, device_cookie } from '../../shared/relay_frames'
 import { pick, prng_fork } from '../outside/chance'
 import { Meetings } from '../outside/meetings'
@@ -15,17 +11,13 @@ import { PageRoad } from './page_road'
 import { Person } from './person'
 import type { World } from './world'
 
-// Where a device may be besides at home: another house, a café, the mobile network.
 export const elsewhere = ['another home', 'a café', 'mobile'] as const
 const outside = {
   'home': '81.2.69.142', 'another home': '93.184.216.34', 'a café': '151.101.1.69',
   'mobile': '172.224.226.5',
 }
-// The longest a page waits before it looks for its computer again, and then meets it. The computer
-// itself may wait as long before it sees that the handshake server is gone.
 const reached_ms_max = 360_000
 
-// A page's own way to its computer met an error that nothing in it caught.
 export function way_fell(world: World, error: unknown): void {
   const { stack = '' } = error instanceof Error ? error : {}
   const where = world.packs.roads.where(stack)
@@ -38,7 +30,6 @@ export class Roads {
   readonly meetings: Meetings
   readonly cloud: Cloud
   readonly home: HomeRouter
-  // Somebody not known, who came by the address.
   readonly visitor = new Person('a visitor at the address', 'stranger')
 
   constructor(private readonly world: World, private readonly prng: Prng) {
@@ -75,7 +66,6 @@ export class Roads {
     return at < 0.6 ? 'kept' : at < 0.9 ? 'changing' : 'none'
   }
 
-  // What the install leaves on a computer that was given a name.
   private named(): void {
     const { mac: { files }, place } = this.world
     files.make_file(`${place.data}/https.name`, `${JSON.stringify(this.cloud.claim())}\n`, 0o600)
@@ -89,20 +79,16 @@ export class Roads {
     }, browser)
   }
 
-  // What a page of Yink's itself sends to its address.
   page_sends(words: string | Uint8Array): void {
     this.passes('a page', words, 'sent to the handshake server')
   }
 
-  // Not the board's: the handshake server, and the router at home.
   others(owner: unknown): boolean {
     return this.cloud.has(owner) || owner === this.home.owner
   }
 
-  // Tokens that somebody not known made up.
   readonly made_up = new Set<string>()
 
-  // Somebody not known, in a café. No page of Yink's is in between: they ask what they like.
   private stranger_browser: Browser | null = null
   stranger(): Browser {
     if (this.stranger_browser !== null) return this.stranger_browser
@@ -122,8 +108,6 @@ export class Roads {
       `${where.join('\n')}\n${stack.slice(0, 1500)}`)
   }
 
-  // For whom the board asks itself something: what a device asked over its channel ends so. Null
-  // when it is no such request.
   carried_for(from: Place, url: string, cookies: string | null): Person | null {
     const { server, browsers } = this.world
     if (from.owner !== server || !url.startsWith('http://127.0.0.1:')) return null
@@ -133,7 +117,6 @@ export class Roads {
     return device?.person ?? this.visitor
   }
 
-  // Something that goes to Cloudflare: whoever runs it may read it.
   passes(who: string, bytes: string | Uint8Array, how: string): void {
     const text = typeof bytes === 'string' ? bytes : Buffer.from(bytes).toString('latin1')
     for (const mark of this.world.marks.in(text)) {
@@ -142,14 +125,11 @@ export class Roads {
     }
   }
 
-  // Trouble, and its end.
-
   carry(browser: Browser, lan: string): void {
     this.world.network.lan_set(browser.computer.host, lan)
     this.world.note(`${browser.computer.host.name} is at ${lan}`)
   }
 
-  // The device tells its pages that it has a network again, or none. Not every one does so.
   tell(browser: Browser, event: 'online' | 'offline' = 'online'): void {
     if (this.prng.chance(0.3)) return
     if (event === 'online') browser.road?.tell('online')
@@ -169,11 +149,8 @@ export class Roads {
     }
   }
 
-  // The board has its address on the internet again, which it sees to by itself, and answers there:
-  // somebody not known is told to pair their device first.
   async linked(): Promise<boolean> {
     const { stage, trouble } = this.world
-    // Releases of the first kind knew another way.
     if (this.world.release().startsWith('1.')) return false
     const visitor = this.stranger()
     const had = await this.soon(async () => {
@@ -193,8 +170,6 @@ export class Roads {
     return false
   }
 
-  // Every paired device at home finds its way back by itself once all trouble is over. Between
-  // other networks and the computer there may be no way.
   async reached(): Promise<void> {
     if (!(await this.linked())) return
     for (const device of this.devices()) {
@@ -203,7 +178,6 @@ export class Roads {
       const there = await this.soon(async () => {
         const { status, text, json } = await device.ask('/api/status')
         last = { status, text }
-        // One without any board says so.
         return status === 200 || json?.code === 'no_boards'
       })
       if (there) continue
@@ -215,7 +189,6 @@ export class Roads {
     }
   }
 
-  // Asks again and again whether something holds, for as long as it may take.
   private async soon(held: () => Promise<boolean>): Promise<boolean> {
     const { clock } = this.world
     const until_ms = clock.elapsed_ms() + reached_ms_max
@@ -226,7 +199,6 @@ export class Roads {
     }
   }
 
-  // Which devices have an address that is on the internet.
   devices(): Browser[] {
     return [...this.world.paired].filter(({ origin, program }) =>
       origin.startsWith('https:') && !program.gone)

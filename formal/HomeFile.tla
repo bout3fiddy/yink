@@ -1,12 +1,5 @@
 ----------------------------- MODULE HomeFile -----------------------------
 EXTENDS Naturals
-\* One SQLite file for the Mac: paired devices, owed router ports and settings,
-\* mirrored to release 1.13.0's old files right after each commit until accept.
-\* One release runs at a time, and either may follow the other. Each old file's
-\* stamp is kept in the database; on open, old files are read again only when a
-\* stamp differs, in which case the old files win. Two port requests share one
-\* router port so replacement can lose or keep an earlier owed forward. Damaged
-\* storage is reported instead of crashing startup or serving empty state.
 CONSTANTS MaxSwitches,
           CrashOnDamaged, ResetOnDamaged, HalfImportOnError, AskBeforeWrite,
           DropOnWriteFail, DropOnRouteChange, DropOnRefusal, DropOnSilentClose,
@@ -106,7 +99,6 @@ OpenImport ==
                         confirmed_set, router, asking, held,
                         next_port, next_dev, next_set>>
 
-\* On open, old files are read again only when a stamp differs; then the old files win.
 OpenExisting ==
     /\ running = "new" /\ phase = "closed" /\ db = "ok"
     /\ LET re_dev == (~DevStampMatches /\ ~IgnoreStamp) \/ ReimportOnOpen
@@ -135,8 +127,6 @@ OpenExisting ==
                            w_op, w_stage, confirmed_devs, forgotten, refused_devs,
                            confirmed_set, router, asking, held,
                            next_port, next_dev, next_set>>
-
-\* ---- New build writes: commit with new stamp first, mirror right after, then confirm ----
 
 CommitPair ==
     /\ ~MirrorBeforeCommit /\ running = "new" /\ phase = "serving"
@@ -198,7 +188,6 @@ MirrorAndConfirm ==
                    old_valid, old_rows, refused_devs,
                    router, owed, asking, held, next_port>>
 
-\* Crash after commit and before mirror: stamp differs from old file, so old files win.
 CrashBeforeMirror ==
     /\ running = "new" /\ phase = "serving" /\ w_stage = "committed"
     /\ phase' = "closed" /\ owed' = {} /\ asking' = 0 /\ held' = 0
@@ -209,7 +198,6 @@ CrashBeforeMirror ==
                    confirmed_devs, forgotten, refused_devs, confirmed_set,
                    router, next_port, next_dev, next_set>>
 
-\* Crash after both commit and mirror, just before returning to the caller.
 MirrorThenCrash ==
     /\ running = "new" /\ phase = "serving" /\ w_stage = "committed" /\ ~SkipMirror
     /\ old_devices' = IF w_op = "set" THEN old_devices ELSE devices
@@ -232,7 +220,6 @@ MirrorThenCrash ==
                    devices, setting, rows, stamp_dev, stamp_set, stamp_rows,
                    old_valid, old_rows, refused_devs, router, next_port>>
 
-\* Live mirror I/O error: revert SQLite state and stamp back to the untouched old file.
 MirrorFailRollback ==
     /\ running = "new" /\ phase = "serving" /\ w_stage = "committed" /\ ~SkipMirror
     /\ devices' = old_devices /\ stamp_dev' = old_devices
@@ -243,7 +230,6 @@ MirrorFailRollback ==
                    confirmed_devs, forgotten, refused_devs, confirmed_set,
                    router, owed, asking, held, next_port, next_dev, next_set>>
 
-\* Broken variant only: mirroring an old file before committing to SQLite.
 StartMirrorEarly ==
     /\ MirrorBeforeCommit /\ running = "new" /\ phase = "serving" /\ w_op = "none"
     /\ \/ /\ next_dev <= 2
@@ -299,8 +285,6 @@ CommitFailAfterMirror ==
                    old_valid, old_devices, old_setting, old_rows,
                    confirmed_devs, forgotten, confirmed_set,
                    router, owed, asking, held, next_port, next_set>>
-
-\* ---- Router port forwards (new build): write-ahead row committed & mirrored ----
 
 BeginOpenWrite ==
     /\ running = "new" /\ phase = "serving" /\ w_op = "none"
@@ -414,8 +398,6 @@ GiveBackSilent ==
                    w_op, w_stage, confirmed_devs, forgotten, refused_devs,
                    confirmed_set, router, asking, held, next_port, next_dev, next_set>>
 
-\* ---- Release 1.13.0: reads and writes the old files alone ----
-
 OldOpen ==
     /\ running = "old" /\ phase = "closed"
     /\ IF ~old_valid THEN
@@ -488,8 +470,6 @@ OldGiveBackConfirmed ==
                    w_op, w_stage, confirmed_devs, forgotten, refused_devs,
                    confirmed_set, asking, held, next_port, next_dev, next_set>>
 
-\* ---- Lifecycle, corruption, downgrade and re-upgrade ----
-
 Restart ==
     /\ phase = "serving" /\ w_op = "none"
     /\ phase' = "closed" /\ owed' = {} /\ asking' = 0 /\ held' = 0 /\ old_read' = FALSE
@@ -557,8 +537,6 @@ NoStartupCrash == phase # "crashed"
 WriteAhead == asking # 0 => asking \in rows
 OwedSynced == phase = "serving" /\ (running = "old" \/ db = "ok") =>
     owed \subseteq ServedRows /\ (held # 0 => held \in ServedRows)
-\* Nothing either version confirmed is lost, and a device forgotten under either
-\* version stays forgotten.
 ConfirmedKept ==
     phase = "serving" /\ w_op = "none" =>
         /\ confirmed_devs \subseteq ServedDevices
@@ -580,7 +558,6 @@ DamagedRefused ==
       \/ (running = "old" /\ ~old_valid) ) => phase' # "serving"]_vars
 AtomicImport ==
     [][(running = "new" /\ db = "absent" /\ ~old_valid) => db' = "absent" /\ ~imported']_vars
-\* Old files are read again on open only when a stamp differs.
 ImportOnce ==
     [][(running = "new" /\ imported /\ phase = "closed" /\ phase' = "serving" /\ AllStampsMatch) =>
          ~old_read' /\ devices' = devices /\ rows' = rows /\ setting' = setting]_vars

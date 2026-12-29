@@ -32,8 +32,6 @@ function connection(protocol = 'http:') {
   }
 }
 
-// A burst of uploads can outlive the list. Keep the generation-aware
-// write and the list's JSON in the same budget as chat and pictures.
 for (const protocol of ['http:', 'https:']) {
   test(protocol + ' missing previews and chat share only the local limit', async () => {
     const host = connection(protocol)

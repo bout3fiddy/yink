@@ -1,8 +1,3 @@
-// What was drawn on a board, by whom and when, one value at a time: where a shape is, its colour,
-// its words, whether it is there. From it the run knows what each may hold once all is quiet. As
-// with any place that holds one value (`world/slots.ts`): what one of the last changes set, and
-// never what a refused one did.
-
 export type RecordLike = { readonly id: string; readonly typeName: string } &
   Record<string, unknown>
 export type Change = {
@@ -17,7 +12,6 @@ export type Write = {
   readonly from_ms: number
   until_ms: number
   outcome: 'waiting' | 'done' | 'refused' | 'unknown'
-  // Made only if the record was gone when the board heard of it: it is a new one then.
   if_gone?: true
 }
 
@@ -30,18 +24,13 @@ export type Wrong = {
 }
 
 const writes_max = 60
-// A change is heard at most this long after it was made, on a connection that works.
 const heard_ms_max = 5_000
-// What every board has from the start: that it is there is no sign that somebody put it.
 const always = new Set(['page:page', 'document:document'])
-// How a place was when the ledger first heard of it.
 const first = 'how it was before'
 const gone = Symbol('gone')
 const nested = new Set(['props', 'meta'])
-// What a page keeps to itself, and what holds no drawing.
 export const drawn = new Set(['shape', 'page', 'binding', 'document', 'asset'])
 
-// Every value of a record by its place, as the sync protocol tells them apart.
 function* values(record: RecordLike): Generator<[string, unknown]> {
   for (const [name, value] of Object.entries(record)) {
     if (!nested.has(name) || typeof value !== 'object' || value === null) yield [name, value]
@@ -60,7 +49,6 @@ export class Ledger {
     return [...this.places.keys()]
   }
 
-  // What was last put in one place, by whoever may.
   last(id: string, place: string): unknown {
     const writes = this.places.get(id)?.get(place) ?? []
     return writes.filter(({ outcome }) => outcome !== 'refused').at(-1)?.value
@@ -70,8 +58,6 @@ export class Ledger {
     return this.places.has(id)
   }
 
-  // Notes a change, and gives what it wrote, to be told what became of it. When records are put as
-  // a `whole`, each value is written, also one that seemed to be so already.
   note(
     change: Change, by: string, now_ms: number, outcome: Write['outcome'] = 'waiting',
     whole = false,
@@ -119,7 +105,6 @@ export class Ledger {
     return made
   }
 
-  // What was drawn in this time may be lost, though the board had taken it.
   lost(from_ms: number, until_ms: number): void {
     for (const places of this.places.values()) {
       for (const write of [...places.values()].flat()) {
@@ -129,14 +114,11 @@ export class Ledger {
     }
   }
 
-  // Whether a record may be one that was put anew by who may not change the one before. Until it
-  // is known, nothing can be said of what they do to it next.
   unsure(id: string): boolean {
     const there = this.places.get(id)?.get('there') ?? []
     return there.some((write) => write.if_gone && this.gone_before(there, write))
   }
 
-  // Whether the record was removed before a change was heard, as far as is known.
   private gone_before(there: readonly Write[], { from_ms }: Write): boolean {
     const real = there.filter(({ outcome, if_gone }) => outcome !== 'refused' && !if_gone)
     return real.some(({ value, until_ms, ...removal }) => value === false &&
@@ -148,13 +130,10 @@ export class Ledger {
   private possible(writes: readonly Write[], there: readonly Write[]): Write[] {
     const real = writes.filter((write) => write.outcome !== 'refused' &&
       (!write.if_gone || this.gone_before(there, write)))
-    // One page's own changes come in the order they were made.
     return real.filter((write, at) => !real.some((later, later_at) => later.outcome === 'done' &&
       (later.from_ms > write.until_ms || (later.by === write.by && later_at > at))))
   }
 
-  // Where the drawing holds something it may not. An agent may have changed what no page did, so a
-  // place with nothing but refused or lost changes only must not hold those.
   wrong(records: ReadonlyMap<string, RecordLike>): Wrong[] {
     const found: Wrong[] = []
     for (const [id, places] of this.places) {
@@ -168,7 +147,6 @@ export class Ledger {
         if (may.some(holds)) return
         const refused = writes.some((write) => write.outcome === 'refused' && holds(write))
         const known = writes.some(({ outcome, by }) => outcome === 'done' && by !== first)
-        // Two at once may each put a part into a text or a list.
         const mixed = may.length > 1 && (typeof value === 'string' || Array.isArray(value))
         if (mixed || (!known && !refused)) return
         found.push({ id, place, held: value, may: may.map((write) => write.value), writes })

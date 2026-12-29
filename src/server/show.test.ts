@@ -1,5 +1,3 @@
-// LiveViews.tla. Exercise the room through its sockets, including what a new
-// page actually receives. Only the source and the unfinished take are durable.
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -28,7 +26,6 @@ const schema = createTLSchema().serialize()
 
 function page(board: Board, id: string) {
   const replies: string[] = []
-  // A frame already being decoded can finish after a replacement takes this slot.
   const socket = { readyState: WebSocket.OPEN, send: (s: string) => replies.push(s), close() {} }
   const send = (message: object) => board.session_message(id, socket, JSON.stringify(message))
   expect(board.session_open(id, 'draw', socket)).toBe(true)
@@ -58,8 +55,6 @@ function presence(user: string, x: number) {
   return { presence: ['put', record] }
 }
 
-// Use a second connection so committed changes in the WAL count too. Read
-// every table, including ones added as more of the board moves into SQLite.
 function rows(db: Sqlite) {
   const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
   return tables.all().map(({ name }) => ({
@@ -91,7 +86,6 @@ test('presence, live views and early voice leave no row in board.sqlite', () => 
     db = sqlite_open(path.join(root, board_file_name))
     const before = rows(db)
     expect(before.some(table => table.rows.length > 0)).toBe(true)
-    // Even a write undone before close would change this connection's data version.
     const version = db.prepare('PRAGMA data_version')
     const start = version.get()
     const snapshot = disk.read('board.snapshot')

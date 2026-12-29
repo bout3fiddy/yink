@@ -1,7 +1,3 @@
-// To-do detail sheet: reuses BottomSheet inside .ask-sheet (460px side panel on iPad wide,
-// over dimmed page on iPad upright, full-height square bottom sheet on phone) and the plain
-// list rows of Settings.
-
 import { useEffect, useRef, useState } from 'react'
 import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -250,7 +246,6 @@ function DetailRows(props: DetailRowsProps) {
   )
 }
 
-// Delete only asks: the question's own Delete takes the to do away.
 function detail_foot(one: TodoItem, busy: boolean, onRun: SaveAction, ask: () => void) {
   if (one.status === 'suggested') {
     return (
@@ -281,7 +276,6 @@ function detail_foot(one: TodoItem, busy: boolean, onRun: SaveAction, ask: () =>
   )
 }
 
-// The sheet asks before a to do is deleted, as the board asks before a board is.
 function TodoDeleting(props: { one: TodoItem; onRun: SaveAction; done: () => void }) {
   const { one, onRun, done } = props
   return (
@@ -298,7 +292,6 @@ function TodoDeleting(props: { one: TodoItem; onRun: SaveAction; done: () => voi
   )
 }
 
-// One change saved at a time, as a workflow's sheet saves: Done's closes the sheet after.
 function use_save(id: string | undefined, onClose: () => void) {
   const { busy, error, run } = use_one_write(id)
   const save: SaveAction = (fn, close_after = false) => run(fn, close_after ? onClose : undefined)
@@ -313,7 +306,6 @@ type DetailProps = {
   onClose: () => void
   onChooseBoard: (board: string) => void
 
-  // Turned to from another kind of sheet of the page's panel, which stood just there.
   turned?: boolean
 }
 

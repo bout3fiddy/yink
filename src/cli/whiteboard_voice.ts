@@ -1,6 +1,3 @@
-// Save the recording a delivered request carries. The board hands over the bytes as the
-// person's browser recorded them; turning them into words is the agent's own work.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -53,7 +50,6 @@ export async function download_voice(binding: Binding, options: Options) {
   })
 }
 
-// The recording of a delivered, unfinished request, whole and as its hash says, or nothing.
 export async function voice_fetch(binding: Binding, port: number, id: string, signal: AbortSignal) {
   const route = `${whiteboard_path}voice?${board_query(binding.session)}&event=${id}`
   let reply: Response

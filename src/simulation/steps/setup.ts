@@ -1,6 +1,3 @@
-// What the person does with Yink by hand, in a terminal of the computer: they set it up, stop and
-// start it, and pair a device from there.
-
 import path from 'node:path'
 import { ear_there } from '../agents/ears'
 import { pick, prng_named } from '../outside/chance'
@@ -13,14 +10,10 @@ import { port } from '../yink/install'
 import { device_comes, device_opens } from './people'
 import { port_used } from './port_used'
 
-// How many computers have no agents set up when a run begins, and how many of those people set them
-// up at once.
 const bare_chance = 0.3
 const at_once_chance = 0.75
-// It waits so long for a way to the board from the internet.
 const start_ms_max = 20_000
 
-// What each answer to "How much may agents do without asking you first?" means, as it says itself.
 const answers: Record<string, string> = { '': 'auto', 1: 'auto', 2: 'ask', 3: 'never-ask' }
 const answers_other = ['4', '0', 'yes', 'maybe', '1 2', '-1', '２']
 const asked_max = 3
@@ -28,8 +21,6 @@ const flags = ['auto', 'ask', 'never-ask'] as const
 
 const agents_file = ({ mac }: World) => `${mac.home}/.config/tldraw-sync/agents.toml`
 
-// Which way of asking is meant by what was typed: the first answer that is one, of the few that
-// are asked for, and the way it suggests without one.
 function typed_meant(typed: readonly string[] | undefined): string {
   const lines = (typed ?? []).slice(0, asked_max).map((line) => answers[line.trim()])
   return lines.find((meant) => meant !== undefined) ?? 'auto'
@@ -52,7 +43,6 @@ async function set_up(world: World, prng: Prng): Promise<void> {
     JSON.stringify(typed)}`}: ${code}`)
   world.works('set Yink up by hand', { ok: code === 0, status: code ?? 0, text: err || out })
   if (world.calm && code === 0) set_up_judged(world, before, files.text(agents_file(world)), wanted)
-  // Any setting that was not there yet is made with it.
   world.much_went_on = true
   if (world.calm && code === 0) voice_judged(world, heard, voice?.hear ?? 'here')
   if (code === 0 && prng.chance(0.5)) await device_from(world, prng, out, asked_ms)
@@ -60,7 +50,6 @@ async function set_up(world: World, prng: Prng): Promise<void> {
 
 const voice_file = ({ mac }: World) => `${mac.home}/.config/tldraw-sync/voice.toml`
 
-// Where recordings are to be heard, as the line that installs Yink hands on what it asked.
 function voice_chosen(world: World, prng: Prng): { hear: string; env: Record<string, string> } {
   const hear = pick(prng, ['here', 'here', 'openai', 'groq'])
   if (hear === 'here') return { hear, env: {} }
@@ -70,7 +59,6 @@ function voice_chosen(world: World, prng: Prng): { hear: string; env: Record<str
   return { hear, env: { YINK_VOICE_KEY: key } }
 }
 
-// Asked only where a program here can hear, and once: what was chosen before stays.
 function voice_judged(world: World, before: string | null, wanted: string): void {
   if (!ear_there(world)) return
   const after = world.mac.files.text(voice_file(world))
@@ -81,7 +69,6 @@ function voice_judged(world: World, before: string | null, wanted: string): void
     `was ${before}\nis ${after}`)
 }
 
-// A file that was there is the person's own. A new one asks as they chose.
 function set_up_judged(
   world: World, before: string | null, after: string | null, wanted: string,
 ): void {
@@ -98,7 +85,6 @@ function set_up_judged(
     `Agents were to be set up as “${wanted}”, and are not.`, String(after))
 }
 
-// The address it printed is opened on a new device.
 async function device_from(
   world: World, prng: Prng, printed: string, asked_ms: number,
 ): Promise<void> {
@@ -124,7 +110,6 @@ const paired_from_terminal: Step = {
   },
 }
 
-// Whoever stops it starts it again when they want it back, and may start it when it runs.
 const stopped_and_started: Step = {
   name: 'Yink is stopped and started by hand', weight: 0.6, calm: true,
   run: async (world, prng) => {
@@ -148,7 +133,6 @@ async function started(world: World, prng: Prng): Promise<void> {
   const args = ['start', ...(prng.chance(0.5) ? ['--no-open'] : []),
     ...(other ? ['--port', String(port + 1)] : prng.chance(0.3) ? ['--port', String(port)] : []),
     ...(prng.chance(0.3) ? ['--json'] : [])]
-  // On another port it would be another board for every device.
   if (other && !world.serving()) args.splice(args.indexOf('--port'), 2)
   const ran = world.serving()
   const { code, out, err } = await world.command(args, null, prng.chance(0.5) ? [] : undefined)
@@ -160,7 +144,6 @@ async function started(world: World, prng: Prng): Promise<void> {
 }
 
 export const setup_kit: Kit = {
-  // Without the file that names them, as after Yink was put there by hand, there are no agents.
   setup: (world) => {
     const prng = prng_named(world.seed, 'set up')
     const { mac: { files } } = world

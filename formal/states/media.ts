@@ -1,6 +1,4 @@
-// Pictures, video and file delivery. See README.md for the event and state conventions.
 export const media = {
-  // Picture preparation and placement
   M01: {
     source: 'src/client/picture_attach.ts',
     initial: 'chosen',
@@ -14,7 +12,6 @@ export const media = {
       placed: {},
     },
   },
-  // Crop interaction
   M02: {
     source: 'src/client/crop_dialog.tsx',
     initial: 'open',
@@ -26,7 +23,6 @@ export const media = {
       cancelled: {},
     },
   },
-  // Selection and crop render exclusion
   M03: {
     source: 'src/client/crop_capture.ts',
     initial: 'available',
@@ -40,7 +36,6 @@ export const media = {
       },
     },
   },
-  // Picture storage and reachability
   M04: {
     source: 'src/server/board_pictures.ts',
     initial: 'opening',
@@ -50,7 +45,6 @@ export const media = {
       sweeping: { done: 'ready' },
     },
   },
-  // Server picture copy worker
   M05: {
     source: 'src/server/picture_copies.ts',
     initial: 'absent',
@@ -61,7 +55,6 @@ export const media = {
       refused: {},
     },
   },
-  // Browser media admission
   M06: {
     source: 'src/client/picture_reads.ts',
     initial: 'idle',
@@ -73,7 +66,6 @@ export const media = {
       closed: {},
     },
   },
-  // Still frame extraction
   M07: {
     source: 'src/client/video_still.ts',
     initial: 'queued',
@@ -85,7 +77,6 @@ export const media = {
       settled: {},
     },
   },
-  // Outgoing media cache
   M08: {
     source: 'src/client/media_kept.ts',
     initial: 'local',
@@ -97,7 +88,6 @@ export const media = {
       removed: {},
     },
   },
-  // Video and PDF upload reservation
   M09: {
     source: 'src/server/board_videos.ts',
     initial: 'ready',
@@ -110,7 +100,6 @@ export const media = {
       released: {},
     },
   },
-  // Partial file commit
   M10: {
     source: 'src/server/http_video.ts',
     initial: 'writing',
@@ -123,7 +112,6 @@ export const media = {
       kept: {},
     },
   },
-  // Canvas media publication
   M11: {
     source: 'src/server/board.ts',
     initial: 'uploaded',
@@ -136,7 +124,6 @@ export const media = {
       usable: {},
     },
   },
-  // Shared media retention
   M12: {
     source: 'src/server/board_videos.ts',
     initial: 'unreferenced',
@@ -147,7 +134,6 @@ export const media = {
       removed: {},
     },
   },
-  // Canvas video source recovery
   M13: {
     source: 'src/client/canvas_video.tsx',
     initial: 'inline',
@@ -160,7 +146,6 @@ export const media = {
       revoked: {},
     },
   },
-  // Canvas video viewer
   M14: {
     source: 'src/client/canvas_video.tsx',
     initial: 'inline',
@@ -174,7 +159,6 @@ export const media = {
       detached: {},
     },
   },
-  // Chat media viewer
   M15: {
     source: 'src/client/chat_media.tsx',
     initial: 'closed',
@@ -185,7 +169,6 @@ export const media = {
       playing: { dismiss: 'closed', lost: 'closed' },
     },
   },
-  // File preparation and storage
   M16: {
     source: 'src/client/download.ts',
     initial: 'chosen',
@@ -203,7 +186,6 @@ export const media = {
       disposed: {},
     },
   },
-  // Shared file-card download
   M17: {
     source: 'src/client/file_downloads.ts',
     initial: 'idle',
@@ -222,7 +204,6 @@ export const media = {
       failed: { retry: 'loading' },
     },
   },
-  // Canvas download sheet
   M18: {
     source: 'src/client/download_sheet.tsx',
     initial: 'closed',
@@ -234,7 +215,6 @@ export const media = {
       cleanup: { release: 'closed' },
     },
   },
-  // Server admission of attachment submissions
   M19: {
     source: 'src/server/http_whiteboard.ts',
     initial: 'free',
@@ -246,7 +226,6 @@ export const media = {
       retiring: { release: 'free' },
     },
   },
-  // CLI video download integrity
   M20: {
     source: 'src/cli/whiteboard_video.ts',
     initial: 'response',

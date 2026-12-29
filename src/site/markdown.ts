@@ -1,16 +1,8 @@
-// The landing page, or the page in Markdown for an agent that asks for it (Accept: text/markdown):
-// index.md, which also writes out what the page only shows in its film. The Worker in front of
-// yink.app (worker.ts) runs this for the page itself, "/"; every other file is served by
-// Cloudflare as it is. Cloudflare's own Markdown for Agents needs a paid plan, and would give
-// only what the page shows.
-
 export type Assets = { fetch(request: Request): Promise<Response> }
 
 export const page_markdown = '/index.md'
 const page_markdown_link = `<${page_markdown}>; rel="alternate"; type="text/markdown"`
 
-// Whether an Accept header asks for Markdown before the page: text/markdown is named, with a
-// weight above nothing and not below text/html's. A browser never names text/markdown.
 export function wants_markdown(accept: string | null): boolean {
   if (accept === null) return false
   let markdown = 0
@@ -29,8 +21,6 @@ export function wants_markdown(accept: string | null): boolean {
   return markdown > 0 && markdown >= html
 }
 
-// The page, or its Markdown, answered as the files are but saying that it depends on Accept, so a
-// cache keeps the two apart, and where the Markdown is.
 function negotiated(response: Response, type: string | null): Response {
   const headers = new Headers(response.headers)
   headers.append('Vary', 'Accept')

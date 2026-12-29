@@ -1,6 +1,3 @@
-// One run from its seed: which steps, when, and what is looked at in between. The same seed and
-// the same steps give the same run to the last byte sent.
-
 import { assert } from '../../shared/assert'
 import { pick, prng_named } from '../outside/chance'
 import { Gone, Program } from '../outside/program'
@@ -16,21 +13,13 @@ import { times_ms } from './times'
 import { when } from './when'
 import { World } from './world'
 
-// Something that must hold in a quiet time: when all trouble is over, the board runs, and nothing
-// asked is still under way. It is looked at before and after the program is started again.
 export type Check = (world: World, prng: Prng) => Promise<void> | void
 
-// One part of what a run is made of, such as all that has to do with guests.
 export type Kit = {
-  // In how many of the runs it has a part, for one that takes long. All of them by default. What
-  // its changes leave behind is looked at in every run.
   readonly share?: number
-  // Puts on the computer what the part needs, before anything runs.
   readonly setup?: (world: World) => void
-  // What it does first, once the board runs.
   readonly begin?: (world: World, looked: Looked) => Promise<void>
   readonly steps?: readonly Step[]
-  // What each change is to leave behind.
   readonly effects?: readonly Effect[]
   readonly checks?: readonly Check[]
 }
@@ -50,11 +39,8 @@ export type RunResult = {
 
 const quiet_name = 'quiet'
 const settle_ms = 2000
-// Longer than any time in which nobody is there.
 const driven_ms_max = 400 * 24 * 3600_000
-// How many runs end with a file being damaged.
 const damage_chance = 0.4
-// How many go on for days, to see what is left of what is gone: it takes several seconds.
 const leftover_chance = 0.03
 const gap_ms_max = 2 * 3600_000
 const named_chance = 0.06
@@ -62,7 +48,6 @@ const gaps_named = times_ms.filter((ms) => ms <= gap_ms_max)
 let world_running: World | null = null
 let watching = false
 
-// What watches a program runs within its work, and an error there is not the program's.
 const own_file = /\/src\/simulation\/(\w+)\//
 const watches = ['steps', 'world', 'agents']
 function of_the_watching(error: unknown): boolean {
@@ -71,7 +56,6 @@ function of_the_watching(error: unknown): boolean {
   return watches.includes(own_file.exec(first)?.[1] ?? '')
 }
 
-// What nobody caught belongs to the program that ran then. Without one, the run itself is wrong.
 function failures_watch(): void {
   if (watching) return
   watching = true
@@ -96,24 +80,18 @@ function fault(world: World, step: string, error: unknown): void {
     `The simulation failed in “${step}”: ${String(error).slice(0, 200)}`, words)
 }
 
-// The parts that a run has, by its seed alone, so that a plan cut short keeps them.
 function kits_taken(seed: number, kits: readonly Kit[]): readonly Kit[] {
   const prng = prng_named(seed, 'parts')
   return kits.filter(({ share = 1 }) => prng.chance(share))
 }
 
-// How many kinds of steps a run leaves out.
 const left_out_share = 0.2
-// How many runs do only a few kinds of steps, over and over, most of them of one part. What needs
-// several things of one kind, one after another, hardly ever comes when all kinds take turns.
 const narrow_share = 0.3
 const narrow_kinds = { least: 4, most: 14 } as const
 const narrow_own_chance = 0.6
 
 type Liked = readonly (readonly [string, number])[]
 
-// What a kind of step is given goes by its name. So one more kind takes only the places in a plan
-// that it wins, and the seeds that the gate has chosen (gate.ts) stay worth as much.
 const by_name = (seed: number, what: string, name: string): Prng =>
   prng_named(seed, `${what} ${name}`)
 
@@ -141,7 +119,6 @@ const liked_all = (seed: number, taken: readonly Kit[]): Liked =>
     return [name, weight * factor] as const
   })
 
-// Each waits for its turn, the shorter the more it is liked. The first one has the place.
 function first_of(seed: number, liked: Liked): string {
   let first: { name: string; at: number } | null = null
   for (const [name, weight] of liked) {
@@ -153,8 +130,6 @@ function first_of(seed: number, liked: Liked): string {
   return first.name
 }
 
-// Which steps a run takes. Each run likes other ones, and leaves some out, so that what only shows
-// when one thing is done over and over has its chance too.
 export function plan_make(seed: number, kits: readonly Kit[], count: number): StepDone[] {
   const taken = kits_taken(seed, kits)
   const prng = prng_named(seed, 'plan')
@@ -171,7 +146,6 @@ export function plan_make(seed: number, kits: readonly Kit[], count: number): St
 }
 
 function gap(prng: Prng, slow: boolean): number {
-  // Just when something that Yink waits for, or lets last, is over.
   if (prng.chance(named_chance)) return pick(prng, gaps_named) + prng.between(-1, 1)
   const at = prng.fraction()
   if (at < (slow ? 0.1 : 0.4)) return prng.below(6)
@@ -244,8 +218,6 @@ export async function run(
   }
 }
 
-// All trouble is over, and all is looked at once more. Some runs go on for days then, and some find
-// a file damaged.
 async function ending(world: World, seed: number, looked_at: Looked): Promise<void> {
   world.step += 1
   world.on_step?.()
@@ -258,7 +230,6 @@ async function ending(world: World, seed: number, looked_at: Looked): Promise<vo
   if (damage.chance(damage_chance)) await driven(world, () => damage_check(world, damage))
 }
 
-// A step goes on by itself, while others begin.
 function step_begin(world: World, { name, run: work }: Step, prng: Prng): void {
   world.steps_waiting += 1
   world.steps_done.add(name)
@@ -268,7 +239,6 @@ function step_begin(world: World, { name, run: work }: Step, prng: Prng): void {
     .finally(() => world.steps_waiting -= 1))
 }
 
-// Runs something that waits for answers, while the time goes on.
 async function driven(world: World, work: () => Promise<unknown>): Promise<void> {
   let state: 'waiting' | 'done' = 'waiting'
   let failed: { error: unknown } | null = null
@@ -280,7 +250,6 @@ async function driven(world: World, work: () => Promise<unknown>): Promise<void>
   assert(ended, 'what is waited for ends')
 }
 
-// For use inside `driven`: a moment at which something holds, or the end of the patience.
 export function waited(world: World, held: () => boolean, most_ms: number): Promise<boolean> {
   const from_ms = world.clock.elapsed_ms()
   return new Promise((done) => {
@@ -288,7 +257,6 @@ export function waited(world: World, held: () => boolean, most_ms: number): Prom
       if (held()) return done(true)
       const waited_ms = world.clock.elapsed_ms() - from_ms
       if (waited_ms >= most_ms) return done(false)
-      // Less often once it takes long: each look costs.
       return void world.clock.after(waited_ms < 1000 ? 5 : 50, null, look)
     }
     look()

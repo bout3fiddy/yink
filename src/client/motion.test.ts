@@ -65,8 +65,6 @@ function scroller_harness(initial_inline: string, css_padding = 0, initial_conte
   }
 }
 
-// Overlapping folds on one scroller share one baseline and give back their room as each is
-// scrolled past, restoring the original inline padding with no lingering listener.
 test('fold_in_place gives back overlapping folds room and restores baseline', () => {
   const env = scroller_harness('0px')
   try {
@@ -76,12 +74,10 @@ test('fold_in_place gives back overlapping folds room and restores baseline', ()
     fold_in_place(env.child(), 600)
     expect(env.scroller.style.paddingBottom).toBe('500px')
 
-    // Scrolling past the first fold releases only its 200px; the second still holds 300px.
     env.scroll_to(150)
     expect(env.scroller.style.paddingBottom).toBe('300px')
     expect(env.listeners.size).toBeGreaterThan(0)
 
-    // Scrolling past the second restores the original inline value and drops the listener.
     env.scroll_to(100)
     expect(env.scroller.style.paddingBottom).toBe('0px')
     expect(env.listeners.size).toBe(0)
@@ -127,12 +123,10 @@ test('overlapping folds keep needed room as content shrinks and release at top',
     expect(env.scroller.scrollTop).toBe(200)
     expect(env.scroller.style.paddingBottom).toBe('300px')
 
-    // Combined removals still need 200px at scrollTop 100, so scrollTop must not clamp to 0.
     env.scroll_to(100, true)
     expect(env.scroller.scrollTop).toBe(100)
     expect(env.scroller.style.paddingBottom).toBe('200px')
 
-    // Scrolling to the top releases all kept padding and removes the scroll listener.
     env.scroll_to(50, true)
     expect(env.scroller.scrollTop).toBe(50)
     expect(env.scroller.style.paddingBottom).toBe('150px')

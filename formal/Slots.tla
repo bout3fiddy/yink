@@ -1,6 +1,4 @@
 ------------------------------ MODULE Slots ------------------------------
-\* One board's connections, in Max places: the owner's pages and the guests'.
-\* Guests together leave the owner Kept places, so the owner can always open it.
 EXTENDS Naturals
 CONSTANTS GuestsFill
 VARIABLES owner, guests

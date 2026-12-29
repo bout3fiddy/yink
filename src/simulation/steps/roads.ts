@@ -1,6 +1,3 @@
-// The board reached from anywhere: devices that leave home and come back, what routers and the
-// networks in between do meanwhile, and strangers at the board's address on the internet.
-
 import { device_cookie } from '../../shared/relay_frames'
 import { pick, prng_named } from '../outside/chance'
 import { address_new, router_kind } from '../outside/router'
@@ -13,10 +10,7 @@ import type { World } from '../world/world'
 import { zone } from '../yink/cloud'
 
 const minute_ms = 60_000
-// A code to pair a device with counts for a few minutes, while the board runs.
 const code_ms_max = 11 * minute_ms
-// What was opened at the router for a meeting is given back soon after its end, though the first
-// asking is lost: it is asked again twice a minute.
 const given_back_ms = 2 * minute_ms
 
 const hex = (prng: Prng, count: number) =>
@@ -31,7 +25,6 @@ const device_leaves: Step = {
     const { host } = device.computer
     const lan = pick(prng, [...elsewhere, 'home', 'mobile'])
     if (lan === host.lan) return
-    // One network is gone before the other is there, for a moment or longer.
     const between_ms = prng.chance(0.4) ? 0 : prng.below(prng.chance(0.8) ? 3000 : 5 * minute_ms)
     if (between_ms > 0) {
       network.reach_set(host, 'down')
@@ -63,7 +56,6 @@ const router_restarts: Step = {
     const { roads, network, clock } = world
     if (roads === null) return
     const moved = prng.chance(0.5)
-    // Another one is put in its place, or the provider has it do things otherwise.
     const kind = prng.chance(0.4) ? router_kind(prng) : undefined
     const for_ms = prng.between(5000, 90_000)
     world.note(`the router restarts for ${for_ms} ms${moved ? ', with another address after' : ''}${
@@ -76,7 +68,6 @@ const router_restarts: Step = {
   },
 }
 
-// The ports Yink had are free after a while, or since the router started anew.
 const router_shared: Step = {
   name: 'another device at home has the router let something in', weight: 1,
   run: (world, prng) => {
@@ -138,7 +129,6 @@ const page_seen_again: Step = {
   },
 }
 
-// Somebody who knows the board's address, or a wrong one, and tries what others were given.
 const stranger_at_address: Step = {
   name: 'a stranger comes to the address', weight: 1,
   run: async (world, prng) => {
@@ -149,7 +139,6 @@ const stranger_at_address: Step = {
     browser.origin = prng.chance(0.8) ? known.origin : `https://${label_other(prng)}.${zone}`
     if (prng.chance(0.2)) return stranger_as_computer(world, prng, browser)
     browser.cookies.clear()
-    // Whoever holds a code that still counts is let in: that is what it is for.
     const since_ms = world.clock.elapsed_ms() - code_ms_max
     const spent = [...world.codes_shown].filter(([, { at_ms, server }]) =>
       at_ms < since_ms || server !== world.server)
@@ -177,7 +166,6 @@ const stranger_at_address: Step = {
 
 const label_other = (prng: Prng) => Array.from({ length: 26 }, () => prng.below(8) + 2).join('')
 
-// The computer's own connection to the handshake server is for whoever has the secret.
 function stranger_as_computer(world: World, prng: Prng, { computer, program, origin }: Browser) {
   const url = `${origin.replace(/^http/, 'ws')}/.relay/mac`
   const headers = prng.chance(0.8) && { authorization: `Bearer ${hex(prng, 64)}` }
@@ -194,7 +182,6 @@ const steps: Step[] = [
   page_seen_again, stranger_at_address,
 ]
 
-// A way that leads in from outside is there for a meeting, and at no other time.
 async function ways_check(world: World): Promise<void> {
   const { roads, mac } = world
   if (roads === null) return
@@ -209,7 +196,6 @@ async function ways_check(world: World): Promise<void> {
 }
 
 export const roads_kit: Kit = {
-  // Most people reach their board so by now.
   share: 0.6,
   setup: (world) => {
     world.roads = new Roads(world, prng_named(world.seed, 'roads'))

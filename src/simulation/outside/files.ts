@@ -1,7 +1,3 @@
-// One computer's disk, in memory: folders, files, links, who owns them, and what has reached the
-// disk for good. A program's calls come through files_api.ts. What happens to the disk when the
-// power goes is decided here.
-
 import path from 'node:path'
 import { assert } from '../../shared/assert'
 import type { SharedDatabase } from './database'
@@ -9,9 +5,7 @@ import type { SharedDatabase } from './database'
 export const device_number = 16777234
 const links_followed_max = 40
 const names_max = 255
-// The system writes changes to the disk by itself, within about half a minute.
 export const written_ms_max = 60_000
-// Whether it has by now. A date after now is of before the clock was set back.
 export const written = (now_ms: number, at_ms: number): boolean =>
   Math.abs(now_ms - at_ms) > written_ms_max
 
@@ -37,7 +31,6 @@ const messages = {
 } as const
 export type FileErrorCode = keyof typeof messages
 
-// An error as the runtime gives it, which Yink's code reads the `code` of.
 export function file_error(code: FileErrorCode, syscall: string, at?: string, to?: string): Error {
   const [message, number] = messages[code]
   const where = at === undefined ? '' : ` '${at}'${to === undefined ? '' : ` -> '${to}'`}`
@@ -49,7 +42,6 @@ export function file_error(code: FileErrorCode, syscall: string, at?: string, to
 
 const absent = new Error('nothing is there')
 
-// The names in a path. The same few thousand paths are asked for again and again.
 const pieces_known = new Map<string, readonly string[]>()
 const pieces_most = 20_000
 function pieces_of(file: string): readonly string[] {
@@ -69,23 +61,16 @@ export class FileNode {
   mtime_ms: number
   ctime_ms: number
   readonly entries: Map<string, FileNode> | null
-  // A folder's own place, which a rename moves.
   parent: FileNode | null = null
   name = ''
   target = ''
-  // Where a program listens. Its name stays when that program ends without closing it.
   socket = false
-  // The program that made it, or null when somebody else did.
   made_by: object | null = null
-  // A named pipe, with nobody at its other end.
   pipe = false
-  // A link that was put there by somebody who may lead a program astray with it.
   astray = false
-  // A SQLite file is held open as a database, and read as bytes only when somebody asks.
   database: SharedDatabase | null = null
   private buffer: Uint8Array = new Uint8Array(0)
   private used = 0
-  // What a power cut leaves of the contents: null while all of it has reached the disk.
   private before: Uint8Array | null = null
 
   constructor(
@@ -108,7 +93,6 @@ export class FileNode {
     return this.database === null ? this.used : this.database.size()
   }
 
-  // The contents now. Only to be read: a write replaces or extends them.
   bytes(): Uint8Array {
     assert(this.kind === 'file', 'only a file has contents')
     return this.database === null ? this.buffer.subarray(0, this.used) : this.database.bytes()
@@ -119,8 +103,6 @@ export class FileNode {
     this.before ??= this.buffer.slice(0, this.used)
   }
 
-  // Replaced whole by bytes nobody else holds. They are never kept as a Buffer: what its `slice`
-  // gives is the same memory, and no copy.
   bytes_set(bytes: Uint8Array): void {
     this.changing()
     this.buffer = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length)
@@ -151,7 +133,6 @@ export class FileNode {
     this.before = null
   }
 
-  // The power went before the contents were all on the disk.
   power_lost(keep_all: boolean): void {
     if (this.before === null || this.database !== null) return
     if (!keep_all) {
@@ -162,25 +143,17 @@ export class FileNode {
   }
 }
 
-// `held` when the path, or a link it led along, ends with a slash: only a folder may stand there.
 export type Found = { folder: FileNode; name: string; node: FileNode | null; held: boolean }
 
 export class Files {
   readonly root: FileNode
   private inos = 1000
   private readonly by_ino = new Map<number, FileNode>()
-  // Changes of names not yet on the disk for good, each with its undoing, oldest first.
   private unsynced: { at_ms: number; undo: () => void }[] = []
   private readonly watchers = new Set<{ folder: FileNode; heard: (name: string) => void }>()
-  // Told of each name a program puts in a folder or removes, while it does so.
   on_name: ((folder: FileNode, name: string, there: boolean) => void) | null = null
-  // Told of each place a program looks at, right after it did.
   on_look: ((what: string, folder: FileNode, name: string, by: object) => void) | null = null
-  // Told when a program reads or changes something that it came to by a link put there to lead it
-  // astray, with the place it came to.
   on_astray: ((what: string, file: string, at: string, by: object) => void) | null = null
-  // Whether such a link was followed, until the one who looks forgets it. For a second name of a
-  // file it is the first name.
   followed: true | string | null = null
   private readonly second_names = new Map<string, string>()
 
@@ -195,7 +168,6 @@ export class Files {
     return node
   }
 
-  // Where a path leads. The last name may be missing; anything before it may not.
   find(file: string, uid: number, syscall: string, follow = true, links = 0): Found {
     assert(path.isAbsolute(file), 'a path is resolved from the root')
     if (file.includes('\0')) throw file_error('EINVAL', syscall, file)
@@ -205,7 +177,6 @@ export class Files {
     const pieces = pieces_of(file)
     const held = file.endsWith('/') && file !== '/'
     let first = 0
-    // macOS names an open folder by its number, wherever it is moved.
     if (pieces[0] === '.vol' && pieces.length >= 3) {
       const node = this.by_ino.get(Number(pieces[2]))
       const gone = Number(pieces[1]) !== device_number || node === undefined || node.nlink === 0
@@ -221,7 +192,6 @@ export class Files {
       const last = at === pieces.length - 1
       if (folder.kind !== 'folder') throw file_error('ENOTDIR', syscall, file)
       if (!allowed(folder, uid, 1)) throw file_error('EACCES', syscall, file)
-      // No letter takes more than three bytes, and to count them costs.
       const long = name.length > names_max / 3 && Buffer.byteLength(name) > names_max
       if (long) throw file_error('ENAMETOOLONG', syscall, file)
       const node = name === '..' ? folder.parent! : folder.entries!.get(name) ?? null
@@ -246,8 +216,6 @@ export class Files {
     }
   }
 
-  // Whether whoever looks only asks if something is there. An error made for nobody costs more
-  // than the look.
   private quiet = false
   find_quietly(file: string, uid: number, syscall: string, follow: boolean): Found | null {
     this.quiet = true
@@ -261,7 +229,6 @@ export class Files {
     }
   }
 
-  // Whether somebody else on the computer gets to where a file is.
   reached_by_others(file: string): boolean {
     let at = this.root
     for (const name of file.split('/').slice(1, -1)) {
@@ -272,7 +239,6 @@ export class Files {
     return true
   }
 
-  // Where a name leads now, whoever looks.
   real(file: string): string {
     const { folder, name, node } = this.find(file, 0, 'realpath')
     if (node?.kind === 'folder') return this.path_of(node)
@@ -288,7 +254,6 @@ export class Files {
     return `/${names.join('/')}`
   }
 
-  // Puts a node under a name, in place of any there. Undone if the power goes first.
   entry_set(folder: FileNode, name: string, node: FileNode): void {
     assert(folder.entries !== null && name.length > 0, 'a name is put in a folder')
     this.on_name?.(folder, name, true)
@@ -313,8 +278,6 @@ export class Files {
     this.told(folder, name)
   }
 
-  // Changes of names that reach the disk as one: no power cut leaves a file with both its old and
-  // its new name.
   together(change: () => void): void {
     const from = this.unsynced.length
     change()
@@ -362,8 +325,6 @@ export class Files {
     for (const watcher of [...this.watchers]) if (watcher.folder === folder) watcher.heard(name)
   }
 
-  // The power goes. Names changed since the last sync are kept up to some moment and lost after
-  // it, and each file not synced holds either what was written or what it held before.
   power_cut(below: (bound: number) => number): void {
     const now_ms = this.date_ms()
     const old = ({ at_ms }: { at_ms: number }) => written(now_ms, at_ms)
@@ -381,7 +342,6 @@ export class Files {
     }
   }
 
-  // It is shut down as it should be: all that was written has reached the disk.
   shut_down(): void {
     this.unsynced = []
     this.watchers.clear()
@@ -391,7 +351,6 @@ export class Files {
     }
   }
 
-  // Every file and folder, in the order of their names.
   *all(from = this.root, at = ''): Generator<{ file: string; node: FileNode }> {
     for (const name of [...from.entries!.keys()].sort()) {
       const node = from.entries!.get(name)!
@@ -400,7 +359,6 @@ export class Files {
     }
   }
 
-  // For setting up a computer, and for looking at what it holds: no program does these.
   make_folder(folder: string, mode = 0o755, uid = this.uid): FileNode {
     let at = this.root
     for (const name of folder.split('/').filter(Boolean)) {
@@ -430,7 +388,6 @@ export class Files {
     this.entry_set(this.make_folder(path.dirname(file)), path.basename(file), node)
   }
 
-  // Gives a file a second name, which leads who uses it astray.
   make_second_name(file: string, first: string): void {
     const { node } = this.find(first, 0, 'link')
     assert(node !== null && node.kind === 'file', 'a file is given a second name')
@@ -455,7 +412,6 @@ export class Files {
   }
 }
 
-// Whether a user may read (4), write (2) or run and enter (1) this.
 export function allowed(node: FileNode, uid: number, bits: number): boolean {
   if (uid === 0) return bits !== 1 || node.kind === 'folder' || (node.mode & 0o111) !== 0
   const granted = node.uid === uid ? node.mode >> 6 : node.mode

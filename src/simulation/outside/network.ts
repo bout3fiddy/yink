@@ -1,7 +1,3 @@
-// Every connection between the computers and devices of a run. A request, an answer and a message
-// each take time, and may be lost, cut short or held up, as the run decides. Which program hears
-// of it, and when, goes through the clock like everything else.
-
 import { assert } from '../../shared/assert'
 import type { Clock, Owner } from './clock'
 import { cut, Exchange, silence_ms, url_named, type BodyWay } from './exchange'
@@ -15,14 +11,9 @@ const loopbacks = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 const port_any_first = 49152
 const port_any_last = 65535
 const body_bytes_max = 512 * 1024 * 1024
-// Chrome gives up on a live connection nobody takes after 240 s, Node after 300 s.
 const connect_ms_max = 240_000
-// Bun closes a live connection that does not answer its pings for so long.
 const pinged_ms_max = 120_000
-// A browser makes no more connections than these to one address without encryption. What its pages
-// ask beyond them waits until one is free. Live connections are not among them.
 const browser_lines_max = 6
-// How long a request has waited for one when that is told to whoever looks on.
 const crowded_ms = 20_000
 const late_ms = [300, 9000] as const
 const bun_waiting_bytes_max = 16 * 1024 * 1024
@@ -31,33 +22,24 @@ const of_a_browser = new Set(['browser', 'page'])
 export type From = { address: string; port: number; family: string }
 type DatagramListener = { program: Program; heard: (bytes: Buffer, from: From) => void }
 
-// up: all arrives. down: nothing leaves, and it is known at once. hung: nothing arrives, and
-// neither end is told.
 export type Reach = 'up' | 'down' | 'hung'
 
 export class Host {
   reach: Reach = 'up'
-  // When it last left its network, came back or was carried to another one.
   moved_ms = -Infinity
-  // The network it is on: those of one reach each other. Null for one that stands on the internet
-  // itself, where all reach it.
   lan: string | null = 'home'
   readonly listeners = new Map<number, Listener>()
-  // Who takes plain connections, by port and by file, and datagrams.
   readonly plain = new Map<number, PlainListener>()
   readonly paths = new Map<string, PlainListener>()
   readonly datagrams = new Map<number, DatagramListener>()
-  // The slowest a message to or from here may be, and how many requests in a thousand are lost.
   delay_ms_max = 20
   lost_per_thousand = 0
-  // How many of a thousand have to be sent anew on the way, and come seconds after the others.
   late_per_thousand = 0
 
   constructor(readonly name: string, readonly address: string, readonly names: string[] = []) {
     assert(/^\d+\.\d+\.\d+\.\d+$/.test(address), 'a computer has an address')
   }
 
-  // One with a name such as *.yink.app is found by any name under it that nobody else has.
   named(name: string, any = false): boolean {
     if (!any) return this.names.includes(name)
     return this.names.some((one) => one.startsWith('*.') && name.endsWith(one.slice(1)))
@@ -71,8 +53,6 @@ export type ServerSocket = {
   getBufferedAmount(): number
   close(code?: number, reason?: string): void
   remoteAddress: string
-  // As the ws package has it: a sign of life asked for, a goodbye that waits for its answer, and
-  // the connection broken off.
   ping(heard: () => void): void
   goodbye(code: number, reason: string, most_ms: number): void
   cut(): void
@@ -82,9 +62,7 @@ export type ServeOptions = {
   port: number
   hostname?: string
   maxRequestBodySize?: number
-  // How long a connection may say nothing until this server closes it. Zero is for ever.
   silent_ms?: () => number
-  // It finds out by pings of its own that the other end of a live connection is gone.
   own_pings?: boolean
   fetch(request: Request, server: SimulatedServer): unknown
   websocket?: {
@@ -101,7 +79,6 @@ export type SimulatedServer = {
   readonly hostname: string
   upgrade(request: Request, options?: { data?: unknown }): boolean
   requestIP(request: Request): { address: string; port: number; family: string } | null
-  // Opens the live connection a request asked for, where it asked for one.
   live(request: Request): ((data: unknown) => ServerSocket) | null
   stop(close_active?: boolean): Promise<void>
 }
@@ -122,19 +99,14 @@ export type Listener = {
   readonly asked: WeakMap<Request, Asked>
 }
 
-// One end of a connection: a program on a computer or device.
 export type Place = { readonly host: Host; readonly owner: Owner }
 
-// A connection that stays open, seen from both ends.
 class Pipe {
   state: 'open' | 'closing' | 'closed' = 'open'
-  // A hung connection carries nothing, and is found out only by silence.
   hung = false
-  // What was sent while nothing gets through. It arrives late if the network is back in time.
   held: { way: 'up' | 'down'; bytes: number; arrive: () => void }[] | null = null
   private readonly last_at = { up: 0, down: 0 }
   waiting_bytes = { up: 0, down: 0 }
-  // Messages Bun let go of, as too much waited already.
   dropped = 0
 
   constructor(
@@ -143,7 +115,6 @@ class Pipe {
     readonly to: Place,
   ) {}
 
-  // Carries something to one end, after all that was sent there before it.
   carry(way: 'up' | 'down', bytes: number, arrive: () => void): boolean {
     const target = way === 'up' ? this.to : this.from
     if (this.held !== null) {
@@ -266,7 +237,6 @@ export class ClientSocket extends EventTarget {
     if (!carried) this.network_silent(pipe)
   }
 
-  // Nobody answers its goodbye, so it stops waiting for one.
   private network_silent({ network, from }: Pipe): void {
     network.clock.after(1000, from.owner, () => this.ended(1006, '', false))
   }
@@ -293,7 +263,6 @@ class ServerEnd implements ServerSocket {
   send(message: string | Uint8Array): number {
     if (this.readyState !== 1 || this.listener.owner.gone) return 0
     const { own_pings, websocket } = this.listener.options
-    // Bun drops what is more than its limit, and goes on. The ws package keeps all of it.
     const limit = own_pings ? Infinity : websocket?.backpressureLimit ?? bun_waiting_bytes_max
     if (this.pipe.waiting_bytes.down > limit) {
       this.pipe.dropped += 1
@@ -331,7 +300,6 @@ class ServerEnd implements ServerSocket {
     })
   }
 
-  // Until the other end has answered, what it sent before is still heard.
   private waits_for_goodbye = false
 
   goodbye(code: number, reason: string, most_ms: number): void {
@@ -370,58 +338,37 @@ class ServerEnd implements ServerSocket {
   }
 }
 
-// What an answer or a message belongs to. The status comes with the first bytes of an answer.
 export type Sent = {
-  // Whoever is asked.
   readonly to: Owner
   readonly method: string
   readonly url: string
   status: number | null
   headers: Headers | null
-  // What the program threw instead of answering.
   failed?: unknown
-  // For a live connection, the request it came of.
   readonly asked?: Sent
 }
 
-// What the browser of one computer asks of one address now, and what waits for a connection.
 type Lines = { readonly open: Set<Exchange>; readonly waiting: Set<Exchange> }
 
 export class Network {
   readonly hosts: Host[] = []
   private readonly lines = new Map<string, Lines>()
   private readonly sockets = new Set<{ client: ClientSocket; end: ServerEnd; pipe: Pipe }>()
-  // Requests that have not all of their answer yet.
   readonly askings = new Set<Exchange>()
-  // How much longer than usual a request takes to go, where somebody holds it up.
   held_up: ((from: Place, request: Request) => number) | null = null
-  // Everything a listener was asked, and everything it sent and to whom, as it was sent: for
-  // whoever looks on. A request and its answer come with the same `about`.
   on_request: ((from: Place, request: Request, about: Sent) => void) | null = null
   on_sent: ((to: Place, about: Sent, bytes: string | Uint8Array) => void) | null = null
-  // What is said on a live connection by whoever opened it.
   on_told: ((from: Place, to: Place, bytes: string | Uint8Array, url: string) => void) | null =
     null
-  // A server closed a connection on which it had said nothing for too long.
   on_silent: ((exchange: Exchange) => void) | null = null
-  // A browser has no connection left for a request: each is kept by an answer that goes on for as
-  // long as its page is open.
   on_crowded: ((waits: Exchange, kept: readonly Exchange[]) => void) | null = null
-  // Whether the connection of a request ends once all was done for it, just before its answer
-  // comes: on one computer as well as between two.
   loses_answer: ((from: Place, request: Request) => boolean) | null = null
-  // Whoever looks on may hold a request at the door of the one asked, and lets it in at a moment
-  // of their own. Whether they do.
   at_door: ((request: Request, lets_in: () => void) => boolean) | null = null
-  // Whoever asks may send it more than once, and goes by one of the answers. Null leaves it.
   asks_again: ((asked: { from: Place; request: Request; body: Uint8Array | null },
     send: () => Promise<Response>) => Promise<Response> | null) | null = null
-  // How bytes come from one program to another.
   readonly pieces = new Pieces()
   requests_count = 0
-  // Requests whose body does not come at once. One that is not here has it whole.
   readonly body_ways = new WeakMap<Request, BodyWay>()
-  // Channels straight between two computers, where a run has them.
   meetings: Meetings | null = null
 
   constructor(readonly clock: Clock, readonly prng: Prng) {}
@@ -436,12 +383,9 @@ export class Network {
     return from === to || (from.reach === 'up' && to.reach === 'up' && this.near(from, to))
   }
 
-  // A network laid over all others: the address there of each computer that is in it now.
   overlay: ((host: Host) => string | null) | null = null
-  // Networks that reach nothing beyond them now.
   readonly cut_off = new Set<string>()
 
-  // Whether one may find the other by its address: on the same network, or on the internet.
   private near(from: Host, to: Host): boolean {
     if (to.lan === from.lan) return true
     if (this.overlay?.(from) && this.overlay(to)) return true
@@ -493,7 +437,6 @@ export class Network {
     return host.plain.has(port) || (listener !== undefined && !listener.owner.gone)
   }
 
-  // Which program answers there, if any.
   port_owner(host: Host, port: number): Owner | null {
     const { owner = null } = host.listeners.get(port) ?? {}
     return owner === null || owner.gone ? null : owner
@@ -506,10 +449,8 @@ export class Network {
     }
   }
 
-  // Sent, and heard only by one who listens there. Nobody is told when it is lost.
   datagram(from: Place, to: string, port: number, bytes: Buffer, sender: From): void {
     const one = this.resolve(to, from.host)
-    // Some addresses are everybody's on one network.
     const all = /^(22[4-9]|23\d)\./.test(to)
       ? this.hosts.filter((host) => host !== from.host && host.lan === from.host.lan)
       : one === null ? [] : [one]
@@ -524,7 +465,6 @@ export class Network {
     }
   }
 
-  // How the computers of a home are seen from outside: all by the one address of their router.
   outside_address: ((host: Host) => string | null) | null = null
   address_seen(from: Host, by: Host): string {
     if (from === by) return '127.0.0.1'
@@ -569,7 +509,6 @@ export class Network {
     return server
   }
 
-  // A request from a program or page, and its answer.
   async ask(from: Place, request: Request, url_shown = request.url): Promise<Response> {
     const { signal } = request
     if (signal.aborted) throw signal.reason
@@ -607,7 +546,6 @@ export class Network {
     return lines
   }
 
-  // It goes at once, or as soon as there is a connection for it.
   line_take(asking: Exchange): void {
     const lines = this.lines_of(asking)
     if (lines !== null && lines.open.size >= browser_lines_max) {
@@ -634,7 +572,6 @@ export class Network {
     this.clock.after(0, next.from.owner, () => next.goes())
   }
 
-  // Opens a live connection, asked for by a program or page.
   connect(from: Place, address: string, headers: Record<string, string> = {}): ClientSocket {
     const url = new URL(address)
     const client = new ClientSocket(address)
@@ -712,10 +649,8 @@ export class Network {
       }
       client.opened()
     })
-    // The network went while it was being made: nobody waits for it longer than some minutes.
     if (!carried) this.socket_lost(socket, connect_ms_max)
     listener.options.websocket!.open(end)
-    // Who asked for it ended while it was being made: the system closes it, as any of theirs.
     if (from.owner.gone) {
       this.sockets.delete(socket)
       pipe.carry('up', 0, () => end.ended(1006, ''))
@@ -723,16 +658,13 @@ export class Network {
     return end
   }
 
-  // Requests still without their whole answer that nothing on the way holds up.
   askings_old(ms: number): { from: Place; to: Place; url: string; since_ms: number }[] {
     return [...this.askings].filter(({ from, to, since_ms, goes_on }) =>
       since_ms <= ms && !goes_on &&
-      // What was under way as one of them lost its network may be lost.
       Math.max(from.host.moved_ms, to.host.moved_ms) < since_ms &&
       !from.owner.gone && !to.owner.gone && this.reaches(from.host, to.host))
   }
 
-  // The most bytes that are held for one end of a connection, which has not taken them.
   bytes_held(): { bytes: number; to: Place; url: string } | null {
     const all = [
       ...[...this.sockets].map(({ pipe, client }) =>
@@ -743,7 +675,6 @@ export class Network {
       most === null || one.bytes > most.bytes ? one : most, null)
   }
 
-  // How many live connections of some kind are open now.
   sockets_count(fits: (from: Owner, url: string) => boolean): number {
     return [...this.sockets].filter(({ client, end, pipe }) =>
       end.readyState === 1 && fits(pipe.from.owner, client.url)).length
@@ -764,8 +695,6 @@ export class Network {
     return count
   }
 
-  // A device leaves or rejoins the network. What was open on it is dead, and each end finds out
-  // in its own time.
   reach_set(host: Host, reach: Reach): void {
     if (host.reach !== reach) host.moved_ms = this.clock.elapsed_ms()
     host.reach = reach
@@ -774,7 +703,6 @@ export class Network {
     if (reach === 'hung') this.open_lost(host, silence_ms, { returns: true })
   }
 
-  // A device is carried from one network to another.
   lan_set(host: Host, lan: string): void {
     if (host.lan === lan) return
     host.lan = lan
@@ -783,7 +711,6 @@ export class Network {
     this.open_lost(host, 200)
   }
 
-  // Told when something about who reaches whom has changed.
   readonly on_change = new Set<() => void>()
   changed(): void {
     for (const { pipe } of this.sockets) {
@@ -792,14 +719,11 @@ export class Network {
     for (const heard of this.on_change) heard()
   }
 
-  // `beyond`: only what leads out of its own network. `returns`: it may be back before anybody
-  // gave up, and then some connections go on.
   private open_lost(
     host: Host,
     within_ms: number,
     { beyond = false, returns = false }: { beyond?: boolean; returns?: boolean } = {},
   ): void {
-    // Those within one network go on when only what is beyond it is lost.
     const inside = (to: Host) => to === host || (beyond && to.lan === host.lan)
     for (const socket of [...this.sockets]) {
       const { pipe } = socket
@@ -840,7 +764,6 @@ export class Network {
     clock.after(prng.between(1, pinged_ms_max), pipe.to.owner, () => end.ended(1006, ''))
   }
 
-  // One live connection dies, as a phone's does when it changes networks.
   socket_cut(prng: Prng): boolean {
     const open = [...this.sockets].filter(({ pipe }) => pipe.state === 'open' && !pipe.hung)
     if (open.length === 0) return false
@@ -850,7 +773,6 @@ export class Network {
     return true
   }
 
-  // Everything one program has open is lost, as when the system stopped it for long.
   owner_cut(owner: Owner): void {
     for (const socket of [...this.sockets]) {
       const { pipe } = socket
@@ -860,13 +782,11 @@ export class Network {
     }
     for (const asking of [...this.askings]) {
       if (asking.from.owner !== owner) continue
-      // It hears of it only when it goes on, and until then waits for nothing.
       this.askings.delete(asking)
       this.clock.after(this.prng.between(1, 200), owner, () => asking.fail(cut()))
     }
   }
 
-  // A program stopped: everything it had open closes, as the system closes it.
   owner_gone(owner: Owner, only?: Listener): void {
     for (const host of this.hosts) {
       for (const [port, listener] of host.listeners) {

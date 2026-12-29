@@ -1,4 +1,3 @@
-// Historical SVG measurements remain in results.json. Only the detached native control runs.
 export const native_control = {
   name: 'native-control',
   boundary: 'one store change applying the view to the painted page, plus two frames',

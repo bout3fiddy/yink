@@ -1,7 +1,5 @@
 ----------------------------- MODULE Media -----------------------------
 EXTENDS Naturals
-\* A single content-addressed video. A canvas shape and two independent
-\* requests can share it. The last request to close may release its bytes.
 CONSTANTS SweepNamed, DropShared, ExposePart
 VARIABLES file, owners, shown, old, ack
 vars == <<file,owners,shown,old,ack>>

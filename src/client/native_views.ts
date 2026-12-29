@@ -1,11 +1,3 @@
-// The views of a drawing on a native board, read from its records (`src/shared/native_views.ts`).
-// Meta is writable by any page, so everything here is read as untrusted, and checked as the board
-// checks a scene: controls that do not read whole are no controls, and a shape whose marks do
-// not read whole, or name a control or value the controls lack, is shown in every view. A bad
-// mark can only ever show more, never hide a shape.
-//
-// The view reader uses only pure shared and server modules: no Node, network or credential.
-
 import { assert } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
@@ -23,16 +15,13 @@ import { native_mark_read, native_controls_read } from '../server/scene_control_
 
 export type ShapeView = { readonly when: readonly SceneCondition[]; readonly tap: SceneTap | null }
 
-// The controls and the view one device shows. `state` names a value for every control.
 export type ViewInEffect = { readonly controls: readonly SceneControl[]; readonly state: ViewState }
 
 const shape_view_none: ShapeView = { when: [], tap: null }
 
-// Read once for each meta object: a record's meta is replaced, never changed, when it is edited.
 const controls_read_cache = new WeakMap<object, readonly SceneControl[] | null>()
 const shape_view_cache = new WeakMap<object, { controls: object; view: ShapeView }>()
 
-// The controls kept on a document's meta, or null for a board whose drawing has no views.
 export function views_controls_read(meta: unknown): readonly SceneControl[] | null {
   if (meta === null || typeof meta !== 'object' || !Object.hasOwn(meta, view_controls_key)) {
     return null
@@ -50,7 +39,6 @@ export function views_controls_read(meta: unknown): readonly SceneControl[] | nu
   return controls
 }
 
-// When a shape is shown and what a tap on it chooses, under these controls.
 export function shape_view_read(meta: unknown, controls: readonly SceneControl[]): ShapeView {
   if (meta === null || typeof meta !== 'object' || !Object.hasOwn(meta, view_shape_key)) {
     return shape_view_none
@@ -68,14 +56,10 @@ export function shape_view_read(meta: unknown, controls: readonly SceneControl[]
   return view
 }
 
-// Whether a shape's own conditions hold in this view. Its groups and an arrow's ends are
-// judged by the canvas, which hides what a hidden group holds.
 export function shape_view_shown(view: ShapeView, effect: ViewInEffect): boolean {
   return conditions_hold(view.when, effect.state)
 }
 
-// The view a device shows: what it chose, or the view at rest where it chose nothing, or
-// chose under controls the drawing no longer has.
 export function view_in_effect(
   controls: readonly SceneControl[],
   chosen: ViewState,
@@ -90,8 +74,6 @@ export function view_in_effect(
   return { controls, state: read.ok ? read.state : rest }
 }
 
-// The view after one control is set to one value, or null when the drawing has no such
-// control or value: a stale or forged choice never becomes a view.
 export function view_after_choice(
   effect: ViewInEffect,
   control: string,

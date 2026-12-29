@@ -1,4 +1,3 @@
-/* The board's files in the pages box: rows grouped under their page, as a list is lines. */
 .board-files h4 {
   margin: 0;
   padding: 12px 4px 4px;
@@ -28,7 +27,6 @@
   font: var(--text-body);
 }
 
-/* The head of the pages box: its count, and beside it its files, as tabs. */
 .pages__switch {
   display: flex;
   gap: 24px;

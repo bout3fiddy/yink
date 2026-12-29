@@ -1,5 +1,3 @@
-// Run on demand with bun tests/fixtures/rtc_exchange.ts [binary].
-// The two peers use this machine's interfaces. No board, STUN server or browser.
 import { time_real } from '../../src/shared/time'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
@@ -15,8 +13,6 @@ const local = 'http://127.0.0.1:1'
 const origin = 'https://phone.invalid'
 const deadline_ms = 5000
 
-// An Apple browser may conceal its LAN address. The home peer should still answer
-// authenticated inbound checks, without needing to look up that privacy alias.
 function conceal(sdp: string) {
   const pattern = /^(a=candidate:\S+ \d+ \S+ \d+ )\S+ /gm
   const hidden = sdp.replace(pattern, '$1deadbeef-0000-4444-aaaa-deadbeef0000.local ')

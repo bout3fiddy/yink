@@ -1,6 +1,3 @@
-// What a board is about: the line its agents keep, read from its AGENTS.md, and the pages
-// that stand in for it; and what a page accepts of them from the network.
-
 import { expect, test } from 'bun:test'
 import {
   about_none,

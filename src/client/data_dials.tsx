@@ -1,6 +1,3 @@
-// Dials for what is left or in use, read at a glance: a figure inside three quarters of a ring,
-// with its name below. A few whole things, such as machines, are steps of the ring.
-
 import './data_dials.css'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
 import { FeedProblem, use_feed_query, type DataFeedStore } from './data_feed'

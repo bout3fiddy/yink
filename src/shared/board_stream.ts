@@ -1,18 +1,9 @@
-// The board event stream: one typed, ordered, bounded feed of what happened on the host. Each
-// entry has a number that only grows; a reader keeps the number it has handled (its cursor) and
-// asks for what comes after. Pure: the host keeps it in one file (server/board_stream.ts).
-//
-// It is derived from the boards' journals. It notes, for each request a journal still holds,
-// what it has already said of it, so a request arrives once and ends once however often its
-// journal is looked at. See formal/Workflows.md.
-
 import { assert } from './assert'
 import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { run_outcome_of, run_outcome_valid, type RunOutcome } from './run_outcome'
 import { event_state_terminal, events_count_max, type BoardEvent } from './whiteboard'
 
-// Room for more: a take kept, a member left. Add a kind; never change what one means.
 export const stream_kinds = ['request_arrived', 'request_ended'] as const
 export type StreamKind = (typeof stream_kinds)[number]
 
@@ -27,29 +18,23 @@ export type StreamEntry = {
   readonly kind: StreamKind
   readonly board: string
 
-  // The request's id in its journal, and the asker's replay key when it has one.
   readonly request: string
   readonly request_id: string | null
 
-  // Only on `request_ended`.
   readonly outcome: RunOutcome | null
 }
 
 type Said = 'arrived' | 'ended'
 
 export type StreamState = {
-  // When the stream began: a request made before it is noted without being said.
   readonly started_at_ms: number
 
   readonly epoch?: string
 
-  // True when the stream began again after its file was lost: it has said nothing, so work older
-  // than it is noted without being said, and its end is told when it comes.
   readonly began_again: boolean
   readonly next_seq: number
   readonly entries: readonly StreamEntry[]
 
-  // What has been said of each request a journal still holds, by board.
   readonly noted: Readonly<Record<string, Readonly<Record<string, Said>>>>
 }
 
@@ -91,7 +76,6 @@ function changes_of(state: StreamState, board: string, events: readonly BoardEve
   return { changes, noted }
 }
 
-// Notes a board's journal as it now stands. Returns the same state when nothing is new.
 export function stream_observe(
   state: StreamState,
   board: string,
@@ -150,12 +134,10 @@ export function stream_board_forget(state: StreamState, board: string): StreamSt
 export type StreamRead = {
   readonly entries: readonly StreamEntry[]
 
-  // The reader's cursor is behind the oldest entry kept: it missed some.
   readonly gap: boolean
   readonly next_seq: number
 }
 
-// What comes after a cursor, at most `count`, optionally scoped to one board.
 export function stream_after(
   state: StreamState,
   cursor: number,

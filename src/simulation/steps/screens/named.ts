@@ -1,6 +1,3 @@
-// The things a person gives a name and finds in a list: how a run makes, reads, names and ends
-// them, and what of each a person gave it.
-
 import type { Prng } from '../../prng'
 import type { Browser } from '../../world/browser'
 import type { World } from '../../world/world'
@@ -53,13 +50,11 @@ export const kinds: Readonly<Record<string, Kind>> = {
   },
 }
 
-// What of a thing a person gives it. The rest tells of when it was used.
 const given = ['name', 'title', 'status', 'parent', 'project', 'note', 'due_date', 'muted',
   'recipe', 'schedule']
 export const told = (thing: Thing | undefined): string => thing === undefined ? 'gone'
   : JSON.stringify(given.map((name) => thing[name] ?? null))
 
-// All there is of them, by kind and number.
 export async function things_told(world: World): Promise<Map<string, string>> {
   const all = new Map<string, string>()
   for (const [kind, { list }] of Object.entries(kinds)) {
@@ -69,7 +64,6 @@ export async function things_told(world: World): Promise<Map<string, string>> {
 }
 
 export type Made = { readonly kind: string; readonly id: string; readonly mark: string }
-// It ends by a request of the person's own computer, and its name is looked at no more.
 export async function thing_ends(world: World, kind: string, id: string): Promise<unknown> {
   if (kind === 'board') world.board_ending(id)
   else if (kind === 'workflow') workflow_noted(world, id, null)
@@ -79,7 +73,6 @@ export async function thing_ends(world: World, kind: string, id: string): Promis
   return answer
 }
 
-// One more of a kind, with a word of its own by which it is found on a page.
 export async function thing_made(world: World, kind: string): Promise<Made | null> {
   const { word } = world.mark(kind === 'to-do' ? kind : `${kind} name`, world.you, anywhere)
   const id = await kinds[kind]!.make(world.stage, word)
@@ -87,7 +80,6 @@ export async function thing_made(world: World, kind: string): Promise<Made | nul
   return id === undefined ? null : { kind, id, mark: word }
 }
 
-// Some more of those that cost little.
 export async function things_make(world: World, some: readonly string[]): Promise<Made[]> {
   const made: Made[] = []
   for (const kind of some) {
@@ -97,7 +89,6 @@ export async function things_make(world: World, some: readonly string[]): Promis
   return made
 }
 
-// One of them ends or gets another name, by a request and not by a hand.
 export async function thing_changes(world: World, prng: Prng, one: Made): Promise<string> {
   if (prng.chance(0.6)) {
     await thing_ends(world, one.kind, one.id)

@@ -1,9 +1,3 @@
-// GIFs looked for on Giphy, for the person's own devices. This computer asks Giphy, with the
-// person's key, and hands on what comes back: the key is never read back, and Giphy meets none
-// of the other devices. It is told the words looked for and nothing of any board. What it
-// answers is not trusted: it is bounded, only plain ids and sizes are taken from it, and a file
-// is asked for by its id alone, never by an address, and handed on only as the kind it is.
-
 import { giphy_key, giphy_key_keep } from '../cli/giphy_key'
 import { key_plain } from '../cli/install_voice'
 import { assert, AssertionError } from '../shared/assert'
@@ -33,21 +27,17 @@ const request_bytes_max = 4 * 1024
 const answer_bytes_max = 2 * 1024 * 1024
 const ask_ms = 12_000
 
-// The free key is given a hundred searches an hour: the same words again, for a while, are
-// answered from here.
 const kept_ms = 10 * 60_000
 const kept_max = 64
 const kept = new Map<string, { readonly at_ms: number; readonly found: readonly GifFound[] }>()
 
 type Asker = {
-  // Whether the asker may keep a key, and whether one sent now is heard by no one else.
   readonly writer: boolean
   readonly unheard: boolean
   readonly time: Time
   readonly on_fatal: (error: AssertionError) => void
 }
 
-// Giphy, or what stands in for it on this computer in a test.
 function giphy(host: 'api' | 'i', rest: string): string {
   assert(rest.startsWith('/'), 'a path is absolute')
   const stand_in = Number(process.env.YINK_GIPHY_PORT ?? 0)
@@ -77,7 +67,6 @@ export async function gifs_route(request: Request, url: URL, asker: Asker): Prom
 
 type Told = { readonly status: number; readonly bytes: Uint8Array }
 
-// What Giphy answers, whole, or that it says more than is taken, or null when it does not.
 async function told(
   request: Request, address: string, bytes_max: number, time: Time,
 ): Promise<Told | 'too_long' | null> {
@@ -110,7 +99,6 @@ async function told(
 const refused = (status: number) => status === 401 || status === 403
 const away = () => json_error(502, 'giphy_away', 'Giphy did not answer. Try again.')
 
-// `{"key": "..."}`: tried on Giphy first, and kept only if it is taken.
 async function key_keep(request: Request, asker: Asker): Promise<Response> {
   assert(request.method === 'POST', 'a key is sent, never asked for')
   if (!asker.writer) {
@@ -122,7 +110,6 @@ async function key_keep(request: Request, asker: Asker): Promise<Response> {
 
   if (!body.ok) return body.response
 
-  // Over plain http anyone on the network reads the key as it passes.
   if (!asker.unheard) return json_error(400, 'key_in_clear', 'Open the board by its https address.')
 
   const key = (body.value as { key?: unknown } | null)?.key
@@ -147,9 +134,6 @@ async function key_keep(request: Request, asker: Asker): Promise<Response> {
   return json_no_store({ status: 'success', code: 'key_kept' })
 }
 
-// A GIF a page holds for a message, told as it is chosen so that the message only names it:
-// `{"giphy"}` by its id on Giphy, which this computer then fetches, or `{"sheet"}` as the picture
-// sent in its place.
 async function held_ask(request: Request, time: Time): Promise<Response> {
   assert(request.method === 'POST', 'a GIF is sent')
   const body = await body_read(request, crop_base64_max + request_bytes_max)
@@ -175,7 +159,6 @@ async function held_ask(request: Request, time: Time): Promise<Response> {
   return taken()
 }
 
-// The picture of a GIF from Giphy; null when Giphy does not give it.
 export async function giphy_sheet(
   request: Request, giphy: GifGiphy, time: Time,
 ): Promise<Sheet | null> {
@@ -195,7 +178,6 @@ const whole = (value: unknown): number => {
   return Number.isSafeInteger(size) && size > 0 && size <= 10_000 ? size : 0
 }
 
-// Only what a tile needs of each: its id, its shape, and what it is said to be.
 export function gifs_found(value: unknown): GifFound[] {
   assert(value !== undefined, 'an answer was read')
   const data = (value as { data?: unknown } | null)?.data
@@ -213,7 +195,6 @@ export function gifs_found(value: unknown): GifFound[] {
     if (typeof id !== 'string' || !gif_id_pattern.test(id)) continue
     if (shape.width === 0 || shape.height === 0 || found.some((other) => other.id === id)) continue
 
-    // Giphy ends a title with the word, and often with whose it is.
     const words = typeof title === 'string' ? title.replace(/\s*\bGIF\b.*$/i, '').trim() : ''
     found.push({ id, ...shape, title: clipped(words, 80) || 'GIF' })
   }
@@ -222,7 +203,6 @@ export function gifs_found(value: unknown): GifFound[] {
   return found
 }
 
-// `?q=words`, or without them what is liked now.
 async function search(request: Request, url: URL, time: Time): Promise<Response> {
   assert(url.pathname === gifs_path, 'only a search is answered here')
   const words = (url.searchParams.get('q') ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
@@ -270,9 +250,6 @@ const webp_signed = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, 4)).toString('latin1') === 'RIFF' &&
   Buffer.from(bytes.subarray(8, 12)).toString('latin1') === 'WEBP'
 
-// What a page may ask to see of a GIF: a light moving copy for its tile, its first frame for
-// someone who asks that nothing move, and the GIF itself. Not every GIF has every size: one that
-// is small already has none made smaller, so the next name is asked for.
 type Look = { readonly names: readonly string[]; readonly type: string }
 const looks: Readonly<Record<GifLooked, Look>> = {
   tile: { names: ['200w.webp'], type: 'image/webp' },
@@ -280,7 +257,6 @@ const looks: Readonly<Record<GifLooked, Look>> = {
   whole: { names: ['giphy-downsized.gif', 'giphy.gif', '200w.gif'], type: 'image/gif' },
 }
 
-// The first of a look's names that this GIF has, no longer than is taken.
 async function look_told(request: Request, id: string, look: Look, time: Time) {
   assert(gif_id_pattern.test(id), 'a GIF is asked for by a plain id')
   assert(look.names.length > 0, 'a look has a file')

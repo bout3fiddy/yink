@@ -1,7 +1,3 @@
-// The Settings routes on a real server and port, with temporary board data and a temporary
-// config home: nothing here reads or writes the person's own ~/.config or ~/tldraw-sync, and no
-// key is asked of a real service.
-
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -108,7 +104,6 @@ afterEach(() => {
   settings_serve(null)
 })
 
-// The tests change settings as the Mac itself does, with its key, unless they say who else asks.
 const post = (pathname: string, body: unknown, asker: Record<string, string> = mac) =>
   fetch(`${origin}${pathname}`, {
     method: 'POST',
@@ -213,7 +208,6 @@ test("an agent's permissions are set in agents.toml, every other line as it was"
   expect(text).toContain('folder = "~/Projects/thing"   # where it works')
   expect(text).toContain('# ChatGPT, on the plan.')
 
-  // An agent whose table has no permissions line is given one, at the end of its own table.
   expect((await agent_post('ChatGPT', 'auto')).status).toBe(200)
   const lines = fs.readFileSync(agents_config_path(), 'utf8').split('\n')
   const added = 'permissions = "auto"   # or "ask", or "never-ask"'
@@ -327,7 +321,6 @@ test("a board's prompt is its AGENTS.md, in a folder made when first written", a
   expect(folder).toBe(path.join(home, 'boards', `Trains (${id})`))
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(text)
 
-  // The first agent completes the board folder without attaching another directory.
   expect(fs.readdirSync(folder)).toEqual(['AGENTS.md'])
   expect(folder_ensure(home, id, 'Trains')).toMatchObject({ folder, created: true })
   expect(fs.existsSync(path.join(folder, 'code'))).toBe(false)
@@ -336,7 +329,6 @@ test("a board's prompt is its AGENTS.md, in a folder made when first written", a
   expect(folder_ensure(home, id, 'Trains')).toMatchObject({ created: false })
   expect(await json(await fetch(`${origin}${address}`))).toEqual({ text })
 
-  // Written again, it is the same folder, and the words are the new ones.
   expect((await post(address, { text: 'Shorter.' })).status).toBe(200)
   expect(fs.readdirSync(path.join(home, 'boards'))).toEqual([`Trains (${id})`])
   expect(await json(await fetch(`${origin}${address}`))).toEqual({ text: 'Shorter.' })
@@ -349,7 +341,6 @@ test("a board's words an agent changed, or too long to show whole, are kept", as
   const folder = folder_find(home, id)!
   const file = path.join(folder, 'AGENTS.md')
 
-  // An agent adds a line while the person has the words open: the person's write is refused.
   fs.writeFileSync(file, 'As read.\nDecided: tides on page one.\n')
   const stale = await post(address, { text: 'Mine.', base: 'As read.' })
   await refused(stale, 409, 'board_prompt_changed')
@@ -358,7 +349,6 @@ test("a board's words an agent changed, or too long to show whole, are kept", as
   expect((await post(address, { text: 'Mine.', base: read.text })).status).toBe(200)
   expect(fs.readFileSync(file, 'utf8')).toBe('Mine.')
 
-  // Longer than is shown here, the file would be cut short by a write: it is left alone.
   const long = 'word '.repeat(2000)
   fs.writeFileSync(file, long)
   await refused(await post(address, { text: 'Short.' }), 409, 'board_prompt_long')
@@ -383,9 +373,6 @@ test("a board's prompt is refused for no board, an unknown one, and words not pl
   expect((await post(address, { text: 'a'.repeat(8000) })).status).toBe(200)
 })
 
-// The security review of 2026-12-09, as an unpaired program on the Mac: every setting was
-// changed by a plain POST over loopback, with no key and no token, since loopback passes the
-// gate and the routes asked nothing more.
 test('a program on the Mac with no key, and a page of no device, change no setting', async () => {
   const id = board_new('Locks')
   const nobody = {}
@@ -406,11 +393,8 @@ test('a program on the Mac with no key, and a page of no device, change no setti
   expect(folder_find(home, id)).toBeNull()
 })
 
-// The same review, listening on the home network: a key typed into Settings on a page opened
-// over plain http crossed the network in clear.
 test('a paired device changes settings, but a key is taken only where no one listens', async () => {
   const devices = Devices.open(new SimulatedDisk())
-  // No agent is offered from here: what is served outlives this test, into the next file's.
   agents_serve(devices, undefined, () => [])
   const token = devices.pair(devices.code())!
   const lan = '192.168.1.20:50041'
@@ -423,15 +407,11 @@ test('a paired device changes settings, but a key is taken only where no one lis
   expect(fs.existsSync(voice_config_path())).toBe(false)
   expect((await post('/api/settings/voice', { hear: 'here' }, device)).status).toBe(200)
 
-  // Forgotten, it changes nothing more.
   devices.forget_one(devices.list(token)[0]!.id)
   await refused(await post('/api/settings/prompt', { text: 'Still me.' }, device), 403, 'unpaired')
   expect(fs.readFileSync(prompt_config_path(), 'utf8').trim()).toBe('Be brief.')
 })
 
-// The same review, as an agent in its board's folder: a pipe named AGENTS.md held the whole
-// board waiting when the words were read, and a link there led the words read or written
-// elsewhere.
 test("a board's words are read and written as a plain file only", async () => {
   const id = board_new('Pipes')
   const address = `/api/board/prompt?session=${id}`
@@ -455,8 +435,6 @@ test("a board's words are read and written as a plain file only", async () => {
   fs.rmSync(secret)
 })
 
-// The same review: a board's name cut through the middle of a character made a folder the
-// disk spelt otherwise, and an assertion that it be found stopped the daemon.
 test("a board named with half a character still keeps its words", async () => {
   for (const name of ['x\ud800', `${'n'.repeat(59)}\u{1f600}`]) {
     const id = board_new(name)

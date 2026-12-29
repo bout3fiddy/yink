@@ -1,9 +1,3 @@
-// Every stylesheet of the app, in the one order its rules were written for. The scripts of a board
-// are fetched after Home's (late_pages.tsx), and a stylesheet that came with them would follow the
-// others and win where it should not: all come first, together, whichever script needs them. They
-// are 20 KB on the way to a phone. A component still names its own, and
-// src/client/home_first.test.ts fails for one missing here. The canvas's own is canvas_css.ts's.
-
 import './place_go.css'
 import './chat_media.css'
 import './gif_search.css'

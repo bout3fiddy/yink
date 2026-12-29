@@ -1,7 +1,3 @@
-// How this computer really asks its home router for a way in (port_map.ts): which router its
-// traffic leaves by, a datagram to it and its answer, a search of the home network. Kept apart
-// so the asking itself can be tested against a router the test holds.
-
 import { execFile } from 'node:child_process'
 import dgram from 'node:dgram'
 import path from 'node:path'
@@ -27,7 +23,6 @@ function said(command: string, args: string[]): Promise<string> {
   })
 }
 
-// The address this computer has toward `gateway`: no datagram is sent to learn it.
 function local_toward(gateway: string): Promise<string | null> {
   assert(ipv4.test(gateway), 'a router has an IPv4 address')
   return new Promise((done) => {
@@ -63,8 +58,6 @@ export async function route_read(platform: string = process.platform): Promise<R
   return mac === null ? { gateway, local } : { gateway, local, mac }
 }
 
-// The router's address on the wire, as `arp -n` (macOS) or `ip neigh show` (Linux) says it:
-// written one way, whichever said it.
 export function mac_read(out: string): string | null {
   assert(typeof out === 'string', 'what a program said is text')
   const found = /(?:^|\s)((?:[0-9a-f]{1,2}:){5}[0-9a-f]{1,2})(?:\s|$)/i.exec(out)?.[1]
@@ -74,7 +67,6 @@ export function mac_read(out: string): string | null {
   return mac
 }
 
-// The router named by `route -n get default` (macOS) or `ip route show default` (Linux).
 export function route_gateway(out: string): string | null {
   assert(typeof out === 'string', 'what a program said is text')
   const named = /^\s*gateway:\s*(\S+)\s*$/m.exec(out)?.[1] ?? /^default via (\S+)/m.exec(out)?.[1]
@@ -107,8 +99,6 @@ function udp<T>(
     }
     const timer = time.timeout_set(() => end(null), wait_ms)
     socket.on('error', () => end(null))
-    // Only the router asked is heard, and of what comes as from it only what reads: anything
-    // else on the network may send here too, under its name, for as long as the wait.
     socket.on('message', (message, from) => {
       if (from.address !== host || from.port !== port) return
       const answer = read(new Uint8Array(message))
@@ -117,7 +107,6 @@ function udp<T>(
     socket.send(bytes, port, host, (error) => {
       if (error) end(null)
     })
-    // Said once more, should the first have been lost on the way: the two are one asking.
     again = time.timeout_set(() => {
       if (phase !== 'waiting') return
       phase = 'retried'
@@ -126,7 +115,6 @@ function udp<T>(
   })
 }
 
-// One search sent to `to`, and what `gateway` answered it in `wait_ms`.
 function search_at(
   time: Time, to: string, gateway: string, text: string, wait_ms: number,
 ): Promise<string[]> {
@@ -159,11 +147,6 @@ function search_at(
   })
 }
 
-// The router is asked itself, and so is the whole home network, as some routers answer only
-// the one and some only the other; macOS lets a program ask the whole network only once the
-// person has allowed it to, so that asking may fail, and is let fail. Only what the router
-// itself answers is heard. The two go from two ports: the one the router is asked from is
-// told to no one else at home, who could otherwise answer there in the router's name.
 async function search(
   time: Time, gateway: string, bytes: Uint8Array, wait_ms: number,
 ): Promise<string[]> {
@@ -178,9 +161,6 @@ async function search(
   return [...first, ...second]
 }
 
-// The router asked over http, itself. Where this computer is set to reach the web through a
-// proxy, the asking would go there and the proxy would answer in the router's name: the
-// router is then not asked this way at all.
 function fetch_home(url: string, init: RequestInit): Promise<Response> {
   assert(url.startsWith('http://'), 'a router is asked over plain http, at home')
   assert(init.method === 'GET' || init.method === 'POST', 'read, or given an order')
@@ -191,7 +171,6 @@ function fetch_home(url: string, init: RequestInit): Promise<Response> {
 
 export const ways_file = 'ways_open.json'
 
-// A mapping is durable in the same home as the devices being met.
 export function port_map_deps(
   log: (line: string) => void, directory: string, ports: PortStore, time: Time = time_real,
 ): PortMapDeps {

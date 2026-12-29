@@ -1,17 +1,3 @@
-// The board sessions: which boards exist, what each is called, and which are open in memory.
-// Every board is a whole `Board` of its own, with its own sync room, journal, chat and image,
-// so nothing one page or agent does to a board can reach another. There is no active board on
-// the server: every request names the board it is about.
-//
-// The registry is a small file in the data directory, written whole and atomically, before the
-// change it records is served. A missing registry is safe only on a fresh root. Never invent a
-// list that might hide an existing board, its history or a binding.
-//
-// Boards are opened on first use, and closed again once nobody has used one for ten minutes
-// (`boards_close_idle`). Every listed board has a place in memory, so the list's own limit
-// bounds them and none is refused for want of one. What Home shows of a closed board is kept
-// (board_summary.ts), so that Home never opens a board to show it.
-
 import { createHmac } from 'node:crypto'
 import { asleep_max } from './agent_sleep'
 import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
@@ -95,10 +81,8 @@ import {
 export type RegistryEnvironment = {
   readonly time: Time
 
-  // The data directory: the registry and the default board's files.
   readonly disk: Disk
 
-  // The directory of a board other than the default one. Called only when it is opened.
   disk_board(id: string): Disk
 
   disk_remove(id: string): void
@@ -106,7 +90,6 @@ export type RegistryEnvironment = {
   disk_exists(id: string): boolean
   root_unused(): boolean
 
-  // A new random id of sixteen hex digits. Replaceable, so a simulation can be replayed.
   id_create(): string
 }
 
@@ -125,7 +108,6 @@ export type ProjectResult =
   | { kind: 'stale' }
   | { kind: 'too_deep' }
 
-// A project moved into itself, or into a project inside it, is `inside`.
 export type ProjectMoveResult = ProjectResult | { kind: 'inside' }
 export type MemberChange<T extends BoardMember | null> =
   | 'unavailable'
@@ -139,7 +121,6 @@ export type MoveResult =
   | { kind: 'stale' }
   | { kind: 'home' }
 
-// A place is meaningful even when the parent stays the same.
 function placement(from: string | null, to: string | null, index?: number) {
   assert(to === null || project_id_pattern.test(to), 'the destination is a project or none')
   assert(index === undefined || (Number.isInteger(index) && index >= 0), 'a place is counted')
@@ -152,22 +133,12 @@ const attached_format = 'tldraw-sync.sessions.v5'
 const members_format = 'tldraw-sync.sessions.v7'
 const interrupted_format = 'tldraw-sync.sessions.v6'
 
-// A registry that holds projects, or an order a person gave their boards, says so in its
-// format, and names in `base` the format it would otherwise have. A daemon from before
-// either refuses the file instead of writing it back without them. With neither the file is
-// exactly what it was before.
 const projects_format = 'tldraw-sync.sessions.v9'
 
-// Projects inside projects: a project in another names it as its `parent`. A registry with
-// none is written in the projects format, byte for byte as before.
 const nested_format = 'tldraw-sync.sessions.v10'
 
-// The first projects format: a project kept one board on top and listed the rest newest
-// first. It is read into the order it showed, and never written.
 const kept_format = 'tldraw-sync.sessions.v8'
 
-// `pairing` names the owner a retired chat credential was signed for. Registries keep it so
-// that older and newer daemons read and write the same assignment history.
 type Term = { epoch: string; pairing: string; cut?: HandoffCut }
 type Terms = ReadonlyMap<string, Term>
 type Confirmation = { revision?: unknown; leave?: unknown; displace?: unknown; interrupt?: unknown }
@@ -177,13 +148,10 @@ const permanent_home_format = 'tldraw-sync.sessions.v2'
 const legacy_format = 'tldraw-sync.sessions.v1'
 const label = '-'
 
-// Ten random hex digits plus a non-repeating allocation number. Addresses are public;
-// host and event credentials remain separate secrets. Never wrap the allocation number.
 const allocation_max = 0xffffff
 type Allocation = { serial: number; legacy: readonly string[] }
 const allocation_initial = (): Allocation => ({ serial: 0, legacy: [] })
 
-// A board nobody has used for this long is closed (`boards_close_idle`).
 export const board_idle_close_ms = 10 * 60_000
 
 function member_placeholder(used: ReadonlySet<string>): string {
@@ -205,8 +173,6 @@ type RosterLabel = {
   taken: Set<string>
 }
 
-// A member saved as it was, with a new clean label if cleaning made its own collide with one
-// already kept, or with the Agent the owner answers as. Labels that stay apart are left alone.
 function member_label_minted(
   member: unknown,
   used: Set<string>,
@@ -237,8 +203,6 @@ function member_label_minted(
   return { kept, minted: label !== saved.label || placeholder !== null ? kept : null }
 }
 
-// A repaired or renamed label may be longer than the one saved: a roster near its byte limit
-// gives the space back by shortening those labels alone, so every saved member stays.
 function labels_shrink(entries: readonly RosterLabel[], excess_bytes: number): number {
   const signs = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
   let excess = excess_bytes
@@ -328,8 +292,6 @@ function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | n
   return next
 }
 
-// What the agents asleep (agents_asleep.ts) hear of: a listener joining or leaving, requests
-// ready, a member removed.
 export type AgentsWatch = {
   readonly awake?: (session: string, member: string) => void
   readonly capacity_filled?: () => void
@@ -341,17 +303,12 @@ export type AgentsWatch = {
 
 export class BoardRegistry {
 
-  // Rung after the boards, their agents, their answers or the workflows change (http_news.ts).
   readonly news = new ChangeBell()
 
-  // Open boards, least recently used first: a lookup moves its board to the end.
   private readonly boards = new Map<string, Board>()
 
-  // When each open board was last asked for, or last found in use.
   private readonly used_ms = new Map<string, number>()
 
-  // What Home shows of each closed board, until it opens again: kept on the disk too
-  // (summaries_store.ts), and read back from it once, the first time one is asked for.
   private readonly summaries = new Map<string, BoardSummary>()
   private summaries_loaded = false
   private readonly reconcile_needed = new Set<string>()
@@ -363,18 +320,12 @@ export class BoardRegistry {
     since_ms: number
     phase: 'awake' | 'sleeping'
 
-    // The agent's helpers at work, as its host last said: kept with its listener, so they go
-    // with the host that told of them. `helpers_step_ms` begins at the report's start and
-    // advances only on actual report changes, never on retries or reads.
     helpers?: HelpersReport
     helpers_step_ms?: number
   }>()
 
-  // Agents asleep with no process (agent_sleep.ts): still on the board, and woken by a request.
   private readonly asleep = new Set<string>()
 
-  // What agents asked on other boards, for the chats of the boards they are of. Journals not
-  // read since the start are read the first time a chat asks.
   private readonly asks = new AsksAway()
   private asks_read = false
   private agents: AgentsWatch = {}
@@ -398,7 +349,6 @@ export class BoardRegistry {
     this.listeners_told(session)
   }
 
-  // On the board for the person: listening, or asleep with nothing running until asked.
   present(session: string, member: string): boolean {
     const asleep = this.asleep.has(`${session}:${member}`)
     assert(!asleep || this.members(session).some((m) => m.id === member), 'the asleep are members')
@@ -412,7 +362,6 @@ export class BoardRegistry {
   private readonly anchor_elapsed_ms: number
   private readonly reopened: boolean
 
-  // A membership lasts across listener reconnects, up to removal or a binding handoff.
   agent_grant(board: string, member: string): Grant {
     const lane = `${board}:${member}`
     let grant = this.agent_grants.get(lane)
@@ -458,12 +407,10 @@ export class BoardRegistry {
       this.listener_drop(id)
       assert(!this.listening(session, member), 'one that left is not listening')
       this.listeners_told(session)
-      // A host that went to sleep left its record before it closed.
       this.agents.left?.(session, member)
     }
   }
 
-  // Drop any sleep record a detached host wrote after its member's removal or handoff scan.
   removed_sweep(session: string, member: string, owner?: string): void {
     assert(board_id_pattern.test(session), 'a sweep names one board')
     assert(member_id_valid(member), 'a sweep names one member')
@@ -475,7 +422,6 @@ export class BoardRegistry {
     }
   }
 
-  // Readers see both the roster and who is listening. Only an open board has readers.
   private listeners_told(session: string): void {
     const board = this.boards.get(session)
     assert(board === undefined || board.session === session, 'a board hears of its own only')
@@ -485,19 +431,15 @@ export class BoardRegistry {
 
   requests_ready(session: string): void {
 
-    // Notify subscribed consumers in admission order, not members in roster order. A busy
-    // listener has no credit; a wake competes only after its private socket connects.
     const prefix = `${session}:`
 
     for (const [lane, { notify }] of this.listeners) {
       if (lane.startsWith(prefix)) notify(false)
     }
 
-    // What no one listening took may be for an agent asleep.
     this.agents.ready?.(session)
   }
 
-  // A member ended, was displaced, or its board removed: drop any sleeping record it left.
   private gone(session: string, member: string): void {
     this.members_since_ms.delete(`${session}:${member}`)
     assert(!this.listening(session, member), 'one gone listens no more')
@@ -559,7 +501,6 @@ export class BoardRegistry {
     this.reopened = saved !== null
   }
 
-  // What the agents of a board asked on other boards, oldest first.
   asks_away(session: string): AskAway[] {
     assert(this.find(session) !== null, 'a listed board has its chat')
 
@@ -573,7 +514,6 @@ export class BoardRegistry {
     return away
   }
 
-  // A journal read or committed: the chats of the boards whose agents asked there are told.
   private asks_note(id: string, events: readonly BoardEvent[]): void {
     assert(board_id_pattern.test(id), 'a journal noted is of a board named by its id')
     for (const asker of this.asks.note(id, events)) {
@@ -614,8 +554,6 @@ export class BoardRegistry {
     return found !== undefined && found.seq === answer_seq ? found.elapsed_ms : null
   }
 
-  // Behind the flag `workflows` (workflow_host.ts): nothing of them is read or written until
-  // they are opened, and nothing starts while `workflows_on` says the flag is off.
   private workflows_held: WorkflowHost | null = null
   workflows_on: () => boolean = () => true
 
@@ -628,7 +566,6 @@ export class BoardRegistry {
     return this.workflows_held.workflows
   }
 
-  // Behind the flag `starts` (starts.ts): read from its file at the first use.
   private starts_held: Starts | null = null
 
   starts(): Starts {
@@ -637,8 +574,6 @@ export class BoardRegistry {
     return this.starts_held
   }
 
-  // A removed board's workflows go with its files, under the same pending slot. A file that
-  // cannot be read is left to be looked at: the board goes all the same.
   private workflows_board_gone(board: string): void {
     assert(this.find(board) === null, 'only a removed board takes its workflows')
     assert(!this.boards.has(board), 'a removed board is not held open')
@@ -654,14 +589,12 @@ export class BoardRegistry {
     this.workflows_held?.workflows.forget()
   }
 
-  // A fresh id from the registry's own source, which a simulation replays.
   id_create(): string {
     const id = this.environment.id_create()
     assert(board_id_pattern.test(id), 'an id is sixteen hex digits')
     return id
   }
 
-  // The data directory's disk, where the workflows keep their file.
   environment_disk(): Disk {
     assert(typeof this.environment.disk.write_atomic === 'function', 'the disk writes atomically')
     return this.environment.disk
@@ -676,20 +609,16 @@ export class BoardRegistry {
     }
   }
 
-  // The clock, for a timer of the workflows: the registry's, which a simulation keeps.
   clock(): Time {
     assert(typeof this.environment.time.timeout_set === 'function', 'the clock keeps timers')
     return this.environment.time
   }
 
-  // The boards open now, to be noted when the stream opens.
   boards_open(): ReadonlyMap<string, Board> {
     assert(this.boards.size <= this.sessions.length, 'only listed boards are open')
     return this.boards
   }
 
-  // A journal committed: the stream notes it. A write that fails is caught up when the board
-  // next opens, as a crash between the two would be.
   stream_note(id: string, events: readonly BoardEvent[]): void {
     assert(events.length <= events_count_max, 'a journal noted is bounded')
     assert(board_id_pattern.test(id), 'a journal noted is of a board named by its id')
@@ -706,8 +635,6 @@ export class BoardRegistry {
     this.news.ring()
   }
 
-  // A board opened: the stream notes its journal at each commit, and now, to catch up an end
-  // a crash kept from it.
   private board_observed(id: string, board: Board): void {
     assert(board.session === id, 'a board is observed under its own id')
     assert(this.boards.get(id) === board, 'only a board held open is observed')
@@ -715,7 +642,6 @@ export class BoardRegistry {
     this.stream_note(id, board.events.chat().events)
   }
 
-  // A UUIDv7 from the board clock and the registry's ids, so a simulation replays it.
   run_request_id(): string {
     const time = this.now_ms().toString(16).padStart(12, '0')
     const random = this.environment.id_create() + this.environment.id_create()
@@ -726,15 +652,12 @@ export class BoardRegistry {
     return id
   }
 
-  // The time by the boards' own clock, which a simulation keeps.
   now_ms(): number {
     const now_ms = this.environment.time.now_ms()
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'the clock reads a time')
     return now_ms
   }
 
-  // Reads the registry and opens the default board. Damage to either is a StorageError: the
-  // caller refuses to start, as it does for a damaged board.
   static open(environment: RegistryEnvironment): BoardRegistry {
     const bytes = environment.disk.read(file_name)
     const state: RegistryState =
@@ -832,8 +755,6 @@ export class BoardRegistry {
         try {
           Board.verify_native(disk, activating)
         } catch (error) {
-          // A damaged SQLite file belongs to this board. On a normal restart its
-          // lookup reports the damage. Activation still requires every board.
           if (activating || id === board_default_id || !(error instanceof BoardFileError)) {
             throw error
           }
@@ -841,7 +762,6 @@ export class BoardRegistry {
       }
     }
 
-    // Pin a new fence only after every listed room passes its read-only check.
     if (phase !== 'reopening') this.commit(this.sessions)
   }
 
@@ -865,8 +785,6 @@ export class BoardRegistry {
     return owner
   }
 
-  // A listening agent's host says its helpers at work. Whether it was kept: one not listening
-  // has no helpers the board could know of.
   helpers_set(session: string, member: string, report: HelpersReport): boolean {
     assert(helpers_valid(report), 'a report the board takes')
     const listener = this.listeners.get(`${session}:${member}`)
@@ -968,9 +886,6 @@ export class BoardRegistry {
     return this.member_for_owner(id, member)?.id === member ? member : null
   }
 
-  // What a body in flight still names: the host it was addressed to. Only a handoff changes
-  // it; a chat member arriving or leaving does not. Whether anyone is still linked is not
-  // said here, and is asked for on its own.
   host_term(id: string) {
     assert(board_id_pattern.test(id), 'a host term names one board')
     const epoch = this.terms.get(id)?.epoch ?? '-'
@@ -986,7 +901,6 @@ export class BoardRegistry {
       .digest('hex')
   }
 
-  // A new identity for a label, at a roster's version, with the chat it carries on if any.
   private member_minted(label: string, version: number, chat: string | undefined): BoardMember {
     const id = `m-${this.environment.id_create()}-${version}`
     const member = chat === undefined ? { id, label } : { id, label, chat }
@@ -995,8 +909,6 @@ export class BoardRegistry {
     return member
   }
 
-  // A member added may carry on a chat another agent began, named by that agent's id; the caller
-  // has checked the name.
   change_members<L extends string | null>(
     key: string,
     id: string,
@@ -1063,7 +975,6 @@ export class BoardRegistry {
     }
     assert(!remove || !this.member_owner(id, remove), 'a revoked term cannot authenticate')
     assert(!member || this.member_owner(id, member.id) === member.id, 'durable new identity')
-    // Joining and ending a member need not open or close a listener.
     this.listeners_told(id)
     return { member } as MemberChange<L extends string ? BoardMember : BoardMember | null>
   }
@@ -1080,7 +991,6 @@ export class BoardRegistry {
     this.reconcile_needed.delete(board.session)
   }
 
-  // Only a host is issued a credential. Chat on a board needs none.
   credential(key: string, id: string, owner: string): string {
     const member = this.member_for_owner(id, owner)
     assert(member !== null, 'only the current binding issues credentials')
@@ -1126,7 +1036,6 @@ export class BoardRegistry {
     for (const id of [session, plan.leave]) {
       if (!id) continue
 
-      // Opening a full room saves its restart clock. Inspect only the bounded event journal.
       if (!this.environment.disk_exists(id)) return null
 
       let journal = this.boards.get(id)?.events
@@ -1164,8 +1073,6 @@ export class BoardRegistry {
     return { public: { ...plan, revision, deliveries, recovery, interrupted }, cuts }
   }
 
-  // Synchronous with inspection and confirmation in the route. Never open or create another
-  // room for the displaced owner. The registry rename is the only assignment commit point.
   attach(
     key: string,
     session: string,
@@ -1272,7 +1179,6 @@ export class BoardRegistry {
     return 'attached'
   }
 
-  // An owner has exactly one board. Reopening a binding never allocates a replacement.
   link(owner: string): LinkResult {
     assert(owner_pattern.test(owner), 'a link has a validated owner')
 
@@ -1292,7 +1198,6 @@ export class BoardRegistry {
     return result
   }
 
-  // `project` files the new board at once, in the same write that lists it.
   create(
     name: string | null,
     owner?: string,
@@ -1317,8 +1222,6 @@ export class BoardRegistry {
     assert(id !== this.pending, 'a new room never opens on a pending deletion')
     assert(id !== board_default_id, 'allocation never reuses the root directory')
 
-    // Written before the board is listed: a crash in between leaves an unlisted directory,
-    // which `id_unused` never hands out again, and never a listed board that is half native.
     Board.initialize_native(this.environment.disk_board(id), this.environment.id_create(), id)
 
     const session: BoardSession = {
@@ -1343,7 +1246,6 @@ export class BoardRegistry {
     return { kind: 'created', session }
   }
 
-  // A person's rename always applies, whoever named the board before.
   rename(id: string, name: string, namer: BoardNamer = 'person'): RenameResult {
     assert(board_name_clean(name, board_name_length_max) === name, 'a new name is clean')
     const previous = this.find(id)
@@ -1367,8 +1269,6 @@ export class BoardRegistry {
     return this.filed.find((project) => project.id === id) ?? null
   }
 
-  // Makes a project at the top, or in `parent`, first among the projects there: the newest is
-  // where the list of boards names it, as the newest board is first among the boards.
   project_create(name: string, parent: string | null = null): ProjectResult {
     assert(board_name_clean(name, board_name_length_max) === name, 'a project name is clean')
     assert(parent === null || project_id_pattern.test(parent), 'a parent is a project or none')
@@ -1409,15 +1309,11 @@ export class BoardRegistry {
     return { kind: 'project', project }
   }
 
-  // The order a person gave the boards in no project. See `boards_loose`.
   loose_order(): readonly string[] {
     assert(arranged_consistent(this.arranged, this.filed, this.ids()), 'only loose boards')
     return this.arranged
   }
 
-  // Lists the boards of one project, or of none when `id` is null, in the order given.
-  // `boards` names what the caller saw: a list that has gained or lost a board since is not
-  // rearranged on old news.
   board_order(id: string | null, boards: readonly string[]): 'ordered' | 'not_found' | 'stale' {
     assert(boards.every((board) => board_id_pattern.test(board)), 'ordered boards have ids')
     const previous = id === null ? null : this.project_find(id)
@@ -1437,10 +1333,6 @@ export class BoardRegistry {
     return 'ordered'
   }
 
-  // Files a project in `to`, or at the top when `to` is null, with all it holds. `from` is where
-  // the caller saw it. A project never goes inside itself, nor deeper than the bound. Given an
-  // `index`, it goes at that place among the projects there, counted without it, which also
-  // rearranges the projects of one place; without one it keeps its place in the order kept.
   project_move(
     id: string,
     to: string | null,
@@ -1479,9 +1371,6 @@ export class BoardRegistry {
     return { kind: 'project', project: this.project_find(id)! }
   }
 
-  // Hands what the project holds, its boards and its projects, to the project it is in, or sets
-  // them at the top and loose when it is at the top. No project operation deletes a board.
-  // `name` is the name the caller saw: a project renamed since is not the one they meant.
   project_remove(id: string, name: string): 'removed' | 'not_found' | 'stale' {
     assert(project_id_pattern.test(id), 'a removed project has a valid id')
     assert(typeof name === 'string', 'deleting a project names it')
@@ -1498,10 +1387,6 @@ export class BoardRegistry {
     return 'removed'
   }
 
-  // Files a board in `to`, or in no project when `to` is null. `from` is where the caller saw
-  // it: a board that has moved since is not moved again on old news. Given an `index`, it goes
-  // at that place among the boards there, counted without it, as a page lists them; without
-  // one it goes at the top of a project.
   board_move(session: string, to: string | null, from: string | null, index?: number): MoveResult {
     assert(board_id_pattern.test(session), 'a moved board has a valid id')
     assert(to === null || project_id_pattern.test(to), 'a destination is a project or none')
@@ -1511,7 +1396,6 @@ export class BoardRegistry {
 
     if (to !== null && this.project_find(to) === null) return { kind: 'not_found' }
 
-    // The first board is only ever rearranged among the boards in no project.
     if (session === board_default_id && (to !== null || index === undefined)) {
       return { kind: 'home' }
     }
@@ -1579,7 +1463,6 @@ export class BoardRegistry {
 
   remove(id: string): 'removed' | 'not_found' {
 
-    // Retry the previous cleanup before recording another. One durable slot bounds recovery.
     const retry = this.pending === id
 
     if (!retry && this.find(id) === null) return 'not_found'
@@ -1624,7 +1507,6 @@ export class BoardRegistry {
     assert(this.find(retired) === null, 'cleanup only touches a retired board')
     assert(!this.owners.has(retired), 'cleanup cannot affect a live binding')
     assert(!this.boards.has(retired), 'no socket or timer can write during cleanup')
-    // The pending slot covers each file, including a restart between renames.
     this.follow.prune(retired)
     this.todos.prune_board(retired)
     this.stream.forget(retired)
@@ -1636,7 +1518,6 @@ export class BoardRegistry {
     assert(this.pending === null, 'the retirement has been cleared')
   }
 
-  // The open board for this id, opening it if it is listed and there is room.
   board(id: string): BoardLookup {
     assert(id.length > 0, 'an id is not empty')
     const open = this.boards.get(id)
@@ -1689,8 +1570,6 @@ export class BoardRegistry {
     return { kind: 'board', board }
   }
 
-  // What Home shows of a board: read from it while it is open, and as it was when it closed
-  // after. Null for one not read since the start, which `summary_read` reads.
   summary(id: string): BoardSummary | null {
     const session = this.find(id)
     assert(session !== null, 'only a listed board is summed up')
@@ -1705,8 +1584,6 @@ export class BoardRegistry {
     return board_summary(board, session, this.members(id), this.now_ms())
   }
 
-  // Reads a closed board for Home: opens it, keeps what Home shows of it, and closes it again
-  // at once, so that Home keeps no board open. One that something began to use stays open.
   summary_read(id: string): BoardSummary | null {
     assert(!this.boards.has(id), 'only a closed board is read to be closed again')
     const lookup = this.board(id)
@@ -1721,11 +1598,6 @@ export class BoardRegistry {
     return summary
   }
 
-  // Closes each board nobody has used for `board_idle_close_ms`, saved as an orderly stop saves
-  // it, with what Home shows of it kept. A board in use stays open: a page or a stage connected,
-  // a picture or a render waited for, an edit being written, or an agent listening, which reads
-  // it as it works. The first board stays open: it is read from the data directory itself.
-  // Returns why any board that should have closed could not, which stays open to be tried again.
   boards_close_idle(): string[] {
     const now_ms = this.clock().elapsed_ms()
     const failures: string[] = []
@@ -1756,7 +1628,6 @@ export class BoardRegistry {
     return failures
   }
 
-  // Whether nothing uses an open board: no page, stage, waiter or writer, and no agent listening.
   private residency(id: string, board: Board): 'home' | 'in_use' | 'candidate' {
     if (id === board_default_id) return 'home'
     assert(this.boards.get(id) === board, 'only an open board is asked whether it is used')
@@ -1766,8 +1637,6 @@ export class BoardRegistry {
     return board.idle() && !listened ? 'candidate' : 'in_use'
   }
 
-  // Saves a board and lets it go, keeping what Home shows of it. A save that fails throws
-  // before anything is let go: the board is then still open, and whole.
   private board_close(id: string, board: Board): void {
     assert(this.residency(id, board) === 'candidate', 'only a board nothing uses is closed')
     const session = this.find(id)
@@ -1782,8 +1651,6 @@ export class BoardRegistry {
     assert(this.board_open(id) === null, 'a closed board is out of memory')
   }
 
-  // The summaries kept on the disk, read once: each of a board listed and closed, and none
-  // in place of one already in memory, which is newer.
   private summaries_load(): void {
     if (this.summaries_loaded) return
 
@@ -1799,8 +1666,6 @@ export class BoardRegistry {
     assert(this.boards.size + this.summaries.size <= this.sessions.length, 'each board once')
   }
 
-  // Home keeps what it has in memory when the disk refuses: the file is only a cache, and a
-  // board it no longer holds is read again after a restart, as before it was kept.
   private summaries_save(): void {
     assert(this.summaries_loaded, 'the kept summaries are read before they are written')
     assert(!this.summaries.has(board_default_id), 'the first board is never closed')
@@ -1812,8 +1677,6 @@ export class BoardRegistry {
     }
   }
 
-  // A board that opens, or goes, is no longer told of as it was: out of memory, and off the
-  // disk at once, so that no stop leaves it there to be told again.
   private summary_forget(id: string): void {
     assert(id.length > 0, 'a board is named to be forgotten')
     this.summaries_load()
@@ -1823,8 +1686,6 @@ export class BoardRegistry {
     assert(!this.summaries.has(id), 'a board forgotten is not told of as it was')
   }
 
-  // Only a board already in memory: a message for a closed board has nowhere to go. Nothing that
-  // sends one is there: a board with a page, a stage or a render waited for is never closed.
   board_open(id: string): Board | null {
     assert(id.length > 0, 'an id is not empty')
     const board = this.boards.get(id) ?? null
@@ -1832,8 +1693,6 @@ export class BoardRegistry {
     return board
   }
 
-  // The board's event journal without opening its full room (which saves a restart clock and
-  // holds SQLite open). Null when the board is gone or its journal is damaged.
   events_read(id: string): BoardEvents | null {
     assert(board_id_pattern.test(id), 'a journal read names one board')
     const open = this.boards.get(id)
@@ -1866,9 +1725,6 @@ export class BoardRegistry {
     return this.boards.size
   }
 
-  // The terms the hosts of boards hold now, each by the revision it was attached at, which names
-  // its private binding (server_run.ts). Any other binding is of a host that has left its board,
-  // given it up to another host, or lost it with the board.
   bindings_live(): Set<string> {
     const live = new Set<string>()
 
@@ -1883,7 +1739,6 @@ export class BoardRegistry {
     return live
   }
 
-  // An orderly stop: every open board is saved.
   close(): void {
     assert(this.boards.size <= this.sessions.length, 'only listed rooms need closing')
     this.workflows_held?.close()
@@ -1899,7 +1754,6 @@ export class BoardRegistry {
 
     for (const board of this.boards.values()) board.close()
 
-    // Every board saved: what Home shows of each is kept with it, for the next start.
     const kept = new Map([...this.summaries, ...told])
     try {
       summaries_write(this.environment.disk, kept)
@@ -1928,8 +1782,6 @@ export class BoardRegistry {
 
   private id_unused(): { kind: 'unused'; id: string; serial: number } | { kind: 'exhausted' } {
 
-    // Even a repeated random value after restart cannot revive a bookmark or credential.
-    // Pre-upgrade random ids (at most one registry full) remain reserved independently.
     for (let step = 1; step <= board_sessions_count_max; step += 1) {
       const serial = this.allocation.serial + step
 
@@ -1948,7 +1800,6 @@ export class BoardRegistry {
     return { kind: 'exhausted' }
   }
 
-  // Write first, then swap. Only a provably uncommitted write is recoverable in-process.
   private commit(
     sessions: readonly BoardSession[],
     owners = this.owners,
@@ -1996,15 +1847,12 @@ export class BoardRegistry {
     } catch (error) {
       if (error instanceof AssertionError) throw error
 
-      // An I/O failure after rename is ambiguous. Never let a later commit overwrite a
-      // deletion using pre-deletion memory. Restart from the actual durable state instead.
       assert(this.saved_matches(this.saved), 'failed registry commit left the old file intact')
       throw error
     }
 
     assert(this.saved_matches(next), 'the complete new registry is durable before it is served')
 
-    // A rename and its reversal may restore identical bytes. Recovery still needs a fresh look.
     this.registry_writes++
     assert(Number.isSafeInteger(this.registry_writes), 'the recovery inspection fence never wraps')
     this.rosters = rosters
@@ -2034,7 +1882,6 @@ export class BoardRegistry {
   }
 }
 
-// A fenced registry requires its root marker on every subsequent start.
 export type RegistryState = {
   readonly rosters?: Rosters
   readonly terms?: Terms
@@ -2045,11 +1892,9 @@ export type RegistryState = {
   readonly pending: string | null
   readonly projects?: readonly BoardProject[]
 
-  // The boards in no project, in the order a person gave them.
   readonly arranged?: readonly string[]
 }
 
-// The projects with `session` filed at the top of `to`, or in none.
 function projects_moved(
   projects: readonly BoardProject[],
   session: string,
@@ -2064,7 +1909,6 @@ function projects_moved(
   })
 }
 
-// The loose order without the boards it can no longer name: one deleted, or filed since.
 function arranged_loose(
   arranged: readonly string[],
   projects: readonly BoardProject[],
@@ -2079,8 +1923,6 @@ function arranged_loose(
   return loose
 }
 
-// The projects without the boards that are no longer listed: a deleted board leaves its
-// project in the same write that unlists it.
 function projects_listed(
   projects: readonly BoardProject[],
   ids: ReadonlySet<string>,
@@ -2143,8 +1985,6 @@ function session_default(): BoardSession {
   return session
 }
 
-// The registry file is untrusted like any input. Damage stops the server, because starting
-// without it would hide every board but the default one.
 export function registry_read(bytes: Uint8Array): RegistryState {
   const decoded = envelope_decode(bytes, 'registry')
 
@@ -2209,8 +2049,6 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   return { sessions, owners, pending, allocation, generation, terms, rosters, ...filing }
 }
 
-// Under the projects format, the rest of the file is read as the format `base` names. The
-// older formats never carried projects: finding them there is damage, not data.
 function format_read(outer: Record<string, unknown> | null) {
   const kept = outer?.format === kept_format
   const nested = outer?.format === nested_format
@@ -2225,7 +2063,6 @@ function format_read(outer: Record<string, unknown> | null) {
   return { json: filed ? { ...outer, format: outer.base } : outer, filed, kept, nested }
 }
 
-// The projects and the loose order of a filed registry. One with neither is not filed.
 function filing_read(
   json: Record<string, unknown>,
   sessions: readonly BoardSession[],
@@ -2256,9 +2093,6 @@ function filing_read(
   return { projects, arranged }
 }
 
-// A project from the first format lists its boards as that format showed them: the kept one,
-// then newest first.
-// Only the nested format names a project's parent.
 function project_read(
   value: unknown,
   sessions: readonly BoardSession[],
@@ -2300,7 +2134,6 @@ function project_read(
   return { id, name: name_kept, created_at_ms: created_at_ms as number, ...at, boards: listed }
 }
 
-// A project's boards as the first format showed them: the kept one, then newest first.
 function boards_as_kept(
   boards: readonly string[],
   kept: string | null,
@@ -2400,7 +2233,6 @@ function owners_read(input: unknown = {}, ids: Set<string>): Map<string, string>
 
 function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
 
-  // v1 files predate deletion; their ids are the whole legacy set at migration.
   if (json.format === legacy_format) {
     const legacy = [...ids].filter((id) => id !== board_default_id)
     return { allocation: { serial: 0, legacy }, pending: null }

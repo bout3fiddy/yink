@@ -1,11 +1,3 @@
-// A project in the list of boards: a heading over its projects and boards. The heading is not a
-// board, so it is never the chosen row. Its caret folds what it holds away; its name is the
-// project's own link, and touched, the list stands in the project and the pen opens the
-// project's page, as the person asked on 2026-12-10; held, it is moved by hand,
-// and held and let go, it brings its menu (see rail_drag). Open, it makes a new board among its
-// boards; folded, it says how many it holds. It is renamed or deleted from its menu. Deleting a
-// project hands what it held to the project it was in, or leaves it at the top, in no project.
-
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { assert } from '../shared/assert'
 import { projects_removed, type BoardProject } from '../shared/board_project'
@@ -27,28 +19,21 @@ type SectionProps = {
   project: BoardProject
   open: boolean
 
-  // The boards in it and in the projects inside it, and whether it holds nothing at all.
   count: number
   empty: boolean
 
-  // Answers not yet read on this device, on all the project's boards together.
   tally: Tally
 
-  // Whether an agent is at work on any of them.
   working: boolean
 
-  // While something is held: whether it is this project, whether it would go in at the top of
-  // this one, and the held one, shown under the name while this one is folded and holds it.
   held: boolean
   target: boolean
   carried: ReactNode
   sessions: SessionsState
   creating: boolean
 
-  // Whether a new board's field stands in it: an empty project shows the field, not its note.
   naming: boolean
 
-  // Whether its menu is open, and asking to open or close it.
   menu_open: boolean
   onMenuOpen(open: boolean): void
   onToggle(): void
@@ -58,7 +43,6 @@ type SectionProps = {
   children: ReactNode
 }
 
-// What was typed is said again, so that it is not lost with the field.
 export const not_renamed = (name: string) =>
   `Not renamed “${name}”: the computer did not answer.`
 
@@ -128,8 +112,6 @@ export function ProjectSection(props: SectionProps) {
 
 type FoldProps = { name: string; open: boolean; onToggle(): void }
 
-// The caret folds the project's boards away. Opened, it brings them into sight however low in
-// the list the project was.
 export function ProjectFold({ name, open, onToggle }: FoldProps) {
   const toggle = (caret: HTMLElement) => {
     const section = caret.closest<HTMLElement>('.rail__project')
@@ -155,8 +137,6 @@ export function ProjectFold({ name, open, onToggle }: FoldProps) {
 
 type NewProps = { label: string; creating: boolean; onCreate(): void }
 
-// Open, a project makes a new board among its boards; folded, it counts them instead. A folder
-// of pages makes a new page among its pages the same way (page_folders_view.tsx).
 export function ProjectNew({ label, creating, onCreate }: NewProps) {
   return (
     <Button
@@ -172,8 +152,6 @@ export function ProjectNew({ label, creating, onCreate }: NewProps) {
   )
 }
 
-// The project's name, as its own link. Folded, it says how many boards it holds and what
-// waits on them.
 function ProjectOpen(props: SectionProps & { link: RefObject<HTMLAnchorElement> }) {
   const { role, project, open, count, tally, working, onStand } = props
   return (
@@ -185,7 +163,6 @@ function ProjectOpen(props: SectionProps & { link: RefObject<HTMLAnchorElement> 
       aria-description="Hold for actions"
       aria-keyshortcuts="Shift+F10"
       onClick={(event) => {
-        // A plain touch stands the list in the project; a modifier click opens its link.
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
 
         event.preventDefault()
@@ -210,15 +187,12 @@ type ActionsProps = {
   open: boolean
   onOpen(open: boolean): void
 
-  // The project's name, which the focus goes back to as the menu is put away.
   link: RefObject<HTMLAnchorElement>
   onRename(): void
   onDeleted(): void
   onProblem(text: string | null): void
 }
 
-// The project's menu, under its heading. As a board's, it has no button of its own on show: a
-// screen reader finds it at a button only it is given.
 function ProjectActions(props: ActionsProps) {
   const { project, sessions, open, onOpen, link, onRename, onDeleted, onProblem } = props
   const button = useRef<HTMLButtonElement>(null)
@@ -278,8 +252,6 @@ function ProjectActions(props: ActionsProps) {
   )
 }
 
-// Deleting a project, once the person has confirmed it in a dialog of its own. `ending` is the
-// project as it stood when they were asked: renamed since, its end is refused, as a board's is.
 function use_project_delete(
   link: RefObject<HTMLAnchorElement>,
   onDeleted: () => void,
@@ -305,7 +277,6 @@ function use_project_delete(
   return { ending, ending_set, remove }
 }
 
-// Where what a deleted project holds goes: up to the project it is in, or to the top.
 function kept_text(project: BoardProject, projects: readonly BoardProject[]): string {
   const above = projects.find((one) => one.id === project.parent)
 
@@ -321,14 +292,11 @@ type NameProps = {
   label: string
   placeholder?: string
 
-  // The clean name to save, or null to keep things as they are.
   onDone(name: string | null): void
 
-  // Return pressed on an empty field, where empty means something: a board left unnamed.
   onEmpty?: () => void
 }
 
-// Enter or leaving the field saves; Escape, or a name left empty, keeps things as they are.
 export function NameField({ initial, label, placeholder, onDone, onEmpty }: NameProps) {
   const [draft, draft_set] = useState(initial)
   const finish = use_name_finish((save, entered) => {

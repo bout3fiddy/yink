@@ -1,7 +1,3 @@
-// Settings: what the person tells every agent, how each agent asks before it acts, the devices
-// that may open the boards, and this Mac's voice and address. Plain lists: a row says
-// what a thing is set to and opens the few choices for it. The only field is the prompt's.
-
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { use_visit } from './visit'
 import { Fold, use_turn } from './motion'
@@ -47,13 +43,10 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
   const flags = use_features()
   const mp_on = flags?.multiplayer === true
   const profile = use_profile_name(mp_on)
-  // Selecting Settings again leaves a detail even if Follow never changed
-  // the address. A repeated remote selection must keep the detail open.
   const [detail, select] = useState<{ entry: number; view: View } | null>(null)
   const view = detail?.entry === entry ? detail.view : top
   const view_set = (view: View) => select({ entry, view })
   const back = () => select(null)
-  // Turned to one of its own pages and back, the place stands and the page rises in.
   const turn = use_turn(view.at === 'agent' ? `agent ${view.name}` : view.at)
   const turned = (page: ReactNode) => (
     <div className="page-turn" ref={turn}>
@@ -144,13 +137,11 @@ function AgentsSection({ agents, onOpen }: AgentsProps) {
   )
 }
 
-// An agent's row, as one would say it: its model, then how it asks before it acts.
 function agent_said(model: string | null, permissions: Asks): string {
   const asks = asks_words[permissions]
   return model ? `${model}, ${asks.toLowerCase()}` : asks
 }
 
-// Your name, one line, and how a guest sees it beside the disc they meet you by.
 function NameSection({ profile }: { profile: ReturnType<typeof use_profile_name> }) {
   return (
     <Section name="Your name">
@@ -175,7 +166,6 @@ function NameSection({ profile }: { profile: ReturnType<typeof use_profile_name>
   )
 }
 
-// The settings as the Mac has them, and a way to read them again after one is changed.
 const settings_poll_ms = 5000
 
 type SettingsState = {
@@ -211,8 +201,6 @@ function use_settings(): [SettingsState, () => void] {
   return [state, useCallback(() => asked_set((count) => count + 1), [])]
 }
 
-// A choice made while a save is in flight owns the next response. The
-// previous write can still change the Mac, so it always prompts a refresh.
 type Preference =
   | { phase: 'choosing' | 'saving' | 'saved' }
   | { phase: 'refused'; message: string }
@@ -242,7 +230,6 @@ function use_preference(refresh: () => void) {
 
 type AgentProps = { agent: AgentSet; onBack: () => void; onKept: () => void }
 
-// Each agent starts in its board folder, regardless of the model or permission choice.
 function AgentPage({ agent, onBack, onKept }: AgentProps) {
   const { refusal, save } = use_preference(onKept)
   const choose = (permissions: Asks) =>
@@ -272,8 +259,6 @@ function AgentPage({ agent, onBack, onKept }: AgentProps) {
 
 type VoiceProps = { hear: Hear | null; onBack: () => void; onKept: () => void }
 
-// Where recordings become words. A service needs its key, asked of the service before it is
-// kept; the key is never shown again.
 function VoicePage({ hear, onBack, onKept }: VoiceProps) {
   const [chosen, chosen_set] = useState<Hear | null>(hear)
   const [key, key_set] = useState('')
@@ -330,7 +315,6 @@ function VoicePage({ hear, onBack, onKept }: VoiceProps) {
   )
 }
 
-// The paper under every board on this device. An open board changes with the press.
 function CanvasSection() {
   const paper = use_canvas_paper()
   return (
@@ -351,8 +335,6 @@ function MacSection({ settings, onView, onKept }: MacProps) {
   const [copied, copied_set] = useState(false)
   const { voice, version } = settings
 
-  // The Mac's address as a paired device opens it: at Home. The bare address is the Mac's own
-  // screen, which showed the person whichever board came first.
   const link = settings.link === null ? null : `${settings.link}/`
   const copy = async () => {
     if (link !== null && (await text_copy(link))) copied_set(true)
@@ -382,8 +364,6 @@ function MacSection({ settings, onView, onKept }: MacProps) {
   )
 }
 
-// Whether voice messages stay on the computer a while after they are heard. The switch turns
-// under the finger, and back if the computer would not have it.
 function KeepRow({ kept, onKept }: { kept: boolean; onKept: () => void }) {
   const [chosen, chosen_set] = useState(kept)
   const { refusal, save } = use_preference(onKept)
@@ -403,8 +383,6 @@ function KeepRow({ kept, onKept }: { kept: boolean; onKept: () => void }) {
   )
 }
 
-// A newer release, and the press that updates the Mac to it; while it updates, what it is doing;
-// after, that it did, or why it did not. Nothing at all when this Mac is on the latest.
 function UpdateRow() {
   const { update, refusal, start, check_failed, retry } = use_update()
   const said = update_said(update, refusal)

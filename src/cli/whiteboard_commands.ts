@@ -120,13 +120,9 @@ const upgrade = () =>
     message: `Upgrade the CLI and daemon, restart safely and use --protocol ${protocol_text}.`,
   })
 
-// What to read after a write whose reply never came: the request as the board still holds it,
-// before it is repeated.
 const ack_check = `yink whiteboard-poll --protocol ${protocol_text} --binding <file> --json`
-// The same for the wake registration an enable or disable may have set.
 const wake_check = 'yink whiteboard-wake status --binding <file>'
 
-// Commands that need only the binding and their options.
 const bound_commands = new Map<string, (binding: Binding, options: Options) => Promise<Outcome>>([
   ['whiteboard-crop', async (binding, options) =>
     (await import('./whiteboard_crop')).download_crop(binding, options)],
@@ -213,8 +209,6 @@ export async function whiteboard(command: string, options: Options): Promise<Out
   }
 }
 
-// What went wrong with a private file, said in the failure and as its reason. A parser's
-// message may quote the file, and a binding file holds a credential.
 function io_failure(error: unknown): Outcome {
   const reason = error instanceof SyntaxError ? 'A private file is not JSON.' : error_reason(error)
   const message = `Cannot read or save the private whiteboard files. ${reason_sentence(reason)}`
@@ -223,9 +217,6 @@ function io_failure(error: unknown): Outcome {
   return failure('whiteboard_io', message, next, exit_codes.failure, { reason })
 }
 
-// Words too long or too marked up for an argument are read from a file, where no shell reads
-// them: backticks, quotes and new lines arrive as written. An answer is at most four bytes a
-// character. A refusal string when the file cannot stand for --message.
 const message_file_bytes_max = reply_size_bytes_max
 const message_file_hint = 'Give --message-file alone: a readable UTF-8 file of up to 16 KiB.'
 const message_file_secret =
@@ -270,9 +261,6 @@ function message_filed(options: Options): Options | string {
   }
 }
 
-// A write sent with a key: the board saves it before it answers, and the same key makes a
-// repeat the same write. A reply lost, cut short or unreadable confirms nothing, so the
-// caller checks what was saved or repeats the exact write, never with a new key.
 function send_unconfirmed(next: string): Outcome {
   if (take_request_never_sent()) return refusal({ kind: 'unreachable', sent: false })
   return failure('send_unconfirmed', 'The computer did not confirm the send.', {
@@ -319,8 +307,6 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
   })
 }
 
-// Hand the drawer of this binding's agent a drawing: it draws alone and says on the board what
-// it drew, or with --wait the command returns with what it drew.
 async function draw(asked: Options): Promise<Outcome> {
   const options = message_filed(asked)
 
@@ -360,13 +346,9 @@ async function draw(asked: Options): Promise<Outcome> {
   return success(answer.code, answer.answer, answer.answer, { answer: answer.answer })
 }
 
-// The longest an agent waits on another agent's answer in one command, and how often it looks.
 const ask_wait_s_max = 600
 const ask_look_ms = 2000
 
-// Ask another agent, of the board or with --board of any other board, named by its
-// label, or read back what was asked with --event. With --wait <seconds> the command returns
-// once the answer has come, or the time is up.
 async function ask(binding: Binding, asked: Options): Promise<Outcome> {
   const options = message_filed(asked)
 
@@ -410,7 +392,6 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
 
     if (read.kind !== 'answer' || read.status !== 200) return refusal(read)
 
-    // What the agent asked is doing, while it works: the board calls it status.
     const { state, to, answer, status: working } = read.body
     const remaining_ms = deadline_ms - performance.now()
     const phase = state === 'updated' || state === 'failed' ? 'answered'
@@ -428,7 +409,6 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
   }
 }
 
-// Sends the request and returns its event id, or why it was not sent.
 async function ask_send(port: number, binding: Binding, options: Options) {
   const key = options['idempotency-key']
   const message = options.message
@@ -452,9 +432,6 @@ async function ask_send(port: number, binding: Binding, options: Options) {
   const body = JSON.stringify({ key, to, message, ...board })
   const reply = await api_request(port, route, body, binding_headers(binding))
 
-  // The board queues the ask before it answers, so only its own refusal says the ask was
-  // turned away: a reply lost, dropped or unreadable leaves it possibly queued, and the same
-  // key makes a repeat the same ask rather than a second one.
   if (reply.kind === 'answer' && reply.status >= 400 && reply.status < 500) return refusal(reply)
 
   if (reply.kind === 'unreachable' && !reply.sent) return refusal(reply)
@@ -488,8 +465,6 @@ async function wake_command(options: Options, binding: Binding): Promise<Outcome
     'x-wake-operator': machine_headers().authorization,
   })
 
-  // Enabling or disabling is written to the board before it answers: only its own refusal
-  // says nothing was set, and a reply lost or unreadable is checked against the registration.
   const written = action !== 'status'
 
   if (answer.kind !== 'answer' || answer.status !== 200) {
@@ -554,7 +529,6 @@ async function link(options: Options): Promise<Outcome> {
   const port = Number(running.data.port)
   const { protocol, generation } = running.data
 
-  // Negotiate from the discovery response before touching either private file.
   if (protocol !== whiteboard_protocol) return upgrade()
 
   if (generation !== undefined && !generation_valid(generation)) return upgrade()
@@ -635,16 +609,12 @@ async function link_binding(
 
     if (existing.generation !== generation) return upgrade()
 
-    // Discovery established the native-only contract. Validate the binding without reading ink.
     return existing
   }
 
   return linked_binding(port, out, owner, generation, proof)
 }
 
-// The board writes the owner's binding before it answers, so a reply lost, dropped or without
-// a readable receipt may have left one created: what exists is checked before linking again.
-// A refusal the board made, or a readable answer of another protocol, keeps its own meaning.
 async function linked_binding(
   port: number,
   out: string,
@@ -702,7 +672,6 @@ async function linked_binding(
   return binding
 }
 
-// Only an explicit relink consults registry metadata. Never probe another room or send its key.
 async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
   const { session, owner, generation } = binding
   const headers = { 'x-board-owner': owner, ...generation_headers(generation) }
@@ -743,11 +712,9 @@ async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
   )
 }
 
-// The answer so far is an answer's kind of text, told by an agent at work.
 const draft_tellable = (state: string | undefined, draft: string) =>
   state === 'working' && draft !== '' && reply_text_valid(draft)
 
-// What is wrong with the words told beside a state, if anything.
 function words_untellable(
   state: string | undefined,
   draft?: string,
@@ -796,8 +763,6 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
     return usage(command, 'Supply an event and an acknowledgement state.')
   }
 
-  // The shapes being worked on are said at the end of the status line, where the board reads
-  // them. An answer names shapes in its own comments, not here.
   const at = options.at?.split(/[\s,]+/u).filter((id) => id !== '') ?? []
   const focused = at.length > 0 ? status_focused(options.message ?? '', at) : null
 
@@ -807,7 +772,6 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
 
   const message = focused ?? options.message
 
-  // A status line while working; the answer for the pad when the request ends.
   if (ack && state !== undefined && !event_message_valid(state, message)) {
     return event_state_terminal(state)
       ? usage(command, 'Give --message as an answer of up to 16 KiB of text.')
@@ -839,9 +803,6 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   return success('polled', JSON.stringify(data), binding.session, data)
 }
 
-// The board saves an acknowledgement before it answers, so a reply that never came, was cut
-// short or reads as another receipt confirms nothing: only the board's own refusal says it was
-// turned away, and anything else is checked against what the board holds before answering again.
 function acknowledged(answer: ApiAnswer, options: Options, binding: Binding): Outcome {
   if (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500)
     return refusal(answer)
@@ -864,8 +825,6 @@ function acknowledged(answer: ApiAnswer, options: Options, binding: Binding): Ou
   return unconfirmed(ack_check)
 }
 
-// What a request carries beside its words, as a host is handed it: the page it was sent from,
-// its pictures, recording, video and selection.
 function carried_handed(event: BoardEvent) {
   const {
     page,
@@ -901,7 +860,6 @@ function carried_handed(event: BoardEvent) {
   }
 }
 
-// Select only public protocol fields. Text is an opaque value, not a bag of fields to redact.
 function poll_checked(body: Record<string, unknown>, binding: Binding) {
   const { session, owner, sketch_hash, agent_revision, events } = body
 
@@ -950,7 +908,6 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
     )
       return null
 
-    // Preserve the old whole-sketch meaning only when the original event requested it.
     const sketch = include_sketch === undefined ? {} : { include_sketch }
     pending.push({
       id,

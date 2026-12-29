@@ -99,8 +99,6 @@ function again_fetch(case_now: () => { session: string; claim?: Claim }, posts: 
     return Response.json({ session, linked: true, protocol: whiteboard_protocol, pages: true })
   }) as typeof fetch
 }
-// A visual in an answer sends by the sheet only while the agent the chat says has the ask is in
-// it: one gone, one unclaimed among several, and one like-named late, none send.
 test('a visual answer sends only while the ask agent is in the chat', async () => {
   let state: { session: string; claim?: Claim } = { session: board }
   const posts: string[] = []

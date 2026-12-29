@@ -1,8 +1,3 @@
-// The routes of a board's pictures. A page on the board or the board's agent hands over a PNG
-// and is told its name; a page fetches one by name, whole or as a narrower copy. The name is
-// the hash of the bytes, so a fetched picture or copy never changes and may be kept by the
-// browser.
-
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import {
@@ -61,7 +56,6 @@ export async function picture_put_route(
 
   if (bytes.toString('base64') !== png) return unreadable()
 
-  // Looked up after the body has arrived: the board may have been set aside meanwhile.
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
@@ -88,8 +82,6 @@ export async function picture_put_route(
   return json_no_store({ session, ...kept, asset_id: picture_asset_id(kept.hash) })
 }
 
-// One maker of copies for every board: a copy is named by its picture's bytes, and a page is
-// given one only from a board that keeps that picture.
 const copies = new PictureCopies(native_program('png'))
 
 export function picture_get_route(
@@ -99,7 +91,6 @@ export function picture_get_route(
   const width_asked = url.searchParams.get(picture_copy_param)
   assert(board_id_pattern.test(board.session), 'a picture is served by one board')
 
-  // The board is named outright: a picture is never served from whichever board is home.
   if (url.searchParams.get('session') !== board.session || !picture_hash_pattern.test(hash)) {
     return json_error(400, 'invalid_request', 'Name the board and the picture.')
   }
@@ -125,7 +116,6 @@ export function picture_get_route(
   }
 
   const pending = picture_copy_response(board, hash, width)
-  // Two readers can share a job. Each answer belongs to its own admission.
   return request ? body_wait(request, pending).then((a) => body_revoked(request) ?? a!) : pending
 }
 

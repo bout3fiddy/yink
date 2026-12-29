@@ -1,6 +1,4 @@
-// Installation and updates. See README.md for the event and state conventions.
 export const install = {
-  // Installer job supervision
   U01: {
     source: 'site/install',
     initial: 'preparing',
@@ -14,7 +12,6 @@ export const install = {
       complete: {},
     },
   },
-  // Native or container installation
   U02: {
     source: 'site/install',
     initial: 'discover',
@@ -29,7 +26,6 @@ export const install = {
       installed: {},
     },
   },
-  // First-run configuration
   U03: {
     source: 'src/cli/install.ts',
     initial: 'loading',
@@ -42,7 +38,6 @@ export const install = {
       reachable: {},
     },
   },
-  // Release lookup
   U04: {
     source: 'src/server/http_update.ts',
     initial: 'unknown',
@@ -53,7 +48,6 @@ export const install = {
       refreshing: { read_stale: 'refreshing', success: 'cached', failure: 'cached' },
     },
   },
-  // Update execution and recovery
   U05: {
     source: 'src/cli/update.ts',
     initial: 'idle',

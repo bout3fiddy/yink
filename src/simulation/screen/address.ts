@@ -1,18 +1,13 @@
-// Where a page is, and the pages before and after it in its tab. Going elsewhere is the tab's
-// work; what changes only the address is done here, as a browser does it.
-
 import type { Page } from './page'
 
 export type Entry = {
   url: string
   state: unknown
-  // Entries of one page: going between them loads nothing.
   readonly page: number
 }
 
 export type HowGone = 'new' | 'replace' | 'reload' | 'back'
 
-// As a link or `window.open` does it: in this tab, or in one of its own.
 export function link_open(page: Page, to: string, target: string): void {
   const { href, origin, pathname, search, hash } = new URL(to, page.entry.url)
   if (target === '_self') return page.go(href, 'new')

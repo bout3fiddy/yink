@@ -1,6 +1,3 @@
-// Keep a real pen page and a valid host edit from before the offline fence. Run with
-// PRIOR_BOARD_CHECKOUT pointing to a built 1ba6da1 checkout to use that exact browser and CLI;
-// the normal gate uses a test-only unmarked pen speaking the same sync protocol.
 import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -119,7 +116,6 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
     expect(status().document_hash).toBe(before.document_hash)
     expect(bytes()).toEqual(before_bytes)
 
-    // The old edit was valid, not merely malformed. Only a deliberate new binding permits it.
     expect(command(root, ...link, new_file).status).toBe('failure')
     expect(command(root, ...link, new_file, '--binding', old_file).session).toBe(session)
     expect(command(root, ...args, new_file).code).toBe('edit_written')

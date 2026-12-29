@@ -1,17 +1,3 @@
-// Antigravity CLI (`agy`), on the person's own Google sign-in, spoken to as the host speaks to
-// Claude Code. agy already prints and reads lines of JSON (--input-format and --output-format
-// stream-json), so the bridge only renames: each line the host writes for Claude becomes agy's
-// `user` event, and each event agy prints becomes the line Claude Code would have printed. It
-// has no process of its own, so the same HostCore drives Claude, Codex or agy.
-//
-// Unlike Claude Code and Codex, agy runs one turn per user event rather than folding a mid-turn
-// message into the turn in hand. The bridge therefore holds any message that arrives mid-turn (or
-// during a Stop restart) and hands it to agy — and replays it to HostCore — only when its own
-// turn starts, so an earlier turn's result never closes a later request early.
-//
-// agy's headless mode has no way to ask the person before acting (a control request makes it
-// exit 2), so how it asks is decided when it starts: see agy_argv.
-
 import { helpers_max, tasks_line, type Helper } from '../shared/agent_helpers'
 import { assert } from '../shared/assert'
 import { message_length_max } from '../shared/whiteboard'
@@ -19,33 +5,24 @@ import { message_length_max } from '../shared/whiteboard'
 type Message = Record<string, unknown>
 
 export type Bridged = {
-  // What the host reads, as Claude Code would have printed it.
   readonly host: Message[]
 
-  // What goes to agy.
   readonly agy: string[]
 
-  // Whether the turn in hand is to be stopped.
   readonly interrupt?: boolean
 }
 
 export class AgyBridge {
-  // What agy is told of the board, said once before the first message: it has no flag for it.
   private instructions: string | null
 
-  // All agy wrote this turn, how much of it was told before a step, and the last short line
-  // of that, which stands as the answer when nothing follows the last step.
   private words = ''
   private told = 0
   private line = ''
   private readonly begun = new Set<number>()
   private conversation_id: string | null = null
 
-  // agy's helpers, by their conversations. agy says when one starts but not when it ends: it
-  // keeps the turn open until the helper has answered, so a turn's end is the end of its helpers.
   private readonly helpers = new Map<string, Helper>()
 
-  // One turn runs in agy at a time; later messages wait here until that turn (or Stop) ends.
   private phase: 'idle' | 'running' | 'interrupting' | 'settling' = 'idle'
   private readonly queued: { uuid: string; line: string }[] = []
 
@@ -56,12 +33,10 @@ export class AgyBridge {
     this.conversation_id = conversation_id
   }
 
-  // A line the host wrote for Claude, as agy takes it.
   host(line: string): Bridged {
     const message = JSON.parse(line) as Message
 
     if (message.type === 'control_request') {
-      // A repeated Stop must remember a result already received from the old process.
       if (this.phase !== 'settling') this.phase = 'interrupting'
       return { host: [], agy: [], interrupt: true }
     }
@@ -87,19 +62,16 @@ export class AgyBridge {
     return { host: [replay(uuid)], agy: [sent] }
   }
 
-  // The conversation agy works in, to start it again in when it has been stopped.
   conversation(): string | null {
     assert(this.conversation_id === null || this.conversation_id !== '', 'a conversation is named')
     return this.conversation_id
   }
 
-  // An event agy printed: what the host reads of it, and the next queued message when a turn ends.
   agy(event: Message): Bridged {
     if (event.event === 'init' && typeof event.conversation_id === 'string') {
       this.conversation_id = event.conversation_id
     }
 
-    // The model it works with, as Claude Code says it when it starts, for the agent's sheet.
     const model = (event.init as Message | undefined)?.model
     if (event.event === 'init' && typeof model === 'string') {
       return { host: [{ type: 'system', subtype: 'init', model }], agy: [] }
@@ -122,8 +94,6 @@ export class AgyBridge {
     return { host: [...ended, ...next.host], agy: next.agy }
   }
 
-  // Called once agy has been restarted after Stop: closes any turn that died before printing a
-  // result, then starts the next queued message on the fresh process.
   resumed(): Bridged {
     assert(this.phase === 'interrupting' || this.phase === 'settling', 'resumed follows Stop')
     const host: Message[] = this.helpers_ended()
@@ -143,7 +113,6 @@ export class AgyBridge {
     return [tasks_line([])]
   }
 
-  // A helper agy started, as Claude's step of asking one and its list of the helpers at work.
   private helper_started(step: Message, index: number): Message[] {
     const info = (step.subagent_info ?? {}) as Message
     const listed = Array.isArray(info.subagents) ? (info.subagents as Message[]) : []
@@ -180,7 +149,6 @@ export class AgyBridge {
     const error = (done.error as { message?: unknown } | string | undefined) ?? ''
     const why = typeof error === 'string' ? error : String(error.message ?? '')
     const response = typeof done.response === 'string' ? done.response : ''
-    // agy's response repeats all it wrote. After a step the answer is only what followed it.
     const whole = response !== '' ? response : this.words
     const after = this.told === 0 ? whole : this.words.slice(this.told).trim() || this.line
     const words = after !== '' ? after : why
@@ -199,8 +167,6 @@ export class AgyBridge {
     return { host: [replay(waiting.uuid)], agy: [waiting.line] }
   }
 
-  // What agy wrote since the last step. A short line is its word on the step that follows, as
-  // a description is Claude's; only more than that is a message of its own to the person.
   private spoken(): { line: string; said: string } {
     const text = this.words.slice(this.told).trim()
     this.told = this.words.length
@@ -245,7 +211,6 @@ export class AgyBridge {
 const given = (input: Message): Message =>
   Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined))
 
-// agy's tools under Claude's names and inputs, which the board's step lines are written for.
 function claude_tool(name: string, input: Message): { name: string; input: Message } {
   switch (name) {
     case 'run_command':
@@ -281,7 +246,6 @@ function claude_tool(name: string, input: Message): { name: string; input: Messa
             : 'Waiting'
       return { name: 'Bash', input: { description } }
     }
-    // Its own bookkeeping, as Claude's to-do list is: no line of its own.
     case 'manage_task':
     case 'manage_subagents':
     case 'update_steps':
@@ -302,9 +266,6 @@ function user_text(message: Message): string {
     .join('\n\n')
 }
 
-// How much of its plan agy has left, from `agy usage --json`, as Claude Code says it: the
-// windows of the group of models the agent works with, each used in part until it is whole
-// again. Nothing when agy said nothing of that group.
 export function agy_quota(said: unknown, model: string | undefined): Message | null {
   const groups = ((said as Message | null)?.command as Message | undefined)?.data as
     | Message

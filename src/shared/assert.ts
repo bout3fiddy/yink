@@ -1,6 +1,3 @@
-// Assertions catch programmer errors. A failed assertion means the mental model of the code is
-// wrong, so the only safe response is to stop: the server exits, and a test fails.
-
 export class AssertionError extends Error {
   constructor(message: string) {
     super(`Assertion failed: ${message}`)

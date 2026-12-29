@@ -1,18 +1,11 @@
-// How much an agent has left: how full its memory of the chat is, and how much of the person's
-// plan with its program is left before it fills again. Its host reads both from what its program
-// prints, the board keeps the latest, and the agent's sheet shows them.
-
 import { assert } from './assert'
 import { model_pattern } from './agent_models'
 
 export type AgentGauges = {
-  // The model at work, as its program names it, such as "claude-opus-5-5".
   readonly model?: string
 
-  // How full its memory of the chat is, in whole percent.
   readonly memory?: number
 
-  // How much of the plan is left, in whole percent, and when it is whole again.
   readonly plan?: { readonly left: number; readonly whole_at_ms: number }
 }
 
@@ -47,8 +40,6 @@ export function gauges_valid(value: unknown): value is AgentGauges {
   )
 }
 
-// What a host has read so far of its program's lines. The context it last sent is counted when
-// the turn ends, against the window its program says the model has.
 export type GaugesRead = {
   model?: string
   context_tokens?: number
@@ -61,17 +52,14 @@ type Line = Record<string, unknown>
 const count = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 
-// One line of Claude's stream, or one the Codex bridge put in its shape, read into the gauges.
 export function gauges_line(read: GaugesRead, line: Line): void {
   assert(typeof line === 'object' && line !== null, 'a line is read whole')
-  // A subagent's calls carry its own context, not the agent's.
   if (line.type === 'assistant' && line.parent_tool_use_id == null) {
     return assistant_read(read, line.message)
   }
 
   if (line.type === 'result') return window_read(read, line.modelUsage)
 
-  // The model it starts with, before any turn says more.
   if (line.type === 'system' && line.subtype === 'init') {
     if (typeof line.model === 'string' && model_pattern.test(line.model)) read.model = line.model
     return
@@ -88,7 +76,6 @@ export function gauges_line(read: GaugesRead, line: Line): void {
   if (line.type === 'rate_limit_event') return plan_read(read, line.rate_limit_info)
 }
 
-// Each call's usage is the whole context it was sent, with what it wrote back.
 function assistant_read(read: GaugesRead, message: unknown) {
   if (typeof message !== 'object' || message === null) return
 
@@ -119,7 +106,6 @@ function window_read(read: GaugesRead, usage: unknown) {
   if (window > 0) read.window_tokens = window
 }
 
-// The plan's windows, of which the fullest says how much is left.
 function plan_read(read: GaugesRead, info: unknown) {
   if (typeof info !== 'object' || info === null) return
 
@@ -148,7 +134,6 @@ function plan_read(read: GaugesRead, info: unknown) {
   assert(percent_valid(read.plan.left), 'what is left is a percent')
 }
 
-// The gauges to show, from what was read.
 export function gauges_of(read: GaugesRead): AgentGauges {
   const { context_tokens: used, window_tokens: window } = read
   const memory =
@@ -165,8 +150,6 @@ export function gauges_of(read: GaugesRead): AgentGauges {
   return gauges
 }
 
-// A model as a person says it: "claude-opus-5-5" is "Claude Opus 5.5", "gpt-6.2-astra" is
-// "GPT-6.2 Astra".
 export function model_said(model: string): string {
   assert(model_pattern.test(model), 'a model is named as its program names it')
   const words: string[] = []
@@ -186,8 +169,6 @@ export function model_said(model: string): string {
   return words.join(' ')
 }
 
-// Whether a line may change the gauges enough to tell the board now: a call's usage waits for
-// the turn's end, as many come in a turn.
 export const gauges_told_now = (line: Line): boolean =>
   line.type === 'result' ||
   line.type === 'context_used' ||

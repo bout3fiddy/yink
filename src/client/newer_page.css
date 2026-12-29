@@ -1,6 +1,3 @@
-/* Update, over Settings in the list of boards (newer_page.tsx). It stands in the gap between the
-   two, a finger tall and touching both, so the boards stay where they are and the list gives up
-   as little of its foot as it can. Its icon and word are on the lanes of the names. */
 .update-offer {
   flex: none;
   margin-block: -12px;

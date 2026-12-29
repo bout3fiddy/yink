@@ -1,6 +1,3 @@
-// Per-board multiplayer state: a people-only chat lane (strictly separate from BoardEvents and
-// brief.md) and frozen Guest Drafts awaiting the owner's Accept or Dismiss.
-
 import { createHash, randomUUID } from 'node:crypto'
 import { time_real, type Time } from '../shared/time'
 import { assert } from '../shared/assert'
@@ -237,8 +234,6 @@ const message_saved = (value: unknown): unknown => {
   }
 }
 
-// Names saved by an older release may hold signs new names refuse: repair them the way member
-// and project labels are repaired, so one old agent name cannot make the whole board damaged.
 function multiplayer_state_clean(value: unknown): unknown {
   const state = value as Partial<MultiplayerState> | null
   if (state === null || typeof state !== 'object' || !Array.isArray(state.drafts) ||
@@ -300,8 +295,6 @@ function people_words_valid(value: unknown, author_kind: 'owner' | 'guest'): val
   return plain
 }
 
-// Deterministic SHA-256 digest of a frozen guest draft so the owner's Accept tap proves they
-// approved the exact transcript and shape snapshot (no bait-and-switch).
 export function draft_bundle_hash(
   text: string,
   agent: string | null,
@@ -323,7 +316,6 @@ function shape_sanitized(record: DocumentRecord): DocumentRecord {
   const copy = structuredClone(raw)
   delete copy.meta![script_key]
   delete copy.meta!.sketch
-  // The stamp holds the guest's id and name alone: anything else in it is not reviewed (#169).
   const stamp = shape_guest_stamp(copy)
   if (stamp !== null) copy.meta![guest_meta_key] = { id: stamp.id, name: stamp.name }
   return copy
@@ -473,7 +465,6 @@ export class BoardMultiplayer {
     return message
   }
 
-  // Admission and messages share one sequence, even when their dates are identical.
   list_messages(after_order = -1): PeopleMessage[] {
     this.ready()
     assert(Number.isSafeInteger(after_order) && after_order >= -1, 'valid admission order')
@@ -482,8 +473,6 @@ export class BoardMultiplayer {
     return shown
   }
 
-  // Freeze a guest's prompt + their attached shapes under a SHA-256 hash. Every string inside
-  // any attached shape is extracted verbatim so hidden text cannot sneak past review.
   draft_create(
     input: DraftCreateInput,
   ): FrozenDraft | 'invalid' | 'forbidden_shape' | 'full' | 'conflict' | 'spent' {
@@ -501,7 +490,6 @@ export class BoardMultiplayer {
 
     const frozen_shapes: DocumentRecord[] = []
     const extracted: string[] = []
-    // A shape named twice is attached once: a draft holds each record once (#161).
     for (const shape of new Map(input.shapes.map((s) => [s.id, s])).values()) {
       const stamp = shape_guest_stamp(shape)
       if (stamp === null || stamp.id !== input.guest_id) return 'forbidden_shape'
@@ -612,8 +600,6 @@ export class BoardMultiplayer {
     this.commit(this.messages, next, this.changes_count + 1)
   }
 
-  // Validation leaves the pending entry in place. Publish only after the
-  // journal commits, so a failed enqueue needs no compensating mutation.
   draft_committed(draft_id: string): void {
     this.ready()
     const at = this.drafts.findIndex((draft) => draft.id === draft_id)
@@ -625,9 +611,6 @@ export class BoardMultiplayer {
     this.commit(this.messages, next, this.changes_count + 1)
   }
 
-  // The events journal commits the approval before this state file is written, so a crash or a
-  // failed write between the two reloads a settled draft as pending or dismissed. The journal
-  // wins: wherever it already approved this draft, the draft settles as accepted here.
   draft_approved(draft_id: string): void {
     this.ready()
     assert(draft_id.length > 0, 'an approved draft is named')

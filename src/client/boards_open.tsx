@@ -1,7 +1,3 @@
-// The button that brings the list of boards, at a page's top left, where a board has its own:
-// on a phone, and wherever the list was folded away. `wide` pages have it only for the second:
-// on a phone their way back to Home stands there.
-
 import { useContext } from 'react'
 import { Button } from './button'
 import { RailOpenContext } from './home_place'

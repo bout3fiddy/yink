@@ -1,6 +1,3 @@
-// Home must not wait for the canvas: it and all it imports stay apart from tldraw, which only
-// late_pages.tsx brings. And every stylesheet of the app is in app_styles.ts, as one that came
-// later with a board's scripts would win over the rest.
 import { expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
@@ -9,7 +6,6 @@ const here = import.meta.dir
 const statement = /^(?:import|export)\s+(?!type\b)(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]/gm
 const only_types = /^import\s+\{\s*(?:type\s+\w+(?:\s+as\s+\w+)?\s*,?\s*)+\}\s+from/
 
-// What a module needs before it runs: its static imports of values.
 function imports(file: string): string[] {
   const text = readFileSync(file, 'utf8')
   return [...text.matchAll(statement)]

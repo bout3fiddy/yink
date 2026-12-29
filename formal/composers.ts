@@ -10,8 +10,6 @@ import {
 } from '../src/client/composer_slots'
 import { compare, type Machine } from './edges'
 
-// This adapter runs in its own Bun process. The backing storage is private to
-// one replay. Reload releases both slots and forces the production decoder.
 function composers(words: string): Machine {
   const values = new Map<string, string>()
   const storage = {
@@ -77,7 +75,6 @@ function composers(words: string): Machine {
   }
 }
 
-// Replay every transition with distinct words and a suffix of the sent message.
 for (const words of ['later', 'first']) {
   await compare('Composers', () => composers(words))
 }

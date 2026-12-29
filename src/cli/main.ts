@@ -1,9 +1,5 @@
 #!/usr/bin/env bun
 
-// The `yink` command. `bun link` in the repository puts it on the PATH, so it runs from
-// any folder; every path it uses itself is relative to the repository, never to the current
-// folder. A path it is given is read from the folder it runs in, as a shell would.
-
 import '../runtime/yink_env'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
@@ -25,7 +21,6 @@ const options_common = {
   help: { type: 'boolean', short: 'h' },
 } as const
 
-// An explicit identity, or resolve the home board once at the start of the command.
 const option_session = { session: { type: 'string' } } as const
 
 const string_option = { type: 'string' } as const
@@ -239,14 +234,11 @@ async function main(argv: readonly string[]): Promise<number> {
     return outcome_print(usage_error(`Unknown command "${name}".`, 'yink --help'), mode)
   }
 
-  // Each command explains itself, whatever else is on its line.
   if (rest.includes('--help') || rest.includes('-h')) {
     console.log((await import('./help')).help_commands[command])
     return 0
   }
 
-  // Help, hosting and sketches load tldraw. A short-lived poll, edit or
-  // acknowledgement must not initialise the drawing schema on every call.
   return dispatch(command, rest, mode)
 }
 
@@ -289,7 +281,6 @@ async function dispatch(command: Command, rest: string[], mode: OutputMode): Pro
   const outcome = await command_run(command, parsed.options)
   const exit_code = outcome_print(outcome, mode)
 
-  // A serving board keeps the process alive; -1 tells the caller not to exit.
   return command === 'serve' && outcome.kind === 'success' ? -1 : exit_code
 }
 
@@ -376,8 +367,6 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
   return { options, help: values.help === true }
 }
 
-// A binding or output path given relative is taken from the folder the command runs in, as a
-// shell would, and then checked as the absolute path it names. Templates print it absolute.
 function paths_resolve(values: Record<string, string | boolean | undefined>): void {
   for (const name of ['binding', 'out']) {
     const given = values[name]
@@ -386,7 +375,6 @@ function paths_resolve(values: Record<string, string | boolean | undefined>): vo
   }
 }
 
-// A feature switched off has no commands: asked here once, for every flagged command there is.
 async function command_run(command: Command, options: Options): Promise<Outcome> {
   return command_refusal(command) ?? command_open(command, options)
 }

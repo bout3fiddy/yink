@@ -20,7 +20,6 @@ export const asks: Ask[] = titles.map((title, index) => ({
   chat: pip.id,
 }))
 
-// Keep the answer in its original chat when the agent leaves.
 export function conversation(ended: boolean, single: boolean): ChatResponse & { protocol: number } {
   const crew = ended ? [] : [pip.label]
   const cards = single ? asks.slice(-1) : [...asks].reverse()

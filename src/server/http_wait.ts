@@ -1,11 +1,9 @@
-// A reader already up to date waits for one change. The route then rereads the source.
 import { time_real, type TimerHandle } from '../shared/time'
 import { body_grant } from './http_body'
 import { assert } from '../shared/assert'
 
 type Changes = { watch(wake: () => void): (() => void) | null }
 
-// What ended the wait: a change, nothing within the bound or the reader gone, or no room to wait.
 export type Woken = 'changed' | 'quiet' | 'refused'
 
 export function wait_for_change(
@@ -37,11 +35,9 @@ export function wait_for_change(
     const quiet = () => settle('quiet')
 
     stop = source.watch(() => settle('changed'))
-    // An immediate change can precede the return of the unsubscribe function.
     if (phase !== 'registering') return stop?.()
     if (signal.aborted) return quiet()
     phase = stop === null ? 'refused' : 'waiting'
-    // Yield even on refusal, so a busy board can finish other requests.
     timer = stop === null ? time.timeout_set(() => settle('refused'), 0)
       : time.timeout_set(quiet, wait_ms)
     signal.addEventListener('abort', quiet, { once: true })

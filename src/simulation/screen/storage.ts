@@ -1,6 +1,3 @@
-// What a browser keeps for a page: names and texts, shared by all pages of one browser, or for one
-// tab alone. It may be full, or refused altogether, as in a private window.
-
 export type Kept = {
   readonly values: Map<string, string>
   state: 'open' | 'full' | 'refused'
@@ -10,7 +7,6 @@ export const kept_make = (values = new Map<string, string>()): Kept => ({ values
 
 const chars_max = 5 * 1024 * 1024 / 2
 
-// `told` is called with each change, for the other pages of the browser.
 export type Told = (name: string | null, was: string | null, is: string | null) => void
 
 export class PageStorage {
@@ -54,7 +50,6 @@ export class PageStorage {
   }
 }
 
-// Read at each use of `localStorage`: a browser told to keep nothing refuses the name itself.
 export function storage_of(kept: Kept, told: Told): () => PageStorage {
   const storage = new PageStorage(kept, told)
   return () => {
@@ -63,7 +58,6 @@ export function storage_of(kept: Kept, told: Told): () => PageStorage {
   }
 }
 
-// With the lines that asked, which these errors lack here.
 function refusal(words: string, name: string): DOMException {
   const error = new DOMException(words, name)
   Object.defineProperty(error, 'stack', { value: new Error().stack })

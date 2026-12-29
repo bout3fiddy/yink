@@ -1,7 +1,3 @@
-// The runtime's own file calls (`node:fs`), for one running program on one computer's disk. Yink
-// calls these as it would the real ones. A call never made before fails as not simulated, so
-// nothing passes for tested that was not.
-
 import path from 'node:path'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
@@ -9,8 +5,6 @@ import { assert } from '../../shared/assert'
 import { allowed, device_number, file_error, type FileNode, type Files } from './files'
 import type { Clock } from './clock'
 
-// What a program is to its files. `changing` is told of each change before it is made, and may
-// refuse it, or stop the program there; `changed` may stop it just after.
 export type Caller = {
   readonly uid: number
   readonly gone: boolean
@@ -20,15 +14,10 @@ export type Caller = {
   changing(what: string, file: string, grows: boolean): void
   changed(what: string, file: string): void
   output(fd: number, bytes: Uint8Array): void
-  // It waits for something that never comes: with all it does, or with one call it left to go on.
   waits_for_ever?(file: string, only_this: boolean): void
-  // Waits in the middle of its work until a moment, but only so long. Whether it is reached then.
   waits?(until_ms: number, most_ms: number): boolean
-  // Takes what was put in from outside, as much as fits, and nothing once that has ended.
   input_read?(into: Uint8Array): number
-  // What its input is: a pipe from whoever started it, or a device such as a terminal.
   readonly input_kind?: 'pipe' | 'device'
-  // What the person types at the terminal it has, line by line. Not there without a terminal.
   readonly typed?: string[]
 }
 
@@ -44,11 +33,9 @@ export type Open = {
   reads: boolean
   writes: boolean
   appends: boolean
-  // It was come to by a link that leads astray.
   astray: Files['followed']
 }
 
-// Thrown out of a call that never comes back.
 class Waits extends Error {}
 
 const constants = {
@@ -123,7 +110,6 @@ export class Stats {
   isCharacterDevice() { return false }
 }
 
-// What is told of a program's own input, which is no file.
 class InputStats {
   readonly size = 0
   constructor(private readonly kind: 'pipe' | 'device') {}
@@ -131,7 +117,6 @@ class InputStats {
   isDirectory() { return false }
   isSymbolicLink() { return false }
   isFIFO() { return false }
-  // Node and Bun make the pipes to the programs they start of sockets.
   isSocket() { return this.kind === 'pipe' }
   isBlockDevice() { return false }
   isCharacterDevice() { return this.kind === 'device' }
@@ -166,7 +151,6 @@ export class FilesApi {
     private readonly caller: Caller,
     private readonly clock: Clock,
     private readonly random_name: () => string,
-    // How long a call that answers later takes, until it is done and until that is told.
     private readonly delay_ms: () => number,
     private readonly owner: { gone: boolean; enter(run: () => void): void },
   ) {
@@ -182,8 +166,6 @@ export class FilesApi {
     return text.endsWith('/') && !file.endsWith('/') ? `${file}/` : file
   }
 
-  // A call that answers later. What it does is done at some moment after it was asked, and in any
-  // order with others asked meanwhile.
   private answers_later = false
   private later<T>(call: () => T): Promise<T> {
     this.caller.check()
@@ -204,7 +186,6 @@ export class FilesApi {
     })
   }
 
-  // Every change passes here, so a run can stop the program, or fill the disk, at any one.
   private change<T>(what: string, file: string, grows: boolean, make: () => T): T {
     this.caller.changing(what, file, grows)
     this.led(what, file)
@@ -213,10 +194,8 @@ export class FilesApi {
     return made
   }
 
-  // What it reads or changes is somewhere else than its name says.
   private led(what: string, file: string, astray = this.files.followed): void {
     if (astray === null) return
-    // The name alone is taken away, and the file has its first one still.
     if (typeof astray === 'string' && ['unlink', 'rename', 'link'].includes(what)) return
     const at = typeof astray === 'string' ? astray : this.files.real(file)
     this.files.on_astray?.(what, file, at, this.owner)
@@ -227,7 +206,6 @@ export class FilesApi {
     this.files.on_look?.(what, folder, name, this.owner)
   }
 
-  // A pipe is opened once somebody opens its other end, which nobody does.
   private pipe_opened(file: string, how: number, flags: number): void {
     if (how === 2 || (how === 0 && flags & constants.O_NONBLOCK)) return
     if (flags & constants.O_NONBLOCK) throw file_error('ENXIO', 'open', file)
@@ -309,7 +287,6 @@ export class FilesApi {
     return ++this.descriptors
   }
 
-  // The person's own terminal, which a program may open whatever its input is.
   private terminal_open(): number {
     if (this.caller.typed === undefined) throw file_error('ENXIO', 'open', '/dev/tty')
     const fd = this.descriptor_next()
@@ -317,7 +294,6 @@ export class FilesApi {
     return fd
   }
 
-  // One line at a time, as a terminal gives them. Nothing once the person types no more.
   private terminal_read(into: Uint8Array): number {
     const { typed } = this.caller
     const line = Buffer.from(typed?.[0] ?? '')
@@ -327,12 +303,10 @@ export class FilesApi {
     return Math.min(line.length, into.length)
   }
 
-  // How many files the program holds open: one it never closes is a leak.
   opened_count(): number {
     return this.opened.size
   }
 
-  // A file held open, to be handed to a program this one starts.
   opened_of(fd: number): Open {
     return this.held(fd, 'dup')
   }
@@ -373,7 +347,6 @@ export class FilesApi {
     }
     const open = this.held(fd, 'write')
     if (!open.writes) throw file_error('EBADF', 'write')
-    // As macOS has it, a place given is written at even in a file opened to be added to.
     const from = position ?? (open.appends ? open.node.size : open.at)
     this.files.followed = null
     this.led('write', open.file, open.astray)
@@ -492,7 +465,6 @@ export class FilesApi {
     if (node === null) throw file_error('ENOENT', 'scandir', file)
     if (node.kind !== 'folder') throw file_error('ENOTDIR', 'scandir', file)
     if (!allowed(node, this.caller.uid, 4)) throw file_error('EACCES', 'scandir', file)
-    // A real folder has no order that a program may count on.
     const names = [...node.entries!.keys()].sort()
     this.led('list', file)
     this.looked('readdir', found)
@@ -552,7 +524,6 @@ export class FilesApi {
       throw file_error('EINVAL', 'rename', from, to)
     }
     if (next.node === node) return
-    // A folder is not moved into itself.
     if (node.kind === 'folder') {
       for (let at = next.folder; at !== this.files.root; at = at.parent!) {
         if (at === node) throw file_error('EINVAL', 'rename', from, to)
@@ -583,7 +554,6 @@ export class FilesApi {
 
   private link(from_given: Name, to_given: Name): void {
     const [from, to] = [this.name(from_given), this.name(to_given)]
-    // As macOS has it, a link to a link is a link to what that one leads to.
     const node = this.must(from, 'link')
     const next = this.find(to, 'link', false)
     if (node.kind === 'folder') throw file_error('EPERM', 'link', from, to)
@@ -674,7 +644,6 @@ export class FilesApi {
     const listeners = new Map<string, ((...args: unknown[]) => void)[]>()
     let open = true
     const stop = this.files.watch(node, (name) => {
-      // The system tells of a change a little later, and of several at once only once.
       this.clock.after(10, this.owner, () => {
         if (!open) return
         heard?.('change', name)
@@ -710,7 +679,6 @@ export class FilesApi {
     }
   }
 
-  // A file opened by the calls that answer later.
   private handle(fd: number) {
     const written = (bytes: number, buffer: unknown) => ({ bytesWritten: bytes, buffer })
     return {
@@ -763,7 +731,6 @@ export class FilesApi {
     })
   }
 
-  // The calls that go by a file's name.
   private named_calls(): Calls {
     return {
       accessSync: (file: Name, mode?: number) => this.access(file, mode),
@@ -809,7 +776,6 @@ export class FilesApi {
     }
   }
 
-  // The calls that go by the number of an open file.
   private open_calls(): Calls {
     return {
       closeSync: (fd: number) => this.close(fd),
@@ -848,7 +814,6 @@ export class FilesApi {
     }
   }
 
-  // The same calls, as promises.
   private promised_calls(sync: Calls): Record<string, unknown> {
     const later = (call: (...args: never[]) => unknown) =>
       (...args: unknown[]) => this.later(() => call(...(args as never[])))
@@ -862,7 +827,6 @@ export class FilesApi {
     return promises
   }
 
-  // The same calls, that answer to a function given last.
   private answered_calls(promises: Record<string, unknown>): Record<string, unknown> {
     const answered: Record<string, unknown> = {}
     for (const [name, call] of Object.entries(promises)) {

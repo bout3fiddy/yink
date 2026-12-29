@@ -1,4 +1,3 @@
-// Detached benchmark store, never connected to a sync room.
 import {
   createTLSchema,
   createTLStore,

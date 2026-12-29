@@ -1,8 +1,3 @@
-// Specification tests for blind rendezvous: the rendezvous worker passes offers and serves the
-// checked app, keeps no device list so the Mac alone judges admission, advances a stream-id epoch
-// across sleep so post-sleep streams never collide with in-flight work, and closes the socket on
-// oversized frames instead of removing a stream.
-
 import { createHash } from 'node:crypto'
 import { expect, test } from 'bun:test'
 import { Devices } from '../server/devices'
@@ -245,8 +240,6 @@ function post_offer(door: Door, shown: string): Promise<Response> {
   )
 }
 
-// 1. PASSES TODAY: stateless edge filtering refuses strangers and cross-site subrequests without
-// waking any Durable Object.
 test('worker edge turns away strangers and cross-site fetches without waking Door', async () => {
   let wakes = 0
   const env = {
@@ -291,8 +284,6 @@ test('worker edge turns away strangers and cross-site fetches without waking Doo
   expect(wakes).toBe(0)
 })
 
-// 2. PASSES TODAY: the worker serves files and pages from the verified app pack, never the Mac's
-// own HTML and never a pack whose digest mismatches the named build.
 test('Door serves the checked app, never Mac HTML or a tampered pack', async () => {
   const { app, env } = await build_pack()
   const mac_ws = fake_socket('mac', { app, epoch: 0 })
@@ -357,8 +348,6 @@ test('Door serves the checked app, never Mac HTML or a tampered pack', async () 
   }
 })
 
-// 3. PASSES TODAY: a direct Mac has only offers, pairing and pages carried; board data and live
-// WebSockets are refused at the worker without reaching the Mac.
 test('direct Mac passes offers and pairing and refuses board data and live sockets', async () => {
   const { app, env } = await build_pack()
   const mac_ws = fake_socket('mac', { app: { ...app, direct: true }, epoch: 0 })
@@ -404,8 +393,6 @@ test('direct Mac passes offers and pairing and refuses board data and live socke
   }
 })
 
-// 4. PASSES TODAY: an oversized frame from the Mac closes the Mac socket and tears down every
-// visitor stream instead of merely removing one stream.
 test('an oversized Mac frame closes the Mac socket and all visitor streams', async () => {
   const { app, env } = await build_pack()
   const mac_ws = fake_socket('mac', { app, epoch: 0 })
@@ -425,8 +412,6 @@ test('an oversized Mac frame closes the Mac socket and all visitor streams', asy
   }
 })
 
-// 5. PASSES TODAY: an oversized binary or multi-byte UTF-8 live message from a visitor closes the
-// visitor socket with 1009 and notifies the Mac.
 test('oversized visitor live message closes the visitor socket with 1009', async () => {
   const { app, env } = await build_pack()
   const mac_ws = fake_socket('mac', { app, epoch: 0 })
@@ -453,8 +438,6 @@ test('oversized visitor live message closes the visitor socket with 1009', async
   }
 })
 
-// 6. FAILS TODAY: Door must keep no device list in storage (never reading or writing 'keys'),
-// ignore legacy frame.keys from older Macs, and let the Mac alone judge every device and code.
 test('Door keeps no device list and lets the Mac alone judge devices and codes', async () => {
   const { app, env } = await build_pack()
   const devices = Devices.open(new SimulatedDisk())
@@ -557,8 +540,6 @@ async function send_json_reply(door: Door, mac_ws: FakeSocket, id: number, text:
   }
 }
 
-// 7. FAILS TODAY: waking Door advances the stream-id epoch on the Mac socket so post-sleep
-// requests never collide with in-flight Mac streams and never receive pre-sleep replies.
 test('waking Door advances stream-id epoch so post-sleep requests stay disjoint', async () => {
   const { app, env } = await build_pack()
   const storage = fake_storage([['origin', origin], ['keys', { devices: [digest], codes: [] }]])
@@ -582,7 +563,6 @@ test('waking Door advances stream-id epoch so post-sleep requests stay disjoint'
     expect(actions.some((a) => a.kind === 'leave' || a.kind === 'cancel')).toBe(false)
     expect(mac_core.streams_open).toBe(2)
 
-    // Pre-sleep reply for id1 arrives after wake: woken Door ignores it; Visitor B gets id2.
     await send_json_reply(second.door, mac_ws, id1, '{"who":"first"}')
     await send_json_reply(second.door, mac_ws, id2, '{"who":"second"}')
     const res_b = await answer_b
@@ -603,8 +583,6 @@ test('waking Door advances stream-id epoch so post-sleep requests stay disjoint'
   }
 })
 
-// 8. FAILS TODAY: a post-sleep WebSocket open does not collide with an in-flight pre-sleep HTTP
-// reply and never drops the Mac.
 test('post-sleep live WebSocket does not collide with a pre-sleep HTTP reply', async () => {
   const { app, env } = await build_pack()
   const storage = fake_storage([['origin', origin], ['keys', { devices: [digest], codes: [] }]])
@@ -637,8 +615,6 @@ test('post-sleep live WebSocket does not collide with a pre-sleep HTTP reply', a
   }
 })
 
-// 9. FAILS TODAY: unpersisted or exhausted wake epoch closes the Mac socket; orphaned visitor
-// sockets close immediately on wake or on message.
 test('unpersisted or exhausted epoch closes Mac and orphaned visitor sockets close', async () => {
   const { app, env } = await build_pack()
   const storage = fake_storage([['origin', origin]])
@@ -681,8 +657,6 @@ test('unpersisted or exhausted epoch closes Mac and orphaned visitor sockets clo
   }
 })
 
-// 10. FAILS TODAY: HandshakeCore contract — blind Visit (no digests or clock), epoch-advancing
-// restore returning mac_keep, legacy frame.keys ignored, and live removal always emits shut.
 test('HandshakeCore is blind, advances epochs on restore, and shuts live removals', () => {
   const app: App = { id: 'e'.repeat(64), generation }
   const core = new HandshakeCore(origin)
@@ -743,8 +717,6 @@ test('HandshakeCore is blind, advances epochs on restore, and shuts live removal
   expect(maxed.mac_here).toBe(false)
 })
 
-// 11. FAILS TODAY: RelayClient connects without a device store, sends frame.app on open, and never
-// sends frame.keys.
 test('RelayClient connects without a device store and sends only frame.app on open', () => {
   const sent: Uint8Array[] = []
   const socket = {

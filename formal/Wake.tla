@@ -1,7 +1,5 @@
 ----------------------------- MODULE Wake -----------------------------
 EXTENDS Naturals
-\* The receiver may still be working if its reply disappears. Keep the
-\* durable attempt until the journal answers or proves no delivery occurred.
 CONSTANTS ClearOnCrash, SendFirst, CountEarly, Limit, LateReply
 VARIABLES event, attempt, dispatch, sent, success, retries
 vars == <<event,attempt,dispatch,sent,success,retries>>

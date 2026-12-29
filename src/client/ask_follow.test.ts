@@ -1,5 +1,3 @@
-// The request an open sheet shows, read while the line to the computer comes back.
-
 import { expect, spyOn, test } from 'bun:test'
 import type { ChatResponse } from '../shared/board_chat'
 import { item_follow } from './ask_sheet'
@@ -8,7 +6,6 @@ const asked = { board: 'b', id: 'ask-1', by: 'request' as const, state: null }
 const item = { id: '1', request_id: 'ask-1', reply: 'Done.', claim: undefined, text: 'Hello' }
 const chat = { items: [item], members: [], changes_count: 3 } as unknown as ChatResponse
 
-// Found on an iPhone: an ask opened before the phone's line was back stayed empty for good.
 test('a first read that fails is asked again, until the request is there', async () => {
   const answers = [null, 'fails', null, chat]
   const waits: number[] = []
@@ -28,7 +25,6 @@ test('a first read that fails is asked again, until the request is there', async
   )
   expect(answers).toEqual([])
   expect(waits).toEqual([3000, 3000, 3000])
-  // While it fails, what was shown of the request stays.
   expect(shown.slice(0, 3)).toEqual([[null, true], [null, true], [null, true]])
   expect(shown.at(-1)).toEqual([item, false])
 })
@@ -52,7 +48,6 @@ test('a board with no room to hold the question is asked again after a pause', a
   const same = { ...chat, items: null }
   let now_ms = 0
   const clock = spyOn(performance, 'now').mockImplementation(() => now_ms)
-  // Held to its end, then sent straight back, then the request is there.
   const answers: [ChatResponse, number][] = [[none, 0], [same, 25_000], [same, 10], [chat, 0]]
   const waits: number[] = []
   const read = async () => {

@@ -1,7 +1,3 @@
-// The handshake server's own judgement, case by case, for what review found: each case is a request
-// a paired browser can be made to send by a page elsewhere, or a Mac's answer that would reach past
-// its own address. None may cut the Mac off, take a stream for good, or touch another address.
-
 import { expect, test } from 'bun:test'
 import { Devices } from '../server/devices'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
@@ -46,10 +42,6 @@ function visit(path: string, headers: Header[] = [], shown: Partial<Visit> = {})
 const frames_to_mac = (actions: HandshakeAction[]) =>
   actions.flatMap((a) => (a.kind === 'mac' ? [a.bytes] : []))
 
-// Found in review: an image tag on a page elsewhere sent the paired browser to a path the Mac
-// refuses, and the Mac left its handshake server over it, dropping every live connection; a head
-// too large to send took a stream and never gave it back, until the handshake server said Busy to
-// everyone.
 test('a request the Mac could not take is refused, and the Mac stays connected', () => {
   const handshake = handshake_with_mac()
   const mac = new RelayClientCore()
@@ -66,7 +58,6 @@ test('a request the Mac could not take is refused, and the Mac stays connected',
     expect(handshake.mac_here).toBe(true)
   }
 
-  // Whatever the handshake server lets in, the Mac takes without leaving.
   const fine = handshake.visit(visit('/s/0123456789abcdef/draw?x=1'))
   if (!('id' in fine)) throw new Error('a plain request was refused')
   for (const bytes of frames_to_mac(fine.actions)) {
@@ -74,8 +65,6 @@ test('a request the Mac could not take is refused, and the Mac stays connected',
   }
 })
 
-// The blind worker ignores advertised code lists in frame.keys; the Mac alone enforces the
-// ten-minute code lifetime.
 test('a code lives at the handshake server no longer than a code lives on a Mac', () => {
   const handshake = handshake_with_mac()
   const year = frame_encode({
@@ -94,8 +83,6 @@ test('a code lives at the handshake server no longer than a code lives on a Mac'
   expect(devices.pair(minted)).toBeNull()
 })
 
-// Clear-Site-Data from any one address under tldraw-sync.com clears the cookies of all of them:
-// every person's devices would have to pair again.
 test('a Mac may not clear what browsers keep for tldraw-sync.com', () => {
   const kept = data_answer(200, [
     ['content-type', 'application/json'],
@@ -109,8 +96,6 @@ test('a Mac may not clear what browsers keep for tldraw-sync.com', () => {
   ])
 })
 
-// Found in review: a board whose opening is larger than the handshake server carries made the Mac's
-// side assert, outside any guard, and the board process ended each time the board was opened.
 test('a message too large for the handshake server ends its connection, never the board', () => {
   const mac = new RelayClientCore()
   const open = frame_encode({ type: frame.ws_open, id: 7, path: '/sync', headers: [] })
@@ -123,8 +108,6 @@ test('a message too large for the handshake server ends its connection, never th
   expect(mac.streams_open).toBe(0)
 })
 
-// A visitor's message too large to carry ends its connection on both sides: the visitor's
-// socket closes with the stream, and is not left open outside the handshake server's count.
 test('a visitor message too large to carry closes the visitor too', () => {
   const handshake = handshake_with_mac()
   const opened = handshake.visit(visit('/sync', [], { websocket: true, origin: own }))
@@ -137,7 +120,6 @@ test('a visitor message too large to carry closes the visitor too', () => {
   expect(handshake.streams_open).toBe(0)
 })
 
-// The same live frames cross a paired line and a handshake server, in both directions.
 function live_receivers(): {
   core: RelayClientCore | VisitorCore | HandshakeCore
   hear: (bytes: Uint8Array) => (ClientAction | VisitorAction | HandshakeAction)[]
@@ -230,8 +212,6 @@ test('live messages count tiny pieces as well as bytes, starting anew after each
   }
 })
 
-// Re-sending frame.keys with a later deadline is ignored by the blind worker; the Mac alone
-// bounds code lifetime.
 test('a code the handshake server has heard of never lives longer for being said again', () => {
   const handshake = handshake_with_mac()
   const again = frame_encode({ type: frame.keys, id: 0, devices: [key], codes: [[code, 999999]] })
@@ -245,9 +225,6 @@ test('a code the handshake server has heard of never lives longer for being said
   expect(devices.pair(minted)).toBeNull()
 })
 
-// Found in review: one Mac could keep 64 live messages of 16 MB each half sent, a gigabyte held
-// where other people's handshake servers may share the memory. What a handshake server holds
-// unfinished is bounded.
 test('a handshake server holds a bounded amount of unfinished live messages', () => {
   const handshake = handshake_with_mac()
   const piece = new Uint8Array(60_000)
@@ -264,7 +241,6 @@ test('a handshake server holds a bounded amount of unfinished live messages', ()
   expect(dropped).toBe(true)
 })
 
-// Found in review: repeated refusals must always answer the same 404, never a counting status.
 test('a handshake server no visitor may enter looks like none, however often tried', () => {
   const handshake = handshake_with_mac()
   for (let n = 0; n < 100; n++) {
@@ -275,16 +251,12 @@ test('a handshake server no visitor may enter looks like none, however often tri
   }
 })
 
-// Found in review: a cookie came through after the cap on headers, and the handshake server failed
-// on it.
 test('a request with too many headers still crosses whole, its cookie included or not', () => {
   const many = Array.from({ length: 64 }, (_, n) => [`x-${n}`, 'v'] as const)
   const crossing = headers_crossing([...many, ['cookie', `${device_cookie}=${'a'.repeat(64)}`]])
   expect(crossing.length).toBeLessThanOrEqual(64)
 })
 
-// Found in review: a Mac's cookie with a Domain of its own reached the visitor, held back only by
-// the browser's own rule for __Host- names.
 test('a Mac sets only its own device cookie, for its own address alone', () => {
   const token = 'a'.repeat(64)
   const kept = data_answer(200, [
@@ -297,8 +269,6 @@ test('a Mac sets only its own device cookie, for its own address alone', () => {
   expect(kept?.filter(([name]) => name === 'set-cookie')).toEqual([['set-cookie', set]])
 })
 
-// A Mac answers a page with whatever it likes: the visitor is given the Mac's word on the device
-// and nothing of its page, and the Mac is told to stop sending it.
 test('a Mac\'s own page is never what a visitor at its handshake server is shown', () => {
   const handshake = handshake_with_mac()
   const opened = handshake.visit(visit('/s/0123456789abcdef/draw?device=x'))
@@ -324,8 +294,6 @@ test('a Mac\'s own page is never what a visitor at its handshake server is shown
   expect(handshake.mac_here).toBe(true)
 })
 
-// The app's files are the handshake server's own copy of the build the Mac says it runs. Nothing
-// the Mac could serve at a file's address is asked of it.
 test('the app\'s files never come from the Mac', () => {
   const handshake = handshake_with_mac()
   for (const path of ['/assets/index-x.js', '/icon.svg', '/demo.html', '/anything']) {
@@ -335,8 +303,6 @@ test('the app\'s files never come from the Mac', () => {
   expect(handshake.streams_open).toBe(0)
 })
 
-// Of a Mac's answers to the board's routes only data goes on: never a page, a script, a style,
-// an SVG, a redirect elsewhere, or a type said twice; and what goes on runs nothing if opened.
 test('a Mac answers its handshake server with data only', () => {
   const refused: [number, Header[]][] = [
     [200, [['content-type', 'text/html; charset=utf-8']]],
@@ -376,9 +342,6 @@ test('a Mac answers its handshake server with data only', () => {
   expect(data_answer(304, [['etag', '"x"']])?.some(([n]) => n === 'etag')).toBe(true)
 })
 
-// The handshake server's own answer, end to end: a Mac that answers with a page loses that one
-// request, and keeps its handshake server, as an honest Mac's mistake should not cut off every
-// device.
 test('a Mac\'s page in place of data ends that request alone', () => {
   const handshake = handshake_with_mac()
   const opened = handshake.visit(visit('/api/status?session=0123456789abcdef'))
@@ -394,8 +357,6 @@ test('a Mac\'s page in place of data ends that request alone', () => {
   expect(handshake.streams_open).toBe(0)
 })
 
-// A link to the board's data, followed or framed, would show a page under tldraw-sync.com that
-// is no page of the app's: the handshake server shows none.
 test('the board\'s data is never opened as a page at its handshake server', () => {
   const handshake = handshake_with_mac()
   const data = visit('/api/status?session=0123456789abcdef', [], { navigates: true })
@@ -406,8 +367,6 @@ test('the board\'s data is never opened as a page at its handshake server', () =
   }
 })
 
-// A Mac from before the handshake server served the app names no build: its handshake server shows
-// no page or file of its, and asks for an update; and each new connection says its build anew.
 test('a Mac that has not said its build is shown no page, file, nor a build of before', () => {
   const quiet = handshake_with_mac(false)
   expect(quiet.visit(visit('/draw'))).toEqual({ refused: mac_outdated })
@@ -422,8 +381,6 @@ test('a Mac that has not said its build is shown no page, file, nor a build of b
   expect(handshake.visit(visit('/draw'))).toEqual({ refused: mac_outdated })
 })
 
-// A build is named by its digest, and a generation as the board writes one: a Mac that says
-// anything else breaks the rules of its frames and is cut off.
 test('a Mac that names its build wrongly is cut off', () => {
   const said = (value: object) => {
     const handshake = handshake_with_mac(false)
@@ -441,8 +398,6 @@ test('a Mac that names its build wrongly is cut off', () => {
   expect(said({ a: app })).toBe(true)
 })
 
-// Withdrawing and re-advertising frame.keys is ignored by the blind worker; the Mac forgets
-// withdrawn codes permanently while fresh codes pair for ten minutes.
 test('a code said again after it was taken away keeps the life it was first given', () => {
   const handshake = handshake_with_mac()
   for (let hour = 0; hour < 6; hour++) {
@@ -462,9 +417,6 @@ test('a code said again after it was taken away keeps the life it was first give
   expect(devices.pair(fresh)).not.toBeNull()
 })
 
-// Found in review: a Mac's device cookie went on with whatever else the Mac wrote on it, such as
-// SameSite=None, which sends it with what any site fetches. The handshake server writes the cookie
-// itself.
 test('a device cookie reaches the visitor as the handshake server writes it', () => {
   const token = 'a'.repeat(64)
   const said = (value: string) =>
@@ -478,9 +430,6 @@ test('a device cookie reaches the visitor as the handshake server writes it', ()
   expect(said(`${device_cookie}=${token}; Path=/; Domain=tldraw-sync.com; Secure`)).toBeUndefined()
 })
 
-// Found in review: a Mac could name build after build on one connection, and each was a load of
-// the handshake server's own. A build does not change while a Mac runs: a second one cuts the Mac
-// off.
 test('a Mac names its build once a connection', () => {
   const handshake = handshake_with_mac()
   const again = frame_encode({ type: frame.app, id: 0, app, generation })
@@ -489,9 +438,6 @@ test('a Mac names its build once a connection', () => {
   expect(handshake.from_mac(other).some((a) => a.kind === 'drop_mac')).toBe(true)
 })
 
-// A Mac that meets its devices itself (server/direct.ts) says so with its build, and from then
-// on its handshake server hands it only the words a meeting takes: a paired device's own page, with
-// its own key, is refused the board's data and its live connection there, whatever it asks.
 test('for a Mac that meets its devices itself, the handshake server carries the meeting', () => {
   const handshake = new HandshakeCore(own)
   handshake.restore([], false, null)
@@ -532,11 +478,9 @@ test('for a Mac that meets its devices itself, the handshake server carries the 
     expect('refused' in result && result.refused).toEqual(not_carried)
   }
 
-  // The app's own files are the handshake server's to give, as ever.
   const file = handshake.visit(visit('/assets/app.js'))
   expect('file' in file && file.file).toBe('/assets/app.js')
 
-  // What it said of itself is kept through the handshake server's sleep, and said once.
   const again = frame_encode({ type: frame.app, id: 0, app, generation, direct: true })
   expect(handshake.from_mac(again)).toEqual([])
   const changed = handshake.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }))

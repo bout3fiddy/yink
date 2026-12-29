@@ -1,6 +1,3 @@
-// What requests leave behind, in words that are the same each time the same is asked: all that Yink
-// tells and keeps in which their words and names stand, without dates, counts and names of others.
-
 import { of_the_program, place_key } from '../../world/moves'
 import type { View } from '../../world/views'
 import type { World } from '../../world/world'
@@ -10,7 +7,6 @@ type Said = { readonly place: string; readonly text: string; readonly told: stri
 
 const depth_max = 12
 
-// Every object by itself, with what it says in plain fields.
 function objects(view: View): Said[] {
   const found: Said[] = []
   const walk = (at: string, value: unknown, depth: number): void => {
@@ -18,7 +14,6 @@ function objects(view: View): Said[] {
     const plain: string[] = []
     for (const [name, one] of Object.entries(value)) {
       if (typeof one === 'object' && one !== null) walk(`${at} ${name}`, one, depth + 1)
-      // Numbers count what others do as well, and say when.
       else if (typeof one !== 'number' && !moves(`${at} ${name}`)) {
         plain.push((Array.isArray(value) ? String(one) : `${name}: ${one}`).replace(/\n/g, ' '))
       }
@@ -34,8 +29,6 @@ function objects(view: View): Said[] {
 const moves = (at: string): boolean =>
   of_the_program.some((pattern) => pattern.test(place_key(at)))
 
-// Of each field which of the words stand in it, or the one word by which Yink says how it is. What
-// somebody else wrote there is only something.
 const one_of_yinks = /^(true|false|null|[a-z]{2,}(_[a-z]+)*)$/
 function plainly(told: string, words: ReadonlyMap<string, string>): string {
   return told.split('\n').map((line) => {
@@ -50,7 +43,6 @@ export type Seen = { readonly told: readonly Said[]; readonly kept: readonly [st
 export const seen_now = (world: World, view: View): Seen =>
   ({ told: objects(view), kept: kept_texts(world) })
 
-// What of it is about these words. On the disk only how often: it is written there in many ways.
 export function left_of({ told, kept }: Seen, words: ReadonlyMap<string, string>): string[] {
   const all = [...words.keys()]
   const found = told.filter(({ text }) => all.some((word) => text.includes(word)))

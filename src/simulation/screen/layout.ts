@@ -1,12 +1,6 @@
-// Where things are on a page. Nothing is drawn in a run and no stylesheet is read, so this gives
-// each thing a plain, steady place: what holds the board fills the screen, a thing with a size of
-// its own has that size, and words take the room of their letters. What Yink does with exact
-// places cannot be judged by this; that it goes on working at any place can.
-
 import { dom_changes, type PageWindow } from './dom'
 import type { Page } from './page'
 
-// `shaped` when it is a shape of the board or something in one, which has the shape's place.
 type Box = { x: number; y: number; width: number; height: number; shaped?: true }
 type Watching = { told: (entries: unknown[], self: unknown) => void; last: Map<Element, string> }
 
@@ -31,7 +25,6 @@ const px = (value: string | undefined): number | null => {
 const fills = (element: Element, classes: string): boolean =>
   full.test(element.tagName) || full_classes.test(classes) || element.id === 'root'
 
-// How wide and high words are, within a width.
 export function words_size(text: string, size_px: number, width_max: number): [number, number] {
   let lines = 0
   let widest = 0
@@ -43,7 +36,6 @@ export function words_size(text: string, size_px: number, width_max: number): [n
   return [widest, lines * size_px * line_part]
 }
 
-// Where the board tries how much room words take: as wide as they are, up to a width it gives.
 function measured_box(element: HTMLElement): Box {
   const { style } = element
   const inner = element.childElementCount > 0 ? [...element.children] : [element]
@@ -58,7 +50,6 @@ const alike = (one: Element, other: Element): boolean =>
   one.getAttribute('aria-label') === other.getAttribute('aria-label') &&
   one.textContent === other.textContent
 
-// How the board is moved and how large it is seen, from the layer that holds its shapes.
 export function camera_of(layer: Element | null): { scale: number; left: number; top: number } {
   const camera = /scale\((-?[\d.e-]+)\) translate\((-?[\d.e-]+)px, ?(-?[\d.e-]+)px\)/
     .exec((layer as HTMLElement | null)?.style.transform ?? '')
@@ -69,10 +60,8 @@ export function camera_of(layer: Element | null): { scale: number; left: number;
 export class Layout {
   private readonly resizes = new Set<Watching>()
   private readonly sights = new Set<Watching>()
-  // Where the hand is, and on what.
   under: { x: number; y: number; element: Element } | null = null
   due = false
-  // How often the page moved something into sight.
   scrolls = 0
 
   constructor(private readonly page: Page) {}
@@ -94,7 +83,6 @@ export class Layout {
     if (parentElement === null) return element.isConnected ? { x: 0, y: 0, width, height } : none
     const around = this.box(parentElement)
     if (around === none || around.shaped) return around
-    // Most have no style of their own, and to ask for one costs.
     const styled = element.getAttribute('style') !== null
     const style = styled ? (element as HTMLElement).style : null
     if (style?.display === 'none' || element.getAttribute('hidden') !== null) return none
@@ -105,7 +93,6 @@ export class Layout {
     const text = element.childElementCount === 0 ? element.textContent ?? '' : ''
     const [words, lines] = words_size(text.slice(0, 5000), px(style?.fontSize) ?? font_px,
       Math.min(px(style?.maxWidth) ?? Infinity, around.width))
-    // A block is as wide as what it is in, what stands in a line as wide as its words.
     const wide = in_line.test(element.tagName) ? Math.max(row_px, words) : around.width
     const longer = this.page.look().scrolls(parentElement)
     let order = 0
@@ -124,7 +111,6 @@ export class Layout {
     }
   }
 
-  // A shape is where the board's own transform puts it, seen through where the board is moved to.
   private shape_box({ style, parentElement }: HTMLElement): Box {
     const { scale, left, top } = camera_of(parentElement)
     const place = /matrix\(([^)]*)\)/.exec(style.transform)?.[1]?.split(',').map(Number)
@@ -146,7 +132,6 @@ export class Layout {
     if (under !== null && under.x === x && under.y === y) {
       const { element } = under
       if (element.isConnected) return element
-      // What is drawn anew is where it was before.
       const like = [...window.document.querySelectorAll(element.tagName)].find((one) =>
         alike(one as unknown as Element, element))
       if (like !== undefined) return like as unknown as Element
@@ -154,8 +139,6 @@ export class Layout {
     return (window.document.querySelector('.tl-canvas') ?? window.document.body) as unknown as
       Element | null
   }
-
-  // Observers, told between a frame's work and its picture, of what is not as they last knew it.
 
   observer(kind: 'resize' | 'sight') {
     const layout = this
@@ -193,7 +176,6 @@ export class Layout {
     this.page.frame_wish()
   }
 
-  // What was moved, of which the page is told at the next frame.
   private readonly moved = new Set<Element>()
   scrolled(element: Element): void {
     this.moved.add(element)
@@ -210,8 +192,6 @@ export class Layout {
     }
   }
 
-  // How many things are watched that need no watching, to notice what piles up: those that are
-  // gone from the page, and the same one again and again.
   watched(): number {
     const all = [...this.resizes, ...this.sights].flatMap(({ last }) => [...last.keys()])
     const there = all.filter((one) => one.isConnected)

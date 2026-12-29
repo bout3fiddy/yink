@@ -1,9 +1,3 @@
-// A finger held still on the canvas opens no menu under it. tldraw wraps its canvas in a
-// context menu that a touch hold opens, even with its interface hidden, and on the iPad a
-// resting or lingering finger kept opening it over the drawing. Nor does the board offer a
-// Paste of its own there, or ask for the clipboard: the iPad answered each way of doing so with
-// a second Paste of its own to tap, and the person asked for none of it on the board.
-
 import { expect, test, type Page } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -20,7 +14,6 @@ import {
 
 test.use({ viewport: ipad_portrait, hasTouch: true, deviceScaleFactor: 2 })
 
-// Longer than the hold that opens a touch context menu.
 const hold_ms = 1_100
 
 async function finger_hold(page: Page, point: { x: number; y: number }) {
@@ -70,18 +63,14 @@ test('a finger held on the canvas opens no menu, with the pen held or put down',
     })
     await stroke(page, { x: 300, y: 600 }, { x: 60, y: 30 })
 
-    // On blank canvas and on ink, beside the pen.
     await finger_hold(page, { x: 600, y: 900 })
     await finger_hold(page, { x: 330, y: 615 })
 
-    // And with the pointer, which selects: a hold on a shape is still not a menu.
     await pen.tap()
     await expect(pen).toHaveAttribute('aria-pressed', 'false')
     await finger_hold(page, { x: 330, y: 615 })
     await finger_hold(page, { x: 600, y: 900 })
 
-    // No Paste of the board's by the finger, and the clipboard never asked for: the one Paste
-    // is the toolbar's, pressed.
     await page.waitForTimeout(1_000)
     await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0)
     expect(await page.evaluate(() => (window as any).clipboard_asking.asked)).toBe(0)

@@ -1,6 +1,3 @@
-// A command given a private file that is no good: it is not there any more, or what it holds was
-// damaged, cut off or is something else. Such a file gives no right to anything.
-
 import { pick } from '../outside/chance'
 import type { Prng } from '../prng'
 import { odd_value } from '../world/words'
@@ -19,7 +16,6 @@ function contents_broken(prng: Prng, held: string, how: typeof breaks[number]): 
   return JSON.stringify(odd_value(prng)) ?? 'undefined'
 }
 
-// The command as it was made, with such a file in the place of the good one.
 export function binding_break(given: Given, made: Made): Made {
   const { prng, binding, world } = given
   const at = made.args.indexOf('--binding') + 1
@@ -29,6 +25,5 @@ export function binding_break(given: Given, made: Made): Made {
   const file = how === 'gone' ? `${given.cwd}/gone.binding`
     : file_put(given, 'broken.binding', contents_broken(prng, held, how))
   const args = made.args.map((one, place) => place === at ? file : one)
-  // Of a letter that changed, nothing says that it mattered.
   return { ...made, args, works: false, fails: how !== 'a letter changed' }
 }

@@ -1,7 +1,3 @@
-// The workflow commands: list a board's workflows and their runs, add one, change its words,
-// trigger, whether it is active or the model it runs on, play it, stop a run, or remove it. A
-// bound agent speaks for its own board; the person, on this computer, for any.
-
 import { effort_valid, model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_query } from '../shared/board_session'
@@ -52,7 +48,6 @@ const not_running = () =>
     command: 'yink start',
   })
 
-// Where to ask and as whom: the bound agent's board, or the person on this computer.
 async function asked_as(options: Options, command: string): Promise<Asked | Outcome> {
   const found = await board_find(data_directory())
 
@@ -106,7 +101,6 @@ function refused(answer: Answer, command: string, fallback: string): Outcome {
   return failure(code, message, { action: 'fix_usage', command: `yink ${command} --help` })
 }
 
-// Played by hand always; its schedule too when it is on, and said ended past its last day.
 export function when_said(workflow: Workflow, now_ms = Date.now()): string {
   const schedule = workflow.schedule
 
@@ -128,7 +122,6 @@ function run_said(run: Run | undefined): string {
   return run.outcome === null ? 'running' : run.outcome.outcome
 }
 
-// The agent, model and level its runs use; none for an older one that has the default's.
 export function thinking_said(thinking: WorkflowThinking | null | undefined): string | null {
   if (!thinking) return null
 
@@ -136,7 +129,6 @@ export function thinking_said(thinking: WorkflowThinking | null | undefined): st
   return `${thinking.agent} ${thinking.model}${level}`
 }
 
-// Its model, then the one tried when that cannot start or take the run, as the board's Model row.
 export function models_said(workflow: Pick<Workflow, 'thinking' | 'fallback'>): string | null {
   const first = thinking_said(workflow.thinking)
   const second = thinking_said(workflow.fallback)
@@ -177,8 +169,6 @@ export async function workflow_list(options: Options): Promise<Outcome> {
 const date_of = (value: string | undefined, kept: string | null) =>
   value === undefined ? kept : value === 'none' ? null : schedule_date_valid(value) ? value : false
 
-// The schedule's settings the options ask for, over those it has: --at, --days, --from and
-// --until. Undefined when none is asked; a usage failure when one is malformed.
 function schedule_of(
   options: Options,
   command: string,
@@ -213,7 +203,6 @@ function schedule_of(
   return { days: days ?? schedule_days_read('daily'), ...times, from, until, on, done }
 }
 
-// --schedule on or off: the schedule switched, its settings kept.
 function scheduled_of(options: Options, command: string): boolean | undefined | Outcome {
   if (options.schedule === undefined) return undefined
 
@@ -222,9 +211,6 @@ function scheduled_of(options: Options, command: string): boolean | undefined | 
   return usage(command, '--schedule takes on or off.')
 }
 
-// --model and --thinking: the model its runs use (the board finds which agent offers it) and
-// its level, over those it has; --thinking none leaves the level to the model. A workflow
-// always has a model: there is no --model none. Undefined when neither is asked.
 function thinking_of(
   options: Options,
   command: string,
@@ -250,13 +236,10 @@ function thinking_of(
     return usage(command, '--thinking takes a level such as low, medium or high, or none.')
   }
 
-  // A model changed is found again among the agents; only its level changed, it stays theirs.
   const agent = model === undefined && prior !== null ? { agent: prior.agent } : {}
   return { ...agent, model: named, effort: thinking === 'none' ? null : effort }
 }
 
-// The fields an add or a change sends: its words, its schedule, the schedule switched, and
-// its model.
 function fields_of(
   options: Options,
   command: string,
@@ -405,7 +388,6 @@ export async function workflow_change(options: Options): Promise<Outcome> {
   return success('workflow_changed', `Changed: ${workflow.name}`, workflow.id, { workflow })
 }
 
-// The workflow as it is, for a change of some of its schedule or model to keep the rest.
 async function workflow_kept(options: Options, command: string, id: string) {
   const asked = await asked_as(options, command)
 
@@ -431,7 +413,6 @@ export async function workflow_play(options: Options): Promise<Outcome> {
 
   if (typeof id !== 'string') return id
 
-  // The same key is the same run: a retried play starts it once.
   const key = options.key ?? uuid_v7().replaceAll('-', '')
   const answer = await post(options, command, { action: 'play', id, key })
 
@@ -459,7 +440,6 @@ export async function workflow_stop(options: Options): Promise<Outcome> {
   return success('workflow_stopped', `Stopped: run ${run}`, run, { run: stopped })
 }
 
-// The agent of a run ends the schedule of a workflow that runs until it is done.
 export async function workflow_done(options: Options): Promise<Outcome> {
   const command = 'workflow-done'
   const id = id_of(options, command)

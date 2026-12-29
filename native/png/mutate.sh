@@ -1,5 +1,4 @@
 #!/bin/sh
-# On demand. All source edits happen under a private temporary directory.
 set -eu
 cd "$(dirname "$0")"
 work=$(mktemp -d)

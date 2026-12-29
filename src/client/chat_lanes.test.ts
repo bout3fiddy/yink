@@ -1,9 +1,3 @@
-// A lane for each chat. Goal: on a board with several chats each conversation is read unbroken,
-// a chat keeps its lines after its agents leave and shows nothing of another, an earlier chat
-// carried on reads as one, an answer is news only where it has not been seen, and a message
-// goes to the agent of the chat that is open. A board with one chat is as it was. Method: build
-// the thread as a page would and read it chat by chat.
-
 import { expect, test } from 'bun:test'
 import { agents_shown_max } from '../shared/addressed'
 import { chat_item_valid, type AskedItem, type ChatItem } from '../shared/board_chat'
@@ -35,7 +29,6 @@ import { thread_entries, type Entry, type Local } from './chat_thread'
 
 const agents = ['Builder', 'Reviewer', 'Tester']
 const named = [...agents, 'Agent', 'Gone', 'Fern', 'Ash', 'Moss', 'Old', 'Late', 'Lumen']
-// An agent's id, by its name and the place it joined in: one of each name, unless said.
 const id_of = (label: string, place = named.indexOf(label) + 1) => {
   expect(place).toBeGreaterThan(0)
   return `m-00000000000000ab-${place}`
@@ -75,7 +68,6 @@ const answered = (n: number, by: string, seq: number) =>
     prior_answers: seq - 1,
   })
 
-// Three agents answering in turn: the braid the lanes take apart.
 const braid = [
   answered(1, 'Reviewer', 1),
   answered(2, 'Tester', 2),
@@ -151,12 +143,10 @@ test('an earlier chat carried on reads as one chat, under its agent here and aft
     ['Ash', 'Ash'],
   ])
 
-  // Fern keeps the colour its lines had before Ash came, just ahead of Ash.
   expect(chat_named(here, chat_rooms(carried, here, seen(3)))).toEqual(['Moss', 'Fern', 'Ash'])
   const alone: Joined = [member('Moss')]
   expect(chat_named(alone, chat_rooms(carried, alone, seen(3)))).toEqual(['Moss', 'Fern', 'Ash'])
 
-  // Ash has left too: the chat is Fern's again, with both of them heard in it.
   const left = thread_entries([fern, ash, moss], [], 3, [], alone)
   const rooms = chat_rooms(left, alone, seen(3))
   expect(rooms.map((room) => [room.lane, room.here, room.names])).toEqual([
@@ -165,12 +155,9 @@ test('an earlier chat carried on reads as one chat, under its agent here and aft
   ])
   expect(lane_entries(left, id_of('Fern'), seen(3))).toHaveLength(4)
 
-  // A chosen chat that was carried on opens under the agent carrying it.
   expect(lane_open(chat_rooms(carried, here, seen(3)), here, id_of('Fern'))).toBe('Ash')
 })
 
-// An agent started from the plus took the name of one that had left, and the board put it in that
-// agent's chat, with its words. A chat is the chat of the agent that began it, by that agent's id.
 test('an agent by the name of one that has left begins a chat of its own', () => {
   const before = { id: id_of('Fern', 1), label: 'Fern' }
   const now = { id: id_of('Fern', 9), label: 'Fern' }
@@ -195,15 +182,12 @@ test('an agent by the name of one that has left begins a chat of its own', () =>
   expect(words(before.id)).toEqual(['Message 1', 'Old words'])
   expect(lane_open(rooms, here, null)).toBe('Fern')
 
-  // Added to the earlier chat from its foot, an agent carries that one on, whatever its name.
   const added = { id: id_of('Fern', 10), label: 'Fern', chat: before.id }
   const carried = thread_entries([old], [], 1, [], [added])
   expect(chat_rooms(carried, [added], seen(1)).map((room) => room.lane)).toEqual(['Fern'])
   expect(lane_entries(carried, 'Fern', seen(1)).map((entry) => entry.text)).toContain('Old words')
 })
 
-// Chats were named by the name of the agent that began them until 2026-12-09. A board keeps the
-// members of its lines as they joined, so a chat named so is read by an id from them.
 test('a chat named by the name of the agent that began it is read by that agent\'s id', () => {
   const fern = { id: id_of('Fern', 1), label: 'Fern' }
   const ash = { id: id_of('Ash', 2), label: 'Ash', chat: 'Fern' }
@@ -214,8 +198,6 @@ test('a chat named by the name of the agent that began it is read by that agent\
   expect(read(ash)).toEqual({ ...ash, chat: fern.id })
   expect(read(moss)).toEqual({ ...moss, chat: fern_again.id })
 
-  // A chat whose first agent is no longer heard was begun, as far as the board knows, by the
-  // first agent heard carrying it on.
   const wren = { id: id_of('Fern', 5), label: 'Wren', chat: 'Phone' }
   const pip = { id: id_of('Fern', 6), label: 'Pip', chat: 'Phone' }
   const unheard = chats_by_id([pip, wren])
@@ -242,9 +224,6 @@ test('the list of chats: those here in joining order, then earlier ones, latest 
   expect(room_open(rooms, null)).toBeNull()
 })
 
-// An agent of another board once joined this one only to ask an agent here. Once it had left, its
-// question stayed listed as a chat of its own. One that came only to ask began no conversation:
-// its question is in the conversation of the agent it asked. One that spoke here keeps its chat.
 test('an agent that came only to ask leaves no chat of its own once it has gone', () => {
   const asked = (by: string, prior_answers: number): AskedItem => ({
     id: `0000000${prior_answers}-0000-4000-8000-00000000000a`,
@@ -262,12 +241,10 @@ test('an agent that came only to ask leaves no chat of its own once it has gone'
   const listed = (entries: Entry[], here: Joined) =>
     chat_rooms(entries, here, seen(4)).map((room) => [room.lane, room.here])
 
-  // While it is on the board it is one of the agents here.
   const visitor: Joined = [...joined, member('Lumen')]
   const visiting = thread_entries(braid, [], 4, [], visitor, [asked('Lumen', 4)])
   expect(listed(visiting, visitor).at(-1)).toEqual(['Lumen', 'Lumen'])
 
-  // Gone, its question is in Builder's chat, and the board lists no chat of Lumen's.
   const gone = thread_entries(braid, [], 4, [], joined, [asked('Lumen', 4)])
   expect(listed(gone, joined)).toEqual(agents.map((agent) => [agent, agent]))
   expect(lane_entries(gone, 'Builder', seen(4)).map((entry) => entry.type)).toEqual([
@@ -278,7 +255,6 @@ test('an agent that came only to ask leaves no chat of its own once it has gone'
   const builder = chat_rooms(gone, joined, seen(4))[0]!
   expect(builder.names).toEqual(['Builder'])
 
-  // An agent whose words are on the board keeps its question in its own chat once it has gone.
   const spoke = thread_entries(braid, [], 4, [], [member('Builder')], [asked('Reviewer', 4)])
   expect(spoke.find((entry) => entry.type === 'asked')).toMatchObject({
     lane: id_of('Reviewer'),
@@ -317,14 +293,12 @@ test('an answer is news only in a lane that has not been on screen since it came
     ['Builder', 1],
   ])
 
-  // The Builder lane on screen: its answer is seen, the others still wait.
   const builder = reads_advanced(none, 4, true, 'Builder')
   expect(builder).toEqual({ all: 0, lanes: { Builder: 4 } })
   expect(unread_total(all, builder)).toBe(3)
   expect(lanes_unread(all, builder).get('Builder')).toBeUndefined()
   expect(news(lane_entries(all, 'Reviewer', builder))).toHaveLength(2)
 
-  // Then the Reviewer lane: only the Tester's answer waits.
   const reviewer = reads_advanced(builder, 4, true, 'Reviewer')
   expect([...lanes_unread(all, reviewer)]).toEqual([['Tester', 1]])
   expect(news(lane_entries(all, 'Reviewer', reviewer))).toHaveLength(0)
@@ -344,7 +318,6 @@ test('opening a chat already read across the board leaves the read effect at res
   const entries = thread_entries(braid, [], reads.all, [], joined)
   const advanced = reads_advanced(reads, 4, true, id_of('Builder'))
 
-  // use_chat_read stores the result and runs again whenever the object changes.
   expect(reads_compact(advanced, entries, joined, 4)).toBe(reads)
   expect(reads_advanced(reads, 3, true, id_of('Reviewer'))).toBe(reads)
 })
@@ -382,7 +355,6 @@ test('words go to the open lane unless they name an agent, and are read without 
   expect(lane_addressed('@Tester run it', agents, 'Builder')).toBe('@Tester run it')
   expect(lane_addressed('', agents, 'Builder')).toBe('@Builder ')
   expect(lane_addressed('@nobody hi', agents, 'Builder')).toBe('@Builder @nobody hi')
-  // An earlier chat has no agent here to send to.
   expect(lane_addressed('hello', agents, 'Gone')).toBe('hello')
   expect(lane_words('@Builder fix the gap', agents, ['Builder'])).toBe('fix the gap')
   expect(lane_words('@builder ', agents, ['Builder'])).toBe('')
@@ -390,7 +362,6 @@ test('words go to the open lane unless they name an agent, and are read without 
   expect(lane_words('@Builder fix', agents, [])).toBe('@Builder fix')
 })
 
-// The board's own record of a request, as far as its news reads it.
 const event = ({ kind, state, reply, answer_seq, claim, text, checked }: ChatItem) => ({
   kind,
   state,
@@ -401,8 +372,6 @@ const event = ({ kind, state, reply, answer_seq, claim, text, checked }: ChatIte
   ...(checked && { checked_at_ms: 1 }),
 })
 
-// The person ticked an answer checked on Home, as they asked on 2026-12-10: it is read on every
-// device, in the board's chat and in the list of boards alike, wherever they ticked it.
 test('an answer ticked checked is read on every device', () => {
   const tick = (one: ChatItem): ChatItem => (one.answer_seq === 4 ? { ...one, checked: true } : one)
   const ticked = braid.map(tick)
@@ -428,7 +397,6 @@ test('the list of boards counts the same unread answers as the chat of the board
   ])
   expect(news_valid({ board: news })).toBe(true)
 
-  // The list reads the marks as the device keeps them, by chat; the chat reads them by lane.
   const builder = { [id_of('Builder')]: 5 }
   const readings = [seen(0), seen(3), seen(5), seen(0, builder), seen(2, { [id_of('Tester')]: 5 })]
 
@@ -436,28 +404,22 @@ test('the list of boards counts the same unread answers as the chat of the board
     expect(news_unread(news, reads)).toBe(unread_total(all, reads_by_lane(reads, joined)))
   }
 
-  // A board this device has never read holds history. An agent gone keeps its chat.
   expect(news_unread(news, { all: null, lanes: {} })).toBe(0)
   expect(board_news(braid.map(event), said, [member('Reviewer')])).toContainEqual([
     5,
     id_of('Tester'),
   ])
 
-  // A request still being answered, and one that ended without words, are not answers.
   const open = [item(6, { state: 'working', claim: member('Builder') }), item(7)]
   expect(board_news(open.map(event), [], joined)).toEqual([])
 })
 
-// The person read an agent's chat, ended the agent, and found what they had read marked new in
-// the earlier chats: the mark was kept under the agent's name, and the chat goes by its id once
-// the agent has left.
 test('a chat read stays read when its agent leaves, and when another carries it on', () => {
   const all = thread_entries(braid, [], 0, [], joined)
   const tester = reads_advanced(seen(0), 4, true, lane_chat(joined, 'Tester'))
   expect(tester).toEqual(seen(0, { [id_of('Tester')]: 4 }))
   expect(lanes_unread(all, reads_by_lane(tester, joined)).get('Tester')).toBeUndefined()
 
-  // Tester ends. Its chat is the earlier chat by its id, and still read; the others still wait.
   const left = joined.filter((who) => who.label !== 'Tester')
   const after = thread_entries(braid, [], 0, [], left)
   const rooms = chat_rooms(after, left, reads_by_lane(tester, left))
@@ -468,20 +430,16 @@ test('a chat read stays read when its agent leaves, and when another carries it 
   ])
   expect(news(lane_entries(after, id_of('Tester'), reads_by_lane(tester, left)))).toEqual([])
 
-  // Chosen by its id, the chat stays on screen; chosen by the name, it turned to another.
   expect(lane_open(rooms, left, lane_chat(joined, 'Tester'))).toBe(id_of('Tester'))
   expect(lane_open(rooms, left, 'Tester')).toBe('Builder')
   expect(unread_total(after, reads_by_lane(tester, left))).toBe(3)
   expect(news_unread(board_news(braid.map(event), [], left), tester)).toBe(3)
 
-  // A mark kept by an agent's name, as before, moves to its chat while the agent is here, so it
-  // outlasts the agent; marks kept by chat stay as they are.
   const by_name = seen(0, { Tester: 4 })
   expect(reads_by_chat(by_name, joined)).toEqual(tester)
   expect(reads_by_chat(tester, joined)).toBe(tester)
   expect(reads_by_chat(by_name, left)).toBe(by_name)
 
-  // Ash carries on Fern's chat, and is read there; then Ash ends, and the chat stays read.
   const fern = item(1, { claim: member('Fern'), state: 'updated', reply: 'Fit', answer_seq: 1 })
   const ash = { ...answered(2, 'Ash', 2), claim: member('Ash', id_of('Fern')) }
   const here: Joined = [member('Moss'), member('Ash', id_of('Fern'))]
@@ -494,7 +452,6 @@ test('a chat read stays read when its agent leaves, and when another carries it 
     .toBe(0)
 })
 
-// Agents named after Object.prototype properties keep their read marks as ordinary own keys.
 test('read marks for __proto__ and toString agents survive lane mapping and unread checks', () => {
   const proto_id = id_of('Gone')
   const str_id = id_of('Fern')
@@ -551,9 +508,6 @@ test('only the latest answers are sent, and news that is not news is refused', (
   expect(news_valid({})).toBe(true)
 })
 
-// The list of boards tallies a board's news as it came: an agent's question waiting on the
-// person stands among the answers after the ones that came before it, and stays until it is
-// answered, whatever this device has read. Asked 2026-12-16.
 test('questions waiting stand among the unread answers in the order they came', () => {
   const asking = (n: number, by: string, after?: number, chosen?: number) => ({
     ...event(item(n, { text: `@${by} ask ${n}`, claim: member(by), state: 'working' })),
@@ -581,15 +535,12 @@ test('questions waiting stand among the unread answers in the order they came', 
   expect(news_tally(news, seen(0))).toEqual({ marks, more: false })
   expect(news_unread(news, seen(0))).toBe(3)
 
-  // Read, the answers go and the questions stay; a board never read holds only its questions.
   expect(news_tally(news, seen(3)).marks).toEqual(['question', 'question', 'question'])
   expect(news_tally(news, reads_none).marks).toEqual(['question', 'question', 'question'])
 
-  // A question once answered, or on a request that has ended, waits no more.
   const ended = { ...asking(8, 'Builder', 3), state: 'updated' as const }
   expect(board_news([...answers.map(event), ended], [], joined).length).toBe(3)
 
-  // Only the oldest are sent, and news holding more is refused.
   const many = Array.from({ length: 14 }, (_, n) => asking(n + 1, 'Builder', n))
   const sent = board_news(many, [], joined)
   expect(sent).toHaveLength(news_questions_max)
@@ -599,7 +550,6 @@ test('questions waiting stand among the unread answers in the order they came', 
   expect(news_valid({ a: [[-1, null, 'asks']] })).toBe(false)
 })
 
-// Every answer sent unread may stand for more past them.
 test('a tally of the most answers sent says there may be more', () => {
   const many = Array.from({ length: 12 }, (_, n) => answered((n % 9) + 1, 'Builder', n + 1))
   const news = board_news(many.map(event), [], joined)
@@ -613,7 +563,6 @@ test('reading an ended agent clears unread even when the lane map is full', () =
   const ended_prior = { id: 'm-0000000000000001-103', label: 'Prior' }
   const here: Joined = [active]
 
-  // 32 lanes already fill the bounded lane map while `all` is stuck far behind.
   const full_lanes: Record<string, number> = { [ended_prior.id]: 610, [active.id]: 675 }
   for (let i = 1; i < agents_shown_max - 1; i++) {
     full_lanes[`m-0000000000000001-${200 + i}`] = 610 + i
@@ -628,15 +577,11 @@ test('reading an ended agent clears unread even when the lane map is full', () =
   const start = seen(465, full_lanes)
   const before_entries = thread_entries(items, [], start.all, [], here)
 
-  // Before opening the ended agent, compaction raises `all` to just before the oldest unread
-  // answer so the ended agent stays unread while older read chats are covered by `all`.
   const before = reads_compact(start, before_entries, here, 675)
   expect(before.all).toBe(607)
   expect(unread_total(before_entries, reads_by_lane(before, here))).toBe(1)
   expect(reads_compact(before, before_entries, here, 675)).toBe(before)
 
-  // Opening the ended agent's chat clears its unread and collapses `all` to answers_count
-  // with an empty lanes map, never resurrecting earlier ended chats or exceeding the bound.
   const advanced = reads_advanced(before, 675, true, ended_unread.id)
   const after_entries = thread_entries(items, [], advanced.all, [], here)
   const compacted = reads_compact(advanced, after_entries, here, 675)
@@ -644,14 +589,12 @@ test('reading an ended agent clears unread even when the lane map is full', () =
   expect(unread_total(after_entries, reads_by_lane(compacted, here))).toBe(0)
   expect(reads_compact(compacted, after_entries, here, 675)).toBe(compacted)
 
-  // An unrelated older unread answer still pins the floor. Every later mark matters.
   const overflow = reads_advanced(start, 675, true, 'm-0000000000000001-999')
   const kept = reads_compact(overflow, before_entries, here, 675)
   expect(kept.lanes).toEqual(overflow.lanes)
 })
 
 test('opening another chat cannot bring a read answer back to the board list', () => {
-  // One earlier answer stays unread. All these chats outlive their agents.
   const count = agents_shown_max + 2
   const messages = Array.from({ length: count }, (_, i) => ({
     author: { id: id_of('Gone', i + 1), label: 'Gone' },
@@ -676,9 +619,6 @@ test('opening another chat cannot bring a read answer back to the board list', (
   expect(open(reads, 1)).toEqual(seen(messages.length))
 })
 
-// A workflow's Edit panel shows the board's chat kept to the chats begun from it. Goal: only
-// those chats' lines and agents show, an earlier one whose agent left still reads, Start is
-// offered as in the chat, and even one chat is named, so a message goes to its agent alone.
 test("a workflow's panel keeps its own of the board's chats, and names even one", () => {
   const said = { author: member('Builder'), text: 'a note', answer_seq: 9, created_at_ms: 9 }
   const chat = {
@@ -710,7 +650,6 @@ test("a workflow's panel keeps its own of the board's chats, and names even one"
   expect(lane_open(rooms, kept.members, null, true)).toBe('Reviewer')
   expect(lane_addressed('hello', chat.agents, 'Reviewer')).toBe('@Reviewer hello')
 
-  // Its agent gone, the chat still reads, by the id of the agent that began it.
   const left = joined.filter((who) => who.label !== 'Reviewer')
   const earlier = chat_kept({ ...chat, members: left }, [id_of('Reviewer')])
   expect(earlier.members).toEqual([])
@@ -718,7 +657,6 @@ test("a workflow's panel keeps its own of the board's chats, and names even one"
   const gone = chat_rooms(thread_entries(earlier.items ?? [], [], 4, [], []), [], reads_none)
   expect(gone.map((room) => [room.lane, room.here])).toEqual([[id_of('Reviewer'), null]])
 
-  // None begun yet: nothing of the board's shows.
   const none = chat_kept(chat, [])
   expect([none.items, none.crew, none.members]).toEqual([[], [], []])
 })

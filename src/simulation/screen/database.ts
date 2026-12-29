@@ -1,7 +1,3 @@
-// The database a browser keeps for a page (IndexedDB), as far as Yink's page uses it: stores of
-// things by one key, read and written in transactions. What was written is there for later pages
-// of the same browser. Like the browser's other storage it may be full, or refused altogether.
-
 import type { Page } from './page'
 
 type Things = Map<string, unknown>
@@ -50,7 +46,6 @@ class IDBObjectStore {
   }
 }
 
-// What it asks for is done one after another. All it changed is there at its end, or nothing.
 class IDBTransaction {
   error: DOMException | null = null
   oncomplete: Heard = null
@@ -88,7 +83,6 @@ class IDBTransaction {
         request.onerror?.({ target: request })
         return this.aborts()
       }
-      // What it is told may ask for more in the same transaction.
       this.later(() => this.done())
     })
   }
@@ -97,7 +91,6 @@ class IDBTransaction {
     this.written.push({ store, key, thing })
   }
 
-  // What is kept, with what this transaction itself wrote.
   seen(store: Store): Things {
     const things = new Map(store.things)
     this.written.forEach((one) => one.store === store && kept_in(things, one.key, one.thing))
@@ -118,7 +111,6 @@ class IDBTransaction {
   }
 }
 
-// A page that ends in the middle of a transaction has changed nothing.
 export function database_names(page: Page): Record<string, unknown> {
   const { device, program } = page
   const later = (run: () => void) => void program.timer(run, 1, false, [])

@@ -1,5 +1,3 @@
-// Devices paired and removed, and guests: let in by a link and an Admit, talking, sent away.
-
 import { header_board_stage } from '../../shared/whiteboard'
 import { pick, prng_named } from '../outside/chance'
 import type { Sent } from '../outside/network'
@@ -13,13 +11,10 @@ import { json_of, type World } from '../world/world'
 import { boards_list, clean, yours } from './boards'
 
 const devices_max = 5
-// How often it is looked whether the board has its address on the internet.
 const linked_looks = 20
-// Those let in now, and all who ever came.
 const guests_max = 4
 const guests_ever_max = 12
 
-// As the person does it: the code on the computer's screen is scanned with the device.
 export async function device_pair(world: World, browser: Browser, home = false): Promise<boolean> {
   const board = (await boards_list(world.stage)).sessions[0]?.id ?? 'default'
   const headers = { [header_board_stage]: 'browser-qr' }
@@ -28,11 +23,9 @@ export async function device_pair(world: World, browser: Browser, home = false):
   world.works('show a code to pair a device with', shown)
   const { url, local } = (shown.json ?? {}) as { url?: string; local?: { url: string } }
   if (url === undefined || !url.includes('device=')) return false
-  // Either of two codes: one that leads there from anywhere, and one for at home.
   return device_opens(world, browser, local !== undefined && home ? local.url : url, asked_ms)
 }
 
-// An address with a code in it, asked for at a moment, is opened on the device.
 export async function device_opens(
   world: World, browser: Browser, url: string, asked_ms: number,
 ): Promise<boolean> {
@@ -59,7 +52,6 @@ const device_added: Step = {
     device_pair(world, browser, prng.chance(0.2))),
 }
 
-// One more device of the person's, paired in the way given.
 export async function device_comes(
   world: World, prng: Prng, pair: (browser: Browser) => Promise<boolean>,
 ): Promise<void> {
@@ -67,23 +59,18 @@ export async function device_comes(
   if (own.length >= devices_max) return
   const kind = pick(prng, ['ipad', 'phone'] as const)
   const browser = world.device(world.you, kind, `${kind}${world.browsers.length}`)
-  // It may use its mobile network, though it is at home.
   if (!world.calm && prng.chance(0.2)) world.roads?.carry(browser, 'mobile')
   if (!(await pair(browser))) return
-  // At once: another may take every device's right away before it has asked for its number.
   world.paired.add(browser)
   browser.device_id = await id_given(browser)
 }
 
-// The number Yink gave it, as it is told itself.
 async function id_given(browser: Browser): Promise<string | null> {
   const { json } = await browser.ask('/api/devices')
   const listed = (json?.devices ?? []) as { id: string; this: boolean }[]
   return listed.find((one) => one.this)?.id ?? null
 }
 
-// Most people have paired a phone or a tablet long before, by the address their board has wherever
-// they are, where it has one.
 async function devices_at_first(world: World): Promise<void> {
   const prng = prng_named(world.seed, 'devices at first')
   const linked = async () =>
@@ -97,7 +84,6 @@ async function devices_at_first(world: World): Promise<void> {
   }
 }
 
-// A device given away: it was the person's, and what it is shown from now on is a stranger's.
 const device_removed: Step = {
   name: 'a device is removed', weight: 0.7,
   run: async (world, prng) => {
@@ -106,7 +92,6 @@ const device_removed: Step = {
     const gone = pick(prng, there)
     gone.device_id ??= await id_given(gone)
     if (gone.device_id === null) return
-    // The page on the computer’s own screen cannot do it.
     const by = pick(prng, [gone, ...there])
     const answer = await by.ask('/api/devices/forget-one', { json: { id: gone.device_id } })
     world.note(`${gone.computer.host.name} is removed: ${answer.status}`)
@@ -115,8 +100,6 @@ const device_removed: Step = {
   },
 }
 
-// Whoever has it from now on is a stranger. Without an answer nobody knows whether it was removed,
-// and then its right stays open.
 export function device_given_away(world: World, gone: Browser, sure: boolean): void {
   world.paired.delete(gone)
   const person = new Person(`${gone.computer.host.name}, removed`, 'removed')
@@ -138,7 +121,6 @@ const device_visits: Step = {
   },
 }
 
-// The guests who are let in to a board at this moment.
 export function guests_in(world: World): Browser[] {
   const now_ms = world.clock.elapsed_ms()
   return world.browsers.filter(({ person, program }) => person.kind === 'guest' &&
@@ -190,7 +172,6 @@ export const guest_comes: Step = {
   },
 }
 
-// The time of a guest who is sent away is over, or that of all who were let in to a board.
 function guests_end(world: World, board: string, json: Json): void {
   const now_ms = world.clock.elapsed_ms()
   for (const browser of world.browsers) {
@@ -200,7 +181,6 @@ function guests_end(world: World, board: string, json: Json): void {
   }
 }
 
-// Whoever asked for it: also a step that sends again what was asked before knows nothing of guests.
 const path_kick = '/api/multiplayer/kick'
 function guests_watch(world: World): void {
   const { network } = world

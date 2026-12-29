@@ -1,6 +1,4 @@
-// Local views, board scripts and living sketches. See README.md for the event and state conventions.
 export const scripts = {
-  // Local view selection
   S01: {
     source: 'src/client/native_view_choice.tsx',
     initial: 'current',
@@ -11,7 +9,6 @@ export const scripts = {
       resting: { release: 'current' },
     },
   },
-  // View switch navigation
   S02: {
     source: 'src/client/native_view_choice.tsx',
     initial: 'idle',
@@ -22,7 +19,6 @@ export const scripts = {
       browsing: { browse: 'browsing', choose: 'selected' },
     },
   },
-  // Board script activation
   S03: {
     source: 'src/client/board_scripts.ts',
     initial: 'blocked',
@@ -35,7 +31,6 @@ export const scripts = {
       failed: { replace: 'allowed' },
     },
   },
-  // Sandbox readiness and calls
   S04: {
     source: 'src/client/script_sandbox.ts',
     initial: 'loading',
@@ -48,7 +43,6 @@ export const scripts = {
       closed: {},
     },
   },
-  // Script scene and edit admission
   S05: {
     source: 'src/client/board_scripts.ts',
     initial: 'ready',
@@ -60,7 +54,6 @@ export const scripts = {
       refused: {},
     },
   },
-  // Script visual overlays
   S06: {
     source: 'src/client/board_scripts.ts',
     initial: 'empty',
@@ -71,7 +64,6 @@ export const scripts = {
       visible: { update: 'pending', clear_last: 'empty', one_owner_ends: 'pending' },
     },
   },
-  // Script label handoff
   S07: {
     source: 'src/client/board_scripts.ts',
     initial: 'original',
@@ -82,7 +74,6 @@ export const scripts = {
       leaving: { reverse: 'entering', finish: 'original' },
     },
   },
-  // Script drag activation
   S08: {
     source: 'src/client/script_drags.ts',
     initial: 'idle',
@@ -100,7 +91,6 @@ export const scripts = {
       ended: {},
     },
   },
-  // Audio ownership for scripts
   S09: {
     source: 'src/client/script_tones.ts',
     initial: 'silent',
@@ -116,7 +106,6 @@ export const scripts = {
       },
     },
   },
-  // Each living sketch
   S10: {
     source: 'src/client/sketch_layer.tsx',
     initial: 'idle',
@@ -136,7 +125,6 @@ export const scripts = {
       stopped: {},
     },
   },
-  // Sketch input revision
   S11: {
     source: 'src/client/sketch_run.ts',
     initial: 'ready',
@@ -147,7 +135,6 @@ export const scripts = {
       stopped: {},
     },
   },
-  // Sketch move approval
   S12: {
     source: 'src/client/sketch_run.ts',
     initial: 'preview',
@@ -163,7 +150,6 @@ export const scripts = {
       uncertain: {},
     },
   },
-  // Sketch handle arbitration
   S13: {
     source: 'src/client/sketch_layer.tsx',
     initial: 'free',
@@ -175,7 +161,6 @@ export const scripts = {
       tapped: {},
     },
   },
-  // CLI script rehearsal
   S14: {
     source: 'src/cli/script_try.ts',
     initial: 'initial',

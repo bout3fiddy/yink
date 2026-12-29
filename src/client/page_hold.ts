@@ -1,14 +1,9 @@
-// What would be lost if this page were loaded anew now: strokes the computer has not answered
-// for, a recording, a video on its way. Whoever has such a thing says so here while the page is
-// theirs, and the page is not changed for a newer build (kept_page.ts) until none has.
-
 import { kept_json, kept_prefix, kept_read, kept_write, type Store } from './kept'
 import { assert } from '../shared/assert'
 
 type Held = () => boolean
 const holders = new Set<Held>()
 
-// Returns how to stop being asked.
 export function page_holds(held: Held): () => void {
   holders.add(held)
   assert(holders.size <= 1024, 'few parts of a page hold it')
@@ -225,8 +220,6 @@ export function strokes_take_kept(session: string, store?: () => Store): Taken {
 export function strokes_take(session: string, store?: () => Store): Pending | null {
   return strokes_take_kept(session, store).pending
 }
-// What a kept pending keeps once the rows one opening took are served: the rows another opening
-// kept stay, and the taken pushes go with their writing stream, which this opening has answered.
 function pending_after_taking(whole: Pending, taken: Pending): Pending | null {
   const gone = new Set(taken.removed.map((row) => row.id))
   const marks = new Set(taken.updated.map((pair) => JSON.stringify(pair)))
@@ -247,11 +240,6 @@ function pending_after_taking(whole: Pending, taken: Pending): Pending | null {
   }
 }
 
-// Awaiting strokes this opening has taken are served once its store is synced. Take them out of
-// what is kept, row by row and leaving every opening's row carrying its own label, even where a
-// neighbour rewrote the kept text meanwhile: what no one waits for any more is not carried over
-// and replayed over a later peer edit on its next opening, and a neighbour's own closing write
-// can still find and take its row away.
 export function strokes_dismiss(name: string, taken: Pending | null, store?: () => Store): void {
   if (taken === null) return
   try {
@@ -271,9 +259,6 @@ export function strokes_dismiss(name: string, taken: Pending | null, store?: () 
   }
 }
 
-// Keeps the strokes an opening may not have answered for, replacing whatever was kept of the
-// same board: a tab that closes writes its pending work, and the same call carries over what a
-// neighbour kept, so two tabs on one board keep their strokes alike.
 export function strokes_write(
   name: string, pending: Pending | null, store?: () => Store, owner?: string,
 ): void {

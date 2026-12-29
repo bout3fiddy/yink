@@ -1,8 +1,3 @@
-// One direct meeting's candidate exchange (formal/Roads.tla). Each end numbers
-// the frames it accepts at admission, before RTC work, so retried or replayed
-// batches count each candidate once and send only new ones to RTC. The page
-// tracks its sent snapshot, return cursor, and retry backoff across misses.
-
 import { assert } from './assert'
 
 export const candidates_max = 32

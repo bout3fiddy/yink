@@ -1,9 +1,3 @@
-// The agent's marks on the canvas. Shapes it says it is working on are framed, with its
-// status at the frame's corner. Comments it pinned are numbered markers at the top left
-// corner of their shapes, opposite the reader's own, and a press opens one to read and to
-// resolve: it pops out of its marker, and goes back into it. Nothing is placed, and the camera
-// is not read, while the agent has marked nothing.
-
 import './agent_marks.css'
 import { useEffect, useRef } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
@@ -25,7 +19,6 @@ const frame_pad_px = 8
 
 type Rect = { x: number; y: number; w: number; h: number }
 type Placed = Note & { at: Point }
-// Who a mark is from: the name, and the board's agents that give it a colour and a creature.
 type Who = { by: string | null; agents: readonly string[] }
 type Layer = {
   who: Who
@@ -44,8 +37,6 @@ const nothing: Layer = {
   pane: { w: 0, h: 0 },
 }
 
-// These shapes together, on the screen: those of them this screen shows. A block of text is
-// its whole card, so a marker stands beside its line numbers and never on them.
 function rect_of(editor: Editor, ids: readonly string[]): Rect | null {
   const boxes = ids.flatMap((id) => {
     const shape = editor.getShape(id as TLShapeId)
@@ -64,7 +55,6 @@ function rect_of(editor: Editor, ids: readonly string[]): Rect | null {
   return { x: from.x, y: from.y, w: to.x - from.x, h: to.y - from.y }
 }
 
-// The shapes in hand, a little clear of them.
 function frame_read(editor: Editor, marks: Marks): Layer['frame'] {
   const held = marks.focus === null ? null : rect_of(editor, marks.focus.ids)
 
@@ -102,14 +92,11 @@ function layer_read(editor: Editor, store: AgentMarks): Layer {
   return { who, frame, markers, box: markers.find((marker) => marker.key === open) ?? null, pane }
 }
 
-// An open comment lies above its marker, so it never covers the shapes it is about. With no
-// room above, it lies under the marker instead.
 const box_clear_px = 132
 const box_x = (box: Placed, pane: Layer['pane']) =>
   Math.max(edge_px, Math.min(box.at.x, pane.w - box_width_px - edge_px))
 const box_y = (box: Placed) => (box.at.y < box_clear_px ? box.at.y + marker_px + 8 : box.at.y - 8)
 
-// Presses here are this layer's own: the canvas never draws, selects or pans for one.
 const own_presses = {
   onPointerDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
   onTouchStartCapture: (event: { stopPropagation: () => void }) => event.stopPropagation(),
@@ -121,7 +108,6 @@ export function AgentMarksLayer({ store }: { store: AgentMarks }) {
   const root = useRef<HTMLDivElement>(null)
   const opened = layer.box !== null
 
-  // A press anywhere else puts the open comment away.
   useEffect(() => {
     if (!opened) return
 
@@ -132,7 +118,6 @@ export function AgentMarksLayer({ store }: { store: AgentMarks }) {
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [opened, store])
 
-  // Kept on the page while the agent has marked nothing, so the last note can go as it came.
   const { who, frame, box, pane } = layer
   const tint = agent_tint(who.by ?? undefined, who.agents)
   return (
@@ -184,7 +169,6 @@ function FocusFrame({ frame }: { frame: NonNullable<Layer['frame']> }) {
 
 type NoteBoxProps = { box: Placed; who: Who; pane: Layer['pane']; resolve: () => void }
 
-// A note is headed as an answer is in the chat: the agent's creature, its name, its colour.
 function NoteBox({ box, who, pane, resolve }: NoteBoxProps) {
   return (
     <div

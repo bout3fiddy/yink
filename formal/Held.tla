@@ -1,7 +1,5 @@
 ----------------------------- MODULE Held -----------------------------
 EXTENDS Naturals, FiniteSets
-\* Three reads in order. The third reuses the first wire id after the first
-\* is released. The underlying HTTP operation can finish after cancellation.
 CONSTANTS ByNumber, KeepReading, ForgetCancel, DrainEarly
 VARIABLES begun, live, done, told, cancelled, closed, drained, waiting
 vars == <<begun,live,done,told,cancelled,closed,drained,waiting>>

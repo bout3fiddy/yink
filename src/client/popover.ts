@@ -1,9 +1,5 @@
-// A small panel opened from a control: a press anywhere else, or Escape, puts it away.
-
 import { useEffect, type RefObject } from 'react'
 
-// `root` holds the control and its panel. `close` puts it away where the person pressed;
-// `finish` also puts the keyboard back. `gone` ends what the panel had under way.
 export function use_popover(
   open: boolean,
   root: RefObject<HTMLElement>,

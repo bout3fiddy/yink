@@ -1,14 +1,9 @@
-// Pinned chat board (chat_pin.ts): while the chat drawer stays open, navigating to another board
-// keeps the open chat on the side so the person can look at any board or page without losing the
-// conversation. Closing the chat, switching explicitly, or opening another chat clears the pin.
-
 import { useSyncExternalStore } from 'react'
 import { held_chat } from './held_fetch'
 
 export type ChatPin = {
   readonly board: string
   readonly title: string
-  // Explicitly opened from Home or a project page, so a phone shows the drawer over it.
   readonly on_own?: boolean
 }
 

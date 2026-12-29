@@ -1,7 +1,3 @@
-// The buttons hold (buttons.css): every button is a <Button kind>, every size of one comes from
-// the 44 a finger needs, and only buttons.css gives a button its size, shape, type or resting
-// colour. Another stylesheet places a button, and may colour a state of it, as pressed.
-
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,34 +12,23 @@ const sheets = files
   .map((name) => ({ name, text: readFileSync(join(dir, name), 'utf8') }))
 const buttons_css = readFileSync(join(dir, 'buttons.css'), 'utf8')
 
-// What a person presses that is not a button to look at, so is left bare: a card or a tile that
-// opens whole, a marker on the canvas, and the white stones floating over the drawing, each in
-// its own frame.
 const apart = new Set([
-  // Home's lines: the whole line opens, and an answer's swipes; Undo stands in line with the
-  // words that say what was checked.
   'lines__row',
   'lines__agent',
   'lines__opened',
   'lines__checked',
   'chat__place',
-  // Where the walk round an answer's places is: a place, pressed to read its line.
   'place-walk__here',
   'media__tile',
   'gifs__tile',
-  // A drawing or words of an agent's own, pressed to choose them (visual_build.tsx).
   'visual-option',
-  // A piece of the canvas shown in an answer, pressed to go to it there.
   'visual-place',
   'pages__item',
   'pages__front',
   'talk-card__fold',
-  // A page's name, set as its title, pressed to rename it.
   'pages__rename',
-  // Markers: they mark a place on the canvas, not an action.
   'agent-marks__marker',
   'scripts__marker',
-  // Over the drawing, in a white frame of their own.
   'views__pill',
   'views__button',
   'chat-toggle__button',
@@ -51,20 +36,11 @@ const apart = new Set([
   'pages-pill__button',
   'rail-toggle',
   'strip__button',
-  // The agent's pill at the head of the chat, a stone of the chat's top row.
   'chat__switch',
-  // The board's name in the top strip, pressed to open the board's home, beside its project's
-  // name, which is a link.
   'title__board',
-  // A board's pages and folders on its home, drawn as the list of boards draws its boards and
-  // projects (rail__link, rail__project-open): the row is pressed, held to move, or held for
-  // its menu.
   'folders__page',
   'folders__name',
-  // Never seen: a row's actions, opened by holding the row.
   'visually-hidden',
-  // Data-bound canvas widgets: plain words and rows directly on the squared paper, plus the
-  // floating view-navigation stone over the drawing.
   'dw-word',
   'dw-action',
   'dw-metric',
@@ -73,7 +49,6 @@ const apart = new Set([
   'dw-nav__word',
 ])
 
-// The tags opened with a name, each with the words of its class, up to the next tag.
 function tags(text: string, name: string): { classes: string[]; at: number }[] {
   const found: { classes: string[]; at: number }[] = []
   for (const match of text.matchAll(new RegExp(`<${name}\\b`, 'g'))) {
@@ -102,9 +77,6 @@ test('every button is a Button, but a card, a marker or a stone over the drawing
   expect(bare).toEqual([])
 })
 
-// A danger word asks once, the same way everywhere: where one stands, ConfirmDelete asks, or
-// its Question does in a dialog that turns to it in place, as the agent's sheet for End.
-// To do's Delete, End the room and Remove went at once until 2026-12-13.
 test('every danger word asks through ConfirmDelete', () => {
   const danger = sources.filter(({ text }) => /kind=(?:"danger"|\{[^}]*'danger')/.test(text))
   const asks = /import \{[^}]*\b(ConfirmDelete|Question)\b[^}]*\} from '\.\/confirm_delete'/
@@ -117,7 +89,6 @@ test('every danger word asks through ConfirmDelete', () => {
 
 type Declaration = { sheet: string; selector: string; property: string; value: string }
 
-// Every declaration of every innermost rule, with each of its selectors.
 function declarations(sheet: string, text: string): Declaration[] {
   const plain = text.replace(/\/\*[\s\S]*?\*\//g, '')
   const found: Declaration[] = []
@@ -154,7 +125,6 @@ function declarations(sheet: string, text: string): Declaration[] {
   return found
 }
 
-// A list of selectors split at its commas, but not at those inside :is() or :not().
 function split_selectors(list: string): string[] {
   const parts: string[] = []
   let depth = 0
@@ -172,14 +142,12 @@ function split_selectors(list: string): string[] {
   return parts
 }
 
-// The classes given to a Button anywhere in the client.
 const button_classes = new Set(
   sources.flatMap(({ text }) =>
     [...tags(text, 'Button'), ...tags(text, 'ButtonLink')].flatMap(({ classes }) => classes),
   ),
 )
 
-// The last compound of a selector: what it styles, not where.
 function subject(selector: string): string {
   const parts = selector
     .replace(/\([^)]*\)/g, (inner) => inner.replace(/[\s>+~]/g, ''))
@@ -199,18 +167,14 @@ test('only buttons.css gives a button its size, shape, type or resting colour', 
   const wrong = sheets.flatMap(({ name, text }) =>
     declarations(name, text).filter(({ selector, property, value }) => {
       const styled = subject(selector)
-      // A mark drawn on a button, as a tick's ring, or its reach widened, is not the button.
       if (styled.includes('::')) return false
       const classes = [...styled.matchAll(/\.([\w-]+)/g)].map((match) => match[1]!)
-      // Any button at all, but the browser's own taken away once, at the root.
       const within = [...selector.matchAll(/\.([\w-]+)/g)].map((match) => match[1]!)
       if (within.some((name) => apart.has(name))) return false
       const any = /^(button|\.button)\b/.test(styled) && selector !== 'button'
       if (!any && !classes.some((name) => button_classes.has(name))) return false
       if (shape.has(property)) return true
-      // Width places a row or a pill along its line; it never sizes a control.
       if (/^(min-|max-)?width$/.test(property)) return !/%|auto|fit-content|^0$/.test(value)
-      // A state may be coloured where the button is: pressed, open, recording, done.
       const state = /\[|:(?!not\b|is\b|where\b)[a-z-]+/.test(styled.replace(/::[a-z-]+/g, ''))
       return resting.has(property) && !state
     }),
@@ -244,7 +208,6 @@ test('a word is green to do, grey to leave, rose where it cannot be undone; one 
   for (const kind of [...kinds, 'icon', 'disc', 'close', 'send', ...marks]) {
     expect(buttons_css, kind).toContain(`[data-kind='${kind}']`)
   }
-  // The last button of a footer was green whatever it did: Delete was the colour of Save.
   const all = sheets.flatMap(({ name, text }) => declarations(name, text))
   const last = all.filter(
     ({ selector, property }) => /button:last-child/.test(selector) && resting.has(property),
@@ -254,8 +217,6 @@ test('a word is green to do, grey to leave, rose where it cannot be undone; one 
   expect(switches).toEqual([])
 })
 
-// A panel ending in words stands 24 from them on every side, as a dialog does: the chat's End
-// sheet and an agent's question once stood 16 from their sides and 28 under (2026-12-11).
 test('a panel ending in words pads 24 at its sides', () => {
   const panels = ['.rail__confirm', '.chat__sheet', '.chat__question']
   for (const panel of panels) {

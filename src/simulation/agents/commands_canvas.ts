@@ -1,6 +1,3 @@
-// The commands with which an agent, or somebody with an agent's private file, looks at a board,
-// draws on it and speaks there.
-
 import type { Prng } from '../prng'
 import { pick } from '../outside/chance'
 import type { World } from '../world/world'
@@ -47,13 +44,11 @@ async function scene_read(given: Given): Promise<Scene | null> {
 const page_id = (scene: Scene, prng: Prng) =>
   pick(prng, scene.records.filter(({ typeName }) => typeName === 'page')).id
 
-// An edit as an agent writes it: a few shapes added, some moved or written anew, some taken away.
 async function edit_made(given: Given): Promise<Made | null> {
   const { prng, world, board } = given
   const ledger = ledger_of(world)
   const again = ledger.edits.filter((one) => one.board === board)
   if (!world.calm && again.length > 0 && prng.chance(0.12)) {
-    // The same file once more, as when the answer was lost.
     return { args: [...bind(given), '--file', pick(prng, again).file, '--json'], works: false }
   }
   const scene = await scene_read(given)
@@ -76,7 +71,6 @@ async function edit_made(given: Given): Promise<Made | null> {
   const own = prng.chance(0.4) ? await kind_added(given, scene, page) : null
   if (own !== null) adds.push(...own.adds)
   const { updates, deletes } = changes_made(given, scene, text)
-  // Shapes pasted from a drawing with views ask for controls that these may not be.
   const viewed = scene.records.some(({ meta }) => meta?.view !== undefined)
   const stale = !world.calm && prng.chance(0.1)
   if (stale) for (const one of [...updates, ...deletes]) one.base_hash = 'a'.repeat(64)
@@ -101,7 +95,6 @@ function changes_made(given: Given, scene: Scene, text: string) {
   const { prng, world } = given
   const held = new Set(scene.records.flatMap(({ parentId, fromId, toId }) =>
     [parentId, fromId, toId]))
-  // Alone, so nothing hangs on it. Its text is not looked at when its kind has none.
   const alone = scene.records.filter(({ typeName, id, isLocked }) =>
     typeName === 'shape' && !held.has(id) && isLocked !== true)
   const updates: Json[] = []
@@ -117,7 +110,6 @@ function changes_made(given: Given, scene: Scene, text: string) {
     } })
   } else if (prng.chance(0.4)) deletes.push({ base_hash, id: taken.id })
   if (!world.calm && prng.chance(0.05)) {
-    // One that others hang on: refused, and nothing of the edit is done.
     const holding = scene.records.find(({ id, typeName }) => typeName === 'shape' && held.has(id))
     if (holding) deletes.push({ base_hash: scene.hashes[holding.id], id: holding.id })
   }
@@ -126,7 +118,6 @@ function changes_made(given: Given, scene: Scene, text: string) {
 
 const event_of = ({ prng, events }: Given) => events.length > 0 ? pick(prng, events) : null
 
-// Most often a request that something came with.
 type Came = 'pictures' | 'sound' | 'video' | 'take'
 function event_with(given: Given, what: Came): string | null {
   const events = given.events.filter((event) => sent_of(given, event)[what] !== undefined)
@@ -136,18 +127,14 @@ function event_with(given: Given, what: Came): string | null {
 const sent_of = ({ world }: Given, event: string): Partial<Request> =>
   ledger_of(world).requests.find(({ id }) => id === event) ?? {}
 
-// What came with a request, written to a file. The agent gets what the person sent, byte by byte.
 function saved(
   given: Given, event: string, out: string, sent: Uint8Array | undefined, which: string[] = [],
 ): Made {
   const { world, cwd } = given
-  // What came with a request whose answer is still on its way, or was lost, is not known by its
-  // number.
   const asked = ledger_of(world).requests.find(({ id }) => id === event)
   const known = asked !== undefined
   return {
     args: [...bind(given), '--event', event, ...which, '--out', out],
-    // What the person took back is no longer to be had.
     works: given.at_work === true && sent !== undefined && asked?.stopped !== true,
     done: () => {
       const { node } = world.mac.files.find(`${cwd}/${out}`, 0, 'look')
@@ -161,13 +148,11 @@ function saved(
   }
 }
 
-// Words said along with drawing, written to a file: phrase by phrase, each with what was drawn.
 function take_saved(given: Given, take: Take | undefined): Made {
   const { world, cwd, prng } = given
   const id = take?.id ?? uuid_v7(prng, world.mac.date_ms())
   const out = `take-${id}-${prng.below(1e6)}.json`
   return {
-    // A board keeps so many of them, and lets the oldest go.
     args: [...bind(given), '--take', id, '--out', out, '--json'], works: false,
     done: () => {
       const kept = JSON.parse(file_text(world, `${cwd}/${out}`) ?? '{}') as Json
@@ -193,7 +178,6 @@ export const makings_canvas: Makings = {
       const pages = (map?.pages ?? []) as { page: string; regions: { words: string[] }[] }[]
       if (pages.length === 0) return null
       const page = pick(given.prng, pages)
-      // Words that stand there, or some that may not.
       const words = page.regions.flatMap((region) => region.words).join(' ').split(' ')
         .filter((word) => word !== '')
       const some = words.length === 0 ? ['the', 'boat']
@@ -244,7 +228,6 @@ export const makings_canvas: Makings = {
           ...words_given(given, text, mark.word), '--idempotency-key', key,
           ...(prng.chance(0.5) ? ['--wait', String(prng.between(1, 90))] : []), '--json'],
         leaves: { mark, where: 'chat' },
-        // One that waits for the asker, or is asked by too many in a row, is not asked.
         works: false,
       }
     },
@@ -271,7 +254,6 @@ export const makings_canvas: Makings = {
       const how = prng.chance(0.6) ? ['--message', text] : ['--said', text]
       return {
         args: [...bind(given), '--event', event, '--state', 'working', ...how, '--json'],
-        // Of work for another agent the chat shows how it stands, and no words of it.
         ...(ledger_of(given.world).requests.some(({ id }) => id === event) &&
           { leaves: { mark, where: 'chat' } }), works: false,
       }
@@ -314,7 +296,6 @@ export const makings_canvas: Makings = {
   },
   'whiteboard-poll': {
     by: 'agent', weight: 0.5,
-    // Refused while its host listens.
     make: (given) => ({ args: ['--protocol', '4', ...bind(given), '--json'], works: false }),
   },
   'whiteboard-picture': {
@@ -341,7 +322,6 @@ export const makings_canvas: Makings = {
       const some = prng.chance(0.4) ? ['--lines', '1-9'] : []
       return {
         args: [...bind(given), '--file', file, ...some, '--json'],
-        // On several pages it asks for one.
         leaves: { mark, where: 'scene' }, works: false,
       }
     },

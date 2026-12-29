@@ -1,5 +1,3 @@
-// Ask the production wait detector about every permitted and refused destination
-// in every five-agent TLC state. A board can repeat a member id from another board.
 import { strict as assert } from 'node:assert'
 import { ask_waits_on_asker, type AgentPlace } from '../src/server/ask_waits'
 import type { Asked } from '../src/shared/whiteboard'

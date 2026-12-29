@@ -32,8 +32,6 @@ describe('an agent’s page', () => {
     expect(page_chat(places, 'page:a')).toBe(plover.id)
   })
 
-  // Regression, 2026-12-18: an agent pressed on Home opened its board on whatever page the
-  // device was last on, because what Home was told of an idle agent named no page.
   test('Home is told the page an idle agent last worked on', () => {
     const events = [
       { state: 'done', created_at_ms: 1, claim: { id: lark.id }, page: 'page:a' },

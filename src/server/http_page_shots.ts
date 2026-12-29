@@ -1,8 +1,3 @@
-// The pictures of a board's pages (src/shared/page_shots.ts). Asked for with no page, the board
-// names the pages whose picture is current and the hash each is named by. Asked for a page and
-// a hash, it rechecks the drawing before sending the picture. The URL is not a credential.
-// Sent a page and a hash with a picture, it keeps it if that is what the page draws.
-
 import { assert } from '../shared/assert'
 import { document_hash_pattern } from '../shared/constants'
 import { page_id_pattern } from '../shared/take'

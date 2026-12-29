@@ -1,7 +1,3 @@
-// An agent sees what it drew: the Mac's stage renders the shapes it names, or one area, with
-// the canvas itself, and tells the box each shape is drawn in. Words that wrap make a text
-// shape as tall as its lines, and that is the height the box gives.
-
 import { expect, test } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -13,7 +9,6 @@ import { stage_lent_idle_ms, stage_lent_mark, stage_lent_url } from '../src/shar
 import { path_sync } from '../src/shared/constants'
 import { command, protocol, start_disposable } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const words = 'Words that run on past the width they are given wrap onto lines of their own.'
@@ -75,7 +70,6 @@ test('a host renders the shapes it drew and reads each drawn box', async ({ page
     cli(`whiteboard-${action}`, '--binding', binding, ...args)
   fs.mkdirSync(root)
 
-  // The link opens no browser here: the test opens the stage itself.
   const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
   fs.writeFileSync(opener, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
 
@@ -115,19 +109,16 @@ test('a host renders the shapes it drew and reads each drawn box', async ({ page
     const rect = shapes.get(rectangle!)
     if (!text || !one || !rect) throw new Error('Missing a requested shape in the render')
 
-    // Sharp for a box this small, and the picture is the box at that scale.
     expect(named.scale).toBe(2)
     expect(named.width).toBe(Math.floor(named.bounds.w * named.scale))
     expect(named.height).toBe(Math.floor(named.bounds.h * named.scale))
     const pixels = png_decode(new Uint8Array(fs.readFileSync(out)))!
     expect([pixels.width, pixels.height]).toEqual([named.width, named.height])
 
-    // The wrapped words are as wide as they were given and several lines tall.
     expect(text.w).toBeCloseTo(200, 0)
     expect(text.h).toBeGreaterThan(one.h * 2)
     expect(rect).toMatchObject({ type: 'geo', x: 0, y: 300, w: 200, h: 80 })
 
-    // Every box lies in the picture, and the wrapped words are drawn inside their own box.
     for (const shape of [text, one, rect]) {
       expect(shape.x).toBeGreaterThanOrEqual(named.bounds.x)
       expect(shape.y + shape.h).toBeLessThanOrEqual(named.bounds.y + named.bounds.h)
@@ -135,7 +126,6 @@ test('a host renders the shapes it drew and reads each drawn box', async ({ page
 
     expect(ink_rows(pixels, named, text)).toBeGreaterThan(one.h * named.scale)
 
-    // Words just written are what the next picture measures, with no wait for the stage.
     const now = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
     const record = now.records.find((r: { id: string }) => r.id === wrapped)
     const { richText: _, ...props } = record.props
@@ -148,10 +138,8 @@ test('a host renders the shapes it drew and reads each drawn box', async ({ page
     expect(grown.shapes[0]).toMatchObject({ id: wrapped, w: text.w })
     expect(grown.shapes[0].h).toBeGreaterThan(text.h * 1.5)
 
-    // Grown, the words now run over the shapes below them, and the picture holds those too.
     expect(grown.shapes.map((shape: Shape) => shape.id)).toEqual([wrapped, line, rectangle])
 
-    // An area holds what meets it: here, only the rectangle.
     const area = bound('render', '--area=-20,290,240,100', '--out', path.join(parent, 'area.png'))
     expect(area).toMatchObject({ code: 'render_saved', scale: 2, width: 480, height: 200 })
     expect(area.bounds).toEqual({ x: -20, y: 290, w: 240, h: 100 })
@@ -170,9 +158,6 @@ test('a host renders the shapes it drew and reads each drawn box', async ({ page
   }
 })
 
-// How long this board keeps a page's connection that sends nothing. A board keeps one for twenty
-// seconds (`page_idle_ms` in server/board.ts), four of the page's pings. Here the limit is less
-// than two, so a stage whose ping is held is let go as surely, and sooner.
 const page_idle_ms = 9_000
 
 type Drawn = {
@@ -184,8 +169,6 @@ type Drawn = {
   bound: (action: string, ...args: string[]) => any
 }
 
-// A board of its own with one rectangle drawn on it, and a stand-in for the Mac's `open` that
-// opens nothing and keeps the address it was given.
 async function board_drawn(run: (drawn: Drawn) => Promise<void>, idle_ms?: number) {
   const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'render-e2e-')))
   const root = path.join(parent, 'board')
@@ -221,12 +204,6 @@ async function board_drawn(run: (drawn: Drawn) => Promise<void>, idle_ms?: numbe
   }
 }
 
-// Chrome on the Mac treats a tab behind another as hidden: it runs none of its animation
-// frames, and once the page has spent its small allowance of timer time, which the canvas's
-// own redrawing does within a minute or two, its timers wait for seconds and a canvas is not
-// given the idle moment it makes its PNG in. This holds a page the same way from the moment
-// `stageHide` is called, each for longer than Chrome does, so that either alone outlasts the
-// board's wait for a picture.
 function hidden_tab() {
   const timeout = window.setTimeout.bind(window)
   const frame = window.requestAnimationFrame.bind(window)
@@ -234,8 +211,6 @@ function hidden_tab() {
   const blob = HTMLCanvasElement.prototype.toBlob
   let hidden = false
 
-  // Chrome wakes a long-hidden page's timers once a minute. One set before the page hid is
-  // held from the moment it hides.
   const ticking = (run: TimerHandler, wait_ms?: number, ...rest: unknown[]) =>
     interval(
       (...args: unknown[]) => (hidden || typeof run !== 'function' ? undefined : run(...args)),
@@ -273,8 +248,6 @@ test('a stage in a hidden tab, its timers held, still renders in time', async ({
     await expect(page.locator('.surface .tl-shape')).toHaveCount(1)
     await page.evaluate(() => (window as unknown as { stageHide: () => void }).stageHide())
 
-    // Drawn on and asked again and again, as an agent drawing and looking does: every picture
-    // comes, and each is of the drawing as the edit before it left it.
     for (let asked = 1; asked <= 3; asked += 1) {
       const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
       const record = scene.records.find((r: { id: string }) => r.id === rectangle)
@@ -291,9 +264,6 @@ test('a stage in a hidden tab, its timers held, still renders in time', async ({
       expect(picture.shapes).toEqual([moved])
     }
 
-    // The board lets go of a connection that has not pinged for so long, looking every two
-    // seconds, and the ping is an interval. Past that, the stage is on the connection it opened
-    // with, and answers.
     await page.waitForTimeout(page_idle_ms + 3_000)
     expect(connections).toBe(1)
     expect(bound('render', '--shapes', rectangle, '--no-open').code).toBe('render_saved')
@@ -302,9 +272,6 @@ test('a stage in a hidden tab, its timers held, still renders in time', async ({
 
 const loan = { ...stage_lent_mark, idle_ms: stage_lent_idle_ms }
 
-// Observe the browser timers underneath hidden_frames, so both a renewal and a
-// trusted touch have to cancel the actual pending close. The preview cache has
-// the same lifetime. Only watch the turn that removes the loan mark or renews it.
 function lent_clock({ name, value, idle_ms }: typeof loan) {
   const marked = () => new URLSearchParams(location.search).get(name) === value
   if (!marked()) return
@@ -325,7 +292,6 @@ function lent_clock({ name, value, idle_ms }: typeof loan) {
 
   const set = (run: TimerHandler, wait_ms = 0, ...rest: unknown[]) => {
     const id = timeout(run, wait_ms, ...rest)
-    // The stage subtracts time spent between making and scheduling the timer.
     if (since !== null && typeof run === 'function' && wait_ms <= idle_ms &&
       wait_ms >= idle_ms - (performance.now() - since)) {
       since = null
@@ -348,7 +314,6 @@ function lent_clock({ name, value, idle_ms }: typeof loan) {
       timer.left_ms -= ms
       if (timer.left_ms > 0) return timer.left_ms
       clear(timer.id)
-      // Let the stage's own browser task expire the timer and close the tab.
       timeout(timer.run, 0)
       timer = null
       return 0
@@ -365,8 +330,6 @@ test('a stage an agent opened closes itself after its last picture', async ({ pa
     const render = (...flags: string[]) =>
       bound('render', '--shapes', rectangle, '--out', path.join(parent, 'lent.png'), ...flags)
 
-    // Linking opened a stage for the person, at the plain address. None is open now, so the
-    // command opens one itself, at an address that says an agent did.
     expect(fs.readFileSync(opened, 'utf8')).toBe(stage_url)
     fs.rmSync(opened)
     const args = ['whiteboard-render', '--binding', path.join(parent, 'binding.json')]
@@ -382,9 +345,6 @@ test('a stage an agent opened closes itself after its last picture', async ({ pa
     const address = fs.readFileSync(opened, 'utf8')
     expect(address).toBe(stage_lent_url(stage_url))
 
-    // A browser lets a page close a tab that has shown nothing else, as one opened on the
-    // address has not. A test's own page has shown a blank one first, so this stage is opened
-    // from it.
     await context.addInitScript(lent_clock, loan)
     const arriving = context.waitForEvent('page')
     await page.evaluate((url) => void window.open(url), address)
@@ -392,11 +352,8 @@ test('a stage an agent opened closes itself after its last picture', async ({ pa
     await exited
     expect(JSON.parse(printed).code, printed).toBe('render_saved')
 
-    // The mark is gone from the address: reloaded by the person, the page would be theirs.
     expect(new URL(stage.url()).search).toBe('')
 
-    // Ask again one millisecond before expiry. The stage must stay open past the old
-    // deadline and close at precisely the new one.
     expect(await stage.evaluate(advance_lent, stage_lent_idle_ms - 1)).toBe(1)
     expect(render('--no-open').code).toBe('render_saved')
     expect(await stage.evaluate(advance_lent, stage_lent_idle_ms - 1)).toBe(1)
@@ -424,7 +381,6 @@ test('a stage an agent opened stays once the person has touched it', async ({ pa
   })
 })
 
-// How many rows of the picture, within a shape's box, hold dark ink.
 function ink_rows(
   pixels: NonNullable<ReturnType<typeof png_decode>>,
   picture: { bounds: Box; scale: number },

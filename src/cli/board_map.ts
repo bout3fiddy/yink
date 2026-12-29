@@ -1,30 +1,15 @@
-// A map of a page: its shapes grouped into regions, so an agent learns where things are from a
-// few lines and looks closer at one region, where it read the whole scene before. Shapes whose
-// boxes lie within a gap of each other are one region, and so are chains of them: a row of a
-// hundred boxes side by side is one region, not a hundred. tldraw's own agent kit joins a box
-// only when it lies inside another (tldraw/tldraw#10972), which is the failure avoided here.
-// A page of many regions is grouped again with a wider gap until few are left, so the map of a
-// page of any size stays short.
-
 import { assert } from '../shared/assert'
 
 export type Box = { x: number; y: number; w: number; h: number }
 
-// One shape as the map sees it. A connector, an arrow or a line, joins no regions: it runs
-// between them, and is counted with the region it starts nearest.
 export type MapItem = { id: string; box: Box; words: string | null; connector: boolean }
 
 export type Region = { box: Box; ids: string[]; words: string[] }
 
-// Page units between two shapes of one region: a little more than the space people leave
-// between the parts of one drawing.
 export const region_gap = 80
 export const regions_max = 12
 const widenings_max = 8
-// Joining compares shapes pair by pair when they share a column, so a page past this many
-// shapes is mapped as one region for each run of them, in the order given.
 export const map_items_max = 4000
-// The shapes whiteboard-map --find reports at most.
 export const map_found_max = 40
 
 export function regions_of(items: readonly MapItem[], max = regions_max): Region[] {
@@ -60,7 +45,6 @@ export function regions_of(items: readonly MapItem[], max = regions_max): Region
     })
 }
 
-// Top to bottom in rows of forty units, and left to right along a row.
 export function reading_order(a: Box, b: Box): number {
   return Math.round(a.y / 40) - Math.round(b.y / 40) || a.x - b.x
 }
@@ -83,19 +67,15 @@ export function box_around(items: readonly { box: Box }[]): Box {
   return { x: left, y: top, w: right - left, h: bottom - top }
 }
 
-// Whole units, grown outward so the rounded box still holds its shapes.
 export function box_rounded(box: Box): Box {
   const x = Math.floor(box.x)
   const y = Math.floor(box.y)
   return { x, y, w: Math.ceil(box.x + box.w) - x, h: Math.ceil(box.y + box.h) - y }
 }
 
-// The box as whiteboard-render and whiteboard-scene take it: --area=<x,y,w,h>.
 export const area_text = (box: Box) =>
   `${box.x},${box.y},${Math.max(1, box.w)},${Math.max(1, box.h)}`
 
-// A region lying wholly within another's box is part of it: a lone label in the middle of a
-// wide drawing is not a place of its own.
 type Held = { box: Box; items: MapItem[] }
 const folds_max = 200
 
@@ -116,8 +96,6 @@ function folded(regions: Held[]): Held[] {
   return kept
 }
 
-// The connected groups of shapes no further apart than the gap: every pair that close is
-// joined, and a shape between two groups joins them into one.
 function groups_of(items: readonly MapItem[], gap: number): MapItem[][] {
   const sorted = [...items].sort((a, b) => a.box.x - b.box.x)
   const parent = sorted.map((_, index) => index)
@@ -140,7 +118,6 @@ function groups_of(items: readonly MapItem[], gap: number): MapItem[][] {
     for (let j = i + 1; j < last; j++) {
       const b = sorted[j]!.box
 
-      // Sorted by their left edges: nothing further on begins near enough.
       if (b.x > a.x + a.w + gap) break
 
       if (boxes_touch(a, b, gap)) parent[root(i)] = root(j)

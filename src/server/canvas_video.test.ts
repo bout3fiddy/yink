@@ -1,7 +1,3 @@
-// A video on the canvas: the board keeps it as it keeps a video sent in the chat, reads its
-// picture size from its movie header, puts its record on the canvas, and serves it in parts to
-// a page that plays it, only while a shape shows it.
-
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import {
@@ -28,7 +24,6 @@ function box(type: string, ...parts: Uint8Array[]): Buffer {
   return Buffer.concat([head, body])
 }
 
-// A track header, version 0, of a track this wide and tall, turned a quarter or not.
 function tkhd(width: number, height: number, turned = false): Buffer {
   const body = Buffer.alloc(84)
   const matrix = turned
@@ -40,8 +35,6 @@ function tkhd(width: number, height: number, turned = false): Buffer {
   return box('tkhd', body)
 }
 
-// An MP4 with a sound track first and a picture track after it, its movie after its media as a
-// camera writes it.
 const mp4 = (width = 1920, height = 1080, turned = false, seed = 7) =>
   Buffer.concat([
     box('ftyp', Buffer.from('isom\0\0\0\0isomiso2', 'latin1')),
@@ -61,7 +54,6 @@ test('a video’s picture size is read from its movie header, turned as it says'
   expect(await size_of(mp4())).toEqual({ width: 1920, height: 1080 })
   expect(await size_of(mp4(1920, 1080, true))).toEqual({ width: 1080, height: 1920 })
 
-  // No movie, a movie with no picture, or a box that runs past the file: no size.
   const ftyp = box('ftyp', Buffer.from('isom\0\0\0\0', 'latin1'))
   expect(await size_of(Buffer.concat([ftyp, box('mdat', Buffer.alloc(64))]))).toBeNull()
   const silent = box('moov', box('trak', tkhd(0, 0)))
@@ -113,7 +105,6 @@ async function linked() {
     const asked = request(`${action}?session=${session}`, String(binding.token), value)
     return answer(await whiteboard_route(asked, registry, session, key, true))
   }
-  // The file itself, as the CLI sends it.
   const send = async (bytes: Uint8Array, type = 'video/mp4', action = 'video') => {
     const headers = { 'content-type': type, 'content-length': String(bytes.length) }
     const address = `http://127.0.0.1/api/whiteboard/${action}?session=${session}`
@@ -164,7 +155,6 @@ test('an agent shows a video; a page plays it in parts while a shape shows it', 
   const hash = sha(bytes)
   const asset_id = canvas_video_asset_id(hash)
 
-  // Kept, but not yet shown: no shape may name it, and no page is sent it.
   const kept = await send(bytes)
   expect(kept).toMatchObject({ status: 200, body: { video: { type: 'video/mp4', sha256: hash } } })
   const early = await run('native/edit', edit([video_shape(asset_id)], 'too_early'))
@@ -177,14 +167,12 @@ test('an agent shows a video; a page plays it in parts while a shape shows it', 
   expect(board().video_shown(hash)).toMatchObject({ sha256: hash, bytes: bytes.length })
   expect((await fetched(hash)).status).toBe(404)
 
-  // A shape names it, and never a link besides.
   const linked_props = { ...video_shape(asset_id).props, url: 'https://x.test/v.mp4' }
   const link = { ...video_shape(asset_id), props: linked_props }
   expect((await run('native/edit', edit([link], 'video_link'))).status).toBe(400)
   const placed = await run('native/edit', edit([video_shape(asset_id)], 'place_video'))
   expect(placed).toMatchObject({ status: 200, body: { result: 'written' } })
 
-  // A page asks for the first bytes, then the rest, as Safari does.
   const first = await fetched(hash, 'bytes=0-1')
   expect(first.status).toBe(206)
   expect(first.headers.get('content-range')).toBe(`bytes 0-1/${bytes.length}`)
@@ -197,7 +185,6 @@ test('an agent shows a video; a page plays it in parts while a shape shows it', 
   expect(whole.headers.get('accept-ranges')).toBe('bytes')
   expect((await fetched(hash, `bytes=${bytes.length}-`)).status).toBe(416)
 
-  // It is there after a restart, record and file.
   restart()
   expect(board().video_shown(hash)).not.toBeNull()
   expect(board().shapes()).toMatchObject([{ type: 'video', props: { assetId: asset_id } }])
@@ -263,7 +250,6 @@ test('only a placed PDF is downloadable and it survives cleanup and restart', as
   expect((await send(mp4(), 'application/pdf', 'pdf')).status).toBe(415)
   expect((await send(bytes, 'application/pdf', 'pdf')).status).toBe(200)
   expect((await read()).status).toBe(404)
-  // A guest-stamped shape carrying meta.pdf never exposes an unshown PDF.
   const guest_meta = {
     pdf: hash,
     filename: 'Report.pdf',
@@ -300,13 +286,11 @@ test('an unshown, guest-stamped, or removed canvas video is not served', async (
   expect(board().shapes()).toHaveLength(0)
   expect((await fetched(hash)).status).toBe(404)
 
-  // A guest-stamped video shape never authorizes downloading an unshown video.
   const guest = { id: '0123456789abcdef', name: 'Visitor' }
   const guest_video = { ...video_shape(asset_id, 'shape:new-guest-vid'), meta: { guest } }
   expect((await run('native/edit', edit([guest_video], 'place_guest_vid'))).status).toBe(200)
   expect((await fetched(hash)).status).toBe(404)
 
-  // Once a non-guest shape shows it, it is served; deleting that shape stops serving it at once.
   const placed = await run('native/edit', edit([video_shape(asset_id)], 'place_owner_vid', 2))
   expect(placed.status).toBe(200)
   expect((await fetched(hash)).status).toBe(200)

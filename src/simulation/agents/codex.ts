@@ -1,6 +1,3 @@
-// Codex as Yink runs it: `codex app-server`, which speaks JSON-RPC in lines, and `codex exec`,
-// which answers one text.
-
 import type { Prng } from '../prng'
 import { pick } from '../outside/chance'
 import type { Program } from '../outside/program'
@@ -228,7 +225,6 @@ class Codex {
     if (typeof method === 'string') {
       if (id === undefined) return
       const answer = () => this.called(id as number, method, (params ?? {}) as Entry)
-      // It answers in the order it was asked.
       return void this.world.clock.after(answer_ms, this.program, answer)
     }
     const tool = this.asked.get(id as number)

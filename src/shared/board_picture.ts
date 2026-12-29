@@ -1,7 +1,3 @@
-// A picture on a board: a PNG the board itself keeps, named by the sha256 of its bytes. The
-// canvas holds an image shape and an asset record that name the file by that hash. Neither
-// ever carries bytes or an address outside the board, and the board refuses any that would.
-
 import { assert } from './assert'
 import { board_id_pattern, board_query } from './board_session'
 import { canvas_video_shape_problem } from './canvas_video'
@@ -9,8 +5,6 @@ import { canvas_video_shape_problem } from './canvas_video'
 export const path_picture = '/api/picture'
 export const picture_route = 'picture'
 
-// A design at twice its size, as a design tool exports it, fits. A page shows a few dozen, and
-// a board of many pages keeps many more: what a page is sent is held down by the copies below.
 export const picture_bytes_max = 8 * 1024 * 1024
 export const picture_base64_max = Math.ceil(picture_bytes_max / 3) * 4
 export const picture_edge_max = 8192
@@ -22,8 +16,6 @@ export const picture_hash_pattern = /^[0-9a-f]{64}$/
 
 export type Picture = { hash: string; width: number; height: number; bytes: number }
 
-// The record the canvas keeps for a picture. Every field follows from the file and the board,
-// so there is one record a picture can have, and the board can tell any other from it.
 export type PictureAsset = ReturnType<typeof picture_asset>
 
 export const picture_asset_id = (hash: string) => `asset:${hash}`
@@ -41,17 +33,9 @@ export function picture_src(session: string, hash: string): string {
   return `${path_picture}?${board_query(session)}&hash=${hash}`
 }
 
-// A page is sent a picture no wider than the screen draws it. Given each picture whole, an
-// iPad decoded a board of screenshots into hundreds of megabytes, ran out of graphics memory,
-// and stopped painting the canvas, instruments and all, until a reload. The widths a copy is
-// made at are powers of two, so a page asks again only when the zoom doubles or halves, and
-// the board makes few copies of each picture.
 export const picture_copy_width_min = 64
 export const picture_copy_param = 'w'
 
-// The width of the copy to show a picture `width` pixels wide drawn over `drawn_px` of the
-// screen's own pixels: the narrowest that is no narrower than that. Null for the picture
-// itself, when no copy narrower than it would do.
 export function picture_copy_width(width: number, drawn_px: number): number | null {
   assert(Number.isInteger(width) && width >= 1, 'a picture has a width')
   assert(!Number.isNaN(drawn_px), 'a picture is drawn over some width')
@@ -61,7 +45,6 @@ export function picture_copy_width(width: number, drawn_px: number): number | nu
   return copy < width ? copy : null
 }
 
-// Whether a board makes a copy `copy` pixels wide of a picture `width` pixels wide.
 export function picture_copy_proper(width: number, copy: number): boolean {
   assert(Number.isInteger(width) && width >= 1, 'a picture has a width')
   const min = picture_copy_width_min
@@ -70,7 +53,6 @@ export function picture_copy_proper(width: number, copy: number): boolean {
   return power && copy >= min && copy < width
 }
 
-// Where a page fetches a picture to draw it `drawn_px` wide.
 export function picture_src_drawn(src: string, width: number, drawn_px: number): string {
   assert(src.startsWith(`${path_picture}?`), 'a copy is of a picture the board keeps')
   const copy = picture_copy_width(width, drawn_px)
@@ -98,7 +80,6 @@ export function picture_asset(session: string, picture: Picture) {
   }
 }
 
-// Whether an asset record a page or an agent offers is exactly the board's own for a picture.
 export function picture_asset_proper(record: unknown, session: string, picture: Picture): boolean {
   assert(picture_hash_pattern.test(picture.hash), 'the picture is one the board keeps')
   assert(board_id_pattern.test(session), 'a record is judged for one board')
@@ -123,12 +104,8 @@ export function picture_asset_proper(record: unknown, session: string, picture: 
   )
 }
 
-// What a canvas may not hold: anything that shows bytes or pages from outside the board.
 export const shape_types_foreign = ['bookmark', 'embed'] as const
 
-// Why a shape may not be on this board, or null. `kept` says whether a picture is on hand, and
-// `shown` whether a video is (`canvas_video.ts`). `partial` is an update, which keeps the
-// picture or video it had when it names none.
 export function picture_shape_problem(
   shape: { type?: unknown; props?: unknown; id?: unknown },
   kept: (hash: string) => boolean,

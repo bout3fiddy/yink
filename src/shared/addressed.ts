@@ -1,6 +1,3 @@
-// A message that opens with @ and an agent's name is for that agent alone. The name is one
-// of the board's own, whole, in any case: words that name no agent are words for everyone.
-
 import { assert } from './assert'
 
 export const agents_shown_max = 32
@@ -13,7 +10,6 @@ const prefix_cut = (text: string, lowered: string): number => {
   return cut
 }
 
-// The agent a message names, as the board spells it.
 export function addressed_to(text: string | undefined, names: readonly string[]): string | null {
   assert(Array.isArray(names), 'the agents of a board are listed')
   assert(names.every((name) => name.length > 0), 'an agent has a name')
@@ -33,7 +29,6 @@ export function addressed_to(text: string | undefined, names: readonly string[])
     const whole = spelled.toLowerCase() === lower && !wordlike.test(rest.charAt(cut))
     const exact = spelled === name
 
-    // Of two names where one begins the other, the longer is the one written out.
     if (
       whole &&
       (found === null ||
@@ -50,7 +45,6 @@ export function addressed_to(text: string | undefined, names: readonly string[])
   return found
 }
 
-// The names a message being typed could still become: what follows a lone @ so far.
 export function address_matches(text: string, names: readonly string[]): readonly string[] {
   assert(Array.isArray(names), 'the agents of a board are listed')
 
@@ -71,7 +65,6 @@ export function address_join(name: string, words: string, names: readonly string
   return two
 }
 
-// The message, addressed to this agent in place of whoever it named, or to no one.
 export function address_set(text: string, names: readonly string[], name: string | null): string {
   assert(name === null || names.includes(name), 'only an agent of this board is named')
   const held = addressed_to(text, names)

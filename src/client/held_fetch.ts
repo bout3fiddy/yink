@@ -1,12 +1,3 @@
-// A page's held questions (shared/held.ts) on one live connection to its board, not an http
-// connection each. A browser keeps six connections to one address over http, and a board holds
-// a read until it changes: two windows of the board on one computer held all six, and every
-// other request waited seconds behind them. A live connection is not one of the six. Each
-// question asked here is answered as `fetch` would answer it, by the same route: only the way
-// there is shared. Where the connection cannot be had (a board from before it, a guest, a device
-// that keeps as many as it may) or is not needed (a page at an https address, `held_href`), the
-// question is asked as any request is.
-
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import {
@@ -23,7 +14,6 @@ import { poll_fetch } from './poll_fetch'
 
 type Fetch = (path: string, init: RequestInit) => Promise<Response>
 
-// As much of a WebSocket as is used here: a test may hold the other end.
 export type HeldWire = {
   readonly readyState: number
   onopen: ((event: Event) => void) | null
@@ -37,10 +27,8 @@ export type HeldWire = {
 export type HeldDeps = {
   readonly href: string
   readonly connect: (href: string) => HeldWire
-  // A question asked as any request is.
   readonly plain: Fetch
   readonly now_ms: () => number
-  // Calls `run` whenever the page is back in sight; returns how to stop.
   readonly returns?: (run: () => void) => () => void
 }
 
@@ -53,30 +41,18 @@ type Asked = {
 }
 
 const open_state = 1
-// The browser lost the connection without a close frame from the board.
 const abnormal_close = 1006
-// How long a question waits for the connection to open before it is asked plainly.
 export const held_open_ms_max = 3000
-// After a connection that could not be had, or hardly lasted, questions are asked plainly for a
-// while, longer each time: a board from before held connections refuses one, as it does a
-// guest, and is not asked again and again.
 export const held_plain_ms = 30_000
 const plain_ms_max = 10 * 60_000
 const lasted_ms_min = 5000
-// Keep the other background slot for quick reads, including the status and the board list.
 const plain_held_max = 1
 const plain_poll_ms = 350
-// Every held question is answered within `chat_wait_ms`: a connection with one waiting that
-// says nothing for longer has died without a word, as one held while an iPad slept can.
 export const held_silent_ms_max = chat_wait_ms + 5000
-// Back in sight, the board is given this long to say the connection still stands.
 export const held_alive_ms = 3000
 
 const given_up = () => new DOMException('The question was given up.', 'AbortError')
 
-// A question belongs to its board from the moment it starts, including time
-// waiting for a socket or falling back to HTTP. A late callback on the old
-// canvas must not start another read. Home may show any board's chat.
 export class HeldReads {
   private board: string | null = null
   private chat: string | null = null
@@ -123,8 +99,6 @@ export class HeldReads {
     init.signal?.addEventListener('abort', stop, { once: true })
     try {
       const response = await send(path, { ...init, signal: run.signal })
-      // A paired line can resolve after cancellation, even after a return
-      // to the very same board. Only this visit owns the response.
       if (run.signal.aborted) {
         void response.body?.cancel().catch(() => undefined)
         throw given_up()
@@ -168,14 +142,10 @@ export class HeldSocket {
     ;(deps.returns ?? on_return)(() => this.look())
   }
 
-  // The questions waiting on the connection now.
   get waiting(): number {
     return this.asked.size
   }
 
-  // React can spend a full frame or more unloading a dense drawing. Stop the
-  // reads belonging to the old board as soon as the address changes. Follow
-  // and the to-do list subscribe across boards.
   turn(next: string | null): void {
     this.reads.turn(next)
   }
@@ -195,7 +165,6 @@ export class HeldSocket {
 
     if (init.signal?.aborted) throw given_up()
 
-    // No connection to be had, or it went meanwhile, or it holds as many as it may.
     if (socket === null || socket !== this.socket || this.asked.size >= held_asks_max) {
       return this.fallback(path, init)
     }
@@ -203,9 +172,6 @@ export class HeldSocket {
     return this.ask(socket, path, init)
   }
 
-  // The socket may have closed because the computer restarted. Holding every
-  // question over HTTP until the next attempt would fill the pool again. Ask
-  // any others for an immediate snapshot, paced so they cannot form a tight loop.
   private async fallback(path: string, init: RequestInit): Promise<Response> {
     if (this.plain_held < plain_held_max) {
       this.plain_held++
@@ -251,7 +217,6 @@ export class HeldSocket {
 
     if (socket !== null && socket.readyState === open_state) return Promise.resolve(socket)
 
-    // Closing, and not yet closed: what it held is asked again on the next.
     if (socket !== null) this.drop(socket)
 
     const current = this.connection
@@ -303,7 +268,6 @@ export class HeldSocket {
 
     const heard = typeof data === 'string' ? held_heard_read(data) : null
 
-    // Not what a board says: the connection is let go, and what it held asked again.
     if (heard === null) return this.drop(socket)
 
     if ('pong' in heard.head) return this.watch(true)
@@ -311,7 +275,6 @@ export class HeldSocket {
     const { answer, status, type } = heard.head
     const one = this.asked.get(answer)
 
-    // Given up meanwhile.
     if (one === undefined || one.on !== socket) return this.watch(true)
 
     this.asked.delete(answer)
@@ -322,8 +285,6 @@ export class HeldSocket {
     one.resolve(new Response(empty ? null : heard.body, { status, headers }))
   }
 
-  // However the connection ended, each question it held is asked again: a read asked twice
-  // reads the same.
   private closed(socket: HeldWire, lost_on_return: boolean): void {
     socket.onopen = socket.onclose = socket.onerror = socket.onmessage = null
 
@@ -331,8 +292,6 @@ export class HeldSocket {
     if (current.phase === 'shared' && current.socket === socket) {
       this.connection = { phase: 'idle' }
       this.watch(true)
-      // A quick refusal backs off. A connection lost while the page slept gets one fresh
-      // attempt, or Follow can take an HTTP slot for a full wait ahead of the waking chat.
       if (this.deps.now_ms() - current.opened_ms >= lasted_ms_min) this.plain_ms = held_plain_ms
       else if (!lost_on_return) this.plainly()
     }
@@ -352,7 +311,6 @@ export class HeldSocket {
     this.plain_ms = Math.min(plain_ms_max, this.plain_ms * 2)
   }
 
-  // Lets go of a connection now: one that has died closes only when the browser gives up on it.
   private drop(socket: HeldWire, lost_on_return = false): void {
     socket.close()
     this.closed(socket, lost_on_return)
@@ -362,11 +320,7 @@ export class HeldSocket {
     if (socket.readyState === open_state) socket.send(held_said_encode(said))
   }
 
-  // A connection with a question on it is watched for silence: anything the board says begins
-  // the wait again, and with nothing waiting there is none.
   private watch(heard: boolean): void {
-    // Chat and Follow cancel their old reads on return. Even with no questions
-    // left, the ping still needs an answer by its original deadline.
     const monitor = this.monitor
     if (monitor.phase === 'probing' && !heard) return
     const socket = this.socket
@@ -419,19 +373,15 @@ export function held_chat(chat: string | null): void {
   reads.pin(chat)
 }
 
-// Even a snapshot can wait for a polling slot or stop halfway through its body.
-// Retire it at the same address change as a held question, before canvas teardown.
 export function board_poll(path: string, init: RequestInit): Promise<Response> {
   return reads.read(path, init, poll_fetch)
 }
 
-// A held read, asked as `fetch` asks it, and answered as `fetch` would answer it.
 export function held_fetch(path: string, init: RequestInit = {}): Promise<Response> {
   const socket = held_page()
   return socket === null ? board_poll(path, init) : socket.fetch(path, init)
 }
 
-// The page's held connection, on a page whose requests go by the browser's own six connections.
 function held_page(): HeldSocket | null {
   if (typeof window === 'undefined' || typeof WebSocket !== 'function') return null
 
@@ -451,12 +401,6 @@ function held_page(): HeldSocket | null {
   return held
 }
 
-// Where a page keeps its held connection: only at a plain http address, at home or on the Mac,
-// where the browser keeps six connections to it. Over https the page reaches its computer by the
-// handshake server or Tailscale's front, which carry many requests at once on one connection, or
-// by its own direct line, which does too (roads.ts): there are no six to run out of, and the
-// handshake server's own bounds on what it carries for each request stay whole. A board refuses
-// one that comes that way all the same (server/http.ts).
 export function held_href({ protocol, host }: { protocol: string; host: string }): string | null {
   assert(typeof host === 'string', 'a page has an address')
   return protocol === 'http:' ? `ws://${host}${path_held}` : null

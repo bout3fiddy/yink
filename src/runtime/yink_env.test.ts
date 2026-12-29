@@ -47,7 +47,6 @@ test('settings_write writes mode 0600 and settings_read refuses links and loose 
     expect(fs.statSync(file).mode & 0o777).toBe(0o600)
     expect(settings_read(file)).toEqual({ YINK_PORT: '8444', YINK_WAY_IN: 'saved' })
 
-    // Explicit legacy override is not clobbered by a saved YINK_* alias.
     const env: NodeJS.ProcessEnv = { TLDRAW_SYNC_WAY_IN: 'override' }
     yink_env(env, root)
     expect(env.TLDRAW_SYNC_WAY_IN).toBe('override')
@@ -71,7 +70,6 @@ test('settings_collect drops stale saved aliases and keeps YINK_* ahead of TLDRA
     const file = path.join(root, settings_file_name)
     const data = path.join(root, 'data')
 
-    // Saved canonical setting must not clobber an explicit legacy override after collection.
     settings_write(file, { YINK_WAY_IN: '1', YINK_PORT: '8444' })
     const env: NodeJS.ProcessEnv = { TLDRAW_SYNC_WAY_IN: '0' }
     yink_env(env, root)
@@ -84,14 +82,12 @@ test('settings_collect drops stale saved aliases and keeps YINK_* ahead of TLDRA
     expect(next.TLDRAW_SYNC_WAY_IN).toBe('0')
     expect(next.TLDRAW_SYNC_PORT).toBe('8444')
 
-    // Saved legacy alias is dropped when overridden by canonical YINK_*.
     settings_write(file, { TLDRAW_SYNC_WAY_IN: '1' })
     expect(settings_collect({ YINK_WAY_IN: '0' }, data, file)).toEqual({
       BOARD_DATA_DIR: path.resolve(data),
       YINK_WAY_IN: '0',
     })
 
-    // When both spellings are present in env, YINK_* wins regardless of key order.
     const dual = settings_collect({ YINK_WAY_IN: '0', TLDRAW_SYNC_WAY_IN: '1' }, data, file)
     expect(dual.YINK_WAY_IN).toBe('0')
     expect(dual.TLDRAW_SYNC_WAY_IN).toBe('0')

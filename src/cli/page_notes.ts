@@ -1,8 +1,3 @@
-// A note for each page of a board, written while nobody is talking to
-// its agent. Each note is a fresh, short run of the notes model, given the page's words
-// and its earlier note, without keeping a conversation. Nothing of it shows
-// on the board: a request that comes in stops it at once, and it tries again when all is quiet.
-
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
@@ -23,14 +18,10 @@ const seen_bytes_max = 256 * 1024
 
 const page_key = (id: string) => (id.startsWith('page:') ? id.slice('page:'.length) : id)
 
-// What a page's words were when its note was written, so a note is written again only when
-// they change.
 export function words_hash(page: PageSeen): string {
   return createHash('sha256').update(page.words.join('\n')).digest('hex').slice(0, 16)
 }
 
-// The page whose note is most wanted: the one the person was last on, then the first whose
-// words have changed since its note. Pages of only a few words get none.
 export function page_next(
   pages: readonly PageSeen[],
   seen: Readonly<Record<string, string>>,
@@ -83,7 +74,6 @@ function kill_group(pid: number | undefined): void {
   try {
     if (pid !== undefined) process.kill(-pid, 'SIGTERM')
   } catch {
-    // Gone already.
   }
 }
 
@@ -91,7 +81,6 @@ function note_save(folder: string, page: PageSeen, out: string): boolean {
   const note = out.trim()
   if (note === '') return false
 
-  // The board may have been deleted, and its folder with it, while the note was written.
   try {
     note_write(folder, page.id, note)
     seen_write(folder, { ...seen_read(folder), [page_key(page.id)]: words_hash(page) })
@@ -101,7 +90,6 @@ function note_save(folder: string, page: PageSeen, out: string): boolean {
   }
 }
 
-// One note, written by one run of the notes model. Stopped, failed or silent, nothing is kept.
 export function note_run(
   argv: readonly string[],
   folder: string,
@@ -137,16 +125,12 @@ export function note_run(
       run.exited()
       finish(false)
     })
-    // A program it was starting as it was stopped can miss that signal and hold the output
-    // open. Reaped, the group number may be another's: closing the output ends the run (#132).
     child.once('exit', () => {
       exited = true
       if (stopped) child.stdout!.destroy()
     })
     child.on('close', (code) => {
       exited = true
-      // Check quiet first so an overdue silence deadline or owner lease expires before
-      // reading run.grant.live, then stop the worker so run.exited() never relaunches.
       const live = worker_ref?.quiet !== true && run.grant.live
       worker_ref?.stop()
       run.exited()

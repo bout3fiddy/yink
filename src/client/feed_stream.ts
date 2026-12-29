@@ -1,16 +1,7 @@
-// Follows feeds' changes for as long as a dashboard shows them, with `fetch`, not an EventSource:
-// a paired device has a line of its own to the computer (roads.ts), and what the page fetches
-// goes down it. The page's feeds share its streams, groups of `feed_streams_max` on one: a
-// stream of its own each would keep one of the six connections a browser keeps to one address
-// over http for as long as its dashboard is open, so several feeds, or several windows, would
-// keep them all, and nothing else the page asked would get through.
-
 import { feed_streams_max, feed_streams_url, type FeedPingEvent } from '../shared/data_feed'
 import { reply_unused } from './page_generation'
 
 const again_ms = 4_000
-// The computer says something every five seconds (http_feeds.ts). A stream silent for this long
-// is lost, as one is that a tablet slept through.
 const silent_ms_max = 20_000
 const event_chars_max = 64 * 1024
 
@@ -22,7 +13,6 @@ let running = false
 
 const retune = () => current?.abort()
 
-// `told` is said once as the feeds' stream opens, and at every change after. Returns how to stop.
 export function feed_follow(name: string, told: Told): () => void {
   let tolds = told_of.get(name)
   if (tolds === undefined) tolds = told_of.set(name, new Set()).get(name)!
@@ -79,7 +69,6 @@ async function stream_read(names: readonly string[], gone: AbortSignal): Promise
   }
 }
 
-// One stream of a group of feeds, until it ends, falls silent or is let go.
 async function stream_once(names: readonly string[], gone: AbortSignal): Promise<void> {
   const over = new AbortController()
   const end = () => over.abort()
@@ -95,7 +84,6 @@ async function stream_once(names: readonly string[], gone: AbortSignal): Promise
     if (answer.ok && answer.body !== null) await pings_read(answer.body, sounded)
     else reply_unused(answer)
   } catch {
-    // No way to the computer just now: asked for again.
   } finally {
     clearTimeout(timer)
     gone.removeEventListener('abort', end)
@@ -123,7 +111,6 @@ async function pings_read(body: ReadableStream<Uint8Array>, sounded: () => void)
   }
 }
 
-// What one event says of its feed: null for a keepalive, or words that are no event of ours.
 export function ping_read(event: string): FeedPingEvent | null {
   const line = event.split('\n').find((one) => one.startsWith('data: '))
   if (line === undefined) return null

@@ -1,40 +1,23 @@
-// What a native board, its pages and its host agree on. On a native board the agent and the
-// person edit one scene of tldraw records. Every agent write and every undo or redo of one is a
-// numbered revision the board keeps (`src/server/native_scene.ts`). The push that applies a
-// revision also writes `native_revision` into the document record's meta, so a page learns of
-// each revision in the same sync message as its records, in order with the person's own edits.
-// The marker is only a hint for ordering a page's undo: the board decides every revert itself.
-//
-// A page that was away sees only the newest marker. The same push therefore also writes the
-// trail: the retained revisions, oldest first, ending at the marker. A page places each one it
-// missed from that, in order. The trail is a hint like the marker, and no more authority.
-
 import { assert } from './assert'
 
 export const native_marker_key = 'native_revision'
 export const native_trail_key = 'native_revision_trail'
 
-// As many as the board retains (`revisions_retained_max`): an older one cannot be taken back.
 export const native_trail_max = 8
 
-// `reverts` is the revision a revert took back, or null for an agent edit.
 export type NativeMarker = { readonly sequence: number; readonly reverts: number | null }
 export type NativeTrail = readonly NativeMarker[]
 
-// Routes under `whiteboard_path`. The host reads and edits with its binding; a paired pad
-// reverts, which is how its Undo and Redo reach an agent revision.
 export const native_route_scene = 'native/scene'
 export const native_route_edit = 'native/edit'
 export const native_route_revert = 'native/revert'
 
-// One request is at most the 800 shapes a unified proposal may hold, within its 1 MiB.
 export const scene_operations_max = 800
 export const scene_placeholder_pattern = /^(shape|binding|page):new-[A-Za-z0-9_-]{1,64}$/
 export const scene_minted_pattern = /^(shape|binding|page):edit-/
 export const native_edit_bytes_max = 1024 * 1024 + 4096
 export const native_revert_bytes_max = 256
 
-// A retry names the same request id; a new request should name a new one.
 export const native_request_id_pattern = /^[A-Za-z0-9_-]{8,64}$/
 
 export function native_marker_read(meta: unknown): NativeMarker | null {
@@ -52,7 +35,6 @@ function revision_read(value: unknown): NativeMarker | null {
 
   if (reverts !== null && !sequence_valid(reverts)) return null
 
-  // Meta is writable by any page: a marker that could not have been written is ignored.
   if (reverts !== null && reverts >= sequence) return null
 
   const marker = { sequence, reverts: reverts as number | null }
@@ -61,9 +43,6 @@ function revision_read(value: unknown): NativeMarker | null {
   return marker
 }
 
-// The trail written with `marker`, or null when there is none to rely on: every revision in it
-// follows the one before, and it ends at the marker itself. One left by an earlier push, cut
-// short or rewritten by a page fails that and is ignored whole.
 export function native_trail_read(meta: unknown, marker: NativeMarker): NativeTrail | null {
   if (typeof meta !== 'object' || meta === null) return null
 
@@ -93,8 +72,6 @@ export function native_trail_read(meta: unknown, marker: NativeMarker): NativeTr
   return trail
 }
 
-// The trail the board writes with a revision: the retained revisions that lead to it without
-// a break, oldest first, then the revision itself.
 export function native_trail_write(retained: NativeTrail, marker: NativeMarker): NativeTrail {
   assert(sequence_valid(marker.sequence), 'a trail ends at a revision')
 

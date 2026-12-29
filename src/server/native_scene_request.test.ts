@@ -1,5 +1,3 @@
-// Untrusted edit requests: everything hostile is refused with a reason before any planning.
-
 import { expect, test } from 'bun:test'
 import { TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { scene_record_bytes_max } from '../shared/constants'
@@ -100,8 +98,6 @@ const hostile: { name: string; value: unknown }[] = [
   { name: 'not plain', value: adds({ ...geo('shape:new-g'), meta: { at: new Date(0) } }) },
 ]
 
-// What the board fills in may be left out: a typeName the id names, a shape's parent, and in an
-// update every field but id and type. A binding added still names both its shapes.
 test('a record may leave out what the board fills in, and nothing it cannot', () => {
   const hash = '0'.repeat(64)
   const parsed = scene_request_parse({
@@ -143,7 +139,6 @@ test('hostile requests are rejected before planning, with a reason', () => {
 
   expect(scene_request_parse(adds(geo('shape:new-ok'))).ok).toBe(true)
 
-  // Just inside the bound on one record, as a long block of text is.
   const large = { ...geo('shape:new-l'), meta: { text: 'x'.repeat(scene_record_bytes_max - 1024) } }
   expect(scene_request_parse(adds(large)).ok).toBe(true)
 })
@@ -162,7 +157,6 @@ test('living sketches validate roles, placeholders and JS syntax without running
   )
   expect(ok.ok).toBe(true)
 
-  // A side-effectful script is parsed for syntax only, never executed during request parsing.
   let ran = false
   ;(globalThis as Record<string, unknown>).__sketch_parse_probe = () => {
     ran = true

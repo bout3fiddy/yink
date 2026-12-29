@@ -1,6 +1,3 @@
-// The life of an agent as the person makes it: started, asked in every way there is, chosen for,
-// stopped and ended, on several boards at once.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { uuid_v7 } from '../../agents/commands_canvas'
@@ -29,7 +26,6 @@ export type Chat = {
   starting?: string
   thinking?: Record<string, { efforts: string[] }>
 }
-// What one agent asked of another.
 type Asked = { id: string; state: string; by: string; to: string; text: string | null }
 export type Item = {
   id: string; request_id: string | null; state: string; text: string | null; reply: string | null
@@ -38,11 +34,9 @@ export type Item = {
   question?: { key: string; choices: string[]; chosen?: number; detail?: string }
 }
 
-// Who answers when asked: those that listen, and those asleep, whom a request wakes.
 export const there = (chat: Chat | null): string[] =>
   [...chat?.listening ?? [], ...chat?.sleeping ?? []]
 
-// Those of them that take what names nobody. One started for a workflow's run does that alone.
 export function free(world: World, chat: Chat | null): string[] {
   const ledger = ledger_of(world)
   const for_runs = new Set([...ledger.agents.values()].filter(({ hosts }) =>
@@ -52,7 +46,6 @@ export function free(world: World, chat: Chat | null): string[] {
   return there(chat).filter((label) => !busy.includes(label))
 }
 
-// A board that can have agents, most often one that has some.
 export async function board_some(world: World, prng: Prng, browser: Browser) {
   const { sessions } = await boards_list(browser)
   const all = sessions.map(({ id }) => id).filter((id) => id !== 'default')
@@ -64,7 +57,6 @@ export async function board_some(world: World, prng: Prng, browser: Browser) {
 
 export async function chat_read(browser: Browser, board: string): Promise<Chat | null> {
   const { ok, json } = await browser.ask(`${whiteboard}chat?session=${board}`)
-  // A board with no agents says so, and whom the person can start there.
   return ok || json?.code === 'not_linked' ? json as Chat | null : null
 }
 
@@ -83,8 +75,6 @@ export function request_noted(
   }
 }
 
-// How long is waited, at most, for what is asked in a calm moment: past the time after which Yink
-// starts an agent's silent program again.
 const calm_ms_max = 600_000
 
 const agent_started: Step = {
@@ -109,10 +99,8 @@ export async function agent_start(world: World, prng: Prng, browser: Browser, id
   const effort = model?.efforts !== undefined && prng.chance(0.6)
     ? pick(prng, model.efforts) : undefined
   const members = chat.members ?? []
-  // One that left can be followed by another, which goes on with the same chat.
   const left = members.filter(({ label }) => !there(chat).includes(label))
   const earlier = left.length > 0 && prng.chance(0.4) ? pick(prng, left).id : undefined
-  // The panel of a workflow goes on with a chat of its own, and with no other.
   const about = prng.chance(0.3) && earlier === undefined
     ? await about_some(prng, browser, id) : null
   const answer = await browser.ask(`${whiteboard}agent/start?session=${id}`, { json: {
@@ -121,7 +109,6 @@ export async function agent_start(world: World, prng: Prng, browser: Browser, id
     ...(earlier !== undefined && { chat: earlier }),
   } })
   world.note(`${agent} is started on ${id}: ${answer.status}`)
-  // One that starts there now is waited for first.
   if (answer.json?.code !== 'starting') world.works('start an agent', answer)
   if (!world.calm) return
   const well = untroubled(world)
@@ -136,11 +123,9 @@ export async function agent_start(world: World, prng: Prng, browser: Browser, id
     await settled(world, 2000)
     if (well()) await panel_check(world, browser, about, await chat_read(browser, id))
   }
-  // It takes up what was waiting on the board.
   await board_rests(world, prng, browser, id, 'answer what waited for an agent')
 }
 
-// Reads the chat of a board, less and less often, until it says something.
 export async function looked(
   world: World,
   browser: Browser,
@@ -155,7 +140,6 @@ export async function looked(
   return false
 }
 
-// All a board has asked of agents that are there is answered. The person says yes or no meanwhile.
 export async function board_rests(
   world: World, prng: Prng, browser: Browser, board: string, what: string,
 ): Promise<void> {
@@ -165,12 +149,10 @@ export async function board_rests(
   for (let wait_ms = 100; wait_ms < calm_ms_max; wait_ms *= 1.5) {
     const chat = await chat_read(browser, board)
     const waits = (chat?.items ?? []).filter((item) =>
-      // What becomes of one for somebody who left is looked at once, when all has come to rest.
       !ended(item) && answerable(world, item, chat!) && !names_nobody(item, chat!))
     left = waits.filter((item) => !ledger_of(world).told_apart(item.id))
     if (chat !== null && left.length === 0) return
     if (left.length > 0) cause = request_cause(world, board, chat!, left[0]!)
-    // An agent takes up nothing else while it waits for a yes or no, whatever that is about.
     for (const item of waits) if (open(item)) {
       await question_answered(world, prng, browser, board, item)
       wait_ms = 100
@@ -181,14 +163,12 @@ export async function board_rests(
   world.works(what + cause, { ok: false, status: 0, text: JSON.stringify(left) })
 }
 
-// In a calm moment all that was asked is answered before anything else is done.
 async function answered(
   world: World,
   prng: Prng,
   browser: Browser,
   board: string,
   answer: Answer,
-  // Whether nothing went wrong since before it was sent.
   well: () => boolean,
 ): Promise<void> {
   const id = answer.json?.id as string | undefined
@@ -210,18 +190,14 @@ async function answered(
   })
 }
 
-// A request carries the date of the device it was written on. From one more than five minutes ahead
-// of the computer the board takes none, and says so (request_ms, src/server/board_events.ts).
 export const clock_wrong = (world: World, { computer }: Browser, { json }: Answer): boolean =>
   json?.code === 'check_clock' && computer.date_ms() > world.mac.date_ms() + 5 * 60_000
 
-// Words as typed, now and then for one agent by its name.
 export async function words_sent(world: World, prng: Prng, by: Browser, board: string) {
   const along = await along_with(world, prng, by, board)
   const browser = along?.browser ?? by
   const mark = world.mark('request', browser.person, board)
   const chat = prng.chance(0.4) ? await chat_read(browser, board) : null
-  // In a calm moment only one that is there, or asleep, is asked by its name.
   const here = (label: string) => !world.calm || there(chat).includes(label)
   const members = (chat?.members ?? []).filter(({ label }) => here(label))
   const to = members.length > 0 ? `@${pick(prng, members).label} ` : ''
@@ -236,7 +212,6 @@ export async function words_sent(world: World, prng: Prng, by: Browser, board: s
   const well = untroubled(world)
   const send = () => browser.ask(`${whiteboard}event/v2?session=${board}`, { json })
   let answer = await send()
-  // No answer: the page sends the same again.
   for (let tries = 0; answer.status === 0 && tries < 2; tries += 1) answer = await send()
   told(answer)
   const with_it = Object.keys(along?.noted ?? {}).join()
@@ -260,14 +235,12 @@ const agents_asked: Step = {
     const browser = yours(world, prng)
     const board = await board_some(world, prng, browser)
     if (board === null) return
-    // With nobody there to ask, one is started first, as the page offers.
     const chat = await chat_read(browser, board)
     const some = world.calm ? free(world, chat) : chat?.members ?? []
     if (chat !== null && some.length === 0) {
       if (chat.starting === undefined) await agent_start(world, prng, browser, board)
       await staffed(world, browser, board)
     }
-    // Without anybody there, which the page says, a request waits for whoever comes.
     if (world.calm && free(world, await chat_read(browser, board)).length === 0) return
     const count = pick(prng, [1, 1, 1, 2, 4])
     await Promise.all(Array.from({ length: count }, () =>
@@ -281,7 +254,6 @@ const agents_told: Step = {
     const browser = yours(world, prng)
     const board = await board_some(world, prng, browser)
     if (board === null) return
-    // A recording as a browser makes one: its first bytes say what it is.
     const sound = Buffer.alloc(prng.between(12, 3000), prng.below(256))
     Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).copy(sound)
     const request_id = uuid_v7(prng, browser.computer.date_ms())
@@ -299,7 +271,6 @@ const agents_told: Step = {
   },
 }
 
-// A part of the drawing, cut out, with words or without.
 const agents_shown: Step = {
   name: 'a picture is sent to the agents', weight: 3, calm: true,
   run: async (world, prng) => {
@@ -318,7 +289,6 @@ const agents_shown: Step = {
     const text = mark === null ? undefined : world.words(prng, mark, 1000)
     const told = request_noted(world, { board, request_id, mark,
       pictures: drafts.map(({ bytes }) => bytes) })
-    // Some of them stand for a GIF: the page sends it ahead, and the message only names it.
     let first: object = crop!
     if (prng.chance(0.4)) {
       const { ok, status, json } = await browser.ask('/api/gifs/held', { json: { sheet: crop } })
@@ -331,7 +301,6 @@ const agents_shown: Step = {
       ...(crops.length > 0 && { crops }), ...(text && { text }),
     } })
     let answer = await send()
-    // The computer was started again since, and has it no more: the picture itself goes.
     if (answer.json?.code === 'gif_gone') {
       first = crop!
       answer = await send()
@@ -356,11 +325,7 @@ async function item_some(
   return board === null || some.length === 0 ? null : { board, item: pick(prng, some) }
 }
 
-// Whether an agent waits for the person to choose.
 export const open = ({ question }: Item) => question !== undefined && question.chosen === undefined
-// Whether an agent is there that is to answer it: the one that took it, the one it names, or any.
-// Of one that has left, the page says so. A workflow's is kept for the agent started for it, and
-// whether that run ends is looked at apart.
 export function answerable(
   world: World, { claim, text, workflow }: Item, chat: Chat,
 ): boolean {
@@ -373,7 +338,6 @@ export function answerable(
   return named === undefined ? free(world, chat).length > 0 : awake.includes(named.label)
 }
 
-// What agents that are there have not answered other agents yet.
 export const asks_left = (chat: Chat): Asked[] =>
   (chat.asked ?? []).filter((one) => !ended(one) && there(chat).includes(one.to))
 
@@ -403,7 +367,6 @@ export async function question_answered(
 ): Promise<void> {
   const { key, choices, detail } = item.question!
   const { answering } = ledger_of(world)
-  // In a calm moment a person answers a question once, however many pages wait for it.
   if (world.calm && answering.has(key)) return
   answering.add(key)
   const choice = prng.below(choices.length)
@@ -416,9 +379,7 @@ export async function question_answered(
   if (!answer.ok) answering.delete(key)
   world.note(`${item.id} is answered “${choices[choice]}”: ${answer.status} ${
     answer.json?.code ?? ''}`)
-  // Another page may have answered just before.
   if (answer.json?.code === 'already_chosen') return
-  // Whoever asked may have asked something else just before, or need no answer any more.
   const there = answer.ok ? [] : (await chat_read(browser, board))?.items ?? []
   if (!answer.ok && !there.some(({ question }) => question?.key === key)) return
   world.works('answer what an agent asks', answer)
@@ -469,7 +430,6 @@ const agent_ended: Step = {
     const why = hears_gone(world) ? deaf : ''
     world.works(`have the agent end${why}`, { ok: await waited(world, gone, calm_ms_max),
       status: answer.status, text: label })
-    // What was waiting for it is taken up by another that is there.
     await board_rests(world, prng, browser, board, 'answer what an ended agent left')
   },
 }
@@ -489,7 +449,6 @@ const thinking_chosen: Step = {
   },
 }
 
-// Somebody, or the system short of memory, ends one of the programs agents are made of.
 const program_ended: Step = {
   name: 'a program of an agent is ended from outside', weight: 1.5,
   run: (world, prng) => {
@@ -504,7 +463,6 @@ const program_ended: Step = {
   },
 }
 
-// A page left open on a board: it asks to be told of the next change, again and again.
 const chat_watched: Step = {
   name: 'a page waits for the chat of a board', weight: 1.5,
   run: async (world, prng) => {

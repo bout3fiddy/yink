@@ -1,12 +1,3 @@
-// The voice messages boards receive, kept on this Mac for a while so that when to send by
-// itself (`client/auto_send.ts`) can be tuned on the person's own voice: in the shared host
-// blob store (`blobs/<sha256>` and `blobs.sqlite`, or standalone `notes.sqlite` when no
-// `blob_root` is given), with each day's folder showing its sounds and notes.jsonl as before.
-// Nothing leaves the computer. Days past those kept go, then the oldest days until what is
-// kept fits its bytes; today is never removed. Writes are chained off the request, and one
-// that fails is told to the log and passed by: a recording kept is never worth stopping a
-// board for.
-
 import path from 'node:path'
 import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
@@ -31,7 +22,6 @@ export const voice_queued_bytes_max = 32 * 1024 * 1024
 const day_pattern = /^\d{4}-\d{2}-\d{2}$/
 const name_pattern = /^[A-Za-z0-9_-]{1,64}$/
 const extensions = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' } as const
-// A row keeps its line as notes.jsonl shows it, and its other columns are read from that line.
 const columns = 't session request_id page file type seconds bytes sha256 transcript'.split(' ')
 const schema = `
   CREATE TABLE notes (day TEXT NOT NULL, line TEXT NOT NULL, charged INTEGER NOT NULL,
@@ -41,7 +31,6 @@ const schema = `
 `
 const has_notes = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes'"
 
-// One recording as a board received it.
 export type VoiceNote = {
   readonly session: string
   readonly request_id: string
@@ -58,7 +47,6 @@ type Deps = {
   readonly now_ms: () => number
   readonly log: (line: string) => void
 
-  // Whether new recordings are kept, as Settings has it. Those kept before still go in time.
   readonly on?: () => boolean
 }
 
@@ -76,15 +64,11 @@ export class VoiceKeep {
   private readonly deps: Deps
   private readonly folder: string
   private queued_bytes = 0
-  // Keys of recordings in flight, to the sends still owed should they fail.
   private readonly seen = new Map<string, number>()
   private index: Sqlite | null = null
-  // The day whose notes match the index. On failure check them again before appending.
   private day: string | null = null
-  // Files in today's folder that no indexed row names: counted until replaced.
   private bare = new Map<string, number>()
   private chain: Promise<void> = Promise.resolve()
-  // The day old recordings were last looked over by tidy().
   private tidied: string | null = null
 
   constructor(deps: Deps) {
@@ -97,8 +81,6 @@ export class VoiceKeep {
     this.folder = folder_canonical(deps.directory)
   }
 
-  // Takes a recording if the person has them kept and the queue has room; a replay of one taken
-  // already is passed by.
   keep(note: VoiceNote): boolean {
     assert(
       note.audio.length > 0 && note.audio.length === note.ref.bytes,
@@ -110,7 +92,6 @@ export class VoiceKeep {
     const bytes = note.audio.length
     const owed = this.seen.get(key)
     if (owed !== undefined) {
-      // Sent again while in flight: taken once more should each failure need it.
       this.seen.set(key, owed + 1)
       return false
     }
@@ -122,7 +103,6 @@ export class VoiceKeep {
     this.chain = this.chain
       .then(() => this.write(note))
       .catch((error: Error) => {
-        // Recheck the day before the next write. The index knows what committed.
         this.day = null
         failed = true
         this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
@@ -138,8 +118,6 @@ export class VoiceKeep {
     return true
   }
 
-  // Once a day, asked often: old recordings go though no new one opens a day, as when the
-  // person has them kept no longer. A day that could not be tidied is tried again.
   tidy(): void {
     const { directory, blob_root, now_ms, log } = this.deps
     const day = telemetry_day(now_ms())
@@ -158,7 +136,6 @@ export class VoiceKeep {
     assert(this.tidied === day, 'a day is tidied once')
   }
 
-  // Resolves once everything taken so far is written or passed by.
   readonly settled = (): Promise<void> => this.chain
 
   private async open_day(day: string, notes: string): Promise<void> {
@@ -225,14 +202,12 @@ export class VoiceKeep {
     const index = this.index
     assert(index !== null, 'the index is open')
 
-    // A replay, also after a restart or on another day, finds the one row of its sound.
     const { session, request_id, page, transcript, ref: { type, seconds, bytes, sha256 } } = note
     if (index.prepare('SELECT 1 FROM notes WHERE sha256 = ?').get(sha256)) return
 
     const name = name_pattern.test(request_id) ? request_id : sha256.slice(0, 16)
     const file = `${name}-${sha256}.${extensions[type]}`
     assert(blob_sha_pattern.test(sha256) && !file.includes('/'), 'a sound is named by its hash')
-    // A field not given is left out of the line, as it always was.
     const line = JSON.stringify(
       { t: note.at_ms, session, request_id, page, file, type, seconds, bytes, sha256, transcript })
     assert(!line.includes('\n'), 'a note is one line')
@@ -240,7 +215,6 @@ export class VoiceKeep {
     const spent = index.prepare('SELECT TOTAL(charged) AS n FROM notes WHERE day = ?').get(day)
     if (Number(spent?.n) + bytes_of(this.bare, file) + charged > voice_day_bytes_max) return
 
-    // Sealed whole before anything names it. Sound whose row never commits is swept.
     const blob = await blob_publish_async(blobs_dir, sha256, note.audio)
     let committed = false
     try {
@@ -263,7 +237,6 @@ export class VoiceKeep {
   }
 }
 
-// What the server keeps recordings with, once it has started; none in tests that do not ask.
 let current: VoiceKeep | null = null
 
 export function voice_keep_install(keep: VoiceKeep | null): void {
@@ -273,7 +246,6 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 
 export const voice_keep_current = (): VoiceKeep | null => current
 
-// Notes not there yet are none; notes that could not be read are not taken for none, or whole.
 async function notes_read(notes: string, guard: HeldFolder): Promise<string> {
   const held = path.join(guard.held, 'notes.jsonl')
   const before = await blob_files.lstat_async(held)
@@ -288,8 +260,6 @@ async function notes_read(notes: string, guard: HeldFolder): Promise<string> {
   }
 }
 
-// Opens the index and migrates a prior standalone notes.sqlite when joining the host store.
-// Whole additions from 1.13.0 and pruned days are reconciled on every day opening.
 async function index_open(directory: string, blob_root?: string): Promise<Sqlite> {
   assert(path.isAbsolute(directory), 'voice is indexed in a definite place')
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
@@ -430,8 +400,6 @@ function voice_addition_whole(
   return existing === null || voice_file_complete(target, sha256, bytes)
 }
 
-// Reconcile kept day folders against the index: drop rows whose entire day folder was pruned,
-// keep committed rows whose notes.jsonl alone disappeared, and import whole 1.13.0 additions.
 async function reconcile_voice_days(
   index: Sqlite, directory: string, blobs_dir: string, today: string,
   today_guard: HeldFolder, mirror: string, today_absent: boolean, verified: boolean,
@@ -563,8 +531,6 @@ async function folder_files(
 const bytes_of = (files: Map<string, number>, ignore = '') =>
   [...files].reduce((sum, [name, size]) => sum + (name === ignore ? 0 : size), 0)
 
-// Days past those kept go, and then the oldest days until what is kept is within its bytes.
-// Their rows go with them, and then sound no row names, as when a row never committed.
 export async function voice_prune(
   directory: string,
   today: string,
@@ -583,7 +549,6 @@ export async function voice_prune(
     [...days, today].map(async (day) => bytes_of(await folder_files(path.join(directory, day)))),
   )
   const cutoff = days_before(today, voice_days_kept - 1)
-  // Today is counted as full, as it may yet be: what it holds already is part of that.
   const today_bytes = sizes.pop()!
   assert(sizes.length === days.length, 'each day before today was measured')
   let kept_bytes = sizes.reduce((a, b) => a + b, Math.max(today_bytes, voice_day_bytes_max))
@@ -652,7 +617,6 @@ function voice_indexes_prune(
   }
 }
 
-// The day so many days before another, by the calendar.
 function days_before(day: string, count: number): string {
   assert(day_pattern.test(day) && count >= 0, 'a day and a count of days')
   const [year, month, date] = day.split('-').map(Number) as [number, number, number]

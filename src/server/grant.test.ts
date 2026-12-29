@@ -1,8 +1,3 @@
-// Specification tests for Grant (formal/Grant.tla): one grant per device, guest, agent or
-// worker, on an injected clock. A grant owns every socket, held read, wait, timer, upload and
-// board connection place made under it. Ending a grant or reaching its lease end aborts all
-// owned work synchronously and returns its space at once.
-
 import { expect, spyOn, test } from 'bun:test'
 import type { Time, TimerHandle } from '../shared/time'
 import { VirtualTime } from '../simulation/virtual_time'
@@ -138,7 +133,6 @@ test('grant_end aborts signal and every owned resource synchronously once', () =
   expect(r1 && r2 && r3).toBeTruthy()
   expect(grant.owned).toBe(3)
 
-  // Normal completion detaches without stopping; repeated release is a no-op.
   r2!()
   r2!()
   expect(grant.owned).toBe(2)
@@ -150,7 +144,6 @@ test('grant_end aborts signal and every owned resource synchronously once', () =
   expect(grant.owned).toBe(0)
   expect(events).toEqual(['signal', 'socket', 'upload'])
 
-  // Releasing after end does nothing.
   r1!()
   r3!()
   expect(events).toEqual(['signal', 'socket', 'upload'])
@@ -235,7 +228,6 @@ test('ending a guest grant aborts its waiting held read before a board change wa
   expect(release).not.toBeNull()
 
   grant_end(guest)
-  // A board change arrives immediately after kick: the detached reader never delivers fresh data.
   state.listener?.()
   expect(state.woke).toBe('aborted')
   expect(guest.signal.aborted).toBe(true)
@@ -314,7 +306,6 @@ test('ending a device grant aborts a stalled streaming upload and frees its spac
   })
   expect(release).not.toBeNull()
 
-  // Sender stalls mid-body and never closes; forgetting the device reclaims space synchronously.
   grant_end(device)
   expect(upload.cancelled).toBe(true)
   expect(upload.partial_files).toBe(0)
@@ -338,7 +329,6 @@ test('a request bound to device and worker grants ends when either scope stops',
   expect(device.owned).toBe(1)
   expect(worker.owned).toBe(1)
 
-  // Stopping the worker scope aborts the request even while the device remains paired.
   grant_end(worker)
   expect(device.live).toBe(true)
   expect(device.owned).toBe(0)
@@ -346,7 +336,6 @@ test('a request bound to device and worker grants ends when either scope stops',
   if (request.live) recorded += 1
   expect(recorded).toBe(0)
 
-  // Stopping the device grant also aborts the request while the worker scope stays live.
   const req_dev = grant_open({ kind: 'worker', id: 'req-dev', time: clock.time })
   const worker2 = grant_open({ kind: 'worker', id: 'direct-2', time: clock.time })
   const dd = grant_own(device, () => grant_end(req_dev))
@@ -360,7 +349,6 @@ test('a request bound to device and worker grants ends when either scope stops',
   expect(worker2.owned).toBe(0)
   expect(req_dev.live).toBe(false)
 
-  // Normal completion detaches cleanly from both parent grants.
   const device2 = grant_open({ kind: 'device', id: 'dev-2', time: clock.time })
   const req2 = grant_open({ kind: 'worker', id: 'req-2', time: clock.time })
   const d1 = grant_own(device2, () => grant_end(req2))
@@ -428,7 +416,6 @@ test('lease expiry between upgrade and open closes synchronously before the time
   const guest = grant_open({ kind: 'guest', id: 'g1', time: clock.time, until_ms: 1_000 })
   expect(clock.pending()).toBe(1)
 
-  // Clock advances past lease end without the due timer having run yet.
   clock.set_now(1_000)
   const closed: number[] = []
   expect(grant_own(guest, () => closed.push(4002))).toBeNull()
@@ -446,7 +433,6 @@ test('a second socket opening after lease end beside a live socket closes both a
   expect(grant_own(guest, () => closed.push('first'))).not.toBeNull()
   expect(closed).toEqual([])
 
-  // Clock passes deadline while first socket is still live and its lease timer has not fired.
   clock.set_now(1_000)
   expect(grant_own(guest, () => closed.push('second'))).toBeNull()
 
@@ -475,7 +461,6 @@ test('an early lease timer after clock setback keeps the grant live and rearms',
   let closed = 0
   expect(grant_own(guest, () => { closed += 1 })).not.toBeNull()
 
-  // Clock was set back: timer fires while now < until_ms.
   clock.set_now(6_000)
   clock.fire_all()
   expect(guest.live).toBe(true)
@@ -508,15 +493,12 @@ test('grant_timer runs while live, cancels on grant_end, and never runs after ex
   expect(ran).toEqual(['two'])
   expect(guest.owned).toBe(0)
 
-  // A timer cleared by grant_end never fires.
   expect(grant_timer(guest, () => ran.push('never'), 100)).not.toBeNull()
   grant_end(guest)
   clock.fire_all()
   expect(ran).toEqual(['two'])
   expect(grant_timer(guest, () => ran.push('late'), 10)).toBeNull()
 
-  // A timer firing after a clock jump past lease end (before the lease timer runs)
-  // ends the grant synchronously instead of running its callback.
   const guest2 = grant_open({ kind: 'guest', id: 'g2', time: clock.time, until_ms: 500 })
   expect(grant_timer(guest2, () => ran.push('expired'), 100)).not.toBeNull()
   clock.set_now(500)
@@ -537,23 +519,19 @@ test('grant_place_take binds session ids to their grant and blocks takeover', ()
   let owner_release: () => void = () => {}
   owner_release = take_ok(places, owner, 'tab-1', () => {
     closed.push('owner-1')
-    // Re-entrant close callback releasing its own prior place must not drop the replacement.
     owner_release()
   })
 
-  // Another grant reusing the same session id is refused and leaves the owner open.
   expect(grant_place_take(places, guest_a, 'tab-1', () => closed.push('guest-a'))).toEqual({
     ok: false, reason: 'taken',
   })
   expect(closed).toEqual([])
   expect(places.total).toBe(1)
 
-  // The owning grant itself can reconnect on the same session id, closing its prior socket.
   const owner_release2 = take_ok(places, owner, 'tab-1', () => closed.push('owner-2'))
   expect(closed).toEqual(['owner-1'])
   expect(places.total).toBe(1)
 
-  // Guest A cannot be evicted by Guest B or by another grant (including owner).
   take_ok(places, guest_a, 'visit-1', () => closed.push('ga-1'))
   expect(grant_place_take(places, guest_b, 'visit-1', () => closed.push('gb-1'))).toEqual({
     ok: false, reason: 'taken',
@@ -564,7 +542,6 @@ test('grant_place_take binds session ids to their grant and blocks takeover', ()
   expect(places.total).toBe(2)
   expect(places.guests).toBe(1)
 
-  // Once released or ended, another grant may claim the freed session id.
   owner_release2()
   expect(places.total).toBe(1)
   const gb_release = take_ok(places, guest_b, 'tab-1', () => closed.push('gb-2'))
@@ -591,18 +568,15 @@ test('guest places share guests_max across guests, leave owner room, and end fre
   take_ok(places, guest_b, 'g-1', () => closed.push('g-1'))
   expect(places.guests).toBe(2)
 
-  // Another distinct guest session is refused across all guests, leaving room for the owner.
   expect(grant_place_take(places, guest_a, 'g-2', () => closed.push('g-2'))).toEqual({
     ok: false, reason: 'full',
   })
   expect(closed).toEqual([])
 
-  // Reconnecting an existing session of the same guest succeeds even at guests_max.
   take_ok(places, guest_a, 'g-0', () => closed.push('g-0-next'))
   expect(closed).toEqual(['g-0'])
   expect(places.guests).toBe(2)
 
-  // Owner fills its reserved places, and any further connection hits total_max.
   const o0 = take_ok(places, owner, 'o-0', () => closed.push('o-0'))
   const o1 = take_ok(places, owner, 'o-1', () => closed.push('o-1'))
   expect(places.total).toBe(4)
@@ -610,7 +584,6 @@ test('guest places share guests_max across guests, leave owner room, and end fre
     ok: false, reason: 'full',
   })
 
-  // Ending each guest grant closes its sockets synchronously and returns its places.
   grant_end(guest_a)
   expect(places.guests).toBe(1)
   expect(places.total).toBe(3)
@@ -619,7 +592,6 @@ test('guest places share guests_max across guests, leave owner room, and end fre
   expect(places.guests).toBe(0)
   expect(places.total).toBe(2)
 
-  // Taking a place on an ended or clock-expired grant closes synchronously and returns ended.
   const late: string[] = []
   expect(grant_place_take(places, guest_a, 'g-late', () => late.push('g-late'))).toEqual({
     ok: false, reason: 'ended',

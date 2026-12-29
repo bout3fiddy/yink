@@ -1,12 +1,6 @@
-// The When sheet says a schedule as one sentence, "Every weekday at 9 am, starting today, with no
-// end.", and each green word opens what sets it: the days painted, a bead on the arc of the day,
-// two weeks of days to start or end on. What each says and where each mark lies, worked out
-// here, pure, so each is tested on its own (workflow_sentence.test.ts).
-
 import { assert } from '../shared/assert'
 import { schedule_times_max } from '../shared/workflow_schedule'
 
-// Monday first, as a week is said; a weekday's number is JavaScript's, Sunday 0.
 export const week_order = [1, 2, 3, 4, 5, 6, 0] as const
 const day_names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -18,8 +12,6 @@ export function day_name(day: number): string {
 const same = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((day) => b.includes(day))
 
-// The days as the sentence's word after "Every": "day", "weekday", "weekend", "Friday",
-// "Monday to Thursday", "Monday, Wednesday and Friday". None chosen, it asks for them.
 export function days_phrase(days: readonly number[]): string {
   const chosen = week_order.filter((day) => days.includes(day))
 
@@ -43,7 +35,6 @@ export function days_phrase(days: readonly number[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-// The days a preset names, for the words under the painted week.
 export const presets = [
   { name: 'Every day', days: [0, 1, 2, 3, 4, 5, 6] },
   { name: 'Weekdays', days: [1, 2, 3, 4, 5] },
@@ -54,8 +45,6 @@ export function preset_chosen(days: readonly number[], preset: readonly number[]
   return same([...new Set(days)], preset)
 }
 
-// Whether a painted day joins the one before it and the one after it in the week, so a run of
-// days is painted as one stroke.
 export function day_joins(
   days: readonly number[],
   day: number,
@@ -66,8 +55,6 @@ export function day_joins(
   return { before: has(at) && has(at - 1), after: has(at) && has(at + 1) }
 }
 
-// The arc of the day: midnight at its left foot, noon at its top, midnight again at its right.
-// A bead on it stops every quarter of an hour, never on the second midnight.
 export const arc = {
   width: 326,
   height: 160,
@@ -87,8 +74,6 @@ export function arc_point(minute: number, radius: number = arc.r): { x: number; 
   }
 }
 
-// The minute a finger at (x, y) on the arc's box points to, to the step. Below the arc's feet it
-// holds to the nearer midnight's end.
 export function arc_minute(x: number, y: number): number {
   assert(Number.isFinite(x) && Number.isFinite(y), 'a point on the arc')
   const angle = Math.atan2(arc.cy - y, x - arc.cx)
@@ -97,7 +82,6 @@ export function arc_minute(x: number, y: number): number {
   return Math.min(last_minute, Math.max(0, Math.round(minute / minute_step) * minute_step))
 }
 
-// How far a finger is from the arc's line, in the arc's own units.
 export function arc_away(x: number, y: number): number {
   assert(Number.isFinite(x) && Number.isFinite(y), 'a point by the arc')
   const on = arc_point(arc_minute(x, y))
@@ -105,7 +89,6 @@ export function arc_away(x: number, y: number): number {
   return y > arc.cy ? Math.hypot(x - on.x, y - on.y) : across
 }
 
-// The time whose bead a finger is on: the nearest within a bead's reach, or none.
 export function bead_at(minutes: readonly number[], x: number, y: number): number | null {
   const far = (minute: number) => {
     const bead = arc_point(minute)
@@ -115,15 +98,12 @@ export function bead_at(minutes: readonly number[], x: number, y: number): numbe
   return near !== undefined && far(near) <= bead_reach ? near : null
 }
 
-// A press this near a bead takes it; this near the line, it adds one; a bead drawn this far off
-// it is dropped.
 const bead_reach = 11
 export const arc_reach = 28
 export const arc_off = 56
 
 const in_order = (minutes: readonly number[]) => [...new Set(minutes)].sort((a, b) => a - b)
 
-// The times with one moved: onto another, it stays where it was, so no time is lost unseen.
 export function time_moved(minutes: readonly number[], from: number, to: number): number[] {
   assert(minutes.includes(from), 'a time moved is one of them')
   return minutes.includes(to) ? [...minutes] : in_order([...minutes.filter((m) => m !== from), to])
@@ -134,7 +114,6 @@ export function time_added(minutes: readonly number[], minute: number): number[]
   return minutes.length >= schedule_times_max ? [...minutes] : in_order([...minutes, minute])
 }
 
-// The last time stays: a schedule has one at least.
 export function time_dropped(minutes: readonly number[], minute: number): number[] {
   return minutes.length === 1 ? [...minutes] : minutes.filter((m) => m !== minute)
 }
@@ -142,7 +121,6 @@ export function time_dropped(minutes: readonly number[], minute: number): number
 const hours_step = 3 * 60
 const hours_from = 6 * 60
 
-// Every few hours: each third hour from the morning to midnight, through a time already set.
 export function every_few_hours(minute: number): number[] {
   assert(minute >= 0 && minute < 24 * 60, 'a time of day')
   const first = minute < hours_from ? minute : hours_from + (minute % hours_step)
@@ -153,14 +131,9 @@ export function every_few_hours(minute: number): number[] {
 const day_ms = 86_400_000
 const first_date_ms = Date.parse('0100-01-01T12:00:00Z')
 const last_date_ms = Date.parse('9999-12-31T12:00:00Z')
-// Earliest Monday in the supported four-digit schedule years (0100-01-01..9999-12-31).
 const first_monday = '0100-01-04'
-// Final supported Monday, matching monday_of('9999-12-31') and the Week-after bound.
 export const last_monday = '9999-12-27'
 
-// A day in the schedule's own form, "2026-12-16", moved some days on, in the calendar's own
-// arithmetic so no change of the clocks moves it. Whole-week steps keep their weekday inside the
-// supported schedule range, and single-day steps hold at its ends.
 export function date_add(date: string, days: number): string {
   assert(/^\d{4}-\d{2}-\d{2}$/u.test(date) && Number.isInteger(days), 'a day and a count')
   let moved_ms = Date.parse(`${date}T12:00:00Z`) + days * day_ms
@@ -182,12 +155,10 @@ export function weekday_of(date: string): number {
   return new Date(`${date}T12:00:00Z`).getUTCDay()
 }
 
-// The Monday that begins the week a day is in.
 export function monday_of(date: string): string {
   return date < first_monday ? first_monday : date_add(date, -((weekday_of(date) + 6) % 7))
 }
 
-// Two weeks from a Monday, a row of seven days each, ending at the last supported schedule day.
 export function fortnight(monday: string): string[][] {
   assert(weekday_of(monday) === 1, 'two weeks begin on a Monday')
   const start_ms = Date.parse(`${monday}T12:00:00Z`)
@@ -203,8 +174,6 @@ export function fortnight(monday: string): string[][] {
   return weeks
 }
 
-// Whether the schedule runs on a day: one of its days, not before today or its first day, and
-// not after its last.
 export function runs_on(
   date: string,
   asked: { days: readonly number[]; from: string | null; until: string | null },
@@ -225,7 +194,6 @@ const month_format = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
 })
 
-// The month two weeks are in, as their head says it, by their first Thursday's.
 export function month_said(monday: string, this_year: number): string {
   const said = month_format.format(Date.parse(`${date_add(monday, 3)}T12:00:00Z`))
   return said.endsWith(String(this_year)) ? said.split(' ')[0]! : said

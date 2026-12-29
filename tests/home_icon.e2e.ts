@@ -1,7 +1,3 @@
-// An icon saved to the home screen holds the addresses its manifest's scope holds, and shows a
-// browser bar on any other. The person's phone showed one: the page had no manifest, so its icon
-// held only the board it was saved from. Each board's address must stay inside the icon's
-// scope, and the icon must open the very page it was saved from, a pairing code with it.
 import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -10,7 +6,6 @@ import { command, start_disposable } from './whiteboard_board'
 
 test.use({ trace: 'off', viewport: { width: 393, height: 852 }, hasTouch: true })
 
-// The manifest spec's own test: same origin, and the path begins with the scope's path.
 function within(scope: URL, address: URL): boolean {
   return scope.origin === address.origin && address.pathname.startsWith(scope.pathname)
 }
@@ -36,7 +31,6 @@ test('every board is inside the scope of an icon saved from any board', async ({
     const manifest = (await response.json()) as Record<string, unknown>
     expect(manifest.display).toBe('standalone')
 
-    // No start_url: the icon opens the address it was saved from, code and all.
     expect(manifest.start_url).toBeUndefined()
     expect(typeof manifest.scope).toBe('string')
     const scope = new URL(String(manifest.scope), href)
@@ -58,9 +52,6 @@ test('every board is inside the scope of an icon saved from any board', async ({
   }
 })
 
-// Through the handshake server every request needs the device's cookie, and iOS fetches a Home Screen icon
-// without it: the icon came back refused and iOS drew the title's first letter, a "B". The icons
-// are in the page itself, so saving one asks for nothing; the manifest is fetched with the cookie.
 test('the icons a home screen saves are in the page, need no request, and say Yink', async ({ page }) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-icon-e2e-')))
 
@@ -85,7 +76,6 @@ test('the icons a home screen saves are in the page, need no request, and say Yi
     const manifest = page.locator('link[rel="manifest"]')
     expect(await manifest.getAttribute('crossorigin')).toBe('use-credentials')
 
-    // The iOS title and manifest agree on the Home Screen name.
     const title = page.locator('meta[name="apple-mobile-web-app-title"]')
     expect(await title.getAttribute('content')).toBe('Yink')
     const href = await manifest.evaluate((element) => (element as HTMLLinkElement).href)

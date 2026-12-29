@@ -1,7 +1,3 @@
-// The proposal reader against inputs that are too large, never end, grow while they are read,
-// or are not files at all. Each must be refused after a bounded amount of reading, which the
-// tests measure by counting what the reader asked its source for.
-
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -24,7 +20,6 @@ afterEach(() => {
   }
 })
 
-// A source of `total` bytes, handed out at most `chunk` at a time, that counts what was taken.
 function source_counting(total: number, chunk: number) {
   const taken = { bytes_count: 0, calls_count: 0 }
   const fill = (target: Uint8Array, offset: number): number => {
@@ -58,7 +53,6 @@ test('a source that never ends, like a growing file, is cut off one byte past th
   expect(endless.taken.bytes_count).toBe(limit + 1)
   expect(endless.taken.calls_count).toBe(Math.ceil((limit + 1) / 4096))
 
-  // Even a source that trickles one byte at a time ends after limit + 1 reads.
   const trickle = source_counting(Number.MAX_SAFE_INTEGER, 1)
   expect(chunks_read_bounded(trickle.fill, 1000)).toEqual({ kind: 'too_large' })
   expect(trickle.taken.calls_count).toBe(1001)
@@ -80,7 +74,6 @@ test('a file is read up to the limit, and a larger one is refused by its size al
   fs.writeFileSync(over, new Uint8Array(limit + 1).fill(0x20))
   expect(file_read_bounded(over, limit)).toEqual({ kind: 'too_large' })
 
-  // A sparse gigabyte: refused at once, with nothing of that size read or allocated.
   const huge = path.join(directory, 'huge.json')
   fs.writeFileSync(huge, '')
   fs.truncateSync(huge, 1024 * 1024 * 1024)
@@ -96,12 +89,10 @@ test('what is not a regular file is refused without being read', () => {
   })
   expect(file_read_bounded(directory, limit)).toEqual({ kind: 'unreadable' })
 
-  // A device that never ends. Reading it to the end would never return.
   if (fs.existsSync('/dev/zero')) {
     expect(file_read_bounded('/dev/zero', limit)).toEqual({ kind: 'unreadable' })
   }
 
-  // A named pipe with no writer. Opening it the ordinary way would wait for one forever.
   const pipe = path.join(directory, 'pipe')
   const made = Bun.spawnSync(['mkfifo', pipe])
 
@@ -112,7 +103,6 @@ test('what is not a regular file is refused without being read', () => {
   }
 })
 
-// A stream that keeps its end open and sends `chunk` bytes whenever it is asked.
 function stream_endless(chunk: number) {
   const sent = { bytes_count: 0, cancelled: false }
   const stream = new ReadableStream<Uint8Array>(
@@ -136,11 +126,9 @@ test('a stream left open is refused and cancelled as soon as it passes the limit
   expect(await stream_read_bounded(stream, limit)).toEqual({ kind: 'too_large' })
   expect(sent.cancelled).toBe(true)
 
-  // No more was pulled than the chunk that crossed the limit.
   expect(sent.bytes_count).toBeGreaterThan(limit)
   expect(sent.bytes_count).toBeLessThanOrEqual(limit + chunk)
 
-  // One chunk larger than the whole limit is refused without being copied.
   const big = stream_endless(3 * 1024 * 1024)
   expect(await stream_read_bounded(big.stream, limit)).toEqual({ kind: 'too_large' })
   expect(big.sent.bytes_count).toBe(3 * 1024 * 1024)

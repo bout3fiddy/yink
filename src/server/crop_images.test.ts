@@ -109,7 +109,6 @@ test('a GIF named is taken as its picture, whole or named, and once', async () =
   gif_sheets.hold({ name: picture_name(png), png, width, height })
   const sent = await (await visit('event/crop', named)).json()
   expect(sent.crop).toMatchObject({ session, width, height })
-  // Sent again after a restart, whole: the same message.
   expect(await (await visit('event/crop', body)).json()).toEqual(sent)
 
   for (const crop of [{ session }, { session, held: 7 }, { session, giphy: { id: '../x' } }]) {
@@ -296,7 +295,6 @@ test('damaged or missing pixels stop recovery without a words-only replay', asyn
 
 test('crop byte quota rejects before commit and terminal cleanup returns capacity', async () => {
   const { body, visit, events, session, registry, disk } = setup()
-  // Noise, so each picture is close to the most its bytes may be: three fill the quota.
   const crop = { width: 500, height: 500, png: fixture_png(500, 17), session }
   const post = (i: number) =>
     visit('event/crop', {
@@ -321,8 +319,6 @@ test('crop byte quota rejects before commit and terminal cleanup returns capacit
   registry.close()
 })
 
-// WebKit's canvas encoder writes `sRGB` and `eXIf` before the pixels. The board refused every
-// crop from an iPad for the `eXIf`; the page now sends the size and the pixels alone.
 test('a crop as WebKit encodes it is accepted once only its pixels are sent', () => {
   const session = 'a'.repeat(16)
   const plain = Buffer.from(fixture_png(4, 7), 'base64')
@@ -345,7 +341,6 @@ test('a crop as WebKit encodes it is accepted once only its pixels are sent', ()
   expect(Buffer.from(pixels!).equals(plain)).toBe(true)
   expect(crop_decode(draft(pixels!), session)?.ref.bytes).toBe(plain.length)
 
-  // Not a PNG, cut short, or with bytes after its end: nothing is sent in its place.
   expect(png_pixels_only(webkit.subarray(1))).toBeNull()
   expect(png_pixels_only(webkit.subarray(0, webkit.length - 5))).toBeNull()
   expect(png_pixels_only(Buffer.concat([webkit, chunk('IDAT', Buffer.alloc(1))]))).toBeNull()
@@ -374,8 +369,6 @@ for (const route of ['event/crop', 'event/voice']) {
   })
 }
 
-// A recording with the picture it is about: one request, both served to its agent, both kept
-// across a restart, both gone when it is answered. A bad picture refuses the whole request.
 test('a recording carries one picture beside it, as one request', async () => {
   const { session, body, visit, events, disk } = setup()
   const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 1)])
@@ -411,7 +404,6 @@ test('a recording carries one picture beside it, as one request', async () => {
 const sha256 = (png: string) =>
   new Bun.CryptoHasher('sha256').update(Buffer.from(png, 'base64')).digest('hex')
 
-// The journal as it is on disk, and the same journal with its kept pictures changed.
 function journal_with(disk: { read(name: 'events.state'): Uint8Array | null }) {
   const envelope = envelope_decode(disk.read('events.state')!, 'events')
 
@@ -459,8 +451,6 @@ test('a message with too many, torn or foreign pictures is refused whole', async
   registry.close()
 })
 
-// Three pictures on one message: one request, each picture served whole to the agent that
-// has it, by its place, all kept across a restart and all gone when the request ends.
 test('several pictures go as one request and are fetched by their place', async () => {
   const { session, body, visit, events, disk, binding, registry } = setup()
   const pngs = [body.crop.png, fixture_png(3, 2), fixture_png(4, 3)]
@@ -575,8 +565,6 @@ test('a journal missing one of several pictures, or with two swapped, is refused
   registry.destroy()
 })
 
-// A message at its fullest. Places run to two digits: the tenth has its own key and is the
-// one served for it, never the first's, and an eleventh picture refuses the whole message.
 test('ten pictures go as one request, and an eleventh is refused with nothing kept', async () => {
   const { session, body, visit, events, disk, registry } = setup()
   const picture = (seed: number) => ({ session, width: 2, height: 2, png: fixture_png(2, seed) })
@@ -611,8 +599,6 @@ test('ten pictures go as one request, and an eleventh is refused with nothing ke
   registry.close()
 })
 
-// Noise, so each picture is close to the most its bytes may be. A message's pictures share
-// room for two of them; with a recording that is the whole of what may wait at once.
 test('the pictures of one message are bounded together, both sides of the limit', async () => {
   const { body, visit, disk, session, registry, events } = setup()
   const large = (seed: number) => ({
@@ -628,8 +614,6 @@ test('the pictures of one message are bounded together, both sides of the limit'
   const voice = { session, type: 'audio/webm', seconds: 2.5, audio: audio.toString('base64') }
   const three = { ...body, crop: first, crops: [second, large(19)] }
 
-  // Without a recording the body itself is too long to be read; with one, it is read and
-  // the pictures are counted.
   for (const [action, sent, code] of [
     ['event/crop', three, 'too_large'],
     ['event/voice', { ...three, voice }, 'pictures_too_large'],

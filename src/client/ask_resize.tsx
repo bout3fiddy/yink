@@ -1,6 +1,3 @@
-// The side panel's left edge (home_work.css): dragged or stepped with the keys, it sets the
-// panel's width in --ask-width on the shell and remembers the preference on this device. Only
-// mounted while the sheet stands at the side (ask_side_query).
 import {
   useLayoutEffect,
   useRef,

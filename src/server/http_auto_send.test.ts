@@ -1,8 +1,3 @@
-// A POST to /api/autosend whose body is not a page's sound is the caller's own mistake, answered
-// 400 with what to send: never the 503 that says the models are starting. With AUTO_SEND_PORT=0
-// no models run at all here, so a body that is right still finds them away.
-// Method: drive `auto_send_route` itself, with no worker to reach.
-
 import { expect, test } from 'bun:test'
 import { auto_send_path, auto_send_route } from './http_auto_send'
 import { time_real } from '../shared/time'

@@ -1,9 +1,3 @@
-// A voice message heard while it is recorded. The chat's microphone sends its sound here a
-// second at a time as the person speaks; an agent's listener is handed the recording as it
-// grows, and its transcriber hears each stretch between pauses once, so that at Send only the
-// last words are new. The message itself is sent as always, whole, and names the draft its
-// sound came in as. The board hears nothing, and keeps the sound in memory for a few minutes.
-
 import { wait_for_change } from './http_wait'
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
@@ -24,7 +18,6 @@ export const early_drafts_max = 4
 export const early_retired_max = 4096
 export const early_watchers_max = 64
 export const early_kept_ms = 10 * 60_000
-// A piece a second, and a few to spare for a recorder that sends them sooner.
 export const early_pieces_max = voice_seconds_max + 8
 
 type Draft = { id: string; type: VoiceType; parts: Uint8Array[]; bytes: number; at_ms: number }
@@ -37,17 +30,13 @@ export type EarlySound = {
 }
 
 export class VoiceEarly {
-  // Oldest first: a draft that grows moves to the end.
   private readonly drafts = new Map<string, Draft>()
-  // Drafts retired by a sent message, so a late first piece cannot bring one back.
   private readonly retired = new Map<string, number>()
   private retired_until = Number.NEGATIVE_INFINITY
   private readonly watchers = new Set<() => void>()
 
   constructor(private readonly elapsed_ms: () => number) {}
 
-  // Piece `n` of a draft, counted from nought. The first names the container; each after
-  // follows the last kept.
   put(id: string, n: number, bytes: Uint8Array): EarlyOutcome {
     assert(bytes instanceof Uint8Array, 'a piece is bytes')
 
@@ -84,7 +73,6 @@ export class VoiceEarly {
     return 'kept'
   }
 
-  // The newest draft, whole so far, unless the asker has heard it as far as it goes.
   hear(heard_id: string | null, heard_pieces: number): EarlySound | null {
     assert(Number.isSafeInteger(heard_pieces) && heard_pieces >= 0, 'pieces are counted')
     this.expire()
@@ -106,7 +94,6 @@ export class VoiceEarly {
     return { id: newest.id, type: newest.type, pieces: newest.parts.length, bytes }
   }
 
-  // Lets a draft go once its message is sent: what comes of it after is not kept.
   forget(id: string): void {
     assert(voice_early_pattern.test(id), 'a draft is named')
     this.expire()
@@ -120,7 +107,6 @@ export class VoiceEarly {
     assert(!this.drafts.has(id) && this.retired.size <= early_retired_max, 'the draft is retired')
   }
 
-  // Calls `changed` when a draft grows, until the returned function is called.
   watch(changed: () => void): (() => void) | null {
     assert(this.watchers.size <= early_watchers_max, 'few listeners wait on a board')
     if (this.watchers.size >= early_watchers_max) return null
@@ -143,7 +129,6 @@ export class VoiceEarly {
   }
 }
 
-// A page gives the board a piece of what is being recorded.
 export async function early_page_route(
   board: Board,
   request: Request,
@@ -178,8 +163,6 @@ export async function early_page_route(
     : json_error(outcome === 'invalid' ? 400 : 409, `early_${outcome}`, 'Piece not kept.')
 }
 
-// The listener asks for the recording as it has grown since it last heard it, and is held
-// until it grows. No content means nothing new.
 export async function early_host_route(board: Board, url: URL, request: Request) {
   assert(board.early instanceof VoiceEarly, 'a board keeps early sound')
   const heard_id = url.searchParams.get('draft')

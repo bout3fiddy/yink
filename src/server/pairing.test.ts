@@ -1,6 +1,3 @@
-// Nobody can point an iPad at a test run, so the QR code is checked the way a camera would
-// check it: rasterise it and hand the pixels to an independent decoder.
-
 import fs from 'node:fs'
 import { beforeEach, expect, test } from 'bun:test'
 import jsQR from 'jsqr'
@@ -92,7 +89,6 @@ test('the terminal rendering covers every module row, with a quiet zone', () => 
   const size = pairing.modules.length + quiet_zone_modules * 2
   expect(lines).toHaveLength(Math.ceil(size / 2))
 
-  // The first two terminal lines are the top quiet zone: four blank module rows.
   expect(lines[0]).toBe(`  \x1b[30;47m${' '.repeat(size)}\x1b[0m`)
   expect(lines[1]).toBe(lines[0] as string)
 })
@@ -107,10 +103,8 @@ const tail_ip = '100.70.1.2'
 const qr = { 'x-board-stage': 'browser-qr' }
 type Sheet = Pairing & { local?: Pairing }
 
-// Each test starts with no device paired.
 beforeEach(() => agents_serve(Devices.open(new SimulatedDisk())))
 
-// A stage QR is the board's draw link and a code that pairs the device scanning it.
 function code_of(url: string): string {
   const code = new URL(url).searchParams.get('device')
   if (code === null || !/^[0-9a-f]{32}$/.test(code)) throw new Error(`No pairing code: ${url}`)
@@ -119,7 +113,6 @@ function code_of(url: string): string {
 
 const plain = (url: string) => url.split('?')[0]!
 
-// The cookie a page sets when its code pairs it, as the browser would send it back.
 function cookie_of(response: Response): string {
   const set = response.headers.get('set-cookie') ?? ''
   const pair = set.split(';')[0]!
@@ -157,7 +150,6 @@ async function stage_fixture(
     },
   })
   const origin = `${front.tls ? 'https' : 'http'}://127.0.0.1:${server.port}`
-  // The test certificates are self-signed: this client takes them as they are.
   const get = (route: string, headers?: Record<string, string>) =>
     fetch(origin + route, { headers, tls: { rejectUnauthorized: false } })
   const sheet = async (headers: Record<string, string> = qr, session = id) => {
@@ -180,8 +172,6 @@ async function stage_fixture(
   }
 }
 
-// A code pairs the browser, and an icon saved from it, then is spent: a further device
-// scanning the same picture is asked to pair. The first device's cookie comes back.
 async function code_spent(
   board: Awaited<ReturnType<typeof stage_fixture>>,
   address: string,
@@ -206,7 +196,6 @@ async function code_spent(
   return cookie
 }
 
-// The paired device reads this board's chat on either address, and nothing of a host's.
 async function paired_reads(
   board: Awaited<ReturnType<typeof stage_fixture>>,
   addresses: string[],
@@ -254,8 +243,6 @@ test('both QR addresses scan to the board link, and pair the one device that sca
 
     if (!sheet.local) throw new Error('Missing local alternative.')
 
-    // The QR leads to the pen's Home, on no board: the device pairs with the Mac. Until
-    // 2026-12-09 it led to the board on the Mac's screen, and the person asked for Home.
     const route = '/'
     const code = code_of(sheet.url)
 
@@ -263,7 +250,6 @@ test('both QR addresses scan to the board link, and pair the one device that sca
       [sheet, tail_ip],
       [sheet.local, 'mac.local'],
     ] as const) {
-      // The address a person could type, and one code both networks' QRs share.
       expect(pair.url).toBe(`http://${host}:${board.port}${route}?device=${code}`)
       expect(decode(pair)).toBe(pair.url)
       expect(Object.keys(pair).sort()).toEqual(
@@ -271,7 +257,6 @@ test('both QR addresses scan to the board link, and pair the one device that sca
       )
     }
 
-    // Address the actual listener over loopback, as if our synthetic host resolved there.
     const scanned = new URL(decode(sheet)!)
     const host = { host: scanned.host }
     const stranger = await board.get(route, host)
@@ -316,7 +301,6 @@ test('public requests cannot probe the tailnet; a loopback listener stays local'
       expect(decode(pair) === pair.url).toBe(true)
     }
 
-    // A visitor from another address is not even shown a QR until it pairs.
     const remote = await board.get(`/api/pairing?session=${board.id}`, {
       ...qr,
       host: `${tail_ip}:${board.port}`,
@@ -325,7 +309,6 @@ test('public requests cannot probe the tailnet; a loopback listener stays local'
     expect(await remote.text()).not.toContain('device=')
     expect(probes).toBe(0)
 
-    // Showing the QR writes nothing, so even a page of another generation may read it.
     const stale = await board.get(`/api/pairing?session=${board.id}`, {
       ...qr,
       'x-board-generation': `n1-${'7'.repeat(32)}`,
@@ -370,13 +353,11 @@ test('the board link reads and sends chat; even on loopback it cannot act as hos
     const chat = await (await call(route('chat'))).json()
     expect(chat.items.map((item: { text: string }) => item.text)).toEqual([words.text])
 
-    // Each board's chat is its own; another origin and an unlinked board are refused.
     expect((await (await call(route('chat', other))).json()).items).toEqual([])
     expect((await call(route('chat'), 'GET', 'http://elsewhere')).status).toBe(403)
     expect((await call(route('event/v2'), 'POST', 'http://elsewhere', words)).status).toBe(403)
     expect((await call(route('chat', 'default'))).status).toBe(403)
 
-    // No host operation, and no retired pairing route, answers a visitor or hands out a token.
     for (const action of ['link', 'inspect', 'attach', 'ack', 'native/edit', 'enroll', 'forget']) {
       const refused = await call(route(action), 'POST', undefined, {})
       expect(refused.status, action).toBe(403)
@@ -437,8 +418,6 @@ test('removing the board during a probe issues neither QR', async () => {
   }
 })
 
-// tldraw's trial ended on 2026-12-16 under a board that had started with it, and in every shell
-// that had read it: from then on a paired device's page carries ours, while the board runs.
 test("a key of the person's own that has ended gives way to ours on the page", async () => {
   const key = (day: string) => `tldraw-test/${btoa(JSON.stringify(['t', ['*'], 16, day]))}.c2ln`
   const secure_origin = async () => 'https://mac-mini.tail1234.ts.net'
@@ -480,10 +459,8 @@ test('with a licence key the QR is https, and only that page carries the key', a
     expect(decode(sheet)).toBe(sheet.url)
     expect(sheet.local?.url.startsWith('http://')).toBe(true)
 
-    // Without a key the canvas would be blank over https, so that address is not offered.
     expect((await bare.sheet()).url.startsWith('http://')).toBe(true)
 
-    // Over https the cookie is the __Host- one, which only a secure page can have set.
     const page = `/s/${licensed.id}`
     const opened = await licensed.get(`${page}?device=${code}`, fronted)
     const cookie = cookie_of(opened)
@@ -494,7 +471,6 @@ test('with a licence key the QR is https, and only that page carries the key', a
       `data-canvas-license="${key}"`,
     )
 
-    // Not to a plain-http visitor, a status reader, or anything else the board answers.
     for (const route of [page, `/s/${licensed.id}`, `/api/status?session=${licensed.id}`]) {
       expect(await (await licensed.get(route)).text()).not.toContain(key)
     }
@@ -508,7 +484,6 @@ test('with a licence key the QR is https, and only that page carries the key', a
       expect(await response.text()).not.toContain(key)
     }
 
-    // A page that has not paired is shown how to, and never the key.
     expect(await (await licensed.get(page, fronted)).text()).not.toContain(key)
     const unkeyed = await bare.get(`/s/${bare.id}`, { ...fronted, cookie })
     expect(await unkeyed.text()).not.toContain('license')
@@ -535,7 +510,6 @@ test('with a handshake server the QR uses it first, and https pages carry the ke
   })
 
   try {
-    // The handshake server comes before a Tailscale front: the iPad needs nothing installed.
     const sheet = await plain.sheet()
     const code = code_of(sheet.url)
     expect(sheet.url).toBe(`${handshake_origin()}/?device=${code}`)
@@ -543,7 +517,6 @@ test('with a handshake server the QR uses it first, and https pages carry the ke
     expect(sheet.local?.url.startsWith('http://')).toBe(true)
     expect((await keyless.sheet()).url.startsWith('http://')).toBe(true)
 
-    // Over https the page carries the key; over plain http it does not.
     const page = `/s/${secure.id}`
     expect(await (await secure.get(page)).text()).toContain(`data-canvas-license="${key}"`)
     expect(await (await plain.get(`/s/${plain.id}`)).text()).not.toContain(key)

@@ -1,8 +1,3 @@
-// Generic read-only SQLite feed manager.
-// External CLIs write rows to `<feeds_dir>/<name>.sqlite` (WAL mode). Yink opens each
-// database strictly read-only, watches WAL/file updates via `feed_fs`, checks
-// PRAGMA data_version, and fans out tiny `{ feed, rev, updated_ms }` pings over SSE.
-
 import path from 'node:path'
 import {
   feed_dir_ensure,
@@ -60,7 +55,6 @@ function close_db(handle: FeedHandle): void {
   try {
     handle.db.close()
   } catch {
-    // Ignore close errors on replaced files.
   }
   handle.db = null
   assert(handle.db === null, 'db reference cleared after close')
@@ -253,8 +247,6 @@ export class SqliteFeedStore {
     assert(this.debounce !== null, 'debounce timer armed')
   }
 
-  // Light safety-net check every 1.5s only while SSE clients are subscribed, catching WAL
-  // writes on macOS that do not emit a directory mtime event.
   private ensure_sweep(): void {
     assert(!this.closed, 'sweep only arms while open')
     if (this.sweep_timer !== null) return

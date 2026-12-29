@@ -47,7 +47,6 @@ test('claims are rate-limited per IPv4 address or IPv6 /64', async () => {
   expect((await book.post('/claim', {})).status).toBe(429)
   expect((await book.post('/claim', {}, '192.0.2.2')).status).toBe(200)
 
-  // Every address of one IPv6 /64 is one claimant.
   for (let i = 1; i <= 10; i++) {
     expect((await book.post('/claim', {}, `2001:db8:a:b::${i.toString(16)}`)).status).toBe(200)
   }
@@ -73,7 +72,6 @@ test('a computer gets one handshake server with its secret; no one else finds it
   expect(handshake).toMatch(/^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/)
   expect((await book.post('/door', { name, secret })).body.door).toBe(handshake)
 
-  // The handshake server's entry holds the secret's digest, never the secret.
   const label = handshake.split('.')[0]!
   const entry = JSON.parse(book.kv.get(`door:${label}`)!)
   expect(entry.secret_sha256).toMatch(/^[0-9a-f]{64}$/)
@@ -128,7 +126,6 @@ test('concurrent or interrupted /door lookups converge on one handshake server',
   expect([one.status, two.status]).toEqual([200, 200])
   expect(one.body.door).toBe(two.body.door)
 
-  // A partial write (door: stored before door_of:) still recovers the same door without 503.
   const id_label = (identity.name as string).split('.')[0]!
   const door_label = (one.body.door as string).split('.')[0]!
   kv.delete(`door_of:${id_label}`)
@@ -137,7 +134,6 @@ test('concurrent or interrupted /door lookups converge on one handshake server',
   expect(recovered.body.door).toBe(one.body.door)
   expect(kv.get(`door_of:${id_label}`)).toBe(door_label)
 
-  // If another identity already holds that door slot, it steps to the next deterministic slot.
   kv.delete(`door_of:${id_label}`)
   kv.set(`door:${door_label}`, JSON.stringify({ secret_sha256: '0'.repeat(64), name: 'other' }))
   const moved = await post('/door', identity)

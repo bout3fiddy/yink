@@ -1,8 +1,3 @@
-// An agent has a right on its board and can ask the board whatever a program can. Here one sends
-// all that the person sent in the run, each kind once, with its own right and words of its own.
-// What the board takes of it is said everywhere to be an agent's, and none of it is taken for the
-// person's word (steps/requests/makers.ts, agents/senders.ts).
-
 import type { Agent } from '../../agents/ledger'
 import { shuffled } from '../../outside/chance'
 import type { Prng } from '../../prng'
@@ -19,7 +14,6 @@ const kinds_max = 25
 const own_headers = /^(authorization|x-board-.*)$/
 const tries_max = 4
 
-// With what an agent shows that it is one, as its programs do.
 const right_of = (world: World, { person }: Agent): Record<string, string> | null => {
   const one = [...world.asked].reverse().find(({ by, headers }) =>
     by === person && headers.authorization !== undefined)
@@ -28,12 +22,10 @@ const right_of = (world: World, { person }: Agent): Record<string, string> | nul
 }
 
 const board_id = /\b[0-9a-f]{16}\b/g
-// An agent works on one board. What is about none, or about all, is not asked with its right.
 const names_board = ({ path, body }: Recorded): boolean =>
   /[0-9a-f]{16}/.test(path) ||
     /"(session|board)":"[0-9a-f]{16}"/.test(Buffer.from(body!).toString())
 
-// The same about the agent's own board, by the agent.
 function as_theirs(
   asked: Recorded, agent: Agent, right: Record<string, string>, boards: ReadonlySet<string>,
 ): Recorded {
@@ -58,7 +50,6 @@ function kinds_of_you(world: World): Recorded[] {
   return [...kinds.values()]
 }
 
-// What was spoken on another board cannot be said in other words: it would be new to this one.
 const spoken_elsewhere = ({ path, body }: Recorded, board: string): boolean =>
   Buffer.from(body!).includes('"audio":"') && !path.includes(board)
 

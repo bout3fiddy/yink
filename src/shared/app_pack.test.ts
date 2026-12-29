@@ -1,6 +1,3 @@
-// The app as the handshake server knows it: one id for the same files however a build lists them, a
-// pack that reads back as exactly what was packed, and nothing else read as a pack.
-
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { app_files, app_id, app_pack_decode, app_pack_encode, app_type } from './app_pack'
@@ -24,7 +21,6 @@ test('an app is known by its files alone, as sha256sum lists them', async () => 
     .join('')
   expect(await app_id(files)).toBe(createHash('sha256').update(listing).digest('hex'))
 
-  // The compressed copies a build keeps beside its files, and hidden files, are not the app.
   const more = built([
     ['/icon.svg', '<svg/>'],
     ['/assets/index-a1.js', 'console.log(1)'],

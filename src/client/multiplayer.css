@@ -1,9 +1,3 @@
-/* Guests, in the board's own look: a guest is slate where an agent is amber, and the owner's
-   words stay green. Corners turn a little, never round, but for discs (2026-12-12). Every type
-   size comes from type.css and every button from buttons.css. The approved Paper design
-   "Redesign, gently rounded (12 Dec)". */
-
-/* A guest's initial in a slate disc. */
 .mp-disc {
   display: inline-grid;
   flex: none;
@@ -39,8 +33,6 @@
   font: var(--text-small);
 }
 
-/* Who is knocking or here, at the top of the board while the chat is put away. */
-/* It is a stone of the board's top row, the height and shape of Chat beside it. */
 .mp-pill {
   position: fixed;
   top: var(--edge);
@@ -57,15 +49,11 @@
   box-shadow: var(--lift-near);
 }
 
-/* Under the chat, it waits until the chat has come in over it, and is there again at once as the
-   chat starts to go. */
 .board[data-chat='true'] .mp-pill {
   visibility: hidden;
   transition: visibility 0s var(--open);
 }
 
-/* On a phone the top row is full: the stone stands under Chat, its disc alone, the words said
-   to a reader. */
 @media (max-width: 720px) {
   .mp-pill {
     top: calc(env(safe-area-inset-top) + var(--edge) + var(--module) + 8px);
@@ -84,7 +72,6 @@
   }
 }
 
-/* The invite: the code at one side, the people at the other. */
 .rail__confirm.mp-invite {
   width: min(46rem, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -122,7 +109,6 @@
   border-right: var(--stroke-hair) solid var(--rule);
 }
 
-/* The code, or the words that wait for it, grows to its height across the whole side. */
 .mp-invite__code > .grow {
   align-self: stretch;
   text-align: center;
@@ -134,7 +120,6 @@
   grid-area: people;
 }
 
-/* Who knocks and who is in, and the foot: the column grows as they come and go. */
 .mp-invite__people > .grow > .grow__in {
   gap: 12px;
 }
@@ -159,7 +144,6 @@
   width: 100%;
 }
 
-/* The code stands square in white, inside four green crop marks. */
 .mp-code__frame {
   position: relative;
   box-sizing: border-box;
@@ -228,7 +212,6 @@
   background: var(--rule);
 }
 
-/* It empties from the right, a tick at a time, smoothly where the reader lets things move. */
 .mp-time__bar > span {
   display: block;
   height: 100%;
@@ -323,7 +306,6 @@
   }
 }
 
-/* Who is here, under the chat's head in every chat. */
 .mp-line {
   display: flex;
   flex: none;
@@ -357,7 +339,6 @@
   white-space: nowrap;
 }
 
-/* The people's chat: the others' words on the blotter under their names. */
 .mp-people-disc {
   background: var(--guest);
 }
@@ -437,8 +418,6 @@
   font: var(--text-small);
 }
 
-/* A guest's words for an agent, waiting in the agent's chat: the guest's own slate message,
-   frozen as sent, and what the owner can do with it. */
 .mp-asks {
   gap: 16px;
   margin: 16px auto 0;
@@ -512,7 +491,6 @@
   gap: 4px 20px;
 }
 
-/* The door: the brand, the board's name in the middle, and the cast about it. */
 .mp-door {
   position: relative;
   display: grid;
@@ -616,7 +594,6 @@
   font: var(--text-label);
 }
 
-/* One line to write on, the way in standing on it. */
 .mp-door__line {
   display: flex;
   align-items: center;
@@ -688,7 +665,6 @@
   width: clamp(120px, 20vw, 250px);
 }
 
-/* The guest's board: the app's own board, with a bar that says whose it is. */
 .mp-guest-bar {
   position: absolute;
   top: calc(env(safe-area-inset-top) + var(--edge));
@@ -732,7 +708,6 @@
   cursor: default;
 }
 
-/* Settings: the owner's name as guests will see it. */
 .settings__seen {
   display: flex;
   align-items: center;

@@ -1,6 +1,3 @@
-// Every push runs all units, typechecking and the build. Only changes to known
-// independent inputs can narrow a branch. Main reuses verified branch Linux runs
-// for the exact commit and base, and otherwise runs everything.
 import {
   branch_changes, branch_linux_run, is_ancestor, main_base, main_passed, type Change,
   type VerifiedRun,
@@ -26,8 +23,6 @@ const journey = /^tests\/([a-z0-9_]+)\.e2e\.ts$/
 const separate = new Set(['board_latency', 'drawer_timing', 'paired_open'])
 const focused_max = 4
 
-// Code under client/ can also run without a screen. Keep what the command line, handshake
-// and workers use on the full path. The unit job checks this against their bundles.
 const integration = new Set([
   'drawing_uploader', 'native_local_history', 'page_generation', 'page_hold', 'native_timeline',
   'native_history_flow', 'native_history', 'sync_resume', 'sync_join', 'sync_inbox',
@@ -35,8 +30,6 @@ const integration = new Set([
 ])
 const client = /^src\/client\/([a-z0-9_]+)\.(ts|tsx|css)$/
 
-// The focused machines have the site's Chromium setup. Media, benchmarks,
-// shared fixtures and any change to discovery need the regular machines.
 export function candidate(changes: Change[] | null): Plan {
   if (!changes?.length) return full('no reliable diff')
   const files = new Set<string>()
@@ -68,8 +61,6 @@ export function candidate(changes: Change[] | null): Plan {
     : { scope: 'unit', journeys, reason: 'only words or unit tests' }
 }
 
-// Keep a stale branch or missing run history from certifying partial work.
-// A deployment or manual rerun with the same SHA does not count as a push.
 export function branch_plan(
   base: string, proposal: Plan, fork = main_base, passed = main_passed,
 ): Plan {
@@ -78,8 +69,6 @@ export function branch_plan(
   return proposal
 }
 
-// Fast-forwarding a passing branch onto main skips redundant Linux jobs when
-// the branch already passed against the exact previous main commit.
 export function main_plan(
   sha: string,
   before: string,

@@ -1,9 +1,3 @@
-// The landing page at yink.app, served from site/ as `bun run build:site` lays it out, on a
-// phone and on the iPad. It goes from the opening and its film straight to the way to get it, a
-// hello on X, and the footer. Its closing title once ran wider than a phone and widened the whole
-// page; it now breaks after its hyphen. The opening's board plays a short loop of the film,
-// silent; Play shows the whole film, with sound.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -55,7 +49,6 @@ async function serve(root = site): Promise<{ origin: string; close: () => Promis
   }
 }
 
-// The page once its opening has risen into place: the line under the title slides up as it comes in.
 async function visit(page: Page, origin: string, errors: string[]) {
   page.on('pageerror', (error) => errors.push(String(error)))
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort())
@@ -108,14 +101,12 @@ for (const [name, width, height] of [
         expect(wide.page).toBe(wide.view)
         expect(wide.title).toBeLessThanOrEqual(wide.view)
 
-        // After the opening and its film, the page goes straight to the way to get it, and a hello.
         const parts = await page.locator('main > section').evaluateAll((all) => all.map((one) => one.className))
         expect(parts).toEqual(['hello wrap', 'bye wrap', 'hi wrap'])
         const x = 'https://x.com/fiddyresearch'
         await expect(page.getByRole('link', { name: 'Say hi on X' })).toHaveAttribute('href', x)
         await expect(page.getByRole('link', { name: 'Say hi to @fiddyresearch on X' })).toHaveAttribute('href', x)
         await expect(page.getByRole('link', { name: '@fiddyresearch on X', exact: true })).toHaveAttribute('href', x)
-        // Not on X: the address, with its paper plane and the plane's trail, keeps to the screen too.
         await expect(page.getByRole('link', { name: 'nanda.swadhin@gmail.com', exact: true })).toHaveAttribute(
           'href', /^mailto:nanda\.swadhin@gmail\.com\?/,
         )
@@ -130,7 +121,6 @@ for (const [name, width, height] of [
           expect(hello.right).toBeLessThanOrEqual(wide.view)
         }
 
-        // The doodle's figures answer a key as they answer a tap.
         await page.evaluate(() => scrollTo(0, 0))
         const cat = page.getByRole('button', { name: 'Poke the cat' })
         await cat.focus()
@@ -145,12 +135,6 @@ for (const [name, width, height] of [
   })
 }
 
-// The opening title's least size once fitted only the page's own font on a phone 390 wide: in
-// the wider font a Linux computer falls back to, and on any narrower phone, its ring ran past
-// the edge and widened the whole page. It is set as small as keeps it on the screen, here in the
-// font the page falls back to, its own not loaded. Found beside it: the row of two buttons at
-// the foot did the same on screens 641 to 779 wide, and on a phone 320 wide, in Linux's wider
-// font, the name at the foot and the nav's pill did too.
 test.describe('on a small phone', () => {
   test.use({ viewport: { width: 320, height: 640 }, hasTouch: true })
 
@@ -177,7 +161,6 @@ test.describe('on a small phone', () => {
       expect(small.left).toBeGreaterThanOrEqual(0)
       expect(small.right).toBeLessThanOrEqual(small.view)
 
-      // The nav's pill keeps its name, the hello on X and the button inside the screen's margin.
       const nav = await page.locator('.nav').evaluate((pill) => {
         const box = pill.getBoundingClientRect()
         const inside = [...pill.querySelectorAll('a')].filter((link) => link.offsetParent !== null)
@@ -187,7 +170,6 @@ test.describe('on a small phone', () => {
       expect(nav.right).toBeLessThanOrEqual(small.view - 12)
       expect(nav.overflows).toBe(false)
 
-      // The address, its paper plane and the plane's trail keep to the screen.
       const mail = await page.locator('.hi__mail').evaluate((link) => {
         const parts = [link, ...link.querySelectorAll('svg')].map((one) => one.getBoundingClientRect())
         return { left: Math.min(...parts.map((box) => box.left)), right: Math.max(...parts.map((box) => box.right)) }
@@ -195,8 +177,6 @@ test.describe('on a small phone', () => {
       expect(mail.left).toBeGreaterThanOrEqual(0)
       expect(mail.right).toBeLessThanOrEqual(small.view)
 
-      // Turned on its side, the two buttons at the foot ran past the edge at this width, 700
-      // across in one row: they take two.
       await page.setViewportSize({ width: 700, height: 360 })
       const turned = await fit()
       expect(turned.page).toBe(turned.view)
@@ -214,9 +194,6 @@ test.describe('on a small phone', () => {
   })
 })
 
-// The film loops on the board in the opening, silent and with no controls; a press of Play puts
-// the whole film there, from the start, with its sound and controls, and its end brings the loop
-// back. Decoding is left out: the end is told to the page as the browser tells it.
 test.describe('on the iPad, the film', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true })
 
@@ -273,7 +250,6 @@ test('every picture and recording the page names, and its link preview, is in si
           if (value && !value.startsWith('#')) found.add(new URL(value, location.href).href)
         }
       })
-      // The link preview is named at the address the site is served from.
       const preview = document.querySelector('meta[property="og:image"]')?.getAttribute('content')
       if (preview) found.add(new URL(new URL(preview).pathname, location.href).href)
       return [...found].filter((url) => url.startsWith(location.origin))
@@ -292,8 +268,6 @@ test('every picture and recording the page names, and its link preview, is in si
   }
 })
 
-// A tap on one of the cast once made no sound on the iPad, whose sound wakes only on a press and
-// not at once, and showed a grey box where the tap landed. Here the sound wakes late, as there.
 test.describe('on the iPad, the cast', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true })
 
@@ -332,12 +306,7 @@ test.describe('on the iPad, the cast', () => {
   })
 })
 
-// The docs, built from src/docs into a copy of site/ as `bun run build:site` lays them out. A
-// search finds a page by its words, a section by its heading, and goes there; Escape closes it at
-// once, where a search field would only clear its words. On a phone the pages are a drawer the
-// height of the screen: it once stopped where its list did, the page showing under it.
 test.describe('the docs', () => {
-  // Built when the docs journeys run, not on file load, and rebuilt if a worker runs both scopes.
   let built = ''
   test.beforeAll(() => {
     built = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-site-'))
@@ -369,7 +338,6 @@ test.describe('the docs', () => {
     test.use({ viewport: { width: 1440, height: 900 } })
 
     test('a paused documentation film stays paused after scrolling back', async ({ page }) => {
-      // Observe play requests, including in browsers without a decoder for this clip.
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await page.addInitScript(() => {
         const video = HTMLVideoElement.prototype
@@ -392,7 +360,6 @@ test.describe('the docs', () => {
         await expect(films.last()).toHaveAttribute('data-requested', 'playing')
         await expect(first).not.toBeInViewport()
         await first.scrollIntoViewIfNeeded()
-        // The last film pausing establishes that the same observer saw the return.
         await expect(films.last()).toHaveAttribute('data-requested', 'paused')
         await expect(first).toHaveAttribute('data-requested', 'paused')
         await first.click()

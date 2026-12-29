@@ -1,4 +1,3 @@
-// On demand only. Measure a real edit acknowledgement during a verified image transfer.
 import { execFileSync } from 'node:child_process'
 import { expect, type Page } from '@playwright/test'
 
@@ -42,8 +41,6 @@ export function watch_edits() {
   })
 }
 
-// First paint opportunity with a new stroke path. Arm before the fetch so neither the
-// DOM scan nor an extra trip to the test process delays the input. No layout reads.
 export function arm_ink() {
   const state = window.transportTrial
   delete state.ink
@@ -51,7 +48,6 @@ export function arm_ink() {
   const shapes = () => Array.from(document.querySelectorAll<HTMLElement>(selector))
   const previous = new Set(shapes().map((shape) => shape.dataset.shapeId))
   window.addEventListener('pointerdown', () => {
-    // WebKit's synthetic event timestamp can be relative to a different origin.
     const start = performance.now()
     function frame() {
       for (const shape of shapes()) {
@@ -67,8 +63,6 @@ export function arm_ink() {
   return state.edits.length
 }
 
-// Darwin reports cumulative process CPU in hundredths. Sum only this temporary host
-// and its Rust helper. Do not mix in the runner, Playwright, or either browser.
 export function cpu_ms(host: number, adapter: string) {
   const ids = [host]
   if (adapter.startsWith('rust')) {
@@ -86,8 +80,6 @@ export function cpu_ms(host: number, adapter: string) {
 
 type Image = { path: string; hash: string; bytes: number }
 
-// Arm the request in the same page before the real pointer goes down. Racing a second
-// Playwright command against mouse.down could send the edit outside the transfer.
 export function arm_transfer(file: Image) {
   async function load() {
     const begin = performance.now()

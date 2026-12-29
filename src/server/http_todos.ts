@@ -1,8 +1,3 @@
-// The `/api/todos` route: GET reads (or long-polls with `?since=<version>`) the shared to-do
-// state across all boards; POST applies one validated action (add, suggest, keep, skip, update,
-// delete, mute_board). Bound agent calls authenticate via their board binding and cannot spoof
-// another board or bypass the anti-flood gates.
-
 import { uuid_v7 } from '../runtime/runtime'
 import { assert } from '../shared/assert'
 import { project_id_pattern, project_of } from '../shared/board_project'
@@ -118,8 +113,6 @@ type BoundAgent = {
   readonly project: string | null
 }
 
-// Any `x-board-owner` header, or any `Authorization` header that is not the computer's own
-// machine key, claims an agent credential and must not fall through as an unbound owner.
 export function agent_header_claimed(request: Request, key?: string): boolean {
   assert(key === undefined || credential_pattern.test(key), 'a machine key has the fixed width')
   if (request.headers.has('x-board-owner')) return true
@@ -127,7 +120,6 @@ export function agent_header_claimed(request: Request, key?: string): boolean {
   return key === undefined || !authorized(request, key)
 }
 
-// Authenticates an agent CLI call already admitted by route_access.
 export function bound_agent(request: Request, registry: BoardRegistry): BoundAgent | null {
   const grant = body_grant(request)
   if (grant?.kind !== 'agent' || !grant.live || !grant.board) return null

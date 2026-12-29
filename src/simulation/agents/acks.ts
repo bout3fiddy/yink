@@ -1,7 +1,3 @@
-// What the board refused of what the programs of agents told it of a request, and the requests on
-// which they asked the person something: read as it goes by, since a program cannot always write it
-// down when a disk fails.
-
 import type { Sent } from '../outside/network'
 import type { Program } from '../outside/program'
 import { json_of, type World } from '../world/world'
@@ -25,22 +21,17 @@ const along = new WeakMap<World, Set<string>>()
 export const refused_of = (world: World, id: string): readonly Refused[] =>
   (all.get(world) ?? []).filter((one) => one.id === id)
 
-// Whether an agent asked the person something about this request.
 export const question_on = (world: World, id: string): boolean =>
   questions.get(world)?.has(id) ?? false
 
-// Whether the board took what a listener heard of the recording of this request.
 export const words_taken = (world: World, id: string): boolean =>
   words_told.get(world)?.has(id) ?? false
 
-// What agents said by themselves that they heard in the recording of this request: anything.
 export const words_of_agents = (world: World, id: string): ReadonlySet<string> =>
   words_own.get(world)?.get(id) ?? new Set()
 
-// These tell the board by themselves what the person's program heard.
 const hearers = /^yink (agent-host|whiteboard-listen)\b/
 
-// Whether the board took this request as one of several of a turn that goes by another's number.
 export const taken_along = (world: World, id: string): boolean =>
   along.get(world)?.has(id) ?? false
 
@@ -66,7 +57,6 @@ export function acks_install(world: World): void {
     waiting.set(about, request.clone().arrayBuffer().then((body) => {
       const { event, state, heard, turn } = json_of(new Uint8Array(body)) ?? {}
       if (typeof event !== 'string') return null
-      // Also one that is never answered may have been taken.
       if (typeof heard === 'string' && !by_yink) {
         own.set(event, (own.get(event) ?? new Set()).add(heard))
       }

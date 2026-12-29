@@ -1,6 +1,5 @@
 ----------------------------- MODULE Rollback ----------------------------
 EXTENDS Naturals
-\* The first upgrade keeps the flat package. A fresh install needs a download.
 CONSTANTS DropFlat, SettingsOnly, AcceptEmpty, LeaveStopped
 VARIABLES source, phase, link, service, address, seen
 vars == <<source, phase, link, service, address, seen>>

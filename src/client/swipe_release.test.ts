@@ -6,7 +6,6 @@ import { use_swipe_check } from './swipe_check'
 type Handlers = ReturnType<typeof use_swipe_check>['handlers']
 type Point = readonly [x: number, ms: number]
 
-// Use the actual handlers. With motion off, the decision is observable in the lift itself.
 const previous = new Map<string, PropertyDescriptor | undefined>()
 beforeEach(() => {
   const page = {
@@ -69,8 +68,6 @@ test('the line moves on a flick past half, or stays checked at the full pull', (
   expect(line()([[100, 16]], 16, true)).toBe(0)
 })
 
-// The last measured displacement is divided by elapsed time through lift (at least 8 ms).
-// Compare strictly above 0.6 px/ms, or strictly above -0.3 once past the line.
 test('the time up to lift counts at both speed boundaries', () => {
   expect(line()([[48, 16]], 80)).toBe(0)
   expect(line()([[48, 16]], 79)).toBe(1)
@@ -83,7 +80,6 @@ test('the same last movement and lift give the same answer after different appro
   for (const first of [8, 16, 200]) {
     const release = line()
     expect(release([[60, first], [64, first + 200]], first + 214)).toBe(0)
-    // The same row can still be checked by a fresh flick after resting.
     expect(release([[60, first], [64, first + 200], [80, first + 216]], first + 222)).toBe(1)
   }
 })

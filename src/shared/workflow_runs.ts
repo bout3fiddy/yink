@@ -1,6 +1,3 @@
-// How runs move: decided, started, refused, ended, and what a due time decides. Pure;
-// the host's reader (server/workflow_store.ts) saves each result in one write.
-
 import { assert } from './assert'
 import type { StreamEntry } from './board_stream'
 import { clipped, type RunOutcome } from './run_outcome'
@@ -31,8 +28,6 @@ export type RunDecision = {
   readonly by: RunBy
 }
 
-// A run is written as starting before its request is queued. The oldest ended runs make room,
-// and their play keys are kept: a key already decided is the run it made, or no new run.
 type Decided =
   | { readonly ok: true; readonly state: WorkflowState; readonly run: Run }
   | { readonly ok: false; readonly code: WorkflowRefusal; readonly message: string }
@@ -124,7 +119,6 @@ export function run_started(state: WorkflowState, id: string, agent?: string): W
   return next
 }
 
-// The board refused the request (full, gone): the run ends failed, its one outcome.
 export function run_refused(state: WorkflowState, id: string, why: string, now_ms: number) {
   assert(why.length > 0, 'a refusal says why')
   assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a refusal is placed in time')
@@ -143,11 +137,9 @@ export type Ids = () => { id: string; request_id: string }
 export type Decisions = {
   readonly state: WorkflowState
 
-  // The ids of the runs decided, to be queued.
   readonly decided: readonly string[]
 }
 
-// A run of ours ended: it takes its outcome. Ended already, nothing changes.
 export function run_end(state: WorkflowState, id: string, outcome: RunOutcome): WorkflowState {
   const run = state.runs.find((r) => r.id === id)
   assert(run !== undefined, 'an end is of a kept run')
@@ -159,8 +151,6 @@ export function run_end(state: WorkflowState, id: string, outcome: RunOutcome): 
   return next
 }
 
-// The reader consumes one entry of the stream: the end of a run of ours is that run's end. The
-// cursor moves in the same state, which is saved in one write.
 export function stream_consume(state: WorkflowState, entry: StreamEntry): WorkflowState {
   assert(entry.seq > state.cursor, 'an entry is consumed once, in order')
   const moved = { ...state, version: state.version + 1, cursor: entry.seq }
@@ -174,9 +164,6 @@ export function stream_consume(state: WorkflowState, entry: StreamEntry): Workfl
   return ended
 }
 
-// Each scheduled workflow due by now decides one run, and its due time moves past now in the
-// same state: a time missed while the host was off runs once. One switched off decides nothing,
-// and one outside its window, or past the run bound, only moves on.
 export function schedule_fire(
   state: WorkflowState,
   now_ms: number,

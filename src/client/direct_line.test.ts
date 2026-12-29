@@ -1,14 +1,9 @@
-// The page's end of its line, with the computer's side of the frames joined to it in memory
-// (direct_line_fixture.ts): what a page sees of a request and of a live connection must be
-// what it sees of fetch and of a WebSocket, whatever the line does under them.
-
 import { expect, test } from 'bun:test'
 import { line_silent_ms_max } from '../shared/line_parts'
 import { streams_max, window_pieces } from '../shared/relay_frames'
 import { line_fixture, tick } from './direct_line_fixture'
 
 const at = 'https://handshake.example'
-// What reading an answer to its end failed with, if it failed.
 async function read_failure(answer: Response): Promise<unknown> {
   const reader = answer.body!.getReader()
   try {
@@ -46,7 +41,6 @@ test('a request is answered as fetch answers one, headers and body whole', async
   const sent = Object.fromEntries(seen[0]!.headers)
   expect(sent).toMatchObject({ 'content-type': 'text/x', 'x-mine': '1' })
   expect(sent['content-length']).toBe('200000')
-  // A cookie of the page's making is no device's: it stays behind.
   expect(sent.cookie).toBeUndefined()
   expect(line.streams_open).toBe(0)
 })
@@ -77,7 +71,6 @@ test('an answer read slowly is sent slowly: never more in the air than its windo
   const answer = await line.fetch(new Request(`${at}/api/big`))
   const reader = answer.body!.getReader()
   await tick()
-  // Unread, the board has sent one window and waits.
   expect(pieces_sent(id)).toBe(window_pieces)
 
   let read = 0
@@ -120,7 +113,6 @@ test('a request given up is failed as fetch fails one, and the computer is told'
   expect(seen[0]!.cancelled).toBe(true)
   expect(line.streams_open).toBe(0)
 
-  // Given up before it was sent: nothing crosses.
   const before = AbortSignal.abort()
   const never = line.fetch(new Request(`${at}/api/never`, { signal: before }))
   await expect(never).rejects.toMatchObject({ name: 'AbortError' })
@@ -174,7 +166,6 @@ test('when the line ends, what it carried fails; what had come whole is still re
   expect((await whole.arrayBuffer()).byteLength).toBe(1000)
   expect(line.ended).toBe(true)
 
-  // An ended line carries nothing more, and says so as fetch and a WebSocket do.
   await expect(line.fetch(new Request(`${at}/api/after`))).rejects.toBeInstanceOf(TypeError)
   const late = line.socket(`${at}/sync`)
   const late_closes: number[] = []
@@ -219,7 +210,6 @@ test('a live connection is a WebSocket to the page: its states and events', asyn
   expect(lives[0]!.heard).toHaveLength(2)
   expect(line.streams_open).toBe(0)
 
-  // Closed by the page: the computer is told, with the page's own code.
   const mine = line.socket(`${at}/sync`)
   const mine_events: string[] = []
   mine.onclose = (event) => mine_events.push(`close ${(event as CloseEvent).code}`)
@@ -246,7 +236,6 @@ test('a live connection preserves send order across Blobs and synchronous close'
   expect(lives[0]!.heard).toEqual(['1,2,3', '9,8', '4,5', 'after'])
   expect(socket.readyState).toBe(socket.OPEN)
 
-  // Synchronous string sends before close still arrive in order ahead of the close frame.
   socket.send('last-a')
   socket.send('last-b')
   socket.close(3000)
@@ -261,7 +250,6 @@ test('a live connection preserves send order across Blobs and synchronous close'
     'closed 3000',
   ])
 
-  // Closing while a Blob is reading drops both the Blob and anything queued behind it.
   const closing = line.socket(`${at}/sync`)
   await tick()
   closing.send(new Blob([new Uint8Array([7])]))
@@ -288,7 +276,6 @@ test('a live connection closes cleanly on Blob read failure or a full send queue
   expect(broken_events).toEqual(['error', 'close 1006'])
   expect(lives[0]!.heard).toEqual(['closed 1001'])
 
-  // Queueing past the outgoing cap closes with 1009 instead of growing without bound.
   const full = line.socket(`${at}/sync`)
   const full_closes: number[] = []
   full.onclose = (event) => full_closes.push((event as CloseEvent).code)
@@ -320,8 +307,6 @@ test('a live connection the board will not open closes as one that never connect
   expect(line.streams_open).toBe(0)
 })
 
-// Found in review: the request after the last stream was refused, so a board with more
-// pictures than streams showed some of them broken.
 test('a full line is waited on: the next goes when a stream ends, first come first', async () => {
   const { line, board, seen, respond } = line_fixture()
   board.answer = () => undefined
@@ -331,7 +316,6 @@ test('a full line is waited on: the next goes when a stream ends, first come fir
   await tick()
   expect(line.streams_open).toBe(streams_max)
 
-  // The cancelled waiter was first. It must not consume the next vacancy.
   const gone = new AbortController()
   const given_up = line.fetch(new Request(`${at}/api/given-up`, { signal: gone.signal }))
   const order: string[] = []
@@ -342,7 +326,6 @@ test('a full line is waited on: the next goes when a stream ends, first come fir
     }),
   )
   await tick()
-  // Nothing of those waiting has crossed, and one given up while it waits never does.
   expect(seen).toHaveLength(streams_max)
   gone.abort()
   await expect(given_up).rejects.toMatchObject({ name: 'AbortError' })
@@ -357,7 +340,6 @@ test('a full line is waited on: the next goes when a stream ends, first come fir
   expect(order).toEqual(['first', 'second'])
   expect(seen.map((one) => one.path)).not.toContain('/api/given-up')
 
-  // Those still waiting when the line ends fail with it.
   board.answer = () => undefined
   const more = Array.from({ length: 3 }, (_, i) => line.fetch(new Request(`${at}/api/m${i}`)))
   await tick()
@@ -386,7 +368,6 @@ test('a waiter woken for a vacancy and then cancelled hands it to the next waite
   await tick()
   expect(seen).toHaveLength(streams_max)
 
-  // Both earlier waiters abort after their wake; the vacancy must reach third without hanging.
   board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
   respond(seen[0]!.id, 204, [], new Uint8Array(0))
   queueMicrotask(() => {
@@ -424,7 +405,6 @@ test('freed stream vacancies stay reserved for queued waiters across handoff', a
   await tick()
   expect(seen).toHaveLength(streams_max)
 
-  // Two streams finish back-to-back while a late arrival tries to jump between their wakes.
   board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
   hold()
   respond(seen[0]!.id, 204, [], new Uint8Array(0))
@@ -460,7 +440,6 @@ test('extra freed slots and line end preserve FIFO order and clean waiter failur
   const solo = line.fetch(new Request(`${at}/api/solo-waited`))
   await tick()
 
-  // Two streams finish for one waiter: a newcomer waits behind the resuming waiter in FIFO order.
   board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
   hold()
   respond(seen[0]!.id, 204, [], new Uint8Array(0))
@@ -479,7 +458,6 @@ test('extra freed slots and line end preserve FIFO order and clean waiter failur
     '/api/after-two',
   ])
 
-  // Ending the line while one waiter is woken and another is queued fails every waiter cleanly.
   board.answer = () => undefined
   const fill = Array.from({ length: 2 }, (_, i) => line.fetch(new Request(`${at}/api/fill-${i}`)))
   await tick()
@@ -497,8 +475,6 @@ test('extra freed slots and line end preserve FIFO order and clean waiter failur
   await Promise.all(pending)
 })
 
-// Found in review: an answer whose caller looked only at its status held its stream, and what
-// had arrived of it, for as long as the line lasted.
 test('an answer never read is let go in time, with its stream; one being read is not', async () => {
   const { line, computer, board, respond } = line_fixture(() => 0, 40)
   board.answer = (one) => respond(one.id, 200, [], bytes_of(40 * 64 * 1024))
@@ -522,7 +498,6 @@ test('an answer never read is let go in time, with its stream; one being read is
   expect(line.streams_open).toBe(0)
 })
 
-// Found in review: back from sleep, a line that looked open went unasked until its next ping.
 test('a line probed answers within the wait or is taken as gone', async () => {
   const there = line_fixture()
   there.line.probe(30)
@@ -551,7 +526,6 @@ test('a line the computer has let go by now is over at once, unasked', async () 
   expect(state.to_computer).toBe(sent)
 })
 
-// Found in review: a listener of the page's that threw stopped the line midway through ending.
 test('a listener that throws stops nothing: the line ends for everyone else', async () => {
   const { line, board, dropped, cut } = line_fixture()
   board.answer = () => undefined
@@ -591,7 +565,6 @@ test('a computer silent too long is taken as gone; one that answers a ping is no
   expect(quiet.line.ended).toBe(true)
   expect(quiet.dropped).toEqual(['silent'])
 
-  // A clock put back is no silence, and stops no ping (found in review: it threw).
   const set_back = line_fixture(() => now)
   now -= 3_600_000
   set_back.line.ping()

@@ -1,6 +1,3 @@
-// Plain connections and datagrams, as Node's own modules give them (`node:net`, `node:dgram`),
-// over the simulated network.
-
 import { EventEmitter } from 'node:events'
 import type fs from 'node:fs'
 import net from 'node:net'
@@ -10,19 +7,16 @@ import { Carried } from './pieces'
 import type { Program } from './program'
 
 type Told = (...args: unknown[]) => void
-// Whom to tell is the last function given, wherever a call lets it stand.
 const told_of = (given: readonly unknown[]) =>
   given.filter((one): one is Told => typeof one === 'function').at(-1)
 const socket_error = (code: string, syscall: string, at: string) =>
   Object.assign(new Error(`${syscall} ${code} ${at}`), { code, syscall, errno: -1 })
 
-// One end of a plain connection. Bytes go to the other end after a moment, in order.
 class Socket extends Duplex {
   remoteAddress: string | undefined
   other: Socket | null = null
   connecting = false
 
-  // What the other end wrote, on its way.
   readonly comes: Carried
 
   constructor(readonly program: Program) {
@@ -55,7 +49,6 @@ class Socket extends Duplex {
     if (other !== null) {
       const { clock } = this.program.computer
       other.comes.write(null)
-      // What was written before it was closed still comes.
       const closes = () => {
         if (!other.comes.over) return void clock.after(1, other.program, closes)
         other.other = null
@@ -66,7 +59,6 @@ class Socket extends Duplex {
     done(error)
   }
 
-  // To a port of a computer, or to a file one program of this computer listens at.
   connect(...given: unknown[]): this {
     const told = told_of(given)
     const first = given[0]
@@ -84,7 +76,6 @@ class Socket extends Duplex {
     const where = at ?? `${name}:${port}`
     const there = at !== undefined ? host.paths.get(at)
       : ['127.0.0.1', 'localhost'].includes(name) ? host.plain.get(port) : undefined
-    // A port that answers web requests takes a plain connection too.
     const web = at === undefined && name === '127.0.0.1' && computer.network.port_taken(host, port)
     computer.clock.after(1, program, () => {
       if (this.destroyed) return
@@ -162,7 +153,6 @@ class PlainServer extends EventEmitter {
     const asked = typeof first === 'object' && first !== null
       ? first as { port?: number; host?: string } : { port: first as number }
     const address = asked.host ?? (typeof given[1] === 'string' ? given[1] : '0.0.0.0')
-    // A Mac has only this one address of its own.
     if (address.startsWith('127.') && address !== '127.0.0.1') {
       failed('EADDRNOTAVAIL', address)
       return this
@@ -199,7 +189,6 @@ class PlainServer extends EventEmitter {
     this.listening = false
     this.closed_by?.()
     this.closed_by = null
-    // Only a program that closes it takes the name away.
     if (typeof this.at === 'string') {
       (program.fs.api as unknown as typeof fs).rmSync(this.at, { force: true })
     }
@@ -229,7 +218,6 @@ export function net_module(program: Program) {
   return { ...module, default: module }
 }
 
-// Datagrams, which nobody promises to deliver.
 class DatagramSocket extends EventEmitter {
   private at: { address: string; port: number } | null = null
   private closed = false

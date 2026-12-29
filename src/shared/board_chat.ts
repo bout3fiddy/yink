@@ -1,7 +1,3 @@
-// Anyone with the board link can read the shared conversation. Describe attachments in public
-// chat without including their pixels or selected records. The winning consumer gets those
-// through its binding. Public status contains no conversation text.
-
 import { voice_peaks_valid } from './chat_voice'
 import { video_seconds_valid } from './chat_video'
 import { pictures_count_max } from './chat_crop'
@@ -40,8 +36,6 @@ import {
   type WorkflowMark,
 } from './whiteboard'
 
-// Standalone messages share the durable answer sequence, not the request queue. The replay key
-// stays in the journal; a visitor needs only the words, their order and the board's timestamp.
 export type AgentMessage = {
   author?: BoardMember
   text: string
@@ -70,15 +64,11 @@ export type ChatItem = {
   readonly include_sketch: boolean
   readonly cropped?: true
 
-  // How many pictures went with the request, when more than one.
   readonly pictures_count?: number
 
-  // A recording went with the request: its length in seconds.
   readonly voiced?: number
   readonly voiced_peaks?: readonly number[]
 
-  // A video went with the request, and its length in seconds when the sending page could read
-  // it. Its bytes are only ever the agent's.
   readonly filmed?: true
   readonly filmed_seconds?: number
   readonly selected_count?: number
@@ -88,54 +78,39 @@ export type ChatItem = {
 
   readonly guest_name?: string
 
-  // The workflow whose run it is: the chat names the workflow as who asked, not the person.
   readonly workflow?: WorkflowMark
 
-  // The sketch that went with the words, as it was: its hash and how many shapes it held.
   readonly sketch_hash: string | null
   readonly shapes_count: number | null
   readonly created_at_ms: number
   readonly state: EventState
 
-  // The person stopped it: it ended as asked, not in trouble.
   readonly stopped?: true
 
-  // The person ticked its answer checked, on any device: it is read on every one.
   readonly checked?: true
 
-  // What the agent asks the person before it goes on, while the request is open.
   readonly question?: Question
 
-  // A status line while the agent works; the agent's answer once the request has ended.
   readonly status: string | null
   readonly reply: string | null
 
-  // The answer as far as the agent has written it, while it is still writing.
   readonly draft?: string
 
-  // What the agent said it was doing, step by step, with when.
   readonly steps?: readonly WorkStep[]
 
-  // What the agent told the person while it worked, before its answer, with when.
   readonly said?: readonly WorkStep[]
 
-  // What the person said in their recording or takes, as it was heard.
   readonly heard?: string
   readonly takes_heard?: string
 
-  // The place of the answer in the board's count of answers, and the Agent canvas revision
-  // the answer was given at, when the canvas moved while the request was open.
   readonly answer_seq: number | null
   readonly answered_at_ms: number | null
   readonly canvas_revision: number | null
   readonly canvas_page?: string
 
-  // The page the person was on when they sent it, where its agent was set to work.
   readonly page?: string
 }
 
-// A request one agent asked another, as the asker's conversation shows it: who asked whom,
-// the words asked, and the answer once it came. It is never the person's: no receipt, no news.
 export type AskedItem = {
   readonly id: string
   readonly by: string
@@ -147,24 +122,16 @@ export type AskedItem = {
   readonly answered_at_ms: number | null
   readonly prior_answers: number
 
-  // What the agent asked the person before it goes on, while the request is open.
   readonly question?: Question
 
-  // Asked by an agent of another board: that board's name. The question is
-  // then shown in the conversation of the agent asked.
   readonly from?: string
 
-  // Asked of an agent of another board: that board's name. It waits there, and is shown here in
-  // the asker's conversation too.
   readonly at?: string
 
-  // The chats of the asker, when it is of this board, and of the agent asked, each by the id of
-  // the agent that began it.
   readonly by_chat?: string
   readonly to_chat?: string
 }
 
-// A sleeping agent is still listening. Sleep is live state, never part of a saved answer.
 export type AgentPresence = {
   readonly listening: readonly string[]
   readonly sleeping?: readonly string[]
@@ -177,40 +144,26 @@ export type ChatResponse = AgentPresence & {
   readonly messages?: readonly AgentMessage[]
   readonly items: readonly ChatItem[] | null
 
-  // What the agents asked one another, beside the person's requests, never among them.
   readonly asked?: readonly AskedItem[]
 
-  // What agents of this board asked on other boards, and a key of it that a reader sends back:
-  // apart from `asked`, since a page of an older Yink does not know them.
   readonly asked_away?: readonly AskedItem[]
   readonly away?: string
 
-  // The agents' names, when a board has more than one to choose between.
   readonly agents?: readonly string[]
 
-  // The agents the person can start on this board, set up on the Mac, and the one starting.
   readonly startable?: readonly string[]
   readonly starting?: string
 
-  // The agent the person last started here, by its name, once the board knows which it is.
   readonly started?: string
 
-  // Every agent of the board by name, even one alone: the ones the person can end.
   readonly crew?: readonly string[]
 
-  // The agents of the crew as the board knows them, in its order: each with its id, and the chat
-  // it carries on, by the id of the agent that began it, when it carries on one.
   readonly members?: readonly BoardMember[]
 
-  // How hard each working agent thinks, by its id, where its level can be changed.
   readonly thinking?: Readonly<Record<string, ThinkingShown>>
   readonly gauges?: Readonly<Record<string, AgentGauges>>
 }
 
-// A short key for listening names or member ids, which a reader sends back with a question
-// it asks to be held. A board where others listen now answers at once instead, so a coming or
-// going between two questions is shown then, not when the wait runs out. FNV-1a, 32 bits: two
-// lists that share a key only leave a reader as late as a plain wait would.
 export const listening_key_pattern = /^[0-9a-f]{8}$/
 
 export function listening_key(names: readonly string[], sleeping: readonly string[] = []): string {
@@ -218,7 +171,6 @@ export function listening_key(names: readonly string[], sleeping: readonly strin
   assert(names.every((name) => !name.includes('\n')), 'no name holds the break that joins them')
   let hash = 0x811c9dc5
 
-  // An empty name separates the lists. With none asleep keep the old key.
   const both = sleeping.length === 0 ? names : [...names, '', ...sleeping]
   for (const char of both.join('\n')) {
     hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0
@@ -231,8 +183,6 @@ export function listening_key(names: readonly string[], sleeping: readonly strin
 
 const count_max = 2 ** 48
 
-// What a paired reader is shown of one durable request. Nothing of the host's replay or
-// delivery bookkeeping is added, and nothing is invented: a missing field stays missing.
 export function chat_item(
   event: BoardEvent,
   read: ChatsRead = (member) => member,
@@ -242,7 +192,6 @@ export function chat_item(
   const sketch = event.include_sketch !== false
   const sent = event.revision_sent
   const answered = event.revision_answered
-  // A null page says that others drew while this was asked, and its agent did not.
   const moved = page !== null && sent !== undefined && answered !== undefined && answered > sent
   const item: ChatItem = {
     id: event.id,
@@ -291,7 +240,6 @@ export function chat_item(
   return item
 }
 
-// `from` is the name of the asker's board, when that is another board.
 export function asked_item(
   event: BoardEvent,
   from?: string,
@@ -321,9 +269,6 @@ export function asked_item(
   return item
 }
 
-// The same question on the asker's own board, where `at` names the board asked and
-// `prior_answers` is counted among this board's answers. What the agent asked there puts to the
-// person is answered there.
 export function asked_away_item(
   event: BoardEvent,
   at: string,
@@ -349,7 +294,6 @@ export function asked_away_item(
   return item
 }
 
-// Read by the page from the network: every field is checked before it is shown.
 export function asked_item_valid(value: unknown): value is AskedItem {
   const item = value as Record<string, unknown> | null
 
@@ -404,7 +348,6 @@ const takes_heard_valid = (item: Record<string, unknown>): boolean => {
       words !== '')
 }
 
-// Read by the page from the network: every field is checked before it is shown.
 export function chat_item_valid(value: unknown): value is ChatItem {
   const item = value as Record<string, unknown> | null
 

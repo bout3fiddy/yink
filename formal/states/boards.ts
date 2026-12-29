@@ -1,6 +1,4 @@
-// Board server, workspace and durable writes. See README.md for the event and state conventions.
 export const boards = {
-  // Find or launch the server
   B01: {
     source: 'src/cli/commands.ts',
     initial: 'probing',
@@ -13,7 +11,6 @@ export const boards = {
       failed: {},
     },
   },
-  // Server ownership
   B02: {
     source: 'src/server/server_state.ts',
     initial: 'free',
@@ -24,7 +21,6 @@ export const boards = {
       serving: { release: 'free', old_release: 'serving' },
     },
   },
-  // Shutdown and drain
   B03: {
     source: 'src/server/server_run.ts',
     initial: 'accepting',
@@ -35,7 +31,6 @@ export const boards = {
       stopped: {},
     },
   },
-  // Workspace activation
   B04: {
     source: 'src/server/board_registry.ts',
     initial: 'probing',
@@ -47,7 +42,6 @@ export const boards = {
       serving: {},
     },
   },
-  // Board address allocation
   B05: {
     source: 'src/server/board_registry.ts',
     initial: 'choosing',
@@ -59,7 +53,6 @@ export const boards = {
       listed: {},
     },
   },
-  // Project and board placement
   B06: {
     source: 'src/server/board_registry.ts',
     initial: 'loose',
@@ -74,7 +67,6 @@ export const boards = {
       },
     },
   },
-  // Board deletion
   B07: {
     source: 'src/server/board_registry.ts',
     initial: 'listed',
@@ -86,7 +78,6 @@ export const boards = {
       absent: {},
     },
   },
-  // Room residency
   B08: {
     source: 'src/server/board_registry.ts',
     initial: 'cold',
@@ -102,7 +93,6 @@ export const boards = {
       cached: { reopen: 'resident' },
     },
   },
-  // Room sessions
   B09: {
     source: 'src/server/board.ts',
     initial: 'absent',
@@ -117,7 +107,6 @@ export const boards = {
       },
     },
   },
-  // Snapshot persistence
   B10: {
     source: 'src/server/board.ts',
     initial: 'clean',
@@ -128,7 +117,6 @@ export const boards = {
       closed: {},
     },
   },
-  // Ambiguous file replacement
   B11: {
     source: 'src/server/storage.ts',
     initial: 'old',
@@ -141,7 +129,6 @@ export const boards = {
       blocked: {},
     },
   },
-  // Native write admission
   B12: {
     source: 'src/server/native_scene.ts',
     initial: 'checking',
@@ -157,7 +144,6 @@ export const boards = {
       answered: {},
     },
   },
-  // Import and atomic revision write
   B13: {
     source: 'src/server/native_edit_revision.ts',
     initial: 'opening',
@@ -171,7 +157,6 @@ export const boards = {
       blocked: {},
     },
   },
-  // Edit replay and conflict
   B14: {
     source: 'src/server/native_scene.ts',
     initial: 'new',
@@ -183,7 +168,6 @@ export const boards = {
       refused: {},
     },
   },
-  // Roster and binding authority
   B15: {
     source: 'src/server/board_registry.ts',
     initial: 'absent',
@@ -194,7 +178,6 @@ export const boards = {
       reconciling: { settled: 'absent' },
     },
   },
-  // Takeover and interruption
   B16: {
     source: 'src/server/board_registry.ts',
     initial: 'inspecting',
@@ -207,7 +190,6 @@ export const boards = {
       settled: {},
     },
   },
-  // Binding handoff to a file
   B17: {
     source: 'src/server/http_attach.ts',
     initial: 'unbound',
@@ -220,7 +202,6 @@ export const boards = {
       removed: {},
     },
   },
-  // Temporary output retention
   B18: {
     source: 'src/cli/native_commands.ts',
     initial: 'retained',

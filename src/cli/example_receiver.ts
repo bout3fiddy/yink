@@ -1,4 +1,3 @@
-// A separately started, deterministic receiver. No board binding, model, tools or subprocesses.
 import fs from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { board_id_pattern } from '../shared/board_session'
@@ -87,7 +86,6 @@ server.maxConnections = 1
 server.listen(endpoint, 1, () => {
   fs.chmodSync(endpoint, 0o600)
 
-  // Bun may leave the pathname behind on clean close. Never unlink a replacement endpoint.
   const owned = fs.lstatSync(endpoint, { bigint: true })
   server.once('close', () => {
     const current = fs.lstatSync(receiver_path(name), { bigint: true, throwIfNoEntry: false })

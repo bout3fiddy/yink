@@ -1,41 +1,17 @@
 #!/bin/sh
-# Installs Yink on this Mac or Linux computer, or updates it:
-#
-#   curl -fsSL https://yink.app/install | sh
-#
-# It asks its few questions first, then works without asking: each step a line of its own,
-# drawn again in place while it runs, the steps that need nothing of each other side by side.
-# What it downloads is built already, so nothing is installed or built here: it runs on Node 22
-# or newer with SQLite, else on Bun, which it fetches if need be. On a Mac it keeps the board
-# running under launchd. On Linux it
-# runs the board, its agents and its ear in Docker when this user can use Docker, with their
-# home mounted at the same path, so sign-ins, projects and speech models stay theirs; without
-# Docker it runs as on a Mac, under systemd. Either way it fetches the speech models with the
-# rest, sets up the agents a board can start, and prints a code that pairs a phone or an iPad.
-# Nothing needs sudo. Run it again to update: the boards, in ~/.tldraw-sync/data, are kept.
-#
-# YINK_HOME chooses another folder, YINK_PORT another port, YINK_RUNTIME
-# node or bun which runs it, and YINK_DOCKER 0 or 1 whether Linux uses Docker.
 
 set -eu
 
-# Folders private to this user, as agents' credentials are refused under one others may write
-# to: Linux often gives a user's own group write (umask 002).
 umask 022
 
-# Keep one service and data directory across the rename, including a change to or from Docker.
 label=com.tldraw-sync.board
 unit=tldraw-sync.service
 container=tldraw-sync
 image=tldraw-sync:latest
-# The latest numbered release (.github/workflows/release.yml); YINK_ARCHIVE gives another,
-# as a test gives a file:// of its own.
 archive=${YINK_ARCHIVE:-${TLDRAW_SYNC_ARCHIVE:-}}
 port_default=7357
 node_version_min=22
 bun_version_min=1.3
-
-# ---- Words on the terminal ----------------------------------------------------------------
 
 if [ -t 1 ]; then tty=yes; else tty=no; fi
 if [ "$tty" = yes ] && [ -z "${NO_COLOR:-}" ]; then
@@ -58,8 +34,6 @@ cursor_show() { [ "$tty" = no ] || printf '\033[?25h'; }
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 megabytes() { printf '%s MB' "$(($1 / 1000000))"; }
 
-# Parse top-level string fields of a JSON object: mode=get prints `want`, mode=write merges
-# saved settings with matching environment variables and prints sorted JSON.
 json_awk() {
   awk -v mode="$1" -v want="$2" '
     function key_ok(k) {
@@ -210,7 +184,6 @@ json_get() {
   json_awk get "$2" "$1"
 }
 
-# First non-empty setting from the private settings file among the given names.
 setting_get() {
   [ -n "${settings_file:-}" ] && [ -f "$settings_file" ] && [ ! -L "$settings_file" ] || return 0
   for key do
@@ -222,8 +195,6 @@ setting_get() {
   done
 }
 
-# Persist effective settings in one private (0600) JSON file, merging any existing saved
-# settings with explicit environment values and the resolved data folder and port.
 settings_write() {
   mkdir -p "$(dirname "$settings_file")"
   partial="$settings_file.$$.partial"
@@ -241,13 +212,6 @@ settings_write() {
   mv -f "$partial" "$settings_file"
 }
 
-# ---- Rows: one line for each step, drawn again in place while the install works ------------
-#
-# A row is a folder in $rows: its label, its state (run, ok or fail), a detail such as how much
-# has come, and when it began. A step run beside others is a background job writing only to
-# its row and its log; the install draws the rows in view ten times a second until each is
-# done. Without a terminal, as in a log, each row is written once, when it is done.
-
 rows_count=0
 rows_shown=''
 drawn=0
@@ -264,14 +228,11 @@ row_add() {
   rows_shown="$rows_shown $row"
 }
 
-# row_put <row> <part> <words>: written whole, as the drawing reads it meanwhile.
 row_put() {
   printf '%s' "$3" >"$rows/$1/$2.partial"
   mv "$rows/$1/$2.partial" "$rows/$1/$2"
 }
 
-# job <label> <function> [<argument>…]: the function, run beside the others, in a row of its
-# own. Its row is $row, there and after; what it prints goes to the row's log.
 job() {
   row_add "$1"
   shift
@@ -328,11 +289,8 @@ rows_draw() {
   fi
 }
 
-# Draws the rows in view until each is done, and then leaves them as they are. A row that
-# failed ends the install, with the end of its log, unless it is waited for as `soft`.
 rows_wait() {
   cursor_hide
-  # Drawn after each look, so the last drawing is of every row done.
   while :; do
     running=no
     for each in $rows_shown; do
@@ -359,7 +317,6 @@ rows_wait() {
   drawn=0
 }
 
-# A row that goes on behind what comes next, shown again when it is waited for.
 row_aside() {
   kept=''
   for each in $rows_shown; do
@@ -368,12 +325,8 @@ row_aside() {
   rows_shown=$kept
 }
 
-# ---- Questions, asked first, so the rest runs while the person does something else ------------
-
-# The person's terminal: `curl … | sh` gives this script no input of its own.
 terminal() { (: </dev/tty) 2>/dev/null; }
 
-# ask <question> [<answer if the person ends with Ctrl-D>]
 ask() {
   printf '%s' "$1" >/dev/tty
   answer=''
@@ -399,7 +352,6 @@ permissions_ask() {
   say ''
 }
 
-# Asked only where hearing speech here is slow: no Apple silicon, no NVIDIA GPU, or Docker.
 voice_ask() {
   voice=here
   voice_key=${YINK_VOICE_KEY:-${TLDRAW_SYNC_VOICE_KEY:-$(setting_get YINK_VOICE_KEY TLDRAW_SYNC_VOICE_KEY)}}
@@ -440,7 +392,6 @@ voice_key_ask() {
         continue
         ;;
     esac
-    # The key goes to curl on its input, as an argument would show it to every process here.
     status=$(printf 'Authorization: Bearer %s\n' "$voice_key" |
       curl -s -o /dev/null -w '%{http_code}' -H @- --max-time 10 "$models" 2>/dev/null || true)
     case $status in
@@ -453,10 +404,6 @@ voice_key_ask() {
   voice_key=''
 }
 
-# ---- Steps --------------------------------------------------------------------------------
-
-# A native install holds a linked or flat Yink package; Docker leaves data/ (and settings.json).
-# Refuse a git checkout or a directory holding unrelated files before changing anything.
 folder_check() {
   if [ -e "$home" ] && [ -n "$(ls -A "$home" 2>/dev/null || echo file)" ]; then
     [ ! -e "$home/.git" ] ||
@@ -478,15 +425,12 @@ folder_check() {
   fi
 }
 
-# What runs Yink: Node where it is new enough, else Bun, found or fetched. Its path is left
-# in $tmp/runtime for the steps after.
 runtime_get() {
   wanted=${YINK_RUNTIME:-${TLDRAW_SYNC_RUNTIME:-$(setting_get YINK_RUNTIME TLDRAW_SYNC_RUNTIME)}}
   case $wanted in '' | node | bun) ;; *) fail 'YINK_RUNTIME is node or bun.' ;; esac
   node_why=''
   if [ "$wanted" != bun ] && node=$(command -v node 2>/dev/null); then
     version=$("$node" -p process.versions.node 2>/dev/null || echo 0)
-    # Early Node 22 builds lack SQLite or require an experimental flag.
     if ! [ "${version%%.*}" -ge "$node_version_min" ] 2>/dev/null; then
       node_why="Node $version is older than $node_version_min"
     elif "$node" -e 'new (require("node:sqlite").DatabaseSync)(":memory:").close()' 2>/dev/null; then
@@ -503,7 +447,6 @@ runtime_get() {
   if [ -n "$node_why" ]; then row_put "$row" detail "$node_why"; fi
 }
 
-# Bun, found or fetched.
 bun_get() {
   bun_home=${BUN_INSTALL:-$HOME/.bun}
   if command -v bun >/dev/null 2>&1; then
@@ -532,7 +475,6 @@ bun_get() {
   row_put "$row" detail ''
 }
 
-# uv, which runs the ear that hears recordings; its path is left in $tmp/uv.
 uv_get() {
   if command -v uv >/dev/null 2>&1; then
     uv=$(command -v uv)
@@ -550,9 +492,6 @@ uv_get() {
   row_put "$row" detail ''
 }
 
-# The public installer can arrive before the first numbered Yink release. During that gap
-# use v1.0.0 by its immutable GitHub IDs, independent of the repository's name. Never fall
-# back on a failed transfer, a custom URL or after another version has shipped.
 archive_get() {
   if [ -n "$archive" ]; then
     curl -fsSL "$archive" -o "$tmp/code.tar.gz"
@@ -572,8 +511,6 @@ version_valid() {
   printf '%s\n' "$1" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$'
 }
 
-# Verify the unpacked release holds its command, its page and the expected version before
-# stopping the running board or changing the live link.
 package_check() {
   pkg_name=$(json_get "$1/package.json" name)
   case $pkg_name in yink | tldraw-sync) ;; *) fail "The download was not Yink." ;; esac
@@ -601,7 +538,6 @@ package_check() {
   printf '%s' "$pkg_version" >"$tmp/version"
 }
 
-# The release, downloaded and checked aside first: nothing changes unless all of it arrived.
 download() {
   if [ -n "${target_version:-}" ]; then
     for saved in "$home/releases/$target_version".??????; do
@@ -611,7 +547,6 @@ download() {
       row_put "$row" label "Kept Yink $target_version"
       return
     done
-    # Every release has this name; those up to 1.0.0 have no yink.tar.gz.
     archive=https://github.com/bout3fiddy/yink/releases/download/v$target_version/tldraw-sync.tar.gz
   fi
   archive_get || fail "Yink did not download. Check the internet connection, then run this again."
@@ -622,8 +557,6 @@ download() {
   row_put "$row" label 'Yink downloaded'
 }
 
-# The board this folder runs, under launchd, systemd or Docker or started by hand, stops before
-# its code changes.
 board_stop() {
   if [ "$os" = mac ]; then
     launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
@@ -637,7 +570,6 @@ board_stop() {
   fi
 }
 
-# Atomically replace a link to a directory: GNU mv takes -T, BSD mv takes -h.
 link_replace() {
   probe_dir="$tmp/mv-probe"
   rm -rf "$probe_dir"
@@ -653,7 +585,6 @@ link_replace() {
   mv -f "$mv_flag" "$1" "$2"
 }
 
-# Switch the command and page together. The same rename puts the previous pair back.
 release_link() {
   pending="$home/.current.pending.$$"
   rm -f "$pending"
@@ -683,7 +614,6 @@ code_place() {
   row_put "$row" label "In $(home_short "$home")"
 }
 
-# Prune only after the new service has answered. Never remove the package we just left.
 releases_prune() {
   if [ ! -L "$home/lib" ] || [ "$(readlink "$home/lib" 2>/dev/null || true)" != current/lib ]; then
     rm -rf "$home/lib"
@@ -696,14 +626,12 @@ releases_prune() {
   keep_now=$(basename "$stage")
   keep_prev=''
   if [ -n "$previous_release" ]; then keep_prev=$(basename "$previous_release"); fi
-  # Another update may have switched since: the release `current` names stays.
   keep_live=$(basename "$(readlink "$home/current" 2>/dev/null || true)")
   for old_rel in "$home/releases"/*; do
     [ -e "$old_rel" ] || continue
     [ ! -e "$old_rel/data" ] || continue
     case $data in "$old_rel" | "$old_rel"/*) continue ;; esac
     old_name=$(basename "$old_rel")
-    # A stage another update is still placing stays: it says whose it is until then (#165, #172).
     [ ! -f "$old_rel/.staging" ] || ! stage_owner_alive "$old_rel/.staging" || continue
     if [ "$old_name" != "$keep_now" ] && [ "$old_name" != "$keep_prev" ] &&
       [ "$old_name" != "$keep_live" ]; then
@@ -718,7 +646,6 @@ releases_prune() {
   done
 }
 
-# The port the board had before, so a paired device's address still works after an update.
 port_choose() {
   port=${YINK_PORT:-${TLDRAW_SYNC_PORT:-$(setting_get YINK_PORT TLDRAW_SYNC_PORT)}}
   if [ -z "$port" ] && [ "$install_target" = container ]; then
@@ -739,13 +666,11 @@ port_choose() {
   fi
 }
 
-# Whether anything answers on the port: curl fails to connect (7) only when nothing listens.
 port_used() {
   curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$1/" && return 0
   [ $? -ne 7 ]
 }
 
-# Whether the board answers on its port within a minute.
 board_up() {
   waited=0
   until curl -fsS --max-time 2 "http://127.0.0.1:$port/api/status?server=1" 2>/dev/null |
@@ -756,11 +681,6 @@ board_up() {
   done
 }
 
-# The board, kept running: launchd or systemd starts it at login, and again if it ends in
-# failure. A stop ends it in success, so `yink stop` keeps it stopped until the next
-# login. The board gets only PATH from here, so the board and its agents find Bun, yink,
-# Claude, Codex and uv, and nothing else of this shell's environment, like an agent's session,
-# reaches them.
 board_keep() {
   board_path=$(dirname "$runtime"):$bin:$HOME/.local/bin:$PATH
   mkdir -p "$(dirname "$agent")" "$home/data" "$data"
@@ -814,9 +734,6 @@ EOF
   }
 }
 
-# A systemd user service. Lingering, where the system allows it, keeps the board running after
-# logging out and starts it at boot. A % in a path is doubled, as systemd reads % specially;
-# inside a double-quoted word, \ and " are escaped too.
 board_systemd() {
   systemctl --user show-environment >/dev/null 2>&1 ||
     fail "systemd does not run services for $(id -un) here. Start the board by hand: $runtime $entry start --port $port"
@@ -855,8 +772,6 @@ unit_word() {
   printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"
 }
 
-# The speech models, fetched beside everything else so voice works from the first message: a
-# row that says how much has come. Run as `speech_fetch <command to run hear.py>…`.
 speech_fetch() {
   row_put "$row" detail 'its libraries'
   "$@" --fetch 2>>"$rows/$row/log" | while read -r what got total; do
@@ -872,9 +787,6 @@ speech_fetch() {
   row_put "$row" label 'Speech models: voice is ready'
 }
 
-# Claude and Codex, signed in during the install when they are not, so the first agent a board
-# starts can work: asked of the person, as signing in opens a page for them. Run as
-# `signin_check` here, or `signin_check <container>` for the container's.
 signin_check() {
   inside='' inside_tty=''
   if [ $# -gt 0 ]; then inside="docker exec $1" inside_tty="docker exec -it $1"; fi
@@ -884,7 +796,6 @@ signin_check() {
   else
     claude=claude codex=codex
   fi
-  # The agents' own line says how to get a program that is not here.
   if $inside "$claude" --version >/dev/null 2>&1 </dev/null; then
     signin Claude "$claude auth status" '"loggedIn": *true' "$claude auth login"
   fi
@@ -893,9 +804,7 @@ signin_check() {
   fi
 }
 
-# signin <name> <status command> <what it says signed in> <sign-in command>
 signin() {
-  # shellcheck disable=SC2086
   if $inside $2 </dev/null 2>&1 | grep -q "$3"; then
     done_line "$1 is signed in"
     return
@@ -906,9 +815,7 @@ signin() {
   fi
   ask "  $1 is not signed in. Sign in now? (Y/n): " n
   case $answer in n* | N*) note "Sign in later: ${inside_tty:+$inside_tty }$4" && return ;; esac
-  # shellcheck disable=SC2086
   $inside_tty $4 </dev/tty || true
-  # shellcheck disable=SC2086
   if $inside $2 </dev/null 2>&1 | grep -q "$3"; then
     done_line "$1 is signed in"
   else
@@ -916,9 +823,6 @@ signin() {
   fi
 }
 
-# ---- Docker, on Linux ---------------------------------------------------------------------
-
-# Whether this install runs in Docker: on Linux, when this user can use it, unless told.
 docker_choose() {
   install_target=native
   [ "$os" = linux ] || return 0
@@ -933,7 +837,6 @@ docker_choose() {
   fi
 }
 
-# The image, built from the code just downloaded: a row that counts its steps.
 image_build() {
   docker build --progress=plain --iidfile "$tmp/image.id" -t "$image" "$tmp/code" 2>&1 |
     while IFS= read -r line; do
@@ -948,14 +851,12 @@ image_build() {
       esac
     done
   [ -s "$tmp/image.id" ] || fail "The image did not build."
-  # The image this one replaced, now nameless, goes: each update would otherwise keep 2 GB more.
   docker image prune -f --filter dangling=true --filter label=org.tldraw-sync.board=1 \
     >/dev/null 2>&1 || true
   row_put "$row" detail ''
   row_put "$row" label 'Image built'
 }
 
-# A board kept by Docker in place of one systemd kept: the same boards, at the same port.
 native_retire() {
   if [ -f "$agent" ]; then
     systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
@@ -964,9 +865,6 @@ native_retire() {
   fi
 }
 
-# The board in its container: this user's own, with their home at the same path, on this
-# computer's network so the phone and the board's https name reach it, started again by Docker
-# at boot and whenever it stops by accident.
 container_run() {
   case $settings_file in '' | /*) ;; *) settings_file=$PWD/$settings_file ;; esac
   docker rm -f "$container" >/dev/null 2>&1 || true
@@ -993,8 +891,6 @@ container_run() {
   row_put "$row" label 'Board running in Docker, and starts with it'
 }
 
-# A board kept by systemd in place of one Docker kept: the container stops as a board stops, so
-# it lets go of the boards before the board here opens them.
 docker_retire() {
   [ "$os" = linux ] && command -v docker >/dev/null 2>&1 || return 0
   docker inspect "$container" >/dev/null 2>&1 || return 0
@@ -1002,7 +898,6 @@ docker_retire() {
   docker rm "$container" >/dev/null 2>&1 || true
 }
 
-# The Yink command on this computer, run in the container.
 command_place() {
   command_write "$(
     cat <<EOF

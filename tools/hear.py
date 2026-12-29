@@ -1,30 +1,4 @@
 #!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11,<3.14"
-# dependencies = [
-#   "mlx-audio==0.6.12; sys_platform == 'darwin' and platform_machine == 'arm64'",
-#   "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
-#   "av<19; sys_platform != 'darwin' or platform_machine != 'arm64'",  # 19 broke faster-whisper 1.2.1
-#   "onnxruntime",
-#   "tokenizers",
-# ]
-# ///
-# The ear: one resident transcriber for every agent on this computer: on Apple silicon with
-# Qwen3-ASR 0.6B through mlx-audio, on its GPU; elsewhere, as on Linux, with faster-whisper, on
-# an NVIDIA GPU or, with smaller English models, the CPU. Or, as ~/.config/tldraw-sync/voice.toml chooses, by a service
-# with the person's own key: OpenAI or Groq, or another that answers as OpenAI does (url, model).
-# An ear whose voice.toml changes goes after its next recording; the one after starts anew.
-# Each listener runs this file (whiteboard-listen --transcriber-stays). The first to run starts
-# the ear, which loads the speech models once; each one after only passes it recordings, over a
-# socket only this user can open. An agent started on another board hears at once, with no
-# model of its own to load. The ear goes after half an hour with no listener.
-#
-# A growing phrase (phrase-<n>-so-far.*) is heard by the small model, so words show at once;
-# a whole phrase or a voice message by the better one, so the words that are kept are right.
-# A voice message heard as it is recorded (voice-<draft>-so-far.*, then voice-<draft>.* once
-# sent) is heard a stretch at a time, cut at the speaker's pauses, and each stretch once: when
-# it is sent, only what came after the last pause is new. When the speaker rests, that is heard
-# too, so nothing is new if they then send.
 import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, tempfile, threading
 import time
 import tomllib, urllib.request, uuid, wave
@@ -48,14 +22,10 @@ from voice_cleanup import (
 HOME = yink_env("EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
 SOCKET = os.path.join(HOME, "ear.sock")
 IDLE_S = 30 * 60
-CACHE_BYTES = 1 << 30  # what MLX may keep of the GPU buffers it frees
-REST_S = 10  # a quiet spell, after which it keeps none
+CACHE_BYTES = 1 << 30
+REST_S = 10
 QUICK = "mlx-community/whisper-base-mlx"
 GOOD = "mlx-community/whisper-large-v3-turbo"
-# On Apple silicon one model hears both: Qwen3-ASR 0.6B. Over 141 clips (2026-12-17) it got 3.5 %
-# of English words wrong where whisper-large-v3-turbo got 4.1 % and whisper-base 8.6 %, heard a
-# 10 s message in 0.36 s where turbo took 0.53 s, in the same memory, and never repeated itself
-# without end, as both Whisper models did.
 QWEN = "mlx-community/Qwen3-ASR-0.6B-8bit"
 FASTER_GPU = {QUICK: "base", GOOD: "large-v3-turbo"}
 FASTER_CPU = {QUICK: "base.en", GOOD: "small.en"}
@@ -63,14 +33,12 @@ APPLE = sys.platform == "darwin" and platform.machine() == "arm64"
 CONFIG = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tldraw-sync", "voice.toml"
 )
-SERVICES = {  # where each service hears, and with which model
+SERVICES = {
     "openai": ("https://api.openai.com/v1/audio/transcriptions", "gpt-4o-mini-transcribe"),
     "groq": ("https://api.groq.com/openai/v1/audio/transcriptions", "whisper-large-v3-turbo"),
 }
 
 
-# Where recordings are heard: here, unless voice.toml names a service and the key for it.
-# Also reads optional vocabulary hints, sounds-like replacements, and cleanup switch.
 def chosen():
     base = {"hear": "here", "cleanup": True, "vocab": [], "sounds_like": {}}
     if yink_env("VOICE_CLEANUP") == "0":
@@ -116,12 +84,6 @@ def config_stamp():
         return None
 
 
-# The packages this ear runs from. uv can build its environment anew under a running ear, when
-# the script's needs change or its cache is cleared, and what the ear had not yet read is gone:
-# on 2026-12-08 the quick model's mel filters went so, and every phrase heard as it was said
-# came back empty. An ear whose packages change goes before its next recording, and the
-# listener that sent it starts one that reads them anew. Only the folder itself is compared:
-# what lands in it as the ear runs, such as compiled bytecode, is no change.
 def packages_stamp():
     try:
         return os.stat(sysconfig.get_paths()["purelib"]).st_ino
@@ -129,23 +91,14 @@ def packages_stamp():
         return None
 
 
-# The two models, and what hears with them: (sample rate, load_audio(path), heard(sound, name),
-# rest()). Both are used from the one thread that loaded them: MLX keeps its GPU stream per thread.
-# rest() gives back what the models held only while hearing; it is called after a quiet spell.
 def models_mlx():
     import mlx.core as mx
     import numpy as np
     from mlx_audio.stt.utils import load_audio, load_model
 
     model = load_model(QWEN)
-    # MLX keeps the GPU buffers it frees, to reuse them, up to a limit as large as the
-    # computer's memory. Each recording is a new length, so each needs buffers of new sizes,
-    # and the kept ones only grew: 4.4 GB beside 1.8 GB of models after 8 hours (2026-12-11).
-    # Keep at most CACHE_BYTES, and none after REST_S with nothing to hear.
     mx.set_cache_limit(CACHE_BYTES)
 
-    # The board's own words, as the prompt gives them, are its context: names it would not know.
-    # Quiet alone is no words: given silence the model makes some up ("I'm.").
     def heard(sound, name, prompt=""):
         if isinstance(sound, str):
             sound = load_audio(sound, sr=16000)
@@ -159,7 +112,6 @@ def models_mlx():
     return 16000, lambda path: load_audio(path, sr=16000), heard, mx.clear_cache
 
 
-# Whether any of a stretch is loud enough to be a voice: a tenth of a second at a time.
 def spoken(sound, rate=16000):
     import numpy as np
 
@@ -170,14 +122,11 @@ def spoken(sound, rate=16000):
     return False
 
 
-# The same models for faster-whisper, which reads the recording itself (no ffmpeg needed).
 def models_faster():
     import ctranslate2
     from faster_whisper import WhisperModel
     from faster_whisper.audio import decode_audio
 
-    # On a CPU the large model hears 12 s of speech in 5 s even on fast cores, so the CPU gets
-    # the small English ones: 2 s, and 0.8 s for the words shown while the person speaks.
     gpu = ctranslate2.get_cuda_device_count() > 0
     device, kind = ("cuda", "float16") if gpu else ("cpu", "int8")
     named = FASTER_GPU if gpu else FASTER_CPU
@@ -199,19 +148,17 @@ def models_faster():
     return 16000, lambda path: decode_audio(path, sampling_rate=16000), heard, lambda: None
 
 
-# A service hears what it is sent: a recording as it came, a stretch of one as a WAV. Here only
-# the sound is read, to cut it at the speaker's pauses; no model is loaded.
 def models_service(service):
     if APPLE:
         from mlx_audio.stt.utils import load_audio as read
 
         SAMPLE_RATE = 16000
-        load_audio = lambda path: read(path, sr=SAMPLE_RATE)  # noqa: E731
+        load_audio = lambda path: read(path, sr=SAMPLE_RATE)
     else:
         from faster_whisper.audio import decode_audio
 
         SAMPLE_RATE = 16000
-        load_audio = lambda path: decode_audio(path, sampling_rate=SAMPLE_RATE)  # noqa: E731
+        load_audio = lambda path: decode_audio(path, sampling_rate=SAMPLE_RATE)
     import numpy as np
 
     def wav(sound):
@@ -259,11 +206,7 @@ def models():
     return models_mlx() if APPLE else models_faster()
 
 
-# The speech models this computer hears with, fetched before anything is said, as install asks:
-# "got <bytes> <total>" twice a second as they come, then "done". A service needs none.
 def fetch():
-    # Plain downloads grow in the cache as they come, so they can be counted; quiet, as the
-    # count is what is shown.
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
     import fnmatch
@@ -276,14 +219,14 @@ def fetch():
         print("done", flush=True)
         return
     if APPLE:
-        wanted = [(QWEN, None)]  # mlx-audio takes all of it
+        wanted = [(QWEN, None)]
     else:
         import ctranslate2
         from faster_whisper.utils import _MODELS
 
         named = FASTER_GPU if ctranslate2.get_cuda_device_count() > 0 else FASTER_CPU
         patterns = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json",
-                    "vocabulary.*"]  # what faster-whisper's download_model takes
+                    "vocabulary.*"]
         wanted = [(_MODELS[named[name]], patterns) for name in (QUICK, GOOD)]
     total = 0
     try:
@@ -291,7 +234,7 @@ def fetch():
             files = HfApi().model_info(repo, files_metadata=True).siblings
             total += sum(file.size or 0 for file in files if patterns is None
                          or any(fnmatch.fnmatch(file.rfilename, pattern) for pattern in patterns))
-    except Exception as error:  # the sizes are for the count alone
+    except Exception as error:
         print(f"sizes unknown: {error}", file=sys.stderr, flush=True)
     blobs = [os.path.join(HF_HUB_CACHE, "models--" + repo.replace("/", "--"), "blobs")
              for repo, _ in wanted]
@@ -304,7 +247,7 @@ def fetch():
                     try:
                         count += os.path.getsize(os.path.join(place, name))
                     except OSError:
-                        pass  # a part finished and renamed as it was counted
+                        pass
         return min(count, total) if total else count
 
     done = threading.Event()
@@ -322,8 +265,6 @@ def fetch():
 
 
 class Audience:
-    # Each socket runs on a separate thread. Only the last one leaving
-    # starts the quiet period in which the ear can be retired.
     def __init__(self):
         self.lock = threading.Lock()
         self.listeners = 0
@@ -367,8 +308,6 @@ class Completed:
 
 
 def voice_progress(records, draft, whole, now):
-    # A completed draft no longer retains words or audio. A late partial
-    # cannot reopen it. A first, complete recording needs no running draft.
     for old in [d for d, kept in records.items() if now - kept.at > 900]:
         del records[old]
     prior = records.get(draft)
@@ -380,8 +319,6 @@ def voice_progress(records, draft, whole, now):
     return prior
 
 
-# A recording gone on with after a pause comes, as it is made, as one file after another: what
-# was recorded before, then what is recorded now. Each starts as a recorder starts a WebM.
 def files_split(data):
     starts = [found.start() for found in re.finditer(rb"\x1a\x45\xdf\xa3(?=.{0,64}webm)", data, re.S)]
     starts = [0, *(at for at in starts if at > 0)]
@@ -403,22 +340,16 @@ def sound_read(path, load_audio):
     return np.concatenate(sounds)
 
 
-# The voice messages being recorded, each heard as it comes.
 class Recordings:
     frames_per_second = 50
-    # A 0.7 s pause after at least 15 s of speech: short clips are heard whole so Whisper keeps
-    # full sentence context (and the cleanup tagger sees whole clauses), while long clips still
-    # finish early chunks before Send.
     pause = 35
     stretch_s = 15
-    # Quiet for this long, the person may be about to send: all that is not yet heard is heard,
-    # whole, and these are its words if nothing more is said. Whisper takes 30 s at a time.
     rest = 20
     guess_s = 29
 
     def __init__(self, heard, load_audio, rate, waiting, guesses=True):
         self.heard, self.load_audio, self.rate = heard, load_audio, rate
-        self.waiting = waiting  # whether another recording waits to be heard
+        self.waiting = waiting
         self.guesses = guesses
         self.frame = rate // self.frames_per_second
         self.kept: dict[str, Partial | Completed] = {}
@@ -428,10 +359,6 @@ class Recordings:
         frames = np.asarray(sound[: count * self.frame]).reshape(count, self.frame)
         return np.sqrt((frames**2).mean(axis=1))
 
-    # Which 20 ms frames are quiet. Quiet is measured against the recording's own floor, so a
-    # loud room cuts as a still one, and against its voice, so that someone who speaks softly,
-    # or hardly stops, is not taken for the room and their words left out. A room with no voice in
-    # it is all quiet: it hardly changes, and Whisper makes words up for it.
     @staticmethod
     def quiet(loud):
         if len(loud) == 0:
@@ -442,7 +369,6 @@ class Recordings:
             return np.ones(len(loud), dtype=bool)
         return loud < min(max(floor * 3, 0.004), voice * 0.2)
 
-    # Where the speaker paused after `start`: the middle of each quiet pause.
     def pauses(self, quiet, start):
         cuts, run = [], 0
         for at in range(start // self.frame, len(quiet)):
@@ -478,7 +404,6 @@ class Recordings:
         if not whole:
             self.guess(kept, sound, end, prompt)
             return ""
-        # The last words, unless what follows the last pause is quiet: heard already.
         if end > kept.start:
             kept.words.append(self.last_words(kept, sound, end, prompt))
         self.kept[draft] = Completed(now)
@@ -506,9 +431,9 @@ def ear():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        return  # another ear has it
+        return
     if os.path.exists(SOCKET):
-        os.unlink(SOCKET)  # left by an ear that died: the lock says none is running
+        os.unlink(SOCKET)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(SOCKET)
     os.chmod(SOCKET, 0o600)
@@ -537,7 +462,7 @@ def ear():
         else:
             threading.Thread(target=load_cleanup, daemon=True).start()
 
-    jobs = queue.PriorityQueue()  # a voice message still being recorded waits behind the rest
+    jobs = queue.PriorityQueue()
     order = iter(range(1 << 62))
     audience = Audience()
 
@@ -554,8 +479,6 @@ def ear():
             print(f"ear: cleanup failed, keeping raw: {error}", file=sys.stderr, flush=True)
             return text
 
-    # Recordings from every listener wait their turn, and are heard on the thread that loaded
-    # the models.
     def hear(path):
         vocab = vocab_cache.get(
             settings["vocab"], settings["sounds_like"], session_from_path(path)
@@ -570,7 +493,6 @@ def ear():
         raw = heard(path, QUICK if partial else GOOD, prompt)
         return finish_text(raw, vocab, not partial)
 
-    # A service is paid by what it hears: nothing is heard there that may be heard again.
     here = settings["hear"] == "here"
     recordings = Recordings(heard, load_audio, SAMPLE_RATE, lambda: not jobs.empty(), here)
 
@@ -604,14 +526,14 @@ def ear():
     threading.Thread(target=accept, daemon=True).start()
     phase = "resting"
     while True:
-        try:  # quiet for REST_S since the last recording: rest, then wait as long as it takes
+        try:
             _, _, path, reply = jobs.get(timeout=None if phase == "resting" else REST_S)
         except queue.Empty:
             rest()
             phase = "resting"
             continue
         phase = "active"
-        if packages_stamp() != packages:  # each listener's ear asks again, of an ear made anew
+        if packages_stamp() != packages:
             print("ear: its packages changed; going", file=sys.stderr, flush=True)
             os.unlink(SOCKET)
             os._exit(0)
@@ -620,7 +542,7 @@ def ear():
         except Exception as error:
             reply.put("")
             print(f"hear failed: {error}", file=sys.stderr, flush=True)
-        if config_stamp() != stamp:  # chosen anew: the next recording starts an ear that reads it
+        if config_stamp() != stamp:
             os.unlink(SOCKET)
             os._exit(0)
 
@@ -655,7 +577,7 @@ class Listener:
         self.channel = None
 
     def ask(self, path):
-        for _ in range(2):  # an ear that went away is started again, once
+        for _ in range(2):
             if self.channel is None:
                 conn = reach()
                 if conn is None:
@@ -686,6 +608,6 @@ if __name__ == "__main__":
         print(Listener().ask(os.path.abspath(sys.argv[1])), flush=True)
     else:
         listener = Listener()
-        listener.ask("")  # reach the ear now, so its models load before anything is said
+        listener.ask("")
         for line in sys.stdin:
             print(listener.ask(line.strip()) if line.strip() else "", flush=True)

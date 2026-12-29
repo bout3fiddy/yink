@@ -1,7 +1,3 @@
-// The opt-in undo log, without a browser: it is silent unless enabled, keeps a bounded number
-// of lines, and a line can hold only the name of an event, counts and yes or no. Its sources
-// are also read for any way to send or keep what it records, since the log must have none.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,7 +25,6 @@ const state: HistoryState = {
   waiting: true,
 }
 
-// Frames that pass only when the test says so.
 function frames() {
   const waiting: (() => void)[] = []
   const frame = (run: () => void) => void waiting.push(run)
@@ -59,7 +54,6 @@ test('the log is silent unless enabled, and keeps only its newest lines', () => 
   log.redraw()
   expect([log.lines.get(), waiting]).toEqual([[], []])
 
-  // Enabled: each event is one line, and one more two frames later for what was painted.
   log.enabled = true
   log.record('undo', state)
   log.record('stepped', state)

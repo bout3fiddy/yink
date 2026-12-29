@@ -6,14 +6,12 @@ test('markers stay whole in the pane and never lie on one another', () => {
   const pane = { w: 400, h: 300 }
   expect(markers_place([{ x: 100, y: 50 }], 28, pane)).toEqual([{ x: 100, y: 50 }])
 
-  // Out past the edges, a marker is held at the edge; far outside, it is not shown.
   expect(markers_place([{ x: 395, y: -10 }, { x: 900, y: 50 }, null], 28, pane)).toEqual([
     { x: 372, y: 0 },
     null,
     null,
   ])
 
-  // Three at one corner step down in the order given.
   const corner = { x: 100, y: 50 }
   expect(markers_place([corner, corner, { x: 110, y: 60 }], 28, pane)).toEqual([
     { x: 100, y: 50 },
@@ -72,7 +70,6 @@ test('markers fit tight panes, ignore other columns, and respect fractional pane
     ),
   ).toEqual([{ x: 100, y: 2 }, { x: 100, y: 30 }, null])
 
-  // A marker in a distant x column must not alter y spacing in this column.
   expect(
     markers_place(
       [
@@ -89,7 +86,6 @@ test('markers fit tight panes, ignore other columns, and respect fractional pane
     { x: 100, y: 132 },
   ])
 
-  // Fractional viewport sizes keep markers whole inside the pane rather than dropping them.
   const fractional = markers_place([{ x: 400, y: 300 }], 28, { w: 400.6, h: 300.6 })
   expect(fractional).toEqual([{ x: 372, y: 272 }])
   expect(fractional[0]!.x + 28).toBeLessThanOrEqual(400.6)

@@ -1,6 +1,3 @@
-// Intercepts one page's `/sync` WebSocket so a journey can drop commit answers while pushes
-// still reach the Mac, take the page offline, and let it reconnect on its own.
-
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { path_sync } from '../src/shared/constants'
 
@@ -34,7 +31,6 @@ function items_of(parsed: SyncMessage): SyncMessage[] {
   return parsed.type === 'data' && Array.isArray(parsed.data) ? parsed.data : [parsed]
 }
 
-// Wires the fault controller onto any route matching Playwright's WebSocketRoute shape.
 export function sync_gate_controller() {
   let mode: SyncMode = 'pass'
   const open = new Set<{ socket: SyncClientRoute; server: SyncSocket }>()

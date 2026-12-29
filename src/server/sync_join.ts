@@ -3,8 +3,6 @@ import { join_chars_max, join_header, join_id } from '../shared/sync_join'
 import { path_sync } from '../shared/constants'
 import type { Header } from '../shared/relay_frames'
 
-// Only forward a single initial connect after the listener has accepted this socket.
-// Never forward an early push, chunk, or any of the private headers to another endpoint.
 export function join_read(path: string, headers: Header[]): string | null {
   if (path.split('?')[0] !== path_sync) return null
   const offers = headers.filter(([key]) => key === join_header)

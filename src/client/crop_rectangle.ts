@@ -13,8 +13,6 @@ type Drag = {
 }
 const clamp = (n: number, max: number) => Math.max(0, Math.min(Math.floor(max), Math.round(n)))
 
-// One layout read per gesture. Pointer samples replace one pending rectangle; paint at most
-// once per animation frame. Up flushes the final sample and Cancel restores the previous box.
 export function use_rectangle() {
   const [rect, set] = useState<Rect | null>(null)
   const drag = useRef<Drag | null>(null)

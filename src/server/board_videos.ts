@@ -1,10 +1,3 @@
-// The videos one board keeps: files named by the sha256 of their bytes, sent ahead of the
-// messages that name them, or to be shown on the canvas. A video stays while an open request
-// names it or a video shape shows it, and goes when the last such request ends (`BoardEvents`)
-// unless the canvas shows it. One that nothing names goes a day after it came: it was sent
-// ahead of a message that never went, or for a shape since deleted. So does anything left half
-// arrived by a crash. A board keeps a bounded amount in all, counting what is still arriving.
-
 import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
 import { assert } from '../shared/assert'
 import { canvas_video_hash } from '../shared/canvas_video'
@@ -37,7 +30,6 @@ export class BoardVideos {
     private readonly disk: Disk,
     private readonly time: Time,
 
-    // The videos the board's open requests name, or its canvas shows, by hash.
     private readonly named: () => ReadonlySet<string>,
   ) {
     const directory = disk.board_directory?.()
@@ -76,7 +68,6 @@ export class BoardVideos {
     return started
   }
 
-  // Lets go of what has waited past its day with no open request naming it. Returns how many.
   sweep(keep_hash?: string): number {
     const named = this.named()
     const files = new Set<string>()
@@ -103,7 +94,6 @@ export class BoardVideos {
     return removed
   }
 
-  // What the board holds of whole videos, in bytes. What is arriving is counted apart.
   bytes_kept(): number {
     const kept = this.disk.video_files().filter((file) => !video_part_pattern.test(file.name))
     const bytes = kept.reduce((total, file) => total + file.bytes, 0)
@@ -112,7 +102,6 @@ export class BoardVideos {
     return bytes
   }
 
-  // Whether the board holds this video whole: its file, of its size, in the container named.
   kept(video: VideoKept): boolean {
     assert(video.bytes > 0, 'a video has bytes')
     const file = this.disk.video_info(video.sha256)
@@ -121,7 +110,6 @@ export class BoardVideos {
     return same && video_container(file.head) === video.type
   }
 
-  // A video the board holds whole, as its name alone says: the canvas asks for one so.
   kept_named(hash: string): VideoKept | null {
     assert(video_hash_pattern.test(hash), 'a video is asked for by its sha256')
     const file = this.disk.video_info(hash)
@@ -133,7 +121,6 @@ export class BoardVideos {
     return { type, bytes: file.bytes, sha256: hash }
   }
 
-  // PDFs share the quota, atomic writes and expiry of videos, never their playback routes.
   pdf(hash: string) {
     assert(video_hash_pattern.test(hash), 'a PDF is addressed by hash')
     const file = this.disk.video_info(hash)
@@ -142,7 +129,6 @@ export class BoardVideos {
     return { type: pdf_type, bytes: file.bytes, sha256: hash } as const
   }
 
-  // The bytes of a video the board holds whole, to be read as they are sent.
   async blob(video: Pick<VideoKept, 'bytes' | 'sha256'>): Promise<Blob | null> {
     assert(video.bytes > 0, 'a video has bytes')
     const file = this.disk.video_info(video.sha256)
@@ -154,15 +140,12 @@ export class BoardVideos {
     return blob
   }
 
-  // A new partial for a video that has been given room (`video_admit`).
   upload(): Promise<VideoUpload> {
     assert(arriving_count > 0, 'a video arrives only once it has room')
     assert(arriving_count <= video_uploads_max, 'uploads are bounded')
     return this.disk.video_upload(this.time.now_ms())
   }
 
-  // A whole video is kept under its hash, dated when it is kept, and the board then lets go of
-  // anything that has waited past its day.
   async keep(upload: VideoUpload, sha256: string, signal?: AbortSignal): Promise<void> {
     assert(video_hash_pattern.test(sha256), 'a video is kept under its sha256')
     await upload.keep(sha256, this.time.now_ms(), signal, () => this.time.now_ms())
@@ -182,7 +165,6 @@ type Named = {
   readonly meta?: unknown
 }
 
-// The videos that video shapes among these records show, by hash.
 export function videos_shown_named(records: Iterable<Named | null>): Set<string> {
   const named = new Set<string>()
 
@@ -196,13 +178,9 @@ export function videos_shown_named(records: Iterable<Named | null>): Set<string>
   return named
 }
 
-// The videos arriving now, across every board, with the room each board has promised them.
-// Held in memory: a restart ends every upload, and what it left is swept.
 const arriving = new Map<string, number>()
 let arriving_count = 0
 
-// Room for a video of these bytes on this board, to be given back when it has arrived or
-// failed to; or why there is none. A full board first lets go of what has waited its day.
 export function video_admit(
   session: string,
   videos: BoardVideos,

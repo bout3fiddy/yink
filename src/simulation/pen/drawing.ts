@@ -1,6 +1,3 @@
-// What a hand does on a canvas, as the records it puts and removes: the same as tldraw's own tools
-// and menus leave behind, without the screen they are used on.
-
 import { shape_as_guest } from '../../shared/multiplayer'
 import { pick } from '../outside/chance'
 import type { Prng } from '../prng'
@@ -9,7 +6,6 @@ import type { RecordLike } from './ledger'
 import type { Pen } from './pen'
 
 export type Drawn = { readonly put: RecordLike[]; readonly remove: string[] }
-// Words with a mark in them, of a kind, for a place of a certain length.
 export type Words = (kind: 'shape' | 'page name', length_max: number) => string
 
 type Props = Record<string, unknown>
@@ -46,7 +42,6 @@ export class Canvas {
     readonly pen: Pen,
     readonly prng: Prng,
     readonly words: Words,
-    // Only what the person may do, as in a calm moment.
     readonly rightly = false,
   ) {
     this.records = pen.records()
@@ -60,14 +55,12 @@ export class Canvas {
       .sort((a, b) => String(a.index) < String(b.index) ? -1 : 1)
   }
 
-  // Now and then what another page is called.
   page_name(): string {
     const { prng } = this
     return prng.chance(0.2) ? String(pick(prng, this.pages())?.name ?? 'Page 1')
       : this.words('page name', 60)
   }
 
-  // Now and then an address, which nobody reads who does not look for it.
   address(): string {
     if (!this.prng.chance(0.12)) return ''
     return `https://a.example/${/zq[0-9a-z]{8}/.exec(this.words('shape', 60))?.[0] ?? ''}`
@@ -77,14 +70,12 @@ export class Canvas {
     return rich(this.words('shape', length_max), this.address())
   }
 
-  // The shapes on the page it shows, those in a group or frame left out.
   shapes(parent = this.page): Shape[] {
     return [...this.records.values()].filter((record): record is Shape =>
       record.typeName === 'shape' && record.parentId === parent)
       .sort((a, b) => a.index < b.index ? -1 : 1)
   }
 
-  // Some of the shapes there, as a hand picks them: often a guest's own only.
   some(count_max: number): Shape[] {
     const { guest } = this.pen
     const own = guest !== null && (this.rightly || this.prng.chance(0.8))
@@ -95,8 +86,6 @@ export class Canvas {
     return all.slice(from, from + this.prng.between(1, count_max))
   }
 
-  // What goes with a shape when it goes: all in it, and what ties arrows to any of it. The ties
-  // go first, as in tldraw's editor.
   with_all_in(ids: readonly string[]): string[] {
     const gone = new Set(ids)
     let before = -1
@@ -107,8 +96,6 @@ export class Canvas {
           : record.typeName === 'binding' ? [record.fromId, record.toId] : []
         if (!holder.some((id) => gone.has(id as string))) continue
         gone.add(record.id)
-        // A real page gives an arrow that loses a shape an end of its own, reckoned from how it is
-        // drawn, which nothing here knows. So the arrow goes too, where it is theirs to erase.
         if (record.typeName === 'binding' && this.pen.guest === null) {
           gone.add(record.fromId as string)
         }
@@ -123,7 +110,6 @@ export class Canvas {
     return this.last = this.pen.tools.index_above(top)
   }
 
-  // A guest's bears their name, and nothing that runs.
   shape(type: string, props: Props, given: Partial<Shape> = {}): Shape {
     const { prng, pen } = this
     const shape = {
@@ -215,12 +201,10 @@ function arrow(canvas: Canvas): Drawn {
 const changed = (shapes: Shape[], change: (shape: Shape) => Partial<Shape>): Drawn =>
   ({ put: shapes.map((shape) => ({ ...shape, ...change(shape) })), remove: [] })
 
-// What a guest's page has no way to do.
 export const not_for_guests = new Set([
   'put in a frame', 'a page more', 'a page renamed', 'a page deleted',
 ])
 
-// Each gives what is put and removed at once. Nothing, when there is nothing to do it to.
 export const deeds: Record<string, [number, (canvas: Canvas) => Drawn]> = {
   'a shape': [8, (canvas) => ({ put: [pick(canvas.prng, made)(canvas)], remove: [] })],
   'an arrow': [1.5, arrow],

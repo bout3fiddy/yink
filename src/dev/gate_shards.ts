@@ -1,8 +1,3 @@
-// Assign whole files to machines. Within one, a few long files with independent
-// tests can use both Chromium workers. The heaviest files take a hundred times
-// as long as the shortest. These are rounded worker seconds from run 50710851706
-// (Chromium and WebKit). They are weights, never timeouts. A file without a
-// measurement is still always assigned.
 import { readdirSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
@@ -210,8 +205,6 @@ export const webkit_journeys = [
   '**/waiting_message.e2e.ts',
 ]
 
-// The startup cost of ffmpeg belongs to the machine, once, in worker seconds.
-// Group these files before filling the remaining space with the other journeys.
 const media = new Set([
   'canvas_video', 'chat_video', 'direct', 'real_setup', 'talk', 'voice', 'voice_kept',
   'voice_recovery',
@@ -221,17 +214,12 @@ export function needs_ffmpeg(file: string) {
   return media.has(basename(file).toLowerCase().replace(/\.e2e\.ts$/, ''))
 }
 
-// Mac shard 5 also runs OS-sensitive Mac unit tests (~120s on 3 CPUs including
-// quick checks) so all five concurrent GitHub Mac runners finish together.
 const mac_unit_reserve_seconds = 120
 
 export function shard_plan(files: string[], engine: Engine, count: number) {
   const shards = Array.from({ length: count }, () => ({ files: [] as string[], seconds: 0 }))
   const cost = (file: string) => seconds[engine][file.replace(/\.e2e\.ts$/, '')] ?? 20
-  // Break ties identically even if two runners list their directories in different orders.
   const longest_first = files.slice().sort().sort((a, b) => cost(b) - cost(a))
-  // Split media journeys across two WebKit shards (cached Homebrew ffmpeg) and three Chromium
-  // shards at ten or more machines so media shards never become the sole straggler.
   const video = shards.slice(0, engine === 'webkit' ? Math.min(2, count) : count >= 10 ? 3 : 2)
   for (const file of longest_first.filter(needs_ffmpeg)) {
     const next = video.reduce((a, b) => a.seconds <= b.seconds ? a : b)
@@ -244,7 +232,6 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
   }
   for (const file of longest_first) {
     if (needs_ffmpeg(file)) continue
-    // The early Chromium step shouldn't wait on a mirror for video packages.
     const first = engine === 'chromium' && file === 'components.e2e.ts' && count > video.length
     const pool = first ? shards.slice(video.length) : shards
     const next = pool.reduce((a, b) => a.seconds <= b.seconds ? a : b)
@@ -264,7 +251,6 @@ export function gate_match(
   if (!index || !count || index > count || count > 32 || !/^\d+\/\d+$/.test(group)) {
     throw new Error('Invalid journey shard ' + group)
   }
-  // Playwright matches the project's globs case-insensitively at every depth.
   const files = paths.filter((file) =>
     /\.e2e\.ts$/i.test(file) &&
     (engine === 'chromium' || patterns.includes('**/' + basename(file).toLowerCase())),
@@ -277,8 +263,6 @@ export function gate_match(
   return match.filter((pattern) => pattern !== controls)
 }
 
-// Once assigned, a file is a literal path. A bracket in a filename must not
-// turn into a glob, or one shard's file match a second time on another shard.
 export function project_match(
   engine: Engine, patterns: string[], group = process.env.YINK_JOURNEY_SHARD, paths?: string[],
 ): (string | RegExp)[] {
@@ -290,7 +274,6 @@ export function project_match(
   })
 }
 
-// CI asks the same planner as Playwright, so moving a file moves its dependencies.
 if (import.meta.main) {
   const engine = process.argv[2]
   if (engine !== 'chromium' && engine !== 'webkit') throw new Error('Missing engine')

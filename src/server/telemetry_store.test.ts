@@ -244,7 +244,6 @@ test('connection reports share the budget and strip unknown fields', async () =>
     expect((await route([{ ...failed, ...bad }])).status).toBe(400)
   }
   expect((await route(Array(17).fill(failed))).status).toBe(400)
-  // How fast each step went is kept as far as it is that: anything else is left out.
   const speed = { steps: { offer: 3, path: 90 }, came: 'sight', came_ms: 7, way: 'hh', trip_ms: 4 }
   const odd = { steps: { offer: -1, words: 1 }, came: 'home', way: '192.0.2.1', trip_ms: 'x' }
   for (const [given, kept] of [[speed, speed], [odd, {}]] as const) {

@@ -88,9 +88,6 @@ test('discarded frames free the waiting list before a stalled picture finishes',
   }
 })
 
-// A phone's worker still requests images and native video ranges over HTTP.
-// Exercise the same queue the editor installs, with the first reads held while
-// a canvas and an export both need a frame.
 for (const safari of [false, true]) {
   const name = safari ? 'WebKit' : 'Chromium'
   test(name + ' bounds each ordering of paired pictures and video frames', async () => {

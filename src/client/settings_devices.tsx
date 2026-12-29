@@ -1,7 +1,3 @@
-// The devices that may open the boards, and pairing one more. Each paired device is a line: what
-// it is, and when it was last here. Any other device can be forgotten from here, after which its
-// link opens nothing. Pairing shows a code to scan, good for a few minutes, and its link to copy.
-
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { use_visit } from './visit'
 import { ConfirmDelete } from './confirm_delete'
@@ -32,8 +28,6 @@ type DevicesState = {
   readonly failed: boolean
 }
 
-// The paired devices, read again every few seconds, so one just paired appears while the
-// person still holds it. A device with no name of its own is given one first.
 function use_devices(): [DevicesState, () => void] {
   const [state, state_set] = useState<DevicesState>({ devices: null, failed: false })
   const [asked, asked_set] = useState(0)
@@ -71,8 +65,6 @@ function use_devices(): [DevicesState, () => void] {
 const seen_words = (seen_ms: number, now_ms: number) =>
   seen_ms > 0 ? ago_words(seen_ms, now_ms) : ''
 
-// A page that is no paired device, the Mac's own browser, is told of none and pairs none.
-// Elsewhere the devices fold open as they arrive, moving what stands under them aside.
 export function DevicesSection({ onPair }: { onPair: () => void }) {
   const [state, reload] = use_devices()
   const { devices, failed } = state
@@ -140,8 +132,6 @@ function Devices({ devices, reload, onPair }: DevicesProps) {
   )
 }
 
-// A code is asked for once, when the page opens: each one made takes one of the few places the
-// Mac keeps for codes.
 function use_pair_code(): PairCode | null | undefined {
   const [code, code_set] = useState<PairCode | null>()
   useEffect(() => {

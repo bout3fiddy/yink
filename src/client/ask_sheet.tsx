@@ -1,11 +1,3 @@
-// One ask, opened from Home or a project's page: who has it and where, what it is and where it
-// stands, the person's own words, then the work as the chat shows it: the agent's line while it
-// works, which opens into its steps and can be stopped, and once answered the steps folded over
-// the answer. It opens in its agent's chat on the board, and an answer is ticked checked here,
-// which puts the sheet away. The request is read from its board's chat, as the chat reads it,
-// and read again as it changes while it is open. Behind the `ask_reply` flag, the chat's own
-// composer stands at its foot, so the person answers the agent without going to the board.
-
 import {
   useContext,
   useEffect,
@@ -62,7 +54,6 @@ import { Button } from './button'
 
 
 type Props = {
-  // The ask open, or null when none is.
   ask: Ask | null
   asks: readonly Ask[]
   list: readonly BoardSession[]
@@ -71,7 +62,6 @@ type Props = {
   onTick: (ask: Ask, checked: boolean) => void
   onChoose: (id: string) => void
 
-  // Turned to from another kind of sheet of the page's panel, which stood just there.
   turned?: boolean
 }
 
@@ -107,10 +97,8 @@ function AskPanel(props: Props) {
   const board = list.find((each) => each.id === one.board)
   const chat_id = one.chat ?? read?.chat ?? null
   const lane = `${one.board} ${one.who ?? ''} ${chat_id ?? ''}`
-  // At work as the request was read: as the ask ends its tray stays until the answer is read.
   const at_work = item !== null && item.reply === null && read?.state === 'working'
   const go = board === undefined ? null : go_to_board(props, one.board, list)
-  // Where the agent drew for this ask, else where it was asked from.
   const page = item?.canvas_page ?? one.page
   return (
     <div className="ask-sheet">
@@ -151,8 +139,6 @@ function AskPanel(props: Props) {
   )
 }
 
-// Where an answer's questions stand in the sheet: the reply under it, which can send, puts them
-// there with their thumbs, and until it does they are read.
 type SheetTold = {
   readonly board: string
   readonly key: string
@@ -216,8 +202,6 @@ function yes_place(
   return { text, rows }
 }
 
-// What a visual of the answer may do in the sheet: send its reply by the field under it, while
-// that field's chat still waits for one.
 type DrawnSay = { readonly key: string; readonly send: NonNullable<DrawnReply['send']> }
 
 function drawn_place(
@@ -233,9 +217,6 @@ function drawn_place(
 
 type Shown = { ask: Ask; read: SheetItem | null | undefined }
 
-// What the sheet shows: the ask open, and its request once read. Turned to another ask while
-// it stands open, it goes on showing the one it had until the other's request is read, and
-// only then turns to it: it is never empty between the two. Put away, it keeps the last.
 function use_shown(asked: Ask | null, read: SheetItem | null | undefined): Shown | null {
   const shown = useRef<Shown | null>(null)
   const open = useRef(false)
@@ -249,9 +230,6 @@ function use_shown(asked: Ask | null, read: SheetItem | null | undefined): Shown
   return shown.current
 }
 
-// How often what a sheet shows has turned to another while it stood open (another ask, to-do or
-// workflow, or another kind of sheet: whatever `on` names), and whether what it shows now came
-// so. Opened afresh, it did not: `on` is null while the sheet is put away.
 export function use_sheet_turns(on: string | null) {
   const at = useRef({ on, turns: 0, turned: false })
   const { on: was, turns } = at.current
@@ -264,15 +242,10 @@ export function use_sheet_turns(on: string | null) {
   return at.current
 }
 
-// Turned to another of what it shows while it stands open, the sheet stands and what the
-// returned ref holds rises in, as the chat's words do turning to another chat; opened afresh it
-// comes in as a sheet does, and nothing rises.
 export function use_sheet_turn(on: string | null) {
   return use_turn(use_sheet_turns(on).turns)
 }
 
-// A comment in the answer names a place on the board, and there is no canvas here: a press puts
-// the sheet away, opens the board with its chat closed, and the board goes to the place.
 function go_to_board({ onOpen, onChoose }: Props, own: string, list: Props['list']): Go {
   return (place) => {
     const board = place.board ?? own
@@ -292,10 +265,6 @@ const same = (a: Ask, b: Ask) => a.board === b.board && a.id === b.id
 
 const no_steps: readonly never[] = []
 
-// While the agent works: the chat's own tray, as the chat shows it above its composer, with
-// this one request in it: what the agent is doing now, who and how many steps, the caret that
-// opens its steps, and Stop. The same code the chat runs, from the request as the chat reads it:
-// an ask's, a workflow run's, or what was sent from a workflow's sheet.
 type WorkProps = { item: ChatItem; board: string; who: string | null }
 
 export function Work({ item, board, who }: WorkProps) {
@@ -309,7 +278,6 @@ export function Work({ item, board, who }: WorkProps) {
   )
 }
 
-// What the agent has written so far, while it works.
 export function Drafted({ item }: { item: ChatItem }) {
   if (!item.draft) return null
 
@@ -320,7 +288,6 @@ export function Drafted({ item }: { item: ChatItem }) {
   )
 }
 
-// Once answered: its steps folded to a count, which opens, over the answer, as the chat has it.
 export function Answered({ item, ended_ms }: { item: ChatItem; ended_ms: number }) {
   if (!item.reply) return null
 
@@ -336,9 +303,6 @@ export function Answered({ item, ended_ms }: { item: ChatItem; ended_ms: number 
   )
 }
 
-// What the row opens stays in sight, as a project opened in the list of boards does: the steps
-// opened under the panel's edge and the person scrolled for them. A press on a shut caret or
-// count follows the row's foot into view while it grows.
 function follow_open(event: MouseEvent<HTMLDivElement>) {
   const press = (event.target as Element).closest('[aria-expanded="false"]')
   const row = press?.closest<HTMLElement>('.chat__task')
@@ -346,9 +310,6 @@ function follow_open(event: MouseEvent<HTMLDivElement>) {
   if (row) open_into_view(row)
 }
 
-// The answer may arrive in the sheet before Home knows it ended. Take its place and chat
-// from the same response as the words. Reading leaves the person's Checked action separate.
-// `state` is the ask's as it was read in.
 type SheetItem = {
   board: string
   item: ChatItem
@@ -372,18 +333,11 @@ function use_answer_seen(shown: SheetItem | null) {
   }, [shown])
 }
 
-// The request as its board's chat has it, once read: undefined until then, and null when the
-// board has no such request, or no agent to chat with now. It is found by its id, as an ask
-// names it, or by its request id, as a workflow's run or a message sent from a sheet names it.
-// Until it is answered the board is asked to hold each question until the chat changes, so its
-// steps arrive as the chat's do. Read again as its state changes, it stays as it was until
-// the new read arrives: the sheet never goes blank between the two.
 export type ItemAsked = {
   readonly board: string
   readonly id: string
   readonly by: 'id' | 'request'
 
-  // Read again from the start when this changes, as an ask's state does.
   readonly state: string | null
 }
 
@@ -417,10 +371,8 @@ export function use_board_item(asked: ItemAsked | null): SheetItem | null | unde
   return shown
 }
 
-// `kept`: what is shown of the same request stays, if anything is.
 type ItemShow = (item: SheetItem | null, kept?: boolean) => void
 
-// A test may answer the reads, and end the waits.
 type ItemReads = { read: typeof chat_fetch; wait: (ms: number) => Promise<void> }
 
 const item_reads: ItemReads = {
@@ -442,11 +394,8 @@ export async function item_follow(
     if (gone.aborted) return
 
     if (chat === null || 'denied' in chat) {
-      // No agent to chat with there: there is nothing to read.
       if (since === null && chat !== null) return show(null)
 
-      // Not answered, as when a phone comes back before its line does: the sheet opens on what
-      // it has, and asks again until it is.
       if (since === null) show(null, true)
       await wait(item_retry_ms)
       continue
@@ -454,7 +403,6 @@ export async function item_follow(
 
     const found = item_found(chat, asked)
 
-    // Nothing new. A board with no room to hold the question says so at once: the next waits.
     if (found === undefined) {
       const left_ms = item_retry_ms - (performance.now() - began_ms)
       if (left_ms > 0) await wait(left_ms)
@@ -467,19 +415,15 @@ export async function item_follow(
       show(found && { board, item: found, chat: chat_id, response: chat, state: asked.state })
     }
 
-    // An ask that is not there is gone; a request not there yet may come.
     if ((found === null && asked.by === 'id') || found?.reply) return
 
     since = chat.changes_count
   }
 }
 
-// A held question ends when the chat changes or its time runs out; this many are asked at most
-// while one sheet stays open, and after a refusal the next waits a little.
 const item_rounds_max = 10_000
 const item_retry_ms = 3_000
 
-// Whose it is and where: the agent's disc, "Fern in Board UX, Home Page", and the way out.
 function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: () => void }) {
   const where = place_words(board, ask.page_name) || 'A board'
   return (
@@ -493,8 +437,6 @@ function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: 
 
 type ByProps = { mark?: ReactNode; back?: () => void; words: string; onClose: () => void }
 
-// Over a sheet's title: what it is of, a mark before it (an agent's disc, or the way back), and
-// the cross that puts the sheet away. An ask's sheet and a workflow's.
 export function SheetBy({ mark, back, words, onClose }: ByProps) {
   return (
     <div className="ask-sheet__by">
@@ -510,8 +452,6 @@ export function SheetBy({ mark, back, words, onClose }: ByProps) {
   )
 }
 
-// Where it stands, in its colour, and how long it took. While the agent works its tray says
-// so, and the line keeps its room unseen: nothing under it moves as the work turns to the answer.
 function StateLine({ ask, hidden }: { ask: Ask; hidden: boolean }) {
   const took =
     ask.ended_ms === null || ask_is_message(ask) ? null : took_words(ask.at_ms, ask.ended_ms)
@@ -531,10 +471,7 @@ function StateLine({ ask, hidden }: { ask: Ask; hidden: boolean }) {
   )
 }
 
-// What the person said, as their chat shows it: spoken, with the microphone beside it, and
-// for takes the words typed under them.
 function Said({ item }: { item: ChatItem }) {
-  // A workflow's run: the workflow asked, not the person. Its name, never its recipe as theirs.
   if (item.workflow !== undefined) {
     return (
       <div className="ask-sheet__said" data-place="workflow-mark">
@@ -566,8 +503,6 @@ function Said({ item }: { item: ChatItem }) {
   )
 }
 
-// Open in its agent's chat, on the board; and for an answer, ticked checked, which puts the
-// sheet away, or the tick taken back.
 type FootProps = Props & { ask: Ask; page: string | null }
 
 function use_foot(props: FootProps) {
@@ -581,8 +516,6 @@ function use_foot(props: FootProps) {
     if (ask.chat !== null) chat_lane_keep(ask.board, ask.chat)
     else if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
 
-    // Keep the ask's page ready if the person taps the chat's board link, without leaving
-    // Home or the project page behind the drawer.
     page_carry(ask.board, page)
     chat_pin_set(ask.board, title, true)
     chat_open_keep('draw', true)
@@ -612,9 +545,6 @@ function Foot(props: FootProps) {
   )
 }
 
-// With the reply, the same two are words after what the sheet says, under the answer they are
-// about, and only the composer stands at its foot, as in the chat: a short screen keeps its
-// room for the ask, where the steps opened under the words.
 function Words(props: FootProps) {
   const { open, tick, ticked, checkable } = use_foot(props)
   return (
@@ -632,14 +562,6 @@ function Words(props: FootProps) {
   )
 }
 
-// Words for the ask's agent, in the chat's own composer, from its board's own chat: the draft
-// is the one that chat keeps, and what is sent goes as the chat sends it, to this agent. Sent
-// while it works, the words steer it; after its answer, they are a new ask, and the sheet turns
-// to it once Home has it. It reads the board's chat only while the sheet is open, not as it goes
-// down. The chat is turned to the agent before it is read, as Open in chat
-// turns it; with the agent gone from the board, nothing is sent to another in its place. An ask
-// no agent has taken yet is answered as its chat would send it, to the board's one agent; on a
-// board of several, there is no telling which, and the chat is the place for it.
 type ReplyProps = Props & { ask: Ask; first?: ChatResponse } & {
   claim: BoardMember | null
   yes_at: HTMLElement | null
@@ -667,9 +589,6 @@ function Reply({
   const talk = use_board_chat({ ...chat, first }, 'sheet')
   const only = talk.joined.length === 1 ? talk.joined[0]!.label : null
   const to = talk.lane ?? only
-  // The ask's words go to the agent the chat says has it now, told apart by its id, so a new
-  // agent of the same name does not take them; gone from the chat, no reply goes there. An ask
-  // no agent has taken yet is answered as its chat would send it, to the board's one agent.
   const held = claim ?? (who === null ? null : { id: who_id ?? '', label: who })
   const talker = held?.label ?? null
   const gone =
@@ -683,8 +602,6 @@ function Reply({
 
   if (talk.chat.items === null) return null
 
-  // The sheet already knows whose reply it is. Let a person discard a
-  // waiting message even if status stalls. A new send still needs the link.
   if (!linked && !talk.composer.pending) return null
 
   if (who === null && (only === null || to !== only)) return null
@@ -754,7 +671,6 @@ function same_told(a: SheetTold | null, b: SheetTold | null): boolean {
   return one.length === two.length && one.every((pick, at) => pick === two[at])
 }
 
-// Lends the answer above the field its Send, while its visual's questions wait.
 function use_say(
   say: NonNullable<DrawnReply['send']>,
   ask: Ask,
@@ -776,7 +692,6 @@ function use_say(
 
 const no_canvas = () => undefined
 
-// The key the chat's thread gives this ask's answer (chat_thread.ts).
 const answer_key = (ask: Ask) => {
   const seq = ask_message_seq(ask)
   return seq === null ? `${ask.id}:answer` : `agent:${seq}`
@@ -784,9 +699,6 @@ const answer_key = (ask: Ask) => {
 
 type SheetTarget = { phase: 'visible' } | { phase: 'retargeting'; request: string }
 
-// Once a message sent from the sheet is a request its board's chat holds, and Home lists it as
-// an ask that can be answered in turn, the sheet turns to that ask: one an agent has taken, or
-// any on a board of one agent.
 function use_turn_to_sent(
   talk: ReturnType<typeof use_board_chat>,
   board: string,

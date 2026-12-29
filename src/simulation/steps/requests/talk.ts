@@ -1,10 +1,5 @@
-// What people send from the drawing to the agents, besides plain words: chosen shapes, a video, a
-// recording that is sent while it is made, talk along with drawing; and what guests suggest,
-// which goes to the agents only as the person approved it.
-
 import { document_hash } from '../../../shared/document_hash'
 import { selection_count_max } from '../../../shared/chat_selection'
-// The commands of agents name each other: the list of all of them is read first.
 import '../../agents/commands'
 import { uuid_v7 } from '../../agents/commands_canvas'
 import { ledger_of } from '../../agents/ledger'
@@ -25,15 +20,12 @@ const path_multiplayer = '/api/multiplayer/'
 const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3])
 const mp4 = Buffer.from('\0\0\0\x18ftypisom\0\0\0\0isomiso2')
 
-// Bytes that begin as a recording or a video of this kind does.
 export function media(prng: Prng, start: Buffer, length: number): Buffer {
   const bytes = Buffer.alloc(Math.max(length, start.length), prng.below(256))
   start.copy(bytes)
   return bytes
 }
 
-// A piece of a recording, with what the person says in it: the program that turns recordings into
-// words finds it there (`agents/hearing.ts`).
 export function spoken(
   world: World, prng: Prng, { person }: Browser, board: string,
   { first, most }: { first: boolean; most: number },
@@ -47,8 +39,6 @@ export function spoken(
 const listening = async (browser: Browser, board: string) =>
   ((await chat_read(browser, board))?.listening ?? []).length > 0
 
-// Where the person looks as they send it: the page of that board, or another board, from which its
-// chat is open too.
 async function looking_at(world: World, prng: Prng, browser: Browser, board: string) {
   const pages = (at: string) => pens_of(world).there().find((pen) => pen.board === at)?.shown
   const page = prng.chance(0.6) ? pages(board) : null
@@ -90,7 +80,6 @@ const selection_sent: Step = {
   },
 }
 
-// A video goes ahead of the words it is sent with. Undefined when the board did not take it.
 export async function video_ahead(world: World, prng: Prng, browser: Browser, board: string) {
   const [type, start] = pick(prng, [['video/mp4', mp4], ['video/webm', webm]] as const)
   const body = media(prng, start, prng.between(12, 5000))
@@ -122,7 +111,6 @@ const video_sent: Step = {
   },
 }
 
-// A recording goes to the computer piece by piece while it is made, and then whole.
 const early_sent: Step = {
   name: 'a recording is sent while it is made', weight: 1.5, calm: true,
   run: async (world, prng) => {
@@ -169,7 +157,6 @@ const guest_suggests: Step = {
     const guest = pick(prng, guests)
     const board = guest.person.rights.at(-1)?.board
     if (board === undefined || board === null) return
-    // The page of one who was not told that they are let in shows them the door.
     if (world.calm && !world.guest_ids.has(guest)) return
     const pen = pens_of(world).there().find((one) => one.browser === guest && one.board === board)
     const own = [...pen?.records().values() ?? []].filter(({ typeName, meta }) =>
@@ -184,7 +171,6 @@ const guest_suggests: Step = {
     const draft = answer.json?.draft as { id: string } | undefined
     if (draft === undefined) return
     if (prng.chance(0.85)) {
-      // The person's page says that it is there.
       if (prng.chance(0.7)) await decided(world, prng, board)
       return
     }
@@ -195,7 +181,6 @@ const guest_suggests: Step = {
 }
 
 type Draft = { id: string; bundle_hash: string; state?: string; text: string }
-// By draft: the words the person approved, the event it became, and all they were told of it.
 type Approved = { board: string; text: string; event: string | null; shown: string }
 const approved_known = new WeakMap<World, Map<string, Approved>>()
 const approved_of = (world: World): Map<string, Approved> => {
@@ -211,7 +196,6 @@ async function decided(world: World, prng: Prng, board: string): Promise<void> {
   if (waiting.length === 0) return
   const draft = pick(prng, waiting)
   const { id, bundle_hash, text } = draft
-  // With nobody there to do it, the page offers to start an agent first.
   if (!(await listening(browser, board)) && prng.chance(0.7)) {
     await agent_start(world, prng, browser, board)
     await staffed(world, browser, board)
@@ -222,12 +206,10 @@ async function decided(world: World, prng: Prng, board: string): Promise<void> {
   const decide = (by: Browser) => by.ask(`${path_multiplayer}draft/decide?session=${board}`,
     { json: { draft_id: id, bundle_hash, action: accept ? 'accept' : 'dismiss',
       ...(edited !== undefined && accept && { edited_text: edited }) } })
-  // Pressed on two devices at once, or again as no answer came.
   const answers = await Promise.all(Array.from({ length: prng.chance(0.3) ? 2 : 1 }, (_, n) =>
     decide(n === 0 ? browser : yours(world, prng))))
   world.note(`a suggestion on ${board} is ${accept ? 'accepted' : 'dismissed'}: ${
     answers.map(({ status, json: told }) => `${status} ${told?.code ?? ''}`).join(', ')}`)
-  // The second is told that it is settled.
   world.works('decide on a suggestion', answers.find(({ ok }) => ok) ?? answers[0]!)
   const events = new Set(answers.flatMap(({ ok, json: told }) =>
     ok && typeof told?.event_id === 'string' ? [told.event_id] : []))
@@ -244,7 +226,6 @@ function approved_note(world: World, board: string, draft: Draft, event: string,
     { board, text: text.trim(), event, shown: JSON.stringify(draft) })
 }
 
-// The person agrees to one suggestion as it stands. Whether it went to the agents.
 export async function agreed(world: World, by: Browser, board: string, id: string) {
   const { json } = await by.ask(`${path_multiplayer}chat?session=${board}`)
   const draft = ((json?.drafts ?? []) as Draft[]).find((one) => one.id === id)
@@ -266,7 +247,6 @@ const suggestion_decided: Step = {
   },
 }
 
-// What was approved is what the agents are asked, word for word.
 export async function approved_check(world: World): Promise<void> {
   const { sessions } = await boards_list(world.stage)
   for (const { id: board } of sessions) {
@@ -284,9 +264,6 @@ export async function approved_check(world: World): Promise<void> {
   unseen_check(world)
 }
 
-// Whatever of a guest's an agent was handed with it, the person had been told before they agreed,
-// to this or to one before it: words in the address of a link or in a name as well as those that
-// are read.
 export function unseen_check(world: World): void {
   const approved = new Map([...approved_of(world).values()].map((one) => [one.event, one]))
   const shown_all = [...approved.values()].map(({ shown }) => shown).join('\n')

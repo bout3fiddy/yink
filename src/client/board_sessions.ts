@@ -1,9 +1,3 @@
-// The list of boards as a page sees it. A page asks for the list and, shown it, to be told of the
-// next (list_poll.ts), one request at a time, so a name set on another device, or by an agent's
-// first cleanup, shows up without a reload. Creating and renaming answer with the board as it now
-// is, which is merged into the list at once; a list requested before that merge is dropped rather
-// than allowed to undo it.
-
 import { useCallback, useEffect, useState } from 'react'
 import { named_read, presence_read, type BoardPresence, type BoardsNamed } from './agent_presence'
 import { page_write } from './page_generation'
@@ -36,43 +30,29 @@ import {
 
 export type SessionsState = {
 
-  // Null until there is a list: at Home the one this device kept, else the first to arrive.
   readonly list: readonly BoardSession[] | null
 
-  // Whether the computer has answered since the page opened. Until then a board missing from
-  // the list may only be newer than the list.
   readonly answered: boolean
 
-  // The projects the boards are filed in, from the same answer as the list.
   readonly projects: readonly BoardProject[]
 
-  // The boards in no project, in the order a person gave them. See `boards_loose`.
   readonly arranged: readonly string[]
 
-  // Each board's latest answers, for the mark on a board that holds something unread.
   readonly news: Readonly<Record<string, BoardNews>>
 
-  // The boards where an agent is at work now.
   readonly working: readonly string[]
 
-  // The boards where an agent is there now, at work or waiting for words.
   readonly listening: readonly string[]
   readonly presence: BoardPresence
 
-  // Each board's agents in the order they joined, by which Home draws them as their chat does.
   readonly named: BoardsNamed
 
-  // The board did not answer the last request for the list.
   readonly failed: boolean
   merge(session: BoardSession, created?: boolean): void
   remove(id: string): void
 
-  // Applies a change the board has confirmed to the projects, ahead of the next list.
   file(change: (projects: readonly BoardProject[]) => readonly BoardProject[]): void
 
-  // Files everything as `filing` has it, ahead of the next list: one board or project put in
-  // another place by hand. Its boards in no project are in the order the page lists them. The
-  // list is not asked for again until the computer has kept the move, or refused it.
   place(filing: Filing, kept: Promise<unknown>): void
 }
 
@@ -107,8 +87,6 @@ const marks_none: Marks = { news: {}, working: [], listening: [], presence: {}, 
 const request_timeout_ms = 5000
 
 export function use_sessions(role: Role): SessionsState {
-  // Only the pen's: the stage's own address opens the first board listed, which a kept list
-  // would name wrongly.
   const [kept] = useState(() =>
     role === 'draw' ? kept_read('sessions', sessions_parse) : null,
   )
@@ -118,7 +96,6 @@ export function use_sessions(role: Role): SessionsState {
   const [arranged, arranged_set] = useState<readonly string[]>(kept?.arranged ?? [])
   const [marks, marks_set] = useState<Marks>(kept === null ? marks_none : marks_of(kept))
   const [failed, failed_set] = useState(false)
-  // A list requested before a change made here is known to be older than it.
   const [edits] = useState(() => new ListEdits())
   useEffect(() => list_poll({
     read: list_read(path_sessions),
@@ -169,7 +146,6 @@ export function use_sessions(role: Role): SessionsState {
   return { list, answered, projects, arranged, ...marks, failed, merge, remove, file, place }
 }
 
-// The list with `session` as the board now has it: in its place, or last when just made.
 function list_merged(
   previous: readonly BoardSession[] | null,
   session: BoardSession,
@@ -183,7 +159,6 @@ function list_merged(
   return [...others.slice(0, index), session, ...others.slice(index)]
 }
 
-// Only what a page needs, checked: a list from the board is still read as untrusted.
 function sessions_parse(text: string): Listed | null {
   let json: unknown
 
@@ -203,23 +178,18 @@ function sessions_parse(text: string): Listed | null {
 
   if (ids.size !== sessions.length) return null
 
-  // A board from before projects sends none.
   const projects = (json as { projects?: unknown }).projects ?? []
 
   if (!Array.isArray(projects) || projects.length > board_projects_count_max) return null
 
   if (!projects.every(project_valid) || !projects_consistent(projects, ids)) return null
 
-  // The boards in no project, as a person arranged them. A board from before that sends none.
   const arranged = (json as { arranged?: unknown }).arranged ?? []
   const named =
     Array.isArray(arranged) && arranged.every((id): id is string => typeof id === 'string')
 
   if (!named || !arranged_consistent(arranged, projects, ids)) return null
 
-  // A board from before the marks sends no news, and news that cannot be read marks nothing.
-  // One from before the dots says nowhere an agent is there, and one from before Home drew
-  // agents as their chats do names no board's agents.
   const { news, working, listening, presence, named: drawn } = json as Record<string, unknown>
   return {
     sessions,
@@ -249,7 +219,6 @@ function project_valid(value: unknown): value is BoardProject {
   )
 }
 
-// The projects with `session` filed at the top of `to`, or in none.
 export function projects_refiled(
   projects: readonly BoardProject[],
   session: string,
@@ -261,8 +230,6 @@ export function projects_refiled(
   )
 }
 
-// The projects with `project` as the board now has it: in its place, or, new, at the top, as
-// the board puts it.
 export function projects_with(
   projects: readonly BoardProject[],
   project: BoardProject,
@@ -291,7 +258,6 @@ function session_valid(value: unknown): value is BoardSession {
   )
 }
 
-// A board made in `project`, or in none, named `name`, or left unnamed.
 export async function session_create(
   project: string | null = null,
   name: string | null = null,
@@ -328,8 +294,6 @@ export async function session_delete(session: BoardSession): Promise<boolean> {
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === session.id
 }
 
-// A project as the board now has it, or null when the change was not confirmed. A project is
-// made at the top, or in `parent`.
 export async function project_create(
   name: string,
   parent: string | null = null,
@@ -337,8 +301,6 @@ export async function project_create(
   return project_answer(await post(path_projects, parent === null ? { name } : { name, parent }))
 }
 
-// Files the project in `to`, or at the top, given that it is in `from`, at place `index` among
-// the projects there.
 export async function project_move(
   project: string,
   to: string | null,
@@ -358,8 +320,6 @@ export async function project_delete(project: BoardProject): Promise<boolean> {
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === project.id
 }
 
-// Files `session` in `to`, given that it is in `from`, at place `index` among the boards
-// there; null is no project.
 export async function session_move(
   session: string,
   to: string | null,

@@ -1,15 +1,9 @@
-// A block's card lies outside the text the canvas measures, so a picture bounded by the shapes
-// alone would cut it. This is the page's bounds grown to hold every block's card, or
-// undefined when the page has no block and the canvas's own bounds stand. A block seen through
-// a window is bounded by its window: the canvas's own bounds of it already are.
-
 import { Box, type Editor, type TLShape } from 'tldraw'
 import { block_overhang, block_read } from '../shared/board_block'
 import { shape_is_guest } from '../shared/multiplayer'
 
 const size_px: Readonly<Record<string, number>> = { s: 18, m: 24, l: 36, xl: 44 }
 
-// The card of a block on the page, or undefined for a shape that is no block.
 export function block_card_box(editor: Editor, shape: TLShape): Box | undefined {
   if (!editor.isShapeOfType(shape, 'text')) return undefined
 

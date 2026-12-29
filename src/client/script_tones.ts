@@ -1,14 +1,6 @@
-// The sound of a board's scripts on this page (`shared/board_script.ts`). A script asks for a
-// tone and the page makes it: one oscillator, shaped so that it neither clicks nor exceeds
-// the loudness all scripts share. Nothing is loaded or sent, and nothing exists until the
-// person here has pressed something while a script runs: a browser gives a page no sound
-// before that. A tone asked for while the page cannot be heard is dropped, not kept for
-// later, except in the moment a press is still waking the sound: that press is answered.
-
 import { assert } from '../shared/assert'
 import { script_tones_max, type Tone } from '../shared/board_script'
 
-// What a tone needs of the browser. A test gives its own.
 export type Audio = Pick<
   AudioContext,
   | 'state'
@@ -22,7 +14,6 @@ export type Audio = Pick<
 
 type Voice = { readonly oscillator: OscillatorNode; readonly level: GainNode }
 
-// Every script's tones pass one level and one limiter: many at once grow no louder than one.
 const level_all = 0.5
 const attack_seconds = 0.01
 const release_seconds = 0.03
@@ -34,10 +25,6 @@ function audio_make(): Audio | null {
   return Context === undefined ? null : new Context()
 }
 
-// An iPad in silent mode mutes a page's tones unless the page says that it plays sound. Said
-// while a tone is held and taken back when none is: a page that says so stops music the
-// person has playing, and is given no microphone. What another part of the page has said,
-// such as a recording being made, is left as it is.
 type Session = { type: string }
 const session_now = (): Session | undefined =>
   (globalThis.navigator as { audioSession?: Session } | undefined)?.audioSession
@@ -63,7 +50,6 @@ export class Tones {
     private readonly say: (sounding: boolean) => void = session_say,
   ) {}
 
-  // Called from a press, which is what lets a page be heard.
   wake(): void {
     if (this.output.phase === 'silent') {
       const audio = this.make()
@@ -86,9 +72,6 @@ export class Tones {
     void output.audio.resume().then(woken, woken)
   }
 
-  // Sounds a tone for its owner, or does not: false when this page cannot be heard yet or
-  // the owner already holds all the tones it may. A fade, in seconds, lets the tone die away
-  // like a struck bell instead of ending at once.
   play(owner: string, tone: Tone, fade?: number): boolean {
     const held = this.voices.get(owner) ?? new Set<Voice>()
     assert(tone.for > 0 && tone.gain >= 0 && tone.gain <= 1, 'a tone is checked before it sounds')
@@ -123,7 +106,6 @@ export class Tones {
     return true
   }
 
-  // Silences a script at once: what sounds stops, and what waited never begins.
   hush(owner: string): void {
     for (const voice of this.voices.get(owner) ?? []) {
       voice.oscillator.onended = null

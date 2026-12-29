@@ -1,14 +1,8 @@
-// Every name Yink's page and its libraries find without asking, but those of the language itself.
-// Each is given to the packed page from its window: what a browser has is simulated there, and
-// what no browser has is there as nothing. `screen.test.ts` holds this list to the packed text.
-
-// Read again at each use, because the page changes them, or they change by themselves.
 export const names_live = [
   'fetch', 'WebSocket', 'innerWidth', 'innerHeight', 'pageXOffset', 'pageYOffset', 'localStorage',
   'sessionStorage', 'indexedDB',
 ]
 
-// Only the packing puts these in.
 export const names_packed = ['__yink_env', '__yink_part', '__yink_part_run', '__yink_turn']
 
 export const names_window = [
@@ -30,7 +24,6 @@ export const names_window = [
   'window',
 ]
 
-// Known to other runtimes and to no browser, and looked for by libraries.
 export const names_nowhere = [
   'Buffer', 'MSApp', 'define', 'os', 'angular', '__webpack_nonce__',
   '__REACT_DEVTOOLS_GLOBAL_HOOK__',
@@ -38,7 +31,6 @@ export const names_nowhere = [
 
 export const page_names = [...names_window, ...names_packed, ...names_nowhere]
 
-// Of the language, which a window has too: libraries look there for what the page really has.
 export const names_language = [
   'Object', 'Function', 'Array', 'Number', 'Boolean', 'String', 'Symbol', 'BigInt', 'Promise',
   'RegExp', 'Error', 'AggregateError', 'EvalError', 'RangeError', 'ReferenceError', 'SyntaxError',

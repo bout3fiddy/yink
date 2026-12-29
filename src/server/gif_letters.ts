@@ -1,7 +1,3 @@
-// The few letters a picture of a GIF's frames is labelled with (shared/gif_sheet.ts), for a
-// computer with no canvas to write on: Figtree at 14 px, semibold, four bits of ink a pixel, row
-// by row.
-
 import { assert } from '../shared/assert'
 import type { Pixels } from './png_scale'
 
@@ -49,7 +45,6 @@ const starts = widths.reduce<number[]>((sum, width) => [...sum, sum.at(-1)! + wi
 assert(letters.length === widths.length, 'every letter has its width')
 assert(ink.length === Math.ceil((starts.at(-1)! * height_px) / 2), 'every letter has its ink')
 
-// Writes a line on white, its top left corner there. What does not fit is left out.
 export function letters_write(onto: Pixels, line: string, x: number, y: number): void {
   assert([...line].every((letter) => letters.includes(letter)), 'only known letters are written')
   assert(x >= 0 && y >= 0 && y + height_px <= onto.height, 'a line is within the picture')

@@ -1,6 +1,3 @@
-// A page in a browser on one of the run's devices, as far as the network can tell: its address, its
-// cookies, and the headers a browser adds and no page can leave out.
-
 import { generation_header } from '../../shared/generation'
 import type { Computer } from '../outside/computer'
 import type { BodyWay } from '../outside/exchange'
@@ -14,14 +11,11 @@ export type Asked = {
   readonly json?: unknown
   readonly body?: Uint8Array | string
   readonly headers?: Record<string, string>
-  // Leaves out what the page would add: its cookies, its address.
   readonly bare?: boolean
-  // How its body comes, when not all at once.
   readonly way?: BodyWay
 }
 
 export type Answer = {
-  // Zero when no answer came.
   readonly status: number
   readonly ok: boolean
   readonly headers: Headers
@@ -29,7 +23,6 @@ export type Answer = {
   readonly json: Record<string, any> | null
   readonly bytes: Uint8Array
   readonly error: string | null
-  // There was no line between the page and the computer: whatever answered was not the board.
   readonly unmet?: boolean
 }
 
@@ -43,42 +36,30 @@ const agents = {
 }
 export type BrowserKind = keyof typeof agents
 
-// How long a browser waits for an answer.
 const gives_up_ms = 300_000
 
 export class Browser {
   readonly cookies = new Map<string, string>()
   readonly storage = new Map<string, string>()
-  // Whether a page of the board is open in it, and the board's generation as that page was told
-  // it. Few boards have one.
   paged = false
   generation: string | null = null
   program: Program
-  // The one that runs, and those before it: what they asked for may still be on its way.
   readonly programs = new WeakSet<Program>()
-  // By which the board knows this device in its list of those paired, where that is known.
   device_id: string | null = null
-  // At an address on the internet, a page's own way to the computer: the one open now, and how the
-  // next is made.
   road: PageRoad | null = null
   road_make: ((browser: Browser) => PageRoad) | null = null
-  // Pages open in it that are told when the device loses its network or finds one.
   readonly on_network = new Set<(event: 'online' | 'offline') => void>()
 
   constructor(
-    // Whose hands it is in. A device given away is somebody else's from then on.
     public person: Person,
     readonly computer: Computer,
     readonly kind: BrowserKind,
-    // The address of the board as this device knows it.
     public origin: string,
-    // The site of the page itself, when it is not the board's.
     private readonly site_other: string | null = null,
   ) {
     this.program = this.started()
   }
 
-  // The site its pages are of.
   get site(): string {
     return this.site_other ?? this.origin
   }
@@ -93,7 +74,6 @@ export class Browser {
     return program
   }
 
-  // The browser ends, with every page in it, and is opened again. Cookies stay.
   restart(): void {
     this.program.finish({ code: 0, signal: null, error: null })
     this.program = this.started()
@@ -108,7 +88,6 @@ export class Browser {
     if (!asked.bare) {
       const own = this.site === this.origin
       const cookies = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ')
-      // Lax cookies go with a visit from elsewhere, and with nothing else from there.
       if (cookies !== '' && (own || mode === 'navigate')) headers.set('cookie', cookies)
       if (mode !== 'navigate' && (method !== 'GET' || mode === 'websocket' || !own)) {
         headers.set('origin', this.site)
@@ -134,7 +113,6 @@ export class Browser {
       const generation = this.generation !== null && { [generation_header]: this.generation }
       const headers = { ...typed, ...generation, ...asked.headers }
       const answer = await this.read(() => road.fetch(path, { method, headers, ...sent }))
-      // What else stands at the board's address says no in plain words, and the board never does.
       const met = answer.ok || road.line.startsWith('open') || answer.json !== null
       return met ? answer : { ...answer, status: 0, unmet: true, error: `${road.line}: ${
         answer.error ?? answer.text}` }
@@ -148,19 +126,16 @@ export class Browser {
     })
   }
 
-  // Asks for something that is read as it comes, such as what the board goes on telling a page.
   async stream(path: string, init: RequestInit = {}): Promise<Response> {
     return this.road_open()?.fetch(path, init) ?? this.fetch_plainly(this.origin + path, init)
   }
 
-  // The way of the page that is open, or of a new one.
   private road_open(): PageRoad | null {
     if (this.road_make === null || !this.origin.startsWith('https:')) return null
     if (this.road === null || !this.road.open) this.road = this.road_make(this)
     return this.road
   }
 
-  // As a page asks when nothing of the page's own is in between. What the browser adds is added.
   async fetch_plainly(input: string | Request, init?: RequestInit): Promise<Response> {
     let request = typeof input === 'string' ? new Request(input, init) : input
     if (typeof input === 'string') {
@@ -174,8 +149,6 @@ export class Browser {
     return response
   }
 
-  // Opens a page of the board, and reads from it what a page of Yink is told as it opens. `by`:
-  // the site's own program in this browser, which may answer in the place of the computer.
   async open(
     path: string, by: ((request: Request) => Promise<Response | null>) | null = null,
   ): Promise<Answer> {
@@ -186,7 +159,6 @@ export class Browser {
       const request = new Request(this.origin + path, { headers, signal })
       return await by?.(request) ?? this.fetch_plainly(request)
     })
-    // A page that could not be opened leaves an error of the browser's in its place.
     this.paged = answer.ok
     this.generation = /data-board-generation="([^"]+)"/.exec(answer.text)?.[1] ?? null
     return answer
@@ -217,8 +189,6 @@ export class Browser {
     }
   }
 
-  // A browser stops waiting for an answer that does not come. While its device sleeps it does not
-  // count.
   private patience(): { gone: AbortSignal; late: Promise<never>; stop: () => void } {
     const { computer } = this
     const { clock } = computer

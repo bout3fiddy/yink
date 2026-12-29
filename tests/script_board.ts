@@ -1,6 +1,3 @@
-// A board with a script on it, as an agent writes one, and the handles a person has on it: the
-// shapes and the paper to tap, the script's stop and the words it puts beside shapes.
-
 import { expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,7 +36,6 @@ export function host(board: Pick<Linked, 'root' | 'bound'>) {
   return { read, edit }
 }
 
-// A button, a target, an extra card and the shape that carries the script.
 export function seed(board: Pick<Linked, 'root' | 'bound'>, source: string) {
   const cli = host(board)
   marker_write(board.root, board.bound, 'Button', 0)
@@ -65,7 +61,6 @@ export const painted = (page: Page, scene: Json, name: string) =>
   page.locator(`.surface .tl-shape[data-shape-id="${by_text(scene, name).id}"]`)
 export const run = (page: Page) => page.getByRole('button', { name: 'Run script' })
 
-// There while a script runs, whether or not it is to be seen.
 export const stop = (page: Page) => page.getByRole('button', { name: 'Stop script' })
 export const label = (page: Page, text: string | RegExp) =>
   page.locator('.scripts__label', { hasText: text })
@@ -75,7 +70,6 @@ export const box_of = async (of: Locator) => {
   return [x, y, width, height].map(Math.round)
 }
 
-// Fitting the drawing moves the view for a moment. A place is read, and tapped, once it rests.
 export async function fit(page: Page, scene: Json) {
   await fit_drawing(page)
   const script = painted(page, scene, 'Script')
@@ -91,8 +85,6 @@ export async function tap_shape(page: Page, scene: Json, name: string, touch = t
   else await page.mouse.click(...at)
 }
 
-// A place on the paper well clear of every shape, shown where it is or moved by a script, and of
-// all that lies over the canvas.
 export async function paper(page: Page): Promise<{ x: number; y: number }> {
   const at = await (await canvas_editor(page)).evaluate((editor) => {
     const clear_px = 40

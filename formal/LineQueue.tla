@@ -1,10 +1,5 @@
 --------------------------- MODULE LineQueue ---------------------------
 EXTENDS Naturals, FiniteSets, Sequences
-\* Bounded stream slots with a FIFO waiter queue and async wake handoff
-\* (src/client/direct_line.ts). Freed slots stay reserved across the
-\* promise gap so later arrivals cannot jump earlier waiters, unrelated
-\* frames cannot wake extra waiters, and cancelled woken waiters pass
-\* their vacancy on.
 CONSTANTS DropHandoff, AllowJump, BoolReserve
 VARIABLES next_req, open, waiting, woken, aborted, started, over, reserved
 vars == <<next_req, open, waiting, woken, aborted, started, over, reserved>>
@@ -26,7 +21,6 @@ Init ==
     /\ over = FALSE
     /\ reserved = 0
 
-\* Reserve and wake queued waiters while slots are available.
 Wake(o, w, k, r) ==
     IF over \/ Len(w) = 0 \/ ~HasRoom(o, r) THEN
         [waiting |-> w, woken |-> k, reserved |-> IF BoolReserve THEN 0 ELSE r]
@@ -71,7 +65,6 @@ Finish(r) ==
           /\ reserved' = res.reserved
     /\ UNCHANGED <<next_req, aborted, started, over>>
 
-\* Another stream's frame calls wake_next while a vacancy is already reserved.
 OtherFrame ==
     /\ ~over
     /\ Len(woken) > 0
@@ -142,18 +135,14 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* Open streams plus reserved vacancies never exceed capacity, and each woken
-\* waiter owns exactly one reserved slot.
 Bounded ==
     /\ Cardinality(open) <= Cap
     /\ Cardinality(open) + reserved <= Cap
     /\ reserved = Len(woken)
 
-\* Requests enter open streams strictly in arrival order (no queue jumping).
 Fifo ==
     \A i, j \in 1..Len(started) : i < j => started[i] < started[j]
 
-\* Whenever the line is live and waiters remain, no free slot sits unreserved.
 NoIdleVacancy ==
     ~over => (Cardinality(open) + reserved = Cap \/ Len(waiting) = 0)
 ========================================================================

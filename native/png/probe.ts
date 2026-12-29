@@ -1,4 +1,3 @@
-// Bundle next to the release worker, with no sources in that folder.
 import { strict as assert } from 'node:assert'
 import { native_program } from '../../src/cli/board_process'
 import { rtc_compatible } from '../../src/server/rtc'
@@ -30,7 +29,6 @@ for (const program of [undefined, binary, binary + '-missing']) {
   assert(scaled instanceof Uint8Array)
   assert.equal(await two, scaled)
   assert.equal(await copies.copy(key, 256, () => assert.fail('cache miss')), scaled)
-  // Node's structured clone turns a Buffer into Uint8Array. Compare bytes on both runtimes.
   assert(Buffer.from(scaled).equals(program === binary ? actual : expected))
 }
 console.log(process.version, 'native picture, fallback and peer version OK')

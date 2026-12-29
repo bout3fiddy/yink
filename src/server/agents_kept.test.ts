@@ -1,7 +1,3 @@
-// What an agent host says of itself is committed whole when it says something new of itself.
-// It says the same model, level and gauges again at every (re)listen, so that must leave the
-// held file alone rather than commit the same words anew.
-
 import { expect, test } from 'bun:test'
 import type { AgentGauges } from '../shared/agent_gauges'
 import { kept_write, type AtWorkKept, type Kept } from './agents_kept'
@@ -44,7 +40,6 @@ test('the kept file is written again only when what is kept of an agent changed'
     gauged: { [session]: { [member]: { model: 'claude-opus-5-5', memory: 70 } } },
   })
 
-  // A store that cannot be read is still written to: the write itself says whether it worked.
   const unreadable: Kept = {
     read: () => {
       throw new Error('the store is closed')

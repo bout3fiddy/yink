@@ -1,5 +1,3 @@
-// One child per copy. The board owns the PNG container and color chunks. Only the
-// checked RGB/RGBA dimensions and compressed scanlines cross this boundary.
 mod axis;
 mod filter;
 mod scale;
@@ -78,7 +76,6 @@ fn read_exact(mut input: impl Read, len: usize) -> Result<Vec<u8>> {
 
 fn inflate(data: &[u8], len: usize) -> Result<Vec<u8>> {
     assert!(len <= 4 * PIXELS_MAX + EDGE_MAX);
-    // One sentinel byte differentiates an exact fit from extra decompressed data.
     let mut raw = vec![0; len + 1];
     let mut decoder = Decompress::new(true);
     let status = decoder
@@ -102,8 +99,6 @@ fn respond(mut output: impl Write, channels: u8, raw: &[u8]) -> Result<()> {
         return Err(Error::Capacity);
     }
     data.truncate(encoder.total_out() as usize);
-    // YPG1, channel count, body size and CRC32 of channels followed by body.
-    // Both integers are unsigned big endian. A short write never reports success.
     let mut sum = crc32fast::Hasher::new();
     sum.update(&[channels]);
     sum.update(&data);

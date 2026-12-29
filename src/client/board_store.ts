@@ -1,5 +1,3 @@
-// The live connection to the board on the Mac.
-
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
@@ -46,8 +44,6 @@ import { media_reads } from './video_still'
 import { video_src_own } from './canvas_video'
 import { road_socket, road_turned } from './roads'
 
-// The sync library's own connection. It is exported, though left out of the published types.
-// Each socket it opens is read through a GzipSocket, which inflates what the board gzipped.
 type Socket = TLPersistentClientSocket<object, object> & {
   _setNewSocket(ws: WebSocket): void
   _reconnectManager: {
@@ -93,14 +89,10 @@ scheduler.tick = function (this: Scheduler, isOnNextFrame?: boolean) {
   scheduler_tick.call(this, isOnNextFrame)
 }
 
-// Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()
 
-// Every editor keeps its own cursor.
 export const components_quiet: TLComponents = { CollaboratorCursor: null }
 
-// The rest of another person's presence is drawn by the canvas's overlays. Each of these takes
-// the place of the one it is named for and draws nothing.
 const never = { isActive: () => false, getOverlays: () => [] }
 
 class BrushQuiet extends CollaboratorBrushOverlayUtil {
@@ -125,15 +117,6 @@ class IndicatorQuiet extends CollaboratorShapeIndicatorOverlayUtil {
 
 export const overlays_quiet = [BrushQuiet, ScribbleQuiet, HintQuiet, IndicatorQuiet]
 
-// A picture is kept by the board before the canvas names it (see canvas_pictures.ts), so the
-// canvas library is never asked to store one. An asset is shown only from the board's own
-// address for pictures, or for videos (`canvas_video.tsx`): a record that names any other
-// place shows nothing.
-//
-// A picture is fetched no wider than it is drawn, in the screen's own pixels: the canvas says
-// how large it is drawn, and asks again when the zoom settles. Whole, a board of screenshots
-// cost an iPad hundreds of megabytes, and its canvas went blank. An export asks for the
-// picture itself.
 function use_assets(reads: PictureReads<string>): TLAssetStore {
   return useMemo<TLAssetStore>(
     () => ({
@@ -144,7 +127,6 @@ function use_assets(reads: PictureReads<string>): TLAssetStore {
         const src = asset.props.src
         const width = 'w' in asset.props ? asset.props.w : 0
 
-        // A video is fetched whole, in the parts its player asks for.
         if (asset.type === 'video') return video_src_own(src)
 
         if (typeof src !== 'string' || !src.startsWith(`${path_picture}?`)) return null
@@ -169,7 +151,6 @@ function use_canvas_media(session: string) {
   return { reads, asset_store: use_assets(reads) }
 }
 
-// A guest has no page picker. Only the owner's draw screen restores a saved page.
 function first_address(
   address: URL, screen: 'draw' | 'guest', session: string, whole: boolean,
 ) {
@@ -183,8 +164,6 @@ function first_address(
   return first
 }
 
-// Only the computer running the board should spend time exporting pictures.
-// No network device or guest is asked to do it.
 export const local_editor = typeof window !== 'undefined' &&
   ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
   !window.matchMedia('(pointer: coarse)').matches
@@ -198,7 +177,6 @@ function board_uri(role: Role, session: string, renders: boolean) {
   return gzip_asked(url, gzip).href
 }
 
-// One board session's room. The sync library adds its own `sessionId` for this connection.
 type Saved = {
   key: string; name: string; pending: Pending | null; text: string | null; primed: boolean
   applied: boolean
@@ -246,7 +224,6 @@ function use_connect(
   socket: { current: StagedSocket | null },
 ) {
   return useMemo(() => {
-    // As the sync library builds its own connection, with its two names for this page.
     return (query: { sessionId: string; storeId: string }) => {
       const address = new URL(uri)
       address.searchParams.set('sessionId', query.sessionId)
@@ -254,7 +231,6 @@ function use_connect(
       const held = take_saved(saved, screen, session)
       const stream = held.pending?.store
 
-      // The Mac's screen takes a drawing whole: it is quick, and its picture is of all of it.
       if (renders) {
         const direct = push_stream(
           watched(new ClientWebSocketAdapter(() => road_socket(address.href))),
@@ -263,7 +239,6 @@ function use_connect(
         return direct
       }
 
-      // Only an empty page asks for the drawing in parts: its first connection.
       const first = first_address(address, screen, session, held.pending !== null)
       let phase: 'first' | 'reconnect' = 'first'
       const plain = new ClientWebSocketAdapter(async () => {
@@ -291,7 +266,6 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
   const renders = screen === 'draw' && local_editor
   const saved = useRef<Saved | null>(null)
   const uri = board_uri('draw', session, renders)
-  // With a current user the canvas would write a record of them on every opening.
   const { reads, asset_store } = use_canvas_media(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
@@ -306,7 +280,6 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
     [uri],
   )
   const connect = use_connect(uri, renders, loading, saved, screen, session, schema, socket)
-  // The board speaks to the local editor over this connection only to ask it to render something.
   const heard = useMemo(
     () => (data: unknown) => (renders ? render_heard(session, data) : undefined),
     [renders, session],
@@ -322,7 +295,6 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
   const board = useSync({
     schema, connect, assets: asset_store, users, onCustomMessageReceived: heard,
   })
-  // What the canvas mounts asks whether the drawing is whole.
   const store = board.status === 'synced-remote' ? board.store : null
   if (store !== null) {
     loadings.set(store, loading)
@@ -389,11 +361,9 @@ function store_watched(store: TLStore, socket: StagedSocket | null, saved: Saved
     (p, owner) => save_pending(saved, p, owner))
 }
 
-// A connection that is made again when an attempt hangs, for as long as it is kept.
 function watched<S extends TLPersistentClientSocket<object, object>>(socket: S): S {
   const unwatch = reconnect_watch(socket)
 
-  // When the direct line opens anew, the connection is made again on it (roads.ts).
   const unturn = road_turned(() => socket.restart())
   const close = socket.close.bind(socket)
   assert(typeof unwatch === 'function', 'the watch can be let go')

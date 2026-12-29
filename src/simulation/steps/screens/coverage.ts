@@ -1,11 +1,3 @@
-// Which parts of Yink's page no run ever showed.
-//
-//   bun src/simulation/steps/screens/coverage.ts --count 60
-//
-// Yink's own source is the list: each part of a page is a function whose name begins with a capital
-// letter, in src/client. A new part that no step comes to is named here, until a step does or a
-// reason why none can is written below.
-
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -18,7 +10,6 @@ import { reached, reached_size, root } from '../../yink/pack'
 import { kits_all } from '../all'
 import { screens_kit } from './index'
 
-// Parts no run can show, by file and name, each with the reason.
 export const unshowable: readonly (readonly [RegExp, string])[] = [
   [/^undo_log_panel\.tsx /, 'only for whoever types `#undo-log` after the address by hand'],
 ]
@@ -27,7 +18,6 @@ type Part = { readonly file: string; readonly name: string; readonly line: numbe
 
 const part_start = /^(?:export )?(?:default )?(?:async )?(?:function|const|class) ([A-Za-z_]\w*)/
 
-// Each function a file has at its outermost level, in order.
 function parts_of(file: string): Part[] {
   return fs.readFileSync(path.join(root, file), 'utf8').split('\n').flatMap((line, at) => {
     const name = part_start.exec(line)?.[1]
@@ -52,7 +42,6 @@ async function worker(): Promise<void> {
   })
 }
 
-// The parts of the page that have a statement, and how many of `seeds` showed each.
 async function parts_shown(seeds: readonly number[]): Promise<Map<Part, number>> {
   const texts = await texts_make(undefined, marks.instrument)
   const files = new Map<string, Part[]>()

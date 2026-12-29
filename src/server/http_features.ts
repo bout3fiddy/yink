@@ -1,7 +1,3 @@
-// The flagged features, as the server holds them (shared/features.ts): which are on, for the
-// page to show or leave out, and the refusal every route of a feature switched off answers
-// with, so no route of its own need ask. Read from this computer's switches at each asking.
-
 import path from 'node:path'
 import { features_switched } from '../cli/features_kept'
 import { assert } from '../shared/assert'
@@ -11,7 +7,6 @@ import { json_no_store } from './http_sessions'
 
 export const features_path = '/api/features'
 
-// `home` is where the boards' folders are, or null where none are served.
 export async function features_route(request: Request, home: string | null): Promise<Response> {
   assert(new URL(request.url).pathname === features_path, 'only the features route comes here')
 
@@ -25,7 +20,6 @@ export async function features_route(request: Request, home: string | null): Pro
   return json_no_store({ features: now })
 }
 
-// Whether a route belongs to a feature that is switched off. The app's own routes never do.
 export function feature_closed(pathname: string, home: string | null): boolean {
   assert(pathname.startsWith('/'), 'a route is a path')
   assert(home === null || path.isAbsolute(home), 'the switches are in a definite place')
@@ -33,8 +27,6 @@ export function feature_closed(pathname: string, home: string | null): boolean {
   return feature !== null && !feature_on(feature, features_switched(home))
 }
 
-// The answer of every route of a feature that is switched off: as a route that is not there,
-// with the command that brings it back.
 export const feature_off_response = (feature: string): Response =>
   json_error(
     404,

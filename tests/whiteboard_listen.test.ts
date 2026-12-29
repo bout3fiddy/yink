@@ -83,8 +83,6 @@ afterEach(async () => {
 
   children.clear()
 
-  // Bun 1.3.5 stops accepting synchronously but its stop promise can remain pending after a
-  // server-initiated WebSocket close. All reader subprocesses have exited above.
   void server.stop(true)
   registry.close()
   fs.rmSync(root, { recursive: true, force: true })
@@ -124,7 +122,6 @@ function listener(
 async function send(text: string, host = binding, request_id = Bun.randomUUIDv7()) {
   const { session } = host
 
-  // Any page with the board's link sends; it holds no credential.
   const response = await fetch(`${origin}/api/whiteboard/event/v2?session=${session}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -151,7 +148,6 @@ async function read(reader: ReturnType<typeof listener>) {
   return JSON.parse(value)
 }
 
-// An answer piped in is shown as it grows and is the answer when the pipe closes.
 test('an answer piped to ack --stream is shown as written, then is the answer', async () => {
   const asked = await send('how wide is the gate?')
   const reader = listener()
@@ -185,7 +181,6 @@ test('an answer piped to ack --stream is shown as written, then is the answer', 
   expect(ended).toMatchObject({ state: 'updated', reply: 'Ninety centimetres,\nas drawn.' })
   expect(ended.draft).toBeUndefined()
 
-  // Told by hand, a draft belongs to an agent at work and to nothing else.
   const next = await send('and how tall?')
   expect((await read(reader)).id).toBe(next.id)
   const tell = (state: string, draft?: string, message?: string) =>
@@ -204,7 +199,6 @@ test('an answer piped to ack --stream is shown as written, then is the answer', 
     draft: 'Two metres',
   })
 
-  // The draft is in the journal: a restart shows the same words, and the answer replaces them.
   await server.stop(true)
   registry.close()
   await start()
@@ -220,7 +214,6 @@ test('an answer piped to ack --stream is shown as written, then is the answer', 
   expect(kept().draft).toBeUndefined()
 }, 20_000)
 
-// The first bytes of a WebM file, then sound nobody decodes here.
 const said = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 3)])
 
 async function say(request_id = Bun.randomUUIDv7()) {
@@ -242,9 +235,6 @@ function program(name: string, script: string) {
   return file
 }
 
-// The agent's own transcriber, named on its listener: a recording is marked received, saved
-// where only this user reads it, heard, and delivered once as words. The recording is whole,
-// and gone from the temporary place afterwards.
 test('a listener with a transcriber delivers a recording as words', async () => {
   const seen = path.join(root, 'seen')
   const hear = program(
@@ -267,7 +257,6 @@ test('a listener with a transcriber delivers a recording as words', async () => 
   const chat = await (await fetch(chat_url)).json()
   expect(chat.items.at(-1)).toMatchObject({ heard: 'move the gate left', status: null })
 
-  // A transcriber that fails leaves the request whole: received, with its recording to fetch.
   reader.process.kill('SIGTERM')
   expect(await reader.exited).toBe(0)
   await ack(spoken.id, 'updated', 'Moved.')
@@ -282,7 +271,6 @@ test('a listener with a transcriber delivers a recording as words', async () => 
   )
   expect(Buffer.from(await fetched.arrayBuffer()).equals(said)).toBe(true)
 
-  // Words alone pass through untouched, and a program that cannot be run is refused at once.
   await ack(unheard.id, 'updated', 'Say again?')
   const typed = await send('typed')
   expect(await read(mute)).toMatchObject({ id: typed.id, state: 'queued', text: 'typed' })
@@ -291,8 +279,6 @@ test('a listener with a transcriber delivers a recording as words', async () => 
   expect(absent.diagnostic()).toStartWith('usage_error')
 }, 20_000)
 
-// A transcriber that stays is started once and hears each recording in turn; one that dies
-// costs that recording its words and is started again for the next.
 test('a transcriber that stays hears each recording, and returns after it dies', async () => {
   const starts = path.join(root, 'starts')
   const body = [
@@ -360,8 +346,6 @@ test('CLI catches up then pushes, retries by stable id and stops on takeover', a
   expect(scene).not.toHaveBeenCalled()
   expect(socket_count()).toBe(1)
 
-  // Same CLI, new server and port; only the nonterminal record replays. A Send before redial
-  // must not be lost, whether it lands before or after the new socket opens.
   await server.stop(true)
   registry.close()
   await start()
@@ -521,7 +505,6 @@ test('discovery offers exactly one listener and no v1 fallback', () => {
     const templates = Object.entries(workflow.argv as Record<string, string[]>)
     const listeners = templates.filter(([, args]) => args[1] === 'whiteboard-listen')
 
-    // A binding named from the folder the command ran in is printed as the path it names.
     const binding = path.resolve('private file')
     const argv = ['yink', 'whiteboard-listen', '--binding', binding, '--jsonl']
     expect(listeners).toEqual([['stream', argv]])
@@ -557,7 +540,6 @@ test('closed stdout fails on write; both unacked events replay', async () => {
   expect(await replacement.exited).toBe(0)
 })
 
-// The shared server interface has no counters. The real Bun server here must.
 function socket_count() {
   if (!('pendingWebSockets' in server) || typeof server.pendingWebSockets !== 'number') {
     throw Error('Bun server did not expose its WebSocket count')
@@ -565,7 +547,6 @@ function socket_count() {
   return server.pendingWebSockets
 }
 
-// Wait for a condition, not a fixed delay: the bound only limits a broken run.
 async function sockets_open(count: number) {
   for (let tries = 0; tries < 500 && socket_count() !== count; tries++) {
     await Bun.sleep(10)
@@ -579,7 +560,6 @@ test('losing only the spawning parent releases an idle listener without ACK', as
   const owner = listener(binding, ['--jsonl'], 'owner')
   expect((await read(owner)).id).toBe(pending.id)
 
-  // The grandchild inherits these output pipes; EOF needs its exit, not just its parent's.
   owner.process.kill('SIGKILL')
   await sockets_open(0)
   expect((await owner.lines.next()).done).toBe(true)
@@ -594,8 +574,6 @@ test('a live parent can receive a Send after 31 virtual minutes of silence', asy
   const next_event = events.stream_next.bind(events)
   const idle = Promise.withResolvers<void>()
 
-  // Seeing a line on the pipe can precede the write callback. Wait for the returned transport
-  // credit before advancing time, or the test can trip the legitimate blocked-write deadline.
   spyOn(events, 'stream_next').mockImplementation((seen) => {
     const event = next_event(seen)
 
@@ -704,7 +682,6 @@ test('cancelling an idle stream is silent and clean', async () => {
 
 test('retired flags fail before binding access', () => {
 
-  // Reading a binding finishes an interrupted install. Its extra hard link witnesses access.
   const install = crypto.randomUUID()
   const file = path.join(root, 'installed')
   const partial = path.join(root, `.${install}.partial`)
@@ -727,8 +704,6 @@ test('idle listener stays connected without polling; help teaches the workflow',
   const seen = spyOn(registry, 'listener_seen')
   const polled = spyOn(registry.board_open(binding.session)!.events, 'poll')
 
-  // Use useful process work as the observation window instead of sleeping. A host binding check,
-  // poll, or listener reconnect during this quiet interval would invalidate takeover inspection.
   for (const name of ['', 'whiteboard-poll', 'whiteboard-listen', 'whiteboard-ack']) {
     const topic = name ? [name, '--help'] : ['--help']
     const help = Bun.spawn([process.execPath, 'src/cli/main.ts', ...topic], {
@@ -806,8 +781,6 @@ test('deleting the board terminates its live listener', async () => {
   expect((await reader.lines.next()).done).toBe(true)
 })
 
-// A board stopped is waited for; boards whose data was deleted, as a finished test's or a
-// recording's is, are not: two agents from a recording run went on dialling for hours after it.
 test('deleting the boards\' data ends a listener waiting for them', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'listener-data-'))
   const reader = listener(binding, ['--jsonl'], 'direct', data)
@@ -823,8 +796,6 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true)
 }
 
-// A host newly woken used to fall asleep again if the first dial took an idle
-// interval. Hearing a recording and writing it out are not quiet time either.
 test('only an open listener between deliveries can be quiet', async () => {
   const clock = spyOn(performance, 'now').mockReturnValue(0)
   const idle = new StreamIdle()
@@ -872,9 +843,6 @@ test('only an open listener between deliveries can be quiet', async () => {
   }
 })
 
-// The agent host runs its listener in its own process, so an agent costs one runtime: the same
-// requests reach it, the board hears when its agent sleeps, and the host can tell a stop from an
-// end that should end the agent too.
 test('a hosted listener delivers in the host, says when it sleeps, and says why it ended', async () => {
   const before = process.env.BOARD_DATA_DIR
   process.env.BOARD_DATA_DIR = root
@@ -899,7 +867,6 @@ test('a hosted listener delivers in the host, says when it sleeps, and says why 
     expect(await hosted.ended).toBe('')
     expect(hosted.quiet(0)).toBe(false)
 
-    // A board deleted under it ends it for good, as it ends the command.
     const second = await send('before deletion')
     const again = listen_hosted(file, null, false, (line) => lines.push(JSON.parse(line)))
     await until(() => lines.some(({ id }) => id === second.id))
@@ -953,7 +920,6 @@ test('socket admission checks board, owner, bearer, origin and generation', asyn
   const other = link('other')
   const headers = binding_headers(binding)
 
-  // The chat credential earlier boards issued is retired: on the socket it is just wrong.
   const pad = createHmac('sha256', key)
     .update(`event:${binding.session}:${binding.owner}`)
     .digest('hex')
@@ -1041,14 +1007,11 @@ test('blocked stdout holds one exposure, not the backlog; a broken pipe never ac
   }
 })
 
-// A runtime woken by a child's exit waits on whiteboard-next, and the listener stays: the
-// socket and the transcriber are not given up to wake it, and no request is handed over twice.
 test('a spool hands each request to one waiter once, across replays and restarts', async () => {
   const spool = path.join(root, 'spool')
   const flags = ['--jsonl', '--spool', spool]
   const next = () => cli('whiteboard-next', '--spool', spool)
   const kept = async (count: number) => {
-    // The spool's folder is there a moment before the one for ready requests inside it.
     const inbox = path.join(spool, 'ready')
     const ready = () => (fs.existsSync(inbox) ? fs.readdirSync(inbox).length : -1)
 
@@ -1073,7 +1036,6 @@ test('a spool hands each request to one waiter once, across replays and restarts
   expect(line.arrived_at_ms).toBeGreaterThanOrEqual(first.created_at_ms)
   expect(taken.stdout.toString().endsWith('\n')).toBe(true)
 
-  // The listener goes: what it kept is still handed over, and then the waiter says so.
   staying.process.kill('SIGTERM')
   expect(await staying.exited).toBe(0)
   expect((await staying.lines.next()).done).toBe(true)
@@ -1083,8 +1045,6 @@ test('a spool hands each request to one waiter once, across replays and restarts
   expect(alone.stderr.toString()).toBe('listener_stopped\n')
   expect(alone.stdout.toString()).toBe('')
 
-  // Both are unanswered, so the board sends them again. A waiter already waiting gets only
-  // the new one.
   const again = listener(binding, flags)
   await sockets_open(1)
   const waiter = spawn(process.execPath, ['src/cli/main.ts', 'whiteboard-next', '--spool', spool], {
@@ -1100,7 +1060,6 @@ test('a spool hands each request to one waiter once, across replays and restarts
   expect(again.diagnostic()).toBe('')
 }, 20_000)
 
-// Words in a file reach the board as written: no shell reads them on the way.
 test('ack and say take their words from a file, as written', async () => {
   const asked = await send('what does it print?')
   const reader = listener()
@@ -1113,7 +1072,6 @@ test('ack and say take their words from a file, as written', async () => {
   const answer = path.join(root, 'answer.md')
   fs.writeFileSync(answer, `${words}\n`)
 
-  // The board is served by this process, so the command must not block it.
   const run = async (...args: string[]) => {
     const child = Bun.spawn([process.execPath, 'src/cli/main.ts', ...args, '--json'], {
       env: { ...process.env, BOARD_DATA_DIR: root },
@@ -1138,8 +1096,6 @@ test('ack and say take their words from a file, as written', async () => {
   expect(JSON.stringify((await chat_read()).items)).toContain(JSON.stringify(words).slice(1, -1))
 })
 
-// A waiter is left running for hours beside its listener. One that opens anything on each
-// turn of its wait, and does not let it go, fills the machine's table of open files.
 test('a waiter left waiting holds no more open files as it waits', async () => {
   const { spool_open, spool_put } = await import('../src/cli/listen_spool')
   const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'spool-'))
@@ -1157,7 +1113,6 @@ test('a waiter left waiting holds no more open files as it waits', async () => {
     expect(early).toBeGreaterThan(1)
     expect(late).toBeLessThanOrEqual(early)
 
-    // And it still hands over what the listener keeps.
     const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 1, text: 'kept' })
     spool_put(directory, line)
     const heard = await new Response(child.stdout as unknown as ReadableStream).text()

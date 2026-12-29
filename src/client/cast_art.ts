@@ -1,8 +1,3 @@
-// The landing page's cast, as site/index.html draws it: the fern with its pencil, the bird, and
-// the cat and the person. The same drawings, so a guest at the door meets the figures the site
-// shows; cast_art.test.ts holds the two the same. Written from the site's markup, not by hand,
-// with long lines broken at a space inside a tag.
-
 export type CastArt = { readonly view_box: string; readonly inner: string }
 
 export const cast_art: Readonly<Record<'plant' | 'bird' | 'friends', CastArt>> = {

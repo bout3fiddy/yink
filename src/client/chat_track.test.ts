@@ -1,6 +1,3 @@
-// An answer in several messages read as a track: every step lies on the leg that led to the
-// stop after it, and the steps after the last stop lead to the one the agent is on.
-
 import { expect, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'

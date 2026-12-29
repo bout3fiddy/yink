@@ -46,7 +46,6 @@ test('removing a member cancels a queued write and a stalled upload in the same 
   const disk = env.disk_board(session)
   await Promise.resolve()
   expect(disk.video_files()).toHaveLength(1)
-  // Delay delivery to the board until the next turn. There is no queue inside it.
   const edit = Promise.resolve().then(() => native.revert(1, undefined, () => grant.live))
   expect(grant.live).toBe(true)
   const key = 'a'.repeat(64)

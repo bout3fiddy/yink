@@ -1,7 +1,3 @@
-// How the agents started from an offer do (shared/starts.ts), for the offers a page shows: one
-// read for them all, held by the computer until it changes, while one is on screen; and the
-// person's press.
-
 import { useSyncExternalStore } from 'react'
 import { path_starts, starts_parse, type StartAsk, type StartsShown } from '../shared/starts'
 import { device_token } from './chat_delivery'
@@ -38,7 +34,6 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-// Null until the computer has said.
 export function use_starts(on: boolean): StartsShown | null {
   const shown = useSyncExternalStore(subscribe, () => starts)
   use_feed(readers, on)

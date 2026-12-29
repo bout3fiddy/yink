@@ -1,14 +1,8 @@
-// What the simulation found and somebody was told of, and is not repaired yet. A run says that it
-// found it again, in one line, and goes on: it may hide nothing else. Take a line out when it is
-// repaired. Never add one for what nobody looked into.
-
 import { createHash } from 'node:crypto'
 
 export type Known = {
   readonly key: RegExp
-  // What its details say, where the key alone fits other faults too.
   readonly detail?: RegExp
-  // Set when it goes on until the board ends: all else that is wrong until then may come of it.
   readonly lasting?: boolean
   readonly words: string
 }
@@ -27,7 +21,6 @@ export const known: readonly Known[] = [
   },
   {
     key: new RegExp('^yink agent-host fell over: Error: (ENOENT: [^,]*, )?' +
-      // Of an earlier release it is not known where in the source.
       'spawn ((claude|codex|agy)( at ?|.* engine_start)|' +
       'agy .*src/cli/agent_host\\.ts <anonymous>)$'),
     words: 'An agent ends with an error nobody caught when its AI program cannot be started: its ' +
@@ -219,7 +212,6 @@ export const known: readonly Known[] = [
       '(told 2026-12-25).',
   },
   {
-    // `attach` asks the same first, and is refused with it.
     key: /^503 POST \/api\/whiteboard\/(inspect|attach)$/,
     detail: /"board_unavailable"/,
     words: '`yink whiteboard-inspect` says of every board with an agent that it is busy and to ' +
@@ -230,9 +222,7 @@ export const known: readonly Known[] = [
     words: 'After a power cut just after an update, a release of before that was half removed ' +
       'is taken for a kept one, and Yink cannot go back to it (told 2026-12-25).',
   },
-  // Of the page on a device.
   {
-    // Its bar, its door, the rules in its chat and the hint where one writes.
     key: /^not the same: .*(mp-(guest-bar__board|door|disc|rules)|main\.board .*chat__hint)/,
     detail: /\nguest\d+, page \d+, /,
     words: 'A guest’s page goes on showing the old names of the board and of whoever invited ' +
@@ -244,7 +234,6 @@ export const known: readonly Known[] = [
       'name or a setting was changed on another device (told 2026-12-25).',
   },
   {
-    // The same: the address, which came after the page was opened.
     key: /^not the same: .*main\.settings .*settings__list > button\.button/,
     detail: /Link \S+ \(Copy link\)/,
     words: 'An open Settings page goes on showing what was so when it was opened, though the ' +
@@ -295,14 +284,12 @@ export const known: readonly Known[] = [
       'hand: the button stays busy (told 2026-12-25).',
   },
   {
-    // The same, seen long after the press.
     key: /^busy for ever: button\.\w+ “Run /,
     detail: /^http:\/\/(?!localhost)/,
     words: 'On a device at the plain http address of the computer, a workflow cannot be run by ' +
       'hand: the button stays busy (told 2026-12-25).',
   },
   {
-    // With nothing visited before, the whole list is missing.
     key: /^not the same: .*main\.home .*section\.lines__part$/,
     detail: /new shows: \(Last visited\)/,
     words: '“Last visited” on an open Home misses pages visited or renamed since (told ' +
@@ -314,7 +301,6 @@ export const known: readonly Known[] = [
       'that never end (told 2026-12-25).',
   },
   {
-    // What is left of it then.
     key: /^a blank page: /,
     detail: /React error #185;.*\n.*state-react\/.*useValue/,
     words: 'A page that connected again at the moment the board stops can fall over with updates ' +
@@ -322,13 +308,11 @@ export const known: readonly Known[] = [
   },
   {
     key: /^(a question is refused: |an answer is not what the file holds$)/,
-    // A name in brackets or backticks with a sign in it that means something outside of names.
     detail: /^\{"sql":"[^\n]*(\[[^\]\n]*[':;][^\]\n]*\]|`[^`\n]*[':;][^`\n]*`)/,
     words: 'A dashboard that asks for a column whose name has a quote, colon or semicolon, in ' +
       'brackets or backticks, is refused or shows nothing (told 2026-12-25).',
   },
   {
-    // Asked of the runtime itself: Node refuses it, and Bun gives the nearest number it can hold.
     key: /^a question is refused: Value is too large to be represented as a JavaScript number: …$/,
     words: 'Where Yink runs with Node, as it does for most, a dashboard that asks for rows with ' +
       'a whole number over 9,007,199,254,740,991 is refused (told 2026-12-25).',
@@ -373,7 +357,6 @@ export const known: readonly Known[] = [
       'after its last page closed (told 2026-12-25).',
   },
   {
-    // Both were taken at one moment, as the page was connected again.
     key: /^drawing not as last drawn: /,
     detail: /"until_ms":([\d.]+)\},\{"value":[^{}]*(?:\{[^{}]*\})?[^{}]*"until_ms":\1\}\]$/m,
     words: 'What is erased or undone while the connection is broken comes back, when it was ' +
@@ -531,8 +514,6 @@ export const known: readonly Known[] = [
     words: 'When another program answers at the address of the computer for a moment, an open ' +
       'page says “Nothing to do” until it is loaded again, whatever there is (told 2026-12-26).',
   },
-  // The four kinds of signs in what people and agents write, each where it is taken still: Yink
-  // looks at them in some of its fields only.
   {
     key: new RegExp('^a name nobody can see: /api/(sessions (sessions|projects) # name|' +
       'status session_name|latest asks # title|multiplayer/(chat (knocks # name|owner_name)|' +
@@ -939,8 +920,6 @@ export const known: readonly Known[] = [
   },
 ]
 
-// Somebody was told of these too, but they are not to be read here before they are repaired: only
-// the beginning of the hash of each key, or of what stands before the colon of all keys of a kind.
 const told_apart: readonly string[] = [
   'ad1b440fc4a53966', '2e571d260ce00c52', '73af25ae4a9f60d3', '5fb0e36312086ff8',
   '9e68f9e2b91f37be', '75c6114925b4c90f', 'b94f4d94bc2d3b9f', 'fe96690f190ed17b',
@@ -955,7 +934,6 @@ export const known_of = (key: string, detail: string): Known | undefined =>
     ([key, key.split(':')[0]!].some((one) => told_apart.includes(hash_start(one))) ? apart
       : undefined)
 
-// The notes on pages go by the names of these.
 const hash_start = (key: string) => createHash('sha256')
   .update(key.replace(/\bpages\/[^/]+\.md$/, 'pages/….md')).digest('hex').slice(0, 16)
 
@@ -964,8 +942,6 @@ const repaired = known.findIndex((one) =>
 )
 if (repaired >= 0) (known as Known[]).splice(repaired, 1)
 
-// The order of a place is changed from a body of its own bound, a bound above
-// the 1024 bytes that once refused it: the finding is taken out as repaired.
 const ordered = known.findIndex((one) =>
   one.words.startsWith('Some 52 boards or more in one place cannot be put in order'),
 )
@@ -976,8 +952,6 @@ const flags_kept = known.findIndex((one) =>
 )
 if (flags_kept >= 0) (known as Known[]).splice(flags_kept, 1)
 
-// A to-do added again under the same key, with nothing in it changed, no longer counts as changed:
-// the finding is taken out as repaired.
 const readded = known.findIndex((one) =>
   one.words.startsWith('A to-do that an agent adds again under the same key'),
 )

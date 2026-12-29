@@ -1,6 +1,3 @@
-// One bounded JSON state in one file of the data directory, replaced atomically on each change:
-// the pattern of the to-do and follow stores, for stores that need nothing more.
-
 import { assert } from '../shared/assert'
 import {
   envelope_decode,
@@ -20,8 +17,6 @@ export type StateFile<T> = {
   readonly clean?: (value: unknown) => unknown
 }
 
-// Null when there is no file. A file that is too large, damaged or not valid is a StorageError:
-// the caller decides whether to start again or to stop and keep it to be looked at.
 export function state_file_read<T>(disk: Disk, file: StateFile<T>): T | null {
   assert(file.bytes_max > 0, 'a state file is bounded')
   assert(file.name.endsWith('.state'), 'a state file is named for it')

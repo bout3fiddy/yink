@@ -1,4 +1,3 @@
-//! Offline adapter. Each line is a shortest history followed by the edge under test.
 #![forbid(unsafe_code)]
 #[path = "../native/rtc/src/state.rs"]
 mod state;

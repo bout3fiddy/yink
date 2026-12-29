@@ -1,6 +1,3 @@
-// Live connections for drawing opened by hand, by everybody: they say what no page of Yink says, or
-// say it for somebody else. The board must take from each only what they may do, and go on.
-
 import { pick, prng_named } from '../../outside/chance'
 import { id_make } from '../../pen/drawing'
 import { change_of, forge, guest_may, type Forged, type Stamp } from '../../pen/forged'
@@ -26,13 +23,11 @@ export type Line = {
   readonly browser: Browser
   readonly board: string
   readonly stage: boolean
-  // The drawing as the board sent it, or as others have it when it sent nothing.
   readonly known: Map<string, RecordLike>
   readonly own: Stamp | null
   clock: number
 }
 
-// Mostly guests who are let in: they have the most to gain by it. One is asked in if none is there.
 async function who(world: World, prng: Prng): Promise<Browser> {
   if (prng.chance(0.15)) return yours(world, prng)
   if (prng.chance(0.75)) {
@@ -44,7 +39,6 @@ async function who(world: World, prng: Prng): Promise<Browser> {
   return others.length > 0 ? pick(prng, others) : yours(world, prng)
 }
 
-// The address of a page's connection, for another board, person or part.
 function address(prng: Prng, joined: Joined, board: string, stage: boolean): string {
   const url = new URL(joined.url)
   url.searchParams.set('session', board)
@@ -71,7 +65,6 @@ async function line_open(world: World, prng: Prng, joined: Joined): Promise<Line
     : await browser.ask('/api/multiplayer/me')
   if (browser.program.gone) return null
   const me = json?.guest as Stamp | undefined
-  // One who was not told who they are may be let in all the same: nothing can be said of them.
   if (me === undefined && browser.person.kind === 'guest' &&
     browser.person.allowed(board, world.clock.elapsed_ms())) return null
   const own = me === undefined ? null : { id: me.id, name: me.name }
@@ -87,8 +80,6 @@ async function line_open(world: World, prng: Prng, joined: Joined): Promise<Line
   return line
 }
 
-// The connection of one who is let in, opened by hand: from then on they may say anything on it.
-// Null when it does not open.
 export async function line_by(world: World, browser: Browser, board: string): Promise<Line | null> {
   const pens = pens_of(world)
   const joined = pens.joined.at(-1)
@@ -118,7 +109,6 @@ export async function line_by(world: World, browser: Browser, board: string): Pr
   return line
 }
 
-// Puts one new record in the drawing, as whoever is on the line, and notes that it may be there.
 export function line_puts(world: World, line: Line, record: RecordLike): void {
   const { id } = record
   const clock = line.clock++
@@ -154,7 +144,6 @@ function line_heard({ known }: Line, text: string): void {
   }
 }
 
-// By the run's own rule: whether the board may take it from them.
 function may(world: World, line: Line, forged: Forged): boolean {
   const { person } = line.browser
   if (line.stage) return false
@@ -163,7 +152,6 @@ function may(world: World, line: Line, forged: Forged): boolean {
     person.allowed(line.board, world.clock.elapsed_ms()) && guest_may(forged, line.own, line.known)
 }
 
-// The same with its marks made anew, by whoever sends it. Names stay: they say whose a shape is.
 function renewed(world: World, line: Line, forged: Forged, allowed: boolean): Forged {
   const { id, op, after } = forged
   let text = JSON.stringify({ id, op, after })
@@ -200,21 +188,17 @@ function forged_send(world: World, prng: Prng, line: Line): string {
   return `${browser.person.kind} on ${board}: ${said.join('; ')}`
 }
 
-// The last page, or the record of the drawing itself. No screen lets the person remove those, and
-// nobody else may.
 function takes_all({ after, before }: Forged, known: Line['known']): boolean {
   if (after !== null || before === null) return false
   const pages = [...known.values()].filter(({ typeName }) => typeName === 'page')
   return before.typeName === 'document' || (before.typeName === 'page' && pages.length < 2)
 }
 
-// Notes what may come of it, and gives the record as it is then.
 function note(world: World, line: Line, forged: Forged, allowed: boolean): Forged {
   const ledger = pens_of(world).ledger(line.board)
   const now_ms = world.clock.elapsed_ms()
   const name = `${line.browser.person.name}, by hand`
   if (allowed && forged.before === null && line.own !== null) {
-    // The board itself writes on a new shape whose it is.
     const { meta: given } = forged.after!
     const plain = typeof given === 'object' ? given : {}
     const kept = { ...forged,
@@ -227,7 +211,6 @@ function note(world: World, line: Line, forged: Forged, allowed: boolean): Forge
   }
   ledger.note(change_of(forged), name, now_ms, allowed ? 'unknown' : 'refused',
     forged.op[0] === 'put')
-  // Somebody may have erased the one that was there just before. Then a new one is made.
   const anew = { ...forged, before: null }
   if (!allowed && forged.op[0] === 'put' && may(world, line, anew)) {
     const meta = { ...(forged.after!.meta as object), guest: line.own }
@@ -237,12 +220,10 @@ function note(world: World, line: Line, forged: Forged, allowed: boolean): Forge
   return forged
 }
 
-// What is no message at all, or one of another kind, or one sent before with a thing changed.
 function odd_send(world: World, prng: Prng, line: Line, joined: Joined): string {
   const { socket } = line
   const pens = pens_of(world).there().filter(({ sent }) => sent.length > 0)
   const real = pens.length > 0 ? pick(prng, pick(prng, pens).sent) : joined.message
-  // Another's drawing is not sent as one's own here: what may come of that is said by `forge`.
   const text = real.includes('"diff"') ? joined.message : real
   const how = pick(prng, ['cut', 'bytes', 'odd', 'altered', 'altered', 'large', 'ping', 'deep'])
   if (how === 'cut') socket.send(text.slice(0, prng.below(text.length)))
@@ -291,7 +272,6 @@ const forged_messages: Step = {
       world.note(`forged by ${said}`)
       await settled(world, prng.between(0, 200))
     }
-    // Some stay, and hear what others draw for as long as they are let.
     world.clock.after(prng.chance(0.5) ? 0 : prng.between(1, 120_000), line.browser.program,
       () => socket.close())
   },

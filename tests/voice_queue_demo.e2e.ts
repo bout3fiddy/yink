@@ -1,7 +1,3 @@
-// A recorded demo of the voice queue, not a check: a spoken file stands for the microphone, the
-// models on this computer hear it, and the words show as each stretch is heard, going whole once
-// the model is sure. Run by hand with the models up: VOICE_QUEUE_DEMO=<wav> AUTO_SEND_PORT=7792.
-
 import { expect, test } from './journey'
 import { board_pad, chat_open } from './whiteboard_board'
 import { spawn } from 'node:child_process'
@@ -11,7 +7,6 @@ import os from 'node:os'
 import path from 'node:path'
 
 const wav = process.env.VOICE_QUEUE_DEMO ?? ''
-// Each frame as it was seen, and when, to be put together with the spoken file.
 const frames_dir = process.env.VOICE_QUEUE_FRAMES ?? path.join(os.tmpdir(), 'voice-queue-frames')
 test.skip(wav === '', 'a demo, run by hand')
 test.use({
@@ -43,7 +38,6 @@ test('the voice queue, recorded', async ({ browser, browserName }) => {
       const begun = Date.now()
       const frames: number[] = []
       fs.mkdirSync(frames_dir, { recursive: true })
-      // Until a little after the message has gone: the microphone's file starts again with it.
       const gone = ipad.getByText(/Queued on the computer|Sent/)
       let after = Infinity
       while (Date.now() - begun < Math.min(30_000, after)) {

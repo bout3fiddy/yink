@@ -1,11 +1,3 @@
-// A scroller that fades at whichever end holds more than it shows, so what is out of sight is
-// known to be there and nothing is cut off hard at its edge: the tray of work, up and down, or
-// a row, sideways. The fade itself is the .scroll-ends rule in styles.css; this says which ends
-// hold more. They are measured as it scrolls, as it is resized, as what it holds is resized,
-// and as what it holds ends a motion: a row that rises into place reaches past the rim until
-// it lands, and no resize says when it has. `key` names when what it holds may be other
-// elements, to watch those instead.
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { assert } from '../shared/assert'
 

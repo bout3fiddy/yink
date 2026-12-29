@@ -1,7 +1,5 @@
 ----------------------------- MODULE Speech -----------------------------
 EXTENDS Naturals
-\* First audio piece through final transcript. A listener can join late or
-\* reply to a partial delivery after the producer stopped. Restart loses leases.
 CONSTANTS PartialFinal, KeepInterim, LeakAudio
 VARIABLES phase, listening, audio, given, interim, said
 vars == <<phase,listening,audio,given,interim,said>>

@@ -1,7 +1,3 @@
-// A measurement, not a gate: the real Claude on a throwaway board, the same requests with and
-// without a drawer (DRAWER=1), timed by the board's own clock from the person's Send to the
-// answer under it. Run by hand: DRAWER=1 OUT=<file> npx playwright test tests/drawer_timing.e2e.ts
-
 import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -45,7 +41,6 @@ test('the same requests, timed', async ({ browser }) => {
   fs.mkdirSync(work)
   fs.writeFileSync(path.join(root, 'open'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
 
-  // The agents run this checkout's CLI, not the one installed on the Mac.
   const cli = `#!/bin/sh\nexec ${process.env.BUN ?? 'bun'} ${path.resolve('src/cli/main.ts')} "$@"\n`
   fs.writeFileSync(path.join(root, 'yink'), cli, { mode: 0o755 })
   const agents = [
@@ -99,7 +94,6 @@ test('the same requests, timed', async ({ browser }) => {
       await page.waitForTimeout(3000)
     }
 
-    // While the agent is busy with long work, a simple drawing is asked for.
     const answered = async (n: number) => {
       for (let waited = 0; waited < 900; waited += 2) {
         await page.waitForTimeout(2000)
@@ -110,7 +104,6 @@ test('the same requests, timed', async ({ browser }) => {
 
       return undefined
     }
-    // While the drawer is on a big drawing, ask the agent for a simple one.
     let lane = 0
 
     if (drawer) {
@@ -132,7 +125,6 @@ test('the same requests, timed', async ({ browser }) => {
       fs.writeFileSync(process.env.OUT!, JSON.stringify({ drawer, root, rows }, null, 1))
       lane = 1
 
-      // The big drawing is said on the board when it is done.
       for (let waited = 0; waited < 300; waited += 2) {
         if ((await page.getByText(/twelve|month/iu).count()) > 1) break
 

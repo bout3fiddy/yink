@@ -1,6 +1,3 @@
-// The uploader is driven here on a virtual clock, with a renderer and a server that the test
-// controls, so every interleaving of drawing, rendering and uploading is exact.
-
 import { expect, test } from 'bun:test'
 import {
   render_delay_ms,
@@ -92,7 +89,6 @@ test('a failed upload is retried a bounded number of times', async () => {
   await board.run_for(render_delay_ms + (upload_retry_delay_ms + render_ms) * 100)
   expect(board.uploads).toHaveLength(upload_attempts_count_max)
 
-  // A new stroke starts a fresh set of attempts.
   board.draw()
   await board.run_for(render_delay_ms + (upload_retry_delay_ms + render_ms) * 100)
   expect(board.uploads).toHaveLength(upload_attempts_count_max * 2)
@@ -110,13 +106,11 @@ test('reconnecting retries an exhausted upload without re-rendering a current on
   await board.run_for(render_delay_ms + render_ms)
   expect(board.uploads).toHaveLength(upload_attempts_count_max + 1)
 
-  // A later reconnect with no failed upload does not re-render an already-uploaded drawing.
   const renders_after = board.renders_count()
   board.uploader.online_notify()
   await board.run_for(render_delay_ms + render_ms)
   expect(board.renders_count()).toBe(renders_after)
 
-  // Reconnecting after unmount does nothing.
   succeeds = false
   board.draw()
   await board.run_for(render_delay_ms + (upload_retry_delay_ms + render_ms) * 100)
@@ -146,8 +140,6 @@ test('a stopped uploader does nothing more', async () => {
   expect(board.renders_count()).toBe(0)
 })
 
-// The stage holds its render until the page is quiet. A stroke heard meanwhile is in that render
-// rather than another one after it, and a stage left meanwhile renders nothing.
 function quiet_held() {
   const waits: (() => void)[] = []
   const quiet = () => new Promise<void>((resolve) => waits.push(resolve))

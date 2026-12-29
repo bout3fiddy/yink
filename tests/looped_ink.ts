@@ -10,8 +10,6 @@ import { chat_open, sketch_open } from './whiteboard_board'
 type Point = readonly [number, number]
 type Canvas = Awaited<ReturnType<typeof canvas_editor>>
 
-// Start at the bottom right: the pinned SDK positions a draw wrapper at its first sample.
-// Run the tip back across both axes of that wrapper and across the 600-point record split.
 const loops = Array.from({ length: 705 }, (_, i): Point => [
   230 + Math.round(134 * Math.cos(i / 12)),
   690 + Math.round(118 * (Math.abs((i % 82) - 41) / 20.5 - 1)),
@@ -25,11 +23,6 @@ const line: Point[] = [
 const region = { x: 74, y: 542, width: 588, height: 286 }
 const take = (page: Page) => pixels_read(page, 5000, region)
 
-// Allow 8/255 of antialiasing variance on a surviving outline, and let its edge move: when
-// a stroke over it is removed, Chromium paints the part beneath again and can set an edge a
-// pixel over. So a differing pixel beside the expected ink is the outline's own. One away
-// from it is ink that should not be there. Compare vacated regions, including grid dots,
-// byte for byte. No allowance for a percentage of missing pixels.
 const inked = (pixels: Pixels, x: number, y: number) => {
   const offset = (y * region.width + x - region.x) * 4
   return pixels.data[offset]! < 128
@@ -86,7 +79,6 @@ async function match(expected: Pixels, actual: Pixels, label: string, records = 
     }
   }
 
-  // Still run the post-repaint check if a stale tile was visible before moving the camera.
   expect.soft(changed, `${label}: differing ink-region pixels`).toBe(0)
 }
 
@@ -212,7 +204,6 @@ export async function looped_ink_history(page: Page, peer: Page, scene: string) 
     await step('Redo', full)
     await step('Undo', scribble)
 
-    // Add an overlapping flourish as a separate physical contact, not another SDK segment.
     const cdp = await page.context().newCDPSession(page)
 
     try {
@@ -228,7 +219,6 @@ export async function looped_ink_history(page: Page, peer: Page, scene: string) 
     const repainted = await repaint_cycle(page, local)
     await match(clean.moved, repainted.moved, 'zoom-and-pan')
 
-    // Only the left region is still canvas when the drawer is open.
     expect(difference(clean.narrowed, repainted.narrowed, 74, 430)).toBe(0)
     await match(blank.local, await take(page), 'camera-and-drawer-restored')
   } finally {

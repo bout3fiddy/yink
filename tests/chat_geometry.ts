@@ -1,4 +1,3 @@
-// Rendered geometry, on the disposable board that the chat journey has already opened.
 import { expect, type Locator, type Page } from '@playwright/test'
 import {
   selection_button,
@@ -17,11 +16,8 @@ const drawer = (page: Page) => page.getByRole('complementary', { name: 'Chat' })
 const camera = (page: Page) =>
   page.locator('.surface .tl-shapes').evaluate((layer) => getComputedStyle(layer).transform)
 
-// Mid-drag, the canvas lies whole under the chat and gives up its room once, as the edge is
-// let go, so what the edge uncovers is drawn already.
 async function split(page: Page, width: number, dragging = false) {
   await expect(edge(page)).toHaveAttribute('aria-valuenow', String(width))
-  // Measured at rest: let go past the narrowest, the chat glides back to its place first.
   await expect
     .poll(() =>
       drawer(page).evaluate((one) => one.getAnimations().some((motion) => motion.playState === 'running')),
@@ -31,7 +27,6 @@ async function split(page: Page, width: number, dragging = false) {
   const canvas = (await page.locator('.surface .tl-container').boundingBox())!
   const grip = (await edge(page).boundingBox())!
 
-  // No part of the resize target may intercept a press meant for the drawing or its notice.
   expect(grip.x).toBeGreaterThanOrEqual(chat.x)
   expect(grip.x - chat.x).toBeLessThanOrEqual(1)
   expect(chat.width).toBe(width)
@@ -55,13 +50,10 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   expect(button.height).toBeGreaterThanOrEqual(44)
   expect(button.width).toBeLessThan(320)
   await expect(chip).toHaveText('Selection, 1 shape')
-  // The message it is on glides into place: the chip is measured once it stands.
   await settled(page)
   expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(32)
   await expect(chip.locator('svg')).toBeVisible()
 
-  // Words keep the microphone beside Send, so the narrowest field is the one with words in it.
-  // Past one line the words take the whole width, over the attachment and Send.
   const input = field(page)
   await input.fill('Which step comes first?')
   const single = (await input.boundingBox())!
@@ -77,7 +69,6 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   await expect(page.locator('.chat__standing:not([data-present]), .chat__caption')).toHaveCount(0)
 }
 
-// A drag of the edge to `to_x`, at once or, given `step_ms`, slowly in small steps.
 async function mouse_drag(page: Page, to_x: number, step_ms = 0) {
   const box = (await edge(page).boundingBox())!
   const from_x = box.x + box.width / 2
@@ -128,8 +119,6 @@ export async function resize_chat({ ipad, cli, session }: Linked) {
   await mouse_drag(ipad, 10)
   await split(ipad, 720)
   await expect(edge(ipad)).toBeFocused()
-  // Drawn a little past the narrowest and let go slowly, it stays at the narrowest: drawn far
-  // past, or flung, the chat is put away instead (motion.e2e.ts).
   await mouse_drag(ipad, 480 + 400 + 40, 30)
   await split(ipad, 320)
   expect((await ipad.locator('.surface').boundingBox())?.width).toBe(880)
@@ -147,7 +136,6 @@ export async function resize_chat({ ipad, cli, session }: Linked) {
   await edge(ipad).press('End')
   await split(ipad, 720)
 
-  // Docking the rail changes the available board, without changing the window size.
   await strip_open(ipad)
   await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
   await ipad.getByRole('button', { name: 'Keep the list open' }).click()

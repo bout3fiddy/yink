@@ -1,14 +1,3 @@
-// Moving boards and projects about the list of boards by hand. Press a board, or a project's
-// name, and hold: it lifts where it is. Slid up or down, it latches into one place after
-// another, the rest of the list making room, and never leaves the list: a finger that strays
-// sideways moves nothing. Over a project's name it goes in at the top, and a folded project
-// opens when held over a moment. Near the list's top or bottom the list scrolls; standing in a
-// project, above the list is the level up, and held there a moment, the list rises to it.
-// Letting go keeps the place; a press cancelled changes nothing. A hold let go without moving
-// brings the row's menu instead, as a right-click does, and Shift+F10 or the menu key on the
-// focused row. Alt with an arrow key moves the focused board or project one place the same way.
-// Rows glide from place to place rather than jump, and so does the held one as it latches.
-
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { assert } from '../shared/assert'
@@ -28,21 +17,15 @@ import {
   type Place,
 } from './rail_place'
 
-// How long a press is held before it takes hold.
 export const drag_hold_ms = 350
 
-// A press that travels this far first is a scroll or a stray touch, not a hold.
 const drag_slop_px = 8
 
-// How long the held one waits over a folded project, or above the list, before it opens.
 const drag_spring_ms = 600
 
-// Within this of the list's top or bottom edge, the list scrolls, faster nearer the edge.
 const drag_edge_px = 44
 const drag_scroll_px_max = 12
 
-// What the list shows while something is held: the filing as if let go now, the project whose
-// name it is over, and whether it is above the list, to go up a level.
 export type Drag = {
   readonly held: Held
   readonly filing: Filing
@@ -51,24 +34,19 @@ export type Drag = {
 }
 
 export type DragWiring = {
-  // The filing as it is listed now, and where the list stands.
   filing: Filing
   stand: string | null
   folded(project: string): boolean
   unfold(project: string): void
 
-  // Stands the list one level up from where it stands.
   rise(): void
 
-  // Keeps a move: `held` from `from` to `to`, which files everything as `next` has it.
   place(held: Held, from: Place, to: Place, next: Filing): void
 
-  // Opens the menu of a row, or with null closes whichever is open.
   menu(held: Held | null): void
 
   reconcile?(shown: Filing): Filing
 
-  // One level only, as a board's folders of pages are: a project is never put in another.
   flat?: boolean
 }
 
@@ -76,7 +54,6 @@ type Wired = { readonly current: DragWiring }
 
 type Show = (drag: Drag | null, also?: () => void) => void
 
-// Wires the list `nav`, once it is on the page, and gives what is held, if anything.
 export function use_rail_drag(nav: HTMLElement | null, wiring: DragWiring): Drag | null {
   const [drag, drag_set] = useState<Drag | null>(null)
   const wired = useRef(wiring)
@@ -84,8 +61,6 @@ export function use_rail_drag(nav: HTMLElement | null, wiring: DragWiring): Drag
   useEffect(() => {
     if (nav === null) return
 
-    // Shown at once, so that the next look at the list sees the held one where it latched,
-    // with anything that changes with it, such as the move kept as it is let go.
     const show: Show = (next, also) => {
       const change = () => {
         also?.()
@@ -98,8 +73,6 @@ export function use_rail_drag(nav: HTMLElement | null, wiring: DragWiring): Drag
   return drag
 }
 
-// Listeners are the element's own because a held touch must stop the list scrolling under it,
-// which a passive listener cannot do.
 function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
   const slide = new Slide(nav, wired, show)
   const heard: [string, (event: never) => void, AddEventListenerOptions?][] = [
@@ -133,7 +106,6 @@ function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
   }
 }
 
-// A press, and once it has taken hold, whether the finger has moved from where it pressed.
 type Press = {
   held: Held
   pointer: number
@@ -143,12 +115,9 @@ type Press = {
   phase: 'waiting' | 'held' | 'dragging'
 }
 
-// One press on the list: waiting to take hold, holding, or neither.
 class Slide {
   private press: Press | null = null
 
-  // While held: the filing it was lifted from, where it was and where it is now, and what the
-  // list shows.
   private lifted: Filing | null = null
   private from: Place = { to: null, index: 0 }
   private at: Place = { to: null, index: 0 }
@@ -156,10 +125,8 @@ class Slide {
   private y = 0
   private frame = 0
 
-  // A folded project, or the level up, waiting to open while the held one stays over it.
   private spring: { key: string; timer: number } | null = null
 
-  // Letting go of a held one ends in a click on its link: that is not a choice of board.
   private dropped = false
 
   constructor(
@@ -179,8 +146,6 @@ class Slide {
     this.press = { held, pointer, x, y, timer, phase: 'waiting' }
   }
 
-  // The press has been held long enough: the held one lifts where it is, and any open menu
-  // closes, so the row lifts alone.
   private take(pointer: number): void {
     const press = this.press
 
@@ -228,9 +193,6 @@ class Slide {
     if (strayed) this.end(false)
   }
 
-  // Once a frame while held: the list scrolls near an edge, and the held one latches to where
-  // the finger is. Only a finger that has moved scrolls it: a row held still at the list's foot,
-  // for its menu, slid away under the finger, and the list moved as the menu opened.
   private step(): void {
     const press = this.press
 
@@ -280,7 +242,6 @@ class Slide {
     if (from !== null) this.from = from
 
     if (rising) {
-      // Risen a level, the rows of both glide from where they were to where they stand.
       this.spring_to('rise', () => relist(this.nav, () => this.wired.current.rise()))
       this.at = current
       this.reveal(held, basis, null, true)
@@ -289,7 +250,6 @@ class Slide {
 
     const hit = row_hit(this.nav, this.y)
 
-    // Over itself it stays where it latched, and a folded project it is in keeps opening.
     if (hit === null) {
       this.at = current
       this.reveal(held, basis, this.shown?.target ?? null, false)
@@ -315,7 +275,6 @@ class Slide {
     this.reveal(held, basis, target, false)
   }
 
-  // Shows the held one at `this.at`, when that, the target or rising has changed.
   private reveal(held: Held, lifted: Filing, target: string | null, rising: boolean): void {
     const shown = this.shown
     const same =
@@ -330,7 +289,6 @@ class Slide {
     this.show(this.shown)
   }
 
-  // Waits over `key` before running `open`, once; another key, or null, stops the wait.
   private spring_to(key: string | null, open: () => void): void {
     if (this.spring?.key === key) return
 
@@ -340,7 +298,6 @@ class Slide {
 
     if (key === null) return
 
-    // Once open, a wait over the same place starts again: above the list, it rises level by level.
     const timer = window.setTimeout(() => {
       this.spring = null
       open()
@@ -354,8 +311,6 @@ class Slide {
     this.lift()
   }
 
-  // A contact the list itself did not hear the end of: a lift heard elsewhere keeps the place,
-  // and any other ending lets go where it was.
   contact_ended(pointer: number, reason: EndReason): void {
     if (this.press === null || this.press.pointer !== pointer) return
 
@@ -371,9 +326,6 @@ class Slide {
     this.end(true)
   }
 
-  // Lets go. The place is kept only when the press was let go where it was held; one let go
-  // where it lifted, never moved, opens its row's menu. Quietly, as the list leaves the page,
-  // nothing is shown.
   end(commit: boolean, quiet = false): void {
     const press = this.press
 
@@ -395,8 +347,6 @@ class Slide {
 
     if (quiet) return
 
-    // Kept where it latched in the same showing as it is set down, so it never shows where it
-    // was in between.
     const kept = commit && shown !== null && !places_same(from, at) ? shown : null
     const asked = commit && kept === null && press.phase === 'held'
 
@@ -407,8 +357,6 @@ class Slide {
     })
   }
 
-  // A project counts boards, not projects: one let go in a folded project opens it, so the
-  // project put there can be seen.
   private keep(held: Held, from: Place, at: Place, filing: Filing): void {
     const wiring = this.wired.current
 
@@ -417,9 +365,6 @@ class Slide {
     wiring.place(held, from, at, filing)
   }
 
-  // A right-click, or a Mac's Control-click, brings a row's menu at once, in place of the
-  // browser's own; a press that was waiting to take hold is no hold. While something is held,
-  // or over an open menu, the browser's menu stays away.
   context(event: Event): void {
     if (this.press && this.press.phase !== 'waiting') return event.preventDefault()
 
@@ -436,9 +381,6 @@ class Slide {
     this.wired.current.menu(held)
   }
 
-  // While something is held the list does not scroll under the finger, open a link's menu or
-  // drag the link. The tap a browser makes of a finger let go is no press: its mouse down would
-  // focus the link and so shut the menu the hold just opened.
   still(event: Event): void {
     const click = this.dropped && (event.type === 'click' || event.type === 'mousedown')
 
@@ -448,8 +390,6 @@ class Slide {
   }
 }
 
-// The board or project a press on `target` takes hold of: a board by its link, a project by
-// its name.
 function held_at(target: Element): Held | null {
   const board = target.closest('.rail__link')?.closest<HTMLElement>('[data-board]')?.dataset.board
 
@@ -462,8 +402,6 @@ function held_at(target: Element): Held | null {
 
 type Row = { element: HTMLElement; over: Over; held: boolean }
 
-// The rows of the list a held one can latch beside, top first: boards, project names and the
-// heading over the boards in no project. Rows folded away are not among them.
 function rows_of(nav: HTMLElement): Row[] {
   const found = nav.querySelectorAll<HTMLElement>('[data-board], [data-project], [data-loose]')
   return [...found].flatMap((element): Row[] => {
@@ -481,14 +419,11 @@ function rows_of(nav: HTMLElement): Row[] {
   })
 }
 
-// Changes the list at once, its rows gliding to where the change puts them.
 function relist(nav: HTMLElement, change: () => void): void {
   const rows = () => (nav.isConnected ? glides_of(nav) : new Map<string, HTMLElement>())
   reflow(nav, rows, () => flushSync(change))
 }
 
-// The same for the list that holds `inside`, as a board or project is deleted from it: the rest
-// glide to their places rather than jump.
 export function relist_within(inside: Element | null, change: () => void): void {
   const nav = inside?.closest<HTMLElement>('.rail__nav') ?? null
 
@@ -497,7 +432,6 @@ export function relist_within(inside: Element | null, change: () => void): void 
   relist(nav, change)
 }
 
-// What glides as the list changes, by key: its rows, and the words of an empty project.
 function glides_of(nav: HTMLElement): Map<string, HTMLElement> {
   const glides = new Map<string, HTMLElement>()
 
@@ -515,9 +449,6 @@ function glides_of(nav: HTMLElement): Map<string, HTMLElement> {
   return glides
 }
 
-// What the finger at `y` is over, and whether in its lower half; null over the held one itself.
-// Between two rows, it is over the one above; below them all, over the end of the list. Rows
-// count where they stand, not where they are seen gliding there.
 function row_hit(nav: HTMLElement, y: number): { over: Over; lower: boolean } | null {
   const rows = rows_of(nav)
   let hit: { row: Row; box: Box } | null = null
@@ -554,7 +485,6 @@ function box_standing(element: HTMLElement, nav: HTMLElement): Box {
   return { top, bottom: top + height, height }
 }
 
-// Shift+F10 or the menu key opens the focused row's menu; Alt with an arrow moves it.
 function row_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): void {
   const asked = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')
 
@@ -568,8 +498,6 @@ function row_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): v
   wiring.menu(held)
 }
 
-// Alt with an arrow moves the focused board or project to the next place up or down the list,
-// and keeps the focus on it.
 function drag_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): void {
   const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
   const held = step === 0 || !event.altKey ? null : held_at(event.target as Element)
@@ -589,8 +517,6 @@ function drag_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): 
   const at = rows.findIndex((row) => row.element === own)
   assert(at >= 0, 'the focused one is a row of the list')
 
-  // Each row past it offers the place on its near side first, then the one on its far side.
-  // Going up into a folded project, the near side is its end.
   for (let index = at + step; index >= 0 && index < rows.length; index += step) {
     for (const lower of step < 0 ? [true, false] : [false, true]) {
       const over = rows[index]!.over

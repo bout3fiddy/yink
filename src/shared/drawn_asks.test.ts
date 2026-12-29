@@ -1,6 +1,3 @@
-// A visual's questions as the board, Home and the chat read them, and the reply read back.
-// Goal: what is told is exactly what the visual sent, and a message in other words is not one.
-
 import { expect, test } from 'bun:test'
 import type { ChatItem } from './board_chat'
 import { answer_asks, drawn_asks, drawn_replied, drawn_reply } from './drawn_asks'

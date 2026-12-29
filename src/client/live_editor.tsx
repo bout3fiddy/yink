@@ -1,5 +1,3 @@
-// Download the packaged editor only on Code. Its own history is per editing session.
-// Source changes use the same shape, history and board sync as any edit.
 import { useLayoutEffect, useRef } from 'react'
 import { EditorState, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
@@ -60,7 +58,6 @@ export default function LiveEditor(props: Props) {
       ],
     })
     editor.current = view
-    // Native wheel listeners on the canvas pan the board before React gets the event.
     const keep = (event: Event) => event.stopPropagation()
     view.dom.addEventListener('wheel', keep, { passive: true })
     view.dom.addEventListener('contextmenu', keep)

@@ -1,8 +1,5 @@
 ----------------------------- MODULE Workspace -----------------------------
 EXTENDS Naturals
-\* A person at Home, a paired drawing device, a stage, and an agent.
-\* A is the project board. B is an unrelated board with the same page name.
-\* Presentation is asynchronous. Network and host may fail between steps.
 CONSTANTS Mode, Reroute, OldPaint, SkipReview, LateWrite, EarlyCheck
 VARIABLES place, link, project, page, input, pending, job, scene, revision,
           preview, stage, frame, checked, other
@@ -43,8 +40,6 @@ StopRecording == /\ input = "recording" /\ AtBoard /\ input' = "ready"
 Send == /\ Live /\ page = 1 /\ input = "ready"
         /\ input' = "sent" /\ pending' = TRUE
         /\ UNCHANGED <<place,link,project,page,job,scene,revision,preview,stage,frame,checked,other>>
-\* A reply can be lost. Retry and background reconciliation use the captured
-\* board and page even if the person moved on. A guest needs owner approval.
 Deliver == /\ pending /\ link = "online" /\ project # "gone"
            /\ other' = IF Reroute /\ place = "B" THEN 1 ELSE other
            /\ job' = IF job # "none" THEN job ELSE IF Mode = "guest" THEN "review" ELSE "queued"
@@ -85,7 +80,6 @@ Render == /\ frame' = revision /\ UNCHANGED <<place,link,project,page,input,pend
 Paint == /\ (OldPaint \/ frame >= stage) /\ stage' = frame
          /\ UNCHANGED <<place,link,project,page,input,pending,job,scene,revision,
                          preview,frame,checked,other>>
-\* The stage may see a newer room marker while an old render is in flight.
 LiveUpdate == /\ stage' = revision
               /\ UNCHANGED <<place,link,project,page,input,pending,job,scene,revision,
                               preview,frame,checked,other>>

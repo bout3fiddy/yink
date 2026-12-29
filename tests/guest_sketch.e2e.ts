@@ -1,9 +1,3 @@
-// A guest plays the board's living sketch on their own phone: they see it move, a mark they
-// draw inside its gathering area joins the game on their screen and on the owner's, and a mark
-// too large for it is left out rather than stopping it.
-//
-// Run: bun run build && bunx playwright test tests/guest_sketch.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import os from 'node:os'
 import { generation_header } from '../src/shared/generation'
@@ -101,7 +95,6 @@ test('a guest plays a living sketch and the marks they draw join it', async ({ b
     expect(made.code, made.message).toBe('edit_written')
     const scene = h.read()
 
-    // The owner names themself and makes an invite; the guest knocks and is let in.
     expect((await post(ipad, '/api/multiplayer/name', { name: 'Maya' })).status).toBe(200)
     const invite = await post(ipad, `/api/multiplayer/invite?session=${session}`, {})
     expect(invite.status).toBe(200)
@@ -120,11 +113,9 @@ test('a guest plays a living sketch and the marks they draw join it', async ({ b
       expect(admitted.status).toBe(200)
       await expect(guest.locator('.mp-guest-bar__badge')).toHaveText('Guest')
 
-      // Both screens play the sketch, each its own copy.
       await fit(ipad, scene)
       await button(ipad, 'Play').press('Enter')
       await expect(ipad.locator('.sketch__label')).toHaveText(['0 marks'])
-      // The guest's page may still be settling after it was let in: fit once it holds still.
       await expect
         .poll(async () => {
           try {
@@ -146,7 +137,6 @@ test('a guest plays a living sketch and the marks they draw join it', async ({ b
         painted(page, scene, 'dot').evaluate((el) => (el as HTMLElement).style.translate)
       await expect.poll(() => moved(guest)).not.toBe('')
 
-      // The guest draws a stroke inside the area: it counts on their screen and the owner's.
       const box = (await painted(guest, scene, 'area').boundingBox())!
       const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2]
       await guest.mouse.move(cx - 40, cy)
@@ -156,7 +146,6 @@ test('a guest plays a living sketch and the marks they draw join it', async ({ b
       await expect(guest.locator('.sketch__label')).toHaveText(['1 marks'])
       await expect(ipad.locator('.sketch__label')).toHaveText(['1 marks'])
 
-      // One stroke of more points than a sketch may read is left out, and the game goes on.
       const points = Array.from({ length: 9000 }, (_, k) => ({ x: k % 300, y: k / 45, z: 0.5 }))
       const segments = segments_free(points)
       await (

@@ -1,5 +1,3 @@
-// Fast jumper (Command-K and touch Jump button) and keeping open chat across boards.
-
 import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -70,12 +68,10 @@ test('fast jumper and cross-board open chat work end to end', async ({ page }) =
   await page.goto(`${origin}/s/${ux}`)
   await expect(page.getByRole('button', { name: 'Jump' })).toBeVisible()
 
-  // Open Chat on Board UX/UI Design (no extra page-context/Ignore clutter).
   await page.locator('.chat-toggle__button').click()
   await expect(page.locator('#board-chat')).toBeVisible()
   await expect(page.getByText(/optional context/)).toHaveCount(0)
 
-  // Open Fast Jumper via Command-K / Control-K from the board.
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
   const dialog = page.getByRole('dialog', { name: 'Jump to a board or chat' })
   await expect(dialog).toBeVisible()
@@ -86,9 +82,6 @@ test('fast jumper and cross-board open chat work end to end', async ({ page }) =
   await expect(dialog.getByText('Yink dev / Tech')).toBeVisible()
   await shot_checked(page, 'fast-jump-ipad.png')
 
-  // Pressing Enter jumps directly to Issues, skips Board Home, and keeps Board UX/UI Design's
-  // open chat on the side with its board origin link, and the global Chats dropdown switches to
-  // Issues in one tap.
   await input.press('Enter')
   await expect(dialog).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/s/${issues}`))

@@ -1,6 +1,3 @@
-/* The landing page's cast (site/site.css), as it plays in the app: the same loop and the same
-   hop when tapped. Only what is tapped takes a press; the rest lets the page through. */
-
 .cast {
   --loop: 10s;
   --spring: cubic-bezier(0.34, 1.56, 0.64, 1);

@@ -1,20 +1,7 @@
-// The app as the handshake server serves it. A handshake server is an address under
-// tldraw-sync.com, and anything a computer could serve there as a page or a script would run as
-// tldraw-sync.com's own: so the handshake server serves the app itself, from a copy of ours, and a
-// computer behind it answers only with data. Which copy is named by the app's id: a digest of its
-// files, the same for a build on a Mac as for the release built from the same source, as the build
-// is reproducible. Each build of ours is published as a pack (release.yml) that the handshake
-// server fetches by that id, checks against it, and keeps. The copies a build keeps compressed
-// beside a file (.gz, .br) are not the app: the handshake server's network compresses for itself,
-// and gzip's own differ from machine to machine.
-
 import { assert } from './assert'
 import { generation_valid } from './generation'
 
 export type AppFile = { readonly path: string; readonly bytes: Uint8Array }
-// The build a Mac runs, by its id, and the generation its pages carry (generation.ts).
-// `direct`: the Mac running this build meets its devices itself (server/direct.ts), and its
-// handshake server carries nothing of its board.
 export type App = {
   readonly id: string
   readonly generation: string | null
@@ -27,10 +14,8 @@ export const app_bytes_max = 16 * 1024 * 1024
 const index_bytes_max = 256 * 1024
 const magic = new TextEncoder().encode('tldraw-sync app 1\n')
 
-// A path of the app: absolute, plain parts, none of them hidden or leading up or out.
 const path_pattern = /^(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}){1,8}$/
 
-// Whether a file the build made is part of the app.
 export function app_path(path: string): boolean {
   assert(typeof path === 'string', 'a path is text')
   const ours = path.length <= 512 && path_pattern.test(path) && !/\.(gz|br)$/.test(path)
@@ -38,7 +23,6 @@ export function app_path(path: string): boolean {
   return ours
 }
 
-// The app's files out of what the build made, in one order: by path.
 export function app_files<T extends { readonly bytes: Uint8Array }>(
   built: ReadonlyMap<string, T>,
 ): AppFile[] {
@@ -51,7 +35,6 @@ export function app_files<T extends { readonly bytes: Uint8Array }>(
   return files
 }
 
-// The id: the digest of the list of each file's digest and path, as sha256sum writes it.
 export async function app_id(files: readonly AppFile[]): Promise<string> {
   assert(files.length > 0 && files.length <= app_files_max, 'an app has files')
   assert(files.every((f, i) => i === 0 || files[i - 1]!.path < f.path), 'files come in order')
@@ -62,8 +45,6 @@ export async function app_id(files: readonly AppFile[]): Promise<string> {
   return id
 }
 
-// A pack: a line naming the format, the length of an index, the index (each file's path and
-// length, in order), and then the files themselves, one after another.
 export function app_pack_encode(files: readonly AppFile[]): Uint8Array {
   assert(files.length > 0 && files.length <= app_files_max, 'a pack holds an app')
   assert(files.every((f) => app_path(f.path)), 'a pack holds only the app')
@@ -84,7 +65,6 @@ export function app_pack_encode(files: readonly AppFile[]): Uint8Array {
   return bytes
 }
 
-// The files of a pack, or null for anything that is not one whole and exactly.
 export function app_pack_decode(bytes: Uint8Array): AppFile[] | null {
   if (bytes.length < magic.length + 4 || bytes.length > app_bytes_max) return null
   if (!magic.every((byte, i) => bytes[i] === byte)) return null
@@ -134,7 +114,6 @@ function index_read(bytes: Uint8Array): [string, number][] | null {
   return index
 }
 
-// What the handshake server says a file is, by its ending, as the board does (runtime.ts).
 export const app_types: Readonly<Record<string, string>> = {
   '.css': 'text/css;charset=utf-8',
   '.html': 'text/html;charset=utf-8',
@@ -167,9 +146,6 @@ export function app_type(path: string): string {
   return app_types[ending] ?? 'application/octet-stream'
 }
 
-// The built entry page as a board serves it: marked native, and fenced to the board's generation
-// so a page from before a restart writes nothing after it. The Mac and the handshake server both
-// make it so.
 export function page_native(html: string, generation: string | null): string {
   assert(/<html[ >]/.test(html), 'the built page has a document element')
   assert(generation === null || generation_valid(generation), 'only a plain generation')

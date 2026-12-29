@@ -1,6 +1,3 @@
-// What plays and measures sound. Nothing is heard: sounds begin and end by the clock, and a
-// measure of the microphone tells how loud it is just now.
-
 import type { PageWindow } from './dom'
 import { loud_as, recorder_class, sounds_of, tell } from './microphone'
 import type { Page } from './page'
@@ -9,7 +6,6 @@ import { plain_fetch } from './window'
 
 const rate = 48_000
 const resume_ms = 10
-// Of sound read from a file only the loudness is asked, for which few samples do.
 const read_rate = 8000
 const slow_ms = [50, 6000] as const
 
@@ -70,7 +66,6 @@ function node_class(page: Page, window: PageWindow) {
   }
 }
 
-// Everything a sound goes through on its way, each made by the context it is of.
 function nodes_make(Node: NodeClass, context: unknown, level: () => number) {
   return {
     createAnalyser: () => new Node(context, {
@@ -100,8 +95,6 @@ function nodes_make(Node: NodeClass, context: unknown, level: () => number) {
   }
 }
 
-// A page's own work on sound as it comes (AudioWorklet): Yink's own text runs, given the loudness
-// of the microphone a tenth of a second at a time and not in the many small parts of a browser.
 const part_ms = 100
 type Processor = { process(from: Float32Array[][], to: unknown[], more: object): boolean }
 type Made = new () => Processor
@@ -135,14 +128,12 @@ function worklet_class(page: Page, window: PageWindow, made: ReadonlyMap<string,
   }
 }
 
-// A module of such work names what it makes.
 async function worklet_read(page: Page, url: string, made: Map<string, Made>): Promise<void> {
   const text = await (await plain_fetch(page, url)).text()
   const run = new Function('registerProcessor', 'AudioWorkletProcessor', 'sampleRate', text)
   run((name: string, Processor: Made) => made.set(name, Processor), class {}, rate)
 }
 
-// A browser lets a page make sound once somebody touched it, or while it records.
 function context_class(page: Page, window: PageWindow, made: Map<string, Made>) {
   const Base = window.EventTarget as unknown as typeof EventTarget
   const Node = node_class(page, window)
@@ -157,7 +148,6 @@ function context_class(page: Page, window: PageWindow, made: Map<string, Made>) 
     readonly destination = new Node(this)
     readonly audioWorklet = { addModule: (url: string) => worklet_read(page, url, made) }
     private readonly begun_s = now_s()
-    // One that only reads files is given its size, and ends by itself.
     private readonly lasts: boolean
 
     constructor(...given: unknown[]) {
@@ -177,7 +167,6 @@ function context_class(page: Page, window: PageWindow, made: Map<string, Made>) 
       throw new window.DOMException('The context is closed.', 'InvalidStateError')
     }
 
-    // Asked for before anybody touched the page, it waits until somebody has.
     async resume(): Promise<void> {
       this.closed_check()
       if (this.state === 'running') return
@@ -237,7 +226,6 @@ export function sound_fill_in(page: Page, window: PageWindow): void {
   const made = new Map<string, Made>()
   const Context = context_class(page, window, made)
   Object.assign(window, {
-    // Browsers have it on safe pages alone.
     ...(page.device.secure ? { AudioWorkletNode: worklet_class(page, window, made) } : {}),
     AudioContext: Context, OfflineAudioContext: Context,
     MediaRecorder: recorder_class(page, window),

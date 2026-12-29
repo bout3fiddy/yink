@@ -1,6 +1,3 @@
-// The board event stream: a request arrives once and ends once, however often its journal is
-// looked at; a reader resumes after its cursor and learns when it fell behind.
-
 import { expect, test } from 'bun:test'
 import { stream_after, stream_empty, stream_entries_max, stream_observe } from './board_stream'
 import type { BoardEvent } from './whiteboard'

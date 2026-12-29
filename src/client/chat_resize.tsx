@@ -1,6 +1,3 @@
-// Only this local preference changes during a resize. The editor and chat stay mounted. Pulled
-// on past the narrowest, the edge takes the whole chat along with the finger (pull.ts), and
-// a pull far or fast enough puts the chat away; a resize alone never does.
 import {
   useLayoutEffect,
   useRef,
@@ -44,8 +41,6 @@ export function use_chat_width(role: Role): Preference {
   return { preferred, save }
 }
 
-// Measure the board, not the window: the docked list has already taken its share. A temporary
-// clamp (including rotation) never replaces the person's preferred width in storage.
 type SizeProps = Preference & { controls: string; close: () => void }
 
 export function ChatSize({ preferred, save, controls, close }: SizeProps) {
@@ -93,8 +88,6 @@ export function ChatSize({ preferred, save, controls, close }: SizeProps) {
   )
 }
 
-// The thread holds the reader's place through every change of width: through a drag, the
-// hold taken as it began, and otherwise one for the change alone.
 function use_thread_hold(handle: RefObject<HTMLDivElement>, width: number) {
   const hold = useRef<ThreadHold | null>(null)
   const ending = useRef(false)
@@ -115,8 +108,6 @@ function use_thread_hold(handle: RefObject<HTMLDivElement>, width: number) {
       if (board) delete board.dataset.resizing
     }
   }, [])
-  // After the width the drag ends at is set: the canvas takes its room again, once, and every
-  // message is laid out at that width.
   useLayoutEffect(() => {
     if (!ending.current) return
 
@@ -131,7 +122,6 @@ function use_thread_hold(handle: RefObject<HTMLDivElement>, width: number) {
     begin() {
       const edge = handle.current!
       const board = edge.closest<HTMLElement>('.board')
-      // The canvas lies whole under the chat while its edge moves, and is drawn once.
       if (board) board.dataset.resizing = 'true'
       hold.current = thread_hold(drawer_of(edge), true)
     },
@@ -151,8 +141,6 @@ const drawer_of = (edge: HTMLElement) => {
   return found
 }
 
-// One move of a drag on the edge, or its lift (`end`): the width under the finger, and past
-// the narrowest, the chat taken along; let go, the width kept, or the chat put away.
 function edge_move(
   event: PointerEvent<HTMLDivElement>,
   start: Drag,
@@ -164,11 +152,9 @@ function edge_move(
   const drawer = drawer_of(event.currentTarget)
   const wanted = start.width + start.x - event.clientX
   const next = clamp(wanted, max)
-  // How far past the narrowest the finger has taken the chat.
   const away = width_min_px - wanted
 
   if (phase === 'preview') {
-    // The speed is the moves', not the lift's, which comes where the last move left the finger.
     start.pull = pull_move(start.pull, event.clientX, event.timeStamp)
     shown.preview(next)
     return pull_show(drawer, away > 0 ? away : 0)
@@ -208,7 +194,6 @@ function use_edge_events(
 
     event.stopPropagation()
 
-    // A rotation or software keyboard may hide the edge mid-gesture.
     if (!event.currentTarget.offsetWidth) return cancel(event.currentTarget)
 
     if (phase === 'commit') drag.current = null

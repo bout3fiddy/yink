@@ -1,6 +1,3 @@
-// The shape of one agent edit request on the native shared scene, and the parser that turns
-// untrusted input into it. `native_edit_revision.ts` plans and applies what is parsed here.
-
 import { scene_operations_max, scene_placeholder_pattern } from '../shared/native_scene'
 export { scene_operations_max } from '../shared/native_scene'
 import { assert } from '../shared/assert'
@@ -19,17 +16,7 @@ import { controls_edit_read, type ControlsEdit } from './native_view_edit'
 export type SceneUpdate = { readonly record: SceneRecord; readonly base_hash: string }
 export type SceneDelete = { readonly id: string; readonly base_hash: string }
 
-// Additions use placeholder ids, `shape:new-<key>`, `binding:new-<key>` or `page:new-<key>`,
-// which other records in the same request may reference: a shape may be put on a page added
-// with it. Updates and deletes name a record and the hash of the version the agent read, as
-// returned by `record_hash`. A page is added and named, or renamed, but never deleted by an edit:
-// one the agent made goes again only when the person takes the edit back.
-//
-// A record may leave out what the board can fill in (`native_edit_fill.ts`): its typeName, which
-// its id names; a shape's parentId; a page's place among the pages; and, in an update, every
-// field it keeps. A binding added names both its shapes, and a page added its name.
 export type SceneRequest = {
-  // Internal only. Inputs a preview depended on, including shapes it does not move.
   readonly reads?: readonly SceneDelete[]
   readonly view_controls?: ControlsEdit
   readonly adds: readonly SceneRecord[]
@@ -50,9 +37,6 @@ const record_id_length_max = 256
 
 assert(scene_record_bytes_max <= scene_request_bytes_max, 'one record fits in a request')
 
-// Validates untrusted input completely before any planning. Records are checked only for what
-// the planner reads; the room validates every record against its schema and refuses the whole
-// push if one fails.
 export function scene_request_parse(value: unknown): SceneRequestParse {
   const errors: string[] = []
 
@@ -206,8 +190,6 @@ function deletes_read(reading: Reading, items: unknown[]): SceneDelete[] {
   return deletes
 }
 
-// Which update or delete is wrong, by its place in its list and the id it gives, so the agent
-// can find it in a long edit.
 type Named = { id?: unknown } | null | undefined
 const named = (id: unknown) => (typeof id === 'string' ? ` (${id.slice(0, 80)})` : '')
 
@@ -221,7 +203,6 @@ function record_id_valid(value: unknown): value is string {
   return value.startsWith('shape:') || value.startsWith('binding:') || value.startsWith('page:')
 }
 
-// `partial` is an update's record, which names only the fields it changes.
 function record_read(reading: Reading, value: unknown, partial: boolean): SceneRecord | null {
   assert(reading.bytes <= scene_request_bytes_max, 'bytes read so far are bounded')
 
@@ -247,7 +228,6 @@ function record_read(reading: Reading, value: unknown, partial: boolean): SceneR
     return null
   }
 
-  // A page has no type: it is only a page.
   const typed = typeof record.type === 'string' && record_type_pattern.test(record.type)
 
   if (type_name === 'page' ? record.type !== undefined : !typed) {
@@ -288,8 +268,6 @@ function record_measured(reading: Reading, record: SceneRecord): SceneRecord | n
   return record
 }
 
-// A shape may leave its parent out, and an update its endpoints or a page's name; what is given
-// must be valid.
 function record_fields_problem(record: SceneRecord, partial: boolean): string | null {
   assert(['shape', 'binding', 'page'].includes(record.typeName), 'type name was checked')
 
@@ -363,7 +341,6 @@ function sketch_field_problem(record: SceneRecord): string | null {
   return sketch_syntax_problem(record.id, checked.sketch.source)
 }
 
-// Parse JS syntax without executing a single instruction, catching errors before write.
 function sketch_syntax_problem(id: string, source: string): string | null {
   assert(id.startsWith('shape:'), 'a sketch lives on a shape')
   assert(source.trim().length > 0, 'source was already checked non-empty')
@@ -377,8 +354,6 @@ function sketch_syntax_problem(id: string, source: string): string | null {
   }
 }
 
-// JSON data only, bounded in depth and size, without `__proto__` keys; checked with an explicit
-// stack so a hostile nesting cannot exhaust the call stack in serialisation.
 function value_structure_problem(value: unknown): string | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return 'a record must be an object'
@@ -426,7 +401,6 @@ function value_scalar_problem(value: unknown): string | null {
   return plain ? null : 'a record holds a non-plain object'
 }
 
-// A placeholder-shaped reference must name an add in this request, of the right kind.
 function references_validate(reading: Reading, request: SceneRequest): void {
   assert(reading.placeholders.size === request.adds.length, 'every add has a placeholder')
 
@@ -439,7 +413,6 @@ function references_validate(reading: Reading, request: SceneRequest): void {
     for (const reference of record_references(record)) {
       if (!scene_placeholder_pattern.test(reference)) continue
 
-      // Only a shape is put on a page; a binding binds shapes.
       const kind = reference.startsWith('shape:') ||
         (record.typeName === 'shape' && reference.startsWith('page:'))
 
@@ -452,7 +425,6 @@ function references_validate(reading: Reading, request: SceneRequest): void {
   assert(records.length <= scene_operations_max, 'references checked are bounded')
 }
 
-// The fields in which a record names another: a page names none.
 export const record_reference_fields: Readonly<Record<string, readonly string[]>> = {
   shape: ['parentId'],
   binding: ['fromId', 'toId'],
@@ -479,8 +451,6 @@ function record_references(record: SceneRecord): string[] {
   return references
 }
 
-// A view of the current transaction. `R` is the room record type. The writer validates
-// each put against its schema and refuses the whole push when one fails.
 export type SceneStore<R> = {
   get(id: string): R | null
   put(record: R): void

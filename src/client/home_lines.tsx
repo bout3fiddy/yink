@@ -1,10 +1,3 @@
-// Home's Overview, as lines and not cards: two sentences on how things stand, then what waits
-// on the person, a line each, questions first, the answers already opened folded into one line;
-// then each agent at work, a quiet line each with how long since its last step, one gone quiet
-// first and saying so. Every line opens its ask's sheet, as the cards did: the answer in full,
-// its steps, the reply and Checked. An answer swiped right is checked there and then, as iOS
-// does it (swipe_check.ts), with a line to take it back for a few seconds.
-
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { agent_pace, type AgentNow } from '../shared/board_agents_now'
 import { yes_shown } from '../shared/answer_yes'
@@ -33,16 +26,13 @@ import type { HomePageVisit } from './page_visits'
 import { use_swipe_check } from './swipe_check'
 import './home_lines.css'
 
-// Whether this device has yet to open an answer; one too old to tell is shown open.
 export const ask_unread = (ask: Ask) => {
   const reads = reads_stored(ask.board)
   return ask.seq === null || reads.all === null || news_unread([[ask.seq, ask.chat]], reads) > 0
 }
 
-// When the person was last here, read once as Home opens, and this visit kept for the next.
 function use_seen(scope: Props['scope']): number | null {
   const [seen] = useState(() => {
-    // A project reports its own totals without advancing the all-boards visit time.
     if (scope === 'project') return null
     const was = home_seen_read()
     home_seen_keep(Date.now())
@@ -54,28 +44,21 @@ function use_seen(scope: Props['scope']): number | null {
 type Props = {
   scope: 'home' | 'project'
 
-  // The asks that wait on the person, one an agent, questions first.
   waiting: readonly Ask[]
 
-  // The agents at work now, on boards listed.
   working: readonly AgentNow[]
   list: readonly BoardSession[]
 
-  // A line pressed opens its ask's sheet, with the answer, its steps and the reply in full;
-  // an agent's, the ask it works on.
   onAsk: (ask: Ask) => void
   onAgent: (agent: AgentNow) => void
 
-  // An answer swiped is ticked checked, or the tick taken back.
   onCheck: (ask: Ask, checked: boolean) => void
 
-  // Recently visited pages across boards, newest first, and all known agents for dot indicators.
   visits?: readonly HomePageVisit[]
   agents?: readonly AgentNow[]
   onVisit?: (visit: HomePageVisit) => void
 }
 
-// How long the line to take a check back stays.
 const undo_ms = 5000
 
 export function HomeLines({
@@ -146,7 +129,6 @@ type RecentPagesProps = {
   onVisit: (visit: HomePageVisit) => void
 }
 
-// Recently visited pages across boards: right column on a wide screen, top list on a narrow one.
 function RecentPages({ visits, agents, named, now_ms, onVisit }: RecentPagesProps) {
   return (
     <section className="lines__part lines__recent" aria-label="Last visited">
@@ -190,7 +172,6 @@ export type WaitingProps = Pick<Props, 'waiting' | 'onAsk' | 'onCheck'> & {
   hideEmpty?: boolean
 }
 
-// The answer last checked by a swipe, said for a few seconds with Undo, and the one taken back.
 function use_checked(onCheck: Props['onCheck']) {
   const [checked, checked_set] = useState<Ask | null>(null)
   const [back, back_set] = useState('')
@@ -215,13 +196,11 @@ function use_checked(onCheck: Props['onCheck']) {
   return { open: checked !== null, title: shown.current?.title, back, check, undo }
 }
 
-// What waits on the person: the answers not yet opened and the questions, then those opened.
 export function Waiting({
   waiting, named, now_ms, onAsk, onCheck, hideEmpty = false,
 }: WaitingProps) {
   const checked = use_checked(onCheck)
   const { back, check } = checked
-  // A check taken back puts the answer back where it was, though checking it read it.
   const { open, opened } = waiting_split(waiting, (ask) => ask_id(ask) === back || ask_unread(ask))
   if (hideEmpty && waiting.length === 0 && !checked.open) return null
   return (
@@ -261,7 +240,6 @@ export function Waiting({
 
 const ask_id = (ask: Ask) => `${ask.board} ${ask.id}`
 
-// Who an ask is from and where: asks, answered, or said, on a board.
 function from_words(ask: Ask, where: string): string {
   const who = ask.who ?? 'An agent'
   const many = ask_wants_yes(ask) && ask.yes!.count > 1
@@ -279,16 +257,12 @@ type WaitProps = {
   now_ms: number
   onAsk: (ask: Ask) => void
 
-  // An answer swiped away is checked; one brought back by Undo arrives from the edge.
   onCheck?: (ask: Ask) => void
   back?: boolean
 
-  // Opened already: its words quieter.
   seen?: boolean
 }
 
-// One thing that waits on the person: what it is, in ink, who and where under it, and when. An
-// answer swipes right to be checked; a question only gives, as it wants words.
 export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, seen }: WaitProps) {
   const wants = ask_wants_yes(ask)
   const lane = seen ? 'seen' : ask.state === 'attention' || wants ? 'asks' : 'answer'
@@ -355,8 +329,6 @@ export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, see
   )
 }
 
-// Yes to an answer's one question, said from its line. It stays full until Home hears of the
-// reply, which takes the line away; not sent, it can be pressed again, and the line says why.
 function use_home_yes(ask: Ask) {
   const [on, on_set] = useState(false)
   const [told, told_set] = useState<string | null>(null)
@@ -386,7 +358,6 @@ type OpenedProps = {
   back: string
 }
 
-// The answers opened here and not yet checked: one quiet line naming whose, that opens them.
 function Opened({ opened, named, now_ms, onAsk, onCheck, back }: OpenedProps) {
   const [open, open_set] = useState(false)
   const whose = names_words(opened.map((ask) => ask.who ?? 'An agent'))
@@ -432,8 +403,6 @@ type AgentProps = {
   onAgent: (agent: AgentNow) => void
 }
 
-// An agent at work: who, where, how long since its last step, and what it says it is doing; one
-// quiet past a quarter hour says that instead, in ink.
 export function AgentLine({ agent, where, now_ms, onAgent }: AgentProps) {
   const quiet = agent_pace(agent, now_ms) === 'quiet'
   const ago = ago_words(agent.step_ms || agent.since_ms, now_ms)

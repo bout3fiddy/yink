@@ -16,8 +16,6 @@ const script = {
     JSON.stringify(frame) + ',' + JSON.stringify(prefix) + ')',
 }
 
-// A machine that stalls freezes every page on it, and this process too. A freeze says how long
-// this process last stood still, so a stalled runner is not taken for a slow page.
 const beat_ms = 50
 const beat = { at: performance.now(), stall_ms: 0, stalled_at: 0 }
 setInterval(() => {
@@ -36,9 +34,6 @@ function runner_stall(): string {
 function observe(page: Page, report: Report) {
   const meter = network_events(limits, report)
   const time = () => performance.timeOrigin + performance.now()
-  // Playwright forgets every old WebSocket when a new main document commits.
-  // It need not emit a close event for them. A same-document change, including
-  // back/forward and a followed board, must still cancel its own questions.
   const sockets = new Set<ReturnType<typeof held_questions>>()
   let document = ''
   page.on('response', (response) => {
@@ -88,9 +83,6 @@ function observe(page: Page, report: Report) {
   return sample
 }
 
-// A journey often makes its own contexts (even through browser.newPage) and closes them
-// before returning. Install before the first navigation, without requesting a default page
-// or context. Restore the worker's browser even when a test times out.
 type Fixtures = { except?: Exception; guards: void }
 type WorkerFixtures = { shared_board: SharedBoard }
 export const test = base.extend<Fixtures, WorkerFixtures>({
@@ -111,8 +103,6 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     const report: Report = (check, detail) => {
       if (!errors.has(check) && check !== except?.check) errors.set(check, detail)
     }
-    // The owner and guest can have identical paths. Number in opening order over the
-    // whole journey without exposing the invite or adding a page listener.
     let pages = 0
     const original = browser.newContext
     const reduced = contextOptions.reducedMotion
@@ -140,8 +130,6 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       for (const sample of samples) sample()
       expect(daemons_left(), 'Disposable boards still running after this journey').toEqual([])
     }
-    // Measure the previous revision with the very same instrumentation. An existing
-    // fault there must not stop us measuring whether the candidate has fixed it.
     const baseline = info.file.endsWith('/board_latency.e2e.ts') &&
       process.env.BOARD_LATENCY === '1' && process.env.BOARD_LATENCY_BASELINE === '1'
     if (baseline) {

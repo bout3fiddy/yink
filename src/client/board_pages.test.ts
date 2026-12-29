@@ -23,8 +23,6 @@ test('pages are numbered oldest first, and the first is as old as the board', ()
   expect(pages_listed([page('page:x', 'a1', Number.NaN)], null)[0]!.started_ms).toBeNull()
 })
 
-// tldraw names a page by its number, as the board's own New page does: that is no name. A page
-// renamed is called by what it was named, on every screen.
 test('a page is called by its name, or by its number until it has one', () => {
   const listed = pages_listed(
     [
@@ -59,12 +57,9 @@ test('a page name refuses bidi, tag, and surrogate marks within the scan bound',
   expect(pages_listed([page('page:a', 'a1', 1, 'Invoice\u202Etxt.paid')], null)).toEqual([
     { id: 'page:a', number: 1, name: null, started_ms: 1 },
   ])
-  // Huge trailing payloads still stop within the scan/length cap without scanning the tail.
   expect(page_name_clean(`${'x'.repeat(60)}${'\u202E'.repeat(100_000)}`)).toBe('x'.repeat(60))
 })
 
-// A synced page can carry an unbounded or multi-line name because tldraw's page schema allows
-// any string; listing cleans it with the same bound used on write.
 test('a synced page name stays within the page-name bound on one line', () => {
   const listed = pages_listed(
     [
@@ -77,7 +72,6 @@ test('a synced page name stays within the page-name bound on one line', () => {
   expect(page_title(listed[0]!)).toBe('x'.repeat(60))
   expect(listed[1]!.name).toBe('First line')
 
-  // Huge whitespace tails or prefixes stop within the scan bound rather than walking the message.
   const padded = pages_listed(
     [
       page('page:c', 'a3', 3, `${'x'.repeat(60)}${' '.repeat(1_000_000)}`),
@@ -111,7 +105,6 @@ test('a page is dated as a person says it', () => {
   expect(page_day(at(10, 20, 2025), now)).toContain('2025')
 })
 
-// A stand-in for the editor: its pages, the page in front, and the session listener.
 function editor_fake(ids: string[], front: string) {
   const listeners: (() => void)[] = []
   type Deleted = (page: { id: string }) => void
@@ -166,8 +159,6 @@ test('each device keeps its own page, and a page kept that is gone opens the new
   expect(lost.current).toBe('page:a')
 })
 
-// A device whose page is deleted turns to the page before it, or after the first; the only page
-// of a board is never deleted, so it has none beside it.
 test('a page deleted in front gives way to the page before it', () => {
   const pads = [page('page:a', 'a1'), page('page:b', 'a2'), page('page:c', 'a3')]
   const listed = pages_listed(pads, null)

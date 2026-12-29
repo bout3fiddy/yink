@@ -1,13 +1,3 @@
-// A board's scripts on the canvas. A tap on a shape that carries a script starts it on this
-// screen, and a tap on the empty paper beside it stops it: the drawing is all there is to see.
-// Its stop is there all the same, unseen until the keyboard comes to it. Where no such tap can
-// be made, a marker at the shape's lower left corner starts and stops it, and a script that
-// failed has that marker anywhere, to say why. Words a running script puts beside shapes are
-// shown under them. A running script that hides its own shape has its stop standing where the
-// shape was, with the words it put by that shape inside: one control in one place, whose start
-// is the drawing's and whose stop is the person's. Nothing here is placed, and the camera is
-// not read, on a board with no script.
-
 import './scripts_layer.css'
 import { useEffect } from 'react'
 import {
@@ -32,16 +22,10 @@ const gap_px = 6
 const hit_margin_px = 10
 const grab_margin_px = 22
 
-// The largest button a stop stands in for, in the drawing's units. A script may hide a whole
-// picture that carries it: its stop is then a button of this size in the picture's middle.
-// Opened to show its words, a stop is no wider than this either.
 const stood_w_max = 384
 const stood_h_max = 96
 const letter_px_min = 10
 
-// `stood` is set on a stop that stands in its hidden shape's place: the words to show in it,
-// and on the screen its least and greatest width, its height, the room at each end of it, and
-// the size of its letters.
 type Stood = Standing & {
   w: number
   w_max: number
@@ -55,17 +39,12 @@ type Layer = { markers: Marker[]; labels: Label[] }
 
 const nothing: Layer = { markers: [], labels: [] }
 
-// The lower left corner of a shape this screen shows, where this screen shows it.
 function foot_of(editor: Editor, store: BoardScripts, id: string): Point | null {
   const shape = editor.getShape(id as TLShapeId)
   const box = shape && !editor.isShapeHidden(shape) ? store.poses.box(editor, id) : undefined
   return box === undefined ? null : editor.pageToViewport({ x: box.minX, y: box.maxY })
 }
 
-// The stop of a running script that has hidden its own shape from this screen. It begins as
-// that shape's very box and opens to the right as far as its words need, its left edge where
-// it was: the button itself becomes the stop. It grows and shrinks with the drawing, as the
-// shape does, but never too small to press.
 function stood_of(
   editor: Editor,
   store: BoardScripts,
@@ -82,8 +61,6 @@ function stood_of(
   const w_max = Math.max(w, stood_w_max * zoom)
   const letter_px = h * 0.375
 
-  // The mark stands in the middle of a small button, which holds a mark alone, and stays there
-  // as the words come out beside it. Words too small to read are left out.
   const end_px = (Math.min(w, h * 1.5) - letter_px) / 2
   const words = letter_px >= letter_px_min ? said : ''
   const middle = editor.pageToViewport(box.center)
@@ -91,8 +68,6 @@ function stood_of(
   return { at, stood: { phase, said: words, w, w_max, h, end_px, letter_px } }
 }
 
-// The stops that stand for a shape: where the script hid its own, and where anything else has
-// hidden the shape of a script still running, which must have a stop all the same.
 function standing_read(editor: Editor, store: BoardScripts): Map<string, Standing> {
   const standing = new Map(store.standing.get())
 
@@ -107,8 +82,6 @@ function standing_read(editor: Editor, store: BoardScripts): Map<string, Standin
   return standing
 }
 
-// Whether a tap on a shape reaches it here, as `taps_listen` hears one: with the Mac's hand,
-// a finger while the Pencil holds the tools, or a finger holding nothing where it is the pen.
 const tappable = (editor: Editor) =>
   editor.getCurrentToolId() === 'hand' ||
   editor.getCurrentToolId() === 'select' ||
@@ -129,7 +102,6 @@ export function layer_read(editor: Editor, store: BoardScripts): Layer {
     (typeof state === 'string' && quiet) || standing.has(id) ? [] : [id],
   )
 
-  // Kept in the pane wherever the drawing is: what runs can always be stopped.
   const unseen = [...states].flatMap(([id, state]) => {
     const foot = state !== 'running' || ids.includes(id) ? null : foot_of(editor, store, id)
 
@@ -178,8 +150,6 @@ export function layer_read(editor: Editor, store: BoardScripts): Layer {
 
 const margin_of = (editor: Editor) => hit_margin_px / editor.getZoomLevel()
 
-// What a person sees at a point: a shape a script has moved there, or one in its own place,
-// whichever is in front.
 function seen_at(editor: Editor, store: BoardScripts, point: VecLike): string | null {
   const margin = margin_of(editor)
   const moved = store.poses.moved(editor)
@@ -194,9 +164,6 @@ function seen_at(editor: Editor, store: BoardScripts, point: VecLike): string | 
   return back_first.filter((shape) => here.includes(shape.id)).at(-1)?.id ?? null
 }
 
-// A tap on the empty paper stops every running script but those whose stop stands to be pressed:
-// nothing on the screen says which of the others would be meant. A tap that only just missed a
-// drawing, or fell between its parts, was meant for that drawing, and stops none.
 function paper_tapped(editor: Editor, store: BoardScripts, point: VecLike): void {
   const near = grab_margin_px / editor.getZoomLevel()
   const missed = (id: string) =>
@@ -215,14 +182,9 @@ function paper_tapped(editor: Editor, store: BoardScripts, point: VecLike): void
   }
 }
 
-// What a press on the canvas puts away: a menu or sheet that is open, and the keyboard of a
-// field. A tap that did so was for that.
 const open_css = '[aria-expanded="true"], textarea:focus, input:focus, .chat__field:focus'
 const put_away = (element: Element) => !element.isConnected || !element.matches(open_css)
 
-// A tap that no tool takes, on a shape this screen shows or on the paper: the Mac's hand, or a
-// finger while the Pencil holds the tools. The hand that holds the Pencil touches the paper
-// between strokes, and stops nothing.
 function taps_listen(
   editor: Editor,
   store: BoardScripts,
@@ -255,15 +217,11 @@ function taps_listen(
 }
 
 function scripts_attach(editor: Editor, store: BoardScripts): () => void {
-  // What is under the finger itself, or else what is near enough to be meant: a thin line is as
-  // easy to take hold of as a button is to press.
   const under = (point: VecLike) => {
     const grabs = store.grabs()
     const near = grab_margin_px / editor.getZoomLevel()
     return store.poses.at(editor, point, 0, grabs) ?? store.poses.at(editor, point, near, grabs)
   }
-  // A drag starts the script of the drawing a part is in. A shape with a script of its own is a
-  // button, and is tapped.
   const asleep = (point: VecLike) => {
     const id = seen_at(editor, store, point)
     const script = id === null ? null : store.asleep(editor, id)
@@ -279,7 +237,6 @@ function scripts_attach(editor: Editor, store: BoardScripts): () => void {
   )
 }
 
-// Presses here are this layer's own: the canvas never draws, selects or pans for one.
 const own_presses = {
   onPointerDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
   onTouchStartCapture: (event: { stopPropagation: () => void }) => event.stopPropagation(),

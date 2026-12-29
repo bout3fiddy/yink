@@ -1,8 +1,3 @@
-// The programs for voice that come with Yink (tools/*.py), which `uv` runs: the ear, by which
-// every agent hears recordings, and the one that says when a sentence is over. The line that
-// installs Yink fetches `uv` as well, and few people do without it. And the two services that
-// hear instead, with the person's own key.
-
 import path from 'node:path'
 import { pick_weighted, prng_named } from '../outside/chance'
 import { site_add } from '../outside/internet'
@@ -16,17 +11,14 @@ export const uv_file = (world: World) => `${world.mac.home}/.local/bin/uv`
 export const ear_name = 'hear.py'
 const sentence_name = 'auto_send.py'
 const sentence_port = 7791
-// How long without a page before it goes, as it says itself.
 const idle_ms_max = 30 * 60_000
 
 export const ear_there = (world: World): boolean =>
   world.mac.files.text(uv_file(world)) !== null
 
-// The place of the ear, as `yink install` writes it to agents.toml: that of the release it is of.
 export const ear_file = (world: World): string =>
   path.join(path.dirname(world.mac.real_path(world.place.entry)), '..', 'tools', ear_name)
 
-// Says of each page how long it is quiet, and what it heard. It answers while it still loads.
 function sentence_live(world: World, program: Program): void {
   const { random } = program
   const end = () => program.finish({ code: 0, signal: null, error: null })
@@ -38,7 +30,6 @@ function sentence_live(world: World, program: Program): void {
     fetch: async (request) => {
       asked_ms = world.clock.elapsed_ms()
       const { page } = await request.json() as { page?: unknown }
-      // It throws, and the connection is closed without an answer.
       if (page === undefined) throw new Error('KeyError: page')
       const speaking = random.chance(0.5)
       return Response.json({
@@ -64,7 +55,6 @@ function uv_live(world: World, program: Program): void {
   throw program.not_simulated(`uv ${argv.slice(1).join(' ')}`)
 }
 
-// A key is taken or not, and now and then the service is not well.
 function service_answers(world: World, prng: Prng): Response {
   const status = world.calm ? 200
     : pick_weighted(prng, [[200, 80], [401, 10], [403, 3], [429, 3], [500, 4]] as const)

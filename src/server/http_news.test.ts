@@ -1,7 +1,3 @@
-// The lists held until they change, on a real server: the boards and what Home tells of them.
-// Each part of `formal/News.tla` is met here: a bell answers at once, a change that rings none is
-// found by looking again, and a reader that goes leaves nothing waiting.
-
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -75,7 +71,6 @@ for (const route of [path_sessions, path_latest]) {
     expect(performance.now() - began_ms).toBeLessThan(news_waits.recheck_ms / 2)
     expect(next.version).not.toBe(first.version)
     expect(JSON.stringify(next)).toContain(made.session.id)
-    // A page that shows another version is answered at once, as one that names none.
     expect(await told(`${origin}${route}?since=${first.version}`)).toEqual(next)
     expect(JSON.stringify(await told(origin + route))).toContain(made.session.id)
     expect(registry.news.waiting).toBe(0)
@@ -147,7 +142,6 @@ test('a list that stays as it is is held to the bound, however often the bell ri
   clearInterval(ringing)
   expect(await held.json()).toEqual({ version: first.version, unchanged: true })
   expect(performance.now() - began_ms).toBeGreaterThanOrEqual(waits.held_ms - 2)
-  // At every ring it would have read the list a hundred times.
   expect(reads).toBeLessThanOrEqual(waits.held_ms / waits.settle_ms + 1)
 })
 

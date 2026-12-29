@@ -1,8 +1,3 @@
-// Part of `yink install`: give this computer an identity under tldraw-sync.com before
-// pairing, so the running board opens its handshake server (handshake_keep.ts) and the QR leads
-// to https where voice, paste, and peer-to-peer WebRTC work at home and away. Never fails the
-// install: without a connection to the names service the board serves plain http on the local
-// network and says so.
 import { assert } from '../shared/assert'
 import { identity_read, identity_write, type Identity, type Names } from '../server/own_name'
 import { machine_word } from './machine_word'
@@ -10,9 +5,7 @@ import { machine_word } from './machine_word'
 export type HttpsSetup = {
   readonly directory: string
   readonly names: Names
-  // The running board's port, or null when it is not running.
   readonly port: number | null
-  // The handshake server's address once the board is connected to it, which the QR then leads to.
   readonly handshake: () => Promise<string | null>
   readonly wait: (ms: number) => Promise<void>
   readonly say: (line: string) => void

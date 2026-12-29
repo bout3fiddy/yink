@@ -1,7 +1,3 @@
-// What the stories share. A story does many things of one kind one after another while nothing
-// else goes on, and holds each answer, and all that is told afterwards, against a small model of
-// its own. The model is made from what Yink’s documentation promises, not from its source.
-
 import { binding_headers } from '../../../cli/whiteboard_scope'
 import type { Binding } from '../../../shared/whiteboard'
 import { command_judged, command_start } from '../../agents/command_checks'
@@ -19,11 +15,8 @@ import { started_again } from '../requests/sent_again'
 export const minute_ms = 60_000
 export const hour_ms = 60 * minute_ms
 export const day_ms = 24 * hour_ms
-// The computer sleeps for most of a long time, and is awake for a while at its end.
 const awake_ms = 3 * minute_ms
 const stop_ms_max = minute_ms
-// How much a story may do in all, in jobs of the clock, looked at between two of its parts: with
-// many agents on a board, hours in which nothing happens are much work as well.
 const jobs_most = 300_000
 
 export function work_begins(world: World): { readonly over: () => boolean } {
@@ -34,7 +27,6 @@ export function work_begins(world: World): { readonly over: () => boolean } {
 
 export type Told = { readonly ok: boolean; readonly status: number; readonly json: Json | null }
 
-// An agent that has a place on a board, and does only what the story has it do.
 export type Hand = {
   readonly agent: Agent
   readonly label: string
@@ -42,7 +34,6 @@ export type Hand = {
   readonly leaves: () => Promise<void>
 }
 
-// Null when the board has no room for one more.
 export async function hand_made(world: World, prng: Prng, board: string): Promise<Hand | null> {
   const cwd = `${world.mac.home}/notes`
   world.mac.files.make_folder(cwd)
@@ -89,24 +80,19 @@ function json_read(text: string): Json | null {
   }
 }
 
-// A moment by both clocks of the computer: one of them may stand still while it sleeps.
 export type Moment = { readonly ms: number; readonly awake_ms: number }
 
 export const moment = ({ clock, mac }: World): Moment =>
   ({ ms: clock.elapsed_ms(), awake_ms: mac.awake_ms() })
 
-// Whether so much time has gone by since then: null when only one of the two clocks says so.
 export function gone_by(world: World, since: Moment, ms: number): boolean | null {
   const now = moment(world)
   if (now.ms - since.ms < ms) return false
   return now.awake_ms - since.awake_ms >= ms ? true : null
 }
 
-// How a long time goes by for the computer: all of it awake, asleep, or without the board.
 export type Way = 'awake' | 'asleep' | 'off'
 
-// A long time in which nobody is there. What it changes by itself is not what the story did. The
-// answer is the date from which on the board was there all the time.
 export async function time_passes(world: World, ms: number, way: Way = 'asleep'): Promise<number> {
   world.much_went_on = true
   const { mac, server } = world
@@ -117,7 +103,6 @@ export async function time_passes(world: World, ms: number, way: Way = 'asleep')
     world.wanted = false
     server?.signal('SIGTERM')
     await waited(world, () => server === null || server.gone, stop_ms_max)
-    // Off for hours, the computer does nothing else either.
     if (away_ms > hour_ms) mac.sleep(away_ms)
     await settled(world, Math.max(0, away_ms))
     world.board_start_again()
@@ -140,8 +125,6 @@ export async function restarted(world: World, prng: Prng): Promise<void> {
   await started_again(world, prng.chance(0.5) ? 'SIGTERM' : 'SIGKILL')
 }
 
-// What the person asked the agents of a board, by the numbers the board gave it: what is there of
-// it already, and as much more as is wanted. It waits for whoever comes to that board.
 export async function asked_there(
   world: World, prng: Prng, board: string, wanted: number,
 ): Promise<string[]> {

@@ -1,6 +1,3 @@
-// The `/api/follow` route: GET reads (or long-polls with `?since=<version>`) the one shared
-// workspace state; POST applies one validated patch (place, read mark, or unsent draft).
-
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import {

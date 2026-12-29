@@ -1,10 +1,3 @@
-// The work an agent's host is given, from the board's journal to the agent and back
-// (formal/Claims.tla). A request is handed over once, and its answer is kept until the board
-// has heard it: a lost or refused acknowledgement, a restart or a full journal has the answer
-// given again, never the work run again. A host started again in the middle of the work cannot
-// tell whether it was done: it asks the vendor's run first, then the person, before it hands
-// the work over again. A request keeps its asker: only the person's own messages steer a turn.
-
 import { expect, test } from 'bun:test'
 import { question_of } from './agent_host'
 import { codex_answers } from './codex_bridge'
@@ -39,14 +32,11 @@ const written = (actions: HostAction[]) =>
   actions.flatMap((action) => (action.kind === 'write' ? [JSON.parse(action.line)] : []))
 const by_id = (kept: readonly WorkKept[]) => [...kept].sort((a, b) => a.id.localeCompare(b.id))
 
-// The uuids of the hosts that follow one another on one disk, never one twice.
 function counter() {
   let count = 0
   return () => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`
 }
 
-// The disk a host keeps its work on, read by the next host started there. Each write is kept as
-// it was, so a test can see what was on disk when.
 function disk() {
   const writes: (readonly WorkKept[])[] = []
   const store: WorkStore = {
@@ -56,20 +46,17 @@ function disk() {
   return { store, kept: () => by_id(writes.at(-1) ?? []) }
 }
 
-// A request handed to the agent and taken into a turn that has not ended.
 function begun(core: HostCore, request: HostRequest) {
   const [message] = written(core.request(request))
   core.claude(replay(message.uuid))
 }
 
-// A request of the person's, in words alone, as Send puts it in the board's journal.
 function queued(events: BoardEvents, n: number, text: string, guest_name?: string) {
   const asked = { request_id: request_id(n), text, include_sketch: false }
   const by = guest_name === undefined ? asked : { ...asked, guest_name }
   expect(events.queue('sketch_notify', hash, n, id(n), by)).toMatchObject({ state: 'queued' })
 }
 
-// A request as the listener prints it for its host: the board's frame, read back.
 function listened(event: BoardEvent | null | undefined): HostRequest {
   if (!event) throw new Error('the board sent no request')
   const binding = { session: 's', owner: initial_member.id, token: 't' }
@@ -78,7 +65,6 @@ function listened(event: BoardEvent | null | undefined): HostRequest {
   return JSON.parse(line) as HostRequest
 }
 
-// What the board makes of each acknowledgement, as its ack route hands them on.
 function told(events: BoardEvents, actions: readonly HostAction[]): string[] {
   return actions.flatMap((action) => {
     if (action.kind !== 'ack') return []
@@ -99,12 +85,10 @@ test('an answer lost or refused on the way is given again, and the work is not r
   expect(told(events, core.claude(replay(message.uuid)))).toEqual(['working'])
   const [answer] = core.claude(result('All 12 pass.'))
 
-  // Lost: the board has it working still, and sends it again to a listener that reconnects.
   const again = listened(events.poll()[0])
   expect(again).toMatchObject({ id: id(1), state: 'working' })
   expect(core.request(again)).toEqual([answer!])
 
-  // Refused on the way, by a board starting up or a wake that took the request over: kept.
   core.heard(answer as Ack, 409)
   core.heard(answer as Ack, 500)
   const replies = core.request(listened(events.poll()[0]))
@@ -124,18 +108,15 @@ test('a request still queued after a lost receipt gets the receipt before its ke
   core.claude(replay(message.uuid))
   const answer = core.claude(result('Done.'))
 
-  // The board went away before it took the receipt: still queued, it refuses the answer.
   expect(told(events, answer)).toEqual(['transition'])
   core.heard(answer[0] as Ack, 409)
 
-  // Started again, it sends the request again, and takes both in order.
   const restarted = BoardEvents.open(disk_board)
   const replies = core.request(listened(restarted.stream_next(new Set())))
   expect(replies).toEqual([received(1), answer[0]!])
   expect(told(restarted, replies)).toEqual(['received', 'updated'])
 })
 
-// The board takes each word of it, and a host started again in the middle asks nobody.
 test('an agent’s work paused for the person is on disk, and the next host goes on with it', () => {
   const events = BoardEvents.open(new SimulatedDisk())
   queued(events, 1, 'Split it?')
@@ -159,7 +140,6 @@ test('an agent’s work paused for the person is on disk, and the next host goes
   expect(kept()).toContainEqual({ id: id(1) })
   expect(told(events, core.claude(replay(written(ended)[0].uuid)))).toEqual(['working'])
 
-  // Paused again, the host is lost before the work is handed over.
   core.request({ id: id(3), state: 'received', text: 'And now?' })
   core.claude({ type: 'result', subtype: 'error_during_execution', is_error: true })
   const next = new HostCore(uuid, undefined, undefined, store)
@@ -212,8 +192,6 @@ test('a host started again gives the answer the last one kept, and runs nothing'
   expect(told(events, first.claude(replay(written(sent)[0].uuid)))).toEqual(['working'])
   const [answer] = first.claude(result('The report is ready.'))
 
-  // The answer is lost, and the host stops: asleep, updated, or ended with the computer. The
-  // next host on its disk is sent the request again, still working on the board.
   const next = new HostCore(uuid, undefined, undefined, store)
   const request = listened(events.poll()[0])
   expect(request).toMatchObject({ id: id(1), state: 'working' })
@@ -221,7 +199,6 @@ test('a host started again gives the answer the last one kept, and runs nothing'
   expect(replies).toEqual([answer!])
   expect(next.busy()).toBe(false)
 
-  // Its receipt lost as well, it would be queued still: the receipt goes first.
   const third = new HostCore(uuid, undefined, undefined, store)
   expect(third.request({ ...request, state: 'queued' })).toEqual([received(1), answer!])
 
@@ -235,7 +212,6 @@ test('what a host hands over is kept first, then its answer, until the board hea
   expect(kept()).toEqual([{ id: id(1) }])
   core.claude(replay(message.uuid))
 
-  // Another sender's request waits for the turn: nothing of it is handed over yet.
   const thistle = { id: id(2), state: 'queued', text: 'Split it?', asked_by: 'Thistle' }
   expect(core.request(thistle)).toEqual([received(2)])
   expect(kept()).toEqual([{ id: id(1) }])
@@ -249,7 +225,6 @@ test('what a host hands over is kept first, then its answer, until the board hea
   core.heard(answer, 200)
   expect(kept()).toEqual([{ id: id(2) }])
 
-  // The person stops it: it is over on the board, and nothing of it is kept.
   const [handed] = written(ended)
   core.claude(replay(handed.uuid))
   core.stop(id(2))
@@ -280,19 +255,15 @@ test('a host started again mid-work asks the vendor’s run, and runs nothing', 
   const request = { id: id(1), state: 'queued', text: 'Deploy the release' }
   begun(new HostCore(uuid, undefined, undefined, store), request)
 
-  // It stopped before the turn ended, and cannot tell whether the release went out.
   const next = new HostCore(uuid, undefined, undefined, store)
   expect(next.request({ ...request, state: 'working' })).toEqual([{ kind: 'recall', id: id(1) }])
   expect(next.busy()).toBe(false)
 
-  // Sent again while the vendor's run is asked, it is not asked twice.
   expect(next.request({ ...request, state: 'working' })).toEqual([])
 
-  // Its receipt lost too, it is queued still: the receipt goes first, as a question needs it.
   const other = new HostCore(uuid, undefined, undefined, store)
   expect(other.request(request)).toEqual([received(1), { kind: 'recall', id: id(1) }])
 
-  // Kept by no host, a request the board has working was taken by an agent: unknown too.
   const bare = new HostCore(uuid)
   expect(bare.request({ id: id(2), state: 'working', text: 'Tidy up' })).toEqual([
     { kind: 'recall', id: id(2) },
@@ -329,14 +300,12 @@ test('a vendor’s run that cannot tell has the person asked, and only a yes run
   if (unsure?.kind !== 'unsure') throw new Error('the person was not asked')
   expect(next.request({ ...request, state: 'working' })).toEqual([])
 
-  // Left as it is: the request ends without the work run again, and that end is kept.
   const [left] = next.answer(unsure.key, false)
   if (left?.kind !== 'ack') throw new Error('the choice was not acknowledged')
   expect(left).toMatchObject({ kind: 'ack', id: id(1), state: 'failed' })
   expect(kept()).toEqual([{ id: id(1), answer: left }])
   expect(next.answer(unsure.key, true)).toEqual([])
 
-  // Asked after another stop, the person says yes: the request is handed over once more.
   const other = disk()
   begun(new HostCore(uuid, undefined, undefined, other.store), request)
   const again = new HostCore(uuid, undefined, undefined, other.store)
@@ -361,15 +330,11 @@ test('a kept answer is taken after the request its turn began with has left the 
   const [carried, answer] = core.claude(result('Done together.')) as Ack[]
   expect(answer).toMatchObject({ id: id(2), turn: { id: id(1), part: 'answer' } })
 
-  // The board takes the first request's receipt and answer; the second's are lost.
   expect(told(events, [...sent[0]!, carried!])).toEqual(['received', 'updated'])
 
-  // The journal fills, and lets go of the first request, which has ended.
   for (let n = 3; n <= events_count_max + 1; n++) queued(events, n, `Task ${n}`)
   expect(events.chat().events.some((event) => event.id === id(1))).toBe(false)
 
-  // Sent again, the second request gets its receipt and its kept answer, and the board takes
-  // both: an answer in a claim still held is not refused for a request that has gone.
   const replies = core.request(listened(events.stream_next(new Set())))
   expect(replies).toEqual([received(2), answer!])
   expect(told(events, replies)).toEqual(['received', 'updated'])
@@ -387,7 +352,6 @@ test('an answer in a claim that has ended is refused, and nobody else may give o
     state: 'received',
   })
 
-  // Ash leaves the board: what it held ends, and its claim with it.
   events.reconcile([birch])
   expect(events.ack(id(1), 'updated', 'Tidied.', stamp, ash.id)).toBe('transition')
   expect(events.ack(id(1), 'updated', 'Tidied.', stamp, birch.id)).toBe('missing')
@@ -567,7 +531,6 @@ test('a host with an answer the board has not taken is not idle', () => {
   const [answer] = core.claude(result('Done.'))
   if (!answer || answer.kind !== 'ack') throw new Error('the work was not answered')
 
-  // Unheard (in flight or unreachable), refused, or read back after restart: never idle yet.
   expect(core.idle()).toBe(false)
   core.heard(answer, 500)
   expect(kept()).toEqual([{ id: id(1), answer }])
@@ -575,7 +538,6 @@ test('a host with an answer the board has not taken is not idle', () => {
   const reopened = new HostCore(uuid, undefined, undefined, store)
   expect(reopened.idle()).toBe(false)
 
-  // Once the board takes the answer, or chat confirms it ended, the host is idle again.
   core.heard(answer, 200)
   expect(core.idle()).toBe(true)
   reopened.settled(id(1))
@@ -598,11 +560,9 @@ test('a stale reconnect delivery does not run work whose answer the board alread
   expect(told(events, [answer])).toEqual(['updated'])
   core.heard(answer, 200)
 
-  // OneRun: a late queued or working duplicate is ignored without re-running or acking.
   expect(core.request(stale)).toEqual([])
   expect(core.request({ ...stale, state: 'working' })).toEqual([])
 
-  // A stopped request is also ignored after its turn ends.
   const second = { id: id(2), state: 'queued', text: 'Drop the database' }
   begun(core, second)
   core.stop(id(2))
@@ -610,7 +570,6 @@ test('a stale reconnect delivery does not run work whose answer the board alread
   expect(core.request(second)).toEqual([])
 })
 
-// The person is shown all the agent would run: Allow runs no more than they saw (#150).
 test('a command asked about is shown whole, however long', () => {
   const command = 'printf archive; '.repeat(210) + 'rm -rf ~/x'
   const [action] = new HostCore(counter()).claude({
@@ -622,7 +581,6 @@ test('a command asked about is shown whole, however long', () => {
   expect(question_of(action, '/board')).toMatchObject({ detail: command })
 })
 
-// The words of each message handed to the agent.
 const words_handed = (actions: HostAction[]) =>
   written(actions).map((line) => String(line.message.content[0].text))
 
@@ -665,7 +623,6 @@ test('the next host goes on with work marked as cut, and asks of any other', () 
   next.claude(replay(written(handed)[0].uuid))
   expect(next.claude(result('Fixed.'))).toMatchObject([{ state: 'updated', message: 'Fixed.' }])
 
-  // A host lost without a word marked nothing: whether its work was done is not known.
   begun(next, { id: id(2), state: 'received', text: 'Send it' })
   expect(kept()).toContainEqual({ id: id(2) })
   const last = new HostCore(uuid, undefined, undefined, store)
@@ -691,7 +648,6 @@ test('a cut keeps what the person stopped ended, an answer owed, and each sender
   expect(words_handed(actions)[0]).toContain('Sam, a guest,')
   expect(words_handed(actions)[0]).not.toContain(cut_note)
 
-  // The guest's turn goes on alone; the work that was cut waits for it, still marked.
   expect(core.recalled(id(2), null)).toEqual([])
   expect(kept()).toContainEqual({ id: id(2), cut: 1 })
   core.claude(replay(written(actions)[0].uuid))

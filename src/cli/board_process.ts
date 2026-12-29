@@ -1,7 +1,3 @@
-// What the command line does on this machine, as opposed to over HTTP: find the repository,
-// build the client when its sources changed, pick a port, start the board in the background,
-// and open a browser.
-
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -12,9 +8,6 @@ import { run_sync } from '../runtime/runtime'
 import { private_folder_ensure } from '../runtime/feed_fs'
 import { install_home } from '../runtime/yink_env'
 
-// The command runs from any folder, through a link; every path is relative to its folder: the
-// repository, from this file in src/cli, or an install, from the one built file in lib/ that a
-// release holds in its place (`bun run build:cli`).
 const module_file = fileURLToPath(import.meta.url)
 export const built = !module_file.endsWith('.ts')
 export const repo_root = path.resolve(path.dirname(module_file), built ? '..' : '../..')
@@ -22,8 +15,6 @@ export const home_root = install_home(repo_root)
 export const static_directory = path.join(repo_root, 'dist')
 export const cli_entry = built ? module_file : path.join(repo_root, 'src', 'cli', 'main.ts')
 
-// A helper is part of this installation. Never search the caller's directory or PATH.
-// A source checkout and an unsupported machine both work without a native build.
 type Helper = 'rtc' | 'png'
 export const native_target = process.platform + '-' + process.arch
 
@@ -58,9 +49,6 @@ export function port_from_env(env: NodeJS.ProcessEnv = process.env): number | nu
   return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null
 }
 
-// A board run from a checkout runs its sources as they stand, and so does every agent host and
-// listener it starts, while board agents may be editing them. What is not committed under src/
-// is named here, newest status first; a release, or a folder git cannot read, names nothing.
 export function sources_uncommitted(root = repo_root): string[] {
   if (built || !fs.existsSync(path.join(root, '.git'))) return []
 
@@ -76,7 +64,6 @@ export function sources_uncommitted(root = repo_root): string[] {
 
 const sources_named_max = 10
 
-// What the log says of those changes: loud, and a warning only. The board starts regardless.
 export function sources_warning(changed: readonly string[], root: string): string | null {
   if (changed.length === 0) return null
 
@@ -97,13 +84,10 @@ export function log_file(directory: string): string {
   return path.join(directory, 'server.log')
 }
 
-// A release holds what it runs; the repository needs its packages installed.
 export function installed(): boolean {
   return built || fs.existsSync(path.join(repo_root, 'node_modules', 'tldraw', 'package.json'))
 }
 
-// Everything the client build reads. A build is needed when any of it is newer than the last
-// build, which covers a `git pull` as well as an edit.
 const build_inputs = ['index.html', 'vite.config.ts', 'package.json', 'bun.lock', 'public',
   'src/client', 'src/shared']
 const build_input_files_count_max = 10_000
@@ -141,9 +125,6 @@ export function build(): { ok: true } | { ok: false; output: string } {
   return { ok: false, output: output.trim().split('\n').slice(-20).join('\n') }
 }
 
-// A port is free when nothing answers on it locally and this process can listen on it. Both
-// checks matter: a dev server listening only on localhost does not stop a listen on all
-// interfaces, but it would still answer every request sent to localhost.
 export async function port_free(port: number): Promise<boolean> {
   assert(Number.isInteger(port) && port > 0 && port < 65536, 'port fits sixteen bits')
   const release = await port_hold(port)
@@ -156,7 +137,6 @@ export async function port_free(port: number): Promise<boolean> {
   return (await port_listen(port)) !== null
 }
 
-// Any free port among those the system keeps for passing use, chosen at random.
 export async function port_any(): Promise<number> {
   for (let tries = 0; tries < port_any_tries_max; tries++) {
     const port = port_any_first + Math.floor(Math.random() * (port_any_last - port_any_first + 1))
@@ -180,14 +160,6 @@ export function port_answers(host: string, port: number): Promise<boolean> {
   })
 }
 
-// Keeps the port's number out of the system's hands while the port is asked for an answer, and
-// gives back what lets go of it. Linux gives a connection a port to leave from out of the range
-// a board's port may lie in, and now and then the very port it is going to: with nothing
-// listening there the connection meets itself and opens. That echo was taken for a program, and
-// lingered on the port for a minute besides, so `serve` called a free port taken and `start` said
-// the board did not start. Linux does not give out a port a listener holds on any address, so one
-// is held on an address nothing is asked at. Linux has every 127.x address. A Mac has only
-// 127.0.0.1, where this holds nothing, and it refuses a connection to itself anyway.
 export function port_hold(port: number): Promise<() => Promise<void>> {
   return new Promise((resolve) => {
     const holder = net.createServer((caller) => caller.destroy())
@@ -200,10 +172,6 @@ export function port_hold(port: number): Promise<() => Promise<void>> {
 
 const port_hold_address = '127.0.0.2'
 
-// Listens on all interfaces and lets go at once: the port it had, or null when it could not.
-// A caller already trying the port, as a page does while its board restarts, can connect in
-// that moment. It is let go of too: a listener closes only once its connections have, and one
-// held open, waiting for an answer that never comes, kept the board from ever starting.
 function port_listen(port: number): Promise<number | null> {
   return new Promise((resolve) => {
     const listener = net.createServer((caller) => caller.destroy())
@@ -219,7 +187,6 @@ export type Spawned =
   | { ok: true; pid: number; exited: () => boolean }
   | { ok: false }
 
-// Starts `serve` in a process of its own that outlives this one. Its output goes to a log.
 export function server_spawn(port: number, directory: string): Spawned {
   assert(Number.isInteger(port) && port > 0, 'a background board has a definite port')
   private_folder_ensure(directory)
@@ -251,7 +218,6 @@ export function log_tail(directory: string): string {
   }
 }
 
-// Opens a page in the default browser. Returns false where there is no way to do that.
 export function browser_open(url: string): boolean {
   assert(url.startsWith('http://'), 'only the board is ever opened')
   const command = process.platform === 'darwin' ? 'open'

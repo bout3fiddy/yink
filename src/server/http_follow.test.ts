@@ -1,6 +1,3 @@
-// The `/api/follow` route and durable FollowStore: gated behind the `follow` flag, persists one
-// small state across restarts, wakes long-polling readers immediately, and prunes deleted boards.
-
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -84,7 +81,6 @@ test('persists place, reads and drafts, wakes long-pollers, and prunes boards', 
   const initial = await (await fetch(`${origin}${path_follow}`)).json()
   expect(initial).toMatchObject({ version: 0, place: { board: null, seq: 0 } })
 
-  // Start a long-poll at version 0, then POST from another device and verify instant wake.
   const waited = fetch(`${origin}${path_follow}?since=0`)
   await new Promise((resolve) => setTimeout(resolve, 30))
 
@@ -202,12 +198,10 @@ test('an open FollowHub receives updates after oversized follow.state recovery',
     expect(await wait_until(() => hub.latest()?.version === 2)).toBe(true)
     expect(hub.latest_place()?.place).toBe('home')
 
-    // Corrupt follow.state past its size limit and restart the host; recovered version is 0.
     active.destroy()
     fs.writeFileSync(path.join(dir, 'follow.state'), Buffer.alloc(follow_state_bytes_max + 1, 1))
     active = BoardRegistry.open(env)
 
-    // 1. Before any post-recovery write, an epoched poll waits cleanly instead of busy-looping.
     const prior_epoch = hub.latest()!.epoch!
     const waiting_url = new URL(
       `https://board.example${path_follow}?since=2&epoch=${prior_epoch}`,
@@ -215,11 +209,9 @@ test('an open FollowHub receives updates after oversized follow.state recovery',
     const waited = await follow_route(new Request(waiting_url), waiting_url, active, 30)
     expect(await waited.json()).toEqual({ version: 2, epoch: prior_epoch, unchanged: true })
 
-    // 2. Lower version (1 < 2) and lower place.seq (1 < 2) must reach the open tab.
     active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
     expect(await wait_until(() => hub.latest_place()?.place === 'settings', 600)).toBe(true)
 
-    // 3. A second recovery that reaches the exact same version (1 === 1) must still sync.
     active.destroy()
     fs.writeFileSync(path.join(dir, 'follow.state'), Buffer.alloc(follow_state_bytes_max + 1, 1))
     active = BoardRegistry.open(env)
@@ -281,14 +273,12 @@ test('a delayed poll from a skipped recovery epoch cannot roll back live epoch',
     hub.enable(true)
     expect(await wait_until(() => hub.latest()?.version === 2)).toBe(true)
 
-    // First recovery starts epoch B; hold the poll response carrying epoch B.
     active = recover_restart(dir, active, env)
     active.follow.apply({ kind: 'place', board: null, place: 'settings', writer: writer_a })
     const epoch_b = active.follow.read().epoch!
     hold_reply = true
     expect(await wait_until(() => held !== null)).toBe(true)
 
-    // Second recovery starts epoch C; a local write moves the tab straight to epoch C.
     active = recover_restart(dir, active, env)
     active.follow.apply({ kind: 'place', board: null, place: 'home', writer: writer_b })
     const epoch_c = active.follow.read().epoch!
@@ -296,7 +286,6 @@ test('a delayed poll from a skipped recovery epoch cannot roll back live epoch',
     hub.push_place({ board: null, place: 'home' })
     expect(await wait_until(() => hub.latest()?.epoch === epoch_c)).toBe(true)
 
-    // Delivering the delayed epoch B poll must neither roll back nor retire epoch C.
     held!.resolve(held_response!)
     await new Promise((done) => setTimeout(done, 20))
     expect(hub.latest()?.epoch).toBe(epoch_c)

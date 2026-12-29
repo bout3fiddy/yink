@@ -1,18 +1,11 @@
-// A QR code as the board draws it, from its modules: rows of '1' and '0'.
-
 import qrcode from 'qrcode-generator'
 import { assert } from '../shared/assert'
 
-// One path for all dark modules. Crisp edges keep the squares exact, which scanners need.
-// The code is drawn soft: each module a rounded dot, each of the three finders a rounded ring
-// round a rounded eye. Dots stay on the grid and fill most of their cell, so it still scans.
 const qr_quiet = 4
 const qr_finder = 7
 
 type QrProps = {
   modules: readonly string[]
-  // Soft, the device pairing's dots; crisp, square modules in runs with evergreen finders, for
-  // a code a stranger's phone reads from across a table.
   look?: 'soft' | 'crisp'
   title?: string
 }
@@ -56,7 +49,6 @@ export function QrCode({ modules, look = 'soft', title = 'QR code for the draw p
 
 const qr_ring = { fill: 'none', stroke: 'currentColor', strokeWidth: 1 } as const
 
-// One module: a square of 0.92 with corners rounded by 0.3, in the middle of its cell.
 function qr_dot(x: number, y: number): string {
   const [inset, r] = [0.04, 0.3]
   const side = 1 - inset * 2 - r * 2
@@ -68,8 +60,6 @@ function qr_dot(x: number, y: number): string {
   return `M${x + inset + r} ${y + inset}${top}${right}${bottom}${left}z`
 }
 
-// A text's modules, as rows of '1' and '0', at the lowest error correction: the fewest modules
-// for its length, so each is as large as it can be.
 export function qr_modules(text: string): string[] {
   assert(text.length > 0, 'a QR code holds something')
   const qr = qrcode(0, 'L')
@@ -81,9 +71,6 @@ export function qr_modules(text: string): string[] {
   )
 }
 
-// Square modules, each row's dark ones joined in runs, so no hairline shows between two that
-// touch; the three finders drawn whole, in evergreen, round their eyes. Crisp edges keep every
-// square exact.
 function QrCrisp({ modules, title }: { modules: readonly string[]; title: string }) {
   const count = modules.length
   const size = count + qr_quiet * 2

@@ -1,8 +1,3 @@
-// A page meets its computer: it asks through the handshake server to be met (server/direct.ts),
-// each side says where it can be found, and a channel opens straight between the two. From then on
-// the handshake server is not in it. What comes back is the page's end of the line (direct_line.ts)
-// on that channel, or why the two could not find each other (shared/direct_why.ts).
-
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
@@ -15,32 +10,19 @@ export const direct_path = '/api/direct'
 export const direct_more_path = '/api/direct/more'
 const stun = ['stun:stun.cloudflare.com:3478']
 
-// The page asks at once, before it knows where it is. At home its computer says where to be
-// found and hears the page come: waiting to say more only held the meeting up. From away the
-// computer must know where the page is to let it in, so what the page has found this long after
-// it began is told then.
 export const first_more_ms = 150
 const ask_timeout_ms = 8000
 const more_after_ms = 1200
 export const open_timeout_ms = 12_000
-// What either side learns of itself later is said every so often while the channel waits, not
-// once: a phone's Wi-Fi that wakes in the middle of a meeting is then still of use to it.
 export const more_asks_max = Math.floor(open_timeout_ms / more_after_ms)
-// What the page saw of a meeting that did not open, as it tells its computer (saw_said).
 export const saw_chars_max = 120
-// The line's second channel opens with the first or a moment after: a line is not kept
-// waiting for one that does not, and goes on with the first alone.
 const live_wait_ms = 2000
 
-// A meeting that goes well takes well under a second. One begun while a phone's Wi-Fi was still
-// waking says where the page was before it, and the phone does not always tell the page when the
-// network changes: after this long another is had beside it, and the first to open is the line.
 export const second_after_ms = 2500
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export type MeetDeps = {
-  // Through the handshake server, whatever road the page's other requests take.
   readonly history?: LineHistory
   readonly attempt?: Attempt
   readonly fetch: Fetch
@@ -48,8 +30,6 @@ export type MeetDeps = {
   readonly now_ms: () => number
   readonly wait: (ms: number) => Promise<void>
   readonly timeout: (ms: number) => AbortSignal
-  // What the page saw of its last meeting that did not open: told to the computer with the next
-  // offer, and then forgotten. Counts only, never an address.
   readonly saw?: { said: string | null }
 }
 
@@ -58,23 +38,15 @@ export type Met =
     readonly line: PageLine
     readonly close: () => void
     readonly took_ms: number
-    // The way it went, once that is known: nothing waits for it.
     readonly way?: Promise<Way | null>
   }
-  // The two were introduced, and could not find each other: the network is in the way.
   | { readonly why: Why }
-  // No meeting was had at all: there is none to be had at this address (`off`), or the handshake
-  // server or the computer would not or could not take it now (`unmet`). The handshake server says
-  // the rest.
   | { readonly unmet: 'off' | 'now' }
 
 type Way = Pick<Attempt, 'way' | 'trip_ms'>
 
 type Answer = { id: string; answer: RTCSessionDescriptionInit; live?: unknown; join?: unknown }
 
-// A meeting, and a second beside it when the first is slow. Only a line ends the wait early:
-// why the two could not meet is the first's to say, so a network in the way is told as soon as
-// it ever was. Whichever opens after the other is closed, with nothing sent on it.
 export async function line_meet_soon(
   deps: MeetDeps,
   ended: () => void,
@@ -116,7 +88,6 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   try {
     peer = deps.connect(stun)
   } catch {
-    // A browser that makes no such connection (some are set not to) has no line to offer.
     return { why: 'browser_cannot' }
   }
   const channel = peer.createDataChannel(lane_label.board, { ordered: true })
@@ -164,8 +135,6 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   return deps.attempt ? { ...on, way: way_seen(peer) } : on
 }
 
-// The offer made and told, and the computer's answer taken in; or why there was none. `offered`
-// is called as the offer is told: what the page finds of itself from then on is said later.
 async function answered(
   peer: RTCPeerConnection,
   deps: MeetDeps,
@@ -202,7 +171,6 @@ async function answered(
   }
 }
 
-// Notes when each step of the meeting was first done, for the computer's log.
 function steps_marked(peer: RTCPeerConnection, deps: MeetDeps): (step: Step) => void {
   const { attempt } = deps
   if (!attempt) return () => undefined
@@ -212,14 +180,12 @@ function steps_marked(peer: RTCPeerConnection, deps: MeetDeps): (step: Step) => 
     const at = peer.iceConnectionState
     if (at === 'connected' || at === 'completed') mark('path')
   }
-  // The line has a use of its own for this one once it is open (line_on).
   peer.onconnectionstatechange = () => {
     if (peer.connectionState === 'connected') mark('secure')
   }
   return mark
 }
 
-// A fast peer may finish during setRemoteDescription.
 function wait_for_open(channel: RTCDataChannel) {
   return new Promise<boolean>((resolve) => {
     if (channel.readyState !== 'connecting') return resolve(channel.readyState === 'open')
@@ -228,10 +194,6 @@ function wait_for_open(channel: RTCDataChannel) {
   })
 }
 
-// The line's second channel, for its live connections (shared/line_lanes.ts), where the
-// computer says it takes one: open, or null when it did not open in time. `lost`, when the
-// first channel closed while the second was waited on, or the connection under both failed:
-// neither is said again once it has happened.
 async function live_opened(
   peer: RTCPeerConnection,
   first: RTCDataChannel,
@@ -258,8 +220,6 @@ async function live_opened(
   return null
 }
 
-// What either side learned of itself after the first word, said while the channel waits: the
-// page's places from `told` on, and the computer's, heard into `computer`.
 async function more_said(
   deps: MeetDeps,
   peer: RTCPeerConnection,
@@ -273,7 +233,6 @@ async function more_said(
   assert(first_ms >= 0 && first_ms <= more_after_ms, 'the first word is no later than the next')
   const poll = new LinePoll(told, more_after_ms)
   const incoming = new LineFrames(candidates_max)
-  // The first word goes early, and only when there is something to say.
   for (let asks = 0; asks <= more_asks_max; asks += 1) {
     await deps.wait(asks === 0 ? first_ms : poll.wait_ms)
     if (channel.readyState !== 'connecting') return
@@ -281,14 +240,11 @@ async function more_said(
     if (asks === 0 && batch.length === 0) continue
     const theirs = await more_asked(deps, id, batch, from)
     if (channel.readyState !== 'connecting') return
-    // The computer has let the meeting go: there is no one to tell.
     if (theirs === 'gone') return
-    // Not heard this time: back off and retry on the same meeting with any places found since.
     if (theirs === null) {
       poll.miss()
       continue
     }
-    // Only what was said: a place found meanwhile is told at the next asking.
     poll.answer(end, theirs.length)
     const valid = theirs.filter(
       (one): one is RTCIceCandidateInit & { readonly candidate: string } =>
@@ -304,8 +260,6 @@ async function more_said(
   }
 }
 
-// Tells the computer where else the page was found, and hears where else the computer was
-// since `from`. Gone when the computer has no such meeting now; null when it was not heard.
 async function more_asked(
   deps: MeetDeps,
   id: string,
@@ -325,7 +279,6 @@ async function more_asked(
 type Stat = Record<string, unknown> & { readonly type: string }
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
 
-// The way an open line goes (shared/line_history.ts), by kind alone.
 export async function way_seen(peer: Pick<RTCPeerConnection, 'getStats'>): Promise<Way | null> {
   try {
     const stats = new Map<string, Stat>()
@@ -346,9 +299,6 @@ export async function way_seen(peer: Pick<RTCPeerConnection, 'getStats'>): Promi
   }
 }
 
-// What the page saw of a meeting that did not open, in a few counts: where it found itself
-// (h host, s seen from outside, r relayed; v4, v6, or a name it keeps to itself), how many
-// places it knew the computer at, and how its checks went. No address, nothing of the board.
 export async function saw_said(peer: RTCPeerConnection, attempt?: Attempt): Promise<string> {
   const stats: Stat[] = []
   ;(await peer.getStats()).forEach((one: Stat) => stats.push(one))
@@ -415,7 +365,6 @@ function line_on(
   const line = new PageLine({
     join,
     send: (part, lane) => {
-      // A channel closing under a send is the line ending: said by its own event.
       const by = lane === 'live' ? live_channel() : channel
       try {
         if (by?.readyState === 'open') by.send(part as Uint8Array<ArrayBuffer>)
@@ -433,8 +382,6 @@ function line_on(
       if (event.data instanceof ArrayBuffer) line.heard(new Uint8Array(event.data), 'live')
       else close()
     }
-    // The second channel closing ends the line while it carries a live connection: with
-    // none on it, the line goes on by the first.
     live.onclose = () => {
       if (live_channel() !== live) return
       live.onmessage = null
@@ -454,9 +401,6 @@ function line_on(
   return { line, close, took_ms }
 }
 
-// What the computer answered, null when it or the handshake server would not answer now, `off` when
-// this is no address a device is met at (the computer's own, where nothing is in the way), and
-// `full` when this device has a line for every page it may have.
 async function asked_json(deps: MeetDeps, path: string, body: object): Promise<unknown | null> {
   assert(path === direct_path || path === direct_more_path, 'only a meeting is asked for here')
   const answer = await deps.fetch(path, {

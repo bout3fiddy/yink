@@ -1,7 +1,5 @@
 ------------------------------- MODULE Join ------------------------------
 EXTENDS Naturals
-\* The tab retains at most one abstract entry here. Neither a pending offer
-\* nor a complete saved drawing can independently authorize a new visit.
 CONSTANTS EarlyReply, RepeatJoin, SkipMatch
 VARIABLES phase, saved, current, match, permitted, sent, mode, shown
 vars == <<phase, saved, current, match, permitted, sent, mode, shown>>

@@ -1,7 +1,3 @@
-// Two things with one name: boards, projects or workflows that the person calls the same. Yink
-// knows each by its number, so nothing that is done to one, or told of it, is of the other.
-// Pages of one name are made by the pen (pen/drawing.ts).
-
 import { pick } from '../outside/chance'
 import type { Prng } from '../prng'
 import type { Kit } from '../world/run'

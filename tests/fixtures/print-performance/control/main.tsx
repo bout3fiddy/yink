@@ -1,10 +1,3 @@
-// The benchmark's native control: tldraw itself showing the very records the board's print
-// draws for each view, in one read-only editor that is kept, as a canvas shared by the person
-// and the agent would show the agent's shapes. The fixture projects the saved scene into
-// a detached store, without loading the shipping client. A change of view is one
-// change to the store, timed until every shape of the view is in the page and two frames
-// have passed. Nothing is repainted, exported or cached. It is a measure, not a renderer.
-
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { createRoot } from 'react-dom/client'
 import { Tldraw, type Editor, type TLRecord } from 'tldraw'
@@ -22,7 +15,6 @@ type Sample = { ms: number; shapes_count: number; long_task_ms_max: number }
 
 const asset_urls = getAssetUrlsByImport()
 
-// Frames waited for a view's shapes to reach the page before the sample fails.
 const frames_count_max = 1200
 const long_tasks: { start: number; ms: number }[] = []
 
@@ -39,8 +31,6 @@ let editor: Editor | null = null
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
-// Every shape the editor holds is in the page, then two frames pass: the frame that commits
-// the last of them and the one that paints it.
 async function painted(mounted: Editor, started: number): Promise<Sample> {
   const ids = [...mounted.getCurrentPageShapeIds()]
   let present = false
@@ -60,8 +50,6 @@ async function painted(mounted: Editor, started: number): Promise<Sample> {
   return { ms, shapes_count: ids.length, long_task_ms_max }
 }
 
-// One view as a single change to the store: shapes and bindings the view no longer has go,
-// and those it has anew or otherwise come.
 function view_apply(mounted: Editor, state: ViewState): void {
   const next = records_of(state)
   const wanted = new Map(next.map((record) => [record.id, record]))
@@ -88,8 +76,6 @@ function records_of(state: ViewState): TLRecord[] {
 
 const control = {
 
-  // Mounts the editor on the view at rest, the camera on the whole scene, and times its first
-  // paint with its lettering loaded.
   start(text: string, revision: number): Promise<Sample> {
     const read = interactive_scene_read(text, revision)
 
@@ -118,7 +104,6 @@ const control = {
     })
   },
 
-  // Applies one view to the kept editor as a single change, and times it until painted.
   show(state: ViewState): Promise<Sample> {
     if (editor === null) throw new Error('The control is not started.')
 
@@ -127,14 +112,12 @@ const control = {
     return painted(editor, started)
   },
 
-  // Applies one view and returns at once, as a quick run of choices would.
   apply(state: ViewState): void {
     if (editor === null) throw new Error('The control is not started.')
 
     view_apply(editor, state)
   },
 
-  // Whether a shape of the scene is in the page, and where, for the painted check.
   shape_box(scene_id: string): { x: number; y: number; width: number; height: number } | null {
     const element = document.querySelector(`[data-shape-id="shape:scene-${scene_id}"]`)
 

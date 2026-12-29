@@ -1,7 +1,5 @@
 ---------------------------- MODULE TabSession ----------------------------
 EXTENDS Naturals, FiniteSets
-\* A generation identifies a tab's live connection. A single slow media
-\* transfer may coexist with a poll. A ping outlives the final read.
 CONSTANTS ForgetProbe, TwoMedia, AcceptOld
 VARIABLES phase, epoch, media, poll, timer, delivered, seen, pending
 vars == <<phase,epoch,media,poll,timer,delivered,seen,pending>>

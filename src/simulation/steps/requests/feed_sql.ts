@@ -1,6 +1,3 @@
-// Questions to a file of numbers, as people and agents write them for a dashboard: one SELECT,
-// with values left open by name. What each must give is asked of SQLite itself, with the same file.
-
 import { Database } from 'bun:sqlite'
 import { feed_rows_max, type SqlValue } from '../../../shared/data_feed'
 import { pick } from '../../outside/chance'
@@ -12,15 +9,12 @@ export type Question = {
   readonly params: Readonly<Record<string, SqlValue>>
 }
 type Row = Record<string, unknown>
-// Null when it cannot be answered.
 export type Rows = readonly Row[] | null
 
-// The headings of a list exported from elsewhere, which become the names of columns.
 export const heads = ['Total (USD)', 'it\'s done', 'from:to', 'größe', 'order', 'a;b', 'updated at']
 export const days = ['mon', 'tue', 'wed', '10:30', 'it\'s sunday', '']
 
 const quoted = (name: string) => `"${name}"`
-// The ways SQLite takes a name in.
 function named(prng: Prng, name: string): string {
   const plainly = /^[a-z_]+$/.test(name) && name !== 'order'
   return pick(prng, [quoted, quoted, (one: string) => `[${one}]`, (one: string) => `\`${one}\``,
@@ -40,9 +34,7 @@ function where_some(prng: Prng): Part {
       params: { day: prng.chance(0.5) ? null : day } }),
     () => ({ sql: 'WHERE :which = \'\' OR day = :which', params: { which: day } }),
     () => ({ sql: `WHERE day <> ${text(day)} AND n>=:min`, params: { min: prng.between(-5, 50) } }),
-    // As a page has it, where all that is picked is words.
     () => ({ sql: 'WHERE n >= CAST(:min AS INTEGER)', params: { min: String(prng.below(50)) } }),
-    // One nobody gave a value for.
     () => ({ sql: 'WHERE :nobody IS NULL' }),
     () => ({ sql: 'WHERE what LIKE :like', params: { like: `%${pick(prng, ['a', 'o', '%'])}%` } }),
     () => ({ sql: 'WHERE usd IS NOT NULL' }),
@@ -77,7 +69,6 @@ function from_runs(prng: Prng): Question {
   }
 }
 
-// Of the file that every run has, as widgets ask it.
 const spent_all = [...Object.values(widget_rows).flat(), ...Object.values(plot_rows).flat(),
   ...stone_rows, choices_sql]
 
@@ -103,7 +94,6 @@ export function question_some(prng: Prng, kind: 'runs' | 'spent' = 'runs'): Ques
   ])
 }
 
-// Bytes have no place in what a page is told: how they are given is not looked at.
 const not_looked_at = '(bytes)'
 const told = (row: Row): Row => Object.fromEntries(Object.entries(row).map(([name, value]) =>
   [name, value instanceof Uint8Array ? not_looked_at : value]))
@@ -122,7 +112,6 @@ function answered(db: Database, { sql, params }: Question): Rows {
   }
 }
 
-// What a file holds, for each question. A file that is not there answers nothing.
 export function answers_of(file: Uint8Array | null, questions: readonly Question[]): Rows[] {
   if (file === null) return questions.map(() => null)
   const db = file.length === 0 ? new Database(':memory:') : Database.deserialize(file)
@@ -133,7 +122,6 @@ export function answers_of(file: Uint8Array | null, questions: readonly Question
   }
 }
 
-// Whether an answer is what the file holds.
 export function rows_same(answer: Rows, held: Rows): boolean {
   if (answer === null || held === null) return answer === held
   if (answer.length !== held.length) return false

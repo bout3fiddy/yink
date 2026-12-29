@@ -49,11 +49,9 @@ pub fn decode(kind: u8, line: &mut [u8], above: &[u8], step: usize) -> Result<()
     Ok(())
 }
 
-// The same signed-byte heuristic and tie order as the board. Opaque copies use RGB.
 fn encode_row(line: &[u8], above: &[u8], step: usize, output: &mut [u8]) {
     assert_eq!(line.len(), above.len());
     assert_eq!(output.len(), line.len() + 1);
-    // Repeated rows admit a zero-cost Up filter. All-zero rows prefer None on a tie.
     if line == above {
         output[0] = if line.iter().any(|&v| v != 0) { 2 } else { 0 };
         output[1..].fill(0);

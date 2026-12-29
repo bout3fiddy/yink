@@ -1,9 +1,6 @@
 import { Box, getSvgAsImage, type Editor, type TLShapeId } from 'tldraw'
 import { dot_gap_px, grid_tile } from './dot_grid'
 
-// Draw the same page-anchored squared paper as Surface, without sampling its DOM or any board
-// chrome. Only trusted numeric geometry enters the SVG. The native exporter supplies the shape
-// layers.
 export async function region_png(
   editor: Editor,
   ids: TLShapeId[],

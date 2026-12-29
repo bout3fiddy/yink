@@ -1,7 +1,3 @@
-// How soon the chat shows what the board has just learned. The board holds each page's
-// question until the chat changes, so an agent's answer is on the screen as it is given, not
-// at the next poll a second and a half away.
-
 import { expect, test, type Locator, type Page } from './journey'
 import { held_watch, type Held } from './held_watch'
 import { answer_given, answers, chat_open, chat_send, mine } from './whiteboard_board'
@@ -9,22 +5,14 @@ import { shot_checked } from './layout_faults'
 
 
 test.use({ contextOptions: { reducedMotion: 'no-preference' } })
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// The question a page keeps with its board (chat?…&wait=1), on its held connection or plainly.
 const held_chat = (path: string) => path.includes('wait=1') && path.includes('/chat?')
 
-// An answer is on the screen as it is given when the question that brought it was already
-// with the board: asked before the answer was given, and held until it came. A plain poll
-// answers at once with nothing, and brings the answer with a question asked afterwards, a
-// second and a half later. Which question brought it does not depend on the machine's speed,
-// as a count of milliseconds did: a busy Mac of GitHub's once took 663 of an allowed 600.
 test('an agent’s receipt and answer reach both chats as they are given', async ({
   browser,
   shared_board,
 }) => {
-  // Both pages make their held connections during navigation.
   const watched: { page: Page; held: Held[] }[] = []
   const watch = (ipad: Page, stage: Page) => {
     for (const page of [ipad, stage]) watched.push({ page, held: held_watch(page, held_chat) })
@@ -40,7 +28,6 @@ test('an agent’s receipt and answer reach both chats as they are given', async
       const [event] = bound('poll').events
       expect(bound('ack', '--event', event.id, '--state', 'received').status).toBe('success')
 
-      // Each page has seen the receipt and asked again: that question now waits at the board.
       for (const { page, held } of watched) {
         await expect(mine(page, `Question ${round}`)).toHaveAttribute('data-state', 'received')
         await expect.poll(() => held.some((entry) => entry.text === null)).toBe(true)
@@ -60,7 +47,6 @@ test('an agent’s receipt and answer reach both chats as they are given', async
         expect(Math.min(...brought.map((entry) => entry.asked_ms))).toBeLessThanOrEqual(given_ms)
       }
 
-      // Ended: the request is in nobody's hands, and its answer's mark is ink.
       await expect(mine(stage, `Question ${round}`)).toHaveAttribute('data-state', 'updated')
       await expect(stage.locator('.chat__answer[data-writing="true"]')).toHaveCount(0)
     }
@@ -95,7 +81,6 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     const docked = (await tray.locator('.chat__tray').boundingBox())!
     expect(composer.y - (docked.y + docked.height)).toBeGreaterThanOrEqual(0)
     expect(composer.y - (docked.y + docked.height)).toBeLessThan(24)
-    // The tray opens upwards, so the caret that opens the row points up.
     const turned = (button: Locator) =>
       button.locator('svg').evaluate((one) => getComputedStyle(one).transform)
     expect(await turned(place.getByRole('button', { name: 'Show 1 message' }))).toBe(
@@ -106,8 +91,6 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     await expect(line).toHaveCount(0)
     await shot_checked(ipad, 'line.png')
 
-    // Touching the row opens it under its head: the message it is on, then the words that open
-    // its steps, and the caret turns down to close it.
     await place.getByRole('status').click()
     await expect(place.locator('.chat__task-asks li')).toHaveText([
       'Fix the paste while recording.',
@@ -120,7 +103,6 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
       /^\d\d:\d\dReading the composer$/,
       /^\d\d:\d\dRunning the browser tests$/,
     ])
-    // The steps grow into place rather than appear at once; measured once they have.
     const opening = place.locator('.chat__task-steps-fold')
     expect(await opening.evaluate((one) => one.getAnimations().length)).toBeGreaterThan(0)
     await settled(opening)
@@ -135,7 +117,6 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     await hide.click()
     await expect(place.locator('.chat__task-asks')).toBeHidden()
 
-    // Answered, the steps fold to a count under the answer, and still open, with the caret.
     expect(told('--state', 'updated', '--message', 'Pasting no longer stops it.')).toBe('success')
     const answer = answers(ipad, 'Pasting no longer stops it.')
     await expect(tray).toHaveCount(0)
@@ -149,10 +130,6 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
   })
 })
 
-// A tray with more than its room scrolls within its moss, and fades at an end that holds more
-// rather than cut a line at its rim: the person found a scrolled tray cut its top line off at
-// the edge, where its foot left room under the last. An end with nothing beyond does not fade.
-// The fades stand for its scroll bar: the person saw the bar run into the tray's round ends.
 test('a tray that scrolls fades at an end that holds more, not cutting its lines', async ({
   browser,
   shared_board,
@@ -186,7 +163,6 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
       await expect(held).toHaveAttribute('data-after', String(after))
     }
 
-    // The moss stands still and whole; only the window in it scrolls, and only it fades.
     const room = await held.evaluate((one) => ({
       shown: one.clientHeight,
       whole: one.scrollHeight,
@@ -209,16 +185,12 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
     await held.evaluate((one) => one.scrollTo({ top: one.scrollHeight }))
     await ends(true, false)
 
-    // More steps while it is open keep it measured: nothing waits below the newest yet.
     expect(told('--state', 'working', '--message', 'One more step')).toBe('success')
     await expect(tray.locator('.chat__task-steps li')).toHaveCount(many + 1)
     await ends(true, true)
   })
 })
 
-// A tray of one row holds all it has, so it does not fade: the person saw the row's second
-// line, the agent and its status, fade into the composer, now and then, after sending a message.
-// The row rises 10px into place as it arrives, and was measured while still below its rest.
 test('a tray of one row that fits does not fade once the row has arrived', async ({
   browser,
   shared_board,
@@ -240,9 +212,6 @@ test('a tray of one row that fits does not fade once the row has arrived', async
   })
 })
 
-// Four requests in the hands of one agent at once, as when the person steers it while it works:
-// one row in the tray, saying what the agent did last, with one Stop; opened, it lists the
-// messages oldest first and then its steps, from all four, in the order they were taken.
 test('several requests to one agent stand as one row in the tray', async ({
   browser,
   shared_board,
@@ -280,22 +249,17 @@ test('several requests to one agent stand as one row in the tray', async ({
     )
     await ipad.screenshot({ path: test.info().outputPath('tray-all.png'), animations: 'disabled' })
 
-    // The tray keeps to its room and scrolls the rest.
     const room = await tray.locator('.chat__tray').evaluate((one) => one.clientHeight)
     expect(room).toBeLessThanOrEqual(400)
   })
 })
 
-// Waits for what is moving there, such as steps growing open, to come to rest.
 async function settled(moving: Locator) {
   await moving.evaluate((one) =>
     Promise.allSettled(one.getAnimations().map((motion) => motion.finished)),
   )
 }
 
-// A control inside the tray turns as a squircle, or a corner well short of a circle where the
-// browser has no squircle, and stands clear of the tray's edge, as the person asked: a circle
-// pressed into the tray's rounded corner looked wrong to them.
 async function squircle_inside(control: Locator, tray: Locator, cornered = false) {
   const shape = await control.evaluate((one) => {
     const style = getComputedStyle(one)
@@ -308,6 +272,5 @@ async function squircle_inside(control: Locator, tray: Locator, cornered = false
   const side = around.x + around.width - (box.x + box.width)
   expect(side).toBeGreaterThanOrEqual(12)
 
-  // In the tray's corner, as far from its top as from its side: the corners are concentric.
   if (cornered) expect(Math.abs(box.y - around.y - side)).toBeLessThan(1.5)
 }

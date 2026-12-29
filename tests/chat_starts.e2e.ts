@@ -1,10 +1,3 @@
-// An agent offers to start another on the board a problem belongs on (`starts`, on by default).
-// Off, there is no offer to press. On, one press starts an agent there, at the model offered, and
-// hands it the task; the offer then says who took it and what came of it, and leads there. The
-// agent started is the stand-in that speaks Claude's stream-json (fake_claude.ts).
-//
-// Run: bun run build && npx playwright test tests/chat_starts.e2e.ts --project chromium
-
 import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -48,7 +41,6 @@ test('an agent offered on another board starts with one press, and says how it g
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
 
-    // The stand-in offers what it is told to.
     const props = { board: there, title, task, agent: 'Claude', model: 'opus', effort: 'high' }
     const spec = { root: 's', elements: { s: { type: 'Start', props } } }
     await field(page).fill(`offer: ${JSON.stringify(spec)}`)
@@ -63,7 +55,6 @@ test('an agent offered on another board starts with one press, and says how it g
     await page.setViewportSize(phone)
     await shot_checked(page, 'start-offered-phone.png')
 
-    // Switched off, nothing is offered to press.
     expect(command(root, 'feature-off', '--name', 'starts')).toMatchObject({ code: 'feature_off' })
     await page.reload()
     await chat_open(page)
@@ -81,7 +72,6 @@ test('an agent offered on another board starts with one press, and says how it g
     await page.setViewportSize(ipad_landscape)
     await shot_checked(page, 'start-done-ipad.png')
 
-    // It is there after a reload, and leads to the board, where the agent has the task.
     await page.reload()
     await chat_open(page)
     await offer.getByRole('link', { name: 'Open board' }).click()

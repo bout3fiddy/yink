@@ -200,8 +200,6 @@ test('clean example receiver shutdown releases its name for the next process', a
     expect(await process_peer.exited).toBe(0)
     example = null
 
-    // Bun unlinks a socket's path itself as it closes, whatever is there by then: on Linux
-    // always, on a Mac by 1.5.0. So only a name nobody has taken since can be asked about.
     if (turn === 0) expect(fs.existsSync(endpoint())).toBe(false)
   }
 })
@@ -228,10 +226,6 @@ async function serve_peer(receive: (socket: Socket, frame: any) => void, name = 
   fs.chmodSync(file, 0o600)
 }
 
-// Observe the durable registry, not a sleep guessed from the daemon's retry delay. It is read
-// until it matches, since a watch of its folder cannot say when to read: for a file written
-// beside it and renamed into place, Bun 1.3.5 on Linux tells of the file beside as it is made,
-// before the rename, and of nothing after. The bound only limits a broken run.
 async function checkpoint(matches: (record: any) => boolean) {
   for (let reads = 0; reads < 800; reads++) {
     const saved = envelope_decode(fs.readFileSync(registry()), 'wake')
@@ -467,7 +461,6 @@ test('an offline wake leaves questions available; revocation fences a late reply
   )
   expect((await control('enable')).status).toBe(200)
   const { id, release } = await (async () => {
-    // The offline registration owns the first timer. No connected socket, no exposed work.
     const queued = await send('offline')
     await step()
     expect((await api(route('wake'), { action: 'status' }, wake_headers)).body.last_error).toBe(

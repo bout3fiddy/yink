@@ -1,31 +1,18 @@
-// A video the person filmed or chose from their library, for the agent its request goes to. It
-// is sent as it is, ahead of the message, and kept as a file named by the sha256 of its bytes.
-// The board never plays it, cuts frames from it or changes it: it checks only its size, its
-// hash and the container its first bytes name. What is in it is the agent's to see.
-
 import { assert } from './assert'
 import { board_id_pattern } from './board_session'
 
-// A phone films a minute at its best in about a hundred megabytes: a few minutes fit.
 export const video_bytes_max = 512 * 1024 * 1024
 
-// All a board keeps at once, sent or waiting to be: four videos at their largest.
 export const videos_bytes_max = 4 * video_bytes_max
 
-// Videos arriving at once, across every board. Each holds a file open until it is whole.
 export const video_uploads_max = 4
 
-// Its length, when the browser could read it, to the tenth of a second.
 export const video_seconds_max = 24 * 60 * 60
 
-// A video sent ahead of a message that never went waits this long for it, then goes.
 export const video_unsent_ms_max = 24 * 60 * 60 * 1000
 
-// Where a page sends a video, and where the agent its request reached saves it from.
 export const video_route = 'video'
 
-// The containers a phone or a browser writes, each told by its first bytes: an ISO media file,
-// which QuickTime marks with its own brand, or Matroska, which WebM is.
 export const video_types = ['video/mp4', 'video/quicktime', 'video/webm'] as const
 export type VideoType = (typeof video_types)[number]
 export const video_head_bytes = 12
@@ -39,7 +26,6 @@ export type VideoRef = {
   sha256: string
 }
 
-// What the board says of a video it has kept, before any message names it.
 export type VideoKept = Pick<VideoRef, 'type' | 'bytes' | 'sha256'>
 
 export function video_container(bytes: Uint8Array): VideoType | null {
@@ -80,7 +66,6 @@ export const video_kept_valid = (value: unknown): value is VideoKept => {
   )
 }
 
-// A video a message names: of this board, kept whole, and with its length only when known.
 export const video_ref_valid = (value: unknown, session?: string): value is VideoRef => {
   const v = value as Partial<VideoRef> | null
   return (
@@ -96,7 +81,6 @@ export const video_ref_valid = (value: unknown, session?: string): value is Vide
   )
 }
 
-// The same video, as two descriptions of it agree: its bytes, its container and its length.
 export const video_same = (a: VideoRef | undefined, b: VideoRef | undefined) =>
   a?.sha256 === b?.sha256 &&
   a?.bytes === b?.bytes &&

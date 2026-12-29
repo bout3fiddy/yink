@@ -10,8 +10,6 @@ import { time_real } from '../src/shared/time'
 const generation = `n1-${'a'.repeat(32)}`
 const marker = Buffer.from(`${generation}\n`)
 
-// Seed an already-native default board and a bound board in the pre-fence registry format.
-// There is no converter here. Native adoption may change the registry, not its identities.
 function fixture(run: (root: string, env: ReturnType<typeof environment>, id: string) => void) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-registry-'))
 

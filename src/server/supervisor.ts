@@ -1,7 +1,3 @@
-// One logical worker, one grant per physical attempt (formal/Resume.tla).
-// Silence ends the attempt's grant and stops its child once; only its exit starts a replacement,
-// while the owner remains live, and quiet persists until genuine progress.
-
 import { assert } from '../shared/assert'
 import { grant_open, grant_timer, type Grant } from './grant'
 
@@ -85,7 +81,6 @@ function attempt_arm(state: WorkerState, attempt: Attempt): void {
 
 function deadline_check(state: WorkerState): void {
   assert(state.quiet_ms > 0, 'a worker watches a positive interval')
-  // Reading owner.live enforces an expired owner lease before checking the worker.
   if (!state.owner.live) return
 
   const attempt = state.current
@@ -145,7 +140,6 @@ function attempt_exit(state: WorkerState, attempt: Attempt): void {
   if (state.current !== attempt) return
 
   if (attempt.grant.live) {
-    // A normal exit releases without calling the process stop callback.
     state.wanted = false
     state.step_ms = null
     state.step_elapsed_ms = null

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Stage just this machine's programs alongside the CLI. Never run Cargo on an installed board.
 set -eu
 cd "$(dirname "$0")/.."
 case "$(uname -s)/$(uname -m)" in
@@ -24,7 +23,6 @@ for crate in rtc png; do
     cd "native/$crate"
     CARGO_TARGET_DIR=target cargo build --locked --release
   )
-  # A running peer can finish on the previous executable.
   install -m 755 "native/$crate/target/release/yink-$crate" "$dir/.yink-$crate-$$"
   mv "$dir/.yink-$crate-$$" "$dir/yink-$crate"
 done

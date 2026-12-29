@@ -4,8 +4,6 @@ CONSTANTS Limit, LateFlush, LoseSpill
 VARIABLES source, target, read, written, held, first, second
 vars == <<source, target, read, written, held, first, second>>
 
-\* One input pixel has target units. One output pixel takes source units.
-\* A row of partial sums is committed only after its last contribution.
 Init == /\ source \in 1..Limit
         /\ target \in 1..source
         /\ read = 0 /\ written = 0 /\ held = 0 /\ first = 0 /\ second = 0

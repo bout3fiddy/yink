@@ -1,6 +1,5 @@
 import { compile_error, live_compile } from './live_compile'
 
-// Generated at build time. There is no runtime import from a CDN or a mounted file.
 declare const __LIVE_RUNTIME__: string
 declare const __LIVE_STYLE__: string
 

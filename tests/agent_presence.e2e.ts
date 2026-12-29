@@ -1,10 +1,3 @@
-// Whether an agent is connected to a board, as the person sees it on the iPad and the Mac: a
-// mark on the Chat button, open or not, and on the pill at the head of the chat that names the
-// chat open; on a board with several agents, a mark on each in the list of chats. It changes the moment a listener comes or goes,
-// with nothing sent in between: the board lets go of each page's held question to tell it.
-//
-// Run: bun run build && npx playwright test tests/agent_presence.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -27,10 +20,8 @@ import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
-// Sooner than a held question would be answered anyway, and sooner than a plain poll.
 const told_ms = chat_wait_ms / 4
 
-// An agent's staying listener, connected until it is stopped. Nothing is sent to it here.
 function listener(root: string, binding: string, sleeping = false) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
   const child = spawn(process.env.BUN ?? 'bun', args, {
@@ -50,7 +41,6 @@ function listener(root: string, binding: string, sleeping = false) {
 
 const mark = (page: Page) => page.getByTestId('chat-presence')
 
-// The board itself says who listens; the pages are then held to telling it within `told_ms`.
 async function listening(cli: Cli, session: string, count: number) {
   const members = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
   await expect.poll(members, { timeout: navigation_ms }).toBe(count)
@@ -71,7 +61,6 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
     await shown(ipad, false)
     await shown(stage, false)
 
-    // Connected: the mark fills on both screens, with the chat closed.
     const leave = listener(root, file)
 
     try {
@@ -80,7 +69,6 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
       await shown(stage, true)
       await shot_checked(ipad, 'closed-connected.png')
 
-      // Open, the pill at the head of the chat names the agent that is there.
       await chat_open(ipad)
       await expect(pill).toHaveAccessibleName('Agent. Chats')
       await expect(pill).toHaveAttribute('data-present', 'true')
@@ -90,7 +78,6 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
       await leave()
     }
 
-    // Gone: the pill says so, and the mark is an empty ring, on the Mac too.
     await listening(cli, session, 0)
     await expect(pill).toHaveAttribute('data-present', 'false', { timeout: told_ms })
     await expect(pill).toHaveAccessibleName('Agent, not connected. Chats')
@@ -119,7 +106,6 @@ test('on a board with several agents, the list of chats says whose agent is conn
     await expect(chat('Second')).toHaveAttribute('data-present', 'false')
     await expect(standing_trouble(ipad)).toHaveCount(0)
 
-    // Only Second is there: its chat is marked, the other faded, and the pill says whose is open.
     const leave = listener(root, second)
 
     try {
@@ -130,7 +116,6 @@ test('on a board with several agents, the list of chats says whose agent is conn
       await expect(mark(ipad)).toHaveAttribute('data-present', 'true')
       await shot_checked(ipad, 'chats-one-there.png')
 
-      // A sleeper is still connected. The other agent keeps the board awake.
       const asleep = listener(root, file, true)
       try {
         await expect(chat('Agent').locator('.chat__disc'))

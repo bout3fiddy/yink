@@ -1,8 +1,3 @@
-// Agents asleep with no process: the record a host leaves, and the board that keeps the agent on,
-// wakes it when asked, and lets it go with its member.
-// Method: real files in a temporary agents' folder; a simulated registry driven at the routes a
-// page sends requests by, with the host's start recorded.
-
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -68,17 +63,14 @@ test('a record is written whole beside its binding, read back, and taken by one 
   expect([...sleepers(directory, session).values()]).toEqual([asleep])
   expect(sleepers(directory, 'b'.repeat(16)).size).toBe(0)
 
-  // Two hosts woken on it: the first takes it, the second finds nothing to do.
   expect(sleep_claim(file)).toEqual(asleep)
   expect(sleep_claim(file)).toBeNull()
   expect(fs.existsSync(binding)).toBe(true)
 
-  // One started from a workflow's panel wakes told which workflow, and run, it is for.
   const about = { workflow: 'c'.repeat(16), run: 'd'.repeat(16) }
   fs.writeFileSync(file, JSON.stringify({ ...asleep, about }))
   expect(sleep_read(file)).toEqual({ ...asleep, about })
 
-  // One not a record is no agent asleep; one dropped takes its binding with it.
   fs.writeFileSync(file, JSON.stringify({ ...asleep, about: { workflow: 'one' } }))
   expect(sleep_read(file)).toBeNull()
   fs.writeFileSync(file, JSON.stringify({ ...asleep, owner: 'bad owner' }))
@@ -116,7 +108,6 @@ function board() {
     { ...time_real, now_ms: () => now_ms, elapsed_ms: () => now_ms },
   )
   const send = async (text: string) => {
-    // Its id carries when it was sent, by the board's own clock.
     const request_id = Bun.randomUUIDv7('hex', time.now_ms())
     const body = JSON.stringify({ kind: 'sketch_notify', text, request_id, include_sketch: false })
     const request = new Request(`http://mac.local/api/whiteboard/event/v2?session=${session}`, {
@@ -140,7 +131,6 @@ test('one asleep stays on the board, is woken when asked, and goes with its memb
   sleep_write(quill_binding, record(session, quill, 10))
   sleep_write(fern_binding, record(session, fern, 20))
 
-  // A record whose member is gone is cleared away at start.
   const stale = binding_for(session)
   sleep_write(stale, record(session, `m-${session}-99`))
   asleep.open()
@@ -150,7 +140,6 @@ test('one asleep stays on the board, is woken when asked, and goes with its memb
     sleeping: ['Quill', 'Fern'],
   })
 
-  // Named, Quill alone is woken, once while its host starts, and again if none took its record.
   await send('@Quill draw it')
   const quill_wake = `Claude ${path.basename(sleep_file(quill_binding))}`
   expect(woken).toEqual([quill_wake])
@@ -160,12 +149,10 @@ test('one asleep stays on the board, is woken when asked, and goes with its memb
   await send('@Quill still there?')
   expect(woken).toEqual([quill_wake, quill_wake])
 
-  // Named for no one, with no agent listening free: the one asleep last at work, Fern.
   woken.length = 0
   await send('anyone')
   expect(woken).toEqual([`Claude ${path.basename(sleep_file(fern_binding))}`])
 
-  // Ended from the board, one asleep takes its record and binding with it.
   const roster = registry.members(session)
   expect(roster.some((m) => m.id === fern)).toBe(true)
   const revision = registry.membership_revision(key, session)
@@ -174,7 +161,6 @@ test('one asleep stays on the board, is woken when asked, and goes with its memb
   expect(fs.existsSync(fern_binding)).toBe(false)
   expect(listener_names(registry, session).listening).toEqual(['Quill'])
 
-  // One whose host took its record and listens is awake; when it goes, its new record is found.
   expect(sleep_claim(sleep_file(quill_binding))).not.toBeNull()
   const stop = registry.subscribe(session, () => {}, quill)!
   expect(registry.sleeping(session, quill)).toBe(false)
@@ -233,7 +219,6 @@ test('retirement keeps a waking sleeper during wake_wait_ms, then retires if los
     expect(fs.existsSync(sleep_file(quill_binding))).toBe(true)
     expect(fs.existsSync(quill_binding)).toBe(true)
 
-    // Still kept at the wake_wait_ms boundary; once past it without a host connecting, retired.
     later(wake_wait_ms)
     asleep.retire()
     expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
@@ -257,7 +242,6 @@ test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within
   const registry = BoardRegistry.open(registry_environment_simulated(time))
   const boards: { session: string; members: string[] }[] = []
 
-  // 32 boards x 16 agents = 512 sleeping agents, plus one extra member on the first board.
   for (let b = 0; b < 32; b++) {
     const created = registry.create(`B${b}`)
     if (created.kind !== 'created') throw Error('expected a board')
@@ -282,14 +266,12 @@ test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within
   expect(registry.sleeping(first.session, first.members[0]!)).toBe(true)
   expect(registry.sleeping(boards[31]!.session, boards[31]!.members[15]!)).toBe(true)
 
-  // At capacity (512), a 513th agent going to sleep at runtime must not crash the service.
   const stop = registry.subscribe(first.session, () => {}, extra)!
   const extra_binding = binding_for(first.session)
   sleep_write(extra_binding, record(first.session, extra, 20))
   expect(() => stop()).not.toThrow()
   expect(registry.sleeping(first.session, extra)).toBe(false)
 
-  // Once a sleeping member is removed, the freed budget slot accepts the next sleeper.
   const revision = registry.membership_revision(key, first.session)
   const dropped = registry.change_members(key, first.session, null, first.members[0]!, revision)
   expect(typeof dropped).toBe('object')
@@ -297,7 +279,6 @@ test('more than 64 sleeping agents open cleanly and a 513th sleeper stays within
   stop_again()
   expect(registry.sleeping(first.session, extra)).toBe(true)
 
-  // A sleeper rejected at the cap still loses its sleep and binding files when removed.
   const second_extra_joined = registry.change_members(key, first.session, 'Extra two')
   if (typeof second_extra_joined === 'string' || !second_extra_joined.member) {
     throw Error('expected second extra')
@@ -365,7 +346,6 @@ test('retire sweeps a late removed-member sleep record beyond the 512-entry cap'
   const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
   asleep.open()
 
-  // Remove the member whose filename lands past 512, then simulate a late host sleep write.
   const rev = registry.membership_revision(key, late.session)
   expect(typeof registry.change_members(key, late.session, null, late.member, rev)).toBe('object')
   fs.writeFileSync(late.binding, '{}', { mode: 0o600 })
@@ -429,7 +409,6 @@ test('late sleep record after member removal drops on unsubscribe, close, and re
   const { registry, session, join, asleep } = board()
   asleep.open()
 
-  // 1. Direct detached unsubscribe after a late sleep write drops sleep, binding, and work files.
   const quill = join('Quill')
   const stop_quill = registry.subscribe(session, () => {}, quill)!
   const quill_binding = binding_for(session)
@@ -442,8 +421,6 @@ test('late sleep record after member removal drops on unsubscribe, close, and re
   expect(fs.existsSync(quill_binding)).toBe(false)
   expect(fs.existsSync(work_kept_file(quill_binding))).toBe(false)
 
-  // 2. Real RequestListener: detach closes the subscription before the host writes .sleep; the
-  // subsequent WebSocket close still sweeps the late sleep record and binding.
   const fern = join('Fern')
   const fern_listener = listener_admitted(registry, session, fern)
   const closed: (number | undefined)[] = []
@@ -459,8 +436,6 @@ test('late sleep record after member removal drops on unsubscribe, close, and re
   expect(fs.existsSync(fern_binding)).toBe(false)
   expect(fs.existsSync(work_kept_file(fern_binding))).toBe(false)
 
-  // 3. A sleep record written even after the socket already closed (or offline) is swept on retire,
-  // while live members' sleep records and duplicate busy-listener closes keep live files intact.
   const moss = join('Moss')
   const wren = join('Wren')
   const moss_binding = binding_for(session)
@@ -496,7 +471,6 @@ test('a deleted board sweeps late sleep records while server close keeps live sl
   expect(fs.existsSync(sleep_file(quill_binding))).toBe(false)
   expect(fs.existsSync(quill_binding)).toBe(false)
 
-  // Graceful registry shutdown detaches listeners without deleting live members' sleep records.
   const second = registry.create('Keep')
   if (second.kind !== 'created') throw Error('expected second board')
   const joined = registry.change_members(key, second.session.id, 'Fern')
@@ -520,13 +494,11 @@ test('a displaced owner’s late sleep record is swept while the replacement’s
   const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
   asleep.open()
 
-  // Old owner is listening over RequestListener when the board is handed to new-owner.
   const old_listener = listener_admitted(registry, session, 'old-owner')
   old_listener.open({ send: () => 1, close: () => {} })
   const plan = registry.inspect_deliveries(key, session, 'new-owner')!.public
   expect(registry.attach(key, session, 'new-owner', { ...plan, interrupt: null })).toBe('attached')
 
-  // Replacement connects, goes to sleep with its own owner-tagged record, and ignores busy closes.
   const replacement = binding_for(session)
   const stop_new = registry.subscribe(session, () => {}, 'initial')!
   const new_busy = listener_admitted(registry, session, 'new-owner')
@@ -536,7 +508,6 @@ test('a displaced owner’s late sleep record is swept while the replacement’s
   new_busy.close()
   expect(registry.sleeping(session, 'initial')).toBe(true)
 
-  // Displaced host writes late after handoff; its detached close sweeps only its own files.
   const displaced = binding_for(session)
   fs.writeFileSync(work_kept_file(displaced), '{}', { mode: 0o600 })
   sleep_write(displaced, { ...record(session, 'initial', time.now_ms()), owner: 'old-owner' })
@@ -547,7 +518,6 @@ test('a displaced owner’s late sleep record is swept while the replacement’s
   expect(fs.existsSync(sleep_file(replacement))).toBe(true)
   expect(registry.sleeping(session, 'initial')).toBe(true)
 
-  // A post-close or legacy ownerless initial record is swept on retire and open, keeping live.
   const orphan = binding_for(session)
   fs.writeFileSync(work_kept_file(orphan), '{}', { mode: 0o600 })
   sleep_write(orphan, record(session, 'initial', time.now_ms()))
@@ -577,7 +547,6 @@ test('handoff drops displaced and left sleepers immediately and restart keeps on
   expect(registry.sleeping(target, 'initial')).toBe(true)
   expect(registry.sleeping(leave, 'initial')).toBe(true)
 
-  // Moving new-owner from leave to target drops both prior initial sleepers immediately.
   const plan = registry.inspect_deliveries(key, target, 'new-owner')!.public
   expect(registry.attach(key, target, 'new-owner', { ...plan, interrupt: null })).toBe('attached')
   expect(fs.existsSync(sleep_file(old_binding))).toBe(false)
@@ -587,7 +556,6 @@ test('handoff drops displaced and left sleepers immediately and restart keeps on
   expect(registry.present(target, 'initial')).toBe(false)
   expect(registry.present(leave, 'initial')).toBe(false)
 
-  // Direct detached unsubscribe after a late handoff write sweeps the displaced owner's files.
   const stop_two = registry.subscribe(target, () => {}, 'initial')!
   const plan_three = registry.inspect_deliveries(key, target, 'third-owner')!.public
   expect(registry.attach(key, target, 'third-owner', { ...plan_three, interrupt: null })).toBe(
@@ -601,7 +569,6 @@ test('handoff drops displaced and left sleepers immediately and restart keeps on
   expect(fs.existsSync(late_two)).toBe(false)
   expect(fs.existsSync(work_kept_file(late_two))).toBe(false)
 
-  // Restart with both a displaced record and a replacement record keeps only the replacement.
   const restarted = BoardRegistry.open(registry_environment_simulated(time))
   const re_linked = restarted.link('new-owner')
   if (re_linked.kind !== 'created') throw Error('expected restarted board')
@@ -624,7 +591,6 @@ test('a request past wake_wait_ms retires a lost sleeper and wakes a healthy one
   process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
 
   try {
-    // 1. Retirable sleeper claims its record, dies before listening, then a late request arrives.
     const { registry, session, join, woken, asleep, send, later } = board()
     const quill = join('Quill')
     const quill_binding = binding_for(session)
@@ -636,20 +602,17 @@ test('a request past wake_wait_ms retires a lost sleeper and wakes a healthy one
     expect(woken).toHaveLength(1)
     expect(sleep_claim(sleep_file(quill_binding))).not.toBeNull()
 
-    // Still protected at the exact wake_wait_ms boundary.
     later(wake_wait_ms)
     await send('@Quill waiting?')
     expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
     expect(fs.existsSync(quill_binding)).toBe(true)
 
-    // Once past wake_wait_ms, the late request retires the lost sleeper and drops its binding.
     later(1)
     await send('@Quill still there?')
     asleep.retire()
     expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
     expect(fs.existsSync(quill_binding)).toBe(false)
 
-    // 2. A kept sleeper that dies after claiming does not stay sleeping or hijack open asks.
     process.env.TLDRAW_SYNC_KEPT_AGENTS = '5'
     const two = board()
     const moss = two.join('Moss')
@@ -693,7 +656,6 @@ test('a lost sleeper on an open board is retired on requests and retire ticks', 
   sleep_write(moss_binding, record(session, moss, 0))
   asleep.open()
 
-  // Wake Quill and Fern; both hosts claim their sleep records and die before subscribing.
   await send('@Quill draw it')
   await send('@Fern sketch it')
   expect(woken).toHaveLength(2)
@@ -701,18 +663,15 @@ test('a lost sleeper on an open board is retired on requests and retire ticks', 
   expect(sleep_claim(sleep_file(fern_binding))).not.toBeNull()
   later(wake_wait_ms + 1)
 
-  // A viewer keeps the board open, so idle policy returns keep for healthy sleepers.
   const lookup = registry.board(session)
   if (lookup.kind !== 'board') throw Error('expected an open board')
   const socket = { send() {}, close() {}, readyState: 1 }
   expect(lookup.board.session_open('viewer', 'draw', socket)).toBe(true)
 
-  // A follow-up request retires lost Quill instead of leaving it stranded on the roster.
   await send('@Quill still there?')
   expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
   expect(fs.existsSync(quill_binding)).toBe(false)
 
-  // A periodic retire tick retires lost Fern while keeping healthy idle sleeper Moss.
   asleep.retire()
   expect(registry.members(session).some((m) => m.id === fern)).toBe(false)
   expect(fs.existsSync(fern_binding)).toBe(false)
@@ -727,7 +686,6 @@ test('a host starting across a restart gets wake_wait_ms on requests and retire'
   process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
 
   try {
-    // 1. After restart scan, host claims record; a request grants wake_wait_ms instead of retiring.
     const one = board()
     const quill = one.join('Quill')
     const quill_binding = binding_for(one.session)
@@ -747,7 +705,6 @@ test('a host starting across a restart gets wake_wait_ms on requests and retire'
     expect(one.registry.members(one.session).some((m) => m.id === quill)).toBe(false)
     expect(fs.existsSync(quill_binding)).toBe(false)
 
-    // 2. A periodic retire tick after a post-restart claim also grants wake_wait_ms.
     const two = board()
     const fern = two.join('Fern')
     const fern_binding = binding_for(two.session)
@@ -924,7 +881,6 @@ test('a sleeper refused at the 512 cap wakes once removal or reconnect frees a s
   const asleep = new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time)
   asleep.open()
 
-  // Both extra sleepers are refused at the 512 cap, keeping their valid .sleep files on disk.
   const binding_a = binding_for(session)
   const binding_b = binding_for(session)
   const stop_a = registry.subscribe(session, () => {}, extra_a.member.id)!
@@ -936,7 +892,6 @@ test('a sleeper refused at the 512 cap wakes once removal or reconnect frees a s
   expect(registry.sleeping(session, extra_a.member.id)).toBe(false)
   expect(registry.sleeping(session, extra_b.member.id)).toBe(false)
 
-  // Removing a tracked sleeper frees one slot; reconnecting another frees the second slot.
   const rev = registry.membership_revision(key, first_entry.session)
   expect(typeof registry.change_members(key, first_entry.session, null, first_entry.member, rev))
     .toBe('object')
@@ -983,7 +938,6 @@ test('a woken sleeper blocked by the 64-listener cap is kept until capacity open
     const asleep = new AgentsAsleep(directory, registry, key, (_, __, file) => {
       expect(sleep_claim(file)).not.toBeNull()
     }, time)
-    // Start Sleeper already idle past retire_idle_ms_default, then wake while 64/64 are busy.
     time.advance(retire_idle_ms_default)
     asleep.open()
 
@@ -998,8 +952,6 @@ test('a woken sleeper blocked by the 64-listener cap is kept until capacity open
     expect(fs.existsSync(binding)).toBe(true)
     expect(fs.existsSync(work_kept_file(binding))).toBe(true)
 
-    // Once a listener slot opens (even after wake_wait_ms with no prior retire tick), the host
-    // gets a fresh wake_wait_ms to reconnect before being treated as lost.
     time.advance(wake_wait_ms + 1)
     subs[0]!()
     asleep.retire()
@@ -1045,7 +997,6 @@ test('open and retire sweep malformed sleep files without touching companion bin
       mode: 0o600,
     })
 
-    // Read-only sleepers() skips invalid files without mutating disk.
     expect(sleepers(directory).size).toBe(0)
     expect(fs.existsSync(malformed)).toBe(true)
     expect(fs.existsSync(mismatched)).toBe(true)
@@ -1058,7 +1009,6 @@ test('open and retire sweep malformed sleep files without touching companion bin
     expect(fs.existsSync(work)).toBe(true)
     expect(fs.existsSync(mismatched_binding)).toBe(true)
 
-    // Oversized or corrupt files appearing later are swept on retire without dropping bindings.
     fs.writeFileSync(malformed, 'x'.repeat(5000), { mode: 0o600 })
     asleep.retire()
     expect(fs.existsSync(malformed)).toBe(false)
@@ -1110,14 +1060,12 @@ test('a cap-refused sleeper preserves tracked sleepers across restart and refill
     expect(registry.sleeping(first.session.id, extra)).toBe(false)
     expect(sleep_read(sleep_file(extra_binding))?.budget_refused).toBe(true)
 
-    // Restart with full 512 tracked: Extra sorts first in readdir, yet must not displace any.
     registry.close()
     registry = BoardRegistry.open(environment)
     new AgentsAsleep(directory, registry, key, () => {}, time).open()
     expect(tracked.every(({ session, member }) => registry.present(session, member))).toBe(true)
     expect(registry.sleeping(first.session.id, extra)).toBe(false)
 
-    // Removing one tracked sleeper before a restart admits Extra on open and clears its marker.
     const victim = tracked[0]!
     const rev = registry.membership_revision(key, victim.session)
     expect(typeof registry.change_members(key, victim.session, null, victim.member, rev)).toBe(
@@ -1152,7 +1100,6 @@ test('a request exposed to a listener announcing sleep wakes the sleeper on clos
       const asleep = new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time)
       asleep.open()
 
-      // Live hibernated listener announces sleep and still receives a request when it stays open.
       const open_listener = listener_admitted(registry, session, member)
       const delivered: string[] = []
       const peer = { send: (frame: string) => (delivered.push(frame), 1), close: () => {} }
@@ -1160,18 +1107,15 @@ test('a request exposed to a listener announcing sleep wakes the sleeper on clos
       open_listener.next(peer, 'sleep')
       expect(registry.sleeping(session, member)).toBe(true)
 
-      // Host writes its sleep record and exits; a request arrives in the sleep/close window.
       sleep_write(binding, rec)
       await queue_request(registry, session, '@Quill draw it', time)
       expect(delivered).toHaveLength(1)
       expect(woken).toEqual([])
 
-      // Closing the dying listener tracks the record and wakes Quill for its held work.
       open_listener.close()
       expect(registry.sleeping(session, member)).toBe(true)
       expect(woken).toEqual([file])
 
-      // Later requests_ready does not double-wake; a fresh host claims and receives it.
       registry.requests_ready(session)
       expect(woken).toEqual([file])
       expect(sleep_claim(file)).toEqual(rec)
@@ -1219,7 +1163,6 @@ test('a workflow-held listener does not count as free for open requests on resta
     new AgentsAsleep(directory, registry, key, (_, __, f) => woken.push(f), time).open()
     expect(woken).toEqual([sleep_file(binding)])
 
-    // Even after the workflow event finishes, BoardEvents.held still excludes Runner.
     const opened = registry.board(session)
     if (opened.kind !== 'board') throw Error('expected open board')
     const polled = opened.board.events.poll(runner)
@@ -1259,14 +1202,12 @@ test('retiring or removing a woken sleeper hands a waiting open request to anoth
     const wake_name = (b: string) => `Claude ${path.basename(sleep_file(b))}`
     expect(woken).toEqual([wake_name(quill_binding)])
 
-    // Quill claims its record and dies; retiring Quill wakes Fern instead of stranding the ask.
     fs.unlinkSync(sleep_file(quill_binding))
     later(wake_wait_ms + 1)
     asleep.retire()
     expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
     expect(woken).toEqual([wake_name(quill_binding), wake_name(fern_binding)])
 
-    // Manually removing the woken Fern hands the open request to Moss immediately.
     const rev = registry.membership_revision(key, session)
     expect(typeof registry.change_members(key, session, null, fern, rev)).toBe('object')
     expect(woken).toEqual([
@@ -1275,7 +1216,6 @@ test('retiring or removing a woken sleeper hands a waiting open request to anoth
       wake_name(moss_binding),
     ])
 
-    // Deleting a board while an open request and sleeper remain cleans up without throwing.
     expect(registry.remove(session)).toBe('removed')
     expect(woken).toHaveLength(3)
     registry.close()
@@ -1320,15 +1260,12 @@ test('unrelated listener churn does not extend a dead woken host’s capacity wi
     )
     asleep.open()
 
-    // Both wake while 64/64 full, claim their records, and die.
     await queue_request(registry, first.session, '@SleeperA continue', time)
     await queue_request(registry, first.session, '@SleeperB continue', time)
     time.advance(wake_wait_ms + 1)
     asleep.retire()
     expect(registry.members(first.session).some((m) => m.id === sleeper_a.member!.id)).toBe(true)
 
-    // Open one slot for a full wake_wait_ms, then churn 63->64->63 with no retire in between
-    // for SleeperB (and after a boundary retire for SleeperA). Both must retire at +1ms.
     subs[0]!()
     time.advance(wake_wait_ms)
     const churn = registry.subscribe(first.session, () => {}, first.members[0]!.id)
@@ -1378,7 +1315,6 @@ test('a host listening before open frees budget for a cap-refused sleeper and wa
       await queue_request(registry, busy.session, '@Extra continue', time)
       expect(registry.sleeping(busy.session, extra)).toBe(false)
 
-      // Restart with one of the 512 already listening before AgentsAsleep.open().
       registry.close()
       registry = BoardRegistry.open(environment)
       const reconnecting = boards[1]!
@@ -1470,8 +1406,6 @@ test('restart dispatch retries a temporarily unreadable journal before idle reti
       return read(name)
     }
 
-    // Advance past retire_idle_ms_default before opening so Quill is immediately eligible for
-    // idle retirement on the first retire tick if journal retry does not run first.
     time.advance(retire_idle_ms_default)
     registry = BoardRegistry.open(environment)
     const woken: string[] = []
@@ -1483,7 +1417,6 @@ test('restart dispatch retries a temporarily unreadable journal before idle reti
     expect(woken).toEqual([sleep_file(binding)])
     expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
 
-    // Once its sleeper reconnects, later ticks do not re-read the board's journal.
     const stop = registry.subscribe(session, () => {}, quill)!
     reads = 0
     asleep.retire()
@@ -1752,15 +1685,12 @@ test('a sleeper is retired by elapsed time and never by a wall clock step', () =
     const binding = binding_for(session)
     sleep_write(binding, record(session, quill, time.now_ms()))
 
-    // The machine's clock is corrected days forward while the host sleeps, and the record's
-    // date then lies far beyond the elapsed time this process has seen.
     time.wall_step(3 * 24 * 60 * 60_000)
     const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
     asleep.open()
     asleep.retire()
     expect(registry.members(session).some((m) => m.id === quill)).toBe(true)
 
-    // Retirement still happens once the sleeper's own idle time has really elapsed.
     time.advance(1000)
     asleep.retire()
     expect(registry.members(session).some((m) => m.id === quill)).toBe(false)
@@ -1790,7 +1720,6 @@ test('a retired sleeper whose record cannot be removed does not crash the board'
     sleep_write(quill_binding, record(session, quill, 0))
     asleep.open()
 
-    // The tracked record's path becomes a folder: no removal sweep can take it.
     const file = sleep_file(quill_binding)
     fs.rmSync(file)
     fs.mkdirSync(file)
@@ -1802,7 +1731,6 @@ test('a retired sleeper whose record cannot be removed does not crash the board'
     expect(fs.existsSync(quill_binding)).toBe(false)
     expect(fs.existsSync(file)).toBe(true)
 
-    // A later sweep leaves what it cannot remove and keeps the board healthy.
     later(1)
     expect(() => asleep.retire()).not.toThrow()
   } finally {

@@ -1,5 +1,3 @@
-// What a program leaves behind while nothing goes on: on the disk, and in its own hands.
-
 import { database_rows } from '../outside/database'
 import type { FileNode } from '../outside/files'
 import type { Program } from '../outside/program'
@@ -8,20 +6,15 @@ import type { World } from './world'
 
 type Kept = { readonly file: string; readonly node: FileNode; readonly text: string }
 
-// What an agent has in hand is kept by its own host, beside its private file, whatever the board
-// says to it (work_kept_file, src/server/agent_sleep.ts).
 const is_own_work = (file: string) => /\/agents\/[^/]+\.work$/.test(file)
 const is_log = (file: string) => /\.log(\.\d+)?$|telemetry/.test(file)
-// Of one kind, besides those for each board and program there is. Without a leak there are seven.
 const timers_max = 25
 const files_open_max = 3
 
-// All files of the computer that Yink wrote, as text.
 function* files_kept(world: World): Generator<Kept> {
   const own = [`${world.place.data}/`, `${world.place.home}/`, `${world.mac.home}/`]
   for (const { file, node } of world.mac.files.all()) {
     if (node.kind !== 'file' || !own.some((folder) => file.startsWith(folder))) continue
-    // Numbers for a dashboard are written by the person's own programs.
     if (file.startsWith(`${world.place.data}/feeds/`)) continue
     const text = node.database === null ? Buffer.from(node.bytes()).toString('latin1')
       : JSON.stringify(database_rows(node, file))
@@ -38,7 +31,6 @@ export function remains_check(world: World): void {
   for (const program of world.mac.programs.values()) held_check(world, program)
 }
 
-// What was tried by somebody who may not is nowhere on the disk. A log may say that they tried.
 function tried_check(world: World, { file, text }: Kept): void {
   if (is_log(file) || !file.startsWith(world.place.data)) return
   for (const mark of world.marks.in(text)) {
@@ -60,7 +52,6 @@ function tried_check(world: World, { file, text }: Kept): void {
   }
 }
 
-// A secret is not said in a log, and is in no file that others on the computer may read.
 function secrets_check(world: World, { file, node, text }: Kept, secrets: RegExp): void {
   const [word] = secrets.exec(text) ?? []
   if (word === undefined) return
@@ -76,10 +67,8 @@ function secrets_check(world: World, { file, node, text }: Kept, secrets: RegExp
     `${file} has the mode ${node.mode.toString(8)}`)
 }
 
-// More of one thing than there is to do anything for: it is never let go of.
 function held_check(world: World, program: Program): void {
   if (program.gone) return
-  // Each other program may wait to be told of something, as those of many agents do.
   const most = timers_max + 2 * (world.boards.size + world.browsers.length) +
     world.mac.programs.size
   for (const [words, count] of program.timers_waiting()) {

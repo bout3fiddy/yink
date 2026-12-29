@@ -1,5 +1,3 @@
-// The documentation's system diagrams. Each says only what the code does; change one with the
-// code it draws. Coordinates are on a canvas 960 units wide (diagram.ts).
 import type { Arrow, Card, Diagram, Role, Zone } from './diagram'
 
 const card = (

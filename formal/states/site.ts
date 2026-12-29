@@ -1,6 +1,4 @@
-// Public site, docs and demo. See README.md for the event and state conventions.
 export const site = {
-  // Demo load and camera ownership
   W01: {
     source: 'src/client/demo_page.tsx',
     initial: 'loading',
@@ -13,7 +11,6 @@ export const site = {
       error: {},
     },
   },
-  // Landing-page sound and character feedback
   W02: {
     source: 'site/site.js',
     initial: 'silent',
@@ -24,7 +21,6 @@ export const site = {
       muted: { unmute: 'playing' },
     },
   },
-  // Landing film and viewport playback
   W03: {
     source: 'site/site.js',
     initial: 'paused',
@@ -34,7 +30,6 @@ export const site = {
       film: { ended: 'paused' },
     },
   },
-  // Clipboard and mail feedback
   W04: {
     source: 'site/site.js',
     initial: 'idle',
@@ -45,7 +40,6 @@ export const site = {
       selected: { dismiss: 'idle' },
     },
   },
-  // Documentation navigation
   W05: {
     source: 'site/docs/docs.js',
     initial: 'closed',
@@ -55,7 +49,6 @@ export const site = {
       saved: { restore: 'closed' },
     },
   },
-  // Documentation film and drawing visibility
   W06: {
     source: 'site/docs/docs.js',
     initial: 'hidden',
@@ -68,7 +61,6 @@ export const site = {
       revealed: {},
     },
   },
-  // Documentation search
   W07: {
     source: 'site/docs/docs.js',
     initial: 'cold',

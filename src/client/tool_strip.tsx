@@ -1,13 +1,3 @@
-// The drawing tools, down the left edge under the hand that is not holding the Pencil: pen,
-// eraser and lasso, undo and redo, and at the foot Fit and Paste, and nothing else. Paste is
-// always there: the board cannot see the clipboard without asking. The pen, the eraser and the
-// lasso are one choice: pressing one lets go of the others, and pressing the one already held
-// puts it down, leaving the pointer, which selects and moves shapes. The lasso draws nothing.
-//
-// Held, the pen also listens: talk while sketching (`talk_board.tsx`). Its own cell grows
-// downward in place and nothing is added beside it. The board's menu starts it too, for hands
-// and keys that cannot hold. Pressed, the lasso listens at once (`lasso.ts`).
-
 import { useContext, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -26,16 +16,12 @@ import { use_press_hold } from './press_hold'
 import { TalkBoard, TalkRunning } from './talk_board'
 import type { TalkTake } from './talk_take'
 
-// The one ink the pen writes in: tldraw's black, which the chrome is drawn in too.
 export const pen_ink = 'black'
 
-// The tool held when neither the pen nor the eraser is: tldraw's pointer.
 export const pointer_tool = 'select'
 
 type HeldTool = 'draw' | 'eraser' | typeof lasso_tool
 
-// What pressing a tool does: take it up, or put it down if it is already held. Pure, so the
-// strip's whole rule can be checked without a canvas.
 export function tool_after_press(current: string, pressed: HeldTool): string {
   assert(
     pressed === 'draw' || pressed === 'eraser' || pressed === lasso_tool,
@@ -46,7 +32,6 @@ export function tool_after_press(current: string, pressed: HeldTool): string {
   return next
 }
 
-// Takes up the pen in its one ink, or puts down whichever tool is held.
 export function tool_press(editor: Editor, pressed: HeldTool): void {
   const next = tool_after_press(editor.getCurrentToolId(), pressed)
 
@@ -56,7 +41,6 @@ export function tool_press(editor: Editor, pressed: HeldTool): void {
   assert(editor.getCurrentToolId() === next, 'the pressed tool is held')
 }
 
-// New ink is black, whatever colour an earlier visit or a taken shape left set for the next.
 export function pen_ink_set(editor: Editor): void {
   if (editor.getStyleForNextShape(DefaultColorStyle) !== pen_ink) {
     editor.setStyleForNextShapes(DefaultColorStyle, pen_ink)
@@ -78,9 +62,6 @@ function use_strip_state(editor: Editor, take: TalkTake | null) {
   return { tool, undo, redo, empty, listening }
 }
 
-// `paste` puts the clipboard's picture on the canvas; without it, as for a guest, who brings no
-// pictures to the owner's computer, there is no Paste. `lasso` takes the lasso up or puts it
-// down (only on the owner's drawing board, placed under Eraser and above Undo).
 export function ToolStrip({ paste, lasso }: { paste?: () => Promise<void>; lasso?: () => void }) {
   const editor = useEditor()
   const take = useContext(TalkBoard)?.take ?? null
@@ -143,7 +124,6 @@ export function ToolStrip({ paste, lasso }: { paste?: () => Promise<void>; lasso
   )
 }
 
-// The whole drawing brought into view, wherever the person has wandered.
 export function drawing_fit(editor: Editor): void {
   const box = editor.getCurrentPageBounds()
   assert(box !== undefined || editor.getCurrentPageShapeIds().size === 0, 'shapes have bounds')
@@ -151,16 +131,12 @@ export function drawing_fit(editor: Editor): void {
   if (box) camera_fit(editor, box)
 }
 
-// Takes up the pen, if it is not held, and starts a take with it.
 export function talk_start(editor: Editor, take: TalkTake): void {
   if (take.startable() && editor.getCurrentToolId() !== 'draw') tool_press(editor, 'draw')
 
   take.start(editor)
 }
 
-// The pen, whose hold starts a take. The button stays one and the same while its cell grows,
-// so the press that started the take ends on it, and the pen can be put down and taken up
-// while the take runs.
 function PenCell({ take, active }: { take: TalkTake; active: boolean }) {
   const editor = useEditor()
   const raw_phase = useValue('talk phase', () => take.phase.get(), [take])

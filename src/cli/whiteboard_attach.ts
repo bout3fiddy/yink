@@ -28,7 +28,6 @@ const usage = (action: string) =>
     command: `yink whiteboard-${action} --help`,
   })
 
-// Only extract an address. Never resolve, fetch, normalize or forward a supplied URL.
 function selected_id(target: string, port: number): string | null {
   if (board_id_pattern.test(target)) return target
 

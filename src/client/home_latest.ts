@@ -1,8 +1,3 @@
-// What Home shows of every board at once: the latest answers anywhere, and the boards touched
-// last. The Mac is asked, and says when there is more (list_poll.ts), one request at a time, as
-// for the list of boards; a hidden page does not ask. Which answers are unread stays this
-// device's own knowledge, read from the marks its chats keep.
-
 import { useSyncExternalStore } from 'react'
 import { use_visible_visit, use_visit } from './visit'
 import { assert } from '../shared/assert'
@@ -28,9 +23,6 @@ const minute_ms = 60_000
 const hour_ms = 60 * minute_ms
 const day_ms = 24 * hour_ms
 
-// The last answer that came whole, kept while the app is open, as the to-dos and workflows are:
-// Home and a project's page come back showing what they showed, and fill in no later than they
-// left. At first it is the one this device kept, or null when it has none.
 let latest_kept: HomeNews | null | undefined
 let latest_failed = false
 let latest_tries = 0
@@ -89,8 +81,6 @@ export function use_latest(): HomeNews | null {
   return latest
 }
 
-// Live workspace news only while a drawer or sheet is actually open; ends with the visit or
-// the drawer closing so leaving a board never leaves `/api/latest` open.
 export function use_latest_while(active: boolean): HomeNews | null {
   const latest = useSyncExternalStore(latest_subscribe, latest_now)
   const tries = useSyncExternalStore(latest_subscribe, () => latest_tries)
@@ -104,8 +94,6 @@ export function use_latest_while(active: boolean): HomeNews | null {
   return latest
 }
 
-// The latest answers, and with them what each agent is doing now and what the person asked of
-// each board. A Mac that tells of neither, an older one, has none to show.
 export type HomeNews = Latest & {
   readonly agents: readonly AgentNow[]
   readonly asks: readonly Ask[]
@@ -130,26 +118,21 @@ export function latest_parse(text: string): HomeNews | null {
   }
 }
 
-// The boards to carry on with: those touched last that are still listed, a few.
 export function carry_on(latest: Latest, list: readonly BoardSession[]): BoardSession[] {
   const boards = latest.boards.flatMap(({ id }) => list.filter((one) => one.id === id))
   assert(boards.length <= list.length, 'only listed boards are carried on with')
   return boards.slice(0, carry_on_max)
 }
 
-// What a board is about, as the Mac told it with the board; nothing from an older Mac.
 export function board_told(latest: Latest, id: string): BoardAbout {
   const { told } = (latest.boards.find((one) => one.id === id) ?? {}) as { told?: unknown }
   return about_valid(told) ? told : about_none
 }
 
-// Whether this device has yet to see an answer, by the marks its chats keep: the same rule
-// the list of boards counts by.
 export function entry_unread(entry: LatestEntry): boolean {
   return news_unread([[entry.seq, entry.chat]], reads_stored(entry.board)) > 0
 }
 
-// How long ago, in as few words as say it: minutes, hours, then the day.
 export function ago_words(at_ms: number, now_ms: number): string {
   assert(Number.isFinite(at_ms) && Number.isFinite(now_ms), 'times are numbers')
   const passed = Math.max(0, now_ms - at_ms)
@@ -162,11 +145,8 @@ export function ago_words(at_ms: number, now_ms: number): string {
   return new Date(at_ms).toLocaleDateString([], { day: 'numeric', month: 'short' })
 }
 
-// An agent that has finished: idle, with an answer of its that this device has not opened.
 export type AgentFinished = { readonly agent: AgentNow; readonly answer: LatestEntry }
 
-// The agents of boards still listed, as Home shows them: those that need the person's
-// attention, those that finished, those at work, and the idle apart.
 export type AgentsShown = {
   readonly attention: readonly AgentNow[]
   readonly finished: readonly AgentFinished[]
@@ -174,8 +154,6 @@ export type AgentsShown = {
   readonly idle: readonly AgentNow[]
 }
 
-// Whose an answer is: the agent it names, or, when it names none, the board's first agent's, as
-// a request nobody claimed is read for what each agent is doing (board_agents_now.ts).
 const answered_by = (entry: LatestEntry, agent: AgentNow) =>
   entry.who === null ? agent.id === initial_member.id : entry.who === agent.name
 
@@ -189,7 +167,6 @@ export function agents_shown(
   const here = agents.filter((agent) => listed.has(agent.board))
   const rest = here.filter((agent) => agent.state === 'idle')
 
-  // The entries come newest first, so each agent's answer is its newest not yet opened.
   const answer = (agent: AgentNow) =>
     entries.find(
       (entry) => entry.board === agent.board && answered_by(entry, agent) && unread(entry),
@@ -209,7 +186,6 @@ export function agents_shown(
   return shown
 }
 
-// Where a row is: its board, and the page when one is named.
 export function place_words(board: BoardSession | undefined, page_name: string | null): string {
   const parts = [board === undefined ? null : board_label(board), page_name]
   return parts.filter((part) => part !== null).join(', ')

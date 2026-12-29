@@ -1,12 +1,3 @@
-// iOS standalone PWAs can return from backgrounding or a sheet transition with WebKit's
-// fixed-root hit-test layer drifted or touch-to-click synthesis stalled: buttons look normal
-// and JS still runs, yet taps produce no click until the app is killed.
-//
-// Two small guards prevent a freeze without changing healthy taps:
-//   1. Returning to sight resets any drifted root scroll offset and flushes layout.
-//   2. After a lone primary touch tap on an enabled control, if no click arrives within
-//      `click_wait_ms`, the control is clicked and the tap is tagged `recovered` in telemetry.
-
 import { assert } from '../shared/assert'
 import {
   type Contact,
@@ -129,9 +120,6 @@ function viewport_drifted(): boolean {
   )
 }
 
-// iOS Safari shifts the layout/visual viewport when the soft keyboard or a video/dialog viewer
-// opens on a `position: fixed` root, and can leave that offset behind after closing — causing
-// every subsequent tap to hit 50-100px below the finger. Snap back to (0, 0) once clear.
 function viewport_reset_install(page: Document, signal: AbortSignal): () => void {
   let timer: number | null = null
   const clear = () => {
@@ -182,7 +170,6 @@ type SeenTap = {
 const tap_source = (from: string): TapSource => (from === 'recovered:touch' ? 'touch' : 'pointer')
 const pending_max = 8
 const suppressed_max = 64
-// Both the touchend fallback and the pointer contacts listener can observe one physical tap.
 const same_tap_ms = 25
 
 class ClickRecovery {
@@ -279,7 +266,6 @@ class ClickRecovery {
   private remember_tap(control: HTMLElement, source: TapSource, at_ms: number, end_ms: number) {
     this.seen_taps = this.seen_taps.filter((one) => one.control.isConnected)
     if (this.seen_taps.length >= suppressed_max) this.seen_taps.shift()
-    // Event timelines, not delivery time, identify a pair: either lift may be stalled arbitrarily.
     this.seen_taps.push({ control, source, at_ms, end_ms })
     assert(this.seen_taps.length <= suppressed_max, 'recent tap guards are bounded')
   }
@@ -393,8 +379,6 @@ function editable_target(target: Element | null): boolean {
   )
 }
 
-// When iOS WebKit lets a tap fall through top chrome buttons to the canvas underneath, recover
-// the live visible chrome button whose viewport box actually contains (x, y).
 function chrome_fallthrough(
   page: Document,
   hit: Element | null,
@@ -553,7 +537,6 @@ function recover_touch_target(
   }
 }
 
-// Installs the recovery and resume guards on `page`. Returns how to remove them.
 export function touch_wake_install(
   page: Document,
   wait_ms: number = click_wait_ms,

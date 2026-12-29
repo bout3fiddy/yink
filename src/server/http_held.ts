@@ -1,8 +1,3 @@
-// A page's held questions, on its one live connection to the board (shared/held.ts): each is made
-// into the request the page would have sent by itself, with the headers its connection came
-// with and the address it came from, and answered by the server as that request would be. Who
-// may ask what is judged there, for each question, as for any request: nothing here judges it.
-
 import type { ServerSocket } from '../runtime/serve'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -17,10 +12,8 @@ import {
 
 type Peer = Pick<ServerSocket<unknown>, 'send' | 'close' | 'getBufferedAmount'>
 
-// The server's answer to a request made here, as it answers one that came by itself.
 export type HeldAnswer = (asked: Request) => Promise<Response>
 
-// What belongs to the connection, and to no request it carries.
 const connection_headers = [
   'upgrade',
   'connection',
@@ -32,24 +25,14 @@ const connection_headers = [
   'transfer-encoding',
 ]
 
-// A page that says what no page of ours says is cut off: 1008, against the rules. One that
-// does not read what it is sent is let go: 1013, try again later, and its page asks again.
 const refused_code = 1008
 const behind_code = 1013
 
-// An answer larger than any held read gives, as a failed request: the page asks again later.
 const unread = { status: 502, type: 'text/plain;charset=utf-8', body: '' } as const
 
-// Held connections kept at once. A paired device keeps a few, one for each of its windows of the
-// board: one more is let go as it opens, and its page asks as plain requests do. The Mac itself
-// keeps one for each of its many windows and tabs: anything on it may make any request already,
-// so its bound only stops a page gone wrong, and its 32 × 16 questions fit the room they have
-// (http_work.ts) beside the devices'.
 export const held_device_sockets_max = 4
 export const held_local_sockets_max = 32
 
-// The bytes an answer may wait behind to go out: a page that has not read one whole answer's
-// worth is not reading, and is let go before more is put on it.
 export const held_backlog_bytes_max = held_answer_bytes_max
 
 export class HeldPeer {
@@ -59,8 +42,6 @@ export class HeldPeer {
   private readonly base: URL
   private phase: 'ready' | 'aborting' | 'closed' = 'ready'
 
-  // The paired device whose page this is, or null for a page on the Mac itself: forgotten, the
-  // device has this connection closed with its others (http.ts, device_sockets).
   constructor(
     came: Request,
     private readonly answer: HeldAnswer,
@@ -80,7 +61,6 @@ export class HeldPeer {
     return this.asks.size
   }
 
-  // Open: the page asks from now on, and nothing is said first.
   open(peer: Peer): void {
     assert(typeof peer.send === 'function', 'a page is answered on its connection')
     assert(this.phase === 'ready' && this.asks.size === 0, 'a peer opens with no question')
@@ -111,7 +91,6 @@ export class HeldPeer {
     })
   }
 
-  // The connection closed: every question on it is given up, as a request is when its page goes.
   close(): void {
     assert(this.asks.size <= held_asks_max, 'a connection held a bounded number of questions')
     if (this.phase !== 'ready') return
@@ -146,7 +125,6 @@ export class HeldPeer {
     assert(request.method === 'GET', 'a held question only reads')
     const { status, type, body } = await answer_read(this.answer, request)
 
-    // Given up meanwhile, or the connection closed: nobody waits for it.
     if (this.phase !== 'ready' || this.asks.get(id) !== gone) return
 
     this.asks.delete(id)
@@ -156,8 +134,6 @@ export class HeldPeer {
       return this.refuse(peer, behind_code, behind)
     }
 
-    // Sent as plain requests' answers are, unpacked: no question costs the board the time to
-    // pack its answer. Dropped, it would never come: the page is let go, and asks again.
     if (peer.send(held_answer_encode(id, status, type, body)) === 0) {
       this.refuse(peer, behind_code, behind)
     }
@@ -182,12 +158,10 @@ async function answer_read(answer: HeldAnswer, request: Request) {
 
   if (body === null) return unread
 
-  // A type longer than any the board gives is left out, and the page reads the body as text.
   const type = response.headers.get('content-type') ?? ''
   return { status, type: type.length <= held_type_chars_max ? type : '', body }
 }
 
-// The answer's body, read no further than its bound: null past it, or unreadable.
 async function body_read(response: Response): Promise<string | null> {
   assert(!response.bodyUsed, 'an answer is read once')
   const reader = response.body?.getReader()

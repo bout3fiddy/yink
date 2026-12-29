@@ -1,31 +1,9 @@
-// Motion, in a few pieces shared by the whole board, so that what opens, closes, arrives and
-// leaves moves in one way: at the timings of styles.css (--quick, --standard, --open), settling
-// as it arrives and gathering speed as it goes. Where the reader asks for stillness those are
-// 0ms and nothing here moves or waits.
-//
-// - use_presence keeps a thing put away on screen while it leaves, so it can go as it came;
-//   Presence does that for what it wraps.
-// - Fold opens a region as a drawer: what it holds slides out whole from under the edge above it,
-//   and slides back under it as it closes.
-// - Grow glides a region from its old height to its new one when what it holds changes.
-// - glide_from moves something that has just arrived from where it stood a moment before.
-// - use_turn and rise_in: turned to another of what a place shows, the place stands and what it
-//   holds comes in from a little below.
-// - reflow glides the rows of a list from where they stood to where a change puts them;
-//   use_relisted does it for a list drawn from what it is told, as Now's cards or the to-dos.
-//
-// A region moving in height cuts off what it holds only along the line it passes under, never
-// at its sides or its other edge: a card's corners and shadow stay whole while it moves, and
-// nothing of it comes back with a jump when it stops. What it holds is never faded.
-
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { assert } from '../shared/assert'
 
-// --linger is how long a mark stays to be seen, not a motion: it is not stilled.
 export type MotionToken = 'quick' | 'standard' | 'open' | 'linger'
 
-// How long a token runs here, in ms.
 export function motion_ms(token: MotionToken): number {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(`--${token}`).trim()
   const value = parseFloat(raw)
@@ -35,15 +13,11 @@ export function motion_ms(token: MotionToken): number {
   return raw.endsWith('ms') ? value : value * 1000
 }
 
-// The curve for what arrives or opens, or for what leaves.
 export function motion_ease(away = false): string {
   const name = away ? '--ease-away' : '--ease'
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'ease'
 }
 
-// The board's curve for what arrives, or for what leaves, as a function of time from 0 to 1. It
-// is read off a motion that never plays, so what is moved a frame at a time, as a camera, eases
-// as everything else on the board does.
 export function motion_curve(away = false): (t: number) => number {
   const timing = { duration: 1000, easing: motion_ease(away), fill: 'both' as const }
   const curve = new KeyframeEffect(null, null, timing)
@@ -54,18 +28,13 @@ export function motion_curve(away = false): (t: number) => number {
   }
 }
 
-// Whatever leaves is gone by then, even where its motion never ends.
 const leave_ms_max = 1200
 
-// A motion that will end, and takes some time to: what the leaving waits for.
 const ends = (motion: Animation) => {
   const end = Number(motion.effect?.getComputedTiming().endTime ?? 0)
   return end > 0 && end !== Infinity
 }
 
-// A thing shown while `shown` holds, and for as long after as its leaving motion runs: the
-// motion its root takes on with data-leaving, which `leave` may start itself. While it leaves
-// it takes no touch or focus.
 export function use_presence<T extends HTMLElement>(
   shown: boolean,
   leave?: (node: T) => void,
@@ -103,8 +72,6 @@ export function use_presence<T extends HTMLElement>(
       exit = 'cancelled'
       window.clearTimeout(timer)
     }
-    // `leave` is read as it is when the thing starts to leave.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaving])
   const props = leaving ? ({ 'data-leaving': true, inert: '' } as object) : {}
   return { ref, mounted, leaving, props }
@@ -115,20 +82,10 @@ const glides = (node: Element, id: string) =>
 const gliding = (node: HTMLElement) => glides(node, 'height').length > 0
 const riding = (node: HTMLElement) => glides(held_of(node), 'ride').length > 0
 
-// How a region's height glides. `up` when its top edge moves and its foot stays, as what stands
-// on the composer; else its foot moves. Riding, what it holds is carried whole by the edge that
-// moves, out from under the one that stays, as a drawer; else it lies still and the moving edge
-// shows or hides it.
 type Way = { readonly up: boolean; readonly ride: boolean }
 
-// Far enough beyond a region for any shadow: the sides and edge it does not pass under.
 const clear = '-100vmax'
 
-// Glides `node` from the height `from` to the height `to`, from where a glide still running has
-// it, when one is, and the way that glide went. Only a closing fold keeps
-// its contents mounted until the close ends. A persistent tray always
-// needs its natural height back, even after it shrinks to zero.
-// While it moves, what it holds is cut off only along the edge it passes under.
 function height_glide(
   node: HTMLElement,
   from: number,
@@ -149,7 +106,6 @@ function height_glide(
 
   if (ms === 0 || Math.abs(from - to) < 1) return
 
-  // What rides passes under the edge that stays; what lies still, under the edge that moves.
   const under_top = way.up !== way.ride
   node.style.clipPath = under_top ? `inset(0 ${clear} ${clear})` : `inset(${clear} ${clear} 0)`
   const timing: KeyframeAnimationOptions = {
@@ -161,14 +117,12 @@ function height_glide(
   motion.id = 'height'
 
   if (way.ride) {
-    // Held by the moving edge: its foot at the region's foot, or its top at the region's top.
     const tall = held.getBoundingClientRect().height
     const at = (height: number) => `0 ${way.up ? tall - height : height - tall}px`
     const ride = held.animate([{ translate: at(from) }, { translate: at(to) }], timing)
     ride.id = 'ride'
   }
 
-  // Unclipped once no glide holds it, not when one that another replaced is let go.
   const restore = () => {
     if (!gliding(node)) node.style.clipPath = ''
   }
@@ -176,24 +130,18 @@ function height_glide(
   motion.addEventListener('cancel', restore)
 }
 
-// What a moving region holds: one block.
 function held_of(node: HTMLElement): HTMLElement {
   const held = node.firstElementChild
   assert(held instanceof HTMLElement, 'a moving region holds one block')
   return held
 }
 
-// The height of what a region holds, whatever height the region itself is shown at.
 const held_height = (node: HTMLElement) => held_of(node).getBoundingClientRect().height
 
 const drawer: Way = { up: false, ride: true }
 
 type PresenceProps = { show: boolean; children: ReactNode }
 
-// What `show` puts on screen, kept there while it leaves: it carries data-leaving on a box that
-// takes no room of its own, so its styles can say how it goes. For the small panels that open
-// from a control. Each showing is a fresh one, as it was before panels left slowly: shown
-// again while it leaves, a new one takes its place.
 export function Presence({ show, children }: PresenceProps) {
   const presence = use_presence<HTMLDivElement>(show, undefined, true)
   const kept = useRef<ReactNode>(children)
@@ -214,10 +162,6 @@ export function Presence({ show, children }: PresenceProps) {
 
 type FoldProps = { open: boolean; className?: string; children: ReactNode }
 
-// A region that opens as a drawer, what it holds sliding down whole from under the edge above
-// it as the region grows to its height and moves what is below aside, and closes the same way
-// back, what was in it staying until it has. Shut, it holds nothing. Opened again as it closes,
-// it turns back from where it is.
 export function Fold({ open, className, children }: FoldProps) {
   const presence = use_presence<HTMLDivElement>(open, (node) => {
     height_glide(node, node.getBoundingClientRect().height, 0, 'standard', true, drawer)
@@ -235,12 +179,9 @@ export function Fold({ open, className, children }: FoldProps) {
 
     if (!opened || node === null) return
 
-    // Fresh, it starts from nothing; turning back, from where its closing has it.
     to.current = held_height(node)
     height_glide(node, 0, to.current, 'open', false, drawer)
   }, [open, presence.ref])
-  // What it holds may still change its height as it opens, as words come in: it opens to that,
-  // rather than to where it was bound and then jumping, or lying over what is below it.
   useLayoutEffect(() => {
     const node = presence.ref.current
 
@@ -275,16 +216,10 @@ export function Fold({ open, className, children }: FoldProps) {
 type GrowProps = {
   className?: string
 
-  // It stands on what is below it, as the tray on the composer: its top moves, and what is
-  // added to it rises whole from its foot, so what was there stays where it was.
   stands?: boolean
   children: ReactNode
 }
 
-// A region whose height glides to what it holds whenever that changes with what is shown,
-// rather than jumping: the tray as work comes and goes, a line that opens into a list. What
-// changes its height between showings, such as text wrapping anew, it simply follows. Its
-// moving edge shows or hides what it holds, but for a standing region as it grows.
 export function Grow({ className, stands = false, children }: GrowProps) {
   const ref = useRef<HTMLDivElement>(null)
   const target = useRef<number | null>(null)
@@ -317,8 +252,6 @@ export function Grow({ className, stands = false, children }: GrowProps) {
   )
 }
 
-// Moves `node`, which has just arrived where it stands, from where `from` stood, and lets it
-// come up out of nothing as it does: one thing turning into another in another place.
 export function glide_from(node: HTMLElement, from: DOMRect) {
   const ms = motion_ms('standard')
 
@@ -339,7 +272,6 @@ export function glide_from(node: HTMLElement, from: DOMRect) {
   )
 }
 
-// Lets what is shown come in from a little below, as when the chat turns to another one.
 export function rise_in(node: HTMLElement) {
   const ms = motion_ms('standard')
 
@@ -354,9 +286,6 @@ export function rise_in(node: HTMLElement) {
   )
 }
 
-// Turned to another of what a place shows (another chat, tab, page or item: whatever `on`
-// names), what the returned ref holds comes in from a little below rather than at once, and the
-// place it stands in does not move. Not as it is first shown: that is the place's own arrival.
 export function use_turn<T extends HTMLElement = HTMLDivElement>(on: unknown): RefObject<T> {
   const shown = useRef<T>(null)
   const was = useRef(on)
@@ -369,13 +298,8 @@ export function use_turn<T extends HTMLElement = HTMLDivElement>(on: unknown): R
   return shown
 }
 
-// A row of a list gliding to where it stands: the motion moving it there, from `dy` below.
 const reflowing = new WeakMap<HTMLElement, { motion: Animation; dy: number }>()
 
-// Lays the list `within` out anew with `change`, which must render at once, and glides each of
-// its rows, by key, from where it was seen before to where it stands now, instead of jumping
-// there. A row already gliding goes on from where it is seen; one that has not moved keeps its
-// glide; one that was not there before comes up out of nothing.
 export function reflow(
   within: HTMLElement,
   rows: () => ReadonlyMap<string, HTMLElement>,
@@ -394,7 +318,6 @@ export function reflow(
 
   change()
 
-  // Read every place before moving anything, so the list is laid out once.
   const after = [...rows()].map(([key, node]) => {
     return { was: before.get(key), node, stands: laid_top(node, within) }
   })
@@ -423,10 +346,6 @@ export function reflow(
   }
 }
 
-// What a list shows of what it is told: when its rows come, go or change places (`order` names
-// them, in order), it shows them as they were until where each stands is read, then as they are
-// now, each gliding there (reflow) and one new to it coming up out of nothing. Its rows are what
-// in `list` carries data-reflow, by that key; those folded away are not among them.
 export function use_relisted<T>(told: T, order: string, list: RefObject<HTMLElement>): T {
   const shown = useRef({ told, order })
   const [, drawn] = useState(0)
@@ -442,7 +361,6 @@ export function use_relisted<T>(told: T, order: string, list: RefObject<HTMLElem
       shown.current = { told, order }
       drawn((count) => count + 1)
     }
-    // Out of React's own drawing, so the list is drawn anew at once, between the two reads.
     queueMicrotask(() => {
       const node = list.current
       const within = node?.offsetParent
@@ -460,7 +378,6 @@ export function use_relisted<T>(told: T, order: string, list: RefObject<HTMLElem
   return shown.current.told
 }
 
-// The rows of a list that glide as it changes, by their keys, but for those folded away.
 function rows_marked(list: HTMLElement, within: HTMLElement): Map<string, HTMLElement> {
   const rows = new Map<string, HTMLElement>()
   if (list.offsetParent !== within) return rows
@@ -472,8 +389,6 @@ function rows_marked(list: HTMLElement, within: HTMLElement): Map<string, HTMLEl
   return rows
 }
 
-// How far a reflow shows `node` from where it stands, down the page, from the motion's own
-// clock: WebKit reports a gliding box late.
 export function reflow_offset(node: HTMLElement): number {
   const glide = reflowing.get(node)
   const progress = glide?.motion.effect?.getComputedTiming().progress
@@ -482,8 +397,6 @@ export function reflow_offset(node: HTMLElement): number {
     : glide.dy * (1 - progress)
 }
 
-// Where `node` stands on the page as laid out in the list `within`, which must be the offset
-// parent of its rows, or of what holds them: offsets, unlike boxes, leave glides out.
 export function laid_top(node: HTMLElement, within: HTMLElement): number {
   let top = 0
 
@@ -495,13 +408,9 @@ export function laid_top(node: HTMLElement, within: HTMLElement): number {
   return within.getBoundingClientRect().top + within.clientTop - within.scrollTop + top
 }
 
-// Keeps what opens in sight: while it grows, what scrolls it follows its foot into view, never so
-// far that its head goes out at the top. A project opened at the foot of the list of boards
-// opened its boards below the edge, and the person scrolled for them and folded it by mistake.
 export function open_into_view(node: HTMLElement): void {
   const scroller = scroller_of(node)
 
-  // Bounded: a glide ends within its token's time, and the follow with it, or at most a second on.
   const until = performance.now() + motion_ms('open') + 1000
   const follow = () => {
     if (!node.isConnected) return
@@ -520,7 +429,6 @@ export function open_into_view(node: HTMLElement): void {
     if (growing && performance.now() < until) requestAnimationFrame(follow)
   }
 
-  // After the frame that lays it out open and starts its glide.
   requestAnimationFrame(follow)
 }
 
@@ -532,7 +440,6 @@ type FoldHold = {
   on_scroll: () => void
 }
 
-// Active fold holds per scroller so overlapping folds share one baseline and one listener.
 const fold_holds = new WeakMap<HTMLElement, FoldHold>()
 
 function fold_padding_set(scroller: HTMLElement, held: FoldHold, next: number): void {
@@ -550,15 +457,11 @@ function fold_padding_set(scroller: HTMLElement, held: FoldHold, next: number): 
 
 function fold_padding_needed(scroller: HTMLElement, held: FoldHold): number {
   if (scroller.scrollTop <= 0) return 0
-  // Extra room beyond natural padding still required so the browser does not clamp scrollTop.
   const natural_height = scroller.scrollHeight - held.extra
   const needed = Math.ceil(scroller.scrollTop - (natural_height - scroller.clientHeight))
   return Number.isFinite(needed) && needed > 0 ? needed : 0
 }
 
-// Keeps what folds where it is. Scrolled near its foot, a box that loses this much would run
-// out below, and pull all that is above the fold down as it did; it keeps the room at its foot
-// instead, until the person scrolls back up past it.
 export function fold_in_place(node: HTMLElement, losing: number): void {
   const scroller = scroller_of(node)
 
@@ -599,7 +502,6 @@ export function fold_in_place(node: HTMLElement, losing: number): void {
   fold_padding_set(scroller, held, held.extra + short)
 }
 
-// The nearest box that scrolls `node`, or null for the page itself.
 function scroller_of(node: HTMLElement): HTMLElement | null {
   for (let at = node.parentElement; at !== null; at = at.parentElement) {
     if (at === document.body || at === document.documentElement) return null
@@ -610,8 +512,6 @@ function scroller_of(node: HTMLElement): HTMLElement | null {
   return null
 }
 
-// A GIF playing, or its first frame for someone who asks that nothing move, or when it does not
-// come.
 export function GifMoving({ url, still }: { url: string; still: string }) {
   return (
     <picture className="gif-moving">

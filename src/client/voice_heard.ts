@@ -1,49 +1,28 @@
-// What the browser's recorder alone hears of a microphone: a moment recorded and read back, with
-// no sound context between them. An iPhone back from another app gave the page's sound context
-// only zeroes from a microphone its recorder heard plainly, a new context as much as the old,
-// until the page was loaded again (2026-12-13: the phone's report, `voice_report.ts`, had the
-// recorder hear a voice at half of full scale while the context heard nought).
-
 import { assert } from '../shared/assert'
 import { levels_per_second } from '../shared/chat_voice'
 
 const formats = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm']
 
-// Below this, the recorder heard nothing: an open microphone hears the room well above it.
 export const heard_floor = 1e-4
 
-// The meter's ticks the page's sound context may hear nothing before the recorder alone is
-// listened to beside it. An open microphone is never at nought for this long.
 export const deaf_ticks_max = 2
 
-// The ticks in a row neither may hear anything before the person is told: three seconds, longer
-// than a microphone takes to wake.
 export const silent_ticks_max = 3 * levels_per_second
 
-// What the meter hears, in ticks in a row: how long its sound context has heard nothing, and how
-// long nothing at all has been heard.
 export type Hearing = { readonly deaf: number; readonly unheard: number }
 
 export const hearing_none: Hearing = { deaf: 0, unheard: 0 }
 
-// Where the context is taken to be deaf from the first, until it hears.
 export const hearing_deafened: Hearing = { deaf: deaf_ticks_max, unheard: 0 }
 
-// Whether the recorder alone is listened to, and whether the person is told of no sound.
 export const hearing_deaf = ({ deaf }: Hearing) => deaf >= deaf_ticks_max
 export const hearing_silent = ({ unheard }: Hearing) => unheard >= silent_ticks_max
 
-// A pause hears nothing: the context's deafness stands, and silence starts anew on resume.
 export function hearing_paused(was: Hearing): Hearing {
   assert(was.unheard <= was.deaf, 'what the context hears is heard')
   return { deaf: was.deaf, unheard: 0 }
 }
 
-// A tick of the meter, with the loudest sample its context heard, or null where the context does
-// not run, and whether the recorder alone has heard anything since the last tick. The bars were
-// flat for the first seconds of 28 recordings (2026-12-11 to 17) whose voice was there from
-// the first: the recorder was asked after two seconds, for a second, and then a second at a time.
-// A page out of sight hears nothing, and is not counted silent.
 export function hearing_tick(
   was: Hearing,
   loudest: number | null,
@@ -73,7 +52,6 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-// How long a stopped recorder or decoder has to answer before this clip is counted unreadable.
 const read_ms_max = 2000
 
 function within<T>(
@@ -113,8 +91,6 @@ export type ClipSlot = {
   readonly finish: (on_orphan_settle?: () => void) => boolean
 }
 
-// Active and orphaned clip reads (Blob.arrayBuffer / decodeAudioData) shared across fallback
-// restarts and recordings so in-flight and stalled decoders stay within the five-clip budget.
 export function decode_orphans() {
   let used = 0
   const waiters = new Set<() => void>()
@@ -198,8 +174,6 @@ function decode_clip(
   })
 }
 
-// The samples of a moment of the stream as the recorder alone hears it, from a copy of its
-// track, so a recording ended meanwhile loses nothing; null where the browser cannot say.
 export async function recorder_samples(
   stream: MediaStream,
   ms: number,
@@ -263,8 +237,6 @@ export function samples_peak(samples: Float32Array): number {
   return peak
 }
 
-// A moment's samples as the meter's levels, one a tick, each the loudest of its part. The root
-// lifts ordinary speech, which sits well below full scale, into view.
 export function samples_levels(samples: Float32Array, seconds: number): number[] {
   const count = Math.max(1, Math.round(seconds * levels_per_second))
   const size = Math.ceil(samples.length / count)
@@ -274,15 +246,10 @@ export function samples_levels(samples: Float32Array, seconds: number): number[]
   })
 }
 
-// How long each clip of the recorder alone lasts. Safari gives a recorder's sound out no more
-// often than once a second, whatever it is asked, but at once when it stops: so each clip is a
-// recorder of its own, and the next begins before the last is read.
 const clip_ms = 200
 
-// At most this many levels wait: two clips, so the bars never fall further behind the voice.
 const waiting_max = (2 * clip_ms * levels_per_second) / 1000
 
-// After this many clips in a row that cannot be read, this browser cannot say what it hears.
 const unread_max = 5
 
 const sample_clip = (
@@ -295,8 +262,6 @@ const sample_clip = (
     .then(() => (signal.aborted ? null : sample(stream, clip_ms, read_ms_max, signal, on_orphan)))
     .catch(() => null)
 
-// Levels heard by the recorder alone while `live`, a clip late, given out one a tick. Between two
-// clips the last level stands, for a clip's length at most, so the bars do not blink.
 export function recorder_levels(
   stream: MediaStream,
   live: () => boolean,
@@ -332,7 +297,6 @@ export function recorder_levels(
     wake()
   }
   const listen = async () => {
-    // Clips are read beside one another, and taken in the order they were recorded.
     let taken = Promise.resolve()
     try {
       while (!stopping.signal.aborted && unread < unread_max) {
@@ -360,20 +324,15 @@ export function recorder_levels(
       return last
     },
     pause: () => { age += 1; waiting.length = 0; heard = false; last = stood = 0 },
-    // Whether anything was heard since this was last asked.
     heard: () => { const was = heard; heard = false; return was },
     stop: () => { unwatch(); stopping.abort(); streak += 1; own = 0; wake() },
   }
 }
 
-// How often the browser's own reading is asked. It moves each tenth of a second.
 const reading_ms = 25
-// How long a WebRTC stats read has to answer before falling back to recorder clips.
 const stats_ms_max = 1000
-// Consecutive reports without a finite audio level before treating the call path as dead.
 const missing_levels_max = 2
 
-// The loudest finite media-source level in a stats report, or null if none carried one.
 function stats_level(stats: RTCStatsReport): number | null {
   let peak: number | null = null
   for (const stat of stats.values()) {
@@ -386,10 +345,6 @@ function stats_level(stats: RTCStatsReport): number | null {
   return peak
 }
 
-// How loud the browser itself says the microphone is, which it works out for a call: the first to
-// hear a voice where the page's sound context is deaf, in about a tenth of a second. The call is
-// between two ends in this page that are never told where to find each other, so it never
-// connects, and no sound leaves the page. Null until it has heard something.
 export function call_levels(stream: MediaStream, live: () => boolean = () => true) {
   const [track] = stream.getAudioTracks()
   let [over, loudest, hears, age, missing] = [false, 0, false, 0, 0]
@@ -410,7 +365,6 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
       const stats = await within(sender.getStats(), stats_ms_max, null)
       if (stats === null) throw new Error('the call stats never answered')
 
-      // Sound heard during or across a pause has no place in the recording's bars.
       if (!was_live || !live() || made !== age) {
         loudest = 0
         hears = false
@@ -435,13 +389,11 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
     for (const end of ends) end.close()
   }
 
-  // A browser that makes no calls, or refuses this one, leaves the levels to the clips.
   if (track !== undefined && typeof RTCPeerConnection !== 'undefined') {
     listen(track).catch(() => stop())
   }
 
   return {
-    // The loudest since this was last asked, as a level.
     next: () => {
       const level = hears && !over ? Math.sqrt(Math.min(1, loudest)) : null
       loudest = 0
@@ -456,15 +408,12 @@ export function call_levels(stream: MediaStream, live: () => boolean = () => tru
   }
 }
 
-// One end's description without the addresses it could be found at.
 function unfound(description: RTCSessionDescription | null): RTCSessionDescriptionInit {
   assert(description !== null, 'an end describes itself before the other hears of it')
   const lines = description.sdp.split('\r\n').filter((line) => !line.startsWith('a=candidate'))
   return { type: description.type, sdp: lines.join('\r\n') }
 }
 
-// What the meter hears without its sound context: the browser's own reading once that hears, and
-// until then the recorder's clips, which are slower but heard where nothing else did.
 export function levels_beside(
   stream: MediaStream,
   live: () => boolean,

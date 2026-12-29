@@ -1,7 +1,3 @@
-// The parts of Yink's page a person goes to and stays at for a while. Each has the way there, which
-// is what they press one after another, and what it stands in. Every part is a step of its own, so
-// that a run which likes one goes there again and again. What is done there is left to chance.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import { Hand } from '../../screen/hand'
 import type { Page } from '../../screen/page'
@@ -17,8 +13,6 @@ export type Place = {
   readonly name: string
   readonly weight: number
   readonly on: 'home' | 'board'
-  // What is pressed to come there, by what the page calls it. One that is not shown is passed over,
-  // and one after a `!` is held.
   readonly way: readonly string[]
   readonly part: string
 }
@@ -57,7 +51,6 @@ export const places: readonly Place[] = [
     part: '.workflow-when' },
 ]
 
-// By a link of the page when it has one, or by an address they know.
 async function gone_to(world: World, prng: Prng, page: Page, on: Place['on']): Promise<boolean> {
   const there = () => (board_of(page) === null ? 'home' : 'board') === on
   if (there()) return true
@@ -96,7 +89,6 @@ async function visits(world: World, prng: Prng, page: Page, place: Place): Promi
     const held = said.startsWith('!')
     const one = held ? said.slice(1) : said
     if (page.program.gone) return
-    // The chat may stand open already, and its button would put it away.
     if (one.startsWith('.chat-toggle') && hand.document.querySelector('.chat') !== null) continue
     const all = hand.pressables().filter((button) => button.matches(one))
     if (all.length === 0) continue

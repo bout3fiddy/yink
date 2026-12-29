@@ -1,8 +1,3 @@
-// The routes of a native board's shared scene. The host, with its binding, reads the scene with
-// the hash of every record and edits it; a page on the board reverts one revision, which is how
-// the iPad's Undo and Redo reach the agent's work. Bodies are untrusted, bounded and fully checked
-// before the board sees them; the board decides every write against the room as it is.
-
 import { record_packed, record_plain } from '../shared/ink_points'
 import { shape_is_guest } from '../shared/multiplayer'
 import type { BoardMember } from '../shared/board_member'
@@ -40,7 +35,6 @@ const edit_fields = [
 export function native_scene_route(board: Board): Response {
   const scene = board.native.scene_read()
   assert(scene.base_sequence === board.native.revision + 1, 'hashes and base describe one read')
-  // Unapproved guest shapes stay invisible to agents reading the native scene.
   const visible_shapes = new Set(
     scene.records
       .filter((record) => record.typeName === 'shape' && !shape_is_guest(record))
@@ -69,7 +63,6 @@ export function native_scene_route(board: Board): Response {
     hashes,
     view_controls: scene.view_controls,
 
-    // Hashes are of the records as kept; strokes are shown with their points written out.
     records: visible.map((record) => {
       const plain = record_plain(record)
       if (plain.typeName !== 'page' || typeof plain.name !== 'string') return plain
@@ -121,7 +114,6 @@ export async function native_edit_route(
   const defaults = await edit_defaults_load(registry.clock())
   const edit = { request_id, base_sequence, request: parsed.request, author, dry, defaults }
 
-  // Resolve the authorized identity after the await, never write to a deleted or evicted room.
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
@@ -143,14 +135,11 @@ export async function native_edit_route(
   return outcome_response(session, board.native.edit(edit, () => grant?.live ?? true))
 }
 
-// Words an agent wrote plainly as props.text, kept as the rich text the canvas draws. A shape
-// that says richText itself is left as written, and the schema judges both.
 function record_worded(record: unknown): unknown {
   const shape = record as { id?: unknown; typeName?: unknown; props?: Record<string, unknown> }
 
   if (typeof shape !== 'object' || shape === null) return record
 
-  // A shape may leave its typeName out, for its id names it.
   const named =
     shape.typeName ??
     (typeof shape.id === 'string' && shape.id.startsWith('shape:') ? 'shape' : undefined)
@@ -169,9 +158,6 @@ function record_worded(record: unknown): unknown {
   return { ...shape, props: { ...rest, richText: toRichText(text) } }
 }
 
-// What an agent may write plainly, put as the board keeps it: a stroke's points packed, and a
-// shape's words as rich text. An update that names no record is left as it came, for the
-// parse to refuse.
 function edit_packed(value: Record<string, unknown>): Record<string, unknown> {
   assert(typeof value === 'object' && value !== null, 'an edit is an object')
   const { adds, updates } = value
@@ -236,8 +222,6 @@ function edit_invalid(errors: readonly string[]): Response {
   })
 }
 
-// What the board says of an outcome, before it is a response: the same words reach a page over
-// HTTP and the simulated pad directly, so neither can drift from the other.
 export type NativeReply =
   | { readonly ok: true; readonly body: Record<string, unknown> }
   | {
@@ -265,7 +249,6 @@ function outcome_response(session: string, outcome: NativeOutcome): Response {
   return json_error(reply.status, reply.code, reply.message, reply.extra)
 }
 
-// The status and JSON body a reply is sent as.
 export function native_reply_json(reply: NativeReply): { status: number; body: unknown } {
   if (reply.ok) {
     assert(typeof reply.body.result === 'string', 'a decided edit names its result')
@@ -325,8 +308,6 @@ export function native_outcome_reply(session: string, outcome: NativeOutcome): N
   }
 }
 
-// What a refusal says first, of the reasons its conflicts give: a delete that leaves records
-// behind names them in missing, and a shape with no page to go on needs its parentId.
 function refused_message(conflicts: readonly RevisionConflict[]): string {
   assert(conflicts.length >= 1, 'a refusal has a conflict')
   const reasons = new Set(conflicts.map((conflict) => conflict.reason))

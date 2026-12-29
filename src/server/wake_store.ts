@@ -5,10 +5,8 @@ import { credential_pattern } from '../shared/whiteboard'
 import { wake_receiver_valid } from '../shared/wake'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
-// Four independent receivers, each with one attempt, one timer and one bounded output stream.
 export const wake_slots = 4
 
-// Saturating exponent: one second to 32 seconds, no lifetime retry counter.
 export const tries_max = 6
 export type WakeRecord = {
   member?: string
@@ -91,8 +89,6 @@ export function wake_read(disk: Disk): WakeRecord[] {
 
   if (!Array.isArray(records) || records.length > wake_slots) throw damaged()
 
-  // Never interpret an old thread as a socket name. The retired production adapter did not
-  // dispatch. Leave the ordinary journal intact, including previously exposed queued requests.
   if (records.length && records.every(legacy_record)) {
     wake_save(disk, [])
     return []
@@ -123,7 +119,6 @@ export function wake_save(disk: Disk, records: WakeRecord[]) {
     committed = true
   } finally {
 
-    // A write error after rename cannot be treated as a rollback in the running daemon.
     let saved
 
     try {

@@ -1,11 +1,5 @@
 ---------------------------- MODULE TouchWake ----------------------------
 EXTENDS Naturals
-\* Touch click recovery and bounded late compatibility-click suppression
-\* across sequential and rapid taps on two controls (src/client/touch_wake.ts).
-\* Each unhidden lone touch tap produces exactly one click: late compatibility
-\* clicks are suppressed within a bounded window without swallowing keyboard
-\* clicks, other controls, or post-expiry clicks, and a quick second tap does
-\* not cancel a prior tap's pending recovery.
 CONSTANTS NoLateSuppress, SuppressKeyboard, SuppressOther, KeepSuppressForever,
           CancelOnBegan, CancelAllOnClick, CancelOnSynthetic, ClearOnBlank,
           ClearOnDrag, ClearOnFollowUpTap, CancelPendingOnKey, DoubleSchedule,
@@ -38,8 +32,6 @@ Init ==
     /\ swallowed_other = FALSE
     /\ swallowed_fresh = FALSE
 
-\* A lone primary touch tap begins and ends on control c (up to Cap live pending taps),
-\* observed via either the pointer or touch fallback path.
 TapEnd(c) ==
     \E src \in {"pointer", "touch"} :
       /\ ~hidden
@@ -54,8 +46,6 @@ TapEnd(c) ==
           ELSE IF DropRapidSameSource /\ last_source[c] = src THEN pending
           ELSE IF DropRapidCrossSource /\ last_source[c] \notin {"none", src} THEN pending
           ELSE [pending EXCEPT ![c] = @ + 1]
-      \* Earlier recovered taps on c may still deliver late compatibility clicks, so keep
-      \* suppressed[c] intact and mark newly scheduled follow-up taps to own their own click.
       /\ late_due' = [late_due EXCEPT ![c] = @ + 1]
       /\ suppressed' = [suppressed EXCEPT ![c] = IF ClearOnFollowUpTap THEN 0 ELSE @]
       /\ follow_pending' =
@@ -67,7 +57,6 @@ TapEnd(c) ==
       /\ UNCHANGED <<clicks, hidden, swallowed_key, swallowed_mouse,
                      swallowed_other, swallowed_fresh>>
 
-\* Recovery wait expires for one pending tap on c: fires synthetic click and arms suppression.
 Recover(c) ==
     /\ pending[c] > 0
     /\ pending' =
@@ -88,7 +77,6 @@ Recover(c) ==
     /\ UNCHANGED <<taps, late_due, hidden, last_source, swallowed_key, swallowed_mouse,
                    swallowed_other, swallowed_fresh>>
 
-\* Browser delivers a compatibility click for an earlier tap on c within the window.
 NativeClick(c) ==
     /\ late_due[c] > 0
     /\ late_due' = [late_due EXCEPT ![c] = @ - 1]
@@ -122,8 +110,6 @@ NativeClick(c) ==
          /\ UNCHANGED <<suppressed, swallowed_other>>
     /\ UNCHANGED <<taps, expired, hidden, last_source, swallowed_key, swallowed_mouse, swallowed_fresh>>
 
-\* A cached-Home touch click replayed synthetically (detail = 0) delivers the tap's click and
-\* must cancel its pending recovery so the timer does not activate the control a second time.
 HomeReplayClick(c) ==
     /\ late_due[c] > 0
     /\ pending[c] > 0
@@ -136,8 +122,6 @@ HomeReplayClick(c) ==
     /\ UNCHANGED <<taps, suppressed, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A cached-Home mouse or Pencil click replayed plainly (detail = 0) must not cancel an
-\* unrelated pending touch recovery on control c.
 HomeMouseReplay(c) ==
     /\ IF CancelPendingOnHomeMouse /\ pending[c] > 0 THEN
          /\ pending' = [pending EXCEPT ![c] = @ - 1]
@@ -148,15 +132,12 @@ HomeMouseReplay(c) ==
     /\ UNCHANGED <<taps, clicks, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A pending touch recovery firing while cached Home holds a newer mouse or Pencil click
-\* must not overwrite and swallow that held click.
 RecoverDuringHomeMouse(c) ==
     /\ pending[c] > 0
     /\ swallowed_mouse' = IF OverwriteHeldHomeMouse THEN TRUE ELSE swallowed_mouse
     /\ UNCHANGED <<taps, clicks, pending, follow_pending, suppressed, late_due, expired, hidden,
                    last_source, swallowed_key, swallowed_other, swallowed_fresh>>
 
-\* Browser drops one native click for a tap that still has a pending recovery on c.
 DropBeforeRecover(c) ==
     /\ late_due[c] > 0
     /\ pending[c] > 0
@@ -164,7 +145,6 @@ DropBeforeRecover(c) ==
     /\ UNCHANGED <<taps, clicks, pending, follow_pending, suppressed, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* Keyboard click (detail = 0) on control c must never be suppressed or cancel pending recovery.
 KeyboardClick(c) ==
     /\ IF SuppressKeyboard /\ suppressed[c] > 0 THEN
          /\ suppressed' = [suppressed EXCEPT ![c] = @ - 1]
@@ -180,7 +160,6 @@ KeyboardClick(c) ==
     /\ UNCHANGED <<taps, clicks, late_due, expired, hidden, last_source,
                    swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* Native mouse or Pencil click on control c must never be suppressed or cancel pending recovery.
 MouseClick(c) ==
     /\ IF SwallowMouse /\ suppressed[c] > 0 THEN
          /\ suppressed' = [suppressed EXCEPT ![c] = @ - 1]
@@ -196,7 +175,6 @@ MouseClick(c) ==
     /\ UNCHANGED <<taps, clicks, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_other, swallowed_fresh>>
 
-\* Bounded ghost-click window for c expires when no pending recovery remains on c.
 GhostExpire(c) ==
     /\ pending[c] = 0
     /\ (suppressed[c] > 0 \/ late_due[c] > 0)
@@ -206,7 +184,6 @@ GhostExpire(c) ==
     /\ UNCHANGED <<taps, clicks, pending, follow_pending, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* Fresh click on c after the ghost window expired must never be swallowed.
 FreshClick(c) ==
     /\ expired[c]
     /\ late_due[c] = 0
@@ -218,7 +195,6 @@ FreshClick(c) ==
     /\ UNCHANGED <<taps, clicks, pending, follow_pending, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other>>
 
-\* A touch lifted while another pointer (e.g. mouse or Pencil) is held is not a lone tap.
 TapBesidePointer(c) ==
     /\ ~hidden
     /\ PendingTotal < Cap
@@ -226,7 +202,6 @@ TapBesidePointer(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A touch started before hiding is cancelled by Hide and must not schedule after return.
 StaleLiftAfterHide(c) ==
     /\ hidden
     /\ PendingTotal < Cap
@@ -234,7 +209,6 @@ StaleLiftAfterHide(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A touch interrupted by a top-level window blur is reset and must not schedule on late lift.
 StaleLiftAfterBlur(c) ==
     /\ ~hidden
     /\ PendingTotal < Cap
@@ -242,8 +216,6 @@ StaleLiftAfterBlur(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A touch dragged past slop on pointermove is not a tap, even if touchmove is absent
-\* and touchend arrives near the starting point (with or without an earlier pointerup).
 DragLiftFallback(c) ==
     /\ ~hidden
     /\ PendingTotal < Cap
@@ -251,8 +223,6 @@ DragLiftFallback(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A delayed opposite-source lift for an already-recovered tap stays deduplicated across
-\* the recovery and ghost-click windows instead of scheduling a second recovery.
 LateLift(c) ==
     /\ ~hidden
     /\ suppressed[c] > 0
@@ -261,8 +231,6 @@ LateLift(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* Even after the ghost-click window expires, a stalled opposite-source lift from that same
-\* physical tap still matches by event timeline and must not schedule a second recovery.
 LateLiftAfterGhost(c) ==
     /\ ~hidden
     /\ suppressed[c] = 0
@@ -272,7 +240,6 @@ LateLiftAfterGhost(c) ==
     /\ UNCHANGED <<taps, clicks, follow_pending, suppressed, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A drag starting on a recovered control is not a tap and must keep its ghost-click guard.
 Drag(c) ==
     /\ ~hidden
     /\ suppressed[c] > 0
@@ -280,7 +247,6 @@ Drag(c) ==
     /\ UNCHANGED <<taps, clicks, pending, follow_pending, late_due, expired, hidden, last_source,
                    swallowed_key, swallowed_mouse, swallowed_other, swallowed_fresh>>
 
-\* A touch beginning outside any control must not clear any control's ghost-click guard.
 BlankTouch ==
     /\ ~hidden
     /\ \E c \in Controls : suppressed[c] > 0

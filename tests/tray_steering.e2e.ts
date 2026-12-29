@@ -1,12 +1,3 @@
-// Messages sent to an agent while it works steer the one job it is doing, and the tray says so:
-// one row for the agent, however many of its messages are open, with one Stop that ends its work
-// on all of them. On 2026-12-08 the person's phone showed three rows for Lichen, each with its
-// own count of steps, its own caret and its own Stop, and one agent read as three; the tray grew
-// a row with every message, up into the thread. Claude here is the stand-in of
-// fake_claude.ts, whose "slow:" step lasts until it is interrupted.
-//
-// Run: bun run build && bunx playwright test tests/tray_steering.e2e.ts
-
 import { expect, test } from './journey'
 import { hosts_stop } from './agent_processes'
 import fs from 'node:fs'
@@ -26,7 +17,6 @@ test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation
 
 const joined_ms = 20_000
 
-// An iPhone 15 Pro's page, in its browser, upright.
 const upright = { width: 393, height: 659 }
 
 const asked = [
@@ -64,12 +54,10 @@ test('messages steering one busy agent stand as one row in the tray, with one St
     await phone.goto(`${new URL(String(created.stage_url)).origin}/s/${session}`)
     await chat_open(phone)
 
-    // Started from the board on this Mac itself, which needs no pairing.
     await phone.getByRole('button', { name: 'Start Claude' }).click()
     const members = () => command(root, 'whiteboard-members', '--session', session).members
     await expect.poll(() => members().length, { timeout: joined_ms }).toBe(1)
 
-    // Each message goes in while the agent is still on the one before.
     const tray = phone.getByRole('region', { name: 'At work' })
     const rows = tray.locator('.chat__task')
     const line = rows.locator('.chat__task-line')
@@ -81,7 +69,6 @@ test('messages steering one busy agent stand as one row in the tray, with one St
       await expect(line).toHaveText(count, { timeout: joined_ms })
     }
 
-    // One row, saying what the agent is doing now, with one caret and one Stop.
     await expect(rows).toHaveCount(1)
     await expect(rows.getByRole('status')).toHaveAccessibleName('Wait for the slow thing')
     const stop = tray.getByRole('button', { name: 'Stop', exact: true })
@@ -91,8 +78,6 @@ test('messages steering one busy agent stand as one row in the tray, with one St
     expect(row.height).toBeLessThan(60)
     await shot('one-row')
 
-    // Opened, it lists the messages it has, oldest first and without the agent's own name
-    // before them, and then the steps, which open in turn.
     await tray.getByRole('button', { name: 'Show 3 messages' }).click()
     const lines = rows.locator('.chat__task-asks li')
     await expect(lines).toHaveText(asked)
@@ -102,8 +87,6 @@ test('messages steering one busy agent stand as one row in the tray, with one St
     await expect(rows.locator('.chat__task-steps li')).toHaveCount(3)
     await expect(tray.getByRole('button', { name: 'Hide 3 steps' })).toBeVisible()
 
-    // One press ends the agent's work on all three: each says it was stopped, and the agent is
-    // free for the next message at once.
     await stop.click()
     await expect(tray).toHaveCount(0)
     await expect(answers(phone, 'Stopped.')).toHaveCount(3)
@@ -113,7 +96,6 @@ test('messages steering one busy agent stand as one row in the tray, with one St
     await shot('stopped')
   } finally {
     await context.close()
-    // The agent's host and listener go with the board.
     hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME

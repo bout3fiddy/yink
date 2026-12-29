@@ -1,8 +1,3 @@
-// Workspace-wide chat list (global_chats.ts): gathers every active and recent earlier chat across
-// all boards from data the client already holds (local rooms for the open chat board, plus
-// `use_latest` and `use_sessions` for every other board). Pure and bounded so the global Chats
-// dropdown and its search filter stay instant with zero extra polling.
-
 import { assert } from '../shared/assert'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { LatestEntry } from '../shared/board_latest'
@@ -56,11 +51,8 @@ export type GlobalChatsFiltered = {
 }
 
 export type GlobalChatsInput = {
-  // The board currently shown on the canvas (null on Home / project page / Settings).
   readonly screen_board: string | null
-  // The board the open chat drawer is currently connected to.
   readonly chat_board: string
-  // Local rooms and open lane for `chat_board`.
   readonly local_rooms: readonly Room[]
   readonly local_named: readonly string[]
   readonly open_lane: string | null
@@ -68,7 +60,6 @@ export type GlobalChatsInput = {
   readonly local_working: (room: Room) => boolean
   readonly local_asking: (room: Room) => boolean
   readonly local_sleeping: (room: Room) => boolean
-  // Workspace state from sessions and latest.
   readonly boards: readonly BoardSession[]
   readonly projects: readonly BoardProject[]
   readonly agents: readonly AgentNow[]
@@ -94,7 +85,6 @@ function project_chain(projects: readonly BoardProject[], board_id: string): Boa
   return chain
 }
 
-// Plain-words project path from innermost outward, e.g. "Tech in Yink dev".
 export function board_project_words(projects: readonly BoardProject[], board_id: string): string {
   const chain = project_chain(projects, board_id)
   if (chain.length === 0) return ''
@@ -102,8 +92,6 @@ export function board_project_words(projects: readonly BoardProject[], board_id:
   return `${chain[0]!.name} in ${chain[1]!.name}`
 }
 
-// Plain-words origin for a chat row: just the board name when unique, or "<Board> in <Project>"
-// when two boards share a name (e.g. "Architecture in Symbiote" vs "Architecture in Yink dev").
 export function board_origin_label(
   board_id: string,
   boards: readonly BoardSession[],
@@ -142,17 +130,12 @@ function entry_matches_chat(entry: LatestEntry, agent: AgentNow, chat: string): 
   return entry.board === agent.board && entry.chat === chat
 }
 
-// How near a chat is to the person's eye: its agent waits on them, is at work, is awake, or is
-// asleep or gone.
 function activity_rank(item: GlobalChatItem): number {
   if (item.asking) return 0
   if (item.connected !== false && item.working) return 1
   return item.sleeping || item.connected === false ? 3 : 2
 }
 
-// The most active first, on this board as on the others; among equals, news, then the latest,
-// then the order they came in. Agents at work keep that order whatever their latest: it is each
-// step they take, and rows that traded places at every step would move from under a finger.
 function sort_active(a: GlobalChatItem, b: GlobalChatItem): number {
   const rank = activity_rank(a)
   const latest = rank === 1 ? 0 : (b.at_ms ?? 0) - (a.at_ms ?? 0)
@@ -344,8 +327,6 @@ export function global_chats_build(input: GlobalChatsInput): GlobalChatsData {
   )
   const has_any_other = other_boards.length > 0 || earlier.some((item) => item.board !== chat_board)
 
-  // If the person is on a board that has no active chats while chatting with another board,
-  // offer a direct row under "On this board" so they can switch to this board in one tap.
   const start_on_screen =
     screen_board !== null &&
     screen_board !== chat_board &&

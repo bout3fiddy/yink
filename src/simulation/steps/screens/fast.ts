@@ -1,7 +1,3 @@
-// Several presses within a second or two, by whatever a person has at hand: fingers, a Pencil, the
-// keyboard and the pad beside it. Some of them are meant as a press and some are not, and what each
-// has to count for is a rule of its own: one press counts once, on what was pressed.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { type Finger, Hand, type Pointer } from '../../screen/hand'
@@ -31,7 +27,6 @@ const gap = (prng: Prng) => prng.between(gap_least_ms, gap_most_ms)
 const tap = ({ prng, page, hand, on }: Given, kind = pointer_some(page, prng)) =>
   hand.press(on, kind, brief(prng))
 
-// Another finger, the palm or the Pencil lies somewhere, best on a film, while they press.
 async function tap_beside(given: Given): Promise<void> {
   const { prng, page, hand, world } = given
   const films = [...hand.document.querySelectorAll('video')]
@@ -48,7 +43,6 @@ async function tap_beside(given: Given): Promise<void> {
   await other.up()
 }
 
-// The system takes the touch, or the page goes out of sight or loses the keyboard under it.
 async function broken_off({ world, prng, page, hand, on }: Given): Promise<void> {
   const finger = hand.finger('touch', on, hand.middle(on))
   if (!(await finger.down())) return
@@ -96,7 +90,6 @@ export async function pressed_fast(world: World, prng: Prng, page: Page): Promis
   let on = some()
   const count = prng.between(2, 7)
   for (let at = 0; at < count && on !== null && !page.program.gone; at += 1) {
-    // Mostly the same again, as people do with what does not answer at once.
     if (at > 0 && (prng.chance(0.35) || !on.isConnected)) on = some()
     if (on === null) return
     const way = pick_weighted(prng, Object.entries(ways)
@@ -112,7 +105,6 @@ const fast: Step = {
   name: 'somebody presses many times in a second', weight: 4,
   run: at_page(async (world, prng, page) => {
     await pressed_fast(world, prng, page)
-    // Nothing else touches it until it is plain what came of that.
     await settled(world, prng.chance(0.7) ? 3000 : 0)
   }),
 }

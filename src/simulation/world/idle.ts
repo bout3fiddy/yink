@@ -1,6 +1,3 @@
-// A time in which nobody does anything, for up to an hour: the pages stay open, the agents wait.
-// Nothing that was told goes away by itself then, and no program is busy.
-
 import type { Prng } from '../prng'
 import { differences, told } from './checks'
 import { of_the_program, written_by_agents } from './moves'
@@ -10,20 +7,14 @@ import type { View } from './views'
 import type { World } from './world'
 
 const minutes_max = 60
-// Until what was just begun has come to an end: an attempt that is made once more, and the agent
-// of a workflow, which leaves when its run is over.
 const before_ms = 2 * 60_000
 const waits_max = 15
-// An agent that had nothing to do for so long leaves its board by itself.
 const leaves_after_ms = 48 * 3600_000
 
-// These end when their time is over: links and codes, those at the door, and guests let in.
 const ends_by_time = [
   /^\/api\/multiplayer\/chat (changes|invites|knocks|guests)\b/,
-  // An agent whose program ended is started again by what looks after it.
   /^\/api\/status linked$/,
 ]
-// Counted by the day, the newest last: they move on at midnight.
 const by_day = [/ days( #)+$/]
 
 type Chat = { members?: { id: string }[] }
@@ -55,7 +46,6 @@ export async function idle_check(world: World, prng: Prng): Promise<void> {
   await settled(world, minutes * 60_000)
   rates.idle_end(minutes)
   if (world.agents_did > agents_did) return world.note('an agent did something by itself meanwhile')
-  // One that ended has said so.
   if (!world.serving() || world.server !== server) return
   const after = await told(world)
   if (one_left(world, before, after)) return world.note('an agent left meanwhile')

@@ -1,13 +1,9 @@
-// What is longer than the part it stands in is moved within it: by a hand, or by the page itself.
-// The page is told of each move at its next frame, as a browser tells it.
-
 import type { DomModule } from './dom'
 import type { Page } from './page'
 
 type Any = any
 const page_of = (node: Any): Page | null => node.ownerDocument?.defaultView?.__page ?? null
 
-// The part something is moved within, if there is one.
 export function scroller_of(page: Page, element: Element): Element | null {
   const look = page.look()
   for (let at = element.parentElement; at !== null; at = at.parentElement) {
@@ -16,7 +12,6 @@ export function scroller_of(page: Page, element: Element): Element | null {
   return null
 }
 
-// How high all that is in it is, whatever is seen of it.
 export function content_height(page: Page, element: Element): number {
   const own = page.window.__layout.box(element)
   if (!page.look().scrolls(element)) return own.height
@@ -52,7 +47,6 @@ export function scrolls_fill_in(dom: DomModule): void {
   }
 }
 
-// Moves something into what is seen of the part it stands in.
 export function sight_bring(page: Page, element: Element, block = 'nearest'): void {
   const part = scroller_of(page, element)
   if (part === null) return

@@ -1,9 +1,5 @@
-// What an agent is told of visuals, by a host's primer and by whiteboard-directives alike.
-
 import { visual_icon_names } from '../shared/visual_icon_names'
 
-// A visual composed in an answer, drawn in the chat from the parts of client/visual_catalog.ts.
-// visual_lesson.test.ts reads the example with the chat's own reader.
 export const visual_example =
   '{"root":"a","state":{"by":"Cost"},"elements":{"a":{"type":"Column","children":["b","c","d"]},' +
   '"b":{"type":"Choice","props":{"label":"Show","value":{"$bindState":"/by"},' +
@@ -36,8 +32,6 @@ const instructions_first = [
   visual_example,
 ]
 
-// The same, once visuals are built of smaller parts and can ask (`chat_builds`): what an agent
-// shows is then its own to design, and the questions it has are parts of what it built.
 export const build_example =
   '{"root":"a","state":{"plan":"","nights":3},"elements":{"a":{"type":"Box",' +
   '"props":{"gap":"large"},"children":["b","e","f","g"]},"b":{"type":"Grid",' +
@@ -104,7 +98,6 @@ const instructions_build = [
   build_example,
 ]
 
-// An agent offers to start another where a piece of work belongs (`starts`).
 export const start_instructions = [
   'You can start an agent on any board, in any project, with a part of a visual in your answer:',
   'Start {board,title,task,agent?,model?,effort?}, one for each piece of work. Offer it as soon as',
@@ -125,7 +118,6 @@ export const start_instructions = [
 export const visual_instructions = (builds: boolean) =>
   builds ? instructions_build : instructions_first
 
-// Held to a budget, as the rest of what an agent reads is.
 export const visual_chars_max = 2_900
 export const build_chars_max = 5_400
 export const start_chars_max = 1_300

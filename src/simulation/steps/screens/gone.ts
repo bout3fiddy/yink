@@ -1,7 +1,3 @@
-// A thing changes under the finger. For each kind of thing that has a row on the page, another
-// page of the same person ends it, names it anew or does whatever its row offers, just while a
-// finger is on it here, or while what it opened stands open. The same with shapes on a board.
-
 import { pick } from '../../outside/chance'
 import type { Finger } from '../../screen/finger'
 import { Hand } from '../../screen/hand'
@@ -32,12 +28,10 @@ const ends = /^(cancel|close|dismiss|not now|keep)\b/i
 
 const marks_in = (text: string): string[] => [...new Set(text.match(/zq[0-9a-z]{8}/g) ?? [])]
 
-// A part of the page that is about one thing: it has a name of its own, and something to press.
 export type Row = { readonly box: Element; readonly kind: string; readonly mark: string }
 const row_like = 'li,[role="listitem"],[role="row"],[role="option"],[role="menuitem"]'
 const classed = (one: Element | null) => one?.getAttribute('class')?.split(' ')[0] ?? ''
 
-// The row it is in: one of several alike, or itself where it stands alone.
 function row_around(one: Element): Element {
   const named = one.closest(row_like)
   if (named !== null) return named
@@ -93,12 +87,10 @@ class Both {
 
 const kind_of = ({ device }: Page) => device.touch ? 'touch' : 'mouse'
 
-// There somebody presses something of its row, and what comes of that, down to the last yes.
 export async function row_done(
   world: World, prng: Prng, other: Hand, row: Row,
 ): Promise<string[]> {
   const done: string[] = []
-  // It may stand in a new row by now.
   const box = row.box.isConnected ? row.box
     : rows_of(other).find(({ kind, mark }) => kind === row.kind && mark === row.mark)?.box ?? null
   for (let deep = 0; deep < deep_max && other.there; deep += 1) {
@@ -107,7 +99,6 @@ export async function row_done(
     const from: Element | null = deep === 0 ? box : front ?? menu
     if (from === null) break
     const all = within(other, from).filter((one) => !ends.test(one.textContent ?? ''))
-    // What opens more is what the rest is behind.
     const more = all.filter((one) => one.hasAttribute('aria-haspopup'))
     const some = deep === 0 && more.length > 0 && prng.chance(0.6) ? more : all
     if (some.length === 0) break
@@ -127,7 +118,6 @@ export async function row_done(
   return done
 }
 
-// What becomes of it, or of one that stands in the same list, while the finger is on it.
 async function changes(it: Both, there: Row, mine: string[]): Promise<string[]> {
   const { world, prng, made } = it
   const its = made.find(({ mark }) => mark === there.mark)
@@ -169,7 +159,6 @@ async function row_tried(it: Both, row: Row, there: Row): Promise<void> {
   await settled(world, 800)
   if (it.gone) return
   const has = await things_told(world)
-  // What was pressed led to another board than the one its row is about.
   const led = board_of(page)
   const before = led === null || led === at ? undefined : had.get(`board ${led}`)
   if (before !== undefined && !was.includes(led!) && !mine.some((mark) => before.includes(mark))) {
@@ -187,7 +176,6 @@ async function row_tried(it: Both, row: Row, there: Row): Promise<void> {
   await new Keys(hand).key('Escape')
 }
 
-// What a shape is, apart from where it stands among the others.
 const plain = ({ index: _, ...rest }: RecordLike & { index?: unknown }) => rest
 
 async function shape_tried(it: Both, pen: Pen, one: Element): Promise<void> {
@@ -204,7 +192,6 @@ async function shape_tried(it: Both, pen: Pen, one: Element): Promise<void> {
   const what = pick(prng, ['taken away', 'moved', 'locked', 'moved to a group'] as const)
   const put = what === 'taken away' ? [] : what === 'moved to a group' ? grouped(pen, record)
     : [{ ...record, ...(what === 'locked' ? { isLocked: true } : { x: Number(record.x) + 77 }) }]
-  // The page may move it on meanwhile, so that it need not be as it was put.
   pen.draw(put, what === 'taken away' ? with_ties(all, id) : [])
   await until(world, () => pen.settled, came_ms)
   const due = board_shapes(pen)
@@ -222,7 +209,6 @@ async function shape_tried(it: Both, pen: Pen, one: Element): Promise<void> {
   }
   const near = new Set([id, ...[...due.values()].filter(({ parentId, fromId, toId }) =>
     [parentId, fromId, toId].includes(id)).flatMap((each) => [each.id, String(each.fromId)])])
-  // A group of one is no group: what was in it stands by itself then. A locked one stays, empty.
   const lone = (group: unknown) => due.get(String(group))?.type === 'group' &&
     [...now.values()].filter(({ parentId }) => parentId === group).length < 2
   for (const [other, before] of due) {
@@ -257,12 +243,10 @@ const grouped = (_: Pen, record: RecordLike): RecordLike[] => {
   return [group, { ...record, parentId: group.id, x: 0, y: 0 }, beside]
 }
 
-// What leads to other rows: a list that is folded, another tab, another place.
 export const ways_on = '[aria-expanded="false"],[role="tab"][aria-selected="false"],.rail__place,' +
   '.rail-toggle,.chat-toggle__button,.todo__tab,.home__settings,.settings__row'
 const switches = '[role="radio"],[role="switch"],[aria-pressed],[aria-checked]'
 
-// Both pages are taken there, by the same thing on each.
 async function goes_on(it: Both): Promise<void> {
   const { world, prng, page, hand, other } = it
   const ways = (one: Hand) => one.pressables().filter((each) =>

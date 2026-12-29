@@ -1,11 +1,3 @@
-// The `/api/workflows` route, behind the flag `workflows`. GET reads the workflows and their
-// runs, held with `?since=<version>` until they change, or with `?after=<seq>` the board event
-// stream past a cursor. POST adds a workflow, changes one (its words, its schedule, or the
-// schedule on or off), removes one, plays one, stops a run, or says one is done. An agent, by its
-// board binding, writes and plays its own board's workflows only, and a run it plays is named as
-// its; the person may do any. A workflow's model and level are only those this computer's agents
-// offer now.
-
 import { effort_valid } from '../shared/agent_models'
 import { assert, AssertionError } from '../shared/assert'
 import { member_id_valid } from '../shared/board_member'
@@ -118,7 +110,6 @@ async function workflows_get(
   return json_no_store(read)
 }
 
-// Held, like the to-dos, while the version named is the one there is.
 async function workflows_list(
   request: Request,
   url: URL,
@@ -177,9 +168,6 @@ function change_response(change: WorkflowChange, board: string | null): Response
 const date_read = (value: unknown) =>
   value === undefined || value === null ? null : schedule_date_valid(value) ? value : undefined
 
-// A schedule as asked: its days and times of day, its window's first and last days (each may be
-// left out), whether it runs until it is done in place of a last day, and whether it is on (on
-// when left out). Undefined when malformed.
 export function schedule_read(value: unknown): ScheduleAsked | undefined {
   const t = value as Record<string, unknown> | null
 
@@ -211,11 +199,8 @@ export function schedule_read(value: unknown): ScheduleAsked | undefined {
   return { days: days_sorted, ...schedule_times(minutes), from, until, on, ...(done && { done }) }
 }
 
-// The person, or an agent by its board and its name.
 type Asker = { readonly board: string | null; readonly who: string | null }
 
-// The words and schedule an add or a change asks for, and a schedule switched on or off; a
-// refusal for any malformed. Left out, a change keeps it, and an add has no schedule.
 function fields_read(input: Record<string, unknown>, adding: boolean) {
   const name = input.name === undefined && !adding ? undefined : workflow_name_clean(input.name)
   const recipe =
@@ -247,9 +232,6 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
   return { ...words, schedule, scheduled: scheduled as boolean | undefined }
 }
 
-// The model and level asked: an agent of this computer's (or the first that offers the model),
-// a model it offers and a level that model offers. Null is refused: a workflow always has a
-// model. Left out, a change keeps it, and an add takes the default.
 async function thinking_read(
   request: Request,
   value: unknown,
@@ -288,7 +270,6 @@ async function thinking_read(
   return offered
 }
 
-// One fallback model and level, or null to switch fallback off. Left out, a change keeps it.
 async function fallback_read(
   request: Request,
   value: unknown,
@@ -366,8 +347,6 @@ function post_run(input: Record<string, unknown>, asker: Asker, registry: BoardR
 
 const named_actions = ['remove', 'play', 'change', 'chat', 'done']
 
-// A chat begun from the workflow's panel, by the id of the agent that began it: its host says so
-// as it joins, while it is on the workflow's board.
 function post_chat(
   workflow: Workflow,
   chat: unknown,
@@ -386,7 +365,6 @@ function post_chat(
   return change_response(kept, board)
 }
 
-// The agent says the workflow's work is done, and why, in a line.
 function post_done(
   workflow: Workflow,
   why: unknown,

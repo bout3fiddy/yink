@@ -1,7 +1,3 @@
-// A press on the picture of Home, before the app behind it is running (home_snapshot.ts). It is
-// held, and given to the app once Home is the app's own: the two stand alike, so the same place
-// holds the same thing. Only the last press counts, as a person presses again what did nothing.
-
 import {
   button_tap_click,
   contact_touch_note,
@@ -20,7 +16,6 @@ type Press = {
   readonly recover: number | null
 }
 
-// Longer than this after it was made, a press would be a surprise.
 const press_held_ms = 3000
 const ghost_click_ms = 500
 
@@ -144,9 +139,6 @@ function non_touch_pointer(event: PointerEvent): boolean {
   return event.pointerType === 'mouse' || event.pointerType === 'pen'
 }
 
-// iPad Safari emits stylus TouchEvents alongside pen PointerEvents for Apple Pencil. Ignore
-// purely stylus TouchEvents so they never clear a non-touch click marker; any direct finger
-// touch in the event still clears it.
 function stylus_only_touch(event: Event): boolean {
   const changed = (event as TouchEvent).changedTouches
   if (!changed || changed.length === 0) return false
@@ -224,8 +216,6 @@ export function home_press_hold(): void {
     event.preventDefault()
     event.stopPropagation()
     const at_ms = performance.now()
-    // A delayed touch recovery fires its own detail-0 click: never consume a pending non-touch
-    // marker or overwrite a newer held press, and hold it only if nothing else is waiting.
     const recovery_serial = touch_recovery_clicking()
     if (recovery_serial !== null) {
       if (held !== null && held.recover === null) return
@@ -236,8 +226,6 @@ export function home_press_hold(): void {
       return
     }
     const from_mouse = mouse.take()
-    // A keyboard activation carries (0, 0): record the focused control and its viewport box so
-    // replay hits the live control even after React replaces the cached Home markup.
     if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) {
       const target = keyboard_target(event)
       held =
@@ -246,8 +234,6 @@ export function home_press_hold(): void {
           : { at: element_center(target), target, at_ms, pointer: false, recover: null }
       return
     }
-    // Only touch replays use button_tap_click: mouse and Pencil clicks held by cached Home must
-    // not cancel an unrelated pending touch recovery.
     held = {
       at: { x: event.clientX, y: event.clientY },
       target: null,

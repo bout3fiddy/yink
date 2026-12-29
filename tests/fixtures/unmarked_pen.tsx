@@ -1,4 +1,3 @@
-// Pre-cutover wire behavior for the stale-client journey. No generation parameter is sent.
 import { useSync } from '@tldraw/sync'
 import { createRoot } from 'react-dom/client'
 import { Tldraw, type TLAssetStore } from 'tldraw'

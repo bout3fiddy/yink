@@ -1,7 +1,3 @@
-// What the sync socket puts on the wire. A board's opening message holds every record, so a
-// large board's is sent deflated, or gzipped as one binary message to a page that asked;
-// small messages, as a pen stroke's are, go as they are.
-
 import { segments_free } from '../shared/ink_points'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -27,7 +23,6 @@ let registry: BoardRegistry
 let board: Board
 let server: Awaited<ReturnType<typeof server_start>>
 
-// The pinned sync library's protocol, as the other raw-socket tests name it.
 const sync_protocol_version = 8
 
 const connect = JSON.stringify({
@@ -37,7 +32,6 @@ const connect = JSON.stringify({
   protocolVersion: sync_protocol_version,
   schema: createTLSchema().serialize(),
 })
-// As the test pen connects: a registry made for a test has no generation to name.
 const sync = (page: string) =>
   `/sync?role=stage&sessionId=${page}&session=${board_default_id}`
 
@@ -74,7 +68,6 @@ test('a small board opens with its message as it is', async () => {
 test('a large board opens with its message deflated, for a page that can read it', async () => {
   const port = server.port as number
 
-  // Eighty strokes of eighty points: more than the bound, and not one repeated byte run.
   for (let i = 0; i < 80; i++) {
     const id = `shape:stroke${i}`
     await test_pen_draw(port, id, () => board.shapes().length > i, board_default_id, stroke(id, i))
@@ -90,7 +83,6 @@ test('a large board opens with its message deflated, for a page that can read it
   expect(deflated.frames[0]!.compressed).toBe(true)
   expect(deflated.frames[0]!.bytes).toBeLessThan(plain.frames[0]!.bytes / 2)
 
-  // Gzipped whether or not the socket deflates: the direct line and the handshake server do not.
   for (const deflate of [false, true]) {
     const zipped = await wire_frames(port, sync('zipped') + '&gzip=1', connect, 1, deflate)
     expect(zipped.frames[0]).toMatchObject({ binary: true, compressed: false })
@@ -114,7 +106,6 @@ test('a page that asked for gzip is sent large messages gzipped, and all else as
   expect(sent[1]![1]).toBe(false)
   expect(gunzipSync(sent[1]![0] as Uint8Array).toString('utf8')).toBe(large)
 
-  // Past what a page will inflate it goes as text, deflated where the socket agreed.
   const huge = 'x'.repeat(gzip_message_bytes_max + 1)
   socket_minimal(socket).send(huge)
   expect(sent[2]).toEqual([huge, true])

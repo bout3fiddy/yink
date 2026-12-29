@@ -46,8 +46,6 @@ fn finish(sums: &mut [Sum], area: u64, out: &mut Vec<[u8; 4]>) {
     }
 }
 
-// One row of partial sums. A pixel straddling a boundary contributes to both sides.
-// Sum of weights is width * height, hence each color sum <= 255^2 * 2^25 < 2^41.
 pub fn average(job: &Job, raw: &mut [u8]) -> Result<Vec<[u8; 4]>> {
     assert_eq!(raw.len(), job.stride() * job.height);
     let across: Vec<_> = Axis::new(job.width, job.target).collect();

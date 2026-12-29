@@ -77,7 +77,6 @@ test('keyboard activation on replaced snapshot markup replays at the focused con
       const press = new Event('click', { bubbles: true, cancelable: true })
       Object.assign(press, { clientX: 0, clientY: 0, detail: 0 })
       page.dispatchEvent(press)
-      // React mounts and replaces the snapshot DOM node before home_press_give runs.
       stale.isConnected = false
       home_press_give()
     },
@@ -107,7 +106,6 @@ test('connected keyboard activation clicks directly and unfocused clicks do noth
       page.dispatchEvent(press)
       home_press_give()
 
-      // No focused control at (0, 0) must not click whatever sits at the viewport origin.
       doc.activeElement = doc.body
       home_press_hold()
       const body_press = new Event('click', { bubbles: true, cancelable: true })

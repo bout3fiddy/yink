@@ -1,8 +1,3 @@
-// The colours of code in the chat. Goal: keywords, strings, literals and comments are told
-// apart in the languages listed, an unknown language is all ink, and the tokens always join
-// back to exactly the code written. Method: the design's examples, edge cases per grammar, and
-// seeded random code for every grammar.
-
 import { expect, test } from 'bun:test'
 import { code_tokens, type CodeToken } from './chat_code'
 

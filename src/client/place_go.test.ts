@@ -144,7 +144,6 @@ test('a chat place on another page publishes follow_page_turned', async () => {
   follow_hub.enable(true)
   try {
     renderToStaticMarkup(createElement(Harness))
-    // Same-page and hidden off-page links do not publish a page turn.
     expect(go({ ids: ['shape:hidden'] })).toBe('no_shape')
     expect(go({ ids: ['shape:same'] })).toBe('went')
     await Promise.resolve()

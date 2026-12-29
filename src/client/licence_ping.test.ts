@@ -1,6 +1,3 @@
-// Found in review: an evaluation key makes tldraw report the page's address, pairing code and
-// all, to its CDN, where a reader of its logs could pair within ten minutes.
-
 import { expect, test } from 'bun:test'
 import { licence_ping_install, ping_cleaned } from './licence_ping'
 
@@ -27,7 +24,6 @@ test('the licence report names the page, but never its pairing code', async () =
   expect(sent.searchParams.get('url')).toBe(page.split('?')[0]!)
   expect(sent.searchParams.get('license_type')).toBe('evaluation')
   expect(asked[0]).not.toContain(code)
-  // The page's own requests are left as they are.
   expect(asked[1]).toBe(`/api/status?device=${code}`)
 })
 

@@ -78,8 +78,6 @@ test('what the sheet showed last is saved once, however its Done went', async ()
   expect(await used('hold_fail')).toBe('weekdays')
 }, 60_000)
 
-// One panel puts away a schedule whose write is held and then fails, while a panel of the same
-// workflow saves another: the retired panel's retry must not answer over the save made after it.
 test('a retired panel does not put its schedule over one saved after it', async () => {
   const env = browser_install()
   const proto = Object.getPrototypeOf(env.doc.createElement('DIV')) as Record<string, unknown>
@@ -413,8 +411,6 @@ function press_back(root: ReturnType<typeof createRoot>) {
   return act(async () => found.at(-1)!())
 }
 
-// A person whose Done is still unanswered puts the sheet away, and the same workflow's When sheet
-// is later left with those settings: the retired panel's queued Back save must not answer again.
 test('a queued Back save from a retired panel yields to a save begun after it', async () => {
   const env = browser_install()
   stub(env)

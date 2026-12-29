@@ -1,5 +1,3 @@
-/* System diagrams (src/docs/diagram.ts), in the board's paper and ink. Sizes are in units of a
-   960-wide canvas. */
 .diagram { container-type: inline-size; margin: 8px 0 40px; max-width: 1100px }
 .diagram figcaption { margin-bottom: 18px }
 .diagram figcaption strong { display: block; font: 600 clamp(19px, 2.4cqw, 24px)/1.3 var(--sans);
@@ -39,14 +37,12 @@
 .d-foot { margin: 16px 0 0; padding: 12px 16px; border-radius: 12px; background: var(--blotter);
   color: var(--body); font: 400 clamp(13px, 1.45cqw, 15px)/1.6 var(--sans) }
 
-/* a diagram settles in as it comes into view, its parts a moment after one another */
 .js .diagram .d-slot, .js .diagram .d-lines, .js .diagram .d-says { transition: opacity 500ms var(--ease),
   translate 600ms var(--ease); transition-delay: calc(var(--i, 0) * 50ms + 100ms) }
 .js .diagram:not(.in) .d-slot { opacity: 0; translate: 0 10px }
 .js .diagram:not(.in) .d-lines, .js .diagram:not(.in) .d-says { opacity: 0 }
 .js .diagram .d-lines, .js .diagram .d-says { transition-delay: 450ms }
 
-/* too narrow to read as a drawing: the same parts in a column */
 @container (max-width: 699px) {
   .d-canvas { aspect-ratio: auto !important; display: flex; flex-direction: column; gap: 14px }
   .d-zone { position: static; display: flex; flex-direction: column; gap: 10px; padding: 10px;

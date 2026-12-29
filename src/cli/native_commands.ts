@@ -1,8 +1,3 @@
-// What a host runs against the shared scene of a native board: read every record with the
-// hash of its bytes, and write one edit that the board applies whole or not at all. An edit may
-// change any record, the person's own strokes included, from the bytes the host read. The
-// person's Undo on the iPad takes an edit back as one step; the host has no undo of its own.
-
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -51,7 +46,6 @@ export type SceneRead = {
   view_controls: unknown
 }
 
-// The whole scene as the board holds it now, or why it could not be read.
 export async function scene_fetch(port: number, binding: Binding): Promise<SceneRead | Outcome> {
   const route = `${whiteboard_path}${native_route_scene}?${board_query(binding.session)}`
   const answer = await api_request(port, route, null, binding_headers(binding))
@@ -87,7 +81,6 @@ export async function native_scene(
 
   if ('kind' in whole) return whole
 
-  // Only an area needs the page geometry and tldraw's stroke decoder.
   const scene = options.area === undefined ? whole
     : (await import('./whiteboard_map')).scene_part(whole, options.area, options.page)
 
@@ -121,8 +114,6 @@ export async function native_scene(
 
 const scene_page = (scene: SceneRead) => scene.records.find((r) => r.typeName === 'page')?.id
 
-// An edit is read from its file, or from the command's own input when the file is "-", so an
-// edit is written and applied in one step.
 function edit_read(file: string) {
   assert(file !== '', 'an edit is read from somewhere')
   return file === '-'
@@ -152,9 +143,6 @@ export async function native_edit(port: number, binding: Binding, options: Optio
     return usage('The edit file is one JSON object.')
   }
 
-  // Without a request id, the file's own bytes name the request: running the same file again
-  // is a retry, answered from the board's journal and never applied twice.
-  // An edit says only the lists it uses: the board is sent all three.
   const lists = { adds: [], updates: [], deletes: [] }
   const fields: Record<string, unknown> = { ...lists, ...(value as Record<string, unknown>) }
   const request_id = fields.request_id ?? `file-${digest(read.bytes)}`
@@ -163,8 +151,6 @@ export async function native_edit(port: number, binding: Binding, options: Optio
     return usage('request_id is 8 to 64 letters, digits, - or _.')
   }
 
-  // A dry run is the same edit, decided by the board against the scene as it stands, and
-  // not written: its request id is not used up.
   const dry = options.dry_run === true
   const body = JSON.stringify({ ...fields, request_id, ...(dry && { dry_run: true }) })
   const route = `${whiteboard_path}${native_route_edit}?${board_query(binding.session)}`
@@ -189,7 +175,6 @@ export async function native_edit(port: number, binding: Binding, options: Optio
     })
   }
 
-  // A board started before it said hashes and the next base answers without them.
   const next = base_sequence === undefined ? {} : { hashes, base_sequence }
   const data = { session, result, sequence, minted, request_id, ...next }
   const human =
@@ -201,7 +186,6 @@ export async function native_edit(port: number, binding: Binding, options: Optio
   return success(`edit_${String(result)}`, human, String(sequence ?? ''), data)
 }
 
-// The hash of each record an edit put, by id, and the base for the next edit; or neither.
 function next_valid(hashes: unknown, base_sequence: unknown): boolean {
   if (hashes === undefined && base_sequence === undefined) return true
 
@@ -213,8 +197,6 @@ function next_valid(hashes: unknown, base_sequence: unknown): boolean {
   return valid && entries.length <= scene_operations_max
 }
 
-// Hand the board a PNG to keep. What comes back names it, with an image shape of it at its
-// own size for the edit that places it.
 export async function native_picture(port: number, binding: Binding, options: Options) {
   if (!options.file) return usage('Name the picture with --file <picture.png>.', picture_help)
 
@@ -254,7 +236,6 @@ export async function native_picture(port: number, binding: Binding, options: Op
   return success('picture_kept', human, String(asset_id), data)
 }
 
-// An image shape of a picture at its own size, for the adds of an edit.
 function picture_shape(asset_id: string, width: number, height: number, page: string) {
   assert(picture_hash_of(asset_id) !== null, 'the shape names a kept picture')
   assert(page_id_pattern.test(page), 'the shape goes on a page')
@@ -298,11 +279,6 @@ function scene_path(
   return file
 }
 
-// Each read of a scene writes a file of it, and a busy board wrote hundreds a day. A scene is
-// kept while an agent may still be building an edit from it, and the newest always; the files
-// of boards that wrote nothing for days go too, an hour apart at most. So do pictures an agent
-// had rendered, a day after, and the logs of agent hosts, a week after their last line once
-// their hosts have ended: one of each is left by every render and every start of a host.
 export const scene_kept_ms = 30 * 60_000
 export const outputs_kept_ms = 2 * 24 * 3_600_000
 export const render_kept_ms = 24 * 3_600_000
@@ -387,7 +363,6 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
           try {
             folder_use([board, 'native'], (held) => prune_held(held, now))
           } catch {
-            // Link or missing native folder: leave it alone.
           }
         }
       }
@@ -399,9 +374,6 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   if (swept && agents !== null) agent_logs_prune(agents, now)
 }
 
-// The pictures a render left in a board's folder of outputs, a day after each was made, and, in the
-// folder just written to, its older scenes. False when there is no such folder, or a link is in its
-// place, the board's, or sessions: that leads to files that are not ours to remove.
 function native_prune(directory: string, now_ms: number, written?: string): boolean {
   assert(path.isAbsolute(directory), 'outputs are pruned by their full path')
   const board = path.dirname(directory)
@@ -434,7 +406,6 @@ function prune_held(held: string, now_ms: number, written?: string): void {
   }
 }
 
-// The newest finished scene, by when it was made: that one is kept whatever its age.
 function scene_newest(held: string, names: readonly string[]): string | undefined {
   const finished = /^scene-\d+-\d+\.json$/u
   let newest: string | undefined
@@ -451,9 +422,6 @@ function scene_newest(held: string, names: readonly string[]): string | undefine
   return newest
 }
 
-// The log of each agent host, `<board>-<pid>.log`, a week after its last line, once that host
-// has ended: a host that runs on keeps its log, however quiet. A link in its place, or in its
-// parent's, leads to files that are not ours to remove.
 function agent_logs_prune(directory: string, now_ms: number): void {
   assert(path.isAbsolute(directory), 'agent logs are pruned by their full path')
   const parent = path.dirname(directory)
@@ -462,7 +430,6 @@ function agent_logs_prune(directory: string, now_ms: number): void {
   try {
     folder_use(folders, (held) => agent_logs_held(held, now_ms))
   } catch {
-    // Missing folder, or a link in its path: leave it alone.
   }
 }
 
@@ -481,8 +448,6 @@ function agent_logs_held(held: string, now_ms: number): void {
   }
 }
 
-// Whether a process of this id runs, as far as this computer says: one that runs as another
-// user counts too.
 function process_running(pid: number): boolean {
   assert(Number.isSafeInteger(pid), 'a process is named by its id')
 
@@ -494,7 +459,6 @@ function process_running(pid: number): boolean {
   }
 }
 
-// The names in a folder, as many as a prune looks at, or none when there is no such folder.
 function names_read(directory: string): string[] {
   try {
     return fs.readdirSync(directory).slice(0, 10_000)
@@ -511,7 +475,6 @@ function mtime_ms(file: string): number {
   }
 }
 
-// When anything in a board's folder last changed: the folder or one of its own.
 function newest_ms(directory: string): number {
   let newest = mtime_ms(directory)
 
@@ -520,7 +483,6 @@ function newest_ms(directory: string): number {
       newest = Math.max(newest, mtime_ms(path.join(directory, entry)))
     }
   } catch {
-    // Gone already.
   }
 
   return newest
@@ -541,7 +503,6 @@ function usage(message: string, help = edit_help): Outcome {
   return failure('usage_error', message, { action: 'fix_usage', command: help })
 }
 
-// The board's own code and sentence, with the next step for the ones a host can act on.
 export function refusal(answer: ApiAnswer, help: string): Outcome {
   if (answer.kind === 'unreachable') {
     return failure(
@@ -566,7 +527,6 @@ export function refusal(answer: ApiAnswer, help: string): Outcome {
   const found = refusal_found(answer.body, reason)
   const missing = Array.isArray(found.missing) && found.missing.length > 0
 
-  // Records a delete would leave behind are named with their hashes: delete them as well.
   if (missing || !['conflict', 'diverged', 'replay_expired', 'invalid_base'].includes(known)) {
     const next = { action: 'fix_usage', command: help } as const
     const exit_code = missing ? exit_codes.conflict : exit_codes.failure
@@ -578,8 +538,6 @@ export function refusal(answer: ApiAnswer, help: string): Outcome {
   return failure(known, `${sentence}${detail}`, next, exit_codes.conflict, found)
 }
 
-// What a refusal found, for an agent to act on: the reason the room gave, the first conflicts,
-// and each record a delete would leave behind with its hash.
 function refusal_found(body: Record<string, unknown>, reason: string | null) {
   const found: Record<string, unknown> = {}
 
@@ -596,8 +554,6 @@ function refusal_found(body: Record<string, unknown>, reason: string | null) {
   return found
 }
 
-// The first few conflicts, each as the record and the reason: enough to read the scene again
-// and know what moved.
 function conflicts_named(value: unknown): string[] {
   if (!Array.isArray(value)) return []
 

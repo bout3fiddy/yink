@@ -1,10 +1,3 @@
-// The handshake server: <label>.yink.app, one for each Mac, at a long random label listed
-// nowhere. A Mac keeps one connection open to its handshake server; a visitor's requests and live
-// connections cross it as frames (relay_frames.ts). What may cross is decided in handshake_core.ts;
-// this is only Cloudflare's part: the Worker in front, and one Durable Object per handshake server,
-// which sleeps between messages so an idle Mac costs nothing. Deploy: wrangler deploy -c
-// src/relay/wrangler.jsonc
-
 import { time_real, type Time } from '../shared/time'
 import type { App } from '../shared/app_pack'
 import {
@@ -25,7 +18,6 @@ import type { HandshakeAction, MacState, Refusal } from './handshake_core'
 export const handshake_label_pattern = /^[a-km-np-z2-9]{26}$/
 
 type Env = AppEnv & {
-  // DOORS and Door keep their names: the deployed Worker and its stored objects are known by them.
   readonly DOORS: DurableObjectNamespace
   readonly NAMES: { get(key: string): Promise<string | null> }
   readonly ZONE_NAME: string
@@ -59,24 +51,16 @@ export default {
       })
     }
 
-    // A visitor with neither a device's cookie nor a code is turned away here, as the handshake
-    // server would turn it away, without waking any handshake server: a flood of strangers costs no
-    // handshake server anything.
     const shown = cookie_read(request.headers.get('cookie'), device_cookie) !== null
     const code =
       (request.method === 'GET' || request.method === 'HEAD') &&
       /^[0-9a-f]{32}$/.test(url.searchParams.get('device') ?? '')
     if (!shown && !code) return refusal(nothing_here)
 
-    // Browsers count every address under yink.app one site, so a page of another handshake
-    // server sends this handshake server's cookie with what it fetches. Only the handshake server's
-    // own page, or a navigation to it, comes in. A browser too old to say where it was sent from is
-    // let in.
     const site = request.headers.get('sec-fetch-site')
     const navigates = request.headers.get('sec-fetch-mode') === 'navigate'
     if ((site === 'same-site' || site === 'cross-site') && !navigates) return refusal(nothing_here)
 
-    // The handshake server's own words go only from here to the Durable Object: never a visitor's.
     const headers = new Headers(request.headers)
     for (const name of [...headers.keys()]) if (name.startsWith('x-relay-')) headers.delete(name)
     headers.set('x-relay-origin', origin)
@@ -85,16 +69,13 @@ export default {
   },
 }
 
-// Whether this secret is the one the phone book gave out with the label. Only its digest is kept.
 async function handshake_owned(env: Env, label: string, secret: string): Promise<boolean> {
-  // The key keeps its old name: the phone book writes it, and the deployed Worker reads it.
   const stored = await env.NAMES.get(`door:${label}`)
   if (stored === null) return false
   const entry = JSON.parse(stored) as { secret_sha256?: unknown }
   return typeof entry.secret_sha256 === 'string' && entry.secret_sha256 === (await sha256(secret))
 }
 
-// The Mac's answer as it reaches a visitor: its head, or, for a page, its word on the device.
 type Answer =
   | { status: number; headers: [string, string][] }
   | { page: { status: number; cookie: string | null } }
@@ -109,7 +90,6 @@ type Pending = {
 
 const accept_wait_ms = 15_000
 
-// Kept as Door: the deployed Worker and its stored objects are known by this name (wrangler.jsonc).
 export class Door {
   private core: HandshakeCore | null = null
   private origin: string | null = null
@@ -127,8 +107,6 @@ export class Door {
     private readonly time: Time = time_real,
   ) {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
-    // Read what survives without a Mac socket before anything else runs, so a woken handshake
-    // server restores its sockets and advances its stream-id epoch without any device list.
     void ctx.blockConcurrencyWhile(async () => {
       const origin = await ctx.storage.get<string>('origin')
       const macs = this.ctx.getWebSockets('mac')
@@ -143,8 +121,6 @@ export class Door {
     })
   }
 
-  // getWebSockets also returns sockets waiting for the peer to acknowledge close().
-  // They cannot send, and a replaced Mac must no longer speak for this connection.
   private open_sockets(tag?: string): WebSocket[] {
     return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === WebSocket.OPEN)
   }
@@ -159,8 +135,6 @@ export class Door {
     if (macs.length > 0 && state === null) {
       for (const ws of macs) close_safely(ws, 1012, 'Handshake server updated.')
     }
-    // A visitor's socket that closed while the handshake server slept is restored too: its close,
-    // still to come, tells the Mac the stream ended.
     const owners = new Map<number, WebSocket>()
     const partial = new Set<number>()
     for (const ws of this.ctx.getWebSockets()) {
@@ -191,8 +165,6 @@ export class Door {
     if (origin === null) return Promise.resolve(refusal(nothing_here))
     const url = new URL(request.url)
 
-    // A handshake server is kept only once its Mac has called it: a label no Mac owns keeps
-    // nothing.
     if (url.hostname === 'handshake.internal' && url.pathname === '/mac') {
       return this.mac_request(origin)
     }
@@ -244,15 +216,12 @@ export class Door {
     return pack instanceof Response ? pack : app_file(pack, file, head)
   }
 
-  // The build the Mac runs, as the handshake server keeps it, or the answer to give without it.
   private async pack(app: App) {
     const pack = await app_pack(this.env, app.id, this.time.elapsed_ms()).catch(() => undefined)
     if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
     return pack ?? refusal({ status: 503, words: build_unknown })
   }
 
-  // What a visitor sees of a page: the app's own, if the Mac said the device may see it. A device
-  // the Mac paired keeps its cookie even when there is no page to show it.
   private async page_shown(answer: { status: number; cookie: string | null }, head: boolean) {
     if (answer.status === 403) return pair_first()
     if (answer.status !== 200) {
@@ -289,10 +258,7 @@ export class Door {
       if (head === null) return refusal({ status: 503, words: 'The computer could not answer.' })
       if ('page' in head) return this.page_shown(head.page, request.method === 'HEAD')
       const headers = new Headers(head.headers)
-      // Whatever the Mac says: no other address under tldraw-sync.com frames a handshake server's
-      // pages.
       for (const [name, value] of Object.entries(handshake_headers)) headers.set(name, value)
-      // A browser too old to say how it asks may be opening it as a page: it is given it to keep.
       if (!request.headers.has('sec-fetch-dest')) headers.set('content-disposition', 'attachment')
       const encoded = headers.has('content-encoding')
       const nothing = head.status === 204 || head.status === 205 || head.status === 304
@@ -364,7 +330,6 @@ export class Door {
 
     if (this.ctx.getTags(ws).includes('mac')) {
       if (this.direct_seen && !this.direct_kept) await this.direct_save()
-      // Only the Mac's current connection ending ends its streams; a replaced one says nothing.
       if (this.open_sockets('mac').some((other) => other !== ws)) return
       return this.act(core.mac_closed())
     }
@@ -477,8 +442,6 @@ export class Door {
     }
   }
 
-  // Kept on the Mac's socket so waking knows its build and advances its stream-id epoch.
-  // If state cannot be persisted, close the Mac so the next wake cannot reuse an epoch.
   private mac_keep(core: HandshakeCore, state: MacState): void {
     this.direct_seen ||= state.app?.direct === true
     const macs = this.open_sockets('mac')
@@ -493,7 +456,6 @@ export class Door {
     }
   }
 
-  // The Mac's word on a page: the visitor's answer is the handshake server's own (page_shown).
   private page_one(id: number, page: { status: number; cookie: string | null }): void {
     const p = this.pending.get(id)
     this.pending.delete(id)
@@ -502,7 +464,6 @@ export class Door {
     void p.writer.close().catch(() => undefined)
   }
 
-  // A finished write returns credit to the same visitor only.
   private piece(core: HandshakeCore, id: number, bytes: Uint8Array): void {
     const p = this.pending.get(id)
     if (p?.reply.phase !== 'streaming') return
@@ -516,7 +477,6 @@ export class Door {
     )
   }
 
-  // The next piece of a visitor's body, no larger than a frame carries.
   private async pull(id: number): Promise<void> {
     const p = this.pending.get(id)
     if (p === undefined) return
@@ -618,8 +578,6 @@ function refusal(r: Refusal): Response {
 const page_failed = 'The computer could not open this page.'
 const fetch_failed = 'The handshake server could not fetch the app. Try again in a moment.'
 
-// Whether the browser opens this as a page of its own, or in a frame, rather than fetching it for
-// a page. A browser too old to say is taken at its word as fetching.
 function navigation(headers: Headers): boolean {
   const mode = headers.get('sec-fetch-mode')
   const dest = headers.get('sec-fetch-dest')
@@ -632,7 +590,6 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-// The few parts of Cloudflare's runtime used here, so the project's type check reads this file.
 declare global {
   interface DurableObjectNamespace {
     idFromName(name: string): unknown
@@ -658,9 +615,7 @@ declare global {
     webSocket?: WebSocket
     encodeBody?: 'automatic' | 'manual'
   }
-  // eslint-disable-next-line no-var
   var WebSocketPair: { new (): { 0: WebSocket; 1: WebSocket } }
-  // eslint-disable-next-line no-var
   var WebSocketRequestResponsePair: {
     new (request: string, response: string): WebSocketRequestResponsePair
   }

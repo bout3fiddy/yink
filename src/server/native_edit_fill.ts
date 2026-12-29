@@ -1,15 +1,3 @@
-// What an agent's edit leaves out, filled in as tldraw makes a record: the base fields from the
-// schema's own record types, a shape's or binding's props from its util's default props, the
-// page as a shape's parent when the scene has one page, a place above everything on that parent,
-// a line's points keyed by fractional index, and a new page's place above every page and the
-// time it was started, as the board's own New page gives it. An update names only what it
-// changes: the rest is kept from the record it names, and its props merge one level deep. Its
-// meta is replaced whole when given, so a key can be taken out of it.
-//
-// The planner fills a request after hashing it, so a retry is matched against what was sent,
-// not against defaults a later tldraw might change. A record still incomplete is refused by the
-// room, which names the field.
-
 import { createTLSchema } from '@tldraw/tlschema'
 import { time_real, type Time } from '../shared/time'
 import { assert } from '../shared/assert'
@@ -19,9 +7,7 @@ import { scene_operations_max, type SceneRequest, type SceneUpdate } from './nat
 type Json = Record<string, unknown>
 
 export type EditDefaults = {
-  // Fresh default props for a shape or binding type, or null for a type tldraw does not make.
   readonly props: (type_name: string, type: string) => Json | null
-  // `count` fractional index keys above `below`, in order.
   readonly indices_above: (below: string | null, count: number) => readonly string[]
   readonly now_ms: () => number
 }
@@ -35,16 +21,12 @@ const schema = createTLSchema()
 type ShapeDefaults = Omit<EditDefaults, 'now_ms'>
 let defaults_loading: Promise<ShapeDefaults> | null = null
 
-// tldraw's shape utils come with its editor, a module the CLI never needs and that takes a few
-// hundred milliseconds to load: the board loads it when the first edit arrives.
 export async function edit_defaults_load(time: Time = time_real): Promise<EditDefaults> {
   defaults_loading ??= import('tldraw').then(edit_defaults_of)
   return { ...await defaults_loading, now_ms: () => time.now_ms() }
 }
 
 function edit_defaults_of(tldraw: typeof import('tldraw')): ShapeDefaults {
-  // Default props read nothing from the editor. A util that tried would throw here, rather
-  // than fill a record from a stand-in.
   const editor = new Proxy({}, {
     get: () => {
       throw new Error('default props read no editor')
@@ -52,7 +34,6 @@ function edit_defaults_of(tldraw: typeof import('tldraw')): ShapeDefaults {
   }) as never
   const utils = new Map<string, { getDefaultProps(): object }>()
 
-  // A group is the editor's own shape; the rest are tldraw's.
   const shapes = [...tldraw.coreShapes, ...tldraw.defaultShapeUtils]
 
   for (const Util of shapes) utils.set(`shape:${Util.type}`, new Util(editor))
@@ -73,8 +54,6 @@ function edit_defaults_of(tldraw: typeof import('tldraw')): ShapeDefaults {
   }
 }
 
-// Without defaults, as for a caller that sends whole records, only what the schema itself
-// gives is filled: props and places left out stay out.
 export function edit_filled(
   view: RoomView,
   request: SceneRequest,
@@ -106,10 +85,7 @@ export function edit_filled(
 }
 
 type RoomPlaces = {
-  // The scene's page, when it has exactly one.
   readonly page: string | null
-  // The highest index on each parent: the room's, then each add's in the order given. Pages,
-  // which have no parent, are under `pages_top`.
   readonly tops: Map<string, string>
 }
 
@@ -140,7 +116,6 @@ function room_places(view: RoomView): RoomPlaces {
   return { page: pages.length === 1 ? pages[0]! : null, tops }
 }
 
-// The schema's base fields and the util's props, under what the agent gave.
 function add_based(record: SceneRecord, defaults: EditDefaults | null): SceneRecord {
   assert(['shape', 'binding', 'page'].includes(record.typeName), 'a scene record')
 
@@ -163,7 +138,6 @@ function add_based(record: SceneRecord, defaults: EditDefaults | null): SceneRec
   return points_keyed({ ...base, ...record, ...(props !== undefined && { props }) }, defaults)
 }
 
-// The page when the scene has one, and a place above everything already on the parent.
 function shape_placed(
   record: SceneRecord,
   room: RoomPlaces,
@@ -185,7 +159,6 @@ function shape_placed(
   return { ...record, parentId: parent, ...(index !== undefined && { index }) }
 }
 
-// A new page goes above every page, as the board's own New page puts it: the newest.
 function page_placed(
   record: SceneRecord,
   room: RoomPlaces,
@@ -203,8 +176,6 @@ function page_placed(
   return { ...record, ...(index !== undefined && { index }) }
 }
 
-// What an update leaves out is kept from the record it names. When that record is gone the
-// update stays as given, and the planner refuses it as missing.
 function update_merged(view: RoomView, record: SceneRecord): SceneRecord {
   assert(['shape', 'binding', 'page'].includes(record.typeName), 'a scene record')
 
@@ -214,7 +185,6 @@ function update_merged(view: RoomView, record: SceneRecord): SceneRecord {
 
   assert(base.id === record.id, 'the room names each record by its id')
 
-  // A page has no props: only its name changes.
   if (record.typeName === 'page') return { ...base, ...record }
 
   const given = record['props']
@@ -222,7 +192,6 @@ function update_merged(view: RoomView, record: SceneRecord): SceneRecord {
   return { ...base, ...record, props }
 }
 
-// A line's points given as a list of {x, y}, keyed by index as tldraw keeps them.
 function points_keyed(record: SceneRecord, defaults: EditDefaults | null): SceneRecord {
   assert(typeof record.id === 'string', 'a record is named')
 
@@ -242,8 +211,6 @@ function points_keyed(record: SceneRecord, defaults: EditDefaults | null): Scene
   return { ...record, props: { ...props, points: keyed } }
 }
 
-// Props given over props kept, one level deep. Props that are not an object are left as given,
-// for the schema to refuse.
 const merged = (kept: unknown, given: unknown) =>
   plain(kept) && plain(given) ? { ...kept, ...given } : given
 

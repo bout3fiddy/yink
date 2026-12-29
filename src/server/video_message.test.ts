@@ -1,7 +1,3 @@
-// A video is sent ahead of its message as the file itself, kept under its hash only when it
-// arrives whole in a known container, named by a message, handed only to the member that
-// message reached, and let go when the request ends or when no message came for it in a day.
-
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -27,7 +23,6 @@ import { whiteboard_route } from './http_whiteboard'
 import { wake_frame } from './local_wake'
 import { disk_open, session_storage } from './storage'
 
-// The first bytes of each container, then picture the board never looks at.
 const iso = (brand: string, seed: number, length = 4096) =>
   Buffer.concat([Buffer.from(`\0\0\0\x18ftyp${brand}`, 'latin1'), Buffer.alloc(length, seed)])
 const mp4 = (seed: number, length?: number) => iso('isom', seed, length)
@@ -113,7 +108,6 @@ test('a video arrives whole, is named by its hash, and is told by its first byte
     expect(video_container(new Uint8Array(bytes))).toBe(type)
   }
 
-  // Not a video, or not a size a video may be: refused, and nothing is left behind.
   const refused = [
     [await film(Buffer.from('not a video, only words and words'), 'video/mp4'), 415],
     [await film(mp4(1), 'image/png'), 415],
@@ -182,7 +176,6 @@ test('a message names a kept video; only its agent may have it, until it is answ
   const video = { session, ...kept, seconds: 2.5 }
   expect(video_ref_valid(video, session)).toBe(true)
 
-  // A video the board does not hold, or holds otherwise, is refused: nothing is queued.
   const other = { ...video, sha256: sha(mp4(5)), bytes: mp4(5).length }
   expect((await send(message(other, 7))).status).toBe(409)
   expect((await send(message({ ...video, type: 'video/webm' }, 8))).status).toBe(409)
@@ -199,7 +192,6 @@ test('a message names a kept video; only its agent may have it, until it is answ
     409,
   )
 
-  // Not yet delivered, it is nobody's. Delivered, it is its member's, and only theirs.
   expect((await hosted(sent.id)).status).toBe(404)
   const event = room().events.stream_next(new Set())!
   expect(event.id).toBe(sent.id)
@@ -223,7 +215,6 @@ test('a message names a kept video; only its agent may have it, until it is answ
   const second = { owner: add.member.id, token: registry.credential(key, session, add.member.id) }
   expect((await hosted(sent.id, second)).status).toBe(404)
 
-  // Answered, the video goes with it, bytes and all.
   room().event_ack(sent.id, 'received')
   room().event_ack(sent.id, 'updated', 'The hinge sticks at two seconds.')
   expect((await hosted(sent.id)).status).toBe(404)
@@ -261,7 +252,6 @@ test('a video no message named is swept after a day; one an open request names s
   expect(left.sort()).toEqual([named.sha256, sha(mp4(9)), sha(mp4(10))].sort())
   expect(left).not.toContain(unsent.sha256)
 
-  // Opened again a day on, the board lets go of what nothing names.
   registry.close()
   days(1.1)
   const reopened = BoardRegistry.open(env)
@@ -273,7 +263,6 @@ test('a video no message named is swept after a day; one an open request names s
 test('a board holds a bounded amount of video, counting what is still arriving', async () => {
   const { film, disk, registry, days, env } = setup()
 
-  // A video nearly as large as all a board keeps, sent a moment ago, stands in the way.
   const files = disk.video_files.bind(disk)
   const remove = disk.video_remove.bind(disk)
   const modified_ms = env.time.now_ms()
@@ -286,12 +275,10 @@ test('a board holds a bounded amount of video, counting what is still arriving',
   expect((await full.json()).code).toBe('videos_full')
   expect(filled).toBe(true)
 
-  // Once it has waited its day with nothing naming it, it is let go to make room.
   days(1.1)
   expect((await film(mp4(12, 2048))).status).toBe(200)
   expect(filled).toBe(false)
 
-  // Four arrive at once at most; a fifth is asked to wait.
   const held: ReadableStreamDefaultController<Uint8Array>[] = []
   const slow = () =>
     film(
@@ -370,7 +357,6 @@ test('on disk a video is written as it comes, renamed whole, and goes with its b
     const kept = await disk.video_blob(sha(bytes))
     expect(Buffer.from(await kept!.arrayBuffer()).equals(bytes)).toBe(true)
 
-    // One thrown away leaves nothing; nor does a link or a stranger's file count as a video.
     const thrown = await disk.video_upload(0)
     await thrown.write(bytes.subarray(0, 10))
     await thrown.discard()

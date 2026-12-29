@@ -1,5 +1,3 @@
-// Roads.tla, from the page's line_meet to DirectPeers.meet and DirectPeers.more.
-// Only the clock, the two RTC implementations and the delivery of HTTP replies are ours.
 import { afterEach, expect, test } from 'bun:test'
 import { candidates_max, DirectPeers, type Candidate, type Rtc } from '../server/direct'
 import { PartsJoiner } from '../shared/line_parts'
@@ -132,7 +130,6 @@ class Meeting {
     for (const one of all) this.peer.onicecandidate?.({ candidate: { ...one, toJSON: () => one } })
   }
 
-  // Move to the next requested wake, so a change of retry delay cannot mask a lost frame.
   async next() {
     await tick()
     const next_ms = Math.min(...this.waits.map((one) => one.at))

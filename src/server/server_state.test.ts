@@ -1,14 +1,9 @@
-// The claim a board makes on its data directory, which keeps a second board off it.
-
 import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { server_state_claim, server_state_read, server_state_release } from './server_state'
 
-// In Docker every board is process 1, so a board killed there leaves a claim naming the next
-// board's own number. It used to be taken for a live holder and fail an assertion, so a
-// container that restarted after a crash crashed again, for ever.
 test('a claim left under this process number is stale, and a live holder keeps its own', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-claim-'))
   const file = path.join(directory, 'server.json')
@@ -38,8 +33,6 @@ const { port_any } = await import('../cli/board_process')
 
 const main = path.resolve(import.meta.dir, '..', 'cli', 'main.ts')
 const keeper_dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-claim-parent-'))
-// A paused process stays out of the tests' own group: as another one there ends, macOS hangs up on
-// the whole group, and on GitHub the runner is in it.
 const keeper = spawn(process.execPath, [main, 'serve', '--port', '7359'], {
   env: { ...process.env, BOARD_DATA_DIR: keeper_dir }, stdio: 'ignore', detached: true })
 keeper.unref(); keeper.kill('SIGSTOP')

@@ -14,7 +14,6 @@ const settled = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve()
 }
 
-// A computer whose streams the test speaks on, each let go of when the page's request ends.
 function streams() {
   const open: { say: (text: string) => void; end: () => void; gone: () => boolean }[] = []
   globalThis.fetch = (async (_path: string, init: RequestInit) => {
@@ -24,7 +23,6 @@ function streams() {
       try {
         speak.error(init.signal!.reason)
       } catch {
-        // Ended already.
       }
     })
     open.push({
@@ -66,7 +64,6 @@ test('a stream that ends or falls silent is asked for again, until it is let go'
   await settled()
   expect(open).toHaveLength(2)
 
-  // One that still speaks is kept. One a tablet slept through is not.
   jest.advanceTimersByTime(15_000)
   open[1]!.say(': ping\n\n')
   await settled()

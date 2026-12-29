@@ -1,9 +1,3 @@
-// A long range of a file is seen through a window: so many lines at a time, on a card as
-// tall as those lines. One finger on the block scrolls its lines and the canvas stays put;
-// the Pencil still draws across it; two fingers still move the canvas; the wheel over it on
-// the Mac scrolls it, and at its end the canvas again. Where a window is belongs to each
-// screen: the board keeps every line and never hears of a scroll.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,7 +5,6 @@ import { canvas_editor, canvas_only } from './canvas_editor'
 import { stroke } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 type Held = { id: string; type: string; meta: unknown; props: { richText: unknown } }
@@ -25,7 +18,6 @@ const blocks = (page: Page) => page.locator('.board-block' + canvas_only)
 const shown = (page: Page) => page.locator('.board-block__window' + canvas_only)
 const title = (page: Page) => shown(page).locator('..').locator('.board-block__title')
 
-// One finger, or two a hand's width apart, down at `from` and dragged by `by` in steps.
 async function finger_drag(page: Page, from: Point, by: Point, fingers = 1) {
   const cdp = await page.context().newCDPSession(page)
   const at = (step: number) =>
@@ -42,19 +34,15 @@ async function finger_drag(page: Page, from: Point, by: Point, fingers = 1) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step) })
     }
 
-    // Held still before it lifts, so the lines stay where the finger left them.
     await page.waitForTimeout(140)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 
-    // The canvas ends a pinch on its next frame, and takes no Pencil until it has.
     await page.waitForTimeout(120)
   } finally {
     await cdp.detach()
   }
 }
 
-// What the canvas makes of the windowed block: its box on the screen, how tall one line is
-// there, and where the camera is.
 async function seen(page: Page) {
   const editor = await canvas_editor(page)
   return editor.evaluate((editor) => {
@@ -78,8 +66,6 @@ async function seen(page: Page) {
   })
 }
 
-// How far the painted line `number` lies from where the canvas's box says that row is, when
-// it is row `row` of the window, and the same for its number in the gutter.
 async function row_off(page: Page, number: number, row: number): Promise<number> {
   const box = await seen(page)
   return shown(page).evaluate(
@@ -117,8 +103,6 @@ const source = (count: number) =>
 const few_lines = ['// Few enough lines to be shown whole.', 'export const few = 12', '', 'few']
 const short = few_lines.join('\n')
 
-// The windowed block at its own size, its corner at one place on the screen, clear of the
-// tools and with room under it.
 async function settled(page: Page) {
   const editor = await canvas_editor(page)
   await editor.evaluate((editor) => {
@@ -153,8 +137,6 @@ test('a long block is seen through a window that a finger and the wheel scroll',
       await expect(shown(page)).toHaveAttribute('data-above', 'false')
       await expect(shown(page)).toHaveAttribute('data-below', 'true')
 
-      // The canvas takes the block to be as tall as its window, not as its sixty lines, and
-      // the card is painted on that box.
       const box = await seen(page)
       expect(box.line).toBeCloseTo(18 * 1.35 * 0.75, 0)
       expect(box.height).toBeCloseTo(24 * box.line, 5)
@@ -164,12 +146,9 @@ test('a long block is seen through a window that a finger and the wheel scroll',
       await expect.poll(() => row_off(page, 1, 0)).toBeLessThan(0.75)
       await expect.poll(() => row_off(page, 24, 23)).toBeLessThan(0.75)
 
-      // Only the lines in and near the window are painted, and the canvas lays out none of
-      // its own under them.
       expect(await shown(page).locator('.board-block__paint > p').count()).toBeLessThan(62)
       await expect(page.locator('.board-block__stock')).toHaveCount(1)
 
-      // A block that fits is as it always was: all its lines, and the canvas's own beneath.
       const whole = blocks(page).filter({ hasText: 'few.ts, lines 1–4' })
       await expect(whole.locator('.board-block__window')).toHaveCount(0)
       await expect(whole.locator('.board-block__paint > p')).toHaveCount(4)
@@ -178,8 +157,6 @@ test('a long block is seen through a window that a finger and the wheel scroll',
 
     await shot_checked(ipad, 'pad_top.png')
 
-    // One finger dragged up the block scrolls its lines by as far as it went, and the
-    // canvas stays where it was.
     const before = await seen(ipad)
     const middle = { x: before.left + before.width / 2, y: before.top + before.height / 2 }
     await finger_drag(ipad, middle, { x: 0, y: -10 * before.line })
@@ -190,11 +167,8 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     expect((await seen(ipad)).camera).toBe(before.camera)
     await shot_checked(ipad, 'pad_middle.png')
 
-    // The other screen's window is its own.
     await expect(title(stage)).toHaveText('long.ts, lines 1–24 of 60')
 
-    // A finger off the block scrolls nothing. Beside the Pencil one finger does not move the
-    // canvas either, as before; two fingers do, off the block and over it.
     const off = { x: middle.x, y: before.top + before.height + 160 }
     expect(off.y).toBeLessThan(1100)
     await finger_drag(ipad, off, { x: 0, y: -120 })
@@ -207,19 +181,16 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     const back = await seen(ipad)
     await expect(title(ipad)).toHaveText('long.ts, lines 11–34 of 60')
 
-    // The Pencil draws across the block, and scrolls nothing.
     expect(back.draws).toBe(0)
     await stroke(ipad, { x: back.left + 40, y: back.top + 80 }, { x: 60, y: 50 })
     await expect.poll(async () => (await seen(ipad)).draws).toBe(1)
     await expect(title(ipad)).toHaveText('long.ts, lines 11–34 of 60')
     expect((await seen(ipad)).camera).toBe(back.camera)
 
-    // A finger beside the Pencil is the hand that holds it: for a moment it moves nothing.
     await finger_drag(ipad, { x: middle.x, y: back.top + 200 }, { x: 0, y: -100 })
     await expect(title(ipad)).toHaveText('long.ts, lines 11–34 of 60')
     await ipad.waitForTimeout(1600)
 
-    // The window stops at the last line, however far the finger goes, and at the first.
     const hold = { x: middle.x, y: back.top + back.height - 30 }
     await finger_drag(ipad, hold, { x: 0, y: -400 })
     await finger_drag(ipad, hold, { x: 0, y: -400 })
@@ -233,8 +204,6 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     await finger_drag(ipad, { ...hold, y: back.top + 30 }, { x: 0, y: 2000 })
     await expect(title(ipad)).toHaveText('long.ts, lines 1–24 of 60')
 
-    // Being edited, the block is all its lines and the canvas's own words again; after, it is
-    // its window once more.
     const pad = await canvas_editor(ipad)
     await finger_drag(ipad, hold, { x: 0, y: -5 * back.line })
     await expect(title(ipad)).toHaveText('long.ts, lines 6–29 of 60')
@@ -256,15 +225,12 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     await stage_scrolls(stage)
     await shot_checked(stage, 'stage_end.png')
 
-    // The board keeps every line as plain text, and no scroll was ever written to it.
     const kept = (await held(origin, session)).find((shape) => shape.id === block.shape)!
     expect(kept.meta).toEqual({ block: { language: 'ts', label: 'long.ts', first: 1, rows: 24 } })
     const paragraphs = (kept.props.richText as { content: { type: string }[] }).content
     expect(paragraphs.map((paragraph) => paragraph.type)).toEqual(Array(60).fill('paragraph'))
     expect(JSON.stringify(kept)).not.toContain('"marks"')
 
-    // The picture an agent fetches shows the window from its first line, on the bounds the
-    // canvas has for it: as tall as the board's shapes, not as sixty lines.
     const png = await fetch(`${origin}/api/drawing.png?session=${session}`)
     expect(png.status).toBe(200)
     const bytes = Buffer.from(await png.arrayBuffer())
@@ -280,8 +246,6 @@ test('a long block is seen through a window that a finger and the wheel scroll',
   })
 })
 
-// On the Mac the wheel over the block scrolls it, a swipe that reaches its end stays with it,
-// and the next one moves the canvas as before. With the focus, the keys scroll it too.
 async function stage_scrolls(stage: Page) {
   const box = await seen(stage)
   await stage.mouse.move(box.left + box.width / 2, box.top + box.height / 2)
@@ -299,7 +263,6 @@ async function stage_scrolls(stage: Page) {
   await expect.poll(async () => (await seen(stage)).camera).not.toBe(box.camera)
   await expect(title(stage)).toHaveText('long.ts, lines 37–60 of 60')
 
-  // Off the block the wheel is the canvas's, and scrolls no window.
   await stage.waitForTimeout(400)
   const moved = await seen(stage)
   await stage.mouse.move(moved.left + moved.width / 2, moved.top + moved.height + 150)
@@ -318,8 +281,6 @@ async function stage_scrolls(stage: Page) {
   await expect(title(stage)).toHaveText('long.ts, lines 37–60 of 60')
 }
 
-// A file of a thousand lines is one block. A finger scrolls it to its last line, and only the
-// lines near the window are ever painted.
 test('a thousand lines are one block that scrolls to its last line', async ({
   browser,
   shared_board,
@@ -332,7 +293,6 @@ test('a thousand lines are one block that scrolls to its last line', async ({
     await expect(title(ipad)).toHaveText('long.ts, lines 1–24 of 1000')
     await settled(ipad)
 
-    // Each drag is most of the height of the screen, and the window follows it line for line.
     const box = await seen(ipad)
     const from = { x: box.left + box.width / 2, y: box.top + box.height - 20 }
 
@@ -349,12 +309,10 @@ test('a thousand lines are one block that scrolls to its last line', async ({
     expect((await seen(ipad)).camera).toBe(box.camera)
     await shot_checked(ipad, 'pad_thousand_end.png')
 
-    // Every line is coloured, the last as the first: the tokenizer reads a block whole.
     const final = shown(ipad).locator('.board-block__paint > p').filter({ hasText: 'line_1000 ' })
     await expect(final.locator('.chat-code__keyword')).toHaveCount(2)
     await expect(final.locator('.chat-code__comment')).toHaveCount(1)
 
-    // The board keeps the thousand lines in the one shape.
     const kept = (await held(origin, session)).find((shape) => shape.id === block.shape)!
     expect((kept.props.richText as { content: unknown[] }).content.length).toBe(1000)
     expect((await held(origin, session)).length).toBe(1)
@@ -367,8 +325,6 @@ const wide = (count: number) =>
     (_, index) => `export const wide_${index + 1} = [${'"a long string of words", '.repeat(8)}]`,
   ).join('\n')
 
-// The most a block holds: two thousand lines, or as many long ones as fit one record. Past
-// that the command refuses with the lines that do fit, and the board takes those.
 test('the longest blocks are shown, scroll smoothly, and more is refused', async ({
   browser,
   shared_board,
@@ -391,7 +347,6 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
     const shown_ms = Date.now() - began
     await settled(stage)
 
-    // What a frame of scrolling costs on the Mac, wheeled some lines a frame to the end.
     const box = await seen(stage)
     const frames = await stage.evaluate(
       async ({ x, y }) => {
@@ -417,11 +372,9 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
     test.info().annotations.push({ type: 'cost', description: cost })
     console.log('block cost', cost)
 
-    // The usual frame, not the worst: the stage also pictures the board once after a change.
     expect(frames.median_ms).toBeLessThan(34)
     await shot_checked(stage, 'stage_longest_end.png')
 
-    // Lines too long for one record are refused with those that fit, and those are a block.
     const long = path.join(work, 'wide.ts')
     fs.writeFileSync(long, wide(1800))
     const refused = bound('show', '--file', long)

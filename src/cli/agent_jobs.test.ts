@@ -4,7 +4,7 @@ import { child_job_heartbeat, live_child_job_details, live_child_jobs } from './
 describe('live_child_jobs', () => {
   test('ignores startup MCP helpers and git fsmonitor while catching background jobs', () => {
     const now_ms = 10_000_000
-    const started_ms = now_ms - 3600_000 // engine started 1h ago
+    const started_ms = now_ms - 3600_000
     const listed = [
       '40418 40417 01:00:00 claude -p --input-format stream-json',
       '40429 40418 00:59:58 /Users/x/.paper/bin/paper mcp',

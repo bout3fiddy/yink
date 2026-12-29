@@ -1,7 +1,3 @@
-// What a page does with the board's gzipped messages: hands each on whole and in the order it
-// came, refuses one that will not inflate or inflates past its bound, and never holds more than
-// the bound while it finds out.
-
 import { expect, test } from 'bun:test'
 import { gzipSync } from 'node:zlib'
 import { gzip_inflate, type GzipBounds } from './sync_inbox'
@@ -29,7 +25,6 @@ test('a gzipped message inflates to its text, and one past its bound is refused'
 })
 
 test('a small message that would inflate to gigabytes is refused before it does', async () => {
-  // 64 MiB of one byte is 64 KiB gzipped. Stop well before its end.
   const bomb = new Uint8Array(gzipSync(Buffer.alloc(2 * gzip_message_bytes_max), { level: 9 }))
   expect(bomb.byteLength).toBeLessThan(128 * 1024)
   const before = process.memoryUsage().rss
@@ -52,14 +47,12 @@ test('a message cut short, damaged, not gzip or not UTF-8 is refused', async () 
 
 type Event = { kind: string; data?: unknown; code?: number }
 
-// Small, so a test reaches them quickly.
 const bounds: GzipBounds = {
   message_bytes_max: 64_000,
   connection_bytes_max: 200_000,
   waiting_max: 8,
 }
 
-// A browser's socket, played by hand.
 function raw_made() {
   return {
     readyState: 0,
@@ -77,7 +70,6 @@ function raw_made() {
   }
 }
 
-// A socket, and the sync library's handlers on the GzipSocket that reads it.
 function socket_made() {
   const raw = raw_made()
   const socket = new GzipSocket(raw as RawSocket, bounds)
@@ -91,8 +83,6 @@ function socket_made() {
   return { raw, socket, told, fire, say }
 }
 
-// The first binary message starts a drain. Await that exact operation, including
-// cancellation. Under load it can finish after a fixed delay has already elapsed.
 test('every message is told in the order it came, a text one at once', async () => {
   const { raw, told, fire, say } = socket_made()
   expect(raw.binaryType).toBe('arraybuffer')
@@ -131,7 +121,6 @@ test('a refused message ends the connection, and nothing after it is told', asyn
 test('a connection inflates no more than its bound over its life', async () => {
   const { raw, told, fire, say } = socket_made()
   fire.onopen!({})
-  // Each just under a message's bound: the connection's bound is reached partway.
   const each = Buffer.alloc(bounds.message_bytes_max - 64, 0x20)
   const message = buffer(new Uint8Array(gzipSync(each)))
   const fits = Math.floor(bounds.connection_bytes_max / each.byteLength)
@@ -205,8 +194,6 @@ test('leaving a board interrupts a pending inflate', async () => {
   expect(await pending).toHaveProperty('refused')
 })
 
-// A direct line and a native socket must expose the same bytes to the one decoder.
-// Tiny budgets exercise the actual adapter, without a 512 MiB test.
 test('a direct line cannot consume the connection budget ahead of the decoder', async () => {
   const { line_fixture, tick } = await import('./direct_line_fixture')
   const { line, lives, say, close_live } = line_fixture()

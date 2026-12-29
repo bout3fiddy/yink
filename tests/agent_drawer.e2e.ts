@@ -1,8 +1,3 @@
-// Even an older installation with both desk and drawer configured must deliver every request
-// to the chosen agent. Only the agent may hand work to a drawer. A spare can draw in parallel.
-//
-// Run: bun run build && npx playwright test tests/agent_drawer.e2e.ts
-
 import { expect, test } from './journey'
 import { hosts_stop } from './agent_processes'
 import fs from 'node:fs'
@@ -63,7 +58,6 @@ test('the agent gets every message and can delegate drawings', async ({ browser 
       await expect(answers(page, 'You said: ' + words)).toBeVisible({ timeout: joined_ms })
     }
 
-    // A follow-up steers the same turn while the agent is busy.
     await field(page).fill('busy: build it')
     await send_button(page).click()
     await expect(page.getByText('Build it').first()).toBeVisible({ timeout: joined_ms })
@@ -73,18 +67,15 @@ test('the agent gets every message and can delegate drawings', async ({ browser 
       timeout: joined_ms,
     })
 
-    // The agent hands its drawer a drawing of its own through the port beside its binding.
     const held = fs.readdirSync(path.join(root, 'agents'))
     const binding = held.find((name) => name.endsWith('.binding'))
     expect(binding).toBeDefined()
     expect(held).toContain(`${binding}.drawer`)
     const file = path.join(root, 'agents', binding!)
-    // Not waited on, the drawing is handed over at once and said on the board when done.
     const handed = command(root, 'whiteboard-draw', '--binding', file, '--message', 'a big map')
     expect(handed).toMatchObject({ status: 'success', code: 'handed' })
     await expect(messages(page).getByText('Drew: a big map')).toBeVisible({ timeout: joined_ms })
 
-    // Waited on, the command answers with what the drawer drew, or why it gave the job back.
     const wait = ['--wait', '30']
     const draw = ['whiteboard-draw', '--binding', file, ...wait, '--message']
     const drawn = command(root, ...draw, 'three cards')
@@ -94,13 +85,9 @@ test('the agent gets every message and can delegate drawings', async ({ browser 
       code: 'handed_up',
       answer: 'it needs thought.',
     })
-    // Not waited on and given back, the agent is told so in a turn of the host's own, and its
-    // answer is said on the board: the host once dropped it, as no request on the board was in
-    // that turn.
     const back = ['--binding', file, '--message', 'handup: the route']
     expect(command(root, 'whiteboard-draw', ...back)).toMatchObject({ code: 'handed' })
     await expect(messages(page).getByText('Drew it myself.')).toBeVisible({ timeout: joined_ms })
-    // The drawer's one step: an edit of adds alone, written on the command's input.
     const scene = command(root, 'whiteboard-scene', '--binding', file)
     const card = { id: 'shape:new-a', type: 'geo', x: 0, y: 0, props: { w: 200, h: 80 } }
     const edit = JSON.stringify({ base_sequence: scene.base_sequence, adds: [card] })
@@ -109,10 +96,6 @@ test('the agent gets every message and can delegate drawings', async ({ browser 
     const run = spawnSync(process.env.BUN ?? 'bun', argv, { input: edit, env, encoding: 'utf8' })
     expect(JSON.parse(run.stdout)).toMatchObject({ status: 'success', code: 'edit_written' })
 
-    // While the drawer is on a long drawing, another job gets a spare drawer
-    // of its own, is answered first, and the spare is gone once it has drawn.
-    // Every program of this board's agent names the root in its arguments: the spare is one
-    // more of them while it draws, and none stays behind.
     const programs = () => {
       const listed = spawnSync('pgrep', ['-f', root], { encoding: 'utf8' })
       return listed.stdout.split('\n').filter((line) => line.trim() !== '').length
@@ -138,7 +121,6 @@ test('the agent gets every message and can delegate drawings', async ({ browser 
     expect(refused).toMatchObject({ status: 'failure', code: 'no_drawer' })
   } finally {
     await context.close()
-    // The agent's host and listener go with the board.
     hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME

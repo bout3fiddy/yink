@@ -1,7 +1,3 @@
-// What differs between Bun and Node, in one place. Yink runs on either: Node where the
-// person has it, else Bun. Only this folder asks which; everywhere else uses what both run,
-// mostly Node's own modules, which Bun implements too.
-
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -26,8 +22,6 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-// The program's path as the shell would run it, or null: a name is looked for on PATH, a path
-// is taken as it is. Either must be an executable file.
 export function which(program: string, search = process.env.PATH ?? ''): string | null {
   assert(program.length > 0, 'a program has a name')
   const candidates = program.includes('/')
@@ -39,13 +33,11 @@ export function which(program: string, search = process.env.PATH ?? ''): string 
       fs.accessSync(candidate, fs.constants.X_OK)
       if (fs.statSync(candidate).isFile()) return candidate
     } catch {
-      // Not here, or not runnable.
     }
   }
   return null
 }
 
-// A program run to its end, with what it printed.
 export function run_sync(
   command: readonly string[],
   options: { cwd?: string; timeout_ms?: number } = {},
@@ -87,8 +79,6 @@ export function process_arguments(pid: number): string[] | null {
   return args.length > 0 ? args : null
 }
 
-// A UUIDv7: the time in its first twelve digits, then random. Keys agents send carry one, and
-// the board reads their age from it.
 export function uuid_v7(now_ms = Date.now()): string {
   assert(Number.isInteger(now_ms) && now_ms >= 0 && now_ms < 2 ** 48, 'a time in 48 bits')
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -104,26 +94,21 @@ export function toml_parse(text: string): Record<string, unknown> {
   return toml_read(text) as Record<string, unknown>
 }
 
-// The checksum every saved board carries: Bun's own where it runs, the same bits otherwise.
 export function wyhash(bytes: Uint8Array): bigint {
   return bun === undefined ? wyhash_portable(bytes) : BigInt(bun.hash.wyhash(bytes))
 }
 
-// A file to be sent as it is read, never held whole.
 export async function file_blob(file: string): Promise<Blob> {
   assert(path.isAbsolute(file), 'a file is named by its whole path')
   return bun === undefined ? fs.openAsBlob(file) : bun.file(file)
 }
 
-// The parent this process has now, not when it began: Bun's process.ppid keeps the first, so on
-// a Mac Bun asks the system itself. Linux reads it from /proc on either runtime.
 export function parent_reader(): { read: () => number; close: () => void } | null {
   if (bun === undefined && process.platform !== 'linux') {
     return { read: () => process.ppid, close: () => {} }
   }
 
   if (bun !== undefined && process.platform === 'darwin') {
-    // Asked for by a name the bundle for Node does not follow, as only Bun has it.
     const ffi_name = 'bun:ffi'
     const ffi = createRequire(import.meta.url)(ffi_name) as typeof import('bun:ffi')
     const libc = ffi.dlopen('/usr/lib/libSystem.B.dylib', {
@@ -135,8 +120,6 @@ export function parent_reader(): { read: () => number; close: () => void } | nul
   return null
 }
 
-// The type of a file the page is built of, by its ending, as Bun names them: the app's own, as the
-// handshake server names them too, and the compressed copies beside them.
 const types: Readonly<Record<string, string>> = {
   ...app_types,
   '.br': 'application/octet-stream',

@@ -1,6 +1,4 @@
-// Microphone, voice messages and talking while drawing. See README.md for the event and state conventions.
 export const voice = {
-  // Microphone permission and opening
   V01: {
     source: 'src/client/voice_record.ts',
     initial: 'checking',
@@ -13,7 +11,6 @@ export const voice = {
       released: {},
     },
   },
-  // Warm microphone ownership
   V02: {
     source: 'src/client/voice_record.ts',
     initial: 'cold',
@@ -25,7 +22,6 @@ export const voice = {
       releasing: { complete: 'cold' },
     },
   },
-  // Silence diagnosis
   V03: {
     source: 'src/client/voice_heard.ts',
     initial: 'watching',
@@ -37,7 +33,6 @@ export const voice = {
       closed: { late: 'closed' },
     },
   },
-  // Voice button and asynchronous start
   V04: {
     source: 'src/client/chat_voice.tsx',
     initial: 'idle',
@@ -50,7 +45,6 @@ export const voice = {
       finishing: { ready: 'idle' },
     },
   },
-  // Recorder stop and draft creation
   V05: {
     source: 'src/client/voice_record.ts',
     initial: 'idle',
@@ -63,7 +57,6 @@ export const voice = {
       draft: {},
     },
   },
-  // Early voice prefetch
   V06: {
     source: 'src/client/voice_record.ts',
     initial: 'empty',
@@ -74,7 +67,6 @@ export const voice = {
       broken: {},
     },
   },
-  // Talk capture and input ownership
   V07: {
     source: 'src/client/talk_take.ts',
     initial: 'eligible',
@@ -86,7 +78,6 @@ export const voice = {
       idle: {},
     },
   },
-  // Linking speech to marks
   V08: {
     source: 'src/client/talk_take.ts',
     initial: 'clear',
@@ -98,7 +89,6 @@ export const voice = {
       destination: {},
     },
   },
-  // Phrase recorder handoff
   V09: {
     source: 'src/client/talk_take.ts',
     initial: 'recording',
@@ -112,7 +102,6 @@ export const voice = {
       sent: {},
     },
   },
-  // Take upload and final stop
   V10: {
     source: 'src/client/talk_take.ts',
     initial: 'recording',
@@ -131,7 +120,6 @@ export const voice = {
       stopped: {},
     },
   },
-  // Host take and phrase durability
   V11: {
     source: 'src/server/board_takes.ts',
     initial: 'open',
@@ -150,7 +138,6 @@ export const voice = {
       heard: {},
     },
   },
-  // Provisional versus final transcript
   V12: {
     source: 'src/server/board_takes.ts',
     initial: 'empty',
@@ -162,7 +149,6 @@ export const voice = {
       final: {},
     },
   },
-  // Held take and chat attachment
   V13: {
     source: 'src/client/talk_take.ts',
     initial: 'live',
@@ -174,7 +160,6 @@ export const voice = {
       released: {},
     },
   },
-  // Transcript copied into an event
   V14: {
     source: 'src/server/board.ts',
     initial: 'submitted',
@@ -185,7 +170,6 @@ export const voice = {
       resolved: {},
     },
   },
-  // Observer of an active take
   V15: {
     source: 'src/server/board_takes.ts',
     initial: 'idle',
@@ -197,7 +181,6 @@ export const voice = {
       closed: {},
     },
   },
-  // Listener transcriber child
   V16: {
     source: 'src/cli/listen_ear.ts',
     initial: 'cold',
@@ -210,7 +193,6 @@ export const voice = {
       failed: {},
     },
   },
-  // Shared speech daemon
   V17: {
     source: 'tools/hear.py',
     initial: 'absent',
@@ -223,7 +205,6 @@ export const voice = {
       stopped: {},
     },
   },
-  // Incremental transcription
   V18: {
     source: 'tools/hear.py',
     initial: 'waiting',
@@ -235,7 +216,6 @@ export const voice = {
       completed: { retry: 'completed' },
     },
   },
-  // Stability of interim words
   V19: {
     source: 'src/client/talk_board.tsx',
     initial: 'empty',
@@ -245,7 +225,6 @@ export const voice = {
       stable: { partial: 'stable', phrase: 'empty' },
     },
   },
-  // Microphone incident reporting
   V20: {
     source: 'src/client/voice_record.ts',
     initial: 'observing',
@@ -256,7 +235,6 @@ export const voice = {
       disabled: {},
     },
   },
-  // Speech cleanup model installation
   V21: {
     source: 'tools/voice_cleanup.py',
     initial: 'missing',
@@ -271,7 +249,6 @@ export const voice = {
       unavailable: {},
     },
   },
-  // Board vocabulary cache
   V22: {
     source: 'tools/voice_cleanup.py',
     initial: 'lookup',

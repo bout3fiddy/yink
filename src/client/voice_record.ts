@@ -1,11 +1,3 @@
-// Recording what the person says, with the browser's own recorder. A page may use the
-// microphone only where the browser calls it secure: on the Mac itself, or over https. The
-// recording is kept as the browser wrote it, bounded in length and in bytes. Its sound also
-// goes to the board a second at a time as it is recorded, so the agent's ear can hear it
-// before it is sent (`server/voice_early.ts`); the message is the whole of it, sent once. It
-// may be paused and gone on with: every part is the one recording, and only the time spoken
-// counts toward its length.
-
 import type { PointerEvent } from 'react'
 import {
   levels_per_second,
@@ -141,13 +133,11 @@ export function lifetime_create(time: Time): Lifetime {
 
 export type TapEar = (stream: MediaStream, live: () => boolean, levels: readonly number[]) => Stop
 
-// Written for the person recording: each says what to do next.
 export class VoiceError extends Error {}
 
 const opus = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
 export const formats = [...opus, 'audio/webm']
 
-// Whether this page can record here: it can, it could over a secure link, or it cannot.
 export type VoiceAbility = 'ready' | 'insecure' | 'none'
 
 export function voice_ability(): VoiceAbility {
@@ -159,54 +149,33 @@ export function voice_ability(): VoiceAbility {
 }
 
 export type Recording = {
-  // How loud it has been so far, each from 0 to 1, twenty to the second. It grows as the
-  // person speaks, for drawing; it is empty where the browser cannot measure.
   levels: readonly number[]
 
-  // Where in `levels` the person paused and went on.
   pauses: readonly number[]
 
-  // How long has been said so far, not counting pauses.
   seconds: () => number
 
-  // Whether the microphone has given nothing at all for a while, and nothing is left to try.
   dead: () => boolean
 
-  // Whether a silent microphone has made way for another, not heard yet.
   waking: () => boolean
 
-  // Whether anything has been heard.
   heard: () => boolean
 
-  // The recording it goes on from, which the board hears before it.
   readonly after: string | undefined
 
-  // Holds the recording where it is, and goes on with it.
   pause: () => void
   resume: () => void
 
-  // Ends the recording and gives what was said.
   finish: () => Promise<VoiceDraft>
 
-  // Ends it and keeps nothing.
   cancel: () => void
 }
 
 export { levels_per_second }
 
-// A device can hand over a microphone whose sound the page cannot hear. Its sound is not quiet
-// but nought, which no open microphone gives for long. An iPhone back from another app, and an
-// iPad on a page open for hours, gave the page's sound context only zeroes until the page was
-// loaded again, from a microphone the browser's recorder heard plainly (2026-12-13, told by the
-// phone's own report, `voice_report.ts`). So the recording takes the microphone's own track,
-// and the context only measures it. Where the context hears nothing, the levels come at once from
-// the browser's own reading, or from the recorder alone, until the context hears again
-// (`voice_heard.ts`).
-// Where neither hears for three seconds, the microphone gives no sound, and the person is told.
 export const silent_text = 'The microphone gives no sound.'
 export const dead_text = `${silent_text} Start again, or reload if it stays silent.`
 
-// A microphone for a recording, which mends itself while it goes (`microphone_heal.ts`).
 export function microphone_mending(
   held: Held,
   live: () => boolean,
@@ -243,7 +212,6 @@ function audio_context(): typeof AudioContext | undefined {
   )
 }
 
-// The context hears the track into an analyser, which a destination keeps running.
 function context_listening(stream: MediaStream, Context: typeof AudioContext) {
   const context = new Context()
   try {
@@ -254,7 +222,6 @@ function context_listening(stream: MediaStream, Context: typeof AudioContext) {
     void context.resume()
     const wave = new Float32Array(analyser.fftSize)
 
-    // The loudest sample just now, or null while the context does not run.
     const peak = () => {
       if (context.state !== 'running') return null
 
@@ -268,11 +235,7 @@ function context_listening(stream: MediaStream, Context: typeof AudioContext) {
   }
 }
 
-// Whether the last recording's context was deaf. It stays so for recordings on end, an hour on
-// 2026-12-16, so the next listens beside it from the first, without waiting to find out.
 let deaf_last = false
-// Active and orphaned recorder clip decoders shared across recordings so stalled decoders
-// cannot accumulate across consecutive or overlapping recordings.
 const meter_orphans = decode_orphans()
 
 function meter_sampler(
@@ -290,7 +253,6 @@ function meter_sampler(
 
     const loudest = peak()
 
-    // A context that does not run says nothing, and is asked to run as each wait begins.
     if (loudest === null && hearing.deaf === 0) void context.resume()
 
     const was_silent = hearing_silent(hearing)
@@ -310,7 +272,6 @@ function meter_sampler(
       if (loudest !== null) levels.push(Math.sqrt(Math.min(1, loudest)))
     }
 
-    // Silent the first time, the Mac is told.
     if (hearing_silent(hearing) && !was_silent) void voice_report(stream, context, meter_orphans)
   }
   return {
@@ -321,7 +282,6 @@ function meter_sampler(
     tick,
     stop: () => beside?.stop(),
     dead: () => hearing_silent(hearing),
-    // How long nothing at all has been heard, and whether anything ever was.
     hearing: () => ({ unheard_ms: (hearing.unheard * 1000) / levels_per_second, ever }),
   }
 }
@@ -391,11 +351,6 @@ export function meter(
   }
 }
 
-// An iPad gives no microphone to a page that has said it only plays sound, as a script's tone
-// makes this page say (`script_tones.ts`). While recording the page says it does both, so a
-// tone cannot take the microphone away; afterwards it says nothing, and the next tone speaks
-// for itself. Returns the way back. One microphone may be let go while the next is already
-// recording, as when a press slides off its button and comes again: only the last says nothing.
 let sessions = 0
 
 function session_record(): () => void {
@@ -415,19 +370,12 @@ function session_record(): () => void {
   }
 }
 
-// Whether asking for the microphone would show the person nothing: this page has had it, or
-// its browser says it is allowed. No answer from an earlier load counts: an iPad keeps none for
-// a board saved to the Home Screen, nor may Chrome there, and a page that went by one asked the
-// person each time it was opened, as soon as the chat was, before anything was pressed. Where
-// the browser may ask, nothing is opened before the press is a click; the browser asks then,
-// and the recording starts with the answer.
 let opened = false
 let permission: PermissionStatus | null = null
 
 export const microphone_access = () =>
   opened || permission?.state === 'granted' ? 'granted' : 'ask'
 
-// Asks the browser once how it stands. One that cannot say is taken not to allow it.
 export async function microphone_permission_read(): Promise<void> {
   if (permission !== null || voice_ability() !== 'ready') return
 
@@ -435,10 +383,6 @@ export async function microphone_permission_read(): Promise<void> {
   permission = (await navigator.permissions?.query({ name }).catch(() => null)) ?? null
 }
 
-// An iPad may never answer a page that asks for the microphone before the page is on screen
-// again, as the chat does the moment it is shown: a press waited on that answer for good, and
-// the button stayed off until the page was loaded again. Where the person is asked nothing, an
-// answer is waited for this long; one that comes later is closed.
 export const opening_ms_max = 3000
 export const late_text = 'The microphone did not start. Press again.'
 
@@ -506,8 +450,6 @@ function in_time(
   })
 }
 
-// How a microphone is asked for: as the device gives it, `true` without echo cancelling, or
-// `raw`, with nothing done to the sound, as music wants it.
 export type MicrophoneWanted = boolean | 'raw'
 const untouched = { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
 
@@ -558,7 +500,6 @@ async function microphone(
       throw new VoiceError('Allow the microphone for this page, then record again.')
     }
 
-    // Allowed, and still not given: something else holds it, or the device refused.
     throw new VoiceError('The microphone did not start. Close what else uses it and try again.')
   }
 }
@@ -587,26 +528,17 @@ export async function microphone_open(
   }
 }
 
-// A press is felt before it is a click. Each chat scope primes its own microphone as the
-// finger or Pencil comes down, and releases it when left, cancelled, lifted without a click,
-// or after this bound.
 export const primed_ms_max = 4000
 export const lifted_ms = 500
 
-// Nothing is open before a press comes down. From 2026-12-07 to 17 an open chat on a touch screen
-// held a microphone for its next press, which hid the second an iPad may take to open one; its
-// light stayed on, and people shown the board thought that they were being recorded.
 export const held_release = ({ stream, session_back }: Held) => {
   stream_stop(stream)
   session_back()
 }
 
-// One primed may since have been taken from the page: ended, or muted, as an iPad mutes it
-// for Siri, dictation, a call or another tab, and may never give it back.
 export const sounding = ({ stream }: Held) =>
   stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
 
-// Opens a microphone directly without any shared prime cache.
 export async function microphone_taken(time: Time = time_real): Promise<Held> {
   const held = await microphone_open(plain_wanted(), time)
   assert(held !== null, 'an uncanceled microphone request opens or throws')
@@ -620,10 +552,8 @@ export type PrimeEvents = {
   readonly onPointerCancel: () => void
 }
 
-// Type-only anchor for callers referencing `typeof prime_events` on ChatScope.
 export declare const prime_events: PrimeEvents
 
-// Sound as it was recorded, in parts small enough to send.
 const blobs_split = (blobs: readonly Blob[]) =>
   blobs.flatMap((blob) => {
     const count = Math.ceil(blob.size / piece_bytes_max)
@@ -631,9 +561,6 @@ const blobs_split = (blobs: readonly Blob[]) =>
     return Array.from({ length: count }, (_, n) => blob.slice(at(n), at(n + 1)))
   })
 
-// The recording's sound, sent to the board piece by piece as it is recorded, in order and one
-// at a time. A piece the board does not take ends the sending: the message is then heard
-// whole once it is sent, as it always could be.
 function voice_early(
   session: string,
   before: () => readonly Blob[],
@@ -683,12 +610,10 @@ function voice_early(
 
       post(blob)
     },
-    // The draft a message names, when the board has had some of it.
     named: () => phase === 'stored' || phase === 'posting' ? draft : undefined,
   }
 }
 
-// What each microphone of a recording gave, as one. Should they not join, the longest is kept.
 async function pieces_joined(pieces: readonly (readonly Blob[])[]) {
   const read = pieces.map(async (parts) => new Uint8Array(await new Blob([...parts]).arrayBuffer()))
   const files = (await Promise.all(read)).filter((file) => file.length > 0)
@@ -698,7 +623,6 @@ async function pieces_joined(pieces: readonly (readonly Blob[])[]) {
   return { data: joined ?? longest, whole: joined !== null }
 }
 
-// What was recorded, as the draft a message carries, or why it cannot be one.
 async function voice_draft(
   session: string,
   pieces: readonly (readonly Blob[])[],
@@ -727,7 +651,6 @@ async function voice_draft(
   return draft as VoiceDraft
 }
 
-// Time spoken: it runs while the recording is live and stands still while it is paused.
 function spoken_clock(elapsed_ms: () => number) {
   let spoken_ms = 0
   let live_since_ms: number | null = elapsed_ms()
@@ -743,7 +666,6 @@ function spoken_clock(elapsed_ms: () => number) {
     go() {
       live_since_ms = elapsed_ms()
     },
-    // Held, at an earlier time: what was recorded since is not kept.
     back(to_ms: number) {
       spoken_ms = to_ms
       live_since_ms = null
@@ -751,14 +673,11 @@ function spoken_clock(elapsed_ms: () => number) {
   }
 }
 
-// What one microphone gives, recorded: a recording is one of these, and another for each
-// microphone that had to make way.
 type Piece = {
   readonly recorder: MediaRecorder
   readonly parts: Blob[]
   readonly ended: Promise<void>
 
-  // The time said and the bars drawn before it.
   readonly from_ms: number
   readonly from: number
 }
@@ -767,8 +686,6 @@ const piece_stop = ({ recorder }: Piece) => {
   if (recorder.state !== 'inactive') recorder.stop()
 }
 
-// The recorder can emit one last slice after stop(). Finish owns that
-// slice until validation. Cancel cuts off the handler before release.
 function recorder_end(
   pieces: readonly Piece[],
   release: () => void,
@@ -801,20 +718,16 @@ function recorder_end(
   return { finish, cancel }
 }
 
-// What the recording that this one goes on from already holds, and its sound.
 export type VoiceSpent = {
   readonly seconds: number
   readonly bytes: number
   readonly audio?: string
 }
 
-// Music keeps more of itself at this rate, and two minutes of it still fit.
 const raw_bits_per_second = 48_000
 
 const nothing_spent: VoiceSpent = { seconds: 0, bytes: 0 }
 
-// What each microphone in turn gives, recorded. `full` is called when the sizes have come to what
-// is left for this recording.
 function pieces_recorder(
   { session, format, clock, after, signal, raw }: {
     raw: boolean
@@ -831,8 +744,6 @@ function pieces_recorder(
   const options = { mimeType: format, audioBitsPerSecond: bits }
   const pieces: Piece[] = []
 
-  // The board hears all of it as it is made, one microphone's file after another, and before
-  // them the recording this one goes on from: the ear reads them as one (`tools/hear.py`).
   const before = () => {
     const prior = spent.audio === undefined ? [] : [new Blob([base64_bytes(spent.audio)])]
     return [...prior, ...pieces.flatMap((piece) => piece.parts)]
@@ -842,23 +753,19 @@ function pieces_recorder(
     const recorder = new MediaRecorder(stream, options)
     const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
     const parts: Blob[] = []
-    // Sound alone goes nowhere before its message does.
     const heard = raw ? null : (early ??= voice_early(session, before, after, signal))
     const piece: Piece = { recorder, parts, ended, from_ms: clock.said_ms(), from }
     recorder.ondataavailable = (event) => {
-      // Before it is kept: what is kept already goes ahead of it.
       heard?.add(event.data)
       parts.push(event.data)
       const bytes = pieces.flatMap((piece) => piece.parts).reduce((sum, { size }) => sum + size, 0)
 
-      // Stop while what is recorded still fits, with a second's worth to spare.
       if (bytes > voice_bytes_max - spent.bytes - 2 * (bits / 8)) full()
     }
     recorder.start(1000)
     pieces.push(piece)
   }
 
-  // Its microphone makes way. One that heard nothing leaves neither sound, bars nor time.
   const away = (heard: boolean, levels: number[]) => {
     const piece = pieces.at(-1)!
     clock.hold()
@@ -874,14 +781,11 @@ function pieces_recorder(
     piece_stop(piece)
   }
 
-  // Only these are joined; another kind goes on with a second while the first is worth nothing.
   const able = (heard: boolean) =>
     format.startsWith('audio/webm') || (!heard && pieces.length === 1)
   return { pieces, begin, away, able, early: () => early?.named() }
 }
 
-// Holds the recording and goes on with it. Replacement microphones are paused and released
-// by `microphone_healing`, so `back` only arrives while unpaused.
 function pieces_pausing(
   { pieces, begin }: ReturnType<typeof pieces_recorder>,
   clock: ReturnType<typeof spoken_clock>,
@@ -952,7 +856,6 @@ function recording_begin(
   }
 }
 
-// What a microphone that makes way for another does to the recording.
 function recording_turns(
   taped: ReturnType<typeof pieces_recorder>,
   pausing: ReturnType<typeof pieces_pausing>,
@@ -1053,7 +956,6 @@ export async function record_in_scope(
     throw new VoiceError('This browser cannot record.')
   }
 
-  // One primed for speech is let go: sound alone asks for its own.
   if (raw) host.unprime()
   const held = await (raw ? host.open_microphone('raw') : host.take_microphone())
   if (held === null) return null
@@ -1064,8 +966,6 @@ export async function record_in_scope(
   return recording_build(session, format, held, spent, full, host, raw)
 }
 
-// Starts recording. `full` is called when the recording has reached its length or size, for
-// its holder to finish it. `spent` is what the recording it goes on from already holds.
 export async function voice_record(
   session: string,
   full: () => void,

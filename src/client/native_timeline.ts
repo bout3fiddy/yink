@@ -1,13 +1,6 @@
-// The order of the agent's revisions among the person's own steps, as plain data: which
-// revisions Undo and Redo hold, where each lies against tldraw's history counts, and where
-// history ends. Every function here is pure. What is being asked of the board at the moment is
-// not kept here: see `native_history_flow.ts`.
-
 import { assert } from '../shared/assert'
 import { native_trail_max, type NativeMarker, type NativeTrail } from '../shared/native_scene'
 
-// `at` is tldraw's undo count when a revision was applied, or its redo count when one was taken
-// back: steps above it are newer.
 export type NativeStep = { readonly sequence: number; readonly at: number }
 
 export type NativeTimeline = {
@@ -21,13 +14,10 @@ export type NativeTimeline = {
 export type Counts = { readonly undos: number; readonly redos: number }
 export type Next = 'agent' | 'person' | 'none'
 
-// The board retains eight revisions; an older one cannot be taken back, so it ends history.
 export const native_steps_max = 8
 
 assert(native_trail_max <= native_steps_max, 'every revision a trail names can be held')
 
-// Why history ended at an arrival: more was missed than the trail covers, or a step held
-// here, but not the next one, was taken back somewhere else.
 export type Interruption = 'missed' | 'out_of_order'
 
 export type Arrival = {
@@ -67,9 +57,6 @@ export function redo_next(timeline: NativeTimeline, redos: number): Next {
   return redos > timeline.redo_floor ? 'person' : 'none'
 }
 
-// A marker that arrived from the board, with the trail written in the same push when
-// revisions before it were missed. Each revision since the last one seen is placed in the
-// board's order at the counts of this arrival. History ends here only when that cannot be done.
 export function timeline_arrived(
   timeline: NativeTimeline,
   marker: NativeMarker,
@@ -111,9 +98,6 @@ export function timeline_arrived(
   return { timeline: placed, interruption: null }
 }
 
-// The next revision in the board's order. One that takes back the step on top of Undo or Redo
-// was that same tap made on another page, and moves the step as the tap would have here.
-// Anything else is a change that has just arrived. Null: it took back a held step out of turn.
 function revision_placed(
   timeline: NativeTimeline,
   revision: NativeMarker,
@@ -137,18 +121,14 @@ function revision_placed(
   if (revision.reverts !== null && timeline.redos.some(holds)) {
     if (timeline.redos[timeline.redos.length - 1]?.sequence !== revision.reverts) return null
 
-    // Brought back elsewhere: what else was undone here can still be redone, as after a Redo.
     return undo_pushed({ ...timeline, redos: timeline.redos.slice(0, -1) }, sequence, counts)
   }
 
-  // A new revision, like a new edit, ends what could be redone before it. So does a revert of
-  // a step this page never held or no longer holds: here it is a change like any other.
   const pushed = undo_pushed(timeline, sequence, counts)
   assert(pushed.undos[pushed.undos.length - 1]?.sequence === sequence, 'the revision is on top')
   return { ...pushed, redos: [], redo_floor: counts.redos }
 }
 
-// Undo ends below the oldest step kept: the board will not take an older revision back.
 function undo_pushed(timeline: NativeTimeline, sequence: number, counts: Counts): NativeTimeline {
   const kept = timeline.undos.slice(Math.max(0, timeline.undos.length + 1 - native_steps_max))
   const dropped = timeline.undos[timeline.undos.length - kept.length - 1]
@@ -170,15 +150,12 @@ function barrier(timeline: NativeTimeline, counts: Counts, seen: number): Native
   return { ...ended, undo_floor: counts.undos, redo_floor: counts.redos }
 }
 
-// The person changed the scene: what was undone can no longer be redone, as in tldraw itself.
 export function timeline_edited(timeline: NativeTimeline): NativeTimeline {
   if (timeline.redos.length === 0 && timeline.redo_floor === 0) return timeline
 
   return { ...timeline, redos: [], redo_floor: 0 }
 }
 
-// The board took `target` back as revision `sequence`. Place that inverse at the counts
-// captured with the request.
 export function timeline_reverted(
   timeline: NativeTimeline,
   direction: 'undo' | 'redo',
@@ -194,8 +171,6 @@ export function timeline_reverted(
   const rest = from.slice(0, -1)
   const base = timeline
 
-  // An agent revision landed while this one was being taken back: the order is no longer
-  // known, so history ends here, both ways.
   if (top === undefined || top.sequence !== target) {
     const ended = { ...base, undos: [], redos: [] }
     return { ...ended, undo_floor: counts.undos, redo_floor: counts.redos }
@@ -216,7 +191,6 @@ export function timeline_reverted(
   return { ...base, redos: rest, undos }
 }
 
-// The step on top cannot be taken back: history ends at these counts, in that direction.
 export function timeline_ended(
   timeline: NativeTimeline,
   direction: 'undo' | 'redo',
@@ -229,9 +203,6 @@ export function timeline_ended(
   return { ...timeline, redos: [], redo_floor: counts.redos }
 }
 
-// The board keeps its newest revisions only, a revert being one of them like any other, so a
-// run of taps moves the steps beneath out of its reach. Whether the step on top is now one it
-// has let go: this page can tell from the sequences alone, without asking.
 export function step_expired(timeline: NativeTimeline, direction: 'undo' | 'redo'): boolean {
   const steps = direction === 'undo' ? timeline.undos : timeline.redos
   const top = steps[steps.length - 1]

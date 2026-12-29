@@ -1,7 +1,3 @@
-// How long a word or how large a number a command takes is found by trying: the same command is run
-// again and again with one of its values longer or larger, until the most that is taken is known.
-// One more is refused in words. Between the two stands a number that Yink's source calls a limit.
-
 import { command_start, printed_json, said_check } from '../../agents/command_checks'
 import { command_made, type Made } from '../../agents/commands'
 import { uuid_v7 } from '../../agents/commands_canvas'
@@ -14,14 +10,11 @@ import { largest, limit_between, type Tried } from '../requests/limits'
 import { agent_some, all_rests, ended, given_of, switches_off } from './terminal'
 
 type Named = Made & { readonly name: string }
-// One of the words of a command, and what it becomes.
 type Value = { readonly at: number; readonly kind: 'text' | 'number'; readonly size: number }
 
-// These end the board, wait for somebody, or only show something.
 const left_out = /^(stop|start|pair|update|install|whiteboard-(key|listen|next|poll|ask))$/
 const most = { text: 200_000, number: Number.MAX_SAFE_INTEGER }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/
-// Said when it is not the size that is wrong.
 const refused_code = /usage|invalid|too_|limit|large|long/
 
 function value_some(prng: Prng, { args }: Named): Value | null {
@@ -37,8 +30,6 @@ function value_some(prng: Prng, { args }: Named): Value | null {
 
 type Again = { readonly args: string[]; readonly kept: () => void }
 
-// The same as a new command, with words and a name of its own. `kept` is called once it was taken:
-// its words belong where those of the first do.
 export function command_anew(
   world: World, prng: Prng, { args }: Pick<Made, 'args'>,
 ): Again {
@@ -57,7 +48,6 @@ export function command_anew(
   }
 }
 
-// Blanks around words are not counted by whoever takes them off.
 const with_size = (word: string, { kind }: Value, size: number): string =>
   kind === 'number' ? String(size) : word.trim().slice(0, size).padEnd(size, 'a')
 
@@ -95,10 +85,8 @@ async function limit_looked_for(world: World, prng: Prng): Promise<void> {
     last.set(tried, args[value.at]!)
     return tried
   }
-  // The name of something there is may be no letter longer, whatever the limit.
   for (const near of [value.size, value.size + 1]) if (await fits(near) !== 'taken') return
   const size = await largest({ size: value.size + 1, step: 1 }, most[value.kind], fits)
-  // Others may have been refused for how many there were: the last of each is run once more.
   const found = size !== null && await fits(size) === 'taken' && await fits(size + 1) === 'refused'
   if (!found) return world.note(`no limit is found: ${about}, after ${tries} tries`)
   const json = (tried: Tried) => ({

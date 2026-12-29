@@ -4,8 +4,6 @@ import { update_read } from './update_data'
 import { todos_read } from './todos_data'
 import { during_visit } from './visit'
 
-// A slow connection is still waiting at the moment the person changes
-// screens. The outgoing read must release the transport in this same turn.
 const readers = {
   settings: (gone: AbortSignal) => settings_read(gone),
   devices: (gone: AbortSignal) => devices_read(gone),

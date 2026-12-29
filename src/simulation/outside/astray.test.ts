@@ -1,5 +1,3 @@
-// The links, pipes and second names an agent may put in its folder, as a program meets them.
-
 import { expect, test } from 'bun:test'
 import { Clock } from './clock'
 import { Files } from './files'

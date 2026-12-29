@@ -1,6 +1,3 @@
-/* A visual in an answer (visual_block.tsx): Yink's own parts, composed by an agent. No box and no
-   fill round it: space and level lines hold it, as they do a table. Colour is by tone alone. */
-
 .visual,
 .visual-column,
 .visual-headed {
@@ -24,7 +21,6 @@
   min-width: 0;
 }
 
-/* Beside one another while each has room to be read, then one under another. */
 .visual-row > * {
   flex: 1 1 200px;
   min-width: 0;
@@ -290,8 +286,6 @@
   content: '';
 }
 
-/* The parts a visual is built of (visual_build.tsx). Room holds them together; a ground is a
-   well or a tone's wash, never an outline. */
 .visual-box {
   --room: 12px;
   display: flex;
@@ -318,7 +312,6 @@
   align-items: center;
 }
 
-/* Alone on its line and still too wide, as with a long address in it, a part is held to it. */
 .visual-box[data-direction='across'] > * {
   min-width: 0;
 }
@@ -348,7 +341,6 @@
   background: color-mix(in srgb, var(--visual-tone) 12%, var(--sheet));
 }
 
-/* In a line, a part that is drawn to a width takes what is left; words keep their own. */
 .visual-box[data-direction='across'] > .visual-box[data-grow='true'],
 .visual-box[data-direction='across'] > .visual-headed,
 .visual-box[data-direction='across'] > .visual-drawing,
@@ -361,7 +353,6 @@
   flex: 1 1 160px;
 }
 
-/* As many columns as asked, while each has 132 to be read in. */
 .visual-grid {
   --room: 12px;
   --across: 1;
@@ -446,7 +437,6 @@
   object-fit: contain;
 }
 
-/* A piece of the canvas, pressed to go to it: as it is, with the canvas's mark under its end. */
 .visual-place {
   display: block;
   width: 100%;
@@ -488,7 +478,6 @@
   }
 }
 
-/* Something to choose: its own drawing in a well. Chosen, pale moss and a tick. */
 .visual-option {
   position: relative;
   display: flex;
@@ -511,7 +500,6 @@
 .visual-option[aria-checked='true'] {
   background: var(--moss);
 }
-/* The tick has the corner: only what stands first keeps clear of it. */
 .visual-option > :first-child {
   margin-right: 24px;
 }
@@ -522,7 +510,6 @@
   color: var(--green);
 }
 
-/* A row's own room is taken off its sides: its words line up with what is over them. */
 .button.visual-check[data-kind] {
   width: calc(100% + 24px);
   margin: 0 -12px;
@@ -611,7 +598,6 @@
   align-self: flex-start;
 }
 
-/* What the visual asks, and over Send the very words it would send, in the person's own face. */
 .visual-send {
   display: flex;
   flex-direction: column;
@@ -652,8 +638,6 @@
   overflow-wrap: anywhere;
 }
 
-/* An agent offered on another board: what for, where and at which model, and the task itself.
-   Started, the task gives way to who took it and how it goes. */
 .visual-start {
   display: flex;
   flex-direction: column;

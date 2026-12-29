@@ -74,7 +74,6 @@ test('where it may not be held every press is a tap, and keys always tap', () =>
   jest.advanceTimersByTime(hold_ms)
   press.end()
 
-  // The hold's click never came. A key has no press, and a new press forgets the old one.
   expect(press.tapped({ detail: 0 })).toBe(true)
   state.able = false
   press.down(at(10))
@@ -148,7 +147,6 @@ test('a hold is let go when the window loses the focus, and never held', async (
   jest.advanceTimersByTime(hold_ms * 2)
   expect(seen).toEqual([])
 
-  // The next press, with the focus back, works as before.
   await act(async () => {
     win.dispatchEvent(new win.Event('focus'))
   })

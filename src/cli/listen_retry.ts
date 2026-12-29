@@ -5,11 +5,9 @@ import { assert } from '../shared/assert'
 export type StreamResult =
   | 'retry'
   | 'retry_after_healthy'
-  // The daemon is not running now; if it stays gone past the grace window, give up.
   | 'daemon_absent'
   | 'daemon_gone'
   | 'generation_changed'
-  // The boards' data directory is deleted: no board it could join will answer again.
   | 'board_gone'
   | 'upgrade_required'
   | 'binding_rejected'
@@ -35,7 +33,6 @@ export async function listen_retry(
   let backoff_ms = backoff_ms_initial
   let daemon: { phase: 'finding' } | { phase: 'absent'; since_ms: number } = { phase: 'finding' }
 
-  // Continuous service loop: one attempt or one sleep in flight, no lifetime counter.
   while (!signal.aborted) {
     const result = await attempt()
 
@@ -53,7 +50,6 @@ export async function listen_retry(
 
     if (result === 'retry_after_healthy') backoff_ms = backoff_ms_initial
 
-    // Equal jitter keeps retries spread out even at the cap, with a positive minimum wait.
     const wait_ms = Math.floor((backoff_ms / 2) * (1 + random()))
     assert(wait_ms >= backoff_ms / 2 && wait_ms <= backoff_ms, 'retry wait is in its window')
 

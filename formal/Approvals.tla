@@ -1,7 +1,5 @@
 ----------------------------- MODULE Approvals -----------------------------
 EXTENDS Naturals
-\* One guest draft, two possible edits. The live room owns pending drafts.
-\* A saved event owns its approval fingerprint, request key and receipt.
 CONSTANTS SplitWrite, MintAgain, IgnoreEdit, LateDecision
 VARIABLES draft, writing, saved, requests, receipt, answer, retry, allowed
 vars == <<draft,writing,saved,requests,receipt,answer,retry,allowed>>
@@ -16,7 +14,6 @@ Commit == /\ (allowed \/ LateDecision) /\ writing # 0 /\ requests' = 1 /\ saved'
           /\ draft' = "accepted" /\ UNCHANGED <<answer,retry>>
 Dismiss == /\ allowed /\ draft = "pending" /\ writing = 0 /\ draft' = "dismissed"
            /\ UNCHANGED <<writing,saved,requests,receipt,answer,retry>>
-\* Crashes include a commit followed by a lost HTTP response.
 Restart == /\ writing' = 0 /\ draft' = "gone" /\ answer' = 0 /\ retry' = 0
            /\ UNCHANGED <<saved,requests,receipt>>
 Read(edit) ==

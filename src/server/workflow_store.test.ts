@@ -1,8 +1,3 @@
-// Workflows end to end on simulated disks: a play, by the person or an agent, starts a fresh
-// agent which takes one request on the board for each key, its end is the run's outcome, a
-// schedule runs once per due time, and a restart or crash between any two writes starts nothing
-// twice. No board agent ever takes a run. See formal/Workflows.md.
-
 import { afterAll, expect, test } from 'bun:test'
 import { assert } from '../shared/assert'
 import { chat_item, chat_item_valid } from '../shared/board_chat'
@@ -29,8 +24,6 @@ const settle = () => Bun.sleep(0)
 const you = { kind: 'person' } as const
 const agent = { kind: 'agent', name: 'Claude' } as const
 
-// A board whose runs are each taken by a fresh agent the moment it is started for it, as the
-// host's own agent would: it joins, and asks for the run by its request id.
 let joined = 0
 const machine = 'a'.repeat(64)
 
@@ -53,7 +46,6 @@ function board_staffed(registry: BoardRegistry, disk: SimulatedDisk): string {
   return id
 }
 
-// The agents a board offers are one module's state: other tests' and files' boards offer none.
 const agents_none = () =>
   agents_serve(
     Devices.open(new SimulatedDisk()),
@@ -88,7 +80,6 @@ const requests = (registry: BoardRegistry, on: string): readonly BoardEvent[] =>
   return lookup.board.events.chat().events
 }
 
-// The agent started for the run takes its request and ends it.
 function agent_ends(
   registry: BoardRegistry,
   on: string,
@@ -125,7 +116,6 @@ test('a play runs once per key, whoever plays it, and a restart starts nothing',
   expect(requests(registry, on)[0]!.text).toStartWith('Run the workflow Read issues once')
   expect(requests(registry, on)[0]!.held_for?.label).toBe(`Fresh${joined}`)
 
-  // An agent's play, as from its own run, is named as the agent's.
   const next = workflows.play(second, 'after-read', agent)
   expect(next).toMatchObject({ ok: true, run: { by: agent, phase: 'started' } })
   agent_ends(registry, on, played.run.request_id, 'updated')
@@ -133,7 +123,6 @@ test('a play runs once per key, whoever plays it, and a restart starts nothing',
   const after = workflows.read()
   expect(run_of(after, first)[0]).toMatchObject({ phase: 'ended', outcome: { outcome: 'done' } })
 
-  // A restart reads the same cursor and the same runs: nothing starts again.
   const again = BoardRegistry.open(env)
   const state = again.workflows().read()
   await settle()
@@ -166,7 +155,6 @@ test('an end the stream missed in a crash is caught up after a restart', async (
   const played = workflows.play(first, 'k', you)
   assert(played.ok && played.run !== undefined, 'Play is taken')
 
-  // The journal keeps the answer; the process dies before the stream notes it.
   env.disk.on_write = (name) => {
     if (name === 'stream.state') throw new SimulatedCrash()
   }
@@ -182,14 +170,10 @@ test('an end the stream missed in a crash is caught up after a restart', async (
   expect(run_of(again.workflows().read(), first)[0]!.outcome!.outcome).toBe('done')
 })
 
-// Ids are counted across restarts, as fresh random ones never repeat.
 let n = 0
 
-// The workflows on one board's journal, with nothing between them but the disk: each write can
-// be the last before a crash.
 type Launched = { run: Run; thinking: WorkflowThinking | null }
 
-// Unless told it waits, each agent started for a run takes it at once, as a fresh member.
 function bench(
   disk: SimulatedDisk,
   time: VirtualTime,
@@ -270,7 +254,6 @@ for (const crash of ['before the run', 'at the request', 'before it is started']
     disk.on_write = () => undefined
     disk.revive()
 
-    // The agent plays again with the same key, after the host starts again.
     const again = bench(disk, time)
     again.workflows.recover()
     const played = again.workflows.play(a, 'k', agent)
@@ -284,8 +267,6 @@ for (const crash of ['before the run', 'at the request', 'before it is started']
   })
 }
 
-// Seeded: plays by the person and an agent, agents ending runs every way, pumps, and crashes
-// at any write, then restart. No run is queued twice, and one key is one run.
 function pair_bench(disk: SimulatedDisk, time: VirtualTime) {
   const host = bench(disk, time)
   const read = host.workflows.read()
@@ -392,7 +373,6 @@ test('a scheduled workflow runs once per due time, and can still be played', () 
   const id = added.workflow.id
   expect(host.workflows.play(id, 'now', you)).toMatchObject({ run: { by: you } })
 
-  // Three days pass with the host off: one run, and the next due time is ahead.
   time.run_next(time.now_ms() + 3 * 24 * 60 * 60_000)
   host.workflows.pump()
   host.workflows.pump()
@@ -401,14 +381,12 @@ test('a scheduled workflow runs once per due time, and can still be played', () 
   const schedule = host.workflows.read().workflows[0]!.schedule!
   expect(schedule.due_ms).toBeGreaterThan(time.now_ms())
 
-  // Switched off, it is played by hand only, and keeps its settings.
   const off = host.workflows.change(id, { scheduled: false })
   expect(off).toMatchObject({ ok: true, workflow: { schedule: { on: false, minute: 0 } } })
   time.run_next(time.now_ms() + 3 * 24 * 60 * 60_000)
   host.workflows.pump()
   expect(host.workflows.read().runs.length).toBe(2)
 
-  // Switched on again, its settings come back and its next time is ahead: nothing missed runs.
   const on = host.workflows.change(id, { scheduled: true })
   assert(on.ok && on.workflow?.schedule !== undefined && on.workflow.schedule !== null, 'on')
   expect(on.workflow.schedule).toMatchObject({ on: true, minute: 0, days: daily_at(0).days })
@@ -438,7 +416,6 @@ test('a schedule runs only inside its window, and a time missed inside it runs o
   }
   expect(scheduled()).toEqual([])
 
-  // Two days inside it pass with the host off: on return, one run.
   time.run_next(time.now_ms() + 2 * day)
   host.workflows.pump()
   expect(scheduled().length).toBe(1)
@@ -450,7 +427,6 @@ test('a schedule runs only inside its window, and a time missed inside it runs o
   const at = host.workflows.read().workflows[0]!.schedule!
   expect(schedule_ended(at, time.now_ms(), () => 0)).toBe(true)
 
-  // Ended, it can still be played.
   expect(host.workflows.play(added.workflow.id, 'late', you)).toMatchObject({ ok: true })
 })
 
@@ -461,7 +437,6 @@ test('a run is marked as the workflow in the chat, not as the person', () => {
   const event = host.events.chat().events[0]!
   expect(event.workflow).toEqual({ id: a, name: 'A' })
 
-  // The chat a page reads carries the mark through, checked as the page checks it.
   const item = chat_item(event)
   expect(item.workflow).toEqual({ id: a, name: 'A' })
   expect(chat_item_valid(item)).toBe(true)
@@ -487,7 +462,6 @@ test('a damaged stream begins again, and open runs are read from the journal', (
   const played = host.workflows.play(a, 'k', you)
   assert(played.ok && played.run !== undefined, 'played')
 
-  // The answer is in the journal, but the stream file it went to is damaged before it is read.
   disk.on_write = (name) => {
     if (name === 'stream.state') throw new SimulatedCrash()
   }
@@ -519,7 +493,6 @@ test('a board removed takes its workflows and their runs', async () => {
   expect(left.runs).toEqual([])
 })
 
-// A workflow of its own model: an agent is started for each run, and the run is that agent's.
 const opus: WorkflowThinking = { agent: 'Claude', model: 'opus', effort: 'high' }
 const fresh: BoardMember = { id: 'm-00000000000000aa-1', label: 'Wren' }
 const second: BoardMember = { id: 'm-00000000000000bb-2', label: 'Moss' }
@@ -545,14 +518,12 @@ test('a run of its own model starts an agent, which alone takes it, once', () =>
   const played = host.workflows.play(id, 'k', you)
   assert(played.ok && played.run !== undefined, 'played')
 
-  // Nothing is queued until the agent started for it takes it; who played it is kept.
   expect(played.run).toMatchObject({ phase: 'starting', by: you })
   expect(host.events.chat().events.length).toBe(0)
   expect(host.launched).toMatchObject([{ run: { id: played.run.id }, thinking: opus }])
   host.workflows.pump()
   expect(host.launched.length).toBe(1)
 
-  // The wrong agent, then the first right one, then a second: one takes it.
   const request_id = played.run.request_id
   expect(host.workflows.take(request_id, fresh, 'ChatGPT')).toBe('refused')
   expect(host.workflows.take(request_id, fresh, 'Claude')).toBe('taken')
@@ -563,8 +534,6 @@ test('a run of its own model starts an agent, which alone takes it, once', () =>
   expect(queued.length).toBe(1)
   expect(queued[0]!.held_for).toEqual(fresh)
 
-  // Only that agent takes it; it takes no other request, and others none held for it. Another
-  // workflow's run waits for its own agent: the board's agent never takes one.
   host.events.staffed([board_agent, fresh], () => true)
   expect(host.events.eligible(board_agent.id, true)).toEqual([])
   expect(host.events.eligible(fresh.id, true).map((e) => e.request_id)).toEqual([request_id])
@@ -575,7 +544,6 @@ test('a run of its own model starts an agent, which alone takes it, once', () =>
   expect(host.events.eligible(board_agent.id, true)).toEqual([])
   expect(host.events.eligible(fresh.id, true).map((e) => e.request_id)).toEqual([request_id])
 
-  // The run of one with no model (an older file's) is the default agent's to take, no other's.
   assert(waits.ok && waits.run !== undefined, 'played')
   expect(host.workflows.take(waits.run.request_id, second, 'ChatGPT')).toBe('refused')
   expect(host.workflows.take(waits.run.request_id, second, 'Claude')).toBe('taken')
@@ -633,7 +601,6 @@ test('a run of its own model taken before a crash starts once, with no agent sta
   const played = host.workflows.play(own(host), 'k', you)
   assert(played.ok && played.run !== undefined, 'played')
 
-  // The request is queued; the host dies before the run is written started.
   disk.on_write = (name) => {
     if (name === 'workflows.state') throw new SimulatedCrash()
   }
@@ -648,7 +615,6 @@ test('a run of its own model taken before a crash starts once, with no agent sta
   expect(again.workflows.take(played.run.request_id, second, 'Claude')).toBe('refused')
   expect(again.events.chat().events.map((e) => e.held_for)).toEqual([fresh])
 
-  // Not taken before the crash, an agent is started again after it.
   const kept = new SimulatedDisk()
   const before = bench(kept, time, () => true, undefined, false)
   const waiting = before.workflows.play(own(before), 'k', you)
@@ -682,7 +648,6 @@ test('a workflow always has a model: none is refused, and older ones are given t
   })
   expect(host.workflows.read().workflows.find((w) => w.id === kept)?.thinking).toEqual(opus)
 
-  // Filled once: the one without gets the default, the one with keeps its own.
   const usual: WorkflowThinking = { agent: 'Claude', model: 'fable', effort: null }
   const version = host.workflows.read().version
   expect(host.workflows.thinking_fill(usual)).toBe(1)
@@ -700,7 +665,6 @@ test('a run falls back to its fallback model when the primary fails to launch or
   const astra: WorkflowThinking = { agent: 'ChatGPT', model: 'gpt-6.3-astra', effort: 'xhigh' }
   const claude: WorkflowThinking = { agent: 'Claude', model: 'opus-5.5', effort: 'medium' }
 
-  // Immediate launch failure on primary falls back to Claude right away.
   const time = new VirtualTime()
   const host = bench(
     new SimulatedDisk(),
@@ -725,7 +689,6 @@ test('a run falls back to its fallback model when the primary fails to launch or
   expect(host.workflows.take(played.run.request_id, fresh, 'Claude')).toBe('taken')
   expect(host.workflows.read().runs[0]).toMatchObject({ phase: 'started', agent: fresh.label })
 
-  // Timeout on primary falls back to Claude; if fallback also fails to launch, reports both.
   const time2 = new VirtualTime()
   const host2 = bench(
     new SimulatedDisk(),
@@ -758,8 +721,6 @@ test('a run falls back to its fallback model when the primary fails to launch or
   })
 })
 
-// Workflows CurrentAttempt: once an attempt is launched, editing the workflow's model or fallback
-// never lets a failed primary or an unlaunched agent take the run (#175).
 test('changing a workflow model or fallback after launch keeps the launched agent bound', () => {
   const astra: WorkflowThinking = { agent: 'ChatGPT', model: 'gpt-6.3-astra', effort: 'xhigh' }
   const claude: WorkflowThinking = { agent: 'Claude', model: 'opus-5.5', effort: 'medium' }
@@ -789,8 +750,6 @@ test('changing a workflow model or fallback after launch keeps the launched agen
   expect(host.workflows.take(primary_run.run.request_id, fresh, 'Claude')).toBe('taken')
 })
 
-// A fallback on the same agent at another model: an ask names the model its host was started
-// at, so the timed-out attempt never queues the run (formal/Workflows.tla, CurrentAttempt).
 test('a run fallen back on the same agent is taken only at its fallback model', () => {
   const time = new VirtualTime()
   const host = bench(new SimulatedDisk(), time, () => true, undefined, false)

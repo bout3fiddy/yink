@@ -1,9 +1,3 @@
-// A recording that has not been sent is its chat's, as the words in its field are: a pause
-// ends what the recorder was making and puts it with the chat's draft, on this device, and
-// going on records another piece, joined to it (`webm_join.ts`). So it is there after the chat
-// or a sheet is closed, the chat turned to another, or the app put away, and goes on from
-// where it was.
-
 import { assert } from '../shared/assert'
 import {
   voice_bits_per_second,
@@ -20,8 +14,6 @@ import { strip_level_max, type VoiceStrip } from './voice_strip'
 import type { VoiceSpent } from './voice_record'
 import { webm_join } from './webm_join'
 
-// The strip of a kept recording. One that came without it, handed back from a message that was
-// not sent, is drawn from the few steps the message carries.
 export function voice_strip(voice: VoiceDraft, strip: VoiceStrip | undefined): VoiceStrip {
   if (strip?.seconds === voice.seconds) return strip
 
@@ -30,7 +22,6 @@ export function voice_strip(voice: VoiceDraft, strip: VoiceStrip | undefined): V
   return { seconds: voice.seconds, levels, pauses: [] }
 }
 
-// Room for a second or two more, or going on would only end at once.
 const spare_bytes = 4 * (voice_bits_per_second / 8)
 
 export function voice_continuable(voice: VoiceDraft) {
@@ -49,9 +40,6 @@ export function voice_spent(voice: VoiceDraft | undefined): VoiceSpent {
   return { seconds, bytes: Math.floor((audio.length * 3) / 4), audio }
 }
 
-// Two pieces as one recording, or null when they cannot be joined. The board has heard the whole
-// as it was made where the second piece was recorded as going on from the first, `after`; else
-// none is named.
 export function voice_joined(
   prior: VoiceDraft,
   piece: VoiceDraft,
@@ -59,7 +47,6 @@ export function voice_joined(
   after?: string,
 ): VoiceDraft | null {
   assert(prior.session === piece.session, 'a recording stays on its board')
-  // Only WebM is joined: the pieces of another kind would be written as what they are not.
   if (prior.type !== 'audio/webm' || piece.type !== 'audio/webm') return null
 
   const whole = webm_join([base64_bytes(prior.audio), base64_bytes(piece.audio)])
@@ -80,12 +67,9 @@ export function voice_joined(
   return voice_draft_valid(draft, session) ? draft : null
 }
 
-// Rounded down, so a bar drawn quiet is not loud when it is shown again.
 export const voice_levels = (levels: readonly number[]) =>
   levels.map((level) => Math.floor(Math.min(1, Math.max(0, level)) * strip_level_max))
 
-// A piece just recorded, put with the draft of the chat it was recorded for, after what that
-// chat holds. False when it could not be added; what was held stays.
 export function voice_keep(
   session: string,
   chat: string | undefined,
@@ -102,7 +86,6 @@ export function voice_keep(
   const levels = [...(before?.levels ?? []), ...voice_levels(heard.levels)]
   const gaps = before ? [...before.pauses, at] : []
   const pauses = [...gaps, ...heard.pauses.map((pause) => pause + at)]
-  // A piece that went on from what is no longer here was heard as more than it is.
   const { early: _, ...unheard } = piece
   const alone = heard.after === undefined ? piece : unheard
   const voice = prior ? voice_joined(prior, piece, levels, heard.after) : alone

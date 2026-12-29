@@ -1,5 +1,3 @@
-// Canvas stills and export frames both use the same native range reader.
-// The deadline includes time in line. Playback after a tap never waits here.
 import type { TLStore } from 'tldraw'
 import type { PictureReads } from './picture_reads'
 import { time_real, type Time } from '../shared/time'

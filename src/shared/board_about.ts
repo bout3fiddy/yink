@@ -1,8 +1,3 @@
-// What a board is about, for the screen a person starts from: one line its agents keep in the
-// board's AGENTS.md, after "About:". A small picture of a big drawing said nothing and looked
-// busy; a board's own words say what it is for. With them go the names of its pages, which
-// say it for a board that has no such line yet.
-
 import { assert } from './assert'
 import {
   latest_text,
@@ -11,7 +6,6 @@ import {
 } from './board_latest'
 import { page_name_clean } from './page_name'
 
-// A card names a few pages and counts the rest.
 export const about_pages_max = 4
 export const about_pages_count_max = 4096
 const about_pattern = /^About:[ \t]*(\S.*)$/imu
@@ -24,8 +18,6 @@ export type BoardAbout = {
 
 export const about_none: BoardAbout = { about: '', pages: 0, page_names: [] }
 
-// The line of a board's AGENTS.md that says what the board is about, cut to one short line;
-// empty when it has none.
 export function about_of(words: string): string {
   const line = about_pattern.exec(words)?.[1] ?? ''
   const about = line === '' ? '' : latest_text(line)
@@ -34,7 +26,6 @@ export function about_of(words: string): string {
   return about
 }
 
-// A board's line and its pages as a card is sent them: the first few names, and how many.
 export function board_about(about: string, names: readonly string[]): BoardAbout {
   assert(!about.includes('\n'), 'what a board is about is one line')
   assert(about.length <= 4 * latest_text_length_max, 'and a short one')
@@ -44,7 +35,6 @@ export function board_about(about: string, names: readonly string[]): BoardAbout
   return { about, pages, page_names }
 }
 
-// Read by the page from the network, beside each board: absent from an older Mac.
 export function about_valid(value: unknown): value is BoardAbout {
   const { about, pages, page_names } = (value ?? {}) as Partial<BoardAbout>
   assert(about_pages_max <= about_pages_count_max, 'the names sent are few of the pages')
@@ -63,7 +53,6 @@ export function about_valid(value: unknown): value is BoardAbout {
   )
 }
 
-// What a card says under the board's name: its line, or else its pages by name.
 export function about_words(board: BoardAbout): string {
   if (board.about !== '') return board.about
 

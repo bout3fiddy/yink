@@ -1,98 +1,55 @@
-/*
-  A herbarium. The board is a quiet page of squared paper, and its instruments are smooth
-  stones resting on it: round, softly lifted, with no outlines. One evergreen says what is the
-  person's or chosen; rosehip is a live recording, or a press that cannot be undone. The
-  person's words are green slips, and an agent's answer is set straight on the chat's card.
-
-  Type is in type.css: the font says who is speaking, and the faces are bundled with the
-  client, so they work with no internet connection.
-*/
-
 @import './type.css';
 @import './buttons.css';
 
 :root {
-  /* The page, a shade warmer than white. */
   --vellum: #fbfaf6;
-  /* The card: every floating stone, and the chat. */
   --sheet: #fffefb;
-  /* Bark: text and icons. */
   --ink: #26231e;
-  /* Stone, for times and labels: 5.6:1 on the page by the designer's estimate. */
   --lead: #6a655b;
   --rule: rgb(38 35 30 / 0.12);
   --wash: rgb(38 35 30 / 0.05);
   --ink-quiet: rgb(38 35 30 / 0.28);
-  /* Bone: a well, or a control under the pointer. */
   --blotter: #f3f0e8;
-  /* Evergreen: mine, chosen, Send. Moss is its wash. */
   --green: #2f5d46;
   --moss: #e2e9dd;
-  /* Sprout: at work now, and today. Its pale is an answer waiting, amber one asking. */
   --sprout: #4f9a4a;
   --sprout-pale: #9dc08f;
   --amber: #d9a441;
   --moon: radial-gradient(circle at 76% 24%, transparent 40%, var(--amber) 46%);
-  /* Rosehip: a recording being made, and a press that cannot be undone. */
   --rose: #a8324a;
-  /* An agent's own colour, where one is not given by name. A guest's is slate. */
   --agent: #a87a2a;
   --agent-wash: rgb(168 122 42 / 0.1);
   --guest: #386485;
-  /* White and dark that stay so where a scope turns the roles round, as the person's green slip
-     does: words on evergreen, the ground behind a picture, a video's, the shade under a sheet.
-     A mask reads only the alpha of its solid. */
   --white: #fffefb;
   --dark: #26231e;
   --mask: #000;
-  /* Code and paths in words (chat_message.css): 7.6:1 on the vellum, 8.6:1 on the sheet; on
-     the white code sheet keyword 7.3:1, string 6.8:1, literal 7.1:1. */
   --reference: #8e2f1f;
   --code-keyword: #9a2a5e;
   --code-string: #8a4b00;
   --code-literal: #0b5a9c;
-  /* A shell line's name, flag and quoted words, in three of the agents' own colours. */
   --shell-name: #946a1e;
   --shell-flag: #6e3f5c;
   --shell-string: #9a4a2a;
-  /* Drawings: the cast's heart. */
   --heart: #e07a66;
-  /* The squared paper: a faint line every square, a firmer one every fifth. */
   --grid: rgb(38 35 30 / 0.1);
   --grid-major: rgb(38 35 30 / 0.17);
-  /* Three lifts, no other shadow: a stone lifted off the page is soft all round and never a
-     hairline, as a line drawn round every stone reads as a stray border. */
-  /* A panel or menu opened over the drawing is lifted off it; what is always there stands on it
-     with a short, close shadow, so the screen is not soft all over. */
   --lift: 0 0 5px rgb(38 35 30 / 0.18), 0 10px 28px rgb(38 35 30 / 0.14);
   --lift-near: 0 1px 2px rgb(38 35 30 / 0.16), 0 2px 6px rgb(38 35 30 / 0.07);
   --lift-low: 0 1px 2px rgb(38 35 30 / 0.12);
-  /* Every floating instrument is one module tall or wide: a 44px control in a 4px frame. */
   --control: 44px;
   --frame: 4px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
-  /* Every button's size comes from the control (buttons.css): a disc drawn in it, the white
-     stone of Stop, Stop's edged mark on a line, a row, and a pill's sides. */
   --disc: calc(var(--control) - 4px);
   --stone: calc(var(--control) - 8px);
   --mark: calc(var(--control) - 16px);
   --row: calc(var(--control) + 4px);
   --pill-side: 16px;
-  /* A count on a part: unread messages, news in a room. One size wherever it stands. */
   --count: 22px;
-  /* Lines, three weights: a hair for a rule or a well's edge, a stroke for a ring or an empty
-     tick, a firm line for focus and what is chosen. */
   --stroke-hair: 1px;
   --stroke: 1.5px;
   --stroke-firm: 2px;
-  /* A shape that holds another, and the shape it holds, turn as squircles. Pills, round
-     buttons and an agent's disc stand alone and stay fully round. A squircle keeps nearer its
-     corner than an arc of the same radius, so it takes a longer one to look as soft. Where the
-     browser has none, as in WebKit, both are exactly the round corner. */
   --corner: round;
   --turn: 1;
-  /* The corners, one scale (DESIGN.md says which is for what). Every step turns with the
-     squircle but the hair, the round end of a bar or a ring. */
   --corner-hair: 2px;
   --corner-2xs: calc(6px * var(--turn));
   --corner-xs: calc(8px * var(--turn));
@@ -106,35 +63,22 @@
   --corner-sheet: calc(28px * var(--turn));
   --round: 999px;
   --edge: 16px;
-  /* Room between a box and the words that sit under it: never less, so a note does not hug
-     its field. tests/layout_faults.ts finds any screen where words stand closer than 6px. */
   --space-under: 12px;
   --rail-width: 288px;
   --drawer-width: 440px;
-  /* The chat's column, and the width of an answer within it: about 66 characters of body
-     type, wider as the reader's text grows. */
   --lane: 720px;
   --measure: 31em;
-  /* Motion, one set for the whole board: a quick answer to a touch, a standard change of
-     place, and an opening, which travels furthest. What arrives or opens settles into place;
-     what leaves gathers speed as it goes. Where the reader asks for stillness all are 0ms,
-     and motion.tsx reads the same, so nothing waits on motion that does not run. */
   --quick: 160ms;
   --standard: 220ms;
   --open: 280ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-away: cubic-bezier(0.4, 0, 0.9, 0.6);
-  /* A dial finding its detent: a touch past, then back. */
   --ease-detent: cubic-bezier(0.25, 1.35, 0.4, 1);
-  /* What goes on by itself: a breath for what waits or listens, a turn for what loads, a mark
-     that lingers then fades, the tick of a clock. The creatures keep their own time (cast.css). */
   --pulse: 1.6s;
   --breathe: ease-in-out;
   --spin: 0.9s;
   --linger: 1.6s;
   --tick: 1s;
-  /* Layers, lowest first: marks on the drawing, the tools over it, the headline, the rail and
-     its scrim, the drawer, the corner, and the pages over all. */
   --layer-talk-marks: 320;
   --layer-lasso: 325;
   --layer-on-drawing: 330;
@@ -159,10 +103,6 @@
   }
 }
 
-/* The motions every part moves by, named for what they do (DESIGN.md, Motion): a panel comes in
-   from its edge and goes back to it, a shade fades, what opens from a control pops, what loads
-   turns, what waits breathes and what works swells. A part names one of these; it has no
-   motion of its own. */
 @keyframes from-foot {
   from {
     translate: 0 100%;
@@ -187,7 +127,6 @@
   }
 }
 
-/* The list of boards, its shadow with it. */
 @keyframes from-left {
   from {
     translate: calc(-100% - 32px) 0;
@@ -251,8 +190,6 @@
   }
 }
 
-/* iOS enlarges text it judges too small to read on a phone: chips' titles came out at 19 px for
-   14 (2026-12-10). The page sets its own sizes. */
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -270,7 +207,6 @@ body,
   font-family: var(--face-app);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  /* The page is a drawing surface: it never scrolls, bounces, selects text, or zooms. */
   overscroll-behavior: none;
   touch-action: none;
   -webkit-user-select: none;
@@ -279,13 +215,11 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The root keeps the reader's own text size; the interface sets a step under it. */
 body {
   font: var(--text-body);
   line-height: normal;
 }
 
-/* Chrome that lives inside a tldraw canvas would otherwise inherit tldraw's interface font. */
 .title,
 .strip,
 .notice,
@@ -301,10 +235,6 @@ button {
   color: inherit;
 }
 
-/* One focus ring for every control: evergreen, clear of the control's edge. A press of a
-   finger, the Pencil or a mouse puts it away until keys move the focus (`focus_press.ts`). The
-   browser's own :focus-visible is not enough: after typing in a field it holds for whatever the
-   page focuses next. */
 :where(:focus-visible) {
   outline: 0;
 }
@@ -315,10 +245,6 @@ button {
   outline-offset: 2px;
 }
 
-/* A tab is a quiet word, ink when chosen, with the green rule under it (Paper, Tabs). Turned to
-   another, the rule goes from the one to the other as its words darken, at a touch's pace:
-   every tab has it, unseen but on the one chosen. A row of tabs on a rule of its own sets the
-   rule on it (`.todo__tabs`). The tab itself is a Button (buttons.css). */
 .button:where([data-kind='quiet'][role='tab']) {
   position: relative;
   transition: color var(--quick) var(--ease);
@@ -349,9 +275,6 @@ button {
   inset: 0;
 }
 
-/* The shell: the board, and the list of boards beside or over it. Pinned open, the list takes
-   its width from the board; otherwise the board keeps the whole screen. */
-
 .shell,
 .shell__board {
   position: absolute;
@@ -362,28 +285,17 @@ button {
   left: var(--rail-width);
 }
 
-/* Pinned or let go while the list stays, the board glides to its new room rather than leaping
-   the list's width in a frame. Where the list comes or goes with the page, as on going Home or
-   to a board, the page stands where it will stay at once, and the list comes in beside it or
-   goes from over it. */
 .shell[data-screen='board']:has(> .rail:not([data-leaving])) .shell__board {
   transition: left var(--standard) var(--ease);
 }
 
-/* Folded away or brought back beside Home, a project's page or Settings: the same glide. */
 .shell[data-folding] .shell__board {
   transition: left var(--standard) var(--ease);
 }
 
-/* Ink never thins to a hairline. Zoomed far out, a stroke narrower than a pixel and a half
-   on the screen is drawn at a pixel and a half: tldraw draws such a stroke as a plain line,
-   and gives its canvas the zoom to divide by. Wider strokes are filled shapes, untouched. */
 .tl-shape[data-shape-type='draw'] path {
   stroke-width: calc(1.5px / var(--tl-zoom));
 }
-
-/* The one canvas. It fills the screen; every instrument floats over its edges, and the chat
-   slides over its right side. Its camera never moves underneath. */
 
 .surface {
   position: absolute;
@@ -393,12 +305,6 @@ button {
   overflow: hidden;
 }
 
-/* With the chat open, the canvas gives up the width the chat lies over once the chat has come
-   in, and takes it back at once as the chat starts to go (DESIGN.md, Motion, 3), so what lies
-   under the chat as it comes stays drawn. tldraw keeps the camera's top left where it was, so
-   nothing on the canvas moves; and the corner tldraw keeps its notice in stays in sight. The
-   room is one switch, so the canvas follows at once as the chat's edge is drawn wider or
-   narrower, or a phone's sheet rises or settles. */
 @property --chat-room {
   syntax: '<number>';
   inherits: true;
@@ -419,20 +325,10 @@ button {
   right: var(--chat-over);
 }
 
-/* While the chat's edge is drawn, the canvas lies whole under the chat, so what the edge
-   uncovers is drawn already; it gives up the chat's room once, as the edge is let go. tldraw
-   keeps the camera's top left, so nothing on it moves either time. A page's side panel (in
-   .page-turn) keeps tracking --drawer-width live, so it glides beside the chat's edge. */
 .board[data-chat='true'][data-resizing] .surface {
   right: 0;
 }
 
-/* Too narrow to share sideways: the chat comes from the bottom, the long side of the screen, as
-   it comes from the right of a wide one (`chat_sheet.tsx`). Resting halfway, the canvas gives
-   up the height it lies over, so a comment pressed in the chat brings its shapes into the half
-   above. Pulled up, it is the whole screen, and the canvas waits behind it, laid out at full
-   size so its camera and, on the stage, its rendering go on. Halfway is 46% down, as
-   `sheet_half_top` says. */
 @media (max-width: 720px) and (min-height: 481px) {
   .board > .drawer {
     top: 46%;
@@ -462,7 +358,6 @@ button {
   .board[data-chat='true'] .surface {
     right: 0;
     bottom: calc(var(--chat-room) * 54%);
-    /* Hidden only once the sheet is in over it, and seen at once as it goes down. */
     transition: visibility var(--open);
   }
 
@@ -471,20 +366,15 @@ button {
     visibility: hidden;
   }
 
-  /* The tools wait under the sheet, once it has come in over them: they wait the chat's coming
-     in, which the room says, and a phone turned upright with the chat in hides them at once. */
   .board[data-chat='true'] .toolside {
     visibility: hidden;
     transition: visibility 0s calc(var(--open) * (1 - var(--chat-room)));
   }
 
-  /* Halfway, the head lies under the grip, clear of the Chat button over the canvas. */
   .board > .drawer .chat__head {
     padding-top: 28px;
   }
 
-  /* Pulled up, the head shares the top row with the button that takes the chat back down:
-     its stones on the same line as that one, a stone's gap before it. */
   .board[data-sheet='full'] > .drawer .chat__head,
   .board > .drawer:has(> .chat[data-cramped='true']) .chat__head {
     padding-top: calc(env(safe-area-inset-top) + var(--phone-edge));
@@ -493,9 +383,6 @@ button {
     );
   }
 
-  /* Read down, the head slips up out of the way and the messages take its room; the stone that
-     takes the chat back down stays. The first move up brings it back (chat_pane.tsx). The room
-     above it glides with the sheet as the sheet rises or settles. */
   .board > .drawer .chat__head {
     transition:
       margin-top var(--standard) var(--ease),
@@ -511,14 +398,10 @@ button {
     min-height: var(--phone-stone);
   }
 
-  /* The plus that starts an agent is a stone of the row: its disc is the row's 40, its press
-     reaches the 44 around it. */
   .board > .drawer .chat__crew-button {
     margin: -2px;
   }
 
-  /* Up there the row lies along the grip: its stones take their own presses, and the grip
-     every other along the top. */
   .board > .drawer .chat__head-row {
     position: relative;
     z-index: 2;
@@ -529,15 +412,12 @@ button {
     pointer-events: auto;
   }
 
-  /* Choosing an area to send, the sheet makes way and the whole canvas is there to choose from. */
   .board[data-chat='true'] .surface:has(.crop) {
     bottom: 0;
     visibility: visible;
   }
 }
 
-/* Beside a short canvas, as a phone's held sideways, the head shares the top row with the Chat
-   button, as a sheet pulled up does: two rows would leave too little for the messages. */
 @media (min-width: 721px) and (max-height: 480px) {
   .board > .drawer .chat__head {
     padding-top: calc(env(safe-area-inset-top) + var(--edge) + 6px);
@@ -545,7 +425,6 @@ button {
   }
 }
 
-/* The grip along the sheet's top: pulled up or down, or pressed to rise or settle. */
 .sheet-edge {
   position: absolute;
   inset: 0 0 auto;
@@ -570,8 +449,6 @@ button {
   outline: 0;
 }
 
-/* Pulled all the way up there is nowhere further to pull, and the bar would lie over the
-   messages: its mark waits, the grip itself still takes the press. */
 .board[data-sheet='full'] .sheet-edge::after {
   display: none;
 }
@@ -583,8 +460,6 @@ button {
   background: var(--green);
 }
 
-/* Too narrow and too short for either, as a small phone held sideways: the chat takes the
-   screen, and the canvas waits behind it, laid out at full size, hidden once the chat is in. */
 @media (max-width: 720px) and (max-height: 480px) {
   .board > .drawer .chat-edge {
     display: none;
@@ -611,8 +486,6 @@ button {
   }
 }
 
-/* A keyboard that leaves too little in sight beside the canvas: the chat lies over it from
-   edge to edge until the keyboard goes. The canvas keeps its size and camera underneath. */
 .drawer:has(> .chat[data-cramped='true']) {
   top: 0;
   width: 100%;
@@ -628,19 +501,15 @@ button {
   display: none;
 }
 
-/* Squared paper on the page's own ground. */
 .surface .tl-container.tl-theme__light,
 .surface .tl-theme__light {
   --tl-color-background: var(--vellum);
 }
 
-/* When the stage fits a page full of notes, WebKit otherwise paints every glyph again
-   for each screenshot, export and control. Keep the drawing in its own moving layer. */
 .surface__dense .tl-shapes {
   will-change: transform;
 }
 
-/* Fade only the grid, never the scene or the stage PNG. */
 .surface .tl-grid {
   opacity: clamp(0, var(--tl-zoom, 1), 1);
 }
@@ -656,12 +525,9 @@ button {
   stroke: var(--grid-major);
 }
 
-/* Keep lettering in the stage PNG even when chat hides the canvas. */
 .tldraw-svg-export {
   visibility: visible;
 }
-
-/* Floating instruments: a round stone standing on the page, holding 44px controls. */
 
 .title,
 .strip,
@@ -674,8 +540,6 @@ button {
   box-shadow: var(--lift-near);
 }
 
-/* The top left: the board's name, and beside it the views of a drawing that has some. It keeps
-   clear of the corner's buttons, and of the chat when that is open. A long name gives way. */
 .headline {
   position: absolute;
   top: calc(env(safe-area-inset-top) + var(--edge));
@@ -690,8 +554,6 @@ button {
   pointer-events: none;
 }
 
-/* Only the stones themselves take a press. What holds them lets it through to the canvas, where
-   the Pencil writes past them. */
 .title,
 .pages-pill,
 .views__pill,
@@ -707,8 +569,6 @@ button {
   left: calc(var(--rail-width) + var(--edge));
 }
 
-/* It gives the chat its room once the chat has come in over it, and takes it back at once as
-   the chat starts to go. */
 @media (min-width: 721px) {
   .shell:has(.board[data-chat='true']) .headline {
     right: calc(var(--drawer-width) + var(--edge));
@@ -716,8 +576,6 @@ button {
   }
 }
 
-/* Where it is narrow, the name gives way first, down to its button, and only then a drawing's
-   views. The pages stone keeps its size. */
 .headline__slot {
   display: flex;
   flex: 0 1 auto;
@@ -740,7 +598,6 @@ button {
   min-width: calc(var(--control) + var(--frame) + 18px);
 }
 
-/* The board's name, with the list of boards a press away on its left. */
 .title {
   display: flex;
   flex: 0 1 auto;
@@ -762,9 +619,6 @@ button {
   white-space: nowrap;
 }
 
-/* The pen's row folds into one stone of two: Menu, the list's icon, and Home, one press away from
-   any board. Folded, the drawing's views and pages fold with it, and the board's
-   name stays the page's heading for a screen reader alone. */
 .headline > .title--strip[data-folded='true'] {
   flex: none;
   min-width: 0;
@@ -784,8 +638,6 @@ button {
   clip-path: inset(50%);
 }
 
-/* Open: Boards, Home, then the name. The project's name is a way to its page; where the name
-   does not fit, the board's gives way first, then the project's. */
 .headline > .title--strip:not([data-folded='true']) {
   min-width: calc(2 * var(--control) + var(--frame) + 28px);
 }
@@ -815,8 +667,6 @@ button {
   text-overflow: ellipsis;
 }
 
-/* The board's name, pressed, opens the board's home: a name in the strip, as its project's is,
-   with no edge or fill of its own. */
 button.title__board {
   min-height: var(--control);
   padding: 0;
@@ -832,8 +682,6 @@ button.title__board {
   color: var(--lead);
 }
 
-/* The top right: Chat, and on the stage Pair iPad beside it. Above the chat's drawer, so the
-   button that opened it closes it. */
 .corner {
   position: absolute;
   top: calc(env(safe-area-inset-top) + var(--edge));
@@ -846,8 +694,6 @@ button.title__board {
   gap: 8px;
 }
 
-/* Pressed, the stone turns as an answer to the touch: its frame and shadow go as it turns moss,
-   and come back as it turns back. */
 .chat-toggle {
   display: flex;
   padding: var(--frame);
@@ -856,7 +702,6 @@ button.title__board {
     box-shadow var(--quick) var(--ease);
 }
 
-/* Open, the button is a plain evergreen pill lying in the panel: no frame, no shadow. */
 .chat-toggle:has(.chat-toggle__button[aria-expanded='true']) {
   background: transparent;
   box-shadow: none;
@@ -885,9 +730,6 @@ button.title__board {
   color: var(--green);
 }
 
-/* Answers waiting on the other boards, on the shoulder of the button for the list: an evergreen
-   count hung a little off its corner, as the presence dot hangs off Chat. The button does not
-   clip it. */
 :is(.rail-toggle, .home__boards) {
   position: relative;
   overflow: visible;
@@ -911,7 +753,6 @@ button.title__board {
   pointer-events: none;
 }
 
-/* Answers not yet read on this device: their count on an evergreen stone by Chat. */
 .chat-toggle__unread {
   display: grid;
   flex: none;
@@ -928,9 +769,6 @@ button.title__board {
   font-variant-numeric: tabular-nums;
 }
 
-/* Whether an agent is connected, on the shoulder of the bubble: an evergreen dot while one is,
-   an empty ring once none is. It sits in a disc of the button's own colour, which cuts it out of
-   the bubble in whichever colour the button is. */
 .chat-toggle__icon {
   display: inline-grid;
   position: relative;
@@ -990,15 +828,10 @@ button.title__board {
   background: var(--moon);
 }
 
-/* The way back down, shown only by a phone's chat pulled up. */
 .chat-toggle__down {
   display: none;
 }
 
-/* The chat, over the right of the canvas. It comes in the whole way from its edge: the right,
-   or the foot where it is a phone's sheet. Both ways in are named here, and the screen's shape
-   only says which one takes its time, so a phone turned with the chat open does not bring the
-   chat in again. */
 .drawer {
   position: absolute;
   top: 0;
@@ -1008,7 +841,6 @@ button.title__board {
   box-sizing: border-box;
   width: min(var(--drawer-width), 100%);
   background: var(--sheet);
-  /* One hairline where the panel meets the paper, and no shade past it. */
   box-shadow: -1px 0 0 var(--rule);
   translate: var(--pull, none);
   transition: translate var(--standard) var(--ease);
@@ -1017,8 +849,6 @@ button.title__board {
     from-foot 0s var(--ease) backwards;
 }
 
-/* Taken along by a pull on its edge, it follows the finger; let go, it goes back. Put away, it
-   slides off to the right from wherever it is. */
 .drawer[data-pulling] {
   transition: none;
 }
@@ -1027,8 +857,6 @@ button.title__board {
   animation: to-right var(--standard) var(--ease-away) forwards;
 }
 
-/* Keep the drag target on the drawer, clear of both the canvas and the composer, and over the
-   chat, which is drawn into the drawer after it. */
 .chat-edge {
   position: absolute;
   z-index: 1;
@@ -1049,7 +877,6 @@ button.title__board {
   content: '';
 }
 
-/* Focused, only the grip itself says so: a ring round the whole strip reads as a stray box. */
 .chat-edge:focus-visible {
   outline: 0;
 }
@@ -1060,10 +887,6 @@ button.title__board {
   border-radius: var(--corner-hair);
   background: var(--green);
 }
-
-/* The views of a drawing: a stone beside the board's name that says which is on show, and the
-   list that opens under it, a control to a group and a choice to a line. Space parts the groups;
-   no line does. */
 
 .views {
   position: relative;
@@ -1118,8 +941,6 @@ button.title__board {
   box-shadow: var(--lift);
 }
 
-/* On a screen too short for the list, it scrolls in a window as large as the sheet, which
-   stays whole while the rows fade where more waits, as the tray of work does. */
 .switch__window {
   display: flex;
   flex-direction: column;
@@ -1209,12 +1030,6 @@ button.title__board {
   }
 }
 
-/* The top row of an upright phone: round stones of 40px, each on a 44px reach, 12px in from
-   the screen's edges, so the row is 52px deep and the top of a drawing is not under it.
-   Boards is its icon alone. The board's name and its views share one pill: where the drawing
-   has views, the view on show stands for the name, which stays a heading for a screen reader.
-   Chat is its bubble, the count of new answers on the bubble's shoulder; with the chat pulled
-   up over the whole screen, the same stone shows the way back down. */
 @media (max-width: 720px) and (min-height: 481px) {
   :root {
     --phone-edge: 12px;
@@ -1236,7 +1051,6 @@ button.title__board {
     right: calc(env(safe-area-inset-right) + var(--phone-edge));
   }
 
-  /* Two stones of its own, and no press taken between them. */
   .title {
     gap: var(--phone-gap);
     padding: 0;
@@ -1249,7 +1063,6 @@ button.title__board {
     pointer-events: auto;
   }
 
-  /* Over `.rail-toggle`, and over its hover, set later on for every screen. */
   .headline .title .rail-toggle {
     position: relative;
     width: var(--phone-stone);
@@ -1259,7 +1072,6 @@ button.title__board {
     box-shadow: var(--lift-near);
   }
 
-  /* Drawn a size down, in the same weight of line. */
   .title .rail-toggle svg {
     width: 20px;
     height: 20px;
@@ -1289,7 +1101,6 @@ button.title__board {
     min-width: 0;
   }
 
-  /* Without views, the slot keeps no gap the name could use. */
   .headline__slot:empty {
     display: none;
   }
@@ -1323,9 +1134,6 @@ button.title__board {
     white-space: nowrap;
   }
 
-  /* The pen's row is one stone, folded or open: its buttons and its name lie within it, the
-     name taking the room the row has, its board's part giving way first. */
-  /* A little room between its buttons, so each one's reach of 44 is its own. */
   .headline .title--strip,
   .headline > .title--strip[data-folded='true'] {
     gap: 6px;
@@ -1352,9 +1160,6 @@ button.title__board {
     box-shadow: none;
   }
 
-  /* Given views, the view on show stands for the board's name, which stays a heading for a
-     screen reader. The project's name stays, as far as it fits; with none, the stone is its two
-     buttons. */
   .headline:has(.views) .title--strip .title__board,
   .headline:has(.views) .title--strip .title__name:not(:has(.title__project)) {
     position: absolute;
@@ -1369,7 +1174,6 @@ button.title__board {
     min-width: 0;
   }
 
-  /* Seen at 40px, pressed at 44. */
   :is(.title .rail-toggle, .chat-toggle__button)::after {
     position: absolute;
     inset: -2px;
@@ -1377,8 +1181,6 @@ button.title__board {
     content: '';
   }
 
-  /* The count sits on the stone's shoulder, off the bubble, where the dot of an agent would
-     be, and never widens the button into the pill beside it. */
   .chat-toggle__unread {
     position: absolute;
     top: -4px;
@@ -1396,15 +1198,12 @@ button.title__board {
     visibility: hidden;
   }
 
-  /* On the open stone, the green one, the count turns over: paper, its number green. */
   .chat-toggle__button[aria-expanded='true'] .chat-toggle__unread {
     background: var(--sheet);
     color: var(--green);
     box-shadow: 0 0 0 2px var(--green);
   }
 
-  /* Pulled up, the chat lies over the drawing, and its button is a stone of the chat's own top
-     row, as its plus is: the way back down to the drawing. */
   :is(.board[data-sheet='full'], .board:has(> .drawer > .chat[data-cramped='true']))
     .chat-toggle:has(.chat-toggle__button[aria-expanded='true']) {
     background: var(--sheet);
@@ -1435,7 +1234,6 @@ button.title__board {
     display: inline-grid;
   }
 
-  /* Words said while drawing hang by their thread from the middle of the smaller Chat. */
   .board .talk-strip {
     top: calc(env(safe-area-inset-top) + var(--phone-edge) + var(--phone-stone) + 28px);
     right: calc(env(safe-area-inset-right) + var(--phone-edge));
@@ -1452,7 +1250,6 @@ button.title__board {
   }
 }
 
-/* Words and controls for assistive technology alone: a hidden button is a point, too. */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1469,8 +1266,6 @@ button.title__board {
   --tl-color-background: var(--vellum);
 }
 
-/* Notices: the only words about connection either page shows. */
-
 .notice {
   position: absolute;
   inset: 0;
@@ -1484,9 +1279,6 @@ button.title__board {
   text-wrap: balance;
 }
 
-/* The board's last picture while the Mac connects, framed near enough as the live board will
-   be: never larger than the stage's nearest fit, the zoom its picture is drawn at, and shrunk
-   into the room around it. Once the live board is drawn, the picture fades from over it. */
 .stage-preview {
   position: absolute;
   inset: 0;
@@ -1513,7 +1305,6 @@ button.title__board {
   color: var(--lead);
 }
 
-/* Something has gone wrong while drawing: the one notice set in solid ink. */
 .notice--floating {
   inset: calc(env(safe-area-inset-top) + var(--edge)) auto auto 50%;
   z-index: var(--layer-tools);
@@ -1529,9 +1320,6 @@ button.title__board {
   translate: -50% 0;
 }
 
-/* Beside the open chat the notice stands over what is left of the canvas, under the board's
-   name: in the middle of the page the chat would cover half of it. It goes there once the chat
-   has come in, and back at once as the chat starts to go. */
 @media (min-width: 721px) {
   .board[data-chat='true'] .notice--floating {
     top: calc(env(safe-area-inset-top) + 2 * var(--edge) + var(--module));
@@ -1546,8 +1334,6 @@ button.title__board {
   }
 }
 
-/* On a phone a page of the app's own (Home, a project's, Settings) has its name and controls
-   across the top: the notice stands at the foot, over none of them. */
 @media (max-width: 720px) {
   .shell:not([data-screen='board']) .notice--floating {
     inset: auto auto max(var(--edge), env(safe-area-inset-bottom)) 50%;
@@ -1557,7 +1343,6 @@ button.title__board {
   }
 }
 
-/* Led by an icon, the notice is a stone: the icon on a disc at its left, the words beside. */
 .notice--floating:has(.notice__icon) {
   display: flex;
   gap: 12px;
@@ -1578,8 +1363,6 @@ button.title__board {
   background: color-mix(in srgb, var(--white) 14%, transparent);
 }
 
-/* The opt-in undo log (`#undo-log`): a field of lines to copy by hand, and one button. It sits
-   in the bottom corner away from the tools, over the canvas. */
 .undo-log {
   position: absolute;
   inset: auto var(--edge) max(var(--edge), env(safe-area-inset-bottom)) auto;
@@ -1609,10 +1392,6 @@ button.title__board {
   justify-self: center;
 }
 
-/* The tool column, under the hand that is not holding the Pencil. Its rail runs the height of
-   the pane and lets the pen through: only the strip takes a touch. The strip rests at the
-   middle of the pane, and gives way only when the pane is too short to hold it. */
-
 .toolside {
   position: absolute;
   top: 0;
@@ -1630,10 +1409,6 @@ button.title__board {
   flex: 1 1 0;
 }
 
-/* The rail stops eight pixels short of the pane's bottom. The space above the strip starts
-   out longer by as much, so the strip is centred in the pane and not in the rail. On a screen
-   too short to centre it, the strip stays clear of the board's title at the top left: with
-   Paste under Fit, a centred strip slid the pen under the title. */
 .toolside::before {
   flex-basis: 8px;
   min-height: calc(
@@ -1653,7 +1428,6 @@ button.title__board {
   padding: 6px;
 }
 
-/* Undo and redo stand a little apart from the tools that are held, and Fit apart from them. */
 .strip__space {
   height: 6px;
 }
@@ -1681,8 +1455,6 @@ button.title__board {
   cursor: default;
 }
 
-/* A narrow or a short screen, as a phone's either way up: the same strip lies along the bottom,
-   under the thumb, in the middle of the canvas and clear of its sides. */
 @media (max-width: 720px), (max-height: 480px) {
   .toolside {
     top: auto;
@@ -1709,9 +1481,6 @@ button.title__board {
   }
 }
 
-/* Pairing an iPad, on the Mac stage: one instrument at the top right, beside Chat. Pressed,
-   it lets out the stage's QR on a sheet under it, over the canvas. */
-
 .pair {
   position: relative;
   pointer-events: auto;
@@ -1731,8 +1500,6 @@ button.title__board {
   color: var(--sheet);
 }
 
-/* The sheet is a wide card with no line drawn anywhere: the code on a soft tile at the left,
-   the words at the right, and one wide soft shadow under it all. */
 .pair__sheet {
   position: absolute;
   top: calc(100% + 8px);
@@ -1777,8 +1544,6 @@ button.title__board {
   margin: -4px -2px 0 0;
 }
 
-/* The code is ink on the blotter, in a tile of its own. Its quiet zone is part of the
-   drawing, so the tile adds only a little room. */
 .pair__tile {
   display: grid;
   flex: none;
@@ -1828,14 +1593,6 @@ button.title__board {
   font-weight: 600;
 }
 
-/* The sketch is tldraw's own canvas, as it comes, and it fills the screen: the pen draws to
-   the bottom of it. tldraw keeps its notice in the corner of that canvas. Nothing here styles,
-   moves or handles the notice; the chat, open over the canvas's right side, is the only thing
-   ever laid over it. */
-
-/* A narrow screen, as a phone's: the board's name stays, without its project, and is cut short
-   if it must be. The list of boards takes the whole screen, and the Chat button goes while it is
-   there, leaving too, so nothing lies over the list. */
 @media (max-width: 720px) {
   .title:not(.title--strip) .title__project {
     display: none;
@@ -1850,14 +1607,6 @@ button.title__board {
   }
 }
 
-/* The chat is a plain panel the height of the screen, not a card: the squared paper runs
-   straight up to its edge, with no band of bare page and no corners between them. */
-
-/* The board's chat, in its drawer. A column on the vellum: the person's messages on slips of
-   white sheet with an ink edge, at the right, each with its receipt under it; the agent's
-   answers set straight on the page at the left. The composer is one plate at the foot of the
-   column, drawn like the slips. */
-
 .chat {
   position: absolute;
   inset: 0;
@@ -1865,20 +1614,16 @@ button.title__board {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  /* A keyboard on screen lifts the composer into what can still be seen. */
   padding-bottom: var(--keyboard-inset, 0px);
   background: var(--sheet);
   color: var(--ink);
   touch-action: manipulation;
 }
 
-/* With nothing standing in it the head takes no room: the thread begins at the panel's top,
-   its date beside the Chat button. */
 .chat__head:not(:has(*)) {
   padding: 0;
 }
 
-/* The head clears the Chat button that opened the drawer and lies over its top. */
 .chat__head {
   display: flex;
   flex: none;
@@ -1888,10 +1633,6 @@ button.title__board {
     calc(env(safe-area-inset-right) + 24px) 12px 24px;
 }
 
-/* A chat on another board says where it lives, right under its pill (chat_pane.tsx): the board
-   in plain words, a quiet word that goes there, with no button beside it. Its words stand in
-   from the pill's edge as the pill's own disc does, and keep a finger's height whether or not
-   they can be pressed, so the head does not jump between the two. */
 .chat__page-context {
   display: flex;
   align-items: center;
@@ -1953,7 +1694,6 @@ button.title__board {
   border-radius: 50%;
 }
 
-/* An agent connected is the usual state, said quietly, by the dot the Chat button has. */
 .chat__standing[data-present='true'] {
   color: var(--lead);
   font-weight: 400;
@@ -1964,10 +1704,6 @@ button.title__board {
   background: var(--green);
 }
 
-/* The regions motion.tsx moves. They take no room of their own in a column of flex, and keep
-   the margins of what they hold inside, so their height is all of it. What a fold holds slides
-   out whole from under the edge above it, unfaded, and back under it. What is leaving takes no
-   touch. */
 .fold,
 .grow {
   flex: none;
@@ -1979,7 +1715,6 @@ button.title__board {
   display: flow-root;
 }
 
-/* For what sits in a column of flex, as the work line in an answer does. */
 .grow--column > .grow__in {
   display: flex;
   flex-direction: column;
@@ -1989,8 +1724,6 @@ button.title__board {
   gap: 10px;
 }
 
-/* The work line folds open over a finished answer with the gap under it, so nothing under it
-   moves in a frame. */
 .chat__answer > .fold {
   margin-bottom: -10px;
 }
@@ -1999,7 +1732,6 @@ button.title__board {
   padding-bottom: 10px;
 }
 
-/* For what stands on what is below it, as the tray on the composer: it rises from its foot. */
 .grow--from-foot {
   display: flex;
   flex-direction: column;
@@ -2014,12 +1746,6 @@ button.title__board {
   display: contents;
 }
 
-/* A small panel opening from a control grows out of it and fades in, and goes back the same
-   way: the attach menu and the GIFs from their buttons below, the views of a drawing from the
-   pill above, the code to pair a device from its button, an agent's note from its marker, a
-   sketch's question from its drawing, a notice from the top of the board, the crop's actions
-   from the foot, the names an @ calls up from the field and the way back to the newest from
-   where it stands. The pages pop in the same way at the middle of the board (`.pages__box`). */
 .attachment__menu,
 .attachment__inspect,
 .gifs,
@@ -2075,23 +1801,14 @@ button.title__board {
 .pages[data-whole='false'][data-leaving] > .pages__box {
   animation: pop-out var(--quick) var(--ease-away) forwards;
 }
-/* A row's menu in the list of boards opens under the row, the whole width of it. */
 .fold.rail__menu-fold {
   flex: 0 0 100%;
 }
 
-/* The menu of the list's own plus is a row of the list's column, as tall as what it holds: a
-   whole share of the column would push Home, every board and Settings out of the list. */
 .rail > .fold.rail__menu-fold {
   flex: none;
 }
 
-/* A scroller fades at whichever end holds more than it shows (scroll_ends.ts says which), so
-   what is out of sight is known to be there and nothing meets its edge cut off. The fade is a
-   mask, so it is the colour of whatever lies behind; a scroller may keep a clear band at its
-   rim before the fade begins, and give each end its own length, none for a hard edge. The fade
-   eases in and out, so no line is caught half gone against a sharp start. The fades are its
-   scroll bar: it shows none of its own, which ran into the round ends of what holds it. */
 .scroll-ends {
   --ends-way: to bottom;
   --ends-clear: 0px;
@@ -2128,7 +1845,6 @@ button.title__board {
   display: none;
 }
 
-/* The steps of a smooth step, from gone to whole. */
 .scroll-ends[data-before='true'] {
   --before-0: transparent;
   --before-1: color-mix(in srgb, var(--mask) 16%, transparent);
@@ -2150,9 +1866,6 @@ button.title__board {
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  /* Nothing fades at either end: words pass under the head cut clean, as a bubble does, and
-     what was said last is never washed out above the composer. The way back to the newest
-     says there is more below. */
 }
 
 .chat__lane {
@@ -2165,8 +1878,6 @@ button.title__board {
   margin: 0 auto;
 }
 
-/* The way back to the newest message: a round stone above the field, at the thread's right.
-   Its slot takes no room, so the thread and the field stay where they are. */
 .chat__newest-slot {
   position: relative;
   flex: none;
@@ -2201,13 +1912,10 @@ button.title__board {
   color: var(--sheet);
 }
 
-/* The two ways back stand in one place, and the one that says an answer came grows out of the
-   round one's place as that goes. */
 .chat__newest {
   transform-origin: bottom right;
 }
 
-/* An empty chat says so in the middle of the card. */
 .chat__scroll:has(> .chat__empty) {
   display: grid;
 }
@@ -2237,13 +1945,11 @@ button.title__board {
   font: var(--text-heading);
 }
 
-/* The last line clears the composer by 40px. */
 .chat__scroll .chat__lane {
   container-type: inline-size;
   padding: 20px 0 40px;
 }
 
-/* 36px between turns; 28px in a lane under 480px. */
 .chat__log {
   display: flex;
   flex-direction: column;
@@ -2253,8 +1959,6 @@ button.title__board {
   list-style: none;
 }
 
-/* While the chat's edge is drawn, only the messages on screen are laid out again; each one
-   off screen stands at the height its words will have (thread_resize.ts). */
 .chat[data-resizing] .chat__log > * {
   content-visibility: auto;
   contain-intrinsic-block-size: var(--row-h, auto 200px);
@@ -2282,8 +1986,6 @@ button.title__board {
   gap: 6px;
 }
 
-/* A workflow's run, asked by the workflow and not the person: on the agents' side of the
-   thread, Workflow as who asked and the workflow's name under it, no green slip. */
 .chat__run {
   align-items: flex-start;
   gap: 4px;
@@ -2312,7 +2014,6 @@ button.title__board {
   overflow-wrap: anywhere;
 }
 
-/* What the person sent, and what the agent answered, can be selected and copied. */
 .chat__slip,
 .chat__answer,
 .chat__detail {
@@ -2387,8 +2088,6 @@ button.title__board {
   font-weight: 600;
 }
 
-/* An open square is on its way; a square of ink has ended. A receipt shows its square only
-   when something is wrong: otherwise its words say enough. */
 .chat__mark {
   flex: none;
   box-sizing: border-box;
@@ -2426,12 +2125,10 @@ button.title__board {
   font: var(--text-agent);
 }
 
-/* An agent's words are set in the agent's face: what an agent writes reads the same everywhere. */
 .chat__answer .chat-text {
   font: var(--text-agent);
 }
 
-/* The lead is the answer's first paragraph, in the same size: a letter has no headline. */
 .chat__answer .chat-text__paragraph[data-lead='true'] {
   font-weight: 400;
 }
@@ -2441,7 +2138,6 @@ button.title__board {
   font-weight: 600;
 }
 
-/* While it writes, a dot in the agent's colour trails the last word. */
 .chat__answer[data-writing='true'] .chat-text > :last-child::after {
   width: 9px;
   height: 9px;
@@ -2466,7 +2162,6 @@ button.title__board {
   font: var(--text-label);
 }
 
-/* An agent's creature, light on a disc of the agent's own colour. */
 .chat__disc {
   display: inline-grid;
   flex: none;
@@ -2483,8 +2178,6 @@ button.title__board {
   height: 16px;
 }
 
-/* The same mark on every live agent. Hold it above the next disc in a stack.
-   An earlier chat keeps its empty ring. */
 .chat__disc[data-agent-status],
 :is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc {
   position: relative;
@@ -2541,7 +2234,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background-size: 12px 7px;
 }
 
-/* Leave the comment number at the right, and the next creature in the tightly folded tray. */
 :is(.agent-marks__marker, .chat__tray-discs) [data-agent-status]::after {
   right: auto;
   left: -3px;
@@ -2583,9 +2275,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 }
 
 
-/* The line. It stands where words are about to be: under a recording while it is heard, and
-   in the place of an answer while its agent thinks and writes. It breathes while nothing
-   arrives and is gone when the words are whole. */
 .chat__status,
 .chat__heard {
   margin: 0;
@@ -2598,15 +2287,12 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font: var(--text-body);
 }
 
-/* How many steps: a fold word, whose 44 reaches over the line's 20. */
 .chat__work-count {
   gap: 4px;
   margin-block: -12px;
   font-variant-numeric: tabular-nums;
 }
 
-/* Stop: the rose square that ends a step, in its stone or its edged mark. Rose, not green:
-   green is the one thing to do, and Stop ends what was begun. */
 .chat__work-stop > span {
   width: 11px;
   height: 11px;
@@ -2618,7 +2304,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   opacity: 0.5;
 }
 
-/* Finished, the steps fold to a quiet line over the answer, ticked. */
 .chat__work-count--done {
   align-self: flex-start;
   gap: 8px;
@@ -2640,8 +2325,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   cursor: pointer;
 }
 
-/* Opened steps close at a touch anywhere on them; the round with the caret turned up, as the
-   count's caret is turned down, shows they will. */
 .chat__steps-close {
   position: absolute;
   top: 0;
@@ -2687,9 +2370,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   color: var(--ink);
 }
 
-/* An answer in several messages: a stop on a line for each, the work between them folded on
-   the line. The line runs from each stop's mark to the edges of its stop, so it joins one stop
-   to the next and ends at the last; it never runs behind a mark. */
 .chat__track {
   display: flex;
   flex-direction: column;
@@ -2713,7 +2393,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   padding-bottom: 0;
 }
 
-/* Each stop is whole when it is told: no dot trails its words while the agent works on. */
 .chat__answer[data-writing='true'] .chat__track .chat-text > :last-child::after {
   content: none;
 }
@@ -2762,7 +2441,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   display: none;
 }
 
-/* The first stop's line begins at the work that led to it, when there was some. */
 .chat__track > .chat__stop:first-child:has(> .grow--column) .chat__stop-mark::before {
   display: block;
 }
@@ -2771,7 +2449,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--agent);
 }
 
-/* The stop the agent is on: a ring in green with a seed in it, what it does now, and Stop. */
 .chat__stop--now .chat__stop-mark {
   border-color: var(--sprout);
 }
@@ -2801,13 +2478,9 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font-variant-numeric: tabular-nums;
 }
 
-/* One agent asking another: a block of moss in the asker's conversation, headed by both discs
-   and who asked whom. Waiting, it holds the question; answered, it folds to a pill that opens
-   into the question and the answer, each with its time. */
 .chat__asked {
   display: grid;
 
-  /* As wide as the chat gives it: an address keeps to one line, and would widen it. */
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   padding: 8px 14px 8px 8px;
@@ -2822,14 +2495,12 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   corner-shape: round;
 }
 
-/* Open, and while its fold closes: a pill's round ends on a box still tall draw a circle. */
 .chat__asked:has(> .fold) {
   padding-bottom: 12px;
   border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
 }
 
-/* The fold's head: a line of the chat, 26 tall, whose press reaches the 44 a finger needs. */
 .chat__asked-head {
   display: flex;
   align-items: center;
@@ -2925,7 +2596,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font-weight: 600;
 }
 
-/* The open line closes at a touch anywhere on it. */
 .chat__asked-said {
   cursor: pointer;
 }
@@ -2938,8 +2608,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   min-width: 0;
 }
 
-/* The answer, set as answers are but at the line's size, in a window a few lines tall that
-   scrolls on its own; while there is more below, its foot fades. */
 .chat__asked-answer {
   max-height: 10.5rem;
   overflow-y: auto;
@@ -2969,7 +2637,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font-weight: 600;
 }
 
-/* What was heard is set aslant under its recording; typed words follow below. */
 .chat__heard {
   min-height: 22px;
   padding: 2px 16px 10px;
@@ -3000,7 +2667,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--lead);
 }
 
-/* Taken but not yet begun, the disc waits pale; at work it breathes; answered, it is still. */
 .chat__answer[data-work='taken'] .chat__disc,
 .chat__task[data-work='taken'] .chat__disc {
   opacity: 0.5;
@@ -3018,7 +2684,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 }
 .chat__foot {
   flex: none;
-  /* The well sits 12px inside the panel. */
   padding: 0 calc(env(safe-area-inset-right) + 12px) max(12px, env(safe-area-inset-bottom))
     12px;
 }
@@ -3027,9 +2692,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   gap: 8px;
 }
 
-/* What folds open beside the field brings its gap with it, inside the fold, so the field and
-   what stands on it never move in a frame: above the well the gap under it, below the gap over
-   it. */
 .chat__foot .chat__lane > .fold {
   margin-bottom: -8px;
 }
@@ -3046,11 +2708,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   padding: 8px 0 0;
 }
 
-/* The tray: what the agents are doing, just above the composer and as wide as it, one row for
-   each agent at work however many messages it has in hand, so the person sees it without
-   scrolling up. Rows are parted by space, not lines. What sits inside the tray turns as a
-   squircle inside it, never a circle against its corner, and the tray scrolls when it holds
-   more than its room. */
 .chat__dock {
   flex: none;
   padding: 6px calc(env(safe-area-inset-right) + 12px) 8px 12px;
@@ -3065,10 +2722,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--moss);
 }
 
-/* The tray stays still and its rows scroll in a window as large as it. Where more waits above
-   or below, the rows fade out and are gone a little short of its rim, so the top keeps the
-   room the foot has and no line meets the edge cut off. The fade is the window's, so the moss
-   stays whole. */
 .chat__tray-window {
   min-height: 0;
   padding: 6px;
@@ -3087,7 +2740,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   list-style: none;
 }
 
-/* The rest of the work, folded open under the freshest, the same space apart. */
 .chat__tray-more {
   padding-top: 2px;
 }
@@ -3117,7 +2769,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   white-space: nowrap;
 }
 
-/* What the agent is doing now heads its row, in its own words as they come. */
 .chat__task-title {
   color: var(--ink);
   font: var(--text-label);
@@ -3129,8 +2780,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font: inherit;
 }
 
-/* Before its first step it has said nothing: the person's words stand there, with no line
-   being written after them. */
 .chat__task[data-told='false'] .chat__task-title .chat__status::after {
   content: none;
 }
@@ -3140,9 +2789,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font: var(--text-small);
 }
 
-/* The caret that opens the row. The tray stands on the composer, so the row opens upwards:
-   the caret points up, and down once it is open, as the fold's does. */
-/* The caret is 24 wide on the line; its 44 reaches past it on each side. */
 .chat__task-open {
   margin-inline: -10px;
 }
@@ -3156,8 +2802,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   transform: rotate(180deg);
 }
 
-/* Every caret of the chat turns as its list opens and shuts, never flips: the chats pill's,
-   the tray's and its rows', a question's, and a model's. */
 .chat__switch-caret,
 .chat__task-open svg,
 .chat__tray-caret svg,
@@ -3170,14 +2814,10 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   transform: none;
 }
 
-/* Stop: a squircle set inside the tray as far from its side as from its top, so its corners
-   turn about the tray's own, and touched a little beyond what is seen. */
 .chat__task .chat__work-stop {
   margin: 0;
 }
 
-/* Opened: the messages in hand, a line each, set under the words clear of the disc, and the
-   words that open the steps under them. */
 .chat__task-more {
   display: flex;
   flex-direction: column;
@@ -3200,7 +2840,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font: var(--text-small);
 }
 
-/* A control as tall as a finger, though its words are one line: it reaches past them. */
 .chat__task-count {
   margin: -8px 0 -8px;
   font-variant-numeric: tabular-nums;
@@ -3215,13 +2854,11 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   padding-right: 0;
 }
 
-/* Gone quiet, the disc rests paler and stops breathing: the only word on silence. */
 .chat__task[data-quiet='true'] .chat__disc {
   opacity: 0.45;
   animation: none;
 }
 
-/* The rest of the work, folded under the freshest: their discs and how many, opening them. */
 .chat__tray-discs {
   display: flex;
   flex: none;
@@ -3249,7 +2886,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   transform: none;
 }
 
-/* The Mac cannot be reached: the one notice set in solid ink. */
 .chat__notice {
   margin: 0;
   padding: 12px 16px;
@@ -3260,7 +2896,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   corner-shape: var(--corner);
 }
 
-/* The answers waiting unseen in a lane, as the Chat button counts them for the board. */
 .chat__agent-unread {
   display: grid;
   flex: none;
@@ -3300,18 +2935,12 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   touch-action: manipulation;
 }
 
-/* An agent at work: its disc swells a little and settles, over and over, with no glow and no
-   ring to get in the way: the person turned down a ring on 2026-12-07 and the glow on
-   2026-12-08. Held still for a reader who asks for stillness; the tray says who is at work. */
 @media (prefers-reduced-motion: no-preference) {
   [data-working='true'] > .chat__disc {
     animation: swell var(--pulse) var(--breathe) infinite;
   }
 }
 
-/* While a name is being typed the names are a list, one to a line, over the field as the
-   attach menu is, so nothing on the field moves for it. The one Enter takes is doubled from the
-   inside. */
 .chat__agents[data-typing='true'] {
   position: absolute;
   bottom: calc(100% + 8px);
@@ -3330,7 +2959,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   transform-origin: bottom left;
 }
 
-/* An agent to send to is a row of the list; the one Return would choose is on the blotter. */
 .chat__mention[data-next='true'] {
   background-color: var(--blotter);
 }
@@ -3340,9 +2968,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   color: var(--green);
 }
 
-/* The composer is a bone well. The caret says it is being typed in; reached by keys, it takes
-   the ring. It is one layer: its microphone and menus, at 2 within it, stay under a sheet that
-   rises over the chat. */
 .chat__composer {
   display: flex;
   position: relative;
@@ -3367,14 +2992,12 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   align-self: flex-start;
 }
 
-/* The actual picture, rather than a pressed fill, marks an attached item. */
 .chat__add[aria-pressed='true'] {
   background: transparent;
   color: var(--ink);
 }
 
 .chat__composer :is(button, a):focus-visible {
-  /* Inside the well a ring is drawn within its control, so none leaves the well's corners. */
   outline-offset: -2px;
 }
 
@@ -3386,14 +3009,11 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 .chat__field-box {
   display: grid;
   position: relative;
-  /* One column, exactly as wide as the room left by the controls, whatever the words are. */
   grid-template-columns: minmax(0, 1fr);
   flex: 1 1 0;
   min-width: 0;
 }
 
-/* The field is as tall as its words. Sixteen pixels: Safari on the iPad zooms the page into
-   any smaller field it focuses. */
 .chat__mirror,
 .chat__hint,
 .chat__field {
@@ -3413,8 +3033,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   grid-area: 1 / 1;
 }
 
-/* An unseen copy of the words, as wide as the field is beside the controls, says whether the
-   words still fit one line there (`chat_composer.tsx`). */
 .chat__mirror {
   position: absolute;
   top: 0;
@@ -3433,7 +3051,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   overscroll-behavior: contain;
   -webkit-user-select: text;
   user-select: text;
-  /* The page holds back the system's menu on a long press; the words keep theirs, to paste. */
   -webkit-touch-callout: default;
   touch-action: pan-y;
   cursor: text;
@@ -3443,7 +3060,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   cursor: default;
 }
 
-/* Empty is always one line: a long hint is cut short, never wrapped. */
 .chat__hint {
   overflow: hidden;
   color: var(--lead);
@@ -3452,10 +3068,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   pointer-events: none;
 }
 
-/* Grown past one line, the words take the well's whole width, and the attachment and Send
-   stand in a row beneath them, at either end. Six lines show, and more scroll inside the
-   field. The space above and below the words is the field's margin, not its padding, so the
-   lines scroll inside a window of six whole lines and none is cut by its edge. */
 .chat__plate[data-grown='true'] {
   flex-wrap: wrap;
 }
@@ -3480,7 +3092,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   width: calc(100% - (1 + var(--trail)) * var(--control));
 }
 
-/* With no one to write to, the well empties to a dashed outline. */
 .chat__composer:has(.chat__field[aria-disabled='true']) {
   background: transparent;
   outline: var(--stroke-hair) dashed var(--ink-quiet);
@@ -3488,14 +3099,10 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 }
 
 
-/* The microphone, in Send's place: an outline at rest. While it records it is Stop, drawn in
-   outline beside Send, which is the plate of ink: sending is the touch that is wanted. */
 .chat__voice:disabled {
   color: var(--ink-quiet);
 }
 
-/* Send is felt as far as the edges of the well and the panel beside it, so a thumb that lands
-   beside it presses it still. It moves nothing, and never covers the words or the microphone. */
 .chat__send {
   position: relative;
   touch-action: none;
@@ -3507,7 +3114,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   content: '';
 }
 
-/* In the composer it is a raised stone, and rosehip while sound is being taken. */
 .chat__plate :is(.chat__voice > svg, .chat__take-remove svg) {
   box-sizing: content-box;
   padding: 10px;
@@ -3526,7 +3132,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--rose);
 }
 
-/* A recording drawn as round-ended bars, each as tall as that moment was loud. */
 .chat__wave {
   display: flex;
   flex: 1 1 0;
@@ -3553,8 +3158,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--ink-quiet);
 }
 
-/* Newest at the right edge; older sound leaves at the left. A short rule stands where the
-   person paused, and the line at the end stands where sound is about to be. */
 .chat__wave[data-live='true'] {
   justify-content: flex-end;
   gap: 2px;
@@ -3581,9 +3184,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   }
 }
 
-/* What was said, held above the field. */
-/* What is held for the message lies in the well as rows of its own. The recording being
-   made is the one raised strip, and the only rosehip on the screen; paused, it sinks back. */
 .chat__take {
   display: flex;
   align-items: center;
@@ -3593,7 +3193,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   corner-shape: var(--corner);
 }
 
-/* What the ear has heard so far, in place of the wave: the newest words show. */
 .chat__take-words {
   flex: 1;
   min-width: 0;
@@ -3634,9 +3233,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--rose);
 }
 
-/* Many pictures scroll in the well, so the field keeps its place above a keyboard. */
-/* More pictures than fit scroll, fading where more waits rather than showing a bar, which ran
-   into the round corners above them. */
 .chat__takes {
   flex: none;
   max-height: min(216px, 32dvh);
@@ -3647,7 +3243,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   --ends-clear: 4px;
 }
 
-/* The picture held for the message, above what is said about it. */
 .chat__take--picture {
   gap: 12px;
 }
@@ -3677,8 +3272,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   white-space: nowrap;
 }
 
-/* A video, held or sent: a frame of it, or a plain tile where the browser could draw none,
-   marked as a video by the play mark either way. It is never played on the board. */
 .chat__film {
   display: grid;
   position: relative;
@@ -3694,7 +3287,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   box-shadow: var(--lift-low);
 }
 
-/* A disc, so the mark reads over any frame. */
 .chat__film-mark {
   display: grid;
   position: relative;
@@ -3728,7 +3320,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   box-shadow: none;
 }
 
-/* How far a video has gone to the Mac: a thin line, filled in evergreen. */
 .chat__film-sent {
   flex: 0 0 64px;
   height: 4px;
@@ -3758,8 +3349,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   white-space: normal;
 }
 
-/* In the thread the strip is the same one, smaller. Where the bubble is narrow the strip gives
-   way, cut at its end. A recording kept without its strip is named instead. */
 .chat__said {
   align-self: stretch;
   justify-content: space-between;
@@ -3778,8 +3367,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   height: 20px;
 }
 
-/* Send is always an evergreen stone: an action, not a state. Quiet while nothing can go. */
-
 .chat__caption {
   display: flex;
   align-items: baseline;
@@ -3791,7 +3378,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font: var(--text-small);
 }
 
-/* A narrow window keeps the column, with less margin, and drops the receipts' extra words. */
 @media (max-width: 640px) {
   .chat__head,
   .chat__scroll,
@@ -3805,8 +3391,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   flex: none;
   color: var(--ink);
 }
-
-/* The list of boards. Closed, it is one button in the board's title, at the top left. */
 
 .rail-toggle {
   display: grid;
@@ -3822,7 +3406,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   cursor: pointer;
 }
 
-/* The shade over the board fades as the list comes and goes. */
 .rail-scrim {
   position: absolute;
   inset: 0;
@@ -3835,8 +3418,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   animation: fade-out var(--standard) var(--ease-away) forwards;
 }
 
-/* It comes in the whole way from the left as it appears, beside the page or over it, and only
-   then: pinned or let go, it stays where it is. */
 .rail {
   position: absolute;
   top: 0;
@@ -3854,20 +3435,14 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--sheet);
   touch-action: manipulation;
   box-shadow: var(--lift);
-  /* Every row is one face and one height, and every name in it, New board's too, starts on
-     one lane: in from the row's edge, past a slot for a project's caret that a board leaves
-     empty. */
   --rail-row: 48px;
   --rail-inset: 16px;
   --rail-slot: 18px;
   --rail-lane: calc(var(--rail-inset) + var(--rail-slot) + 12px);
-  /* One level in: what a project holds stands this far right of the project. */
   --rail-step: calc(var(--rail-slot) + 12px);
   animation: from-left var(--open) var(--ease) backwards;
 }
 
-/* Lying over the board, it follows a finger that pulls it away to the left, goes back if let
-   go short, and slides away from wherever it is when put away. */
 .rail[data-pulls='true'] {
   translate: var(--pull, none);
   transition: translate var(--standard) var(--ease);
@@ -3886,7 +3461,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   align-items: center;
   gap: 2px;
   min-height: var(--module);
-  /* The title lines up with the names of the boards below it. */
   padding-left: 12px;
 }
 
@@ -3912,7 +3486,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   color: var(--sheet);
 }
 
-/* New board, in a list with none: a pill whose plus stands in the slot of the names' lane. */
 .rail > .rail__new {
   justify-content: flex-start;
   gap: 12px;
@@ -3934,7 +3507,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font: var(--text-small);
 }
 
-/* Its rows are laid out from it, so that where one stands can be read while it glides. */
 .rail__nav {
   position: relative;
   flex: 1;
@@ -3954,7 +3526,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   list-style: none;
 }
 
-/* A board's row; its menu, while open, lies under it in its item. */
 .rail__row {
   display: flex;
   align-items: center;
@@ -3962,8 +3533,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   border-radius: var(--round);
 }
 
-/* Lifting and setting down come and go softly, as the rows glide; the moss of where you are
-   comes and goes at a touch's pace, as it does on every list (DESIGN.md, Chosen). */
 .rail__row,
 .rail__project-head,
 .rail__up {
@@ -3974,8 +3543,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
     color var(--quick) var(--ease);
 }
 
-/* A board or project held to be moved is lifted off the list, and latches from place to place
-   in it; the rest keep still around it. */
 .rail__nav[data-holding] {
   cursor: grabbing;
   touch-action: none;
@@ -3985,8 +3552,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   pointer-events: none;
 }
 
-/* Its edge is a line inside it, not a shadow: the list scrolls, so it cuts off whatever reaches
-   past its rows, and a cut shadow is a grey slab with hard ends. */
 .rail__item[data-held='true'] > .rail__row,
 .rail__project[data-held='true'] > .rail__project-head {
   background: var(--sheet);
@@ -3994,8 +3559,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   scale: 1.02;
 }
 
-/* The board on screen lies on a pale moss wash with soft square ends, its name in dark ink:
-   a solid round pill grew into a slab when a row had more than one line (2026-12-11). */
 .rail__item[data-active='true'] > .rail__row {
   border-radius: var(--corner-l);
   corner-shape: var(--corner);
@@ -4004,8 +3567,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 }
 
 .rail__link {
-  /* A long press takes hold of the board to rearrange it, or brings its menu, so it opens no
-     link sheet and selects no text. */
   -webkit-touch-callout: none;
   -webkit-user-drag: none;
   user-select: none;
@@ -4022,10 +3583,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   text-decoration: none;
 }
 
-/* An agent is there, at work or waiting for words: a green dot in the slot before the name,
-   where a project's caret stands, so the boards with one are read down a single column. What
-   it is doing and what it has said follow the name, in the tally. It lies over the
-   link's own margin and takes no room from it, and a press there is a press on the link. */
 .rail__listening {
   --dot: 9px;
   --before: calc(var(--rail-inset) + (var(--rail-slot) - var(--dot)) / 2);
@@ -4057,7 +3614,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   min-width: 0;
 }
 
-/* When an untitled board was made, at the end of its one line. */
 .rail__meta {
   flex: none;
   margin-left: auto;
@@ -4067,14 +3623,12 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font-variant-numeric: tabular-nums;
 }
 
-/* What went wrong with a board, under its row, so the row keeps one line. */
 .rail__problem--board {
   padding: 2px var(--rail-inset) 6px var(--rail-lane);
   color: var(--rose);
   font-weight: 600;
 }
 
-/* On solid ink the focus ring is drawn inside, in paper. */
 .chat-toggle__button[aria-expanded='true']:focus-visible,
 .strip__button[aria-pressed='true']:focus-visible {
   outline-color: var(--vellum);
@@ -4091,8 +3645,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   box-shadow: var(--lift);
 }
 
-/* A row's menu lies in the list, under its row, which cuts off a shadow at its edges: it is
-   edged by a line inside it. */
 .rail__menu {
   box-shadow: inset 0 0 0 1px var(--rule);
 }
@@ -4101,7 +3653,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   display: flex;
   flex: 0 0 100%;
   flex-direction: column;
-  /* Apart from its row and the next, its line touching neither (2026-12-11). */
   margin: 4px 0;
   padding: 4px;
 }
@@ -4117,29 +3668,21 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 
 .rail__confirm {
   width: min(24rem, calc(100vw - 32px));
-  /* 24 on every side: under the foot's words, 12 more stand within their 44. */
   padding: 24px 24px 12px;
 
-  /* A card, lifted as the board's cards are, without the browser's hard frame. */
   border: 0;
   overflow-wrap: anywhere;
 }
 
-/* A sheet's title, whichever sheet, is a heading: never the browser's own. */
 :is(.rail__confirm, .board-prompt) h3 {
   margin: 0;
   font: var(--text-heading);
 }
 
-/* A finger let go after a hold leaves the focus on the question itself, which is no control:
-   it wears no ring. */
 .rail__confirm:focus {
   outline: none;
 }
 
-/* A dialog is a sheet (DESIGN.md, Motion): popped in at the middle, over a shade that fades in
-   with it, and gone back the same way, as `use_dialog` (confirm_delete.tsx) or a Presence
-   holding it lets it leave. */
 .rail__confirm[open] {
   animation: pop-in var(--open) var(--ease) backwards;
 }
@@ -4156,8 +3699,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   animation: fade-out var(--standard) var(--ease-away) forwards;
 }
 
-/* On a phone a sheet comes up from the foot of the screen, 24 plus the safe area under it, and
-   goes back down. */
 @media (max-width: 720px) and (min-height: 481px) {
   .rail__confirm {
     width: 100%;
@@ -4182,8 +3723,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   min-width: 0;
 }
 
-/* A name typed in the list is typed where it will stand: on the names' lane, in a row's
-   height. A new project's field stands where the project will, at the top of the projects. */
 :is(.rail__item, .rail__naming) .rail__input {
   min-height: var(--rail-row);
   padding: 0 var(--rail-inset) 0 var(--rail-lane);
@@ -4202,9 +3741,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   margin-bottom: 8px;
 }
 
-/* A project: a heading over its boards, in the same face as they are, a step bolder. It is
-   never the chosen row, so it never takes the evergreen; only a board can be the one on
-   screen. Projects are set apart by space alone. */
 .rail__project {
   margin-bottom: 8px;
 }
@@ -4217,14 +3753,11 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   border-radius: var(--round);
 }
 
-/* The project a held board or project would go into, at the top, takes the moss. */
 .rail__project-head[data-target='true'],
 .rail__up[data-target='true'] {
   background: var(--moss);
 }
 
-/* The caret sits in the slot, and its button reaches to the names' lane. */
-/* The caret stands in the slot of the names' lane; the press takes the lane's width. */
 .rail__project-fold {
   justify-content: flex-start;
   margin-right: calc(var(--rail-lane) - var(--control));
@@ -4234,8 +3767,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   margin-left: var(--rail-inset);
 }
 
-/* The project's name is its own link: touched, the list stands in it. A long press takes hold
-   of the project to move it, so it opens no link sheet and selects no text. */
 .rail__project-open {
   -webkit-touch-callout: none;
   -webkit-user-drag: none;
@@ -4276,7 +3807,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   white-space: nowrap;
 }
 
-/* Folded, a project says how many boards it holds, in the place its plus has when open. */
 .rail__project-count {
   flex: none;
   margin-left: auto;
@@ -4299,9 +3829,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   padding: 0 0 6px calc(var(--rail-lane) + var(--rail-step));
 }
 
-/* What is inside a project steps in by one slot: a project's caret stands on the lane of its
-   heading's name, and its boards' names, their field and its notes one step further in,
-   so a board never reads as the project's neighbour. */
 .rail__project .rail__project {
   margin-bottom: 0;
   padding-left: var(--rail-step);
@@ -4311,18 +3838,14 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   padding-left: var(--rail-step);
 }
 
-/* Standing in a project, the arrow before its name goes up a level; the name keeps the place
-   the title had. */
 .rail__header[data-stood='true'] {
   padding-left: 0;
 }
 
 .rail__up {
-  /* The arrow sits at the left of its button: the name takes the empty room on its right. */
   margin-right: -12px;
 }
 
-/* The heading over the boards in no project, small, in sentence case, on the names' lane. */
 .rail__loose {
   display: flex;
   align-items: flex-end;
@@ -4341,7 +3864,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   }
 }
 
-/* In the title, the project comes first and quieter, then the board. */
 .title__project {
   color: var(--lead);
   font-weight: 600;
@@ -4363,9 +3885,7 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   background: var(--blotter);
   color: var(--ink);
   font: var(--text-body);
-  /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
 
-  /* A name is typed and selected like any text, unlike the drawing surface around it. */
   -webkit-user-select: text;
   user-select: text;
   touch-action: manipulation;
@@ -4375,8 +3895,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   color: var(--lead);
 }
 
-/* Pointing, where there is a pointer. On the iPad a tap would leave a hover stuck behind.
-   Chosen controls keep their solid ink under the pointer. */
 @media (hover: hover) {
   .chat-toggle__button:not([aria-expanded='true']):hover,
   .rail-toggle:hover,
@@ -4391,7 +3909,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   }
 }
 
-/* Windows High Contrast and forced colours: keep every edge and the chosen state visible. */
 @media (forced-colors: active) {
   .chat-toggle__button[aria-expanded='true'],
   .strip__button[aria-pressed='true'],
@@ -4418,9 +3935,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   }
 }
 
-/* A press sinks a control a little, and it rises back as it is let go, over the same quick
-   time; nothing moves for a reader who asked for stillness. An agent's name says its own, as
-   it also swells when held (`chat_agents.css`). */
 :is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button),
 :is(.chat__add, .chat__gif, .chat__voice) > :is(svg, img, span),
 .chat__send {
@@ -4434,10 +3948,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
     transform: scale(0.96);
   }
 }
-
-/* The board's pages. After the name, and after a drawing's views, a stone with the page icon
-   and, once there are several, the number of the page in front. Open, it lies in moss, as a
-   chosen thing does. */
 
 .pages-pill {
   order: 1;
@@ -4480,9 +3990,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-
-/* Open, every page of the board: on a wide screen a box in the middle of the board, on a
-   narrow one the whole screen. A press beside the box puts it away. */
 
 .pages {
   position: fixed;
@@ -4530,8 +4037,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font: var(--text-label);
 }
 
-/* What the box shows under its head, its pages or its files, in the room the box has, where it
-   scrolls. Turned from one to the other, the box glides to its new height (board_pages_view). */
 .pages__grow,
 .pages__grow > .grow__in,
 .pages__view {
@@ -4578,8 +4083,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   cursor: default;
 }
 
-/* A page is held to be deleted: it swells as the press takes hold, as an agent's name does, and
-   a long press selects no words and calls up nothing of the browser's. */
 .pages__item,
 .pages__item button {
   -webkit-user-select: none;
@@ -4598,8 +4101,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 .pages__shot {
   display: grid;
 
-  /* One cell as big as the card inside its padding, so the picture is fitted to the card: in a
-     cell sized by its content, a tall page grew past the card's foot and over its ring. */
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   flex: none;
   place-items: center;
@@ -4680,8 +4181,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   color: var(--green);
 }
 
-/* The page in front: its picture puts the pages away, and its name, pressed, is typed over. The
-   name's reach runs into the space around it, so a finger finds it without the row growing. */
 .pages__front,
 .pages__rename {
   display: block;
@@ -4722,10 +4221,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   min-width: 0;
 }
 
-/* The name typed where it stands: the same place, face and colour, the page's number still
-   before it, with no box; a green rule under it says it is being typed. Its reach runs into the
-   space around it, as the name's does, so nothing beside it moves. Sixteen pixels: Safari on
-   the iPad zooms the page into any smaller field it focuses. */
 .pages__input {
   flex: 1;
   box-sizing: border-box;
@@ -4744,7 +4239,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   touch-action: manipulation;
 }
 
-/* Its rule is its focus. */
 .pages .pages__input:focus-visible {
   outline: 0;
 }
@@ -4753,8 +4247,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   color: var(--lead);
 }
 
-/* Beside the open chat the box stands over what is left of the board, not under the chat: there
-   once the chat has come in, and back at once as the chat starts to go. */
 @media (min-width: 721px) {
   body:has(.board[data-chat='true']) .pages__box {
     left: calc((100% - var(--drawer-width)) / 2);
@@ -4765,9 +4257,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   }
 }
 
-/* The whole screen, on a phone: a list, each page's picture with its number and day beside. */
-
-/* Over the whole screen the pages and their ground fade in together, and out again. */
 .pages[data-whole='true'] {
   background: var(--vellum);
   animation: fade-in var(--quick) var(--ease) backwards;
@@ -4868,12 +4357,10 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   font-weight: 600;
 }
 
-/* The rule keeps clear of the line that stands under the name here. */
 .pages[data-whole='true'] .pages__input {
   background-position-y: calc(100% - 9px);
 }
 
-/* In the list the name takes the rest of the row, its whole height, to be pressed. */
 .pages[data-whole='true'] .pages__front {
   flex: none;
   width: auto;
@@ -4888,9 +4375,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   padding: 0;
 }
 
-/* On an upright phone the stone is one of the top row's: 40px round, on a 44px reach, the
-   page's number beside its icon once there are several. The list over the whole screen sets
-   its close where the top row's first stone stands. */
 @media (max-width: 720px) and (min-height: 481px) {
   .headline > .title {
     min-width: 0;
@@ -4940,7 +4424,6 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
     padding: 0;
   }
 
-  /* The close is the row's 40 stone, its press reaching the 44 around it. */
   .pages__stone .pages__close {
     margin: -2px;
   }

@@ -1,7 +1,3 @@
-// A flag on a real server and port: the page is told which features are on, and every route
-// of a feature switched off answers as a route that is not there, for whoever asks and however,
-// from the next request, with nothing started again.
-
 import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'

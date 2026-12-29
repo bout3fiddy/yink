@@ -1,10 +1,3 @@
-// Which model runs a workflow, on the panel its sheet stands on. Every run is a fresh agent of
-// the model and thinking level chosen here, started for the run and gone after it; a workflow
-// with none chosen yet runs at the computer's default, the first agent Start offers, at the
-// model its program starts with. The choices are the board's own Start rows (chat_agents.tsx):
-// every agent Start offers, with the models and levels its program offers. Each press saves at
-// once.
-
 import { useMemo, type ReactNode } from 'react'
 import type { Thinkers } from '../shared/agent_models'
 import type { Workflow, WorkflowThinking } from '../shared/workflows'
@@ -14,17 +7,13 @@ import { agent_models } from './chat_delivery'
 import { OpenRow, SwitchRow } from './settings_parts'
 import { use_write, workflow_fallback, workflow_thinking } from './workflows_data'
 
-// The agents Start offers with their models, in Start's order: any of them runs a workflow.
 const offered = (thinkers: Record<string, Thinkers> | null) => Object.keys(thinkers ?? {})
 
-// The models this computer's agents offer, asked of the workflow's board.
 export function use_workflow_thinkers(board: string) {
   const models = useMemo(() => () => agent_models(board), [board])
   return { models, thinkers: use_thinkers(models) }
 }
 
-// The model a workflow runs with: its own, or, where it has none yet, the default the host runs
-// it with: the first agent Start offers, at the model its program starts with.
 export function thinking_of(
   workflow: Workflow,
   thinkers: Record<string, Thinkers> | null,
@@ -43,8 +32,6 @@ const model_label = (
   return models.find((one) => one.id === thinking.model)?.name ?? thinking.model
 }
 
-// As the Model row says it, the model and level as the chat names them: "Opus, Thinking High",
-// or "GPT-6.3-Astra → Opus 5.5" when a fallback is set.
 export function thinking_said(
   thinking: WorkflowThinking | null,
   thinkers: Record<string, Thinkers> | null,
@@ -59,8 +46,6 @@ export function thinking_said(
   return thinking.effort === null ? model : `${model}, Thinking ${level_name(thinking.effort)}`
 }
 
-// First eligible fallback model different from primary: prefers another agent's default, then
-// another model on the same agent.
 function fallback_default(
   names: readonly string[],
   thinkers: Record<string, Thinkers> | null,
@@ -78,7 +63,6 @@ function fallback_default(
   return same ? { agent: primary.agent, model: same.id, effort: null } : null
 }
 
-// Agents that offer at least one model other than the primary model.
 function fallback_names(
   names: readonly string[],
   thinkers: Record<string, Thinkers> | null,
@@ -93,7 +77,6 @@ function fallback_names(
   })
 }
 
-// The row on a workflow's sheet that says which model runs it and opens the choice.
 export function ModelRow({ workflow, onOpen }: { workflow: Workflow; onOpen: () => void }) {
   const { thinkers } = use_workflow_thinkers(workflow.board)
   const said = thinking_said(thinking_of(workflow, thinkers), thinkers, workflow.fallback)

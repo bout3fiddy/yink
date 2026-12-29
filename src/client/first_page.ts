@@ -10,10 +10,6 @@ export function pen_page(store: TLStore, session: string, storage: StorageRead) 
   return board_loading(store)?.front() ?? kept_page(storage, session)
 }
 
-// The SDK starts on the oldest page. Its first geometry pass precedes onMount,
-// so even a page that never appears could lay out hundreds of long notes.
-// Change only this store's local instance, once. A reconnect keeps the current
-// page. The editor still checks the opening against the live pages on mount.
 export function prepare_page(
   store: TLStore,
   screen: Role | 'guest',

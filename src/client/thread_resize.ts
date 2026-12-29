@@ -1,12 +1,6 @@
-// While the chat's edge is drawn, the thread keeps the line the reader is on where it was,
-// and only what is on screen is laid out again. Each message off screen stands at the
-// height its words will have at the new width, which Pretext works out from the words alone,
-// without the page being laid out (https://github.com/chenglou/pretext). What is not words,
-// as a picture, a table or code, keeps the height it had.
 import { layout, prepare, type PreparedText } from '@chenglou/pretext'
 import { assert } from '../shared/assert'
 
-// Blocks whose words wrap with the width. Tables and code scroll sideways and keep theirs.
 const wrapping = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, .chat-text, .chat__words'
 const blocks = 'p, ul, ol, li, div, table, pre, blockquote, h1, h2, h3, h4, h5, h6'
 const fixed = 'pre, table, .chat-table, .chat-code'
@@ -16,14 +10,11 @@ type Row = { row: HTMLElement; height: number; words: Words[] }
 type Place = { at: HTMLElement; part: number; top: number }
 
 export type ThreadHold = {
-  // Called before and after the width changes: the place is taken, then given back.
   before: () => void
   after: (drawer_width: number) => void
-  // The drag is over: every message is laid out at the width it ends at.
   end: () => void
 }
 
-// Words of one block, and how much narrower than the lane they are set.
 function words_of(block: HTMLElement, lane_width: number): Words | null {
   const text = block.textContent?.trim() ?? ''
 
@@ -42,7 +33,6 @@ function words_of(block: HTMLElement, lane_width: number): Words | null {
   return { prepared, inset: lane_width - width, line, lines }
 }
 
-// The leaves of a message that wrap: blocks of words with no block inside them.
 function row_of(row: HTMLElement, lane_width: number): Row {
   const words: Words[] = []
 
@@ -57,7 +47,6 @@ function row_of(row: HTMLElement, lane_width: number): Row {
   return { row, height: row.getBoundingClientRect().height, words }
 }
 
-// A message's height at a lane width: as it was, plus the lines its words gain or lose.
 export function row_height(row: Row, lane_width: number): number {
   let height = row.height
 
@@ -69,8 +58,6 @@ export function row_height(row: Row, lane_width: number): number {
   return Math.max(0, height)
 }
 
-// The part of a message the top of the thread cuts through, and how far into it, as a share
-// of its height: kept as a share, a paragraph that wraps taller keeps its line in place.
 function place_take(scroller: HTMLElement, rows: readonly HTMLElement[]): Place | null {
   const top = scroller.getBoundingClientRect().top
 
@@ -92,8 +79,6 @@ function place_take(scroller: HTMLElement, rows: readonly HTMLElement[]): Place 
   return null
 }
 
-// The scroll this makes is told to the thread in the next frame, before its animation
-// callbacks: until then the thread knows the reader did not move (chat_pane.tsx).
 function place_give(chat: HTMLElement, scroller: HTMLElement, place: Place) {
   const top = scroller.getBoundingClientRect().top
   const seen = place.at.getBoundingClientRect()
@@ -119,7 +104,6 @@ function holding_ends(chat: HTMLElement) {
   )
 }
 
-// Near the newest, the thread follows the newest (chat_pane.tsx): no place is held.
 function at_newest(scroller: HTMLElement): boolean {
   return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48
 }
@@ -135,12 +119,9 @@ export function thread_hold(drawer: HTMLElement, dragging: boolean): ThreadHold 
   const rows = [...log.children].filter((row): row is HTMLElement => row instanceof HTMLElement)
   const lane_width = lane.clientWidth
   const lane_at = lane_width_at(drawer, scroller, lane)
-  // Measured once, at the start, while every message is still laid out.
   const measured = dragging ? rows.map((row) => row_of(row, lane_width)) : []
   let place: Place | null = null
 
-  // Each message stands at the height it has before it may be passed over, and the place is
-  // held as it starts to be: as a message is contained, its margins no longer reach out.
   if (dragging) {
     const start = at_newest(scroller) ? null : place_take(scroller, rows)
 
@@ -178,8 +159,6 @@ export function thread_hold(drawer: HTMLElement, dragging: boolean): ThreadHold 
   return hold
 }
 
-// The lane's width once the drawer is a new width, worked out without laying the page out:
-// the lane fills the thread inside its padding, up to its widest.
 function lane_width_at(drawer: HTMLElement, scroller: HTMLElement, lane: HTMLElement) {
   const style = getComputedStyle(scroller)
   const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)

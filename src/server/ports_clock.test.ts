@@ -1,6 +1,3 @@
-// Clock.tla. Elapsed (monotonic) time for how long, wall time for dates only, and a strictly
-// increasing counter for order. States the Time port and clock-sensitive server interfaces.
-
 import { afterEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { StagePreviewCache } from '../client/stage_preview_cache'
@@ -27,7 +24,6 @@ import { pairing_create } from './pairing'
 import { PortMap, way_lifetime_s } from './port_map'
 import { Router } from './port_router_fixture'
 
-// The target Time port in src/shared/time.ts and VirtualTime in src/simulation/virtual_time.ts.
 type PortTime = Omit<Time, 'timeout_set'> & {
   elapsed_ms(): number
   order_next(): number
@@ -146,7 +142,6 @@ afterEach(() => {
   guests_reset()
 })
 
-// Passes today: VirtualTime already fires due timers in creation order and honours cancellation.
 test('VirtualTime run_next fires timers in creation order and honours timeout_clear', () => {
   const time = new VirtualTime()
   const order: string[] = []
@@ -162,7 +157,6 @@ test('VirtualTime run_next fires timers in creation order and honours timeout_cl
   expect(order).toEqual(['first', 'second'])
 })
 
-// HandshakeCore is blind and clockless (no device/code list); Devices enforces code lifetime.
 test('HandshakeCore judges pairing codes only on passed-in time and bounds advertised life', () => {
   const core = new HandshakeCore('https://mac.tldraw-sync.com')
   const digest = sha256('a'.repeat(32))
@@ -330,7 +324,6 @@ test('people chat visibility uses order_next across same-ms events and wall step
     expect((await post('After in same ms')).status).toBe(200)
     expect(await read(g1.session)).toEqual(['After in same ms'])
 
-    // Wall clock moves backward: earlier messages carry newer wall timestamps than g2's admission.
     time.wall_step(-10 * 60_000)
     const g2 = guest_admit(guests, id, 'Lee')
     expect((await post('After backward step')).status).toBe(200)
@@ -423,7 +416,6 @@ test('expired guest socket is closed before inbound edits, outbound frames, or l
   guest_socket_track(inbound.session.id, { close: (code) => in_closed.push(code) })
   expect(guest_lease_holds(inbound.session.id)).toBe(true)
 
-  // Elapsed time reaches the lease deadline before any scheduled timer callback runs.
   stall_by(guest_ttl_ms)
 
   room.send('{"type":"ping"}')
@@ -468,14 +460,12 @@ test('Devices pairing codes expire permanently on elapsed time across wall-clock
   const disk = new SimulatedDisk()
   const devices = port_devices_open(disk, time)
 
-  // Backward step before expiry never extends a code past its elapsed lifetime.
   const c1 = devices.code()
   time.wall_step(-60 * 60_000)
   time.advance(device_code_ms)
   expect(devices.admitted().codes).toEqual([])
   expect(devices.pair(c1)).toBeNull()
 
-  // Backward step after observed expiry never revives a code.
   const c2 = devices.code()
   time.advance(device_code_ms)
   expect(devices.admitted().codes).toEqual([])
@@ -483,7 +473,6 @@ test('Devices pairing codes expire permanently on elapsed time across wall-clock
   expect(devices.pair(c2)).toBeNull()
   expect(devices.admitted().codes).toEqual([])
 
-  // Forward step never expires a live code early; advertised deadline matches remaining elapsed.
   const c3 = devices.code()
   time.wall_step(2 * 60 * 60_000)
   const advertised = devices.admitted().codes
@@ -500,7 +489,6 @@ test('Devices pairing codes expire permanently on elapsed time across wall-clock
   expect(devices.list(token)[0]?.paired_ms).toBe(Math.floor(time.now_ms()))
   writes = 0
 
-  // Wall step forward updates seen_ms display date without bypassing the elapsed write throttle.
   time.wall_step(2 * seen_keep_ms)
   expect(devices.seen(token)).toBe(true)
   expect(writes).toBe(0)

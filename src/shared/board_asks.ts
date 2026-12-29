@@ -1,10 +1,3 @@
-// What the person asked of each board, as Home tracks it: every request of theirs is an ask,
-// named in a few words, that moves from Working to To check to Done. An ask is read from the
-// request as the board keeps it, so the tracker and the chat never disagree. The person's own
-// ticks are the one thing added (`BoardEvent.checked_at_ms`). A board keeps only its last 64
-// requests, so each ask that ends is also kept as an `AskKept`, a line with no words or answer,
-// and Home counts weeks past them (asks.state, board_asks_kept.ts).
-
 import { assert } from './assert'
 import { title_length_max, title_saved, title_valid } from './agent_marks'
 import { member_id_valid, member_label_valid } from './board_member'
@@ -20,9 +13,6 @@ import {
 } from './whiteboard'
 import { workflow_id_pattern } from './workflows'
 
-// Working: an agent has it. Attention: the agent asks the person something on it. Check: it is
-// answered and waits for the person to look. Done: looked at, stopped, or carried on by the
-// next ask, which a board that still holds both shows as that ask is (`carried_follow`).
 export const ask_states = ['working', 'attention', 'check', 'done'] as const
 export type AskState = (typeof ask_states)[number]
 
@@ -39,40 +29,28 @@ export type Ask = {
   readonly at_ms: number
   readonly ended_ms: number | null
 
-  // Its answer's place among the board's latest answers and the chat it is in, as a device
-  // keeps what it has read (board_news.ts): a tick marks it read there too. Null when older.
   readonly seq: number | null
   readonly chat: string | null
 
-  // A workflow's run, named by its workflow: Home leaves it out while workflows are off.
   readonly workflow?: true
 
-  // Its answer ends with questions for a thumb (answer_yes.ts): the first, how many there are,
-  // and whether it is the only one and a plain yes answers it. Only while it waits.
   readonly yes?: AskYes
 }
 
-// Whether an ask waits for a thumb: its answer asks something and has not been checked.
 export const ask_wants_yes = (ask: Ask) => ask.yes !== undefined && ask.state === 'check'
 
 export type AskYes = { readonly text: string; readonly count: number; readonly plain: boolean }
 
-// A week of asks is what Home counts; one still open, or waiting to be checked, stays however
-// old it is.
 export const asks_week_ms = 7 * 24 * 60 * 60_000
 
-// Home is sent this many asks at most, the newest: a screenful of cards and a week of squares.
 export const asks_max = 160
 
-// Answers given before asks could be ticked count as checked: nobody could tick them.
 export const asks_tracked_from_ms = Date.UTC(2026, 11, 10, 14)
 
 const title_words_max = 8
 const ask_title_strip =
   /[\s\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]+/gu
 
-// The few words an ask goes by: the agent's title, else the opening of what the person said:
-// what was heard of it, else their words, never a take's line.
 export function ask_title(
   event: Pick<BoardEvent, 'title' | 'heard' | 'takes_heard' | 'text'>,
 ): string {
@@ -121,8 +99,6 @@ export function ask_state(event: BoardEvent, tracked_from_ms = asks_tracked_from
   return state
 }
 
-// An ask that has ended, as a board keeps it past its last 64 requests: its name, who had it,
-// where and when, and whether it is done without a tick (stopped, or carried on by the next).
 export type AskKept = {
   readonly turn?: Turn
   readonly id: string
@@ -139,7 +115,6 @@ export type AskKept = {
   readonly workflow_id?: string
 }
 
-// A board keeps this many asks, the newest: years of a busy board's asks.
 export const asks_kept_max = 4096
 
 export function ask_kept(event: BoardEvent): AskKept {
@@ -162,7 +137,6 @@ export function ask_kept(event: BoardEvent): AskKept {
   return kept
 }
 
-// An ask's name, who has it, where and since when, open or ended.
 const ask_named = (event: BoardEvent) => ({
   ...(event.turn && { turn: event.turn }),
   ...(event.workflow && { workflow: true as const }),
@@ -220,9 +194,6 @@ function kept_ask(board: string, kept: AskKept, tracked_from_ms: number): Ask {
   }
 }
 
-// One board's asks Home is told of: those open or waiting to be checked, and the rest of the
-// week's, newest first. A request the board still holds is read from it, and one it has let go
-// from what it kept.
 export function board_asks(
   board: string,
   events: readonly BoardEvent[],
@@ -274,8 +245,6 @@ export function board_asks(
   return asks
 }
 
-// Whether Home still tells of an ask: one open or waiting to be checked however old, and one
-// done for a week after it ended. Only the clock moves an ask out of this, never back in.
 export function ask_shown(ask: Ask, now_ms: number): boolean {
   assert(Number.isSafeInteger(now_ms), 'an ask is looked at at a time')
   assert(ask.ended_ms === null || ask.ended_ms >= 0, 'an ask ended at a time or not yet')
@@ -287,8 +256,6 @@ const same_agent = (one: Pick<Ask, 'who' | 'who_id'>, other: Pick<Ask, 'who' | '
     ? one.who_id === other.who_id
     : one.who === other.who
 
-// An answer the person has gone on from, by asking the same agent again after it came, has
-// been read: nothing is left to check, ticked or not. Only the last answer of each agent waits.
 function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
   const by_id = new Map<string, number>()
   const by_name = new Map<string, number>()
@@ -317,9 +284,6 @@ function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
   return read
 }
 
-// An ask carried on by the person's next message was answered under that one: it waits to be
-// checked while that answer does, and is done with it. Nobody has looked at it by being carried.
-// The next-message heuristic is needed only for requests stored before turn IDs.
 function carried_follow(asks: readonly Ask[], carried: ReadonlySet<string>): readonly Ask[] {
   const answers = new Map<string, Ask>()
   for (const ask of asks) {
@@ -346,9 +310,6 @@ function carried_follow(asks: readonly Ask[], carried: ReadonlySet<string>): rea
   return followed
 }
 
-// How many asks a board was given on each of the last two weeks' days, oldest first: Home draws
-// a bar for each. `starts_ms` are the days' starts as the person's clock has them, and the
-// next day's, ascending.
 export const ask_days_count = 14
 
 export function asks_by_day(
@@ -359,7 +320,6 @@ export function asks_by_day(
   return asks_by_day_of(ask_times(events, kept), starts_ms)
 }
 
-// When each of the person's asks was sent: those the board holds, and those it has let go of.
 export function ask_times(events: readonly BoardEvent[], kept: readonly AskKept[]): number[] {
   assert(kept.length <= asks_kept_max, 'a board keeps a bounded history')
   const persons = events.filter(
@@ -375,7 +335,6 @@ export function ask_times(events: readonly BoardEvent[], kept: readonly AskKept[
   return times
 }
 
-// The asks sent at these times, counted by the day they were sent on.
 export function asks_by_day_of(times: readonly number[], starts_ms: readonly number[]): number[] {
   assert(starts_ms.length === ask_days_count + 1, 'each day has its start and end')
   assert(starts_ms.every((at, i) => i === 0 || at > starts_ms[i - 1]!), 'days follow each other')
@@ -391,8 +350,6 @@ export function asks_by_day_of(times: readonly number[], starts_ms: readonly num
   return days
 }
 
-// Every board's asks together, newest first, as many as are sent: every one open or to check
-// before any that is done, so none that waits on the person is left out.
 export function asks_merge(asks: readonly Ask[]): readonly Ask[] {
   const newest = [...asks].sort((a, b) => b.at_ms - a.at_ms)
   const waiting = newest.filter((ask) => ask.state !== 'done')
@@ -466,7 +423,6 @@ export const ask_kept_valid = (value: unknown): value is AskKept => {
   )
 }
 
-// A board's asks of the last two weeks, a count for each day, sent for boards asked anything.
 export type AskDays = { readonly board: string; readonly days: readonly number[] }
 
 export function ask_days_valid(value: unknown): value is readonly AskDays[] {
@@ -484,7 +440,6 @@ export function ask_days_valid(value: unknown): value is readonly AskDays[] {
   return sound && new Set(value.map((one: AskDays) => one.board)).size === value.length
 }
 
-// Read by the page from the network: checked whole before any of it is shown.
 export function asks_valid(value: unknown): value is readonly Ask[] {
   if (!Array.isArray(value) || value.length > asks_max || !value.every(ask_valid)) return false
 

@@ -1,7 +1,3 @@
-// HTTP routes for board-scoped multiplayer (`/api/multiplayer/*`).
-// All routes here are gated by the `multiplayer` feature flag in `http.ts` (`feature_closed`),
-// so when the flag is off none of these execute. Every body is untrusted and bounded.
-
 import { randomBytes } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
 import { address_join, addressed_to } from '../shared/addressed'
@@ -513,9 +509,6 @@ async function draft_decide_route(
     return json_error(400, 'invalid_decision', 'Provide draft_id, bundle_hash, and action.')
   }
 
-  // An approval committed to the journal may not have reached multiplayer.state, so settle the
-  // draft from the journal before any decision reads it: a replayed accept gets its receipt back
-  // and a late dismiss or cancel finds a settled draft.
   if (lookup.board.events.approval_recorded(draft_id)) {
     lookup.board.multiplayer.draft_approved(draft_id)
   }
@@ -632,8 +625,6 @@ function queue_accepted_draft(
       shared,
     )
   } catch (error) {
-    // An ambiguous rename is fatal. A watcher can throw after commit. In neither
-    // case may a second approval mint another request for the same draft.
     if (error instanceof AssertionError) throw error
     if (board.events.chat().events.some((e) => e.request_id === request_id)) {
       board.multiplayer.draft_committed(draft.id)

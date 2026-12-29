@@ -10,8 +10,6 @@ import type { Time } from '../src/shared/time'
 import { SimulatedDisk } from '../src/simulation/simulated_disk'
 import { compare, type Machine } from './edges'
 
-// A deterministic scheduler, store visibility and transport. One Turn advances
-// through the initial paint delay if necessary, then asks for one batch.
 function opening(): Machine {
   type Socket = ConstructorParameters<typeof StagedSocket>[0]
   let receive: (message: object) => void
@@ -144,8 +142,6 @@ function media(): Machine {
   }
 }
 
-// Check real device opening and deletion choices for every distinct pad of
-// up to four pages, across live and missing remembered ids.
 for (let mask = 1; mask < 16; mask++) {
   const ids = ['1','2','3','4'].filter((_, i) => mask & (1 << i))
   const pages = pages_listed(ids.map((id) => ({ id, index: id })).reverse(), null)

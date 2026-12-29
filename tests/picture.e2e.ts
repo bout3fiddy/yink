@@ -1,7 +1,3 @@
-// A picture from the device, such as a screenshot taken on the iPad, attached to the board's
-// chat and delivered to the agent as the one bounded PNG a crop of the canvas already is.
-// From the iPad's menu, by paste, and from the Mac's chat, which has nothing else to attach.
-
 import { expect, test, type Page } from './journey'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -18,10 +14,8 @@ import {
   send_button,
 } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// An 11-inch iPad's own screenshot, landscape, and the size it is sent at: whole, about halved.
 const screenshot = { width: 2360, height: 1640 }
 const fitted = { width: 1228, height: 853 }
 
@@ -34,9 +28,6 @@ async function choose(page: Page, name: string, bytes: Buffer, from_menu: boolea
   await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: bytes })
 }
 
-// Measure only the fixture. The first draw on the page paused five WebKit
-// journeys for 962–1279 ms, even for a 400 × 300 paste. A worker can take
-// that work off the page. A fallback is tested separately below.
 async function watch_pictures(page: Page) {
   const watch = await page.evaluateHandle(() => {
     const start = performance.now()
@@ -80,8 +71,6 @@ async function watch_pictures(page: Page) {
   }
 }
 
-// Check the agent's exact PNG bytes in the runner. Reading back a second
-// canvas in the page can cost a WebKit frame while the person is typing.
 function quarters(png: Uint8Array) {
   const image = png_decode(png)
   if (!image) throw Error('Expected the saved picture to be a PNG')
@@ -122,11 +111,9 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await ipad.screenshot({ path: test.info().outputPath('inspect.png') })
     await ipad.keyboard.press('Escape')
 
-    // The words are kept, the field has the focus back, and nothing has been sent yet.
     await field_holds(field(ipad), 'What is wrong on this screen?')
     expect(bound('poll').events).toEqual([])
 
-    // A reload keeps the picture with the draft.
     const url = await thumb.getAttribute('src')
     await ipad.reload()
     await expect(thumb).toHaveAttribute('src', url!)
@@ -134,12 +121,9 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await send_button(ipad).click()
     await field_holds(field(ipad), '')
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
-    // Sent, the picture is a tile of its own above the words; pressed, it opens whole.
     const sent = mine(ipad, 'What is wrong on this screen?')
     const shown = sent.getByRole('button', { name: 'Open picture' })
     await expect(shown).toBeVisible()
-    // The local echo can be replaced between two boundingBox calls. Measure the
-    // confirmed message and its own picture in a single layout.
     await expect(sent).toHaveAttribute('data-local', 'false')
     await expect(sent.locator('.chat__slip')).toBeVisible()
     const layout = await shown.evaluate((button) => {
@@ -178,7 +162,6 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
       corners: ['red', 'paper', 'paper', 'blue'],
     })
 
-    // The file's name never left the device.
     expect(JSON.stringify(event)).not.toContain('IMG_0042')
   })
 })
@@ -204,7 +187,6 @@ test('a picture too detailed for its bytes is made smaller, and a file that is n
     expect(event.crop.bytes).toBeLessThanOrEqual(crop_bytes_max)
     await finish()
 
-    // Bytes that only claim to be a picture attach nothing, and say so beside the choice.
     await choose(ipad, 'broken.png', Buffer.from('not a picture at all'), true)
     await expect(ipad.getByRole('alert')).toHaveText('Cannot read this picture. Choose another.')
     await expect(button).toHaveAccessibleName('Add attachment')
@@ -219,8 +201,6 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
 }) => {
   await shared_board.linked(browser, async ({ ipad, stage, bound }) => {
     await chat_open(ipad)
-    // Chromium covers the native fallback. Exercise the worker after a
-    // paste in WebKit, where drawing in the page can stall the next tap.
     if (browser.browserType().name() === 'chromium') {
       await ipad.evaluate(() => {
         Object.defineProperty(window, 'OffscreenCanvas', { value: undefined, configurable: true })
@@ -228,7 +208,6 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     }
     await field(ipad).fill('Pasted.')
     const bytes = screen_quarters(400, 300).toString('base64')
-    // Words copied with a picture of them, as a spreadsheet copies cells, are pasted as words.
     await field(ipad).evaluate((element, base64) => {
       const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
       const transfer = new DataTransfer()
@@ -258,7 +237,6 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     await field_holds(field(ipad), '')
     expect(bound('poll').events[0]).toMatchObject({ crop: { width: 400, height: 300 } })
 
-    // The Mac only watches the canvas. Its paperclip opens the picker at once.
     await chat_open(stage)
     await expect(selection_button(stage)).toHaveAccessibleName('Add attachment')
     await choose(stage, 'mac.png', screen_quarters(640, 480), true)
@@ -272,14 +250,11 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     const mac = mine(stage, 'From the Mac.')
     await expect(mac.getByRole('button', { name: 'Open picture' })).toBeVisible()
 
-    // The iPad's picture was never the Mac's to show: there it is the word.
     await expect(mine(stage, 'Pasted.')).toContainText('Picture')
     await expect(mine(stage, 'Pasted.').getByRole('img')).toHaveCount(0)
   })
 })
 
-// The library's picker takes several at once: they come in the order chosen, as many as the
-// message has room for, and it says why the rest did not.
 test('several pictures chosen at once are attached together', async ({
   browser,
   shared_board,
@@ -311,7 +286,6 @@ test('several pictures chosen at once are attached together', async ({
     await expect(row('Picture 3 of 3, 200 × 100')).toBeVisible()
     await expect(ipad.getByRole('menu', { name: 'Attach' })).toHaveCount(0)
 
-    // Eight more than the seven places left: seven go, and the menu says why one did not.
     const second = ipad.waitForEvent('filechooser')
     await selection_button(ipad).click()
     await ipad.getByRole('button', { name: 'Add another picture' }).click()
@@ -334,8 +308,6 @@ async function paste(page: Page, bytes: Buffer) {
   }, bytes.toString('base64'))
 }
 
-// Several pictures on one message: each attach adds a row, a row lets only itself go, the
-// eleventh is refused with the reason, and the agent saves every one that was sent, exactly.
 test('ten pictures go with one message and the agent saves each of them', async ({
   browser,
   shared_board,
@@ -348,7 +320,6 @@ test('ten pictures go with one message and the agent saves each of them', async 
     const row = (name: string) => ipad.getByRole('group', { name, exact: true })
     const remove = (name: string) => row(name).getByRole('button', { name: 'Remove picture' })
 
-    // From the menu, then from the attachment itself, then by paste.
     await choose(ipad, 'one.png', screen_quarters(400, 300), true)
     await expect(row('Picture, 400 × 300')).toBeVisible()
     await expect(selection_button(ipad)).toHaveAccessibleName(
@@ -367,7 +338,6 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(row('Picture 1 of 3, 400 × 300')).toBeVisible()
     await expect(row('Picture 3 of 3, 200 × 100')).toBeVisible()
 
-    // The middle row lets only itself go. Another takes the last place.
     await remove('Picture 2 of 3, 320 × 240').click()
     await expect(rows).toHaveCount(2)
     await expect(row('Picture 2 of 2, 200 × 100')).toBeVisible()
@@ -388,18 +358,15 @@ test('ten pictures go with one message and the agent saves each of them', async 
       await expect(rows).toHaveCount(4 + index)
     }
 
-    // Ten rows scroll in the well: the newest is in view, and so is the field under them.
     await expect(row('Picture 10 of 10, 360 × 240')).toBeInViewport({ ratio: 1 })
     await expect(field(ipad)).toBeInViewport({ ratio: 1 })
     await expect(row('Picture 1 of 10, 400 × 300')).not.toBeInViewport()
 
-    // They fade above, where more waits, and show no scroll bar: it ran into the round corners.
     const well = ipad.locator('.chat__takes')
     await expect(well).toHaveAttribute('data-before', 'true')
     await expect(well).toHaveAttribute('data-after', 'false')
     expect(await well.evaluate((one) => getComputedStyle(one).scrollbarWidth)).toBe('none')
 
-    // An eleventh is refused, and says why where the next choice is made. Nothing is displaced.
     await paste(ipad, screen_quarters(64, 64))
     await expect(ipad.getByRole('alert')).toHaveText(
       'A message carries up to 10 pictures. Remove one.',
@@ -414,7 +381,6 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await field_holds(field(ipad), words)
     expect(bound('poll').events).toEqual([])
 
-    // A reload keeps every picture with the draft, in order.
     await ipad.reload()
     await expect(rows).toHaveCount(10)
     await expect(row('Picture 3 of 10, 640 × 480')).toBeVisible()
@@ -425,8 +391,6 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(rows).toHaveCount(0)
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
 
-    // The device that sent them shows four tiles, the last saying how many more. Pressed,
-    // that one opens at its picture, and a swipe goes on through the other six.
     const group = mine(ipad, words).getByRole('group', { name: '10 pictures' })
     const sent = group.getByRole('button')
     await expect(sent).toHaveCount(4)
@@ -442,8 +406,6 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await viewer.getByRole('button', { name: 'Close' }).click()
     await expect(viewer).toHaveCount(0)
 
-    // After a reload the device still has them whole. A private WebKit session, as
-    // Playwright's is, keeps no file in IndexedDB: there the small copies show, and open nothing.
     await ipad.reload()
     await chat_open(ipad)
     const kept = test.info().project.name !== 'webkit'
@@ -452,7 +414,6 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(mine(stage, words)).toContainText('10 pictures')
     await expect(mine(stage, words).getByRole('img')).toHaveCount(0)
 
-    // The agent is told how many came, and saves each by its place with matching bytes.
     const [event] = bound('poll').events
     expect(event).toMatchObject({ include_sketch: false, text: words, pictures_count: 10 })
     const pictures: { width: number; height: number; sha256: string }[] = [
@@ -480,7 +441,6 @@ test('ten pictures go with one message and the agent saves each of them', async 
       })
     }
 
-    // There is no eleventh, and no place a message could not have.
     for (const place of ['11', '12', '0']) {
       const out = path.join(path.dirname(file), `none-${place}.png`)
       const none = bound('crop', '--event', event.id, '--picture', place, '--out', out)

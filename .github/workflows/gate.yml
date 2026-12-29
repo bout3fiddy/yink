@@ -1,27 +1,7 @@
-# The gate, away from the computer the agents share. An agent runs fast local checks
-# before `bun run gate` pushes its branch and waits for GitHub. `bun run gate main` says
-# how main stands.
-#
-#   a branch   Linux checks, narrowed for independent edits on a passing main commit
-#              (src/dev/gate_scope.ts)
-#   main       five Mac WebKit shards (shard 5 runs macOS OS-sensitive unit tests), plus
-#              Linux checks only when this exact commit and base did not already pass on
-#              a branch (direct pushes, merges, releases, manual runs)
-#
-# A Mac minute is priced at ten of Linux's and GitHub lends few Macs at once: in two days of
-# every push running everything, the Mac's four jobs were 2,025 of 5,672 minutes and six
-# sevenths of the list price (11 December). So a Mac tests only what reached main, and what a
-# release ships. To try a branch on a Mac all the same:
-#   gh workflow run gate.yml --ref <branch> -f mac=true
-#
-# Nothing here holds a secret or may write: the token only reads the repository, and the
-# actions are pinned to the commits that were read.
 name: Gate
 
 on:
   push:
-    # A branch named probe-… is for trying one thing on these machines with a workflow of its
-    # own, and is never merged: the gate leaves it alone.
     branches-ignore: ['probe-**']
   workflow_dispatch:
     inputs:
@@ -33,18 +13,10 @@ on:
 permissions:
   contents: read
 
-# A download that stands still for twenty seconds is given up, and the checkout asks again.
-# Without this one stalled fetch holds its job until the job's limit, and every push behind it.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
 
-# A branch pushed again lets go of the run of what it was. Main is a queue of one: a run that
-# has begun is finished, and of the commits pushed while it runs only the newest is tested,
-# which holds the others, since of runs that wait in one group GitHub keeps only the newest.
-# When such a run fails, it is for whoever pushed it to find which commit it was. A release's
-# commit (`bun run release` writes "Release <version>") is in a group of its own, so it is
-# always tested as itself: release.yml publishes only a commit this passed.
 concurrency:
   group: >-
     gate-${{ github.ref == 'refs/heads/main'
@@ -53,9 +25,6 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # How much a branch asks for, from what it changed since main. On main, reuse
-  # Linux jobs already verified on a branch for the exact commit and base; direct
-  # pushes, merges, releases and manual runs run everything.
   scope:
     name: scope
     runs-on: ubuntu-24.04
@@ -71,15 +40,13 @@ jobs:
       baseline: ${{ steps.scope.outputs.baseline }}
       branch_run: ${{ steps.scope.outputs.branch_run }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          # Keep the entire commit graph. The raw tree diff needs no working
-          # files or blobs, even for an edit outside the checked-out scripts.
           fetch-depth: 0
           sparse-checkout: /src/dev/
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         if: env.GATE_FULL != 'true'
         with:
           bun-version: 1.5.0
@@ -109,8 +76,6 @@ jobs:
           fi
       - name: Linux base ${{ steps.scope.outputs.baseline }}
         run: ':'
-      # The CLI checks this step against the jobs that actually finished.
-      # If the plan is missing or unreadable it requires all jobs.
       - name: Main plan mac-only ${{ steps.scope.outputs.branch_run }}
         if: github.ref == 'refs/heads/main' && steps.scope.outputs.scope == 'mac-only'
         env:
@@ -154,27 +119,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
       - name: Check transitions and services
         id: quick
         run: bun run quick
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: tmp/ci.tsbuildinfo
           key: tsc-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'bun.lock') }}-${{ github.sha }}
           restore-keys: |
             tsc-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'bun.lock') }}-
-      # tsc emits nothing. Build alongside it so the first board test still
-      # has its full deadline, and require both results before starting tests.
       - name: Typecheck and build
         id: build
         if: ${{ !cancelled() && (steps.quick.outcome == 'success' || steps.quick.outcome == 'failure') }}
@@ -189,9 +152,6 @@ jobs:
       - run: bun src/dev/gate_unit.ts remaining
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
 
-  # Check the two helpers in the existing parallel job. No cargo work on browser shards.
-  # Only an explicit narrower result can omit work. If the output goes
-  # missing or a new scope arrives, still run every regular Linux job.
   rust:
     name: Rust peer
     needs: scope
@@ -204,11 +164,11 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - run: echo "compiler=$(rustc -V | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry/cache
@@ -216,7 +176,6 @@ jobs:
           key: native-${{ env.compiler }}-${{ hashFiles('native/*/Cargo.lock') }}
       - run: sh native/check.sh
 
-  # The simulation runs all of Yink, its pages too, so every change of a screen runs it as well.
   simulate_tests:
     name: simulation tests
     needs: scope
@@ -226,19 +185,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - name: Simulation unit tests
         run: bun test src/simulation/simulation.test.ts
 
-  # Each machine makes a share of the runs that src/simulation/gate_runs.json names, the same for
-  # every commit. What they find makes none of these jobs red: the next one decides from all runs
-  # together.
   simulate:
     name: simulation ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: scope
@@ -252,21 +208,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
-      # Only their own commits, without what came before or between them.
       - name: Fetch the earlier releases that runs meet
         run: bun src/simulation/yink/releases_fetch.ts
       - name: Simulate a share of the runs
         run: >-
           bun src/simulation/gate.ts share "${{ matrix.shard }}" "${{ strategy.job-total }}"
           "tmp/simulation/${{ matrix.shard }}.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: simulation-${{ matrix.shard }}
           path: tmp/simulation/${{ matrix.shard }}.json
@@ -277,7 +232,6 @@ jobs:
   simulate_result:
     name: simulation result
     needs: [scope, simulate]
-    # Also when a share failed: what the others found is told all the same.
     if: >-
       !cancelled() &&
       needs.scope.outputs.scope != 'mac-only' && needs.scope.outputs.scope != 'unit' &&
@@ -285,13 +239,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: simulation-*
           path: tmp/simulation
@@ -309,17 +263,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
-      # The global tool and the local app write to separate directories.
       - name: Install Wrangler and build
         run: |
           npm install --global wrangler@4 &
@@ -330,8 +283,6 @@ jobs:
           exit "$status"
       - run: bun run test:handshake
 
-  # Split by journey. Each machine measures both revisions serially and repeats any
-  # regression in reverse order. On main compare against the tip before this push.
   benchmark:
     name: board speed, ${{ matrix.suite }}, Linux Chromium
     needs: scope
@@ -345,19 +296,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           path: candidate
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ needs.scope.outputs.baseline }}
           path: main
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - name: Install each revision's dependencies
@@ -375,15 +326,10 @@ jobs:
       - name: Compare board speed
         working-directory: candidate
         run: |
-          # Playwright runs here for both. Its host starts in the tree being measured,
-          # where the same temporary boards must load that tree's server and dist.
           cp --parents tests/fixtures/latency_board.ts tests/board_child.ts \
             tests/handshake_stand_in.ts ../main
           bun src/dev/board_speed.ts ../main "${{ matrix.suite }}"
 
-  # Branches finish with Chromium. Spread those files over twelve machines,
-  # keeping two workers on each to leave room for frames. On main, ten Linux
-  # shards run only when Linux was not already verified on a branch.
   browser:
     name: browser ${{ matrix.shard }} of ${{ strategy.job-total }}, Linux Chromium
     needs: scope
@@ -399,22 +345,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
       - id: tools
         run: bun src/dev/gate_shards.ts chromium >> "$GITHUB_OUTPUT"
-      # The video journeys make their films with ffmpeg, whose 87 packages took two to three
-      # minutes from Ubuntu's mirror. They are kept from one run to the next, and only a machine
-      # image that no longer fits them asks the mirror again.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         if: steps.tools.outputs.ffmpeg != 'false'
         with:
           path: ~/ffmpeg-debs
@@ -448,18 +391,14 @@ jobs:
       - name: Finish after ${{ steps.journeys.outputs.first }}
         if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}
         run: bash .github/journeys.sh
-      # What a failed journey leaves behind (its trace: every call, the page's words and what
-      # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: traces-chromium-${{ matrix.shard }}
           path: test-results
           retention-days: 2
           if-no-files-found: ignore
 
-  # Independent edits run each affected file in full. Only validated names
-  # (lowercase letters, digits and underscores) enter this matrix.
   focused:
     name: ${{ matrix.journey }} journey, Linux Chromium
     needs: scope
@@ -471,18 +410,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/chromium
-      # The file stands first: after --project it is read as a project's name.
       - name: Run independent journeys
         id: journeys
         run: bash .github/journeys.sh bunx playwright test "/tests/${JOURNEY}\.e2e\.ts$" --project chromium
@@ -492,21 +430,15 @@ jobs:
         if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}
         run: bash .github/journeys.sh
       - if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: traces-${{ matrix.journey }}
           path: test-results
           retention-days: 2
           if-no-files-found: ignore
 
-  # The iPad's journeys in a Mac's WebKit, the nearest there is to the iPad's own. Linux's
-  # WebKit is nobody's browser, so they do not run there. Five shards match GitHub's five
-  # concurrent Mac slots; shard 5 carries the macOS OS-sensitive unit suites alongside its
-  # lighter WebKit slice so all five Macs finish together.
   browser_mac:
-    # Left out, a job keeps its name as written here, with the braces.
     name: browser ${{ matrix.shard }} of 5, Mac WebKit
-    # Start the Mac jobs immediately on main and explicit Mac runs.
     if: github.ref == 'refs/heads/main' || inputs.mac
     strategy:
       fail-fast: false
@@ -514,18 +446,16 @@ jobs:
         shard: [1, 2, 3, 4, 5]
     env:
       YINK_JOURNEY_SHARD: ${{ matrix.shard }}/5
-    # Match the ARM64 host target of Playwright's pinned WebKit 26.0
-    # (webkit-mac-15-arm64, revision 2227).
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
@@ -536,11 +466,11 @@ jobs:
         run: bun src/dev/gate_shards.ts webkit >> "$GITHUB_OUTPUT"
       - id: pw
         run: echo "ver=$(bun -e "console.log(require('./node_modules/@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-webkit-macos-15-${{ steps.pw.outputs.ver }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         if: steps.tools.outputs.ffmpeg != 'false'
         with:
           path: ~/Library/Caches/Homebrew
@@ -566,16 +496,12 @@ jobs:
         run: bun src/dev/gate_unit.ts mac
       - name: Run independent journeys
         id: journeys
-        # Two workers stalled input for 1–2 seconds on this runner even with
-        # single-screen fixtures (49530296090). Keep all five Macs independent.
         run: bash .github/journeys.sh bunx playwright test --project webkit --workers=1
       - name: Finish after ${{ steps.journeys.outputs.first }}
         if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}
         run: bash .github/journeys.sh
-      # What a failed journey leaves behind (its trace: every call, the page's words and what
-      # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: traces-webkit-${{ matrix.shard }}
           path: test-results

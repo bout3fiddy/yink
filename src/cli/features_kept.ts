@@ -1,8 +1,3 @@
-// This computer's own switches for the flagged features (shared/features.ts), kept in
-// features.json beside the boards' folders. The server, the command line and each agent's host
-// read the file whenever they ask, so a switch holds from the next thing asked, with nothing
-// started again. No file, or one that cannot be read, is no switch: the build's own say stands.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -22,7 +17,6 @@ export function features_file(home: string): string {
   return path.join(home, 'features.json')
 }
 
-// `home` is null where no folders are served, as under test: nothing is switched there.
 export function features_switched(home: string | null): Switched {
   if (home === null) return {}
 
@@ -61,8 +55,6 @@ export function features_switched(home: string | null): Switched {
 export const feature_is_on = (name: Feature, home: string | null) =>
   feature_on(name, features_switched(home))
 
-// Switches one feature on this computer and leaves the others as they were. Returns whether
-// the feature is then on: one built on another stays off while that other is off.
 export function feature_switch(home: string, name: Feature, on: boolean): boolean {
   assert(feature_names.includes(name), 'a feature switched is on the list')
   const switched = { ...features_switched(home), [name]: on }

@@ -1,6 +1,3 @@
-// HomeFile.tla. One writer owns this directory. SQLite commits the change and the
-// expected stamp together. A 1.13.0 file still behind its stamp on restart wins,
-// just as it does when 1.13.0 has run in the meantime.
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { sqlite_write, type Sqlite } from '../runtime/sqlite'
@@ -395,8 +392,6 @@ export class HomeFile {
       mirror_write(directory, name, bytes)
     } catch (error) {
       if (error instanceof AssertionError) throw error
-      // A directory sync can fail after rename. Never refuse a change already
-      // visible to the other release.
       let mirrored = false
       try {
         mirrored = stamp_of(mirror_read(directory, name)) === stamp_of(bytes)
@@ -404,8 +399,6 @@ export class HomeFile {
         if (cause instanceof AssertionError) throw cause
       } finally {
         if (!mirrored) {
-          // A second fault must not let a later write mirror the refused change.
-          // Reopening reconciles the interrupted commit against the original file.
           try {
             sqlite_write(db, () => replace(db, before, previous))
           } catch (cause) {
@@ -439,8 +432,6 @@ export class HomeFile {
     return devices
   }
 
-  // The registry used to carry every pending sighting along on any device write.
-  // Keep the same hourly throttle and crash window, even for the other devices.
   private change_devices(seen: readonly DeviceRecord[], change: () => void): void {
     assert(seen.length <= devices_max, 'only paired devices can have a sighting')
     this.commit('devices.registry', () => {

@@ -1,8 +1,5 @@
 ------------------------------ MODULE Clock ------------------------------
 EXTENDS Naturals
-\* Clock and counter rules: elapsed (monotonic) time for how long, wall time for
-\* dates only, and a strictly increasing counter for order. The wall clock may
-\* step forward or backward at any moment without moving elapsed time or timers.
 CONSTANTS OrderByWall, RepairLocalOnly, DropSeqOnWriteFail, SkipTopSeq, SplitEqualOnCompact,
           IgnoreCompactWriteFail, LeaseByWall, SkipInboundCheck, DeadlineByWall,
           SkipOutboundCheck, CodeByWall
@@ -33,7 +30,6 @@ Init ==
   /\ dirty = FALSE /\ saveDeadline = 0 /\ deadlineBroken = FALSE
   /\ code = "none" /\ codeStart = 0 /\ codeEnd = 0 /\ codeSeen = FALSE /\ codeBad = FALSE
 
-\* Real time advances elapsed and wall together. OS clock corrections move only wall.
 Tick ==
   /\ elapsed < ElapsedMax
   /\ elapsed' = elapsed + 1
@@ -50,8 +46,6 @@ WallStep ==
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
-\* Order: entries across scopes share one strictly increasing counter, even if the
-\* persisted counter is damaged or cleared between operations, or hits the top rank.
 OrderCap == 2
 
 OrderMax ==
@@ -107,8 +101,6 @@ PostPost ==
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
-\* Compaction: when stored sequences hit OrderCap, dense renumbering into 1..K keeps every
-\* strict and equal relation among existing entries while placing the new entry above all.
 OrderRel(a, b) == IF a < b THEN "lt" ELSE IF a > b THEN "gt" ELSE "eq"
 
 SeedCompact ==
@@ -136,15 +128,12 @@ CompactKeep ==
        ELSE IF IgnoreCompactWriteFail THEN
          /\ cCurr' = 1 /\ cPeer' = cPeer /\ cNew' = IF cCurr = cPeer THEN 2 ELSE 3
        ELSE
-         \* Unwritable peer: leave existing ranks untouched and advance generation above OrderCap.
          /\ cCurr' = cCurr /\ cPeer' = cPeer /\ cNew' = OrderCap + 1
   /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post, cOrig,
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
-\* Leases: duration and timer share monotonic elapsed time; inbound and outbound
-\* socket edges check the same clock in case the timer has not yet run.
 LeaseNow == IF LeaseByWall THEN wall ELSE elapsed
 LeaseHolds == lease = "live" /\ LeaseNow < leaseEnd
 TrueLive == lease # "none" /\ elapsed < leaseStart + Span
@@ -192,7 +181,6 @@ Outbound ==
                  dirty, saveDeadline, deadlineBroken,
                  code, codeStart, codeEnd, codeSeen, codeBad>>
 
-\* Dirty-save deadline: bounded delay measured on elapsed time never moves past now + Span.
 SaveNow == IF DeadlineByWall THEN wall ELSE elapsed
 
 Edit ==
@@ -213,7 +201,6 @@ Save ==
                  lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
                  deadlineBroken, code, codeStart, codeEnd, codeSeen, codeBad>>
 
-\* Pairing codes: elapsed lifetime and permanent expiry across wall-clock steps.
 CodeNow == IF CodeByWall THEN wall ELSE elapsed
 
 MintCode ==

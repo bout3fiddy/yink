@@ -6,8 +6,6 @@ import { StorageError } from './storage'
 export type Roster = { version: number; members: readonly BoardMember[] }
 export type Rosters = ReadonlyMap<string, Roster>
 
-// Charge member rows, not version digits or empty rosters. Revocation must still fit when all
-// membership space is in use. The remaining registry budget covers the fixed per-board metadata.
 export const roster_bytes_max = 48 * 1024
 export const roster_size = (rosters: Rosters) => {
   let bytes = 0

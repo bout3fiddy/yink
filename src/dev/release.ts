@@ -1,21 +1,3 @@
-// A numbered release, made at the person's word and never on its own:
-//
-//   bun run release patch|minor|major     the next number: fixes, new things, or a change
-//                                         that an install must follow
-//   bun run release 2.4.0                 that number, which must be newer
-//   bun run release minor --dry-run       what it would be and say, and nothing done
-//   bun run release patch --urgent        a fix that cannot wait for tomorrow
-//
-// One release a day: a second within a day of the last is refused unless it is urgent.
-//
-// It works in a checkout of its own at main as GitHub has it, so nothing here is touched:
-// it puts the number in package.json, pushes that to main, waits for the whole gate to pass
-// on it, and only then pushes the tag v<number>, with the notes, which GitHub builds and
-// publishes (.github/workflows/release.yml refuses a commit the gate did not pass). A number
-// already on main without its tag, from a release the gate stopped, is taken up again, on a
-// release commit of its own when main has moved: publishing asks for every job in one run on
-// main, and a commit that was tested on a branch first has only the Mac's there.
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -74,8 +56,6 @@ function version_write(tree: string, version: string): void {
   fs.writeFileSync(file, bumped)
 }
 
-// A release goes to main as a commit of its own, which the gate then tests whole. A number
-// already there is said again by a commit that changes no file.
 function release_push(tree: string, plan: Plan): void {
   if (plan.bump) version_write(tree, plan.version)
   const words = `Release ${plan.version}.\n\n${plan.notes}`
@@ -129,7 +109,6 @@ async function main(): Promise<void> {
   const asked = process.argv[2]
   if (asked === undefined) stop('Say which: bun run release patch|minor|major|<number>')
   const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-release-'))
-  // Its own checkout goes however this ends, a refusal included.
   process.once('exit', () => {
     command('git', ['worktree', 'remove', '--force', path.join(tree, 'main')])
     fs.rmSync(tree, { recursive: true, force: true })

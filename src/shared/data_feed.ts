@@ -1,7 +1,3 @@
-// Domain-agnostic canvas data feed and declarative widget schemas.
-// Feeds are read-only SQLite databases watched on the host; shapes bind to parameterized
-// read-only SELECT queries evaluated against local per-viewer state.
-
 import { assert } from './assert'
 
 export const feed_api_prefix = '/api/feeds/'
@@ -47,7 +43,6 @@ export type ViewAnchorMeta = {
   readonly id: string
   readonly label: string
   readonly order: number
-  // The page's first screen: framed on opening and by its own word, in place of everything.
   readonly home: boolean
 }
 
@@ -99,7 +94,6 @@ export type PlotMeta = {
   readonly y_scale?: PlotScale
   readonly x_unit?: PlotUnit
   readonly y_unit?: PlotUnit
-  // Two lines' names, the upper first: the room between them is shaded.
   readonly between?: readonly [string, string]
   readonly step?: boolean
 }
@@ -115,7 +109,6 @@ export type DataWidgetMeta = PlotMeta & {
   readonly controls?: readonly ControlDef[]
   readonly select_key?: string
   readonly passive?: boolean
-  // Everything in the widget drawn this many times its size.
   readonly scale?: number
 }
 
@@ -127,7 +120,6 @@ export type DataBoundMeta = {
   readonly select_value?: string
   readonly tap_set?: Readonly<Record<string, string>>
   readonly go_view?: string
-  // Everything in the stone drawn this many times its size.
   readonly scale?: number
 }
 
@@ -352,8 +344,6 @@ export type CompiledSql =
   | { ok: true; sql: string; args: SqlValue[]; param_names: readonly string[] }
   | { ok: false; error: string }
 
-// Validates a read-only SELECT/WITH statement and converts named `:param` tokens outside
-// quoted literals into positional `?` bindings so it works on Bun, Node, and validation paths.
 export function compile_readonly_sql(
   raw_sql: string,
   params: Readonly<Record<string, SqlValue>> = {},
@@ -457,8 +447,6 @@ export function data_widget_read(meta: unknown): DataWidgetMeta | null {
   return w as unknown as DataWidgetMeta
 }
 
-// A block made for a newer app than this one: a widget of a kind, or a plot of a form, that this
-// app has no name for. It cannot be drawn here, and must say so.
 export function data_widget_newer(meta: unknown): boolean {
   assert(plot_form_list.length > 0, 'plots have forms')
   if (!is_plain_object(meta) || !is_plain_object(meta.widget)) return false
@@ -706,7 +694,6 @@ function view_anchor_problem(raw: unknown): string | null {
   return null
 }
 
-// Strict validation for `whiteboard-edit` / `--dry-run`, matching `sketch_check` ergonomics.
 export function data_meta_problem(meta: unknown): string | null {
   assert(meta !== undefined || meta === undefined, 'meta argument accepted')
   if (!is_plain_object(meta)) return null

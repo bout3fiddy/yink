@@ -1,10 +1,3 @@
-// Which flagged features this computer has on (shared/features.ts), for the page to show or
-// leave out. Asked of the computer as the page opens and whenever it is looked at again, so a
-// switch made while it lay open holds at the next look. Until the computer has answered, what it
-// said last time stands (kept.ts). On a device that kept nothing, none is known: a feature's row
-// or button is left out, since one that came and went would be worse than one that came late. A
-// computer that does not answer leaves the build's own say.
-
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { feature_names, features_now, type FeaturesNow } from '../shared/features'
@@ -40,8 +33,6 @@ const features_kept = () => kept_read('features', (text) => features_parse(kept_
 let features: Features = { phase: 'idle', known: features_kept() }
 
 async function features_read(): Promise<void> {
-  // A read from before sleep can hold a poll slot until its deadline. Only
-  // the newest request can say which switches should be on after waking.
   if (features.phase === 'reading') features.owner.abort()
   const owner = new AbortController()
   const known = features.known
@@ -60,7 +51,6 @@ async function features_read(): Promise<void> {
 
   if (read !== null) kept_write('features', JSON.stringify({ features: read }))
 
-  // What was known stands when the computer does not answer; the build's say, when none was.
   const next = read ?? known ?? features_now({})
   const same = known !== null && feature_names.every((name) => known?.[name] === next[name])
 
@@ -93,7 +83,6 @@ export function features_subscribe(listener: () => void): () => void {
   }
 }
 
-// The flagged features that are on, or null until the computer has said.
 export function use_features(): FeaturesNow | null {
   return useSyncExternalStore(features_subscribe, () => features.known)
 }

@@ -1,6 +1,3 @@
-/* Home: a page of the same paper as the boards, with no instruments on it. Its parts are named
-   in plain words, and nothing on it is boxed but the boards' own pictures. */
-
 .home,
 .settings {
   position: absolute;
@@ -16,22 +13,15 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Where Home, a project's page and Settings stand (app.tsx): the whole of the board's
-   place, which stands as they turn from one to another. */
 .page-turn {
   position: absolute;
   inset: 0;
 }
 
-/* Every page (Home, a project's, Settings, and a board's home in board_home.css) lies behind the
-   chat and a panel at the side: neither takes width from it, so no line wraps anew as a panel
-   comes, goes or is drawn wider. .page-turn ends at the chat, for the panels that stand beside
-   it; the page under them reaches on past it (tests/pages_behind_chat.e2e.ts). */
 .page-turn > :is(.home, .settings) {
   right: calc(-1 * var(--chat-over, 0px));
 }
 
-/* What a tab shows stands in its own place (TabView), and its parts are the page's parts. */
 .home > *,
 .home__view > *,
 .settings > * {
@@ -59,14 +49,10 @@
   white-space: nowrap;
 }
 
-/* On a phone, or with the list folded away, the button that opens it stands at the top left, as
-   on a board, a little apart from Home's name. */
 .home__boards {
   margin-right: 4px;
 }
 
-/* Beside the list of boards, Settings is a row of the list: the button shows where the list
-   does not stand. */
 .shell[data-rail='docked'] .home__settings {
   display: none;
 }
@@ -82,7 +68,6 @@
   padding-left: calc(env(safe-area-inset-left) + 20px);
 }
 
-/* Home and Settings, as rows of the list of boards: an icon in the slot, the name on the lane. */
 .rail__place {
   -webkit-touch-callout: none;
   display: flex;
@@ -103,8 +88,6 @@
   height: var(--rail-slot);
 }
 
-/* The place on screen as the board on screen: pale moss, soft square ends, dark ink, coming
-   and going as the board's does. */
 .rail__place {
   transition:
     background-color var(--quick) var(--ease),
@@ -137,8 +120,6 @@
   rotate: 90deg;
 }
 
-/* A newer release waits: a small green dot on Settings, at the end of its row in the list of
-   boards, and on the corner of its button on a phone. */
 .update-dot {
   flex: none;
   width: 8px;

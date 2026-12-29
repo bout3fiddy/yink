@@ -1,7 +1,3 @@
-// A system diagram as HTML. Where there is room it is a drawing on a canvas 960 units wide,
-// scaled whole: dotted zones for where things run, a card for each part in its role's colour,
-// square-cornered arrows that each say their verb, and a line on what happens when it fails.
-// On a phone the same HTML is a column: each card, then where it leads.
 import { assert } from '../shared/assert'
 
 export const canvas_width = 960
@@ -43,7 +39,6 @@ const place = (box: Box, frame: Box) =>
   `left:${percent(box.x - frame.x, frame.w)};top:${percent(box.y - frame.y, frame.h)};` +
   `width:${percent(box.w, frame.w)};height:${percent(box.h, frame.h)}`
 
-// Where a card leads, said under it on a narrow screen.
 function leads(diagram: Diagram, card: Card): string {
   const titles = new Map(diagram.zones.flatMap((z) => z.cards.map((c) => [c.id, c.title])))
   const lines = diagram.arrows

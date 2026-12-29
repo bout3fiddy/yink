@@ -1,7 +1,3 @@
-// The feature commands: see the flagged features and switch one on or off on this computer
-// (shared/features.ts). And the one refusal of every command that belongs to a feature
-// switched off, so no command of its own need ask.
-
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -30,7 +26,6 @@ type Shown = {
   readonly overdue: boolean
 }
 
-// `today` is the day as its date is written, 2026-12-11: such dates sort as their days do.
 export function features_shown(from: string, today: string): Shown[] {
   assert(/^\d{4}-\d{2}-\d{2}$/.test(today), 'a day is written as its date')
   const switched = features_switched(from)
@@ -60,7 +55,6 @@ export function feature_list(now = new Date()): Outcome {
   return success('features', [count, ...shown.map(line)].join('\n'), quiet, { features: shown })
 }
 
-// Switches the feature --name names on or off on this computer, from the next thing asked.
 export function feature_switched(options: Options, on: boolean): Outcome {
   const command = on ? 'feature-on' : 'feature-off'
   const name = options.name === null ? null : feature_named(options.name)
@@ -88,8 +82,6 @@ export function feature_switched(options: Options, on: boolean): Outcome {
   return success(on ? 'feature_on' : 'feature_off', human, command, { name, on: now })
 }
 
-// The refusal of a command whose feature is switched off, or null for the app's own commands
-// and those of a feature that is on.
 export function command_refusal(command: string, from = home()): Outcome | null {
   const feature = feature_of_command(command)
 

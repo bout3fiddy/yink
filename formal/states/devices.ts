@@ -1,6 +1,4 @@
-// Device access and guests. See README.md for the event and state conventions.
 export const devices = {
-  // Computer identity and door assignment
   D01: {
     source: 'src/server/own_name.ts',
     initial: 'anonymous',
@@ -12,19 +10,16 @@ export const devices = {
       assigned: { reopen: 'stored' },
     },
   },
-  // Pairing link in the browser
   D02: {
     source: 'src/client/main_app.tsx',
     initial: 'empty',
     states: {
       empty: { visit: 'redeeming', legacy: 'cleaning' },
-      // Icons on the home screen redeem a successful link in their own storage.
       redeeming: { paired: 'retained', kept: 'retained', refused: 'cleaning' },
       retained: { reopen: 'redeeming' },
       cleaning: { strip: 'empty' },
     },
   },
-  // Pair code and device enrolment
   D03: {
     source: 'src/server/devices.ts',
     initial: 'missing',
@@ -38,7 +33,6 @@ export const devices = {
       exhausted: {},
     },
   },
-  // Live device authority
   D04: {
     source: 'src/server/devices.ts',
     initial: 'unknown',
@@ -49,7 +43,6 @@ export const devices = {
       closed: {},
     },
   },
-  // Pairing address discovery
   D05: {
     source: 'src/server/tailnet.ts',
     initial: 'cold',
@@ -59,7 +52,6 @@ export const devices = {
       fresh: { reuse: 'fresh', stale: 'cold' },
     },
   },
-  // Owner invite sheet
   D06: {
     source: 'src/client/multiplayer_owner.tsx',
     initial: 'closed',
@@ -77,7 +69,6 @@ export const devices = {
       failed: { retry: 'issuing', close: 'closed' },
     },
   },
-  // Guest admission and one-time pickup
   D07: {
     source: 'src/server/guests.ts',
     initial: 'invited',
@@ -90,7 +81,6 @@ export const devices = {
       denied: {},
     },
   },
-  // Guest lease and sockets
   D08: {
     source: 'src/server/guests.ts',
     initial: 'live',
@@ -100,7 +90,6 @@ export const devices = {
       ended: {},
     },
   },
-  // Guest page recovery
   D09: {
     source: 'src/client/app.tsx',
     initial: 'entering',
@@ -115,7 +104,6 @@ export const devices = {
       owner: {},
     },
   },
-  // People and guest chat polling
   D10: {
     source: 'src/client/multiplayer_data.ts',
     initial: 'absent',
@@ -127,7 +115,6 @@ export const devices = {
       ended: { late_result: 'ended' },
     },
   },
-  // Guest mark ownership
   D11: {
     source: 'src/server/board.ts',
     initial: 'absent',
@@ -142,7 +129,6 @@ export const devices = {
       removed: {},
     },
   },
-  // Guest approval and rollback
   D12: {
     source: 'src/server/board_multiplayer.ts',
     initial: 'frozen',
@@ -155,7 +141,6 @@ export const devices = {
       removed: {},
     },
   },
-  // People-only chat
   D13: {
     source: 'src/client/people_chat.tsx',
     initial: 'ready',

@@ -1,5 +1,3 @@
-// The older way to read a file a page was given: happy-dom's own reads none but its own files.
-
 import type { Page } from './page'
 
 const names = ['loadstart', 'load', 'error', 'abort', 'loadend', 'progress'] as const

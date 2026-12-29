@@ -1,8 +1,3 @@
-// The person's say over the board's agents, in the chat: start one where none is, end one, and
-// answer what one asks before it acts. Each is a plain press in the chat; an end is confirmed
-// first, since the agent stops and leaves. A device that is not paired with the Mac is told so
-// where it pressed.
-
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { assert } from '../shared/assert'
@@ -34,8 +29,6 @@ type StartProps = {
   starting: string | null
   actions: AgentActions
 
-  // An earlier chat whose agents have left, to carry on: by the id of the agent that began it,
-  // and the name of the one last heard there. The offer stands where the field would be.
   carry?: { chat: string; left: string }
 }
 
@@ -44,13 +37,10 @@ type StartFeedback =
   | { phase: 'sending' }
   | { phase: 'joining'; name: string }
 
-// Where no agent is: the agents set up on the Mac, each to start with a press. While one
-// starts, its place says so until it joins. In an earlier chat each is added to that chat.
 export function AgentsStart({ startable, starting, actions, carry }: StartProps) {
   const [step, tell] = useState<StartFeedback>({ phase: 'choosing', last: null })
   const joining = starting ?? (step.phase === 'joining' ? step.name : null)
   assert(startable.length > 0 || joining !== null, 'a start offers an agent')
-  // The offer turns to the agent joining in its place, rather than at once.
   const turned = use_turn(joining !== null)
   const press: Press = {
     busy: step.phase === 'sending',
@@ -76,7 +66,6 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
     )
   }
 
-  // The same rows as the plus offers, each with its model, where the chat would be.
   return (
     <div ref={turned} className="chat__start">
       <p className="chat__empty-title">No agent here yet.</p>
@@ -91,8 +80,6 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
   )
 }
 
-// A press that starts or adds an agent: whether one is on its way, how the last went, in words,
-// and how to press, with the model chosen or the agent's own.
 type Start = (name: string, model?: string, effort?: Effort) => void
 type Press = { busy: boolean; told: string | null; start: Start }
 
@@ -105,7 +92,6 @@ const JoiningChip = ({ name }: { name: string }) => (
   </span>
 )
 
-// What an added agent does first, said by the button that adds it.
 const reads_first = 'It reads what is here first.'
 
 type CarryProps = Press & {
@@ -115,10 +101,6 @@ type CarryProps = Press & {
   models: Models
 }
 
-// An earlier chat carried on, in the field's own place and at its height: one line, who has
-// left, and the agent to add, so the thread above keeps its last words in sight. Where several
-// could be added, one press offers them all in a sheet from the foot of the chat, as the plus
-// offers agents to start.
 function CarryBar({ left, startable, joining, models, busy, told, start }: CarryProps) {
   const [choosing, choosing_set] = useState(false)
   const turned = use_turn(joining !== null)
@@ -177,16 +159,11 @@ function CarryBar({ left, startable, joining, models, busy, told, start }: Carry
 
 type Ending = (name: string) => void
 
-// Whether the list of chats is open, and how it is opened or put away.
 export type ChatsToggle = { open: boolean; toggle: () => void }
 
-// The one sheet of the head open, if any: End for an agent, the offer to start one, or the list
-// of chats. The chat holds it, as the list turns the chat's whole body to it.
 export type CrewSheet = { end: string } | 'start' | 'chats' | null
 
 type CrewProps = {
-  // Who is here, as the head shows it, given how to bring up End for one of them and how to
-  // open the list of chats.
   children: (end: Ending | undefined, chats: ChatsToggle) => ReactNode
   sheet: CrewSheet
   sheet_set: (sheet: CrewSheet) => void
@@ -194,24 +171,15 @@ type CrewProps = {
   startable: readonly string[]
   starting: string | null
 
-  // Without them the head offers no start and no end.
   actions: AgentActions | undefined
 
-  // The list of chats, given how to put it away.
   chats?: (close: () => void) => ReactNode
 
-  // How hard an agent thinks, to change on its sheet over End, where it can be changed.
   tuner?: (name: string) => ReactNode
 
-  // How much an agent has left, where its board says: then its sheet shows it, with End small.
   gauges?: (name: string) => AgentGauges | null
 }
 
-// Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
-// its own. Holding an agent brings up End for it, which asks first, as deleting a board does;
-// touching the chat opens the list of chats. One sheet is open at a time. The offer opens as a
-// fold under the plus, but on a phone held upright, where it rises from the foot of the chat;
-// the list takes the chat's whole body, and rises into it.
 export function AgentsCrew(props: CrewProps) {
   const { agents, startable, starting, actions, sheet: open, sheet_set: open_set } = props
   const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
@@ -282,8 +250,6 @@ export function AgentsCrew(props: CrewProps) {
   )
 }
 
-// What an agent's name does beside a tap: held, right-clicked, or given Shift+F10 from the
-// keyboard, it brings up End. Without `end` it is a name like any other.
 export function use_end_hold(name: string, end: Ending | undefined) {
   return use_second(`Hold to end ${name}`, end && (() => end(name)))
 }
@@ -305,7 +271,6 @@ function CrewButton({ label, open, press, children }: CrewButtonProps) {
 }
 
 const start_title = 'Start an agent'
-// Beside another board's chat, the agent starts on the board on screen, which is named.
 const start_line = (place: string | undefined) =>
   place === undefined ? 'Each agent gets a new chat.' : `Starts on ${place}, in a new chat.`
 
@@ -313,7 +278,6 @@ type OfferProps = {
   open: boolean
   startable: readonly string[]
 
-  // How the last Start pressed here went, in words, or nothing to say.
   told: string | null
   models: Models
   place?: string
@@ -321,9 +285,6 @@ type OfferProps = {
   start: Start
 }
 
-// Each agent set up on the Mac, to start in a chat of its own. On a phone held upright the offer
-// rises from the foot of the chat as wide as the screen, and the plus stays a plus; elsewhere it
-// is a card under the plus, which turns to a cross that puts it away. Escape puts either away.
 function StartOffer({ open, startable, told, models, place, cancel, start }: OfferProps) {
   const phone = use_media(sheet_query)
   const offer = (
@@ -356,7 +317,6 @@ function StartOffer({ open, startable, told, models, place, cancel, start }: Off
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return
 
-          // The offer is put away, and only it: the chat stays open.
           event.stopPropagation()
           cancel()
         }}
@@ -378,24 +338,17 @@ export type ExcludedModel = {
 type RowsProps = {
   names: readonly string[]
 
-  // Use is a choice kept, a workflow's: each press of a model or level saves it at once, and
-  // only the model in use is ticked; no row ends in a press of its own.
   verb: 'Start' | 'Add' | 'Use'
 
-  // The model and level chosen before, ticked as the rows open: a workflow's own.
   kept?: Kept
 
-  // One model that cannot be chosen here (e.g. already chosen as the workflow's primary model).
   exclude?: ExcludedModel
 
-  // What a press does beyond its name, for a reader to hear.
   description?: string
   models: Models
   press: Start
 }
 
-// The models each agent may work with, as the board last said: the same for every board, as
-// the agents are the computer's. Kept while the page is open, so a sheet opens with them.
 let thinkers_seen: Record<string, Thinkers> | null = null
 
 export function use_thinkers(models: Models): Record<string, Thinkers> | null {
@@ -416,11 +369,6 @@ export function use_thinkers(models: Models): Record<string, Thinkers> | null {
   return thinkers
 }
 
-// Each agent set up on the computer in a row of its own: its mark, its name, the model it works
-// with, and one press at the end of the row, in reach of the thumb. The model is a button: its
-// program's few models open under the row, each with what its program says it is for, and the
-// one tapped is ticked and taken by the press. Before the board has said, the row says where
-// the agent runs. One row's models are open at a time.
 export function AgentRows({ names, verb, kept, exclude, description, models, press }: RowsProps) {
   const thinkers = use_thinkers(models)
   const [open, open_set] = useState<string | null>(null)
@@ -464,7 +412,6 @@ const thinking_levels = {
   persistent: ['Persistent', 'Keep working on long tasks'],
 } satisfies Record<Effort | 'default', [string, string]>
 
-// A level as the chat names it.
 export const level_name = (level: Effort): string => thinking_levels[level][0]
 
 function level_choice(id: Effort | 'default') {
@@ -477,8 +424,6 @@ function level_choices(levels: readonly Effort[], required?: boolean) {
   return required ? choices : [level_choice('default'), ...choices]
 }
 
-// A list opened at the foot of a sheet is kept in sight as it unfolds, and as it turns from the
-// models to the levels.
 function use_reveal(showing: boolean, show_levels: boolean) {
   const place = useRef<HTMLLIElement>(null)
   useEffect(() => {
@@ -526,8 +471,6 @@ function ModelPicks({ chosen, level, open, change }: PicksProps) {
   )
 }
 
-// Resolve against the latest offer. A chosen level, including Auto, takes precedence over
-// Medium. If the person chose a level that disappeared, ask them to pick again.
 function resolve_pick(
   offered: Thinkers | undefined,
   ticked: Thinker | null,
@@ -551,8 +494,6 @@ function resolve_pick(
 
 type Kept = { agent: string; model: string; effort: Effort | null }
 
-// What a press in the open list ticks: a level keeps the model ticked; a model keeps the level
-// picked only when it is the same model, still offered.
 function choice_next(
   offered: Thinkers | undefined,
   pick: ReturnType<typeof resolve_pick>,
@@ -570,7 +511,6 @@ function choice_next(
   return { picked: same ? picked : null, ticked }
 }
 
-// What a row ticks first: the model and level kept, or the agent's own.
 const kept_tick = (kept: Kept | undefined): Thinker | null =>
   kept ? { id: kept.model, name: kept.model, about: '' } : null
 
@@ -665,8 +605,6 @@ type RowEndProps = {
   press: () => void
 }
 
-// The press at a row's end that starts or adds the agent. A kept choice has none: a model or
-// level pressed in a row is the choice, and its tick says which is in use.
 function RowEnd({ name, verb, description, disabled, press }: RowEndProps) {
   if (verb === 'Use') return null
 
@@ -704,8 +642,6 @@ type ChoicesProps = {
   choose: (id: string) => void
 }
 
-// The models an agent may work with, the chosen one ticked. Turned from the models to the
-// levels, the levels rise in where the models were.
 export function ModelChoices({
   name,
   options,
@@ -750,8 +686,6 @@ type EndProps = { agent: string; tuner?: ReactNode; keep: () => void; end: () =>
 
 type EndingProps = EndProps & { agents: readonly string[]; gauges: AgentGauges | null }
 
-// Where the board says how much the agent has left, its own sheet comes first, and End there
-// asks once; elsewhere the question to end it, with the tuner over it.
 function AgentEnding({ agent, agents, gauges, tuner, keep, end }: EndingProps) {
   if (gauges === null) return <EndAsk agent={agent} tuner={tuner} keep={keep} end={end} />
 
@@ -760,9 +694,6 @@ function AgentEnding({ agent, agents, gauges, tuner, keep, end }: EndingProps) {
   )
 }
 
-// Ending is asked first, as deleting a board is: the agent stops and leaves, and only its words
-// stay. Asked, the question is put away at once; if the computer did not end it, the chat says
-// so under its head. Where its thinking can be changed, the tuner stands over the question.
 function EndAsk({ agent, tuner, keep, end }: EndProps) {
   return (
     <ConfirmDelete
@@ -783,8 +714,6 @@ type QuestionProps = {
   choose: (choice: number) => Promise<AgentOutcome>
 }
 
-// What an agent asks before it goes on: what it wants to do, where, and the choices. A command
-// is set as code, coloured by its parts. Once chosen, the card says what was chosen.
 export function QuestionCard({ question, author, agents, choose }: QuestionProps) {
   const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
   const [chosen, chosen_set] = useState<number | null>(null)
@@ -840,7 +769,6 @@ export function QuestionCard({ question, author, agents, choose }: QuestionProps
 const chosen_word = (choice: string) =>
   choice === 'Allow' ? 'Allowed' : choice === 'Deny' ? 'Denied' : choice
 
-// A command in its parts: the program, its subcommands, its flags and its quoted words.
 export function shell_parts(command: string) {
   const parts = command.match(/"[^"]*"?|'[^']*'?|\s+|[^\s"']+/gu) ?? []
   let first = true

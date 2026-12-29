@@ -1,5 +1,3 @@
-// A sketch can ask to move existing shapes. Only a paired drawing page confirms.
-// Reconstruct the selection from the board's copy, then guard every input to the preview.
 import { randomUUID } from 'node:crypto'
 import { assert } from '../shared/assert'
 import { document_hash } from '../shared/document_hash'
@@ -40,7 +38,6 @@ export function sketch_plan(scene: NativeSceneRead, value: unknown): SceneReques
     }
   }
   if (!page || ids.size > sketch_reads_max) return null
-  // A group or frame moves with all it holds: one holding a locked shape stays, as for a script.
   const moved = new Set(moves.map((move) => move.id))
   const held = (id: unknown) => {
     let at = by_id.get(String(id))

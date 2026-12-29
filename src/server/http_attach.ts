@@ -25,7 +25,6 @@ export class BindingArchiveFull extends Error {}
 
 export type PrepareBinding = (revision: string, binding: Binding) => void
 
-// The stage signs the exact action locally; a chat or host token cannot sign a move.
 const stage_authorized = (
   request: Request,
   key: string,

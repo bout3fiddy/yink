@@ -6,7 +6,6 @@ test('a pull records when it went far enough, or was flicked', () => {
   expect(flicked(-44, 0)).toBe(true)
   expect(flicked(-43, 0)).toBe(false)
   expect(flicked(-12, -0.3)).toBe(true)
-  // Too short to be meant, or going back the way it came.
   expect(flicked(-11, -3)).toBe(false)
   expect(flicked(-30, 0.8)).toBe(false)
   expect(flicked(60, 2)).toBe(false)
@@ -144,7 +143,6 @@ test('a press dropped while the button is off cannot record after it returns', a
     await shown(true)
     told('Down', 1, 300, 0)
     told('Move', 1, 220, 30)
-    // The link breaks and comes back while the finger is still down: its lift is late.
     await shown(false)
     await shown(true)
     told('Up', 1, 220, 60)

@@ -1,16 +1,3 @@
-// An agent's scene proposal is untrusted data, never code. This module checks one completely
-// before anything changes. A scene is a flat list of positioned elements: text, geometric
-// shapes, paths, freehand strokes, arrows, groups, and strokes of the sketch that the board
-// copies itself. Nothing in it can name an image, a link, an embed or any other remote thing:
-// those fields do not exist, and an unknown field is refused.
-//
-// The same reader checks a scene saved with a published revision. There a sketch element holds
-// the strokes the board copied, each checked against tldraw's own schema, so whatever is saved
-// reads back. `scene_elements_write` is the inverse: the scene as an agent may send it again.
-//
-// Reading never throws on bad input. The reader keeps the first problem it meets, with the
-// path to it, and the caller reports that problem as an ordinary error.
-
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import {
@@ -63,8 +50,6 @@ import { ink_points_count, ink_strokes_read } from './scene_ink'
 export type SceneParsed =
   { ok: true; proposal: SceneProposal } | { ok: false; path: string; message: string }
 
-// Whether a sketch element only names its strokes, as on the way to the board, or holds them
-// in full, as in a saved revision.
 export type SceneMode = 'named' | 'held'
 
 type Common = Pick<
@@ -75,7 +60,6 @@ type Common = Pick<
 const element_id_pattern = /^[A-Za-z0-9_-]{1,40}$/
 const stroke_id_pattern = /^shape:[A-Za-z0-9_-]{1,64}$/
 
-// Rotation is in radians: a little over one full turn either way.
 const rotation_max = 7
 const keys_root = [...header_keys, 'basis', 'controls', 'elements'] as const
 const keys_common = [
@@ -127,28 +111,24 @@ const keys_by_type: Record<SceneElementType, readonly string[]> = {
   sketch: ['strokes', 'x', 'y', 'w', 'h', 'source_hash', 'ink'],
 }
 
-// What an arrow may end on: an element with an outline of its own.
 const bindable_types: readonly SceneElementType[] = ['text', 'geo', 'path', 'stroke']
 
 export function scene_parse(input: unknown): SceneParsed {
   const reader = new JsonReader()
   const format = object_field(input, 'format')
 
-  // The format decides every other rule, so a wrong one is the first problem reported.
   if (format !== scene_format) reader.fail('proposal.format', `Expected "${scene_format}".`)
 
   const root = reader.object(input, 'proposal', keys_root)
   const header = header_read(reader, root, 'proposal')
   const session = header.session ?? ''
 
-  // A scene belongs to the one board its snapshot came from, so it always names it.
   if (!board_id_pattern.test(session)) {
     reader.fail('proposal.session', 'Expected the session from whiteboard-snapshot.')
   }
 
   const basis = reader.choice(root, 'basis', 'proposal', scene_bases, false)
 
-  // Controls first: the elements refer to them.
   const controls = scene_controls_read(reader, root.controls)
   const elements = scene_elements_read(reader, root.elements, 'named', controls)
 
@@ -169,8 +149,6 @@ function object_field(input: unknown, key: string): unknown {
   return (input as Json)[key]
 }
 
-// The elements of a scene, each checked alone and then against the others and the scene's
-// controls. An empty list is a valid scene: an empty canvas.
 export function scene_elements_read(
   reader: JsonReader,
   value: unknown,
@@ -226,7 +204,6 @@ function element_read(reader: JsonReader, value: unknown, path: string, mode: Sc
   return group
 }
 
-// What stands in for an element that could not be read. The problem is already kept.
 function group_fallback(path: string): SceneElement {
   assert(path.length > 0, 'an element has a path')
   const fallback: SceneElement = {
@@ -260,7 +237,6 @@ function common_read(reader: JsonReader, source: Json, path: string): Common {
   return { id, parent, rotation, opacity, visible_when, on_tap }
 }
 
-// A number that may be left out, which then takes its default.
 function number_or(
   reader: JsonReader,
   source: Json,
@@ -278,7 +254,6 @@ function number_or(
   return reader.number(source, key, path, min, max)
 }
 
-// A pair such as [x, y], each within the range, or null after a problem.
 function pair_read(
   reader: JsonReader,
   value: unknown,
@@ -318,7 +293,6 @@ function text_read(reader: JsonReader, source: Json, path: string, common: Commo
 
   if (text.trim().length === 0) reader.fail(`${path}.text`, 'Text is empty.')
 
-  // Without a width, text takes the width of its words.
   const w =
     source.w === undefined || source.w === null
       ? null
@@ -341,7 +315,6 @@ function geo_read(reader: JsonReader, source: Json, path: string, common: Common
   const text = reader.text(source, 'text', path, proposal_text_length_max, '')
   const color = reader.choice(source, 'color', path, scene_colors, false)
 
-  // A label left without a colour is drawn in the colour of its outline.
   const label_color =
     source.label_color === undefined || source.label_color === null
       ? color
@@ -410,7 +383,6 @@ function stroke_read(reader: JsonReader, source: Json, path: string, common: Com
   return { type: 'stroke', ...common, points, closed, color, fill, dash, size }
 }
 
-// One end of an arrow: the id of an element, or a point on the page.
 function end_read(reader: JsonReader, source: Json, key: 'from' | 'to', path: string): SceneEnd {
   const value = source[key]
   const anchor_value = source[`${key}_anchor`]
@@ -455,7 +427,6 @@ function arrow_read(reader: JsonReader, source: Json, path: string, common: Comm
 
   if (route === 'elbow' && bend !== 0) reader.fail(`${path}.bend`, 'Only an arc bends.')
 
-  // The default is one arrowhead, at the "to" end.
   const start = source.arrowhead_start ?? 'none'
   const heads = { arrowhead_start: start, arrowhead_end: source.arrowhead_end }
   const arrowhead_start = reader.choice(heads, 'arrowhead_start', path, scene_arrowheads, true)
@@ -467,9 +438,6 @@ function arrow_read(reader: JsonReader, source: Json, path: string, common: Comm
   return { type: 'arrow', ...common, from, to, text, ...style, arrowhead_start, arrowhead_end }
 }
 
-// Strokes of the sketch. On the way to the board they are only named: the board measures and
-// copies them, so what a proposal says of their box, their source or their samples is not
-// read. A saved scene holds all of it, and is read with it.
 function sketch_read(
   reader: JsonReader,
   source: Json,
@@ -491,7 +459,6 @@ function sketch_read(
 
   if (placed !== placed_down) reader.fail(`${path}.y`, 'Give both x and y, or neither.')
 
-  // The strokes are kept as drawn, each with its own turn and opacity.
   if (common.rotation !== 0 || common.opacity !== 1) {
     reader.fail(`${path}.rotation`, 'Sketch strokes are kept as drawn: only their place is set.')
   }
@@ -542,7 +509,6 @@ function sketch_held_read(
   return { ...base, x, y, w, h, source_hash, ink }
 }
 
-// What only the whole list can show: ids, nesting, arrow ends, and the totals.
 function elements_check(reader: JsonReader, elements: readonly SceneElement[]): void {
   assert(elements.length <= proposal_shapes_count_max, 'elements are bounded')
   const by_id = new Map<string, SceneElement>()
@@ -560,8 +526,6 @@ function elements_check(reader: JsonReader, elements: readonly SceneElement[]): 
   assert(by_id.size <= elements.length, 'ids are a subset of the elements')
 }
 
-// Every parent is a group of this scene, no group holds itself, and a group holds at least
-// two things: tldraw dissolves a group of one.
 function nesting_check(
   reader: JsonReader,
   elements: readonly SceneElement[],
@@ -647,7 +611,6 @@ function arrows_check(
   assert(by_id.size <= elements.length, 'ids are a subset of the elements')
 }
 
-// A stroke of the sketch is kept once, and one canvas keeps a bounded number of pen samples.
 function totals_check(reader: JsonReader, elements: readonly SceneElement[]): void {
   assert(elements.length <= proposal_shapes_count_max, 'elements are bounded')
   const stroke_ids = new Set<string>()
@@ -679,9 +642,6 @@ function totals_check(reader: JsonReader, elements: readonly SceneElement[]): vo
   assert(stroke_ids.size <= stroke_ids_count, 'distinct ids are some of the ids')
 }
 
-// The scene as JSON, in the form the reader takes. `ink` says whether a sketch element is
-// written with the strokes it holds, as a saved revision is, or without them, as an agent is
-// shown it: an agent only ever names strokes.
 export function scene_elements_write(
   elements: readonly SceneElement[],
   ink: 'with_ink' | 'without_ink',
@@ -706,8 +666,6 @@ function end_write(end: SceneEnd, key: 'from' | 'to'): Json {
   return { [key]: end.id, [`${key}_anchor`]: pair(end.anchor) }
 }
 
-// The fields that refer to controls are written only when set, so a scene without controls is
-// written exactly as it was before controls existed.
 function element_write(element: SceneElement, with_ink: boolean): Json {
   const written = element_fields_write(element, with_ink)
   delete written.visible_when

@@ -1,6 +1,3 @@
-// Default gate: the dense board with a watching stage. INK_MATRIX=1 adds the two matched plain
-// boards, blank selected sheets, and independent hidden record/point sweeps. INK_PROFILE=1
-// saves the draw thread's CPU profile. No board content or production telemetry is required.
 import { expect, test, type CDPSession, type Page } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -20,7 +17,6 @@ import { views_open, views_pill } from './one_canvas'
 import { pixels_read } from './screen_pixels'
 import { command, ipad_portrait, pen_take, start_disposable } from './whiteboard_board'
 
-// Nearly six seconds at 125 Hz crosses the server's maximum unsaved interval.
 const strokes = 20
 const sustained = 96
 const moves = Array.from({ length: strokes + 1 }, (_, n) =>
@@ -40,7 +36,6 @@ async function choose(page: Page) {
   await views_open(page)
   await page.getByRole('radio', { name: 'Load', exact: true }).click()
 
-  // The drawing's one choice is made, so the list is done: it closes by itself.
   await expect(views_pill(page)).toHaveAttribute('aria-expanded', 'false')
 }
 
@@ -87,9 +82,6 @@ async function warmup(page: Page, cdp: CDPSession) {
       }
     ).stop_geometry(),
   )
-
-  // Allow a pixel of rasterization variance around the blank-canvas reference. Sharp turns
-  // round equally with SDK smoothing. At lift, unlike at a turn, the tail reaches the tip.
 
   for (const [i, px] of lifted.entries()) expect(px).toBeLessThan(i === 0 || i === 4 ? 2 : 6)
 

@@ -1,12 +1,7 @@
-// What the board answered a command of Yink's own, held against how that command ended: one that is
-// used rightly asks what the board understands, and tells no less than it was told.
-
 import type { Program } from '../outside/program'
 import type { World } from '../world/world'
 import type { Json } from './commands'
 
-// The answers to one who asks wrongly, whatever is asked for. With 400 the board also says of words
-// that they are no good, which it then says by another name.
 const not_understood = new Set([405, 411, 413, 414, 415, 422, 431, 501])
 const wrongly = ({ status, text }: Answer) => not_understood.has(status) ||
   (status === 400 && text.includes('"code":"invalid_request"'))
@@ -52,7 +47,6 @@ function json_of(text: string): Json | null {
   }
 }
 
-// For a command that is used as it is meant to be.
 export function asks_check(
   world: World, { name, args }: Command, child: Program, told: Json | null,
 ): void {
@@ -65,7 +59,6 @@ export function asks_check(
       `The computer does not understand what the command ${name} asks: ${status} to ${where}`,
       `${line}\n${text.slice(0, 600)}`)
   }
-  // Each asks first whether the board is there.
   const [only, more] = answers.filter(({ where }) => where !== 'GET /api/status')
   if (told === null || only === undefined || more !== undefined || only.status >= 300) return
   const held = json_of(only.text)
@@ -73,13 +66,11 @@ export function asks_check(
   for (const [list, answered] of Object.entries(held ?? {})) {
     const said = told[list]
     if (!Array.isArray(answered) || !Array.isArray(said)) continue
-    // A run is told with its workflow, and no more once that is gone.
     const all = answered.filter((one) => {
       const of = (one as Json | null)?.workflow
       return of === undefined || workflows.has(of)
     })
     if (said.length >= all.length) continue
-    // An agent of one board is told of that board only.
     const of_boards = all.some((one) => (one as Json)?.board !== undefined)
     if (args.includes('--binding') && of_boards) continue
     world.finding('the rest keeps working', `tells less than it was told: ${name} ${list}`,

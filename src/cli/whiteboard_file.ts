@@ -106,8 +106,6 @@ export function private_text(file: string, recover_binding = false, bytes_max = 
   }
 }
 
-// Recover exactly the short interval between linking a complete file and retiring its temporary
-// name. Never unlink a path unless it is the installer's nonce and the very same inode.
 function retire_partial(file: string, text: string, fd: number, stat: fs.Stats): void {
   const install = JSON.parse(text)?.install
 
@@ -149,8 +147,6 @@ export function binding_read(file: string): Binding {
   return { session: data.session, owner: data.owner, token: data.token, ...generation }
 }
 
-// Install without replacing even a concurrently created file. Only a complete, private inode
-// is ever visible under the requested name. Repeating a link checks, rather than rewrites, it.
 export function binding_install(file: string, binding: Binding): void {
   const parent = binding_directory(file, true)
   const install = crypto.randomUUID()
@@ -193,13 +189,8 @@ export function binding_install(file: string, binding: Binding): void {
   }
 }
 
-// A folder that holds a binding a board at most, and what was left before bindings were pruned.
 const bindings_scanned_max = 10_000
 
-// Lets go of the private bindings kept in `directory` (server_run.ts) whose terms no host holds
-// now: each is named by the revision of its term, and `live` names the terms held. Its host has
-// left its board, given it up to another host, or lost it with the board, and its token opens
-// nothing. A revision is never issued again, so no name is ever used twice. Returns how many went.
 export function bindings_prune(directory: string, live: ReadonlySet<string>): number {
   assert(path.isAbsolute(directory), 'bindings are pruned by their full path')
   let names: string[]

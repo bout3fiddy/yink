@@ -1,5 +1,3 @@
-// Use real pen input, a disposable linked room and its read-only stage. An SVG existing in
-// the room isn't enough: it must paint inside the exposed part of the matching stage view.
 import { devices, expect, test, type Page } from './journey'
 import { record_plain } from '../src/shared/ink_points'
 import { spawnSync } from 'node:child_process'
@@ -49,7 +47,6 @@ async function drawn(url: string, y: number, complete = true) {
 
 async function stage_paint(page: Page, shape: TLDrawShape) {
 
-  // The wrapper starts at pen-down, but a path may extend left or up from there.
   const selector = `.surface .tl-shape[data-shape-id="${shape.id}"] path`
   const element = page.locator(selector)
   await expect(page.locator('.stage-preview')).toHaveCount(0)
@@ -62,7 +59,6 @@ async function stage_paint(page: Page, shape: TLDrawShape) {
   expect(pixels.dark_count).toBeGreaterThan(12)
 }
 
-// Align both editors to check which pixels are visible before pen-up.
 async function match_cameras(ipad: Page, stage: Page) {
   const writer = await canvas_editor(ipad)
   const viewer = await canvas_editor(stage)
@@ -83,8 +79,6 @@ async function match_cameras(ipad: Page, stage: Page) {
   }
 }
 
-// Move beyond the original divider into the newly exposed paper. Check pixels on the stage
-// before lifting the pen: a renderer that waits for pen-up would fail here.
 async function live_ink(ipad: Page, stage: Page, scene: string) {
   const cdp = await ipad.context().newCDPSession(ipad)
   const last = 56
@@ -136,8 +130,6 @@ async function write_beside_chat(ipad: Page, stage: Page, scene: string, interac
   await ipad.keyboard.type(' here')
   await field_holds(field(ipad), draft + ' here')
 
-  // A press inside chat is never a drawing start. A captured stroke starting beside it
-  // should stop at the divider, not silently record points underneath the drawer.
   await stroke(ipad, { x: right + 72, y: 700 }, { x: 8, y: 8 })
   await stroke(ipad, { x: right - 36, y: 1050 }, { x: 24, y: 10 })
   const crossing = await drawn(scene, 1050)
@@ -213,7 +205,6 @@ for (const interactive of [true, false]) {
 
       if (interactive) await other_view(ipad, stage, scene)
 
-      // Return to the stage's own fit. Even far from the cards, the stroke is still on screen.
       await fit_drawing(stage)
       await stage_paint(stage, mark)
       await sketch_open(ipad)

@@ -1,9 +1,3 @@
-// What agents suggest to the person, held against what the documentation says of it. One for each
-// request, two of a board and six in all wait at a time. One that was skipped does not come again
-// for 30 days, and one nobody looked at is gone after seven. After three that were skipped one
-// after another it is offered to hear no more of that board. An agent adds no more than two by
-// itself for each thing the person asked.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { unsure } from '../../world/slots'
@@ -20,7 +14,6 @@ const cool_ms = 30 * day_ms
 const beside_ms = 5 * 60_000
 const did = { least: 25, most: 60 }
 const boards_max = 4
-// Few stories go on for days: all else a run made grows old in them.
 const days = { chance: 0.35, most: 2 } as const
 const topics = ['tidy', 'call', 'pay', 'back-up'] as const
 
@@ -30,17 +23,13 @@ type Item = {
 }
 type Idea = {
   readonly id: string; readonly hand: Hand; readonly key: string | null; title: string
-  // By the computer's own date.
   until_ms: number
 }
 type Turn = { readonly id: string; suggested: boolean | typeof unsure; added: number }
 
 class Ideas {
   readonly waiting = new Map<string, Idea>()
-  // Until when a topic is not to come again.
   readonly cool = new Map<string, number>()
-  // How many of a board were skipped one after another. None once it was made quiet or not: whether
-  // that begins anew is said nowhere.
   readonly skipped = new Map<string, number>()
   readonly quiet = new Set<string>()
   days_left: number
@@ -55,7 +44,6 @@ class Ideas {
 
   now_ms = (): number => this.world.mac.date_ms()
 
-  // The boards of a project share its topics. A board without one has its own.
   topic = (board: string, key: string): string => `${this.projects.get(board) ?? board} ${key}`
 }
 
@@ -73,7 +61,6 @@ async function listed(world: World): Promise<Item[] | null> {
   return ok ? (json?.items ?? []) as Item[] : null
 }
 
-// Why it may not be suggested now, in the documentation's words.
 function reasons(ideas: Ideas, hand: Hand, turn: Turn | null, key: string | null, all: Item[]) {
   const waiting = all.filter(({ status }) => status === 'suggested')
   const here = waiting.filter(({ board }) => board === about(hand))
@@ -94,7 +81,6 @@ async function suggests(ideas: Ideas): Promise<void> {
   const key = prng.chance(0.5) ? `${ideas.story}-${pick(prng, topics)}` : null
   const all = await listed(world)
   if (all === null) return
-  // The same topic again is the same suggestion: it only says it in other words.
   const topic = key === null ? null : ideas.topic(about(hand), key)
   const alike = (board: string | null, other: string | null) => topic !== null &&
     board !== null && other !== null && ideas.topic(board, other) === topic
@@ -157,7 +143,6 @@ async function decided(ideas: Ideas): Promise<void> {
       offered ? '' : 'not '}offered to hear no more of it.`, answer.text)
 }
 
-// Two for each thing the person asked, and none for what nobody asked there.
 async function adds(ideas: Ideas): Promise<void> {
   const { world, prng } = ideas
   const hand = pick(prng, ideas.hands)
@@ -190,7 +175,6 @@ async function quieted(ideas: Ideas): Promise<void> {
   else ideas.quiet.delete(board)
 }
 
-// Only the person keeps, skips, changes and deletes.
 async function oversteps(ideas: Ideas): Promise<void> {
   const { world, prng } = ideas
   const all = await listed(world) ?? []
@@ -206,7 +190,6 @@ async function oversteps(ideas: Ideas): Promise<void> {
     `An agent did with a to-do what only the person may do: ${json.action}.`, { json, answer })
 }
 
-// Just before something is over, or just after.
 async function days_pass(ideas: Ideas): Promise<void> {
   const { prng, world } = ideas
   if (ideas.days_left === 0) return

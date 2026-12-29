@@ -1,8 +1,3 @@
-// The rules of whiteboard-render decided before a stage is asked anything, and the board's
-// list of requests waiting for a stage. Goal: a request names shapes or one area within
-// bounds, an answer is read only as one of the shapes it may take, and no host waits without
-// bound or past its board.
-
 import { expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -148,7 +143,6 @@ test('a request waits for its first answer, a bounded while, while its board is 
   const renders = new BoardRenders(time)
   expect(await renders.ask(request(id_of(0)), () => 0)).toEqual({ kind: 'stage_absent' })
 
-  // Sent to two stages: the first answer settles it, and a second finds nothing waiting.
   const sent: RenderRequest[] = []
   const answered = renders.ask(request(id_of(1)), (message) => sent.push(message, message))
   expect(sent.map((message) => message.id)).toEqual([id_of(1), id_of(1)])
@@ -158,7 +152,6 @@ test('a request waits for its first answer, a bounded while, while its board is 
   expect(await answered).toEqual({ kind: 'answer', answer: { error: 'nothing_there' } })
   expect(renders.idle()).toBe(true)
 
-  // Nobody answers: slow, once the wait is over and not before.
   const slow = renders.ask(request(id_of(2)), () => 1)
   let settled: RenderResult | null = null
   void slow.then((result) => (settled = result))
@@ -168,7 +161,6 @@ test('a request waits for its first answer, a bounded while, while its board is 
   time.run_next(time.now_ms() + 1)
   expect(await slow).toEqual({ kind: 'stage_slow' })
 
-  // Too many at once are refused, and a closing board settles those still waiting.
   const count = render_requests_count_max
   const asked = (n: number) => renders.ask(request(id_of(10 + n)), () => 1)
   const waiting = Array.from({ length: count }, (_, n) => asked(n))
@@ -226,8 +218,6 @@ async function render_server_start(session: string) {
   return { server, port }
 }
 
-// Default whiteboard-render saves hold output folders open, write partials exclusively, and prune
-// aged renders without deleting the newest scene.
 test('render_command avoids output links and prunes old renders', async () => {
   const session = '0123456789abcdef'
   const now = 1_700_000_000_000
@@ -292,7 +282,6 @@ test('render_command avoids output links and prunes old renders', async () => {
   }
 })
 
-// Swapping the sessions folder for a link after it is opened never redirects the saved PNG.
 test('render_command keeps writing inside the held folder when sessions is swapped', async () => {
   const session = '0123456789abcdef'
   const { server, port } = await render_server_start(session)
@@ -336,7 +325,6 @@ test('render_command keeps writing inside the held folder when sessions is swapp
   }
 })
 
-// A default whiteboard-render save also sweeps aged logs of ended agent hosts.
 test('render_command prunes aged logs of ended agent hosts', async () => {
   const session = '0123456789abcdef'
   const now = 1_700_000_000_000
@@ -376,7 +364,6 @@ test('render_command prunes aged logs of ended agent hosts', async () => {
   }
 })
 
-// Output cleanup during render_command never follows a linked agents folder.
 test('render_command never follows a linked agents folder during cleanup', async () => {
   const session = '0123456789abcdef'
   const now = 1_700_000_000_000

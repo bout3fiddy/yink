@@ -1,6 +1,3 @@
-// Antigravity's agy through the bridge: events as its docs print them (stream-json), read as the
-// lines Claude Code prints, so the same HostCore drives it.
-
 import { expect, test } from 'bun:test'
 import { HostCore, type HostAction } from './agent_host_core'
 import { AgyBridge, agy_quota } from './agy_bridge'
@@ -75,7 +72,6 @@ test('mid-turn messages wait for their own turn so attachments stay open and rep
     for (const message of bridged.host) drive(host.claude(message))
   }
 
-  // Request 1 starts immediately; requests 2 (with a crop) and 3 arrive mid-turn.
   drive(host.request({ id: 'req1', state: 'queued', text: 'first' }))
   drive(host.request({ id: 'req2', state: 'queued', text: 'second', crop: { bytes: 42 } }))
   drive(host.request({ id: 'req3', state: 'queued', text: 'third' }))
@@ -88,7 +84,6 @@ test('mid-turn messages wait for their own turn so attachments stay open and rep
     { kind: 'ack', id: 'req3', state: 'received' },
   ])
 
-  // Ending turn 1 closes only req1 and starts req2 (keeping req2's crop open during turn 2).
   acks.length = 0
   finish('Answer 1')
   expect(to_agy).toHaveLength(2)
@@ -127,7 +122,6 @@ test('queued messages wait across Stop until the restarted agy process resumes',
   expect(bridge.host(user('u1', 'first')).agy).toHaveLength(1)
   expect(bridge.host(user('u2', 'second'))).toEqual({ host: [], agy: [] })
 
-  // Stop interrupts turn 1: its result does not hand u2 to the dying process.
   expect(bridge.host(JSON.stringify({ type: 'control_request', request_id: 'r' })).interrupt).toBe(
     true,
   )
@@ -137,15 +131,12 @@ test('queued messages wait across Stop until the restarted agy process resumes',
     agy: [],
   })
 
-  // A message arriving before the replacement process spawns is queued too.
   expect(bridge.host(user('u3', 'third'))).toEqual({ host: [], agy: [] })
 
-  // Once restarted, resumed() delivers u2 without duplicating the interrupted result.
   const resumed = bridge.resumed()
   expect(resumed.host).toEqual([{ type: 'user', isReplay: true, uuid: 'u2' }])
   expect(JSON.parse(resumed.agy[0]!).message.content[0].text).toBe('second')
 
-  // If a stopped process dies before emitting result, resumed() closes the interrupted turn first.
   expect(bridge.host(JSON.stringify({ type: 'control_request', request_id: 'r2' })).interrupt).toBe(
     true,
   )
@@ -253,7 +244,6 @@ test('more than a line written before a step is a message of its own, not said a
     step({ step_index: index, step_type: 'tool', state: 'ACTIVE', tool_name: 'run_command' })
   const long = 'Tests pass.\n\nMerging once the gate is green.'
 
-  // A step with nothing written before it tells nothing.
   expect(tool(1)).toHaveLength(1)
   said(2, long)
   const merged = tool(3)
@@ -270,7 +260,6 @@ test('more than a line written before a step is a message of its own, not said a
     },
   ])
 
-  // The next turn starts its count afresh.
   said(5, long)
   expect(tool(6)[0]).toEqual({ type: 'said', text: long })
 })
@@ -328,8 +317,6 @@ test('a short line before a tool is that step; the answer is only what follows t
   })
 })
 
-// As agy printed a helper it started (stream-json, 2026-12): it says the start, not the end, and
-// keeps the turn open until the helper answers, so the turn's end is its helpers' end.
 test("agy's helpers are a step, and listed to the host until its turn ends", () => {
   const bridge = new AgyBridge('x')
   bridge.host(user('u1', 'count'))
@@ -370,8 +357,6 @@ test("agy's helpers are a step, and listed to the host until its turn ends", () 
   expect(ended.host[1]).toMatchObject({ type: 'result', result: '1441' })
 })
 
-// What the agent's sheet shows of an Antigravity agent: its model as it starts, and how much of
-// its Gemini plan is left, as `agy usage --json` says it (2026-12-16).
 test("agy's model and plan reach the sheet as Claude Code says them", () => {
   const bridge = new AgyBridge(null)
   const init = { event: 'init', conversation_id: 'c', init: { model: 'gemini-4-neon-medium' } }
@@ -404,7 +389,6 @@ test("agy's model and plan reach the sheet as Claude Code says them", () => {
     left: 75,
     whole_at_ms: Date.parse('2026-12-20T08:45:49Z'),
   })
-  // A group with every window whole says no time to be whole again by: no plan, not a guess.
   expect(agy_quota(said, 'claude-opus-5-5')).toBeNull()
   expect(agy_quota({ nonsense: true }, undefined)).toBeNull()
 })

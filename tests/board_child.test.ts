@@ -1,7 +1,3 @@
-// Stopping the board's process is bounded whatever state the process is in: already gone by a
-// signal, leaving on SIGTERM, or ignoring SIGTERM until killed. Starting it outlives a port
-// taken by something else.
-
 import { expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import {
@@ -63,8 +59,6 @@ test('a shared host and a replacement are checked when the worker fixture ends',
   expect(daemons_left()).toEqual([process.pid])
 })
 
-// The regression: a child already ended by a signal has `exitCode` null and `signalCode` set.
-// Checking `exitCode` alone waited for an `exit` event that had already been emitted.
 test('a child already ended by a signal is not waited for', async () => {
   const child = idle_child(false)
   await ready(child)
@@ -95,8 +89,6 @@ test('a child ignoring SIGTERM is killed after the bounded wait', async () => {
   expect(child.signalCode).toBe('SIGKILL')
 })
 
-// The regression: a port was found free, something took it before the board did, and the journey
-// waited on a board that had already left.
 test('a child that loses its port to something else is started on another', async () => {
   const ports: number[] = []
   const answers = (port: number) => `Bun.serve({ port: ${port}, fetch: () => new Response('') })`

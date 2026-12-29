@@ -1,7 +1,3 @@
-// A video on the board itself: an agent gives the board a recording and places it, both screens
-// show the frame it names, and a touch on it on the iPad plays it from its start with its sound. The board serves
-// it in parts, as Safari asks for a video it plays, and only while the canvas shows it.
-
 import { expect, test, type Page } from './journey'
 import type { TLAssetId } from 'tldraw'
 import { execFileSync } from 'node:child_process'
@@ -14,13 +10,10 @@ import {
   chat_button, phone_after_play, phone_open, sketch_open, type Cli,
 } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 
-// Two seconds of test pattern with a tone, as H.264 and AAC in an MP4: what a phone films.
-// Encode once per worker. Each disposable board gets its own read-only copy.
 let encoded: Buffer | undefined
 function film_made(root: string): string {
   const out = path.join(root, 'promo.mp4')
@@ -37,8 +30,6 @@ function film_made(root: string): string {
   return out
 }
 
-// What the screen's video of the board's own address has come to: its address, whether its
-// first frame is in, and whether it plays with its sound and controls.
 const film = (page: Page) =>
   page.locator('.tl-shape[data-shape-type="video"] video[src]').evaluateAll((videos) =>
     videos.map((video) => {
@@ -67,21 +58,17 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
     expect(kept.shape).toMatchObject({ type: 'video', props: { autoplay: false } })
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
     const edit = path.join(work, 'place.json')
-    // It shows the frame a second in while still, as a video that opens on blank paper would.
     const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 1 } }]
     const body = { base_sequence: scene.base_sequence, adds, updates: [], deletes: [] }
     fs.writeFileSync(edit, JSON.stringify(body))
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
 
-    // Both screens have it from the board's own address, still, with its play mark.
     for (const page of [ipad, stage]) {
       const still = { src: '/api/video', still_at: '#t=1', playing: false }
       await expect.poll(() => film(page)).toMatchObject([still])
       await expect(page.locator('.board-video__play')).toHaveCount(1)
     }
 
-    // Safari shows a frame only of a video it can ask for in parts. Chromium as Playwright
-    // builds it has no H.264, so only WebKit is asked to show one.
     const address = `${origin}/api/video?session=${session}&hash=${kept.hash}`
     const part = await fetch(address, { headers: { range: 'bytes=0-1' } })
     expect(part.status).toBe(206)
@@ -93,19 +80,12 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
 
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
 
-    // An agent sees the video in what it renders as the screens show it: the frame the shape
-    // names, under its play mark. tldraw's own drew its first frame, which can be blank paper.
     const video_id = await canvas_editor(ipad).then((editor) =>
       editor.evaluate((editor) => editor.getCurrentPageShapes()[0]!.id),
     )
     expect(play_mark_rendered(bound, video_id, work)).toBe(true)
 
-    // A tap on it opens the viewer and plays it with its sound: a finger beside the Pencil in
-    // Chromium. Playwright's WebKit is no touch screen, so there a tap is free for the drawing
-    // with the hand, as the Mac's is.
     const editor = await canvas_editor(ipad)
-    // Leaving Pages can abort an export while the SDK is still building its SVG.
-    // Cancel at the shape boundary and count detached native video loads.
     const cancelled = await editor.evaluate(async (editor) => {
       const video = editor.getCurrentPageShapes().find((shape) => shape.type === 'video')!
       const util = editor.getShapeUtil(video)
@@ -159,8 +139,6 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
       .poll(() => player.evaluate((v: HTMLVideoElement) => v.controls && !v.muted))
       .toBe(true)
 
-    // A busy runner can inspect a correctly started film after the still's one-second
-    // mark. Read where playback actually began. Chromium may have no H.264 decoder.
     if (browserName === 'webkit') {
       await expect
         .poll(() => player.evaluate((v: HTMLVideoElement) => !v.paused && v.played.length > 0))
@@ -182,7 +160,6 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
       await expect(viewer).toHaveCount(0)
     }
 
-    // The canvas holds a video and its record, and a page may not name another.
     await editor.evaluate((editor) => {
       const id = 'asset:outside' as TLAssetId
       const props = { name: 'x', src: 'https://example.com/x.mp4', w: 10, h: 10 }
@@ -198,8 +175,6 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
   })
 })
 
-// Closing the viewer — by Close after pausing, or naturally at the end — returns the board
-// cleanly with every app button reachable and never leaves native fullscreen behind.
 async function player_return(ipad: Page, at: { x: number; y: number }) {
   const viewer = ipad.getByRole('dialog', { name: 'Video' })
   const player = viewer.locator('video')
@@ -215,7 +190,6 @@ async function player_return(ipad: Page, at: { x: number; y: number }) {
   await viewer.getByRole('button', { name: 'Close' }).tap({ position: { x: 6, y: 22 } })
   await back()
 
-  // Playing to the end returns to the drawing even without pressing Close.
   await ipad.touchscreen.tap(at.x, at.y)
   await expect(viewer).toBeVisible()
   await back()
@@ -232,8 +206,6 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
     const kept = bound('picture', '--file', file)
     expect(kept.code).toBe('video_kept')
 
-    // Simulate iPadOS PWA AVPlayer bypassing the service worker: direct media requests fail,
-    // while window.fetch() still succeeds over the page's road.
     await ipad.route('**/api/video*', (route) => {
       if (route.request().resourceType() === 'media') {
         return route.fulfill({ status: 404, body: 'not found' })
@@ -250,8 +222,6 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
 
     const video_el = ipad.locator('.tl-shape[data-shape-type="video"] video')
     await expect(video_el).toHaveAttribute('src', /^\/api\/video\?/)
-    // A blob is already local. A second tap can open it as soon as the
-    // element says it is there, even when the canvas has no free slots.
     await video_el.evaluate((film) => {
       const observer = new MutationObserver(() => {
         if (film.getAttribute('data-blob-src') !== 'yes') return
@@ -261,8 +231,6 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
       })
       observer.observe(film, { attributes: true, attributeFilter: ['data-blob-src'] })
     })
-    // Playwright's WebKit hands media requests straight to AVFoundation, bypassing page.route,
-    // so explicitly clear the element's source to simulate an unloaded iPadOS PWA video.
     if (browserName === 'webkit') {
       await video_el.evaluate((el) => {
         const video = el as HTMLVideoElement
@@ -301,7 +269,6 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
   })
 })
 
-// Whether a render of the video holds its green play mark, left of the white arrow in it.
 function play_mark_rendered(bound: Cli, id: string, root: string): boolean {
   const out = path.join(root, 'render.png')
   const rendered = bound('render', '--shapes', id, '--out', out)
@@ -377,8 +344,6 @@ test('hold a board file to save the complete original on the paired screen', asy
   })
 })
 
-// A tap at the centre hits the SVG cross. The rest of the button and the ground beside the
-// movie are HTML: the canvas used to cancel touchend there, preventing the click that closes it.
 test('a canvas video can be exited cleanly on a phone and leaves app buttons working', async ({
   browser,
   shared_board,
@@ -412,7 +377,6 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
       await close.tap({ position: { x: 6, y: 22 } })
       await expect(viewer).toHaveCount(0, { timeout: 2000 })
 
-      // The player lies over the video shape. Touching it must not select that shape.
       const editor = await canvas_editor(phone)
       await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
       await expect(viewer).toBeVisible()
@@ -430,9 +394,6 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
   })
 })
 
-// Reproduces Bug 1b: if video.play() rejects on open, the board must never leave the user stuck
-// in fullscreen with hidden controls — the in-app viewer stays out of native fullscreen with
-// controls and Close working, and closing restores every app button.
 test('a failed video play exits fullscreen instead of hiding controls while stuck fullscreen', async ({
   browser,
   shared_board,
@@ -459,7 +420,6 @@ test('a failed video play exits fullscreen instead of hiding controls while stuc
       const box = (await phone.locator('.tl-shape[data-shape-type="video"]').boundingBox())!
       await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
 
-      // Must stay out of native fullscreen and keep Close + native controls usable.
       const viewer = phone.getByRole('dialog', { name: 'Video' })
       await expect(viewer).toBeVisible()
       expect(await phone.evaluate(() => document.fullscreenElement)).toBeNull()
@@ -474,9 +434,6 @@ test('a failed video play exits fullscreen instead of hiding controls while stuc
   })
 })
 
-// Reproduces Bug 1c: when a touch on the canvas loses its lift during a window blur / hide
-// transition (as when iOS native fullscreen or an app switch interrupts a press), FingerBoard
-// keeps the stale pointer ID in `kept` forever and swallows every later touch on the canvas.
 test('canvas touch recovers after a press is interrupted by blur or visibility change', async ({
   browser,
   shared_board,
@@ -485,7 +442,6 @@ test('canvas touch recovers after a press is interrupted by blur or visibility c
     const { context, page: phone } = await phone_open(browser, draw_url)
     try {
       const editor = await canvas_editor(phone)
-      // Simulate a primary touch down on the canvas whose pointerup is lost to a native overlay.
       await phone.evaluate(() => {
         const canvas = document.querySelector('.tl-canvas')!
         canvas.dispatchEvent(
@@ -500,7 +456,6 @@ test('canvas touch recovers after a press is interrupted by blur or visibility c
             clientY: 320,
           }),
         )
-        // The pinch recognizer uses touch events on phones and gesture events on desktop Safari.
         const first = { clientX: 180, clientY: 320 }
         const touches = [first, { clientX: 260, clientY: 320 }]
         canvas.dispatchEvent(Object.assign(new Event('touchstart'), { touches }))
@@ -515,7 +470,6 @@ test('canvas touch recovers after a press is interrupted by blur or visibility c
       await expect.poll(pinching).toBe(false)
 
       const before = await editor.evaluate((e) => ({ x: e.getCamera().x, y: e.getCamera().y }))
-      // A subsequent normal finger pan on the canvas must move the camera, not be swallowed.
       await phone.evaluate(() => {
         const canvas = document.querySelector('.tl-canvas')!
         const init = (type: string, x: number, y: number) =>

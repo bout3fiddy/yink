@@ -1,19 +1,3 @@
-// The workflows on the host (shared/workflows.ts), kept in `workflows.state`: plays and the clock
-// start runs, and a reader of the board event stream ends them. A damaged file is kept to
-// be looked at and never written over: the workflows answer that they cannot be read.
-//
-// A run starts once: it is written `starting` with its request id before its request is
-// queued; after a crash it is queued again with the same id, and the board's replay returns
-// the first receipt. The reader saves its cursor with the runs it ended, and a schedule its
-// next due time with the run it decided, in one write. Nothing starts while the flag is off
-// (formal/Workflows.tla).
-//
-// Every run is run by an agent started for it, at its workflow's model (the default agent's
-// own, for an older workflow with none): it asks to take the run by its request id, and the
-// first ask queues it, held for that agent. The board's own agents never take a run. After a
-// restart one is started again unless the request is queued already; a run no agent took in
-// time fails.
-
 import { model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_name_saved } from '../shared/board_session'
@@ -216,20 +200,15 @@ const file: StateFile<WorkflowState> = {
   clean: workflows_stored_clean,
 }
 
-// A schedule as an asker gives it: its days, time, window and whether it is on. Its next due
-// time is the host's to work out.
 export type ScheduleAsked = ScheduleTimes & {
   readonly days: readonly Weekday[]
   readonly from: ScheduleDate | null
   readonly until: ScheduleDate | null
   readonly on: boolean
 
-  // Runs until its agent says it is done, in place of a last day.
   readonly done?: boolean
 }
 
-// A workflow as an asker adds it, and what a change may ask: its words, its schedule's
-// settings, and its schedule switched on or off with the settings it has.
 export type WorkflowAsked = {
   readonly name: string
   readonly board: string
@@ -253,17 +232,10 @@ export type WorkflowEditAsked = {
 
 export const model_always = 'A workflow always has a model.'
 
-// How long an agent started for a run has to take it: as long as Start waits for one to join.
 export const workflow_take_ms = 120_000
 
-// How a run's request stands in its board's journal.
 export type JournalRead = RunOutcome | 'open' | 'missing'
 
-// What the host does for the workflows: queue a run's request on its board ('queued', or why
-// not), held for the agent started for it; start an agent for a run at its model, or the
-// default agent at its own where it names none ('launched', or why not); name that default
-// agent; stop it, read how it stands, open a board so its journal is noted, say whether the
-// flag is on, and give the time, the zone and fresh ids.
 export type WorkflowPorts = {
   readonly start: (run: Run, workflow: Workflow, text: string, held_for: BoardMember) => string
   readonly launch: (
@@ -287,7 +259,6 @@ export type WorkflowPorts = {
   readonly zone: ZoneOffset
   readonly ids: () => { id: string; request_id: string }
 
-  // The workflows or their runs changed, and are saved: a page showing them reads them again.
   readonly saved?: () => void
 }
 
@@ -301,7 +272,6 @@ export function workflows_read(disk: Disk): WorkflowState {
   return state
 }
 
-// A board removed takes its workflows and runs, whether the workflows are open or not.
 export function workflows_board_remove(disk: Disk, board: string): void {
   assert(board_id_pattern.test(board), 'a board removed is named by its id')
 
@@ -320,9 +290,6 @@ export class Workflows {
   private pumping = false
   private again = false
 
-  // When an agent was started for each run of its own model still waiting to be taken, which
-  // agent was launched for that attempt, and whether it is on the primary (0) or fallback (1).
-  // Kept in memory: after a restart one is started again.
   private readonly launched = new Map<
     string,
     {
@@ -330,14 +297,10 @@ export class Workflows {
       readonly attempt: 0 | 1
       readonly agent: string | null
 
-      // The model this attempt's agent was started at, as the launch reported it: it tells a
-      // fallback from the attempt it fell back on when both share the agent's name.
       readonly model: string | null
       readonly key?: string
       readonly ended?: Promise<void>
 
-      // How many agents this host has started for the run, and how many asks of hosts that say
-      // no model it has counted. In memory: after a restart one is started again.
       readonly started: number
       readonly asked: number
       readonly before: readonly string[] | undefined
@@ -362,7 +325,6 @@ export class Workflows {
     return this.state
   }
 
-  // What another part of the host changed on disk (a board removed) is read again.
   forget(): void {
     assert(!this.pumping, 'the workflows are not read again while they run')
     this.state = null
@@ -379,7 +341,6 @@ export class Workflows {
     try {
       state_file_write(this.disk, file, next)
     } catch (error) {
-      // A rename might already have happened: read the file again before the next change.
       this.state = null
       throw error
     }
@@ -397,8 +358,6 @@ export class Workflows {
     return change
   }
 
-  // Its next due time is worked out from now, so one switched on again runs nothing missed
-  // while it was off; and one that runs until it is done begins anew.
   private schedule_of(asked: ScheduleAsked | null): Schedule | null {
     if (asked === null) return null
 
@@ -412,7 +371,6 @@ export class Workflows {
     return { days, ...schedule_times(minutes), due_ms, on, from, until, ...done }
   }
 
-  // The schedule a change asks for: new settings, or the ones it has switched on or off.
   private schedule_edit(id: string, edit: WorkflowEditAsked): Schedule | undefined | null {
     const prior = this.read().workflows.find((w) => w.id === id)?.schedule ?? null
     assert(edit.schedule === undefined || edit.schedule.days.length > 0, 'settings name days')
@@ -423,14 +381,12 @@ export class Workflows {
 
     if (edit.scheduled === undefined) return undefined
 
-    // Switched without settings: nothing to switch on is refused.
     if (prior === null) return edit.scheduled ? null : undefined
 
     assert(prior.days.length > 0, 'a schedule kept has its days')
 
     if (edit.scheduled === prior.on) return prior
 
-    // Off, it keeps what its agent said; on again, it begins anew.
     if (!edit.scheduled) return { ...prior, on: false }
 
     return this.schedule_of({ ...prior, on: true, done: prior.done !== undefined })
@@ -500,7 +456,6 @@ export class Workflows {
     )
   }
 
-  // Its agent says the work is done: the schedule has ended, and why.
   done(id: string, why: string): WorkflowChange {
     assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
     assert(why.length > 0, 'a workflow done says why')
@@ -509,8 +464,6 @@ export class Workflows {
     return change
   }
 
-  // Every workflow kept without a model, from before each had one, given the default, in one
-  // write. Those that have one keep it.
   thinking_fill(thinking: WorkflowThinking): number {
     assert(workflow_thinking_valid(thinking), 'the default is a whole model')
     const state = this.read()
@@ -530,7 +483,6 @@ export class Workflows {
     return bare.length
   }
 
-  // A chat begun from the workflow's panel, kept so the panel shows it again.
   chat_add(id: string, chat: string): WorkflowChange {
     assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
     const change = this.commit(workflow_chat_add(this.read(), id, chat))
@@ -545,8 +497,6 @@ export class Workflows {
     return change
   }
 
-  // Play, by the person or an agent: one run for each key. Played again with the same key, by
-  // whoever, it is the same run.
   play(workflow: string, key: string, by: RunBy): WorkflowChange {
     assert(key.length > 0, 'Play names its key')
     assert(workflow_id_pattern.test(workflow), 'Play names a workflow by its id')
@@ -562,7 +512,6 @@ export class Workflows {
     return { ok: true, state: this.read(), run }
   }
 
-  // Stop: the run's request is stopped as the person's Stop does; its end comes on the stream.
   stop(run_id: string): Run | 'not_found' | 'ended' {
     assert(workflow_id_pattern.test(run_id), 'a run is named by its id')
     const run = this.read().runs.find((r) => r.id === run_id)
@@ -577,8 +526,6 @@ export class Workflows {
 
     if (run.phase === 'started') return run
 
-    // Still waiting for an agent: a request left queued when a crash came before the run was
-    // marked started is stopped with it; it ends stopped here, never taken.
     const outcome: RunOutcome = {
       outcome: 'stopped',
       title: null,
@@ -593,7 +540,6 @@ export class Workflows {
     return ended
   }
 
-  // Queues each run decided and not yet started. Its request id makes a second try a replay.
   private starts(): void {
     if (!this.ports.on()) return
 
@@ -656,8 +602,6 @@ export class Workflows {
     }
   }
 
-  // An agent started for the run: counted, at the model it was actually started with, as the
-  // launch says it ('launched', or 'launched:<model>').
   private began(run_id: string, launched: string, board: string): void {
     const begun = this.launched.get(run_id)
 
@@ -708,7 +652,6 @@ export class Workflows {
     assert(workflow_thinking_valid(fallback), 'a fallback launched is a whole model')
     const prior = this.launched.get(run.id)
     assert(prior !== undefined, 'a fallback follows an attempt')
-    // Marked first: the fallback agent may take it before its start is told.
     this.launched.set(run.id, {
       at_ms: elapsed_ms,
       attempt: 1,
@@ -743,9 +686,6 @@ export class Workflows {
     )
   }
 
-  // A run: queued already (by an agent started before a restart), it has started; else an
-  // agent is started for it, once while this host runs; not taken in time, or no agent can be
-  // started, it tries the fallback if set, or fails.
   private start_own(
     run: Run,
     thinking: WorkflowThinking | null,
@@ -765,7 +705,6 @@ export class Workflows {
     const active = this.launched.get(run.id)
 
     if (active === undefined) {
-      // Marked first: the agent may take it before its start is told.
       const agent = thinking?.agent ?? this.ports.agent_default()
       this.launched.set(run.id, {
         at_ms: elapsed_ms,
@@ -825,12 +764,6 @@ export class Workflows {
     return replay === 'queued' ? 'taken' : 'refused'
   }
 
-  // An agent started for a run asks to take it, by its request id. The first ask of a run still
-  // starting queues it, held for that agent; any other is refused. Its agent must be the one
-  // the workflow names for the current attempt (primary, or fallback if primary failed), or the
-  // default agent for an older workflow that names none.
-  // An agent started for a workflow's run asks to take it, by its request id and the model it
-  // was started at. A host that says no model (an older one) is one ask of the run's agents.
   take(
     request_id: string,
     member: BoardMember,
@@ -862,12 +795,8 @@ export class Workflows {
 
     if (active !== undefined) {
       if (model !== undefined) {
-        // The agent of the current attempt was started at this model: one started for the
-        // attempt the run fell back from names another (formal/Workflows.tla, CurrentAttempt).
         if (model !== active.model) return 'refused'
       } else {
-        // An older host says no model: one still behind the agents started may be from an
-        // attempt the run fell back from, and queues nothing.
         const asked = active.asked + 1
         this.launched.set(run.id, { ...active, asked })
 
@@ -919,9 +848,6 @@ export class Workflows {
     }
   }
 
-  // Reads what the stream holds past the cursor, fires what is due, and starts. Never runs
-  // inside itself: a start that queues a request is noted by the stream, which asks again after.
-  // Nothing at all while the flag is off.
   pump(): void {
     if (!this.ports.on()) return
 
@@ -984,9 +910,6 @@ export class Workflows {
     this.save(state)
   }
 
-  // After a start, or a stream that began again: each open run is read from its board's
-  // journal. One that ended there takes that end, as the stream would have given it, and one
-  // whose request is gone failed. Then the reader goes on from its cursor.
   recover(): void {
     if (!this.ports.on()) return
 

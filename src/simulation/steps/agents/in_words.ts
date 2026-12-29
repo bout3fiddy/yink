@@ -1,6 +1,3 @@
-// The commands that list something, read by a person and by a program: what is said in words, what
-// `--quiet` prints for another command to take, and what `--json` gives tell of the same things.
-
 import { command_start, printed_json, said_check, type Who } from '../../agents/command_checks'
 import { command_made, type Json } from '../../agents/commands'
 import type { Command } from '../../../cli/command_names'
@@ -17,7 +14,6 @@ type Things = (told: Json) => readonly Thing[]
 const of = (list: string, name: string, id = 'id', which = (_: Json) => true): Things => (told) =>
   ((told[list] ?? []) as Json[]).filter(which).map((one) => ({ id: one[id], name: one[name] }))
 
-// What each lists. Those that are done are no longer said of to-dos.
 const lists: readonly (readonly [Command, Things])[] = [
   ['session-list', of('sessions', 'name')], ['project-list', of('projects', 'name')],
   ['workflow-list', of('workflows', 'name')], ['feed-list', of('feeds', 'name', 'name')],
@@ -25,7 +21,6 @@ const lists: readonly (readonly [Command, Things])[] = [
   ['todo-list', of('items', 'title', 'id', ({ status }) => ['open', 'suggested'].includes(status))],
 ]
 
-// As it is once printed: half a letter becomes a sign of its own.
 const plain = (text: string) => Buffer.from(text).toString().replace(/\s+/g, ' ').trim()
 
 async function printed(world: World, who: Who, name: Command, args: readonly string[]) {
@@ -33,13 +28,11 @@ async function printed(world: World, who: Who, name: Command, args: readonly str
   await ended(world, child)
   const { ending, printed: { out, err } } = child
   const code = ending!.code ?? 1
-  // Somebody ended it before it was done.
   const cut = child.told_to_end || ending!.signal !== null
   if (!cut && code <= 128) said_check(world, { name, args }, { code, out, err }, args.join(' '))
   return { code, out, cut }
 }
 
-// What is said otherwise in words than as data. Null when it is the same.
 function words_wrong(things: readonly Thing[], words: string, quiet: string): string | null {
   const lines = words.split('\n').map(plain)
   for (const { id, name } of things) {
@@ -52,7 +45,6 @@ function words_wrong(things: readonly Thing[], words: string, quiet: string): st
   const count = /^(\d+) \w+:/.exec(words)?.[1]
   if (count !== undefined && Number(count) !== things.length) return `${count} are said`
   const ids = quiet.split('\n').filter((line) => line !== '').map((line) => line.split(/\s/)[0]!)
-  // Each may have an order of its own, such as those that are open first.
   return Bun.deepEquals(ids.sort(), things.map(({ id }) => id).sort()) ? null
     : 'others are printed for programs'
 }
@@ -75,7 +67,6 @@ async function read_in_words(world: World, prng: Prng): Promise<void> {
   const words = await printed(world, who, name, bare)
   const quiet = await printed(world, who, name, [...bare, '--quiet'])
   const last = await data()
-  // Somebody changed it meanwhile.
   if (words.cut || quiet.cut || first.json === null || !Bun.deepEquals(first, last)) return
   const wrong = [words, quiet].some(({ code }) => code !== first.code) ? 'one of them fails'
     : first.code === 0 ? words_wrong(things(first.json), words.out, quiet.out) : null

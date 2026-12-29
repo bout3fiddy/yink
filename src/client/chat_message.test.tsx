@@ -1,13 +1,8 @@
-// A chat message as React renders it. Goal: hostile text is only ever text, links are safe
-// and open apart from the board, code and slips keep every character, and break places add
-// nothing to the words. Method: render to markup on the server and read it back.
-
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AnswerText, SlipText } from './chat_message'
 import { PlaceGo } from './place_context'
 
-// The text a reader would select and copy: markup removed, entities read.
 function text_of(html: string): string {
   return html
     .replace(/<wbr\/?>/g, '')
@@ -34,7 +29,6 @@ const hostile = [
 
 test('hostile text renders as text: no element, handler, frame or image is made', () => {
   const drawn = renderToStaticMarkup(<AnswerText text={hostile} />)
-  // The chat's own copy in the code block carries its own mark; nothing else is drawn.
   const mark = String.raw`<svg [^>]*><path d="[^"<>]*"><\/path><\/svg>`
   const button = String.raw`<button [^>]*class="button chat-code__copy"[^>]*>`
   const copy = new RegExp(String.raw`${button}${mark}<\/button>`, 'g')
@@ -47,7 +41,6 @@ test('hostile text renders as text: no element, handler, frame or image is made'
   expect(text_of(html)).toContain('<script>alert(1)</script>')
   expect(text_of(html)).toContain('[click](javascript:alert(1))')
 
-  // An image is a link a person can choose, never a request made on its own.
   expect(html).not.toMatch(/<[^>]*\ssrc=/i)
 })
 
@@ -60,8 +53,6 @@ test('a safe link opens apart from the board and names its address', () => {
   expect(text_of(html)).toBe('See the reference.')
 })
 
-// On 2026-12-08 the iPad's home-screen icon stayed unpaired: a pairing link tapped in its chat
-// opened in the browser, which keeps its own pairing apart from the icon's.
 test("a link to the board's own address opens in place; any other opens apart", () => {
   const own = 'https://k3f9q2mz7x4c.tldraw-sync.com:50443'
   const kept = Object.getOwnPropertyDescriptor(globalThis, 'location')
@@ -83,9 +74,6 @@ test("a link to the board's own address opens in place; any other opens apart", 
   }
 })
 
-// On 2026-12-08 a long bare address broke mid-name across lines on a phone. Goal: an address
-// as its own words shows its place in two parts for the line to cut between, and is named and
-// opened by the whole of it; a link with its own words shows those.
 test('a bare address shows its place, named and opened by the whole address', () => {
   const address = 'https://pnmgcjutgde9.tldraw-sync.com/s/7592756392000006/draw#pair=x'
   const html = renderToStaticMarkup(
@@ -150,8 +138,6 @@ test('an answer is set as a lead, quote, heading, hanging list and paragraphs', 
   expect(html).toContain('<span class="chat-text__marker">2.</span>')
 })
 
-// A pinned comment is its place. Goal: on a page with a canvas every comment is one thing to
-// press, named for what it shows, and without a canvas it stays words.
 test('a pinned comment is pressed to go to its place only where there is a canvas', () => {
   const answer = [
     'Two pieces.',
@@ -175,8 +161,6 @@ test('a pinned comment is pressed to go to its place only where there is a canva
   expect(placed).not.toContain('@144')
 })
 
-// On 2026-12-16 words linked in a sentence were a <button>: one solid box, on a line of its own
-// at a finger's height. Goal: they are text in the sentence, and still a button to whoever asks.
 test('words linked to a place are text in their sentence, not a box', () => {
   const answer = 'Keep it light: [Pencil always draws](shape:a) here.'
   const html = renderToStaticMarkup(

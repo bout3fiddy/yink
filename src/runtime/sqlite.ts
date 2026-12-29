@@ -1,5 +1,3 @@
-// The release runs under Node or Bun. Only this small common surface is
-// used, including the positional bindings supported by both runtimes.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -61,8 +59,6 @@ export function sqlite_open(file: string): Sqlite {
   const driver = load(name)
   const Database = runtime === 'bun' ? driver.Database : driver.DatabaseSync
   const db = new Database(file)
-  // A simulated disk keeps the same connection across restarts. Reuse its compiled
-  // statements while each new room still reads and migrates the actual rows.
   const statements = new Map<string, ReturnType<Sqlite['prepare']>>()
   return {
     exec: db.exec.bind(db),

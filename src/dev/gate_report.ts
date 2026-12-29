@@ -1,6 +1,3 @@
-// What a gate run came to, in words and as an exit code: 0 every job passed, 1 one failed or
-// was stopped, 2 not finished. Kept apart from the asking so that it is tested without GitHub.
-
 export type GateJob = {
   databaseId: number
   name: string
@@ -26,8 +23,6 @@ export type GateRun = {
 
 export type GateReport = { exit_code: 0 | 1 | 2; text: string }
 
-// GitHub can call a workflow successful even when a condition omitted a job.
-// Check the names, so a duplicate shard cannot stand in for the one missing.
 const unit_jobs = ['scope', 'unit, ubuntu-24.04']
 const checks = [
   ...unit_jobs,
@@ -37,7 +32,6 @@ const chromium = (count: number) => Array.from(
   { length: count }, (_, n) => 'browser ' + (n + 1) + ' of ' + count + ', Linux Chromium',
 )
 const services = ['Rust peer', 'handshake server']
-// As many as the matrix in gate.yml has.
 export const simulation_shares = 4
 const simulation = [
   'simulation tests', 'simulation result',
@@ -101,8 +95,6 @@ export function branch_plan_name(jobs: Result[]): 'unit' | 'focused' | 'web' | '
   return null
 }
 
-// The scope job names its plan before the other machines start. Read it
-// from this run. A local checkout might have moved or be on another branch.
 function required_jobs(run: GateRun) {
   if (run.headBranch === 'main') {
     return main_mac_branch_run(run.jobs) !== null ? main_mac_jobs : main_jobs
@@ -118,16 +110,12 @@ function required_jobs(run: GateRun) {
   return [...unit_jobs, ...files.map((file) => file + ' journey, Linux Chromium')]
 }
 
-// gh already returns steps on each poll. A milestone can help someone correct a bad
-// change while the other jobs run. Only gate_report makes the final decision.
 const milestones = new Set([
   'Check transitions and services', 'Check controls', 'Typecheck and build',
   'Mac OS unit tests', 'Simulation unit tests', 'Simulate a share of the runs',
   'Decide from all runs', 'Compare board speed',
 ])
 
-// The step following an early failure names the first unexpected test. It
-// can still be running. Do not copy arbitrary process output to the terminal.
 function first_failure(job: Result) {
   for (const step of job.steps ?? []) {
     if (step.status !== 'in_progress' && step.status !== 'completed') continue
@@ -167,7 +155,6 @@ export function progress(run: GateRun, seen: Set<string>) {
       lines.push(`${job.conclusion}  ${job.name}  ${url}`)
     }
   }
-  // Jobs appear in stages. Report only completed work, never a speculative total.
   const count = run.jobs.filter(passed).length
   const key = 'passed/' + count
   if (count && run.status !== 'completed' && !seen.has(key)) {
@@ -183,8 +170,6 @@ function job_seconds(job: GateJob): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : null
 }
 
-// Wall time includes the queue. Sum runner time separately to expose the cost
-// of parallelism. GitHub keeps the original creation time on a rerun.
 function timing(run: GateRun, jobs: GateJob[]): string[] {
   if (run.attempt !== 1 || !run.createdAt || !run.updatedAt || !jobs.length) return []
   const created = Date.parse(run.createdAt)
@@ -221,7 +206,6 @@ export function gate_report(run: GateRun): GateReport {
     const text = `Gate still running for ${head}: ${run.url}\n${lines.join('\n')}`
     return { exit_code: 2, text }
   }
-  // A branch can intentionally omit jobs. Main must provide the full set.
   const asked = run.jobs.filter((job) => job.conclusion !== 'skipped')
   lines.unshift(...timing(run, asked))
   const jobs_passed = asked.every(passed)
@@ -242,8 +226,6 @@ const failures_shown_max = 6
 const failure_lines_max = 30
 const log_end_lines_max = 15
 
-// Read each red job as soon as it finishes. Logs can arrive after the job
-// result. In that case try once more at the end, never on every poll.
 export function new_failures(
   run: GateRun, printed: Map<number, boolean>, read: (id: number) => string | null,
 ) {
@@ -268,9 +250,6 @@ export function new_failures(
   return output
 }
 
-// Bun prints an assertion before its "(fail)" line but a timeout immediately
-// after it. Playwright puts the error after a numbered heading. Keep the end
-// of the log too, for jobs that failed some other way.
 export function failure_lines(lines: string[]): string[] {
   const shown: string[] = []
   let failures_count = 0
@@ -283,7 +262,6 @@ export function failure_lines(lines: string[]): string[] {
     const next = lines[index + 1] ?? ''
     if (unit && /^\s*\^ this test timed out after /.test(next)) {
       through = Math.max(through, index + 2)
-      // Bun repeats the same failure and duration at the end of its group.
       if (!shown.includes(line)) {
         shown.push(line, next, '')
         failures_count += 1

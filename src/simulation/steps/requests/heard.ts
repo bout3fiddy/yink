@@ -1,7 +1,3 @@
-// What a program on the computer heard of a recording (`agents/hearing.ts`) is what stands under it
-// on the board: its words, once, and never those of another recording. Where nothing was heard,
-// nothing stands there.
-
 import { phrase_words, takes_named, type TakeView } from '../../../shared/take'
 import { words_of_agents, words_taken } from '../../agents/acks'
 import { hearings_of, sound_hash, type Hearing } from '../../agents/hearing'
@@ -13,7 +9,6 @@ import { boards_list } from '../boards'
 
 type Voiced = Item & { voiced?: number; heard?: string }
 
-// The program is given a minute, and what waits before it as long again.
 const heard_ms_max = 5 * 60_000
 
 const plain = (words: string) => words.replace(/\s+/gu, ' ').trim()
@@ -31,15 +26,12 @@ function recording_check(world: World, board: string, item: Voiced, all: readonl
   const sound = ledger_of(world).requests.find((one) => one.id === id)?.sound
   const own = all.filter((one) => one.file.includes(`/board-ear-${board}-`) &&
     (sound === undefined || one.sound === sound_hash(sound)))
-  // An agent may say by itself what it heard, and says what it likes.
   const by_agent = [...words_of_agents(world, id)].some((words) => plain(words) === heard)
   if (heard !== undefined && !by_agent &&
     !own.some(({ words }) => words !== null && plain(words) === heard)) {
     const what = takes_named(item.text).length > 0 ? 'a recording sent with a take' : 'a recording'
     not_heard(world, what, `${id} on ${board}: ${heard.slice(0, 500)}\n${words_said(own)}`)
   }
-  // What the agent was told of it, the person is told as well. A request that ended otherwise
-  // takes no more words.
   const told = ledger_of(world).handed.find((one) => one.id === id &&
     one.raw?.transcript !== undefined)?.raw?.transcript
   if (told === undefined || heard !== undefined || item.state !== 'updated') return

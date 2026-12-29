@@ -1,6 +1,3 @@
-// The frame a script runs in: its text is carried so that nothing in it can end the frame's
-// script element or reach the frame's own document, and the frame allows no network.
-
 import { expect, test } from 'bun:test'
 import { script_api } from '../shared/board_script'
 import { harness, Sandbox, sandbox_document, type SandboxEvent } from './script_sandbox'
@@ -13,7 +10,6 @@ test('no script text can close its element or leave the worker', () => {
   expect(page).not.toContain('<img')
   expect(page).toContain('\\u003c/script>')
 
-  // The script is data for a worker, never markup or code of the frame itself.
   expect(page).toContain('new Worker(URL.createObjectURL(program))')
   expect(page.indexOf('new Blob([')).toBeLessThan(page.indexOf('\\u003c/script>'))
 })
@@ -31,8 +27,6 @@ test('the frame allows no network, form or other document', () => {
   expect(policy).not.toMatch(/connect-src|http|\*/)
 })
 
-// Agents learn what a script can do from `script_api`, and from nowhere else. So the worker
-// offers what the table names, all of it and no more, and a call sends what the page reads.
 test('the worker offers what agents are told, and nothing they are not', () => {
   const sent: unknown[] = []
   const scope = { postMessage: (message: unknown) => sent.push(message), addEventListener() {} }

@@ -1,7 +1,3 @@
-// Files on disk are envelopes: one header line, then the payload. The header carries the
-// payload's size and checksum, so a file is verified on every read and again straight after
-// every write. A file is replaced atomically, so a crash leaves the old one or the new one.
-
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,11 +23,7 @@ import { video_hash_pattern, video_head_bytes } from '../shared/chat_video'
 import { folder_held } from '../cli/context_files'
 import { asks_kept_max } from '../shared/board_asks'
 
-// A board's pictures and videos are sealed whole in the shared blob store (`blob_store.ts`),
-// indexed per board in blobs.sqlite, and mirrored under pictures/ and videos/ by hard link
-// for 1.13.0. A video arrives into a temporary .part file until it is whole.
 export type Disk = {
-  // A resident board keeps one connection. Inspections finish with the operation.
   board_active(active: boolean): BoardFile | undefined
   board_directory?(): string
   transaction<T>(work: () => T): T
@@ -79,15 +71,11 @@ export function picture_ages_forget(directory: string): void {
   assert(!picture_ages_by_directory.has(directory), 'a forgotten board holds no picture ages')
 }
 
-// A kept video is named by its hash; one still arriving, or left by a crash while it did, by
-// a random name ending `.part`.
 export type VideoFile = { name: string; bytes: number; modified_ms: number }
 export const video_part_pattern = /^[a-f0-9]{32}\.part$/
 export const video_name_valid = (name: string) =>
   video_hash_pattern.test(name) || video_part_pattern.test(name)
 
-// A video on its way to the disk. Once whole it is kept under its hash, dated when kept, or
-// thrown away; either ends it.
 export type VideoUpload = {
   write(chunk: Uint8Array): Promise<void>
   keep(
@@ -96,11 +84,6 @@ export type VideoUpload = {
   discard(): Promise<void>
 }
 
-// A board's files live in one directory: the data directory itself for the default board,
-// and a directory of its own for every other board session. The registry of sessions lives
-// only in the data directory. The archives are canvases saved in retired formats, kept as
-// they were when the board moved on from them. `agent_canvas.archive` is the Agent canvas of a
-// converted board, preserved byte for byte. The native server never opens it.
 export const board_file_names = [
   'board.snapshot',
   'drawing.image',
@@ -159,8 +142,6 @@ export type EnvelopeKind =
   | 'summaries'
   | 'starts'
 
-// A saved file cannot be trusted. This is an operating error: the caller reports it and
-// refuses to start, because starting empty would silently discard someone's work.
 export class StorageError extends Error {}
 export class BoardFileError extends StorageError {}
 export type Envelope = { kind: EnvelopeKind; label: string; payload: Uint8Array }
@@ -169,24 +150,16 @@ export type Decoded = { ok: true; envelope: Envelope } | { ok: false; reason: st
 const magic = 'tldraw-sync'
 const version = 1
 
-// 64 named boards, their owners, legacy ids, and a single pending deletion fit comfortably.
 const registry_size_bytes_max = 128 * 1024
 export const header_size_bytes_max = 256
 const payload_size_bytes_max = 1024 * 1024 * 1024
 
-// 64 requests with notes, selections and replies (4 MiB), plus 64 standalone replies (2 MiB),
-// plus the pictures still waiting for an agent (3 MiB: `crop_log_max`).
 export const event_journal_bytes_max = 9 * 1024 * 1024
 
-// A kept ask has at most 184 title, member and page-name characters, each at most
-// six bytes escaped. 2 KiB leaves room for the page id, turn, times and JSON keys.
 export const asks_kept_bytes_max = asks_kept_max * 2048 + 1024
 
-// What Home shows of every closed board (board_summary.ts): tens of kilobytes each at the most,
-// for every board the list holds.
 export const summaries_bytes_max = 8 * 1024 * 1024
 
-// At most 128 MiB of disposable page pictures across all 64 boards.
 export const previews_bytes_max = 2 * 1024 * 1024
 
 export const board_file_limits = {
@@ -233,7 +206,6 @@ export function envelope_encode(envelope: Envelope): Uint8Array {
   return bytes
 }
 
-// Decoding never throws: a damaged file is an operating condition, not a programmer error.
 export function envelope_decode(bytes: Uint8Array, kind: EnvelopeKind): Decoded {
   const header_end = bytes.subarray(0, header_size_bytes_max).indexOf(newline)
 
@@ -295,8 +267,6 @@ function board_location(directory: string): { blob_root: string; session: string
     : { blob_root: normalized, session: board_default_id }
 }
 
-// The old files stay readable and writable by 1.13.0. Only this adapter
-// knows whether a guest approval has already changed events.state to SQLite.
 function old_files_open(directory: string): OldFiles {
   assert(path.isAbsolute(directory), 'mirrored board files live in an absolute directory')
   assert(fs.statSync(directory).isDirectory(), 'mirrored board directory exists')
@@ -347,7 +317,6 @@ function old_files_open(directory: string): OldFiles {
   }
 }
 
-// The real disk. Writes run synchronously through commit before a page receives its answer.
 export function disk_open(directory: string): Disk {
   assert(path.isAbsolute(directory), 'data directory is an absolute path')
   fs.mkdirSync(directory, { recursive: true })
@@ -418,8 +387,6 @@ export function disk_open(directory: string): Disk {
   }
 }
 
-// The daemon is the only writer. Publish the initial database only after importing
-// the whole home, so even an interrupted first open leaves no half-built home.sqlite.
 export function home_database_open(file: string, initialize: (db: Sqlite) => void): Sqlite {
   assert(path.isAbsolute(file), 'the home file has a definite directory')
   assert(path.basename(file) === 'home.sqlite', 'only the home database is installed here')
@@ -464,7 +431,6 @@ export function mirror_read(directory: string, name: HomeMirror): Uint8Array | n
   const stat = fs.lstatSync(file, { throwIfNoEntry: false })
   if (!stat) return null
   if (name === 'profile.json') {
-    // The owner name is optional, so an oversized or non-regular file never stops startup.
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > profile_bytes_max) return null
     try {
       const bytes = fs.readFileSync(file)
@@ -516,7 +482,6 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
 
     if (!plain || stat.size > file_size_limits[name]!) {
       if (header) return new Uint8Array()
-      // Follow and to-do stores start fresh on oversized damaged files rather than blocking boards.
       if (plain && (name === 'follow.state' || name === 'todos.state')) return null
       throw new StorageError(`Invalid ${name} file.`)
     }
@@ -531,7 +496,6 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
     if (!stat) return null
     const plain = stat.isFile() && stat.nlink === 1
     if (name.endsWith('.state') || name.endsWith('.archive')) {
-      // Nine normalized canvas versions.
       const max_bytes = 32 * 1024 * 1024
       if (!plain || stat.size > max_bytes) {
         throw new StorageError(`Invalid ${name} size.`)
@@ -550,7 +514,6 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
 }
 
 function events_read(file: string, size: number, header = false): Uint8Array {
-  // Two copies while a full set of rows rotates, plus database pages.
   if (size > 3 * event_journal_bytes_max) throw new StorageError('Invalid events.state file.')
 
   assert(size > 0, 'a SQLite journal has a header')
@@ -576,8 +539,6 @@ export function file_replace(directory: string, name: string, bytes: Uint8Array)
   assert(path.dirname(file) === directory, 'files live directly in their directory')
 
   try {
-    // One writer owns this file. Retire a partial left by a crash without
-    // opening it: an old symlink must never be followed, nor can partials grow without bound.
     fs.rmSync(file_temporary, { force: true })
     const descriptor = fs.openSync(file_temporary, 'wx', 0o600)
 
@@ -596,7 +557,6 @@ export function file_replace(directory: string, name: string, bytes: Uint8Array)
 
     directory_sync(directory)
 
-    // Pair assertion: the file now on disk is as long as the bytes it was given.
     assert(fs.statSync(file).size === bytes.byteLength, 'the whole file was written')
     assert(!fs.existsSync(file_temporary), 'the temporary file was renamed away')
   } catch (error) {
@@ -608,7 +568,6 @@ export function file_replace(directory: string, name: string, bytes: Uint8Array)
 export const pictures_directory = 'pictures'
 export const videos_directory = 'videos'
 
-// The first bytes of a file, which name its container. Never through a link.
 export function file_head(file: string, limit = video_head_bytes): Uint8Array {
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
   const descriptor = fs.openSync(file, flags)
@@ -623,7 +582,6 @@ export function file_head(file: string, limit = video_head_bytes): Uint8Array {
   }
 }
 
-// The same set of board files rules out an unused root and goes with a deleted board.
 function board_files_on_disk() {
   assert(board_file_held.every((name) => board_file_names.includes(name)),
     'every old file leaves with its board database')
@@ -668,9 +626,6 @@ const root_marker_names = [
   'summaries.state', 'summaries.state.tmp',
 ]
 
-// Only registered board files under real session directories are ours. Never recurse or
-// follow a directory symlink, and leave unrelated contents in place. The daemon exclusively
-// owns the storage tree. A crash may leave any prefix of the unlinks already completed.
 export function session_storage(root: string) {
   assert(path.isAbsolute(root), 'session storage has an absolute root')
   const parent = path.join(root, 'sessions')
@@ -702,8 +657,6 @@ export function session_storage(root: string) {
       unlisted_files_remove(root, parent, listed),
     disk_remove(id: string) {
 
-      // The original board shares its directory with registry, keys, and unrelated files.
-      // Unlink only the known board files. Never remove or enumerate the root directory.
       try {
         if (id === board_default_id) {
           board_files_unlink(root)
@@ -800,8 +753,6 @@ function board_files_unlink(directory: string): void {
   directory_sync(directory)
 }
 
-// A deleted board's mirrored pictures and videos go with it. Only files named by the board
-// are removed, and the directory only once it is empty: anything else is left untouched.
 function media_dir_unlink(
   directory: string, expected: string, owned: (name: string) => boolean,
 ): void {
@@ -824,8 +775,6 @@ function media_dir_unlink(
   }
 }
 
-// Never issue credentials from a public, linked or oversized key file, even if its contents
-// happen to look like a valid key. Check the open descriptor, not a path checked before open.
 function key_read(file: string): Uint8Array | null {
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
   let fd: number
@@ -863,8 +812,6 @@ function key_read(file: string): Uint8Array | null {
   }
 }
 
-// Opens a small private file for reading through an O_NOFOLLOW, O_NONBLOCK descriptor, never by
-// path, so a link or a pipe at the name cannot be followed; null when it cannot be opened.
 export function file_open_private(file: string): number | null {
   assert(path.isAbsolute(file), 'the private file is named in full')
   try {
@@ -876,8 +823,6 @@ export function file_open_private(file: string): number | null {
   }
 }
 
-// Reads at most bytes_max bytes from an open descriptor, so a file that grew since it was checked
-// cannot overflow the bound.
 export function file_text_read(descriptor: number, bytes_max: number): string {
   assert(bytes_max > 0, 'the byte bound is positive')
   const buffer = Buffer.alloc(bytes_max)
@@ -895,10 +840,6 @@ export function directory_ordinary(directory: string): boolean {
   return fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
-// A build file held open for serving: opened without following a link, checked through the
-// descriptor it is read from, with its size already known to fit the budget left for it. Only
-// an ordinary file with a single name of its own is handed over, so a link, a pipe or a second
-// name planted beside the build is refused before a byte of it is read.
 export type OwnedFile = { readonly descriptor: number; readonly size: number }
 
 export function file_open_owned(file: string, bytes_left: number): OwnedFile | null {
@@ -933,8 +874,6 @@ export function file_config_contents(descriptor: number, bytes_max: number): str
   return text
 }
 
-// Reads at most bytes_max bytes from an open descriptor, so a file that grew since it was
-// checked cannot overflow the bound. The binary twin of file_text_read.
 export function file_bytes_read(
   descriptor: number, bytes_max: number,
 ): Uint8Array<ArrayBuffer> {
@@ -949,7 +888,6 @@ export function file_bytes_read(
   return buffer.subarray(0, size)
 }
 
-// Without this, the rename itself may not survive a power cut.
 export function directory_sync(directory: string): void {
   assert(fs.statSync(directory).isDirectory(), 'the data directory is a directory')
   const descriptor = fs.openSync(directory, 'r')
@@ -1034,7 +972,6 @@ export async function folder_hold(
   }
 }
 
-// File-system port for the sealed blob store and voice keeper: every raw fs call lives here.
 export const blob_files = {
   lstat_sync: (file: string): FileStat | null => {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
@@ -1211,8 +1148,6 @@ export async function file_upload_open_async(file: string): Promise<StagedUpload
 }
 
 
-// One writer installs the file or no one does: a race for the same path leaves the file for
-// the first writer. Every other failure is the caller's to see.
 export function file_create_exclusive(file: string, text: string): boolean {
   assert(path.isAbsolute(file), 'a file is created under an absolute path')
   assert(text.length > 0, 'a created file is not empty')

@@ -1,4 +1,3 @@
-// Parent IPC controls time, never transport. Real mode uses the production server entry point.
 import path from 'node:path'
 import { port_any } from '../../../src/cli/board_process'
 import { BoardWake } from '../../../src/server/board_wake'

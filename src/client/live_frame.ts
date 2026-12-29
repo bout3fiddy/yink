@@ -1,6 +1,3 @@
-// A run owns one compile worker, then one opaque document. The outer frame
-// restricts inner navigation to data: and keeps the board URL out of the
-// component's base URI. Both documents have a fresh nonce and no same-origin access.
 import {
   live_data_bytes_max,
   live_message,

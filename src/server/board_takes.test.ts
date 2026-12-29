@@ -49,14 +49,12 @@ test('a phrase is heard as it grows, then whole, and its sound is let go', () =>
   expect(takes.heard(id(1), 1, 1, 'so the', false)).toBe('kept')
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'open', interim: 'so the' })
 
-  // Nothing new to hear until another piece comes.
   expect(takes.hear_next()).toBeNull()
   expect(takes.piece(piece(1, 1, { closed: true }))).toBe('kept')
   const whole = takes.hear_next()!
   expect(whole).toMatchObject({ pieces: 2, whole: true })
   expect(Buffer.from(whole.bytes).equals(Buffer.concat([sound(), Buffer.from('more')]))).toBe(true)
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'closed', interim: 'so the' })
-  // A read says so too: the host waits for its words before it hands the take on (#166).
   expect(takes.read(id(1))!.phrases[0]!.state).toBe('closed')
   expect(takes.heard(id(1), 1, 2, ' so the request\ncomes in ', true)).toBe('kept')
   const heard = takes.view(id(1))!.phrases[0]!
@@ -104,7 +102,6 @@ test('words for the sound so far never settle a phrase that ends while they are 
   expect(takes.piece(piece(1, 0))).toBe('kept')
   expect(takes.hear_next()).toMatchObject({ pieces: 1, whole: false })
 
-  // It ends with no more sound than the listener was given.
   expect(takes.piece(piece(1, 1, { closed: true, audio: '' }))).toBe('kept')
   expect(takes.heard(id(1), 1, 1, 'so quick', false)).toBe('kept')
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'closed', interim: 'so quick' })
@@ -114,10 +111,6 @@ test('words for the sound so far never settle a phrase that ends while they are 
   expect(takes.hear_next()).toBeNull()
 })
 
-// Found on the Mechanics board, with two agents' listeners on it: an iPad ends every phrase
-// with a piece that carries no sound, so the sound so far is all of it. The quick model failed
-// and its nothing, told after the other listener was given the whole, settled the phrase as
-// "Not heard".
 test('words for the sound so far never settle a phrase another listener was given whole', () => {
   const { open } = board()
   const takes = open()
@@ -125,12 +118,10 @@ test('words for the sound so far never settle a phrase another listener was give
   expect(takes.piece(piece(1, 0))).toBe('kept')
   expect(takes.piece(piece(1, 1, { audio: Buffer.from('more').toString('base64') }))).toBe('kept')
 
-  // Both listeners are given the sound so far, and the phrase ends with nothing more.
   expect(takes.hear_next()).toMatchObject({ pieces: 2, whole: false })
   expect(takes.hear_next()).toMatchObject({ pieces: 2, whole: false })
   expect(takes.piece(piece(1, 2, { closed: true, audio: '' }))).toBe('kept')
 
-  // One says its quick words and is given the whole; the other's quick model heard nothing.
   expect(takes.heard(id(1), 1, 2, 'so quick', false)).toBe('kept')
   expect(takes.hear_next()).toMatchObject({ pieces: 2, whole: true })
   expect(takes.heard(id(1), 1, 2, '', false)).toBe('kept')
@@ -140,7 +131,6 @@ test('words for the sound so far never settle a phrase another listener was give
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'heard', text: 'so well said' })
   expect(takes.hear_next()).toBeNull()
 
-  // A listener cannot settle a phrase by saying it heard the whole before it was given it.
   expect(takes.piece(piece(2, 0, { closed: true }))).toBe('kept')
   expect(takes.heard(id(1), 2, 1, 'so sure', true)).toBe('kept')
   expect(takes.view(id(1))!.phrases[1]).toMatchObject({ state: 'closed', interim: 'so sure' })
@@ -157,7 +147,6 @@ test('a take is on disk before it is acknowledged, and a failed write changes no
   expect(takes.hear_next()!.pieces).toBe(1)
   expect(open().hear_next()!.pieces).toBe(1)
 
-  // The same piece is sent again and kept; sent a third time it is kept already.
   expect(takes.piece(piece(1, 1))).toBe('kept')
   const saved = disk.read('takes.state')
   expect(takes.piece(piece(1, 1))).toBe('kept')
@@ -189,7 +178,6 @@ test('a piece that does not follow is refused and nothing changes', () => {
     expect(disk.read('takes.state')).toEqual(saved)
   }
 
-  // A first piece that is no recording is refused; a phrase begins only where the last ended.
   expect(takes.piece(piece(1, 1, { closed: true }))).toBe('kept')
   const noise = Buffer.from('not a recording!').toString('base64')
   expect(takes.piece(piece(2, 0, { audio: noise }))).toBe('invalid')
@@ -232,14 +220,12 @@ test('with nobody hearing a take keeps its time and shapes and no sound', () => 
   expect(takes.piece(piece(1, 1, { closed: true }))).toBe('kept')
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'unheard', ids: ['shape:s1'] })
 
-  // A listener that has come hears what is said from then on, while it stays.
   expect(takes.view(id(1))!.hearing).toBe(true)
   expect(takes.piece(piece(2, 0, { closed: true }))).toBe('kept')
   expect(takes.hear_next()).toMatchObject({ phrase: 2, whole: true })
   pass(hearer_fresh_ms + 1)
   expect(takes.view(id(1))!.hearing).toBe(false)
 
-  // Drawn and not said: a phrase with no sound is silent, and has nothing to hear.
   expect(takes.piece(piece(3, 0, { audio: '', closed: true }))).toBe('kept')
   expect(takes.view(id(1))!.phrases[2]!.state).toBe('silent')
   expect(takes.heard(id(1), 2, 1, '', true)).toBe('kept')
@@ -311,7 +297,6 @@ test('the take being recorded is the newest whose page still sends, until it sto
   expect(first.take?.id).toBe(id(2))
   expect(first.take?.phrases.map((phrase) => phrase.ids)).toEqual([['shape:s1']])
 
-  // A watcher is told of a piece, and the newest stopped gives way to the one still going.
   let told = 0
   takes.watch(() => (told += 1))
   expect(takes.stop(id(2), 1000)).toBe('kept')
@@ -319,8 +304,6 @@ test('the take being recorded is the newest whose page still sends, until it sto
   expect(takes.now()).toMatchObject({ take: { id: id(1), stopped: false } })
   expect(takes.now().rev).toBeGreaterThan(first.rev)
 
-  // A page that lost the board never says it stopped: its take fades once it has sent
-  // nothing for a while, and is back with its next piece.
   pass(take_live_quiet_ms)
   expect(takes.now().take?.id).toBe(id(1))
   pass(1)
@@ -328,7 +311,6 @@ test('the take being recorded is the newest whose page still sends, until it sto
   takes.piece(piece(1, 1))
   expect(takes.now().take?.id).toBe(id(1))
 
-  // After a restart nothing is being recorded until a page sends again.
   expect(open().now().take).toBeNull()
 })
 
@@ -435,22 +417,18 @@ test('a guest recording sound cannot settle a phrase another sender waits to hea
   const guest = 'a'.repeat(32)
   const audio = sound(piece_bytes_max).toString('base64')
 
-  // A listener came to hear before the words were said, and stays while the guest records.
   expect(takes.hear_next()).toBeNull()
   expect(takes.piece(piece(1, 0, { closed: true }))).toBe('kept')
   expect(takes.hear_next()).toMatchObject({ take: id(1), whole: true })
 
-  // The guest fills the board's waiting sound with its own take, just within the bound.
   for (let n = 1; n <= 21; n += 1) {
     expect(takes.piece(piece(n, 0, { take: id(2), audio, closed: true }), guest)).toBe('kept')
   }
 
-  // One piece more goes over: only the guest's own oldest sound gives way for it.
   expect(takes.piece(piece(22, 0, { take: id(2), audio, closed: true }), guest)).toBe('kept')
   expect(takes.view(id(2))!.phrases[0]!.state).toBe('unheard')
   expect(takes.view(id(1))!.phrases[0]!.state).toBe('closed')
 
-  // The waiting words are still there for the listener to keep.
   expect(takes.heard(id(1), 1, 1, 'so the request comes in', true)).toBe('kept')
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({
     state: 'heard',
@@ -497,7 +475,6 @@ test('an owner recording leaves a guest sound waiting to be heard', () => {
   expect(takes.piece(piece(1, 0, { take: id(2), audio, closed: true }), guest)).toBe('kept')
   expect(takes.hear_next()).toMatchObject({ take: id(2), whole: true })
 
-  // The owner records four full phrases, more sound than the board waits to hear.
   for (let phrase = 1; phrase <= 4; phrase += 1) {
     for (let at = 0; at < 6; at += 1) {
       const start_ms = (phrase - 1) * 7000
@@ -511,7 +488,6 @@ test('an owner recording leaves a guest sound waiting to be heard', () => {
     }
   }
 
-  // The guest's words are still there to be kept, and the owner's oldest gives way.
   expect(takes.view(id(2))!.phrases[0]).toMatchObject({ state: 'closed' })
   expect(takes.heard(id(2), 1, 1, 'so said', true)).toBe('kept')
   expect(takes.view(id(2))!.phrases[0]).toMatchObject({ state: 'heard', text: 'so said' })
@@ -546,7 +522,6 @@ test('a new take gives way only to the oldest take of its own sender', () => {
   const stranger = 'b'.repeat(32)
   const fresh = (n: number) => piece(1, 0, { take: id(n), audio: '', closed: true })
 
-  // The guest's take is the oldest; the owner fills the rest and starts one more.
   expect(takes.piece(fresh(1), guest)).toBe('kept')
   for (let n = 2; n <= takes_kept_max; n += 1) {
     expect(takes.piece(fresh(n))).toBe('kept')
@@ -556,7 +531,6 @@ test('a new take gives way only to the oldest take of its own sender', () => {
   expect(takes.view(id(2))).toBeNull()
   expect(takes.view(id(takes_kept_max + 1))).not.toBeNull()
 
-  // A sender with no take of its own is refused instead of taking another's place.
   expect(takes.piece(fresh(99), stranger)).toBe('full')
   expect(takes.view(id(1))).not.toBeNull()
 

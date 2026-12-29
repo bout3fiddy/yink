@@ -1,8 +1,3 @@
-// The paired devices' own routes, reached as an attacker and as the person would reach them: the
-// list, a name, one device removed, and a code for another. Method as in http_gate.test.ts: a
-// real listener, addressed over loopback with the Host a visitor from elsewhere would send, or
-// as the handshake server's own listener.
-
 import fs from 'node:fs'
 import { beforeEach, expect, test } from 'bun:test'
 import { time_real } from '../shared/time'
@@ -78,7 +73,6 @@ function paired(name?: string): string {
   return token
 }
 
-// What a page of a paired device at home sends: its cookie, and the address it writes from.
 const home = (token: string) => ({
   host: lan,
   origin: `http://${lan}`,
@@ -94,7 +88,6 @@ async function refused(response: Response, code = 'unpaired') {
 }
 
 test('a device not paired gets nothing: no list, no name, no removal, no code', async () => {
-  // Compare advertised expiry dates at the same instant, without wall/elapsed sampling skew.
   devices = Devices.open(new SimulatedDisk(), new VirtualTime())
   agents_serve(devices)
   const board = await listener()
@@ -104,8 +97,6 @@ test('a device not paired gets nothing: no list, no name, no removal, no code', 
   const codes = devices.admitted().codes
 
   try {
-    // From the home network: no token, a made-up one, an id shown as a token, a token's digest,
-    // and the Mac's own key, which is the Mac's only on the Mac.
     for (const shown of [
       {},
       { 'x-board-device': 'f'.repeat(64) },
@@ -122,7 +113,6 @@ test('a device not paired gets nothing: no list, no name, no removal, no code', 
       await refused(await board.post('/api/devices/code', headers))
     }
 
-    // A program on the Mac without the machine's key is no one either; a wrong key is none.
     for (const headers of [{}, { authorization: `Bearer ${'02'.repeat(32)}` }] as Record<
       string,
       string
@@ -133,7 +123,6 @@ test('a device not paired gets nothing: no list, no name, no removal, no code', 
       await refused(await board.post('/api/devices/code', headers), 'forbidden')
     }
 
-    // A page of another site, in the paired device's own browser, changes nothing.
     const foreign = { ...home(token), origin: 'http://evil.example' }
     await refused(await board.post('/api/devices/forget-one', foreign, { id }), 'foreign_origin')
     await refused(await board.post('/api/devices/name', foreign, { name: 'x' }), 'foreign_origin')
@@ -168,10 +157,8 @@ test('a paired device and the Mac see the list; a device names itself and no oth
     expect(text.includes(first) || text.includes(second)).toBe(false)
     for (const digest of devices.admitted().devices) expect(text).not.toContain(digest)
 
-    // The Mac, with its key, sees the same list, and none of it is the Mac.
     expect((await board.list(mac)).map((device) => device.this)).toEqual([false, false])
 
-    // A name goes to the device whose token is shown, whatever else the body says.
     const named = await board.post('/api/devices/name', home(first), {
       name: ' Kitchen  iPad ',
       id: other,
@@ -188,7 +175,6 @@ test('a paired device and the Mac see the list; a device names itself and no oth
       expect((await bad.json()).code).toBe('invalid_name')
     }
 
-    // The Mac's key shows no device: it has none of its own to name.
     await refused(await board.post('/api/devices/name', mac, { name: 'Mac' }))
     expect((await board.list(mac)).map((device) => device.name)).toEqual(['iPhone', 'Kitchen iPad'])
     expect((await board.post('/api/devices', home(first))).status).toBe(405)
@@ -234,7 +220,6 @@ test('one device removed is let in nowhere at once; only its own pages are close
     }
     expect((await board.get(chat, home(gone))).status).toBe(200)
 
-    // One paired device removes another.
     const forgot = await board.post('/api/devices/forget-one', home(kept), { id })
     expect(await forgot.json()).toEqual({ status: 'success', code: 'forgotten', id })
     expect(await lives[1]!.closed).toBe('4001 This device was unpaired.')
@@ -244,7 +229,6 @@ test('one device removed is let in nowhere at once; only its own pages are close
     await refused(await board.get('/api/devices', home(gone)))
     await refused(await board.post('/api/devices/code', home(gone)))
 
-    // The others are as they were, their pages still live.
     await Bun.sleep(50)
     expect(lives[0]!.socket.readyState).toBe(WebSocket.OPEN)
     expect(lives[3]!.socket.readyState).toBe(WebSocket.OPEN)
@@ -252,7 +236,6 @@ test('one device removed is let in nowhere at once; only its own pages are close
     expect((await board.list(home(third))).map((device) => device.name)).toEqual(['Mac', 'iPad'])
     expect(devices.admitted().devices).toHaveLength(2)
 
-    // The Mac removes one by its key; a device removes itself, and is out with its pages.
     const by_mac = { id: devices.id_of(third)! }
     expect((await board.post('/api/devices/forget-one', mac, by_mac)).status).toBe(200)
     expect(await lives[3]!.closed).toBe('4001 This device was unpaired.')
@@ -282,7 +265,6 @@ test('a paired device mints a code, and a second device pairs with it', async ()
     expect(until_ms).toBeGreaterThanOrEqual(before + device_code_ms)
     expect(until_ms).toBeLessThanOrEqual(Date.now() + device_code_ms)
 
-    // The second device trades the code, as its page does, and is named by what it says it is.
     const agent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1'
     const second = { host: lan, origin: `http://${lan}`, 'user-agent': agent }
     const traded = await board.post('/api/devices/pair', second, { code })
@@ -295,8 +277,6 @@ test('a paired device mints a code, and a second device pairs with it', async ()
       ['iPad', false],
     ])
 
-    // The Mac's own callers get a code as before, and the limits are the same for everyone:
-    // four codes wait at a time, and a code pairs three devices.
     const own = (await (await board.post('/api/devices/code', mac)).json()) as { code: string }
     expect(own.code).toMatch(/^[0-9a-f]{32}$/)
     for (let more = 0; more < 4; more += 1) await board.post('/api/devices/code', home(given))
@@ -320,9 +300,6 @@ test('over the handshake server a paired device has the same, by its secure cook
   const other = paired('iPhone')
   const secure = { origin: handshake, cookie: `__Host-tldraw-sync-device=${token}` }
   const id = devices.id_of(other)!
-  // The Mac's end of a live connection that came through the handshake server (relay_client.ts
-  // opens it on this listener, with the visitor's secure cookie): closing it is what closes the
-  // visitor's.
   const through = (shown: string) =>
     live(board, shown, { origin: handshake, cookie: `__Host-tldraw-sync-device=${shown}` })
   const lives = [through(token), through(other)]
@@ -330,7 +307,6 @@ test('over the handshake server a paired device has the same, by its secure cook
   try {
     await Promise.all(lives.map((one) => one.opened))
 
-    // Neither the machine key nor the cookie of plain http is anyone at the handshake server.
     for (const shown of [mac, { cookie: `tldraw-sync-device=${token}` }, {}]) {
       const headers = { origin: handshake, ...shown } as Record<string, string>
       await refused(await board.get('/api/devices', headers))

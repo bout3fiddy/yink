@@ -1,6 +1,3 @@
-// An agent's change to a drawing taken back by the person, and done again: the two arrows of the
-// canvas, when what an agent drew is the newest there (`src/client/native_history.ts`).
-
 import { board_query } from '../../../shared/board_session'
 import {
   native_marker_read, native_route_revert, native_trail_read, type NativeMarker,
@@ -19,14 +16,12 @@ import { agent_some } from './agents_draw'
 import { pen_open, pens_of } from './drawing'
 
 const document_id = 'document:document'
-// A page waits this long for the change to arrive, and says then that it did not.
 const arrives_ms_max = 10_000
 const opens_ms_max = 30_000
 
 type Arrow = 'undo' | 'redo'
 type Seen = { readonly newest: NativeMarker; readonly next: Readonly<Record<Arrow, number | null>> }
 
-// What each arrow takes back next, from the changes by agents the drawing names.
 function seen_in(pen: Pen): Seen | null {
   const meta = pen.records().get(document_id)?.meta
   const newest = native_marker_read(meta)
@@ -71,7 +66,6 @@ async function pressed(world: World, pen: Pen, arrow: Arrow): Promise<Answer | n
 const drawing_of = (pen: Pen): Map<string, RecordLike> =>
   new Map([...pen.records()].filter(([id]) => id !== document_id))
 
-// Other agents may put something new there meanwhile.
 function same_check(
   world: World, pen: Pen, before: Map<string, RecordLike>, answers: readonly Answer[],
 ): void {
@@ -107,7 +101,6 @@ const taken_back: Step = {
       await settled(world, prng.between(20, 1000))
     }
     if (!world.calm) {
-      // Several times in a row, as fast as the page lets one.
       for (let left = prng.between(1, 5); left > 0 && pen.there; left -= 1) {
         await pressed(world, pen, prng.chance(0.65) ? 'undo' : 'redo')
       }
@@ -115,11 +108,9 @@ const taken_back: Step = {
     }
     const from = seen_in(pen)?.newest.sequence ?? 0
     const before = drawing_of(pen)
-    // What somebody changed since stays, and the page says so.
     const undo = await pressed(world, pen, 'undo')
     if (undo === null || !undo.ok) return
     const redo = await pressed(world, pen, 'redo')
-    // Agents go on meanwhile.
     const made = (seen_in(pen)?.newest.sequence ?? 0) - from
     if (redo === null || made !== (redo.ok ? 2 : 1)) return
     world.works('do again what was taken back', redo)

@@ -29,7 +29,6 @@ import { listen_retry, type StreamResult } from './listen_retry'
 import { binding_read } from './whiteboard_file'
 import { binding_headers } from './whiteboard_scope'
 
-// An idle socket is healthy too; do not reset backoff for a flapping upgrade alone.
 const healthy_open_ms = 5000
 const connect_timeout_ms = 5000
 const stdout_timeout_ms = 30_000
@@ -86,7 +85,6 @@ export async function listen_main(args: string[]): Promise<number> {
   let binding: Binding
 
   try {
-    // From the folder the listener runs in, then checked as the absolute path it names.
     binding = binding_read(path.resolve(values.binding))
   } catch (error) {
     if (error instanceof AssertionError) throw error
@@ -109,7 +107,6 @@ export async function listen_main(args: string[]): Promise<number> {
   return listen(binding, values['session-stdin'] === true, hears, spool)
 }
 
-// What it hears recordings with: a transcriber kept running between them, or started for each.
 type Hears = { program: string; stays: boolean } | null
 
 function stdout_widen() {
@@ -141,7 +138,6 @@ function stdout_widen() {
   } catch {}
 }
 
-// Where the lines go: this process's stdout, or a spool that whiteboard-next reads.
 function output_open(spool: string | null): { write: WriteLine; close: () => void } | string {
   if (spool !== null) {
     let close
@@ -170,15 +166,11 @@ function output_open(spool: string | null): { write: WriteLine; close: () => voi
     return { write, close }
   }
 
-  // Bun's stdout.write may report success on a closed pipe. Check the descriptor write before
-  // granting credit so EPIPE stops delivery instead of silently consuming more requests.
   const stdout = createWriteStream('', { fd: 1, autoClose: false })
   stdout.once('error', () => process.exit(fail('output_failed')))
   return { write: (line, done) => stdout.write(line, done), close: () => stdout.end() }
 }
 
-// Only time ready to receive work counts as quiet. A slow dial or a recording
-// still being heard must not put a host just woken back to sleep (formal/Resume.tla).
 export class StreamIdle {
   private since_ms: number | null = null
 
@@ -191,8 +183,6 @@ export class StreamIdle {
   }
 }
 
-// Only a hosted listener says when its agent sleeps. Keep the latest word across reconnects, and
-// report changes on the request socket so an old connection can never update its replacement.
 class HostSleep {
   readonly idle = new StreamIdle()
   private socket: WebSocket | null = null
@@ -216,8 +206,6 @@ class HostSleep {
   }
 }
 
-// A host of older code runs the listener as a process of its own and says on its stdin, a byte at
-// a time, whether its agent sleeps: the last byte read is the word.
 function sleep_piped(sleep: HostSleep) {
   const read = (bytes: Buffer) => sleep.set(bytes.at(-1) === '1'.charCodeAt(0))
   process.stdin.on('data', read)
@@ -286,8 +274,6 @@ async function listen(
   }
 }
 
-// One listener's life, in its own process or the host's: dial the board, write each request as a
-// line once its recording is heard, and dial again until the board is gone or the signal stops it.
 function listen_until(
   binding: Binding,
   signal: AbortSignal,
@@ -297,7 +283,6 @@ function listen_until(
   sleep: HostSleep | null,
   log?: (line: string) => void,
 ): Promise<StreamResult> {
-  // What an ended listener left staged is taken away as the listener takes up its work.
   staged_sweep()
   const idle_ms = env_ms('TLDRAW_SYNC_HEARER_IDLE_MS', hearer_idle_ms_default, 100, 3_600_000)
   const gone_ms = env_ms('TLDRAW_SYNC_DAEMON_GONE_MS', daemon_gone_ms_default, 100, 86_400_000)
@@ -334,13 +319,10 @@ function available_hearer(program: string, hearer: Hearer, log?: (line: string) 
   return { hear, check }
 }
 
-// A listener in the agent host's own process, so an agent runs on one runtime, not two. It
-// is the command's listener, ear and takes, with the host's request handler in place of stdout.
 export type HostedListener = {
   quiet: (ms: number) => boolean
   sleeping: (sleeping: boolean) => void
   stop: () => void
-  // Why it ended, as the command says it last: empty when stopped.
   ended: Promise<string>
 }
 
@@ -398,7 +380,6 @@ export function listen_hosted(
   return { quiet, sleeping: (sleeping) => sleep.set(sleeping), stop, ended }
 }
 
-// The CLI runs on Bun and Node, whose socket options include request headers.
 export function stream_socket(url: string, headers: Record<string, string>) {
   type HostOptions = { headers: Record<string, string> }
   type HostConstructor = new (url: string, options: HostOptions) => WebSocket
@@ -412,15 +393,10 @@ async function attempt_stream(
   write: WriteLine,
   hearer: Hearer | null,
   sleep: HostSleep | null,
-  // A transcriber that stays may be handed voice messages as they are recorded.
   staying = false,
 ) {
-  // A board stopped is waited for, as agents outlive its restarts; one whose data was deleted,
-  // as a test's or a recording's is, never answers again.
   if (!existsSync(data_directory())) return 'board_gone'
 
-  // The WebSocket API hides HTTP refusal statuses. Check the existing non-polling binding route
-  // on each dial; never send the binding to a different generation or via a redirect.
   const daemon = await board_find(data_directory(), signal)
 
   if (daemon.kind !== 'running') return 'daemon_absent'
@@ -449,7 +425,6 @@ async function attempt_stream(
 
   const ear = hearer === null ? null : ear_open(binding, port, hearer, signal)
 
-  // Talk while sketching is heard beside the requests, for as long as this socket is open.
   const hearing = new AbortController()
   const stop = () => hearing.abort()
   signal.addEventListener('abort', stop, { once: true })
@@ -460,7 +435,6 @@ async function attempt_stream(
 
   try {
     const socket = stream_socket(url, headers)
-    // Older servers only understand 'next'. Sending a new frame would disconnect them.
     if (reply.body.sleep === true) sleep?.connect(socket)
     return await stream_session(socket, binding, signal, write, ear, inline, sleep?.idle)
   } finally {
@@ -471,7 +445,6 @@ async function attempt_stream(
   }
 }
 
-// Optional bounded duration override for tests; invalid values fall back to the default.
 function env_ms(name: string, fallback: number, min: number, max: number): number {
   const raw = process.env[name]
   if (raw === undefined || !/^\d{1,9}$/.test(raw)) return fallback
@@ -479,7 +452,6 @@ function env_ms(name: string, fallback: number, min: number, max: number): numbe
   return value >= min && value <= max ? value : fallback
 }
 
-// Writes into a request's line what the board keeps beside its words: a take's phrases.
 type Inline = (line: string) => Promise<string>
 
 function close_reason(code: number): StreamResult {
@@ -492,8 +464,6 @@ function close_reason(code: number): StreamResult {
 
 type WriteLine = (line: string, done: (error?: Error | null) => void) => void
 
-// When the line reached this listener, and how long its recording took to turn into words:
-// with created_at_ms, what the board, the transcriber and the agent each cost is read off.
 function timed(line: string, arrived_at_ms: number, hears: boolean): string {
   const request = JSON.parse(line) as Record<string, unknown>
   const heard_ms = Date.now() - arrived_at_ms
@@ -508,15 +478,11 @@ function finish_after_timeout(
   if (closed !== 'stopped') finish('output_failed')
 }
 
-// A recording is heard and a take written in before the line goes out. Whatever goes wrong
-// in either, the request itself goes out as it came.
 async function line_filled(line: string, ear: Ear | null, inline: Inline | null) {
   const heard = ear === null ? line : await ear(line).catch(() => line)
   return inline === null ? heard : inline(heard).catch(() => heard)
 }
 
-// One transport credit per completed stdout write. Never start a second write (even after a
-// disconnect) until the previous line has finished. Only the HTTP ack advances request state.
 export function stream_session(
   socket: WebSocket,
   binding: Binding,
@@ -532,7 +498,6 @@ export function stream_session(
     let delivered = false
     let opened_ms: number | undefined
     const finish = (result: StreamResult) => {
-      // A late close after an error must not reset a replacement stream.
       if (closed === null) idle?.ready(false)
       if (closed === null || closed === 'retry' || result === 'output_failed') closed = result
       if (socket.readyState < WebSocket.CLOSING) socket.close()

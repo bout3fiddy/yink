@@ -1,7 +1,3 @@
-// One finger, Pencil or mouse, from when it is laid on a page until it is lifted, with what an
-// iPhone or iPad does now and then to the events of a touch: the click after it comes late or
-// never, and its lift is told in another order, late, or by one kind of event alone.
-
 import { pick, pick_weighted } from '../outside/chance'
 import type { Prng } from '../prng'
 import type { Hand } from './hand'
@@ -11,7 +7,6 @@ import { taken_away, type Press } from './taps'
 export type Pointer = 'touch' | 'pen' | 'mouse'
 export type Point = { readonly x: number; readonly y: number }
 
-// How long after it happened the page is told, or null when it never is.
 export type Fault = {
   readonly click_ms: number | null
   readonly pointer_ms: number | null
@@ -20,15 +15,11 @@ export type Fault = {
 }
 export const healthy: Fault = { click_ms: 0, pointer_ms: 0, touch_ms: 0, touch_first: false }
 
-// Some devices do it now and then, some often, some never.
 const often = [0, 0.05, 0.1, 0.4]
-// Farther than this from where it was laid, the system takes a touch for something else.
 const slip_px = 10
-// A person means a press by a finger that hardly moved, and none by one that went away.
 const still_px = 3
 const away_px = 30
 const tap_ms_max = 300
-// A click comes at most about a second after the lift.
 const late_ms_max = 1000
 
 export function fault_draw(prng: Prng): Fault {
@@ -61,9 +52,7 @@ export function fault_words(fault: Fault): string {
 
 export class Finger {
   readonly id: number
-  // The first of its kind on the screen.
   primary = true
-  // Which button of a mouse is down: the first, or the other one.
   button: 0 | 2 = 0
   private state: 'up' | 'down' | 'over' = 'up'
   private clicks = true
@@ -72,11 +61,9 @@ export class Finger {
   private readonly from: Point
   private far_px = 0
   private down_ms = 0
-  // Why it counts for nothing, once something made it so.
   private void_by: string | null = null
   private crowded = false
   private press: Press | null = null
-  // What of its lift is still to be told.
   private untold: (() => void)[] = []
 
   constructor(
@@ -104,17 +91,13 @@ export class Finger {
   private get over(): Element {
     const held = this.page.pointers.get(this.id)
     if (held?.isConnected) return held
-    // What it was laid on may be gone: then it is over what that stood in.
     return this.around.find((one) => one.isConnected) ?? this.hand.document.body
   }
 
-  // The other fingers and pencils on the screen now.
   get beside(): Finger[] {
     return [...this.page.fingers].filter((one) => one !== this && one.kind !== 'mouse')
   }
 
-  // A touch with anything else on the screen is no press. A Pencil beside a resting palm, or a
-  // mouse beside a finger, can be taken either way.
   private together(): void {
     const others = [...this.page.fingers].filter((one) => one !== this)
     for (const one of others.length > 0 ? [this, ...others] : []) {
@@ -126,7 +109,6 @@ export class Finger {
   async down(): Promise<boolean> {
     const { hand, id, kind, at, page } = this
     const done = await hand.act(() => {
-      // What is late of an earlier lift comes before the next finger does.
       for (const one of page.lifts) one.told_all()
       this.state = 'down'
       this.primary = ![...page.fingers].some((one) => one.kind === kind)
@@ -158,7 +140,6 @@ export class Finger {
     return hand.act(() => {
       if (this.state !== 'down') return
       if (Math.hypot(to.x - this.at.x, to.y - this.at.y) > slip_px && kind !== 'mouse') {
-        // A finger that went on its way presses nothing where it is lifted.
         this.clicks = false
       }
       this.at = to
@@ -169,23 +150,19 @@ export class Finger {
     })
   }
 
-  // How far it is from what it was laid on: nothing while it is on it.
   private get off_px(): number {
     const { left, right, top, bottom } = this.target.getBoundingClientRect()
     const { x, y } = this.at
     return Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom))
   }
 
-  // What a person means by it, or null where that can be taken either way.
   private get due(): 0 | 1 | null {
-    // What a press does with a key held is each control's own affair.
     if (Object.values(this.hand.held).includes(true)) return null
     if (this.void_by !== null) return 0
     if (this.far_px >= away_px && this.off_px >= away_px) {
       this.void_by = 'a drag'
       return 0
     }
-    // On the drawing a Pencil writes, whatever stands there.
     if (this.kind === 'pen' && this.target.closest('.tl-canvas') !== null) return null
     const brief = this.now_ms - this.down_ms <= tap_ms_max
     return brief && !this.crowded && this.far_px <= still_px ? 1 : null
@@ -251,13 +228,11 @@ export class Finger {
   private touch_up(at_ms: number): void {
     const { hand, fault } = this
     if (!hand.told.touch(this, 'touchend', this.at, this.target, at_ms)) this.clicks = false
-    // A touch with others on the screen, or one that was broken off, is no press to the system.
     if (!this.clicks || this.void_by !== null || fault.click_ms === null) return
     if (fault.click_ms === 0) return this.click()
     this.later(Math.max(1, fault.click_ms - fault.touch_ms), () => this.click())
   }
 
-  // What a browser makes of a touch: a mouse that comes, presses and lifts.
   private click(): void {
     const { hand, page, at, target, kind } = this
     const { told } = hand
@@ -275,21 +250,16 @@ export class Finger {
     this.hand.told.mouse('mouseup', this.at, over, { button })
     if (button !== 0) this.hand.told.mouse('auxclick', this.at, over, { button })
     if (!this.clicks || !this.target.isConnected) return
-    // Lifted over something else, a mouse presses nothing, unless what it is on holds it.
     if (over === this.target && this.off_px > 0 && this.far_px >= away_px) return
-    // Something around it holds the mouse, and works by its moves, as days that are painted.
     if (over !== this.target && over.contains(this.target)) this.press?.excused()
     this.clicked(over)
   }
 
   private clicked(target: Element): void {
-    // A browser sends no click to what is switched off.
     if (!target.isConnected || this.page.closed || target.closest(':disabled') !== null) return
     this.page.taps.by_browser(this.press, () => this.hand.told.mouse('click', this.at, target))
   }
 
-  // The system takes the hand's place: a call, a swipe from the edge, a palm. Now and then it takes
-  // only the pointer: that the finger is lifted is still told, a while later.
   cancel(after_ms: number | null = null): Promise<boolean> {
     const { hand } = this
     return hand.act(() => {
@@ -308,7 +278,6 @@ export class Finger {
     })
   }
 
-  // Something happened while it was down, after which nobody would call it a press.
   broken(why: string): void {
     this.void_by = why
     this.clicks = false
@@ -319,7 +288,6 @@ export class Finger {
     this.page.fingers.delete(this)
   }
 
-  // The page went before it was lifted.
   lost(): void {
     this.press?.ends(null, 'lost')
     this.lifted()

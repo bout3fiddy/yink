@@ -64,7 +64,6 @@ test('a media file whose index commit was lost at power cut is kept at startup',
     const disk = disk_open(root)
     disk.picture_write(sha, bytes)
 
-    // A power cut loses the WAL commit while the fsynced blob and mirror survive.
     const db = sqlite_open(path.join(root, 'blobs.sqlite'))
     sqlite_write(db, () => {
       db.prepare('DELETE FROM media WHERE sha256 = ?').run(sha)

@@ -1,5 +1,3 @@
-// The room supplies the records and files it holds at the time of a write. Only a new
-// shape can be stamped. On an update or a delete the room can only keep or refuse it.
 import { assert } from './assert'
 import {
   picture_asset_id,
@@ -66,13 +64,8 @@ export type RecordDecision<T extends CanvasRuleRecord = CanvasRuleRecord> =
   | { readonly kind: 'stamped'; readonly record: T }
   | { readonly kind: 'refused' }
 
-// tldraw draws rich text with its own node and mark types. Its record schema checks only the
-// root, so a piece with no type, or a type nothing knows, passes validation and then throws
-// when a page renders it. Check the whole tree the way its renderer reads it: a text node's
-// content is ignored, and a falsy content or marks value is read as absent.
 type Json = Record<string, unknown>
 
-// What tldraw's own rich text schema can draw: the nodes and marks of its default extensions.
 const drawn_node_types = new Set([
   'doc', 'paragraph', 'text', 'heading', 'bulletList', 'orderedList', 'listItem',
   'taskList', 'taskItem', 'hardBreak',
@@ -109,7 +102,6 @@ function rich_text_drawable(value: unknown): boolean {
 
     const type = node.type
     if (typeof type !== 'string' || !drawn_node_types.has(type)) return false
-    // The renderer serializes the root's content, and has no serializer for a document below it.
     if (entry.serialized && type === 'doc') return false
 
     const marks = node.marks
@@ -124,7 +116,6 @@ function rich_text_drawable(value: unknown): boolean {
           const href = attrs !== null && typeof attrs === 'object'
             ? (attrs as Json).href
             : undefined
-          // tldraw's link renderer calls replace on a truthy href, so a number or object throws.
           if (href && typeof href !== 'string') return false
         }
       }
@@ -138,8 +129,6 @@ function rich_text_drawable(value: unknown): boolean {
     const content = node.content
     if (!content) continue
     if (!Array.isArray(content)) return false
-    // A hard break is a leaf on the page, so what it carries is parsed but never drawn. The
-    // root is the exception: the renderer serializes its content whatever its type.
     const serialized = visited_count === 1 ||
       (entry.serialized && type !== 'hardBreak' && type !== 'doc')
     for (const child of content) pending.push({ value: child, serialized })
@@ -167,8 +156,6 @@ export function guest_owns_shape(record: unknown, guest: GuestStamp): boolean {
   return shape_guest_stamp(record)?.id === guest.id
 }
 
-// An asset can be put back from its file alone. A shape needs both that file and the
-// corresponding asset already on this board, of the right kind.
 export function asset_own(record: CanvasRuleRecord, session: string, media: CanvasMedia): boolean {
   const hash = picture_hash_of(record.id)
   if (hash === null || record.typeName !== 'asset') return false
@@ -199,7 +186,6 @@ export function video_shown(hash: string, context: RecordAuthContext): VideoKept
   return canvas_video_asset_proper(record, context.session, video) ? video : null
 }
 
-// An asset stays while a shape shows it or a retained revision can put that shape back.
 export function record_stays(record: CanvasRuleRecord, session: string, kept: RecordKept): boolean {
   assert(session.length > 0, 'a canvas belongs to a board')
   assert(typeof record === 'object' && record !== null, 'a canvas holds records')
@@ -327,11 +313,9 @@ export function record_authorize<T extends CanvasRuleRecord>(
     case 'shape':
       break
     default:
-      // A drawing holds no user records or other unknown kinds.
       return refused
   }
 
-  // Only the stamp already on the board can confer ownership of a mark.
   if (guest !== null && prev !== null && !guest_owns_shape(prev, guest)) return refused
   if (next === null) return { kind: 'kept', record }
 

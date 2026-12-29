@@ -1,8 +1,4 @@
-// Talk along with drawing, as a page sends it while it is recorded (`src/client/talk_take.ts`): the
-// sound of each phrase in pieces, a second or so each, with the shapes drawn meanwhile.
-
 import type { LassoStroke, Piece } from '../../../shared/take'
-// The commands of agents name each other: the list of all of them is read first.
 import '../../agents/commands'
 import { uuid_v7 } from '../../agents/commands_canvas'
 import { pick } from '../../outside/chance'
@@ -24,9 +20,7 @@ export const takes_of = (world: World): Take[] => {
   takes_known.set(world, known)
   return known
 }
-// A board keeps its newest takes, so many of them.
 export const takes_kept = 8
-// All that were begun on each board, whoever sent them.
 const begun = new WeakMap<World, Map<string, Set<string>>>()
 
 export const take_rules: readonly Rule[] = [{
@@ -41,7 +35,6 @@ export const take_rules: readonly Rule[] = [{
   },
 }]
 
-// The strokes a phrase was drawn with, and which of its shapes each of them crossed.
 function strokes(prng: Prng, count: number): LassoStroke[] {
   return Array.from({ length: prng.between(1, 4) }, () => {
     const hits = Array.from({ length: count }, (_, at) => at).filter(() => prng.chance(0.4))
@@ -53,13 +46,11 @@ function strokes(prng: Prng, count: number): LassoStroke[] {
   })
 }
 
-// The pieces of one phrase: each says all that is known of it by then.
 function pieces_of(
   world: World, prng: Prng, pen: Pen, about: Pick<Piece, 'take' | 'page' | 'phrase'>,
   { ids, start_ms }: { ids: readonly string[]; start_ms: number },
 ): Piece[] {
   const count = prng.between(1, 5)
-  // Some phrases are drawn without a word.
   const silent = prng.chance(0.15)
   const lasso = ids.length > 0 && prng.chance(0.4) ? strokes(prng, ids.length) : undefined
   let end_ms = start_ms
@@ -67,7 +58,6 @@ function pieces_of(
     end_ms += prng.between(500, 1400)
     const last = piece === count - 1
     const drawn = last ? ids : ids.slice(0, Math.ceil(ids.length * piece / count))
-    // The last often holds no more sound.
     const quiet = silent || (last && piece > 0 && prng.chance(0.5))
     const sound = quiet ? '' : spoken(world, prng, pen.browser, pen.board,
       { first: piece === 0, most: 1500 }).toString('base64')
@@ -121,20 +111,17 @@ export async function talk_drawn(world: World, prng: Prng, pen: Pen): Promise<Ta
   return take.discarded || take.phrases.length === 0 ? null : take
 }
 
-// A page sends a piece again when no answer came, as it does not know whether it is kept.
 async function piece_sent(world: World, prng: Prng, pen: Pen, piece: Piece): Promise<boolean> {
   const send = () => pen.browser.ask(`${whiteboard}take/piece?session=${pen.board}`,
     { json: piece })
   const { server } = world
   let answer = await send()
   if ((!answer.ok && answer.status === 0) || prng.chance(0.05)) answer = await send()
-  // The board may have been started again meanwhile.
   const same = world.server === server && world.serving()
   if (same) world.works('send talk along with drawing', answer)
   return answer.ok
 }
 
-// What was said with the drawing is there, phrase by phrase, while it is among the newest.
 export async function takes_check(world: World): Promise<void> {
   const { sessions } = await boards_list(world.stage)
   const all = takes_of(world)

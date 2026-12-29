@@ -1,6 +1,3 @@
-// Work on more than one page of a board: something is written on each, the agent has a quiet time,
-// in which it makes a note of every page, and then it is asked about one after another.
-
 import { pick } from '../../outside/chance'
 import { Canvas, deeds } from '../../pen/drawing'
 import { settled } from '../../world/run'

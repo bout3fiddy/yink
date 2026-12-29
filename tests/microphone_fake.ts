@@ -1,7 +1,3 @@
-// A make-believe microphone for a page under test: a tone the test turns on and off, which
-// can be made slow to open, and which counts the tracks it has handed out that are still
-// live. Nothing is recorded from the machine.
-
 import { expect, type Page } from '@playwright/test'
 
 type Voice = {
@@ -13,14 +9,11 @@ type Voice = {
   dead: (on: boolean) => void
   mute: () => void
 
-  // How many of the microphones handed out next give nothing, though live.
   silent_next: number
 
-  // Those handed out so far give nothing from now on.
   deafen: () => void
   constraints: unknown[]
 
-  // Held here: Safari forgets what was set on one that nothing holds.
   devices: MediaDevices
   wake: () => Promise<void>
   live: () => number
@@ -34,7 +27,6 @@ export async function microphone_fake(page: Page) {
     const given: MediaStreamTrack[] = []
     const gates: GainNode[] = []
 
-    // An open microphone is never without sound: the room is there, far below a voice.
     const room = context.createGain()
     room.gain.value = 0.001
     tone.connect(room)
@@ -57,7 +49,6 @@ export async function microphone_fake(page: Page) {
       dead: (on) => {
         room.gain.value = on ? 0 : 0.001
       },
-      // As an iPad mutes what the page holds when something else takes the microphone.
       mute: () => {
         for (const track of given) Object.defineProperty(track, 'muted', { get: () => true })
       },
@@ -89,41 +80,33 @@ export async function microphone_fake(page: Page) {
 export const say = (page: Page, on: boolean) =>
   page.evaluate((loud) => (window as unknown as { voice: Voice }).voice.say(loud), on)
 
-// A microphone that is handed over and gives nothing, as one muted at the headphones.
 export const microphone_dead = (page: Page, on: boolean) =>
   page.evaluate((mute) => (window as unknown as { voice: Voice }).voice.dead(mute), on)
 
-// Every microphone handed out so far is muted by the device, though still live.
 export const microphone_muted = (page: Page) =>
   page.evaluate(() => (window as unknown as { voice: Voice }).voice.mute())
 
-// The next microphones handed out give nothing, as an iPad's do once another app has had its sound.
 export const microphones_silent = (page: Page, count: number) =>
   page.evaluate((n) => {
     ;(window as unknown as { voice: Voice }).voice.silent_next = n
   }, count)
 
-// The microphones in hand give nothing from now on, though live and not muted.
 export const microphones_deafen = (page: Page) =>
   page.evaluate(() => (window as unknown as { voice: Voice }).voice.deafen())
 
 export const microphones_asked = (page: Page) =>
   page.evaluate(() => (window as unknown as { voice: Voice }).voice.constraints)
 
-// After a press: the tone may sound. Not waited for, since it can take longer than a press.
 export const microphone_wake = (page: Page) =>
   page.evaluate(() => {
     void (window as unknown as { voice: Voice }).voice.wake()
   })
 
-// How long the make-believe microphone takes to open from now on.
 export const microphone_slow = (page: Page, open_ms: Voice['open_ms']) =>
   page.evaluate((ms) => {
     ;(window as unknown as { voice: Voice }).voice.open_ms = ms
   }, open_ms)
 
-// Hand over the actual tracks only after cancellation or a replacement.
-// Zero live tracks before a grant is no evidence that the page stopped it.
 export async function late_microphones_closed(page: Page) {
   const ids = await page.evaluate(() => {
     const { waiting } = (window as unknown as { voice: Voice }).voice
@@ -141,15 +124,12 @@ export async function late_microphones_closed(page: Page) {
     .toEqual(ids.map(() => ['ended']))
 }
 
-// Tracks handed out and not yet stopped, and how often the microphone has been asked for.
 export const microphone_state = (page: Page) =>
   page.evaluate(() => {
     const { live, asked } = (window as unknown as { voice: Voice }).voice
     return { live: live(), asked }
   })
 
-// Presses `press` and gives the milliseconds from the press coming down to `selector` being
-// on the page, measured in the page.
 export async function press_to_shown(page: Page, selector: string, press: () => Promise<void>) {
   await page.evaluate((shown) => {
     const timed = new Promise<number>((resolve) => {

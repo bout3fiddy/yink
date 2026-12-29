@@ -2,7 +2,6 @@ import path from 'node:path'
 import { expect, test } from './journey'
 import { answers, board_pad, chat_send, mine, protocol } from './whiteboard_board'
 
-// Private binding material must not enter a Playwright trace.
 test.use({ trace: 'off' })
 
 test('an open iPad stays in its tab and gets a reply from the replacement host', async ({

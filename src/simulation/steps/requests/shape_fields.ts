@@ -1,8 +1,3 @@
-// A guest writes in every field of a shape there is, one after another: words where a text may
-// stand, and a value of every class anywhere. What of it the board takes, everybody can still see
-// and read. When it goes along with something the guest suggests, the person is shown all of the
-// guest's words in it before an agent is.
-
 import { board_default_id } from '../../../shared/board_session'
 import { shape_as_guest } from '../../../shared/multiplayer'
 import { pick, shuffled } from '../../outside/chance'
@@ -32,17 +27,13 @@ const handed_ms = 6000
 const lines_max = 8
 const guests_tries = 3
 const open_ms_max = 5000
-// A board has room for so many shapes of guests.
 const left_max = 5
-// As many as go along with one suggestion, so that they are not too large together.
 const along_max = 6
 const suggestions_max = 4
 
-// Which field of which kind of shape was tried in the run, and how.
 type Trial = { readonly what: string; readonly record: RecordLike }
 const tried_of = new WeakMap<World, Set<string>>()
 
-// One shape of each type a hand can draw, as a guest's page would send it.
 function shapes_plain(world: World, prng: Prng, pen: Pen, line: Line): RecordLike[] {
   const words = () => world.words(prng, world.mark('shape', line.browser.person, line.board), 40, 0)
   const canvas = new Canvas(pen, prng, words, true)
@@ -56,7 +47,6 @@ function shapes_plain(world: World, prng: Prng, pen: Pen, line: Line): RecordLik
     shape_as_guest(shape as Parameters<typeof shape_as_guest>[0], line.own!) as RecordLike)
 }
 
-// What tldraw itself takes no more of is not sent: a board refuses all of that alike.
 function valid(pen: Pen, record: RecordLike): boolean {
   const { schema } = pen.store as unknown as
     { schema: { types: Record<string, { validate(record: unknown): unknown }> } }
@@ -70,8 +60,6 @@ function valid(pen: Pen, record: RecordLike): boolean {
 
 const place_name = ({ name }: Place) => /^\d+$/.test(name) ? '#' : name
 
-// Words where a text stands, in each form that a field may want: as an id, an address, a place in
-// an order, or after what stood there.
 const forms: readonly (readonly [string, (word: string, was: string) => string])[] = [
   ['the word', (word) => word], ['after it', (word, was) => `${was}${word}`],
   ['as an id', (word, was) => `${/^\w+:/.exec(was)?.[0] ?? 'shape:'}${word}`],
@@ -79,7 +67,6 @@ const forms: readonly (readonly [string, (word: string, was: string) => string])
   ['as a place', (word, was) => `${/^[a-zA-Z]\w*$/.test(was) ? was : 'a1'}${word}V`],
 ]
 
-// The shape once more, with one thing in it changed, and an id of its own.
 function copied(prng: Prng, shape: RecordLike, change: (copy: Holder) => void): RecordLike {
   const copy = structuredClone(shape) as Holder
   change(copy)
@@ -132,7 +119,6 @@ function value_trials(prng: Prng, shape: RecordLike): Trial[] {
   })))
 }
 
-// Sends them one by one: the board may close the line to whoever says something wrong.
 async function all_sent(
   world: World, prng: Prng, first: Line, trials: readonly Trial[],
 ): Promise<Line | null> {
@@ -151,7 +137,6 @@ async function all_sent(
   return line?.socket.readyState === 1 ? line : line_by(world, first.browser, first.board)
 }
 
-// Those of a shape's own fields first that were not tried in this run.
 function some_new(world: World, prng: Prng, pen: Pen, all: readonly Trial[]): Trial[] {
   const tried = tried_of.get(world) ?? new Set<string>()
   tried_of.set(world, tried)
@@ -172,7 +157,6 @@ type There = { readonly guest: Browser; readonly board: string; readonly line: L
 async function guest_there(world: World, prng: Prng): Promise<There | null> {
   const board_of_guest = ({ person }: Browser) => person.rights.at(-1)?.board ?? 'all'
   const there = () => guests_in(world).filter((one) => world.guest_ids.has(one))
-  // On the Scratch pad there are no agents to suggest anything to.
   for (let left = guests_tries; left > 0; left -= 1) {
     if (there().some((one) => board_of_guest(one) !== board_default_id)) break
     await guest_comes.run(world, prng)
@@ -192,7 +176,6 @@ async function guest_there(world: World, prng: Prng): Promise<There | null> {
   return { guest, board, line, pen, shapes: shapes_plain(world, prng, pen, line) }
 }
 
-// What the guest wrote goes along with what they suggest, and the person agrees to it.
 async function sent_along(world: World, prng: Prng, there: There, ids: string[]): Promise<number> {
   const { guest, board } = there
   const by = yours(world, prng)
@@ -248,7 +231,6 @@ const values_step: Step = {
     const last = await all_sent(world, prng, line, some)
     const now = pen.records()
     const taken = some.filter(({ record }) => now.has(record.id)).map(({ record }) => record.id)
-    // Everybody who looks at the board has them before them.
     await page_calm(world, prng, (page) => board_of(page) === board,
       () => Promise.resolve(`/s/${board}`))
     for (const path of ['whiteboard/native/scene', 'drawing.json', 'drawing.png']) {
@@ -257,7 +239,6 @@ const values_step: Step = {
     await settled(world, taken_ms)
     world.note(`values of every class in ${some.length} fields of shapes on ${board}: ${
       taken.length} taken`)
-    // Some are left as they are, for all that is done later.
     const left = prng.chance(0.3) ? left_max : 0
     if (last !== null) line_takes(world, last, shuffled(prng, taken).slice(left))
     await settled(world, taken_ms)

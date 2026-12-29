@@ -1,6 +1,3 @@
-// An app saved to a home screen had to be closed and opened again to take a newer build: a page
-// a hand was on stayed as it was, and said nothing (2026-12-25). The page's side, installed on a
-// page with a worker, as on an iPad (formal/KeptPage.tla).
 import { expect, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -45,8 +42,6 @@ function page_open() {
     touch: () => window.dispatchEvent(new Event('pointerdown')),
     tell: (board_page: string) =>
       workers.dispatchEvent(Object.assign(new Event('message'), { data: { board_page } })),
-    // The module keeps asking for the page installed last. One with no build of its own asks
-    // nothing, or a later test in this process would start a timer that outlives its page.
     close: () => {
       document.querySelector = () => null
       kept_page_install()
@@ -76,7 +71,6 @@ test('a page in use offers the newer build, saves first, and takes it on a press
     expect(shown()).toBe('ready')
     expect(page.reloads).toBe(0)
 
-    // A stroke the computer has not answered for: waited on, and a second press calls it off.
     held = true
     offer_take()
     expect(shown()).toBe('saving')
@@ -121,8 +115,6 @@ test('going from screen to screen does not put off asking after a newer build', 
   }
 })
 
-// Yink started anew 12 s after a page was opened: its line came back, the asking came too soon
-// after the opening's own, and Update showed only two minutes on (2026-12-26).
 test('a line found again soon after an opening still asks, once it may', () => {
   const { page, close } = page_open()
   const now = Date.now
@@ -147,7 +139,6 @@ test('a line found again soon after an opening still asks, once it may', () => {
     const waits = later.filter((one) => one.ms === 8_000)
     expect(waits.length).toBe(1)
 
-    // Lost again as its time comes, the line asks when it is back.
     Date.now = () => opened + 20_000
     line('meeting')
     waits[0]!.run()

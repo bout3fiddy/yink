@@ -1,7 +1,3 @@
-// The squared paper's lines lie wholly inside their tile. A line drawn across a tile's edge was
-// cut in half by it, and one a pixel wide drawn on a pixel's edge covered two halves: WebKit
-// painted either one way or the other from one paint to the next.
-
 import { expect, test } from 'bun:test'
 import { dot_gap_px, grid_major_every, grid_tile } from './dot_grid'
 

@@ -1,5 +1,3 @@
-// The site's boards went blank five seconds after they opened at tldraw-sync.com: its build gave
-// the demo page no licence key, and every check ran on loopback, where the canvas asks for none.
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'

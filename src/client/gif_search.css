@@ -1,6 +1,3 @@
-/* Find a GIF (gif_search.tsx): a small panel over the message box, as the attach menu is. The
-   field stays while what was found scrolls under it, and the panel keeps one height, so nothing
-   jumps as answers come. Over a screen keyboard it is no taller than the room left. */
 .gif-picker {
   flex: 0 0 var(--control);
   line-height: 0;
@@ -78,7 +75,6 @@
   font: var(--text-yours);
 }
 
-/* The field is cleared as any is, by its keys: the browser's own cross is not one of ours. */
 .gifs__field input::-webkit-search-cancel-button {
   display: none;
 }
@@ -169,7 +165,6 @@
   font: var(--text-small);
 }
 
-/* Giphy's mark, as it is given. */
 .gifs__giphy {
   display: block;
   flex: none;

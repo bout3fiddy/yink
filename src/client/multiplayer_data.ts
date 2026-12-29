@@ -1,6 +1,3 @@
-// Client-side data hooks and fetch helpers for board-scoped multiplayer.
-// Polls only while the multiplayer flag is on and the page is visible.
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { use_visit } from './visit'
 import { page_write, reply_unused } from './page_generation'
@@ -86,8 +83,6 @@ async function json_post<T>(
 }
 
 export function multiplayer_me(gone: AbortSignal, board: string | null = null) {
-  // A paired page may still be opening its direct line. Only a plain HTTP page
-  // needs to give this background slot back to other readers on a deadline.
   const signal = location.protocol === 'http:' ? signal_within(15_000, gone) : gone
   const query = board === null ? '' : `?session=${board}`
   return poll_fetch(`${path_multiplayer}/me${query}`, { cache: 'no-store', signal })
@@ -195,8 +190,6 @@ type Visit =
 
 function use_mp_poll(session: string, enabled: boolean) {
   const [state, set_state] = useState<BoardMultiplayerState>(empty_state)
-  // An action may finish after the person has left. Its refresh belongs to this
-  // visit only, even when the same board is opened again.
   const visit = useMemo<{ current: Visit }>(
     () => ({ current: { phase: 'absent' } }),
     [session, enabled],
@@ -230,7 +223,6 @@ function use_mp_poll(session: string, enabled: boolean) {
         revoked: false,
       })
     } catch {
-      // Quiet retry on next poll tick.
     } finally {
       if (visit.current === snapshot) visit.current = { phase: 'polling' }
     }
@@ -312,8 +304,6 @@ function use_mp_draft_actions(session: string, refresh: () => Promise<void>) {
   return { post_people, submit_draft, cancel_draft, decide_draft }
 }
 
-// A reissue leaves the current code visible until a replacement is ready.
-// Only the latest request may install a code, and ending the room retires it.
 type Invitation =
   | { phase: 'empty'; code: null }
   | { phase: 'issuing'; code: InviteInfo | null; request: symbol }

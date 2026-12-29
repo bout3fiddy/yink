@@ -1,11 +1,8 @@
-// Feature switches share the board's folder but never read its drawing.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 
-// Where the folders are: ~/tldraw-sync for the board's own data, and beside the data of any
-// other board. A test or a throwaway board never reaches the user's own folder.
 export function context_home(data: string, data_own: string, home_dir = os.homedir()): string {
   const own = path.resolve(data) === path.resolve(data_own)
   const home = own ? path.join(home_dir, 'tldraw-sync') : path.join(path.resolve(data), 'home')
@@ -37,7 +34,6 @@ export function temporary_remove(file: string): void {
 
 export function text_write(file: string, text: string): void {
   const temporary = `${file}.${process.pid}.tmp`
-  // Made anew, so that a link put under its name is not written through.
   temporary_remove(temporary)
   try {
     fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
@@ -157,9 +153,6 @@ export function private_file_read(file: string, bytes_max: number): string {
   }
 }
 
-// The text of an ordinary file of its own with a single name, as a build folder holds it: a link,
-// a second name or a pipe at the name is refused rather than read through, and one that is missing
-// is null. The read is bounded by bytes_max.
 export function build_file_read(file: string, bytes_max: number): string | null {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false })
   if (stat === undefined) return null
@@ -169,8 +162,6 @@ export function build_file_read(file: string, bytes_max: number): string | null 
   return text
 }
 
-// A board's folder, and pages/ in it, are never links: an agent kept to the folder can put one in
-// their place, and the host would write where it leads.
 export function folder_check(folder: string): void {
   const stat = fs.lstatSync(folder)
   if (!stat.isDirectory()) throw new Error(`${folder} is a link, not a folder`)
@@ -183,17 +174,12 @@ export function folder_check(folder: string): void {
   }
 }
 
-// A build folder is a real folder of its own, never a link: a build folder placed under a link
-// leads elsewhere, and the files in it would be read and replaced there. Its parents are the
-// owner's own layout, as folder_check leaves them, and are not looked into.
 export function folder_real(folder: string): void {
   assert(path.isAbsolute(folder), 'a real folder has a definite place')
   const stat = fs.lstatSync(folder, { throwIfNoEntry: false })
   if (stat !== undefined && !stat.isDirectory()) throw new Error(`${folder} is not a folder`)
 }
 
-// An open folder's own path, which stays with it when a link is put in its place: macOS has one by
-// its number, Linux by the open file. A disk without one is written by name.
 export function folder_held(fd: number, folder: string): string {
   const { dev, ino } = fs.fstatSync(fd)
   const held = process.platform === 'darwin' ? `/.vol/${dev}/${ino}` : `/proc/self/fd/${fd}`
@@ -243,14 +229,10 @@ function folder_open<T>(
   }
 }
 
-// Gives `use` the last of `folders`, each inside the one before, by a path that stays with it. They
-// are held open meanwhile, so an agent cannot put a link in their place once they are checked.
 export function folder_use<T>(folders: readonly string[], use: (held: string) => T): T {
   return folder_open(folders, false, use)
 }
 
-// Like folder_use, creating each inner folder inside the held parent when missing, so no link in
-// their path is followed while creating or opening them.
 export function folder_make<T>(folders: readonly string[], use: (held: string) => T): T {
   return folder_open(folders, true, use)
 }
@@ -259,7 +241,6 @@ export function folder_use_outer<T>(folders: readonly string[], use: (held: stri
   return folder_open(folders, false, use, true)
 }
 
-// Writes a file of a board's folder, as the host does while the agent works there.
 export function board_write(folder: string, file: string, text: string): void {
   assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
   const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)

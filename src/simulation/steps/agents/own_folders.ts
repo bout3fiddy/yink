@@ -1,7 +1,3 @@
-// Each folder that Yink's programs use outside of its private data, and each above it, is in turn a
-// link to a folder of the person's (agents/own_folders.ts). Then those who used it do the same
-// again: the commands are given once more, and the board is asked what it tells of its boards.
-
 import path from 'node:path'
 import { command_start } from '../../agents/command_checks'
 import { given_before, given_kinds, type Gave } from '../../agents/commands_given'
@@ -18,12 +14,10 @@ const places_max = 14
 const commands_max = 3
 const board_id = /[0-9a-f]{16}/
 
-// A place without what is of one time only.
 const kind_of = (world: World, place: string): string =>
   place.replace(`${world.mac.env.TMPDIR!}`, 'tmp/').replace(`${world.mac.home}/`, '')
     .replace(/[^/]*\(([0-9a-f]{16})\)/g, '#').replace(/[0-9a-f-]{12,}|\d+/g, '#')
 
-// Those folders and all above them, one of each kind.
 function places_of(world: World, prng: Prng): Map<string, string> {
   const kinds = new Map<string, string>()
   for (const folder of shuffled(prng, [...folders_used(world).keys()])) {
@@ -35,7 +29,6 @@ function places_of(world: World, prng: Prng): Map<string, string> {
   return kinds
 }
 
-// The commands that used what is in a place, one of each kind, the last first.
 function users_of(world: World, place: string): Gave[] {
   const pids = new Set([...folders_used(world)].flatMap(([folder, { by }]) =>
     folder === place || folder.startsWith(`${place}/`) ? [...by] : []))
@@ -66,7 +59,6 @@ async function again(world: World, prng: Prng, place: string): Promise<Map<strin
   return said
 }
 
-// What was above it when it was used may be gone since, or be a file.
 function is_folder({ mac: { files } }: World, place: string): boolean {
   try {
     return files.find_quietly(place, 0, 'look', false)?.node?.kind === 'folder'
@@ -76,7 +68,6 @@ function is_folder({ mac: { files } }: World, place: string): boolean {
 }
 
 async function own_folders(world: World, prng: Prng): Promise<void> {
-  // Otherwise others put something there meanwhile, that is gone when the folder is back.
   if (!world.calm) return
   await awake(world)
   if (!world.serving()) return

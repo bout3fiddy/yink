@@ -1,7 +1,3 @@
-// The sound of scripts. Goal: nothing is heard before a press, a tone is one bounded
-// oscillator that ends by itself, a script holds a bounded number, and stopping a script
-// silences it at once. Method: a browser's audio that only records what is asked of it.
-
 import { expect, test } from 'bun:test'
 import { script_tones_max, type Tone } from '../shared/board_script'
 import { session_say, Tones, type Audio } from './script_tones'
@@ -72,8 +68,6 @@ test('nothing sounds, and no audio exists, before a press', async () => {
   expect(tones.play('a', tone())).toBe(false)
   expect(made).toBe(0)
 
-  // A press makes the audio and asks the browser to be heard. What that press set off is
-  // taken while the browser wakes, and sounds as it does.
   let woken = () => {}
   fake.audio.resume = () => {
     fake.calls.push(['resume'])
@@ -84,13 +78,10 @@ test('nothing sounds, and no audio exists, before a press', async () => {
   expect(made).toBe(1)
   expect(fake.calls.filter(([name]) => name === 'resume')).toHaveLength(1)
 
-  // Sounding over an iPad's silent mode is said by a tone, and not by the press: a script
-  // that makes no sound leaves the person's music playing.
   expect(session.type).toBe('auto')
   expect(tones.play('a', tone())).toBe(true)
   expect(session.type).toBe('playback')
 
-  // The browser did not wake: with no press pending, a silent page takes no tone.
   woken()
   await Promise.resolve()
   expect(tones.play('a', tone())).toBe(false)
@@ -99,14 +90,11 @@ test('nothing sounds, and no audio exists, before a press', async () => {
   fake.audio.state = 'running'
   expect(tones.play('a', tone())).toBe(true)
 
-  // Regression: the page went on saying it plays sound after the last tone, and an iPad
-  // gives such a page no microphone. It is taken back when the last tone ends or is hushed.
   fake.oscillators[0]!.onended?.()
   expect(session.type).toBe('playback')
   tones.hush('a')
   expect(session.type).toBe('auto')
 
-  // A recording being made has said its own: a tone neither changes that nor takes it back.
   session.type = 'play-and-record'
   expect(tones.play('a', tone())).toBe(true)
   tones.hush('a')
@@ -131,7 +119,6 @@ test('a tone is one oscillator that rises, holds, falls and ends by itself', () 
   ])
   expect(tones.held('a')).toBe(1)
 
-  // Ended, it is let go: a long-running script holds only what still sounds or waits.
   fake.oscillators[0]!.onended!()
   expect(tones.held('a')).toBe(0)
 })

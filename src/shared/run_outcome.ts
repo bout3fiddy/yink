@@ -1,10 +1,3 @@
-// How a piece of agent work ended, in one record: derived from a request that has ended, never
-// kept beside it as a second copy. The request's own fields (state, stopped, interrupted, its
-// message) stay as they are; this reads them. See formal/Workflows.md.
-//
-// Interrupted counts as failed: stopped means a person chose to end it. An interruption is the
-// host's loss, and the work did not finish. Neither starts what follows a workflow.
-
 import { assert } from './assert'
 import {
   event_state_terminal,
@@ -19,7 +12,6 @@ import {
 export const run_outcomes = ['done', 'failed', 'stopped'] as const
 export type RunOutcomeKind = (typeof run_outcomes)[number]
 
-// The output a run passes on: the answer's first characters. Its newest steps are its log.
 export const run_output_code_points_max = 1000
 export const run_steps_max = 12
 export const run_title_code_points_max = 80
@@ -53,7 +45,6 @@ export function clipped(text: string, max: number): string {
   return cut
 }
 
-// `now_ms` stands for when it ended where the journal kept no time: an interruption keeps none.
 export function run_outcome_of(event: BoardEvent, now_ms: number): RunOutcome | null {
   assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'an end is placed in time')
   const outcome = run_outcome_kind(event)

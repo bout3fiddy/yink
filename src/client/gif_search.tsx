@@ -1,9 +1,3 @@
-// Find a GIF: a button in the message box and a small panel over it, with a field and what Giphy
-// has for its words, moving, two across. A press on one puts it in the message, and the panel
-// goes. The computer asks Giphy, with the person's own key; the first time, the panel asks for
-// that key instead. Only the newest words are ever answered, and nothing once it is put away
-// (formal/Gifs.tla).
-
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Gif } from '@phosphor-icons/react/dist/csr/Gif'
 import { assert } from '../shared/assert'
@@ -23,13 +17,11 @@ import './gif_search.css'
 
 const key_page = 'https://developers.giphy.com/dashboard/'
 
-// Words still being typed are not asked for: the free key has a hundred searches an hour.
 const typed_ms = 450
 const ask_ms = 15_000
 const failed = 'Giphy did not answer. Try again.'
 const missing = 'That one did not come. Try another.'
 
-// A tall GIF shows its middle in the panel, no taller than this for its width.
 const tall_max = 1.25
 
 type Found =
@@ -39,7 +31,6 @@ type Found =
 
 const size = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0
 
-// What the computer found, checked: anything else reads as no answer.
 export function gifs_read(value: unknown): GifFound[] | null {
   const found = (value as { found?: unknown } | null)?.found
 
@@ -76,7 +67,6 @@ async function search(words: string, gone: AbortSignal): Promise<Found> {
   }
 }
 
-// Two columns, each GIF under the shorter one so far, in the order found.
 export function gif_columns(gifs: readonly GifFound[]): [GifFound[], GifFound[]] {
   const columns: [GifFound[], GifFound[]] = [[], []]
   const tall = [0, 0]
@@ -94,15 +84,12 @@ export function gif_columns(gifs: readonly GifFound[]): [GifFound[], GifFound[]]
 type PickerProps = {
   disabled: boolean
 
-  // Puts the GIF in the message, as it shows here. False when this one cannot be.
   take: (image: HTMLImageElement, giphy: GifGiphy) => Promise<boolean>
 
-  // Whether words were being written as the panel opened, and how the keyboard goes back there.
   editing: MutableRefObject<boolean>
   focus_return: (root: HTMLElement | null, editing: boolean) => void
 }
 
-// The button in the message box, and the panel it opens over it. The same button shuts it.
 export function GifPicker({ disabled, take, editing, focus_return }: PickerProps) {
   const [open, open_set] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -155,7 +142,6 @@ function Search({ take, close }: SearchProps) {
   const [keyed, keyed_set] = useState(0)
   const asked = words.trim()
   useEffect(() => {
-    // Words typed since, or the panel put away, end this question: its answer is never shown.
     const gone = new AbortController()
     const ask = async () => {
       asking_set(true)
@@ -184,8 +170,6 @@ function Search({ take, close }: SearchProps) {
           {asking && found !== null ? <Spinner /> : icon_search}
           <input
             type="search"
-            // With a mouse there are keys to type with; a finger would only raise the keyboard
-            // over what is liked now.
             autoFocus={matchMedia('(pointer: fine)').matches}
             enterKeyHint="search"
             autoComplete="off"
@@ -207,7 +191,6 @@ function Search({ take, close }: SearchProps) {
   )
 }
 
-// What stands where the GIFs will be: that they are on their way, that there are none, or why.
 function Nothing({ found }: { found: Found | null }) {
   if (found === null) {
     return (
@@ -241,7 +224,6 @@ function Tiles({ searched, gifs, take }: TilesProps) {
   const taking = useRef(false)
   const columns = useMemo(() => gif_columns(gifs), [gifs])
   const press = async ({ id, title }: GifFound, image: HTMLImageElement | null) => {
-    // One press takes one GIF: a second waits for nothing, as the panel is on its way out.
     if (taking.current || image === null) return
 
     taking.current = true

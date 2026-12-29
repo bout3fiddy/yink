@@ -1,7 +1,3 @@
-// The list of pages draws a picture of each page while it is open: those in view first, then the
-// rest in the list's order, and nothing more once it closes. Drawing ten pages in a row held a
-// phone's list for five seconds while it was in use.
-
 import { expect, test } from 'bun:test'
 import {
   atom,
@@ -18,7 +14,6 @@ import { export_lane } from './export_lane'
 import { PageThumbs } from './page_thumbs'
 import type { PageShotsIO } from './page_shots'
 
-// A stand-in for the editor: one shape per page by default, pictures drawn when released.
 function editor_fake(
   pages: string[],
   children = (page: string) => [`shape:${page}`],
@@ -63,7 +58,6 @@ function editor_fake(
   return { editor: editor as unknown as Editor, drawn, signals, hold, release, edit }
 }
 
-// Each cold shape takes three milliseconds. The editor keeps the bounds once measured.
 function slow_page(ids: () => string[]) {
   const pages = ['page:a']
   let time_ms = 0
@@ -80,7 +74,6 @@ function slow_page(ids: () => string[]) {
 
 const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-// Lets every picture in hand finish and each turn between pictures pass.
 async function turns() {
   for (let n = 0; n < 10; n++) await turn()
 }
@@ -182,7 +175,6 @@ test('drawing stops as the list closes, and goes on from there when it opens aga
   expect(board.drawn).toEqual(newest_first)
   close_again()
 
-  // Every picture is kept: opening the list once more draws nothing.
   const close_last = thumbs.open(newest_first)
   await turns()
   expect(board.drawn).toEqual(newest_first)

@@ -1,9 +1,3 @@
-// `yink telemetry-summary`: what the person's taps say of the last days, read from the files the
-// board keeps (server/telemetry_store.ts) without asking the board, so it reads while the board
-// is down too. For an agent looking for where the app is in the person's way: where they are and
-// for how long, what they press most, what they press again and again, where they go back and
-// forth, and how long Home takes to show its data.
-
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import type { TelemetryRecord } from '../shared/telemetry'
@@ -18,14 +12,11 @@ import { file_text_read, folder_use } from './context_files'
 import type { Options } from './commands'
 import { failure, success, type Outcome } from './output'
 
-// Taps on one control this close together are tapped again: the first did not seem to work.
 const again_ms_max = 4000
 const again_count_min = 3
 
-// Gone somewhere and straight back this soon: back and forth.
 const back_ms_max = 15_000
 
-// A Home slower than this to show its data is slow.
 const slow_load_ms = 2000
 const listed_max = 15
 
@@ -74,7 +65,6 @@ const control_of = (record: TelemetryRecord) =>
   `${record.sheet ? `${record.scr}+${record.sheet}` : record.scr} · ` +
   `${record.name || record.comp || '?'} (${record.kind ?? '?'})`
 
-// Taps of one control, one after another in one sitting, close together.
 function tapped_again(taps: readonly TelemetryRecord[]): Map<string, number> {
   const again = new Map<string, number>()
   let run: TelemetryRecord[] = []
@@ -97,8 +87,6 @@ function tapped_again(taps: readonly TelemetryRecord[]): Map<string, number> {
   return again
 }
 
-// A screen left for another and come back to soon after, in one sitting: neither the app's
-// opening nor its being put away counts.
 function went_back(screens: readonly TelemetryRecord[]): Map<string, number> {
   const back = new Map<string, number>()
   const passed = new Set(['opened', 'away'])
@@ -189,7 +177,6 @@ export function telemetry_summarize(days: readonly string[], records: TelemetryR
   }
 }
 
-// The records of the days asked for, the newest day last. A line that is not a record is passed by.
 export function telemetry_read(directory: string, days: readonly string[]): TelemetryRecord[] {
   assert(path.isAbsolute(directory), 'telemetry is read from a definite place')
   const records: TelemetryRecord[] = []
@@ -211,7 +198,6 @@ export function telemetry_read(directory: string, days: readonly string[]): Tele
               records.push({ ...value, page: value.page ?? '', scr: value.scr ?? '' })
             }
           } catch {
-            // A line cut short by a full disk, or the empty one after the last.
           }
         }
       }
@@ -235,7 +221,6 @@ export function days_back(now_ms: number, count_days: number): string[] {
 const hours_said = (hours: readonly number[]) =>
   hours.map((n, hour) => `${hour}h ${n}`).filter((said) => !said.endsWith(' 0')).join(', ')
 
-// A count of one wears its noun in the singular: `1 record`, not `1 records`.
 const counted = (given: number, word: string) => `${given} ${word}${given === 1 ? '' : 's'}`
 
 function said(summary: Summary, directory: string): string {

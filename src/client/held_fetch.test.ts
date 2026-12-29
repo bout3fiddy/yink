@@ -23,7 +23,6 @@ import {
   type HeldWire,
 } from './held_fetch'
 
-// The browser's end of a held connection, as a test holds it.
 class Wire implements HeldWire {
   readyState = 0
   onopen: HeldWire['onopen'] = null
@@ -95,13 +94,11 @@ test('asking again on return cannot cancel the deadline for a silent connection'
     wake()
     expect(old.said.at(-1)).toEqual({ ping: true })
 
-    // Chat has its own return listener. Between giving up the old question and
-    // asking again, the ping is all that waits on this connection.
     gone.abort()
     await expect(before).rejects.toHaveProperty('name', 'AbortError')
     expect(held.waiting).toBe(0)
     jest.advanceTimersByTime(held_alive_ms - 1)
-    wake() // The network also came back. A second event must not extend the wait.
+    wake()
     const next = held.fetch(chat)
     await Promise.resolve()
     expect(old.said.at(-1)).toEqual({ ask: 2, path: chat })
@@ -252,7 +249,6 @@ test('a board with no held connection is asked plainly, and tried again less oft
   await settle()
   expect(wires).toHaveLength(2)
 
-  // Refused again, it is tried again after twice as long.
   wires[1]!.onerror?.(new Event('error'))
   await settle()
   clock.now_ms += held_plain_ms
@@ -281,7 +277,6 @@ test('the questions of a connection that closes are asked again on the next', as
   wires[1]!.answer(2, 200, '{"items":null}')
   expect(await (await asked).json()).toEqual({ items: null })
 
-  // One that hardly lasted is no way to ask: its questions, and the next, go plainly.
   const again = held.fetch(follow)
   await settle()
   wires[1]!.end()
@@ -292,7 +287,6 @@ test('the questions of a connection that closes are asked again on the next', as
 test('a connection let go as it opens: asked plainly, and tried less often', async () => {
   const { held, wires, plain, clock } = page()
 
-  // Refused as it opens, as a device with as many as it may keep is: asked plainly at once.
   const asked = held.fetch(chat)
   await settle()
   wires[0]!.open()
@@ -300,7 +294,6 @@ test('a connection let go as it opens: asked plainly, and tried less often', asy
   wires[0]!.end()
   expect(await (await asked).json()).toEqual({ plain: true })
 
-  // Tried again later, refused again: the wait after it is twice as long, not begun again.
   clock.now_ms += held_plain_ms
   void held.fetch(follow)
   await settle()
@@ -320,9 +313,6 @@ test('a connection let go as it opens: asked plainly, and tried less often', asy
   expect(plain.length).toBeGreaterThanOrEqual(3)
 })
 
-// Over https a page reaches its computer by the handshake server, Tailscale's front or its own
-// direct line, each of which carries many requests at once on one connection: there are no six
-// to run out of, and the handshake server's own bounds on what it carries stay whole.
 test('only a page at a plain http address keeps a held connection', () => {
   expect(held_href({ protocol: 'http:', host: '192.168.1.20:7357' })).toBe(
     'ws://192.168.1.20:7357/api/held',
@@ -332,8 +322,6 @@ test('only a page at a plain http address keeps a held connection', () => {
   expect(held_href({ protocol: 'file:', host: '' })).toBeNull()
 })
 
-// Exercise the registry itself. Every new held route must pass the board lifetime
-// checks unless it follows the person between boards.
 const everywhere = [path_follow, path_todos, path_sessions, path_latest, path_workflows]
 const routes = held_paths.map((path) => {
   const across_boards = everywhere.includes(path)
@@ -384,8 +372,6 @@ test('plain and paired reads end at the turn and Home can open any chat', async 
   expect((await reads.read(chat, {}, answer)).ok).toBe(true)
 })
 
-// Exercise the public paired path. The browser reports headers before a body finishes.
-// A board change must spare global subscriptions. A caller can stop either kind.
 for (const { path, url, across_boards } of routes) {
   for (const end of across_boards ? ['caller'] : ['turn', 'caller']) {
     test(path + ' can stop after headers on ' + end, async () => {

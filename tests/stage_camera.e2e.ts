@@ -1,4 +1,3 @@
-// Both screens edit. Following a page must never take ownership of the other camera.
 import { expect, test, type Page } from './journey'
 import { marker_write } from './native_marker'
 import { expect_framed, fit_drawing } from './one_canvas'
@@ -43,7 +42,6 @@ test('desktop and iPad exchange ink without moving each other’s camera', async
     const id = marker_write(root, bound, 'Far edge', 6000)
     const marker = mac.locator(`.surface [data-shape-id="${id}"]`)
     await expect(marker).toHaveCount(1)
-    // The exported image covers the document regardless of the viewport.
     const picture = await mac.request.get(origin + '/api/drawing.png?session=' + session)
     expect(picture.headers()['content-type']).toBe('image/png')
     expect(await camera(mac)).toBe(here)

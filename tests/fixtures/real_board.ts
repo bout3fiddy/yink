@@ -1,14 +1,9 @@
-// A board shaped like the person's own large boards, made up from nothing of theirs: the same
-// numbers of pages, shapes of each kind and lengths of text, so the same size (about 1.2 MB as
-// the board sends it) and the same ratio deflated (about seven to one). The words are drawn
-// from a small list by a fixed seed, so every run gets the same board.
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import type { TLPage, TLRecord } from '@tldraw/tlschema'
 import { index_key } from '../../src/server/canvas_records'
 import { scene_records } from '../../src/server/scene_records'
 import type { SceneElement } from '../../src/shared/scene_types'
 
-// Shapes on each page, oldest first. The newest, which a device opens, is a middling one.
 const page_shapes = [680, 380, 260, 210, 140, 90, 60, 45, 25, 250]
 
 const words = (
@@ -24,7 +19,6 @@ const words = (
   'model price market team goal week cost risk scope vision product search sync camera voice'
 ).split(' ')
 
-// A small fixed generator: the same seed gives the same board.
 function random_from(seed: number) {
   let state = seed >>> 0
   return () => {
@@ -41,14 +35,12 @@ type Random = () => number
 function sentence(random: Random, count: number): string {
   const said: string[] = []
   for (let i = 0; i < count; i++) {
-    // Common words far more often than rare ones, as in writing.
     said.push(words[Math.floor(words.length * random() ** 2.2)]!)
   }
   const text = said.join(' ')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-// Most labels are a few words; one in eight is a paragraph.
 function label(random: Random): string {
   if (random() < 0.125) return sentence(random, 30 + Math.floor(random() * 70)) + '.'
   return sentence(random, 2 + Math.floor(random() * 12))
@@ -58,12 +50,10 @@ const common = { rotation: 0, opacity: 1, visible_when: [], on_tap: null, parent
 
 const id_letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 
-// As tldraw names a shape: twenty-one letters by chance.
 function id_random(random: Random): string {
   return Array.from({ length: 21 }, () => id_letters[Math.floor(random() * 62)]).join('')
 }
 
-// Where a person drops a shape: on the grid, or anywhere to the full precision of a pointer.
 const at = (random: Random, cell: number) =>
   random() < 0.5 ? cell + Math.round(random() * 4) * 10 : cell + random() * 40
 
@@ -128,7 +118,6 @@ function element(name: string, random: Random, p: number, i: number): SceneEleme
   }
 }
 
-// Arrows join some of the boxes on a page, as diagrams do.
 function arrows(name: string, random: Random, p: number, placed: SceneElement[]) {
   const boxes = placed.filter((shape) => shape.type === 'geo')
   const made: SceneElement[] = []
@@ -156,8 +145,6 @@ function arrows(name: string, random: Random, p: number, placed: SceneElement[])
 
 export const real_pages = page_shapes.length
 
-// The board's records, as a board keeps them. Shape 0 of the newest page is a text reading
-// `Field notes <page>`, which a test looks for once the board is drawn.
 export function real_board_records(name: string): TLRecord[] {
   const random = random_from(1_201_000)
   const records: TLRecord[] = [DocumentRecordType.create({ id: TLDOCUMENT_ID })]
@@ -179,7 +166,6 @@ export function real_board_records(name: string): TLRecord[] {
   return records
 }
 
-// The board as its file holds it.
 export function real_board_payload(name: string): string {
   return JSON.stringify({
     clock: 1,

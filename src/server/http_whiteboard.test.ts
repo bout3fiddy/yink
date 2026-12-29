@@ -7,7 +7,6 @@ import { whiteboard_route } from './http_whiteboard'
 const key = '2'.repeat(64)
 const request_id = '00000000-0000-7000-8000-000000000001'
 
-// A Send whose bytes are still on their way, finished when the test calls `finish`.
 function slow_send(registry: BoardRegistry, session: string) {
   const payload = JSON.stringify({
     kind: 'sketch_notify', request_id, include_sketch: false, text: 'Hold on.',

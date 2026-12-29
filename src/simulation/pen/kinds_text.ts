@@ -1,12 +1,6 @@
-// What stands in Yink's own kinds of shapes as text: questions to a feed, scripts, sketches and
-// live components, as an agent writes them by what `yink whiteboard-edit --help` and
-// `yink feed-query --help` say.
-
 import type { PlotForm, WidgetKind } from '../../shared/data_feed'
 
-// The feed every run has (`agents/install.ts`): what was spent, on what and on which day.
 export const feed = 'spending'
-// What a person chose on their screen narrows most of these.
 const where = "WHERE coalesce(:day, '') IN ('', day) ORDER BY rowid LIMIT 40"
 const taps = "'day' AS set_key, day AS set_val"
 const goes = `${taps}, 'more' AS go_view`
@@ -61,8 +55,6 @@ export const stone_rows = [`SELECT what AS label, usd AS sub, usd / 20 AS heat, 
 
 export const choices_sql = 'SELECT DISTINCT day AS value, day AS label, 0 AS disabled FROM spent'
 
-// Each does one or two of the things a script can (`script_api` in src/shared/board_script.ts).
-// The parts it is about are found by the names in their meta.
 const named = (name: string) => `shapes.find((s) => s.meta.name === '${name}')`
 export const scripts: readonly string[] = [
   `let taps = 0

@@ -1,6 +1,3 @@
-// What a due time decides (formal/Schedule.tla): one run per due time, a time missed while the
-// host was off runs once, and a full workflow only moves on.
-
 import { expect, test } from 'bun:test'
 import { day_ms, schedule_after } from './workflow_schedule'
 import { schedule_fire } from './workflow_runs'
@@ -93,7 +90,6 @@ test('one switched off decides nothing; one outside its window only moves on', (
   const first = schedule_fire(daily(true, '2026-12-14', '2026-12-14'), monday_9, ids, () => 0)
   expect(first.decided.length).toBe(1)
 
-  // Its last day over, a time missed on it runs nothing.
   const late = schedule_fire(daily(true, null, '2026-12-14'), monday_9 + day_ms, ids, () => 0)
   expect(late.decided).toEqual([])
 })

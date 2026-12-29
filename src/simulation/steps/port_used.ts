@@ -1,6 +1,3 @@
-// Yink is stopped, and another program of the person's takes the port it had, as a server of
-// another project does. Yink says so. Once the other program is gone, Yink is where it was.
-
 import type { Owner } from '../outside/clock'
 import type { Program } from '../outside/program'
 import type { Prng } from '../prng'
@@ -46,7 +43,6 @@ export const port_used: Step = {
     if (!world.serving() && !world.network.port_taken(world.mac.host, port)) {
       const ends = other_serves(world)
       world.heals.push(ends)
-      // Another step may have the board started meanwhile, as after a power cut: that is not tried.
       const starts = ({ name, parent }: Program) => name === 'board' && parent === null && ends()
       world.starting.add(starts)
       await started_beside(world, prng)

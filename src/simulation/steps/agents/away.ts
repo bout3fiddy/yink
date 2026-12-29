@@ -1,6 +1,3 @@
-// The person goes away and leaves the computer on: every page is closed or its device put aside,
-// and hours pass. Agents nobody needs may go then, and are to be back when they are asked.
-
 import { ledger_of } from '../../agents/ledger'
 import { woken_of } from '../../agents/receiver'
 import { pick, pick_weighted } from '../../outside/chance'
@@ -28,7 +25,6 @@ export function pages_left(world: World, away_ms: number): void {
   }
 }
 
-// The boards with agents that are there or asleep, and take what they are asked.
 async function boards_staffed(world: World): Promise<string[]> {
   const ids = new Set([...ledger_of(world).agents.values()].filter((agent) =>
     agent.ended_ms === null && !woken_of(world).has(agent)).map(({ board }) => board))
@@ -47,7 +43,6 @@ export async function asked_again(world: World, prng: Prng): Promise<void> {
 const away: Step = {
   name: 'the person is away for hours', weight: 0.7, calm: true,
   run: async (world, prng) => {
-    // Each hour takes long to run, so few are of days. A computer that sleeps is another step's.
     const most = world.calm ? 1.5 : pick_weighted(prng, [[3, 20], [8, 3], [60, 1]])
     const away_ms = prng.between(0.6 * hour_ms, most * hour_ms)
     world.note(`the person is away for ${(away_ms / hour_ms).toFixed(1)} hours`)

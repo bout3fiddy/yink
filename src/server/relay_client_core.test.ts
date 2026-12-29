@@ -20,9 +20,6 @@ const visit = (path: string) => ({
 const to_mac = (actions: HandshakeAction[]) =>
   actions.flatMap((a) => (a.kind === 'mac' ? [a.bytes] : []))
 
-// An older handshake server without epochs numbers streams from one again after sleep: the request
-// the Mac is still answering gives way to a new request of the same number; the line stays.
-// An epoch-advancing handshake server keeps post-sleep requests disjoint so both remain in flight.
 test('a request after the handshake server sleeps replaces the one of its number', () => {
   const mac = new RelayClientCore()
   const first_req = frame_encode({

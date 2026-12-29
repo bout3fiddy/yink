@@ -11,8 +11,6 @@ import { button_taps } from './contacts'
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 type Props = { editor: Editor; session: string; finish: (crop?: CropDraft) => void }
 
-// Address only the part of the surface inside the visual viewport. A camera, drawer or keyboard
-// change invalidates screen coordinates, including an export still resolving for the old box.
 export function CropDialog(props: Props) {
   const { editor } = props
   const surface = editor.getContainer().closest<HTMLElement>('.surface')!

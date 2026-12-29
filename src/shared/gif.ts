@@ -1,22 +1,14 @@
-// A GIF, read frame by frame: a browser plays one, but not every browser says what is in it. Only
-// what is needed to show its motion is read: its size, how long each frame stands, and the pixels
-// of the few frames asked for. The file is not trusted: its size, its frames and the work of
-// reading it are bounded, and one that ends early is what came before.
-
 import { assert } from './assert'
 
 export const gif_bytes_max = 16 * 1024 * 1024
 export const gif_pixels_max = 4_000_000
 export const gif_frames_max = 2_000
 
-// All the pixels drawn on the way to its last frame: a second or two of work on a phone.
 export const gif_work_max = 600_000_000
 
-// Browsers show a frame said to last less than this for a tenth of a second.
 const frame_ms_min = 20
 const frame_ms_default = 100
 
-// Codes are at most twelve bits long.
 const codes_max = 4096
 
 type Frame = {
@@ -30,7 +22,6 @@ type Frame = {
   readonly interlaced: boolean
   readonly colours: Uint8Array
 
-  // Where its pixels start, at the byte that gives the size of the first code.
   readonly at: number
 }
 
@@ -40,11 +31,9 @@ export type Gif = {
   readonly frames: readonly Frame[]
   readonly bytes: Uint8Array
 
-  // From its first frame to its first again.
   readonly ms: number
 }
 
-// A frame reached: its pixels when it was asked for, or null on the way to one that was.
 export type GifPicture = { readonly at_ms: number; readonly pixels: Uint8ClampedArray | null }
 
 export function gif_signed(bytes: Uint8Array): boolean {
@@ -55,11 +44,8 @@ export function gif_signed(bytes: Uint8Array): boolean {
   return name === 'GIF87a' || name === 'GIF89a'
 }
 
-// A number of two bytes, the lower first.
 const u16 = (bytes: Uint8Array, at: number) => bytes[at]! | (bytes[at + 1]! << 8)
 
-// Past a run of blocks, each led by its length, to what follows the empty one; null when the file
-// ends first.
 function blocks_end(bytes: Uint8Array, from: number): number | null {
   assert(from > 0, 'blocks follow the header')
   let at = from
@@ -74,7 +60,6 @@ function blocks_end(bytes: Uint8Array, from: number): number | null {
   return null
 }
 
-// What the file holds, or null when it is not a GIF this reads.
 export function gif_read(bytes: Uint8Array): Gif | null {
   if (bytes.length > gif_bytes_max || !gif_signed(bytes)) return null
 
@@ -144,7 +129,6 @@ export function gif_read(bytes: Uint8Array): Gif | null {
   return { width, height, frames, bytes, ms }
 }
 
-// Reads codes of any width out of a run of blocks, lowest bit first; null once they have ended.
 function codes_from(bytes: Uint8Array, start: number): (width: number) => number | null {
   assert(start > 0 && start <= bytes.length, 'the blocks are in the file')
   let [bits, held, at, left] = [0, 0, start, 0]
@@ -169,7 +153,6 @@ function codes_from(bytes: Uint8Array, start: number): (width: number) => number
   }
 }
 
-// The frame's colour numbers, row by row as they are stored. What a damaged frame leaves out is 0.
 function frame_codes({ bytes }: Gif, frame: Frame, size: number): Uint8Array {
   assert(size >= 0 && size <= gif_pixels_max, 'a frame is bounded')
   const out = new Uint8Array(size)
@@ -191,7 +174,6 @@ function frame_codes({ bytes }: Gif, frame: Frame, size: number): Uint8Array {
   while (filled < size) {
     const code = code_next(width)
 
-    // The last block, or the file, ended before the frame did.
     if (code === null) return out
 
     if (code === clear) {
@@ -201,7 +183,6 @@ function frame_codes({ bytes }: Gif, frame: Frame, size: number): Uint8Array {
 
     if (code === clear + 1 || code > next || (before === -1 && code >= clear)) return out
 
-    // A code not yet known is the last one again, and its first colour after it.
     let depth = 0
     let walk = code
 
@@ -237,7 +218,6 @@ function frame_codes({ bytes }: Gif, frame: Frame, size: number): Uint8Array {
   return out
 }
 
-// The rows of an interlaced frame come every eighth, then those between.
 function row_of(row: number, height: number, interlaced: boolean): number {
   if (!interlaced) return row
 
@@ -294,8 +274,6 @@ function frame_clear(gif: Gif, frame: Frame, onto: Uint8ClampedArray): void {
   }
 }
 
-// The frame that says most of it: the one standing two thirds of the way through, never the first.
-// Of 24 known GIFs, an agent shown this one alone read 21 right, the middle 18, the first 15.
 export function gif_moment({ frames, ms }: Gif): number {
   assert(frames.length > 1, 'a motion is more than one frame')
   let left = (ms * 2) / 3
@@ -304,8 +282,6 @@ export function gif_moment({ frames, ms }: Gif): number {
   return Math.max(1, after)
 }
 
-// The chosen frames as they are seen, each drawn over what came before it. Every frame on the way
-// is given too, without its pixels, so whoever asks can let the page breathe between them.
 export function* gif_pictures(gif: Gif, chosen: readonly number[]): Generator<GifPicture> {
   const onto = new Uint8ClampedArray(4 * gif.width * gif.height)
   const wanted = new Set(chosen)
@@ -331,8 +307,6 @@ export function* gif_pictures(gif: Gif, chosen: readonly number[]): Generator<Gi
 
 type Size = { readonly width: number; readonly height: number }
 
-// The pixels made fewer: each is the mean of those it stands for, what is clear counting for
-// nothing.
 export function pixels_shrunk(
   pixels: Uint8ClampedArray,
   from: Size,
@@ -369,8 +343,6 @@ export function pixels_shrunk(
   return out
 }
 
-// Fewer shades, which no agent misses, make a picture about a third shorter to send. Black and
-// white stay themselves. What is clear is drawn over white.
 export function pixels_plain(
   pixels: Uint8ClampedArray<ArrayBuffer>,
 ): Uint8ClampedArray<ArrayBuffer> {

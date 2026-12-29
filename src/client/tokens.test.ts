@@ -1,9 +1,3 @@
-// The palette and the scales hold (DESIGN.md): a colour is named once, in the palette at the
-// top of styles.css, and every other stylesheet asks for it by name; a corner, a layer, a line,
-// a time and the room between things are each a step of their one scale, and a shadow is a lift.
-// An agent who wants a colour or a step the palette lacks adds it there, and says in DESIGN.md
-// what it is for.
-
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -19,14 +13,9 @@ const sheets = readdirSync(dir)
   .map((name) => {
     const text = readFileSync(join(dir, name), 'utf8')
     if (name !== 'styles.css') return { name, text }
-    // The palette is where colours are named: everything after it asks for them.
     return { name, text: text.slice(0, palette_at) + text.slice(palette_end) }
   })
 
-// What a script draws or sends away carries its own colours, as a stylesheet cannot reach it:
-// an agent's own colour, picked by its name; the cast, drawn on the landing page; the picture
-// of a video the board exports; a picture cropped for an agent, or of a GIF's frames; and a code
-// a camera reads, black on pure white.
 const scripts_coloured = new Set([
   'agent_color.ts',
   'cast_art.ts',
@@ -48,7 +37,6 @@ const raw = new RegExp(
 
 type Declaration = { sheet: string; selector: string; property: string; value: string }
 
-// Every declaration with its innermost selector; comments and quoted words left out.
 function declarations(sheet: string, text: string): Declaration[] {
   const bare = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(["'])(?:(?!\1)[^\\]|\\.)*\1/g, "''")
   const found: Declaration[] = []
@@ -98,8 +86,6 @@ test('a corner is a step of the one scale, a full round, a circle or none', () =
   expect(wrong.map(where)).toEqual([])
 })
 
-// Where the browser draws squircles the scale's steps are longer (--turn). A part that takes the
-// step and not the shape is drawn far too round there: an ask between agents, 2026-12-28.
 test('a part that takes a corner of the scale takes its shape with it', () => {
   const shaped = new Set(
     all
@@ -138,7 +124,6 @@ test('a line is a hair, a stroke or a firm line', () => {
   expect(wrong.map(where)).toEqual([])
 })
 
-// The creatures keep their own time.
 const own_time = new Set(['cast.css', 'data_leaf.css'])
 
 test("motion takes the board's times and eases", () => {
@@ -153,10 +138,6 @@ test("motion takes the board's times and eases", () => {
   expect(wrong.map(where)).toEqual([])
 })
 
-// Every way in, out or about is one of the motions at the head of styles.css (DESIGN.md,
-// Motion). What is drawn moving keeps its own: the creatures, the lasso's trail, the wash over
-// a place, a living sketch, the talk strip, which grows under a held pen, and the strokes of a
-// board's tally as they draw.
 const own_motions = new Set([
   ...own_time,
   'lasso.css',
@@ -165,7 +146,6 @@ const own_motions = new Set([
   'scripts_layer.css',
   'talk.css',
 ])
-// So too a place in an answer reached with the keys: it hops as a sprout swipes under it.
 const drawn = new Set(['chat-place-hop', 'chat-place-swipe'])
 const keyframes = /@keyframes\s+([\w-]+)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g
 const shared = new Set([...styles.matchAll(keyframes)].map((match) => match[1]!))
@@ -201,8 +181,6 @@ test('a part moves by the shared motions, and makes none of its own', () => {
   expect(unknown.map(where)).toEqual([])
 })
 
-// Stillness is asked of motion.tsx alone, and a script that moves something takes its time
-// from it: no script reads the reader's wish for stillness, or times a motion, by itself.
 test('a script moves by the one clock', () => {
   const scripts = readdirSync(dir).filter(
     (name) => /\.tsx?$/.test(name) && !name.includes('.test.') && name !== 'motion.tsx',
@@ -226,7 +204,6 @@ test('room is a step of the scale: 2px steps to 16, then 4px steps', () => {
   expect(wrong.map(where)).toEqual([])
 })
 
-// A shadow's layers, split at the commas between them and not at those inside a colour.
 function shadow_layers(value: string): string[] {
   const layers = ['']
   let depth = 0

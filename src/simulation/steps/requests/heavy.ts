@@ -1,7 +1,3 @@
-// What takes long: bodies without an end, or that claim to be longer than anything, lists of
-// millions and lists in lists, and devices that take nothing they are sent while much is said.
-// Each of them is let go in the end, and meanwhile everybody else is answered as always.
-
 import { pick } from '../../outside/chance'
 import type { BodyWay } from '../../outside/exchange'
 import { tail_name } from '../../outside/tailnet'
@@ -17,26 +13,20 @@ import { anew, repeatable } from './anew'
 import { pages_compared, pen_draws, pen_ready, pens_of, words_of } from './drawing'
 import { address_of, said } from './other_ways'
 
-// Far more than the longest video anybody may send.
 const endless_bytes = 200_000_000
 const piece_bytes = 1_000_000
-// When the disk is slow, everybody waits for that.
 const soon_ms_max = 500
 const others_ms_max = 5000
-// While one request keeps the computer at work for so long, nobody else is served.
 const work_ms_max = 2500
-// Far more than one page has in hand of what it is told.
 const held_bytes_max = 48_000_000
 const rule = 'nobody waits for what is long'
 
-// What a list, a text or a number may be made of, over and over.
 const units: readonly (readonly [string, string, string])[] = [
   ['[', '1,', '1]'], ['[', '[],', '[]]'], ['[', '{"a":1},', '{}]'], ['[', '"",', '""]'],
   ['{', '"a":1,', '"b":1}'], ['"', '\\u0061', '"'], ['"', '\\n', '"'], ['"', 'é', '"'],
   ['"', ' ', '"'], ['', '[', '1'], ['', '{"a":', '1'], ['', '9', '9'], ['', ' ', '1'],
 ]
 
-// The request with one thing in it that is very long.
 function lengthened(prng: Prng, asked: Recorded, bytes: number): Uint8Array | null {
   const json = json_of(asked.body)
   if (json === null) return null
@@ -65,7 +55,6 @@ function ways_to_be_long(prng: Prng): BodyWay {
   ])
 }
 
-// How long somebody else waits for something small.
 async function others_ms(world: World): Promise<number> {
   const from_ms = world.clock.elapsed_ms()
   const { ok } = await world.stage.ask('/api/sessions')
@@ -80,7 +69,6 @@ const without_end: Step = {
     const address = pick(prng, [...new Set(all.map(address_of))])
     const asked = pick(prng, all.filter((one) => address_of(one) === address))
     const browser = anybody(world, prng)
-    // What stands before the board in a private network is simulated to take a body whole.
     if (new URL(browser.origin).hostname === tail_name) return
     if (await others_ms(world) > soon_ms_max) return
     const { server } = world
@@ -88,7 +76,6 @@ const without_end: Step = {
     const way = { ...ways_to_be_long(prng), on_all_taken: () => void (all_taken = true) }
     const start = Buffer.from(asked.body ?? '{"a":"')
     const body = Buffer.alloc(piece_bytes, 'a')
-    // It begins as one that is right.
     start.subarray(0, start.length - 1).copy(body)
     const type = asked.headers['content-type']
     const answered = browser.ask(asked.path, { method: asked.method, body, way,
@@ -118,7 +105,6 @@ const very_long: Step = {
     const { asked } = one
     const address = address_of(asked)
     const bytes = pick(prng, limits.filter((some) => some > 1000 && some < 3_000_000))
-    // Some of it is taken: it is a request of its own then.
     const next = anew(world, prng, asked)
     const body = lengthened(prng, next, prng.chance(0.5) ? bytes - 200 : bytes)
     if (body === null) return one.ends()
@@ -164,7 +150,6 @@ const takes_nothing: Step = {
     world.network.reach_set(host, 'hung')
     let most = 0
     for (let left = prng.between(20, said_max); left > 0; left -= 1) {
-      // Whoever asks may sit at that very device, and is not waited for then.
       await Promise.race([one.asks(anew(world, prng, one.asked)), settled(world, asks_ms_max)])
       const held = world.network.bytes_held()
       if (held !== null && held.bytes > most) most = held.bytes
@@ -178,7 +163,6 @@ const takes_nothing: Step = {
   },
 }
 
-// One draws on and on in a long text, while another who is on the same board takes nothing of it.
 const drawn_bytes = 400_000
 const drawn_times_max = 200
 const much_drawn: Step = {

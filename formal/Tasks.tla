@@ -1,7 +1,5 @@
 ----------------------------- MODULE Tasks -----------------------------
 EXTENDS Naturals
-\* Two loose boards, same topic. Model one suggestion per board across
-\* skip cooldown, mute, acceptance, completion, reopening and retirement.
 CONSTANTS CrossBoard, DropKept, BypassMute, AcceptLate, RewriteOpen, RecountOpen, ReuseKeyTurn
 VARIABLES a, b, muted, skipped, live, rewritten, adds, open_adds, turn_used, turn_reused
 vars == <<a,b,muted,skipped,live,rewritten,adds,open_adds,turn_used,turn_reused>>

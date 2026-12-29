@@ -1,7 +1,5 @@
 ---------------------------- MODULE PageArrival ----------------------------
 EXTENDS Naturals
-\* Two pages. A page is usable only after its records reach the store.
-\* A script or edit spanning both pages demands a complete snapshot.
 CONSTANTS OnWire, TrustPartial, RunEarly
 VARIABLES phase, requested, wire, stored, visible, ran, resume
 vars == <<phase,requested,wire,stored,visible,ran,resume>>

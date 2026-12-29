@@ -1,5 +1,3 @@
-// A Durable Object can still see the socket it closed when the Mac reconnected.
-// Reproduce a paired page request with both ends in the runtime's list.
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { device_cookie, frame, frame_decode, frame_encode } from '../shared/relay_frames'
@@ -155,7 +153,6 @@ test('a woken Door closes a Mac socket with an old attachment and keeps no strea
     expect(mac.sent).toEqual([])
     expect((await page(door)).status).toBe(503)
 
-    // Late in-flight Mac reply and delayed visitor close touch no stream on the closed Mac.
     const late = frame_encode({ type: frame.response, id: 65_537, status: 200, headers: [] })
     await door.webSocketMessage(mac as unknown as WebSocket, late.buffer as ArrayBuffer)
     await door.webSocketClose(gone_visitor as unknown as WebSocket, 1006, '')

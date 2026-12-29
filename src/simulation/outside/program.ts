@@ -1,7 +1,3 @@
-// One running program on a simulated computer. It is given everything a program reaches the
-// outside by: its files, the time, chance, the network, other programs, and its own end. Once it
-// has stopped, every one of those refuses it, so nothing it still tries has any effect.
-
 import {
   createDecipheriv, createHash, createPublicKey, verify as verify_signed, type KeyObject,
 } from 'node:crypto'
@@ -16,13 +12,10 @@ import { FilesApi, type Caller, type Open } from './files_api'
 import { ClientSocket, type Place, type ServeOptions } from './network'
 import { Carried } from './pieces'
 
-// Thrown at a program that has stopped, by whatever it calls next.
 export class Gone extends Error {
   override name = 'Gone'
 }
 
-// Thrown where a program uses something of the outside that is not simulated yet. The run tells
-// of it, so nothing passes for tested that was not.
 export class NotSimulated extends Error {
   override name = 'NotSimulated'
 }
@@ -30,7 +23,6 @@ export class NotSimulated extends Error {
 export type Ending = {
   readonly code: number | null
   readonly signal: string | null
-  // What nobody caught, when that is what ended it.
   readonly error: unknown
 }
 
@@ -44,11 +36,9 @@ export type ProgramOptions = {
   readonly random: Prng
   readonly outputs: readonly [Output, Output]
   readonly stdin: 'none' | 'open' | 'terminal'
-  // What the person types at its terminal, line by line, when it has one.
   readonly typed?: string[]
 }
 
-// Where a program's output goes: to whoever started it, into an open file, or nowhere.
 export type Output = ((bytes: Uint8Array) => void) | Open | null
 
 type Listener = (...args: unknown[]) => void
@@ -61,9 +51,6 @@ const signal_numbers: Record<number, string> = {
   1: 'SIGHUP', 2: 'SIGINT', 3: 'SIGQUIT', 6: 'SIGABRT', 9: 'SIGKILL', 13: 'SIGPIPE', 15: 'SIGTERM',
 }
 const redirects_max = 20
-// Where tldraw keeps its versions for all of a program, and whether it waits to compare them. The
-// simulation has loaded it too: without its own, a program would find what the real time and the
-// runs before left there, and set a timer or not by that.
 const tldraw_versions = '__TLDRAW_LIBRARY_VERSIONS__'
 
 export class Timeout {
@@ -72,7 +59,6 @@ export class Timeout {
     private readonly program: Program,
     public job: Job | null,
     private readonly again: () => Job,
-    // What it runs.
     readonly run: Listener,
   ) {}
   ref() { return this }
@@ -100,16 +86,13 @@ export class Program implements Owner, Caller {
   cwd: string
   readonly uid: number
   readonly started_ms: number
-  // The same by the time programs measure with.
   private readonly begun_ms: number
   readonly fs: FilesApi
   readonly place: Place
   readonly children = new Set<Program>()
   readonly group: number
   parent: Program | null
-  // Everything it printed, kept to its last part.
   printed = { out: '', err: '' }
-  // Called when it has ended, by whoever watches it.
   readonly on_end = new Set<(ending: Ending) => void>()
   private readonly closings = new Set<() => void>()
   private readonly listeners = new Map<string, Listener[]>()
@@ -150,7 +133,6 @@ export class Program implements Owner, Caller {
     return this.options.name
   }
 
-  // What runs it. Each gives a program some things the other does not.
   get runtime(): 'node' | 'bun' {
     return this.options.argv[0]!.endsWith('/node') ? 'node' : 'bun'
   }
@@ -166,9 +148,6 @@ export class Program implements Owner, Caller {
     return text
   }
 
-  // Running and stopping.
-
-  // It waits in a call that never comes back, and does nothing else.
   stands_still = false
 
   waits_for_ever(file: string, only_this: boolean): void {
@@ -191,7 +170,6 @@ export class Program implements Owner, Caller {
     if (this.gone || this.stands_still) throw new Gone(`${this.name} has stopped`)
   }
 
-  // Something it threw reached nobody. A program that does not listen for that ends.
   failed(error: unknown, kind: 'uncaughtException' | 'unhandledRejection'): void {
     if (this.gone || error instanceof Gone) return
     const heard = this.listeners.get(kind) ?? []
@@ -215,8 +193,6 @@ export class Program implements Owner, Caller {
     throw new Gone(`${this.name} has stopped`)
   }
 
-  // A signal reaches it: it may listen for all but one of them.
-  // Set once it was asked to end: it may take a moment over it.
   told_to_end = false
   signal(name: string): void {
     if (this.gone || name === '0') return
@@ -230,8 +206,6 @@ export class Program implements Owner, Caller {
     if (signals_deadly.has(name)) this.finish({ code: null, signal: name, error: null })
   }
 
-  // What the system does for a program that ends in any way: all it held is let go of, and those
-  // who started it and those it was connected to are told.
   finish(ending: Ending): void {
     if (this.gone) return
     this.gone = true
@@ -250,14 +224,11 @@ export class Program implements Owner, Caller {
     this.closings.add(close)
   }
 
-  // Changes to the disk, each one a moment at which a run may stop the program.
-
   changing(what: string, file: string, grows: boolean): void {
     this.check()
     this.computer.changing(this, what, file, grows)
   }
 
-  // Some calls wait for another program, and nothing else of this one is run meanwhile.
   private waiting_until_ms = 0
 
   waits(until_ms: number, most_ms: number): boolean {
@@ -311,8 +282,6 @@ export class Program implements Owner, Caller {
     return Math.min(all.length, into.length)
   }
 
-  // Events of the program itself.
-
   on(name: string, listener: Listener, once = false): void {
     const given = once ? (...args: unknown[]) => {
       this.off(name, given)
@@ -334,13 +303,10 @@ export class Program implements Owner, Caller {
     return heard.length > 0
   }
 
-  // Timers.
-
   timer(run: Listener, delay_ms: unknown, repeats: boolean, args: unknown[]): Timeout {
     this.check()
     assert(typeof run === 'function', 'a timer runs something')
     const asked = Number(delay_ms)
-    // A wait too long for the runtime ends at once, as in life.
     const ms = asked >= 1 && asked <= timer_ms_max ? Math.trunc(asked) : 1
     const id = ++this.timers_count
     const set = () => this.computer.clock.after(ms, this, () => {
@@ -372,7 +338,6 @@ export class Program implements Owner, Caller {
     this.timers.delete(timeout.id)
   }
 
-  // How many of its timers wait to run the same words.
   timers_waiting(): Map<string, number> {
     const kinds = new Map<string, number>()
     for (const { run } of this.timers.values()) {
@@ -381,8 +346,6 @@ export class Program implements Owner, Caller {
     }
     return kinds
   }
-
-  // The network.
 
   async fetch(input: string | URL | Request, init?: RequestInit, base?: string): Promise<Response> {
     this.check()
@@ -411,7 +374,6 @@ export class Program implements Owner, Caller {
     throw new TypeError('Too many redirects.')
   }
 
-  // The names a program finds without asking for them. A client adds a page's own to these.
   private globals_made: Record<string, unknown> | null = null
 
   globals(): Record<string, unknown> {
@@ -450,7 +412,6 @@ export class Program implements Owner, Caller {
       WebSocket: socket_class(this),
       AbortSignal: this.signal_class(),
       Bun: this.runtime === 'bun' ? this.bun_make() : undefined,
-      // Between the threads of one program, where Yink says nothing.
       BroadcastChannel: class extends EventTarget {
         postMessage(): void {}
         close(): void {}
@@ -471,7 +432,6 @@ export class Program implements Owner, Caller {
     return globals
   }
 
-  // Its settings, as it may have changed them since it began.
   globals_env(): Record<string, string | undefined> {
     return (this.globals().process as { env: Record<string, string | undefined> }).env
   }
@@ -524,7 +484,6 @@ export class Program implements Owner, Caller {
 
   private performance_make() {
     const origin_ms = this.computer.date_ms()
-    // Never the same twice, as a real one hardly is, and never ahead of the next millisecond.
     let count = 0
     const now = () => {
       this.check()
@@ -538,7 +497,6 @@ export class Program implements Owner, Caller {
     }
   }
 
-  // The runtime holds the wait of such a signal, not the program: it is none of its timers.
   private signal_class() {
     const timeout = (ms: number) => {
       this.check()
@@ -610,11 +568,9 @@ export class Program implements Owner, Caller {
     return Object.assign(stream, { fd, isTTY: terminal, columns: 80, rows: 24 })
   }
 
-  // What a program finds in `process`.
   private process_make() {
     const program = this
     const streams: { out?: unknown; err?: unknown } = {}
-    // Those asked for only when they are read stay so in the first of the parts.
     const self = {
       exitCode: undefined as number | undefined,
       get ppid() { return program.parent?.pid ?? 1 },
@@ -716,7 +672,6 @@ export class Program implements Owner, Caller {
   }
 }
 
-// The date as a program reads it: the run's, with everything else of the real one.
 export function date_class(now: () => number) {
   function SimulatedDate(...args: unknown[]) {
     if (new.target === undefined) return new RealDate(now()).toString()
@@ -727,7 +682,6 @@ export function date_class(now: () => number) {
   return Object.assign(SimulatedDate, { now, parse: RealDate.parse, UTC: RealDate.UTC })
 }
 
-// Bun's own ways of using a live connection, besides those of a page.
 const socket_ways = {
   on(this: ClientSocket, kind: string, listener: (value: unknown) => void) {
     this.addEventListener(kind, (event) => {
@@ -769,8 +723,6 @@ export function database_node_module(program: Program) {
 const bytes_of = (data: BufferSource): Uint8Array => ArrayBuffer.isView(data)
   ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data)
 
-// The two ways in which what Yink packs uses a key: to read a film that is locked with it, and to
-// see whether the key of the drawing library was signed by those who give them out.
 function keys_make(program: Program) {
   type Film = { readonly counter: BufferSource }
   type Signed = { readonly hash: { readonly name: string } }

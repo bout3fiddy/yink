@@ -9,8 +9,6 @@ import { decode_orphans } from './voice_heard'
 import { voice_report } from './voice_report'
 import { microphone_healing, type HealTimers } from './microphone_heal'
 
-// The page owns an audio session until every requested stream is released.
-// An expired or abandoned promise can return while the next press is live.
 function source() {
   let stopped = 0
   const stop = () => { stopped++ }
@@ -108,15 +106,12 @@ test('late microphone grants cannot take a later press or keep its session alive
     expect(audioSession.type).toBe('auto')
   } finally {
     scope.close()
-    // Restore the page to the unasked state for the next test.
     grants.length = 0
     await microphone_taken(time).catch(() => undefined)
     restore()
   }
 })
 
-// A browser may deliver the final blob for a recorder after its successor
-// has stopped. Both phrases must reach the host before the end of the take.
 for (const order of [[0, 1], [1, 0]]) {
   test('two recorders stop before the browser delivers ' + order.join(' then '), async () => {
     const waiting: (() => void)[] = []
@@ -553,7 +548,6 @@ test('stalled decoders stay within five across consecutive and overlapping meter
     expect(env.pending.length).toBe(5)
     expect(env.most_active()).toBeLessThanOrEqual(5)
 
-    // Once one stalled decoder from the first recording settles, the second wakes and hears.
     env.unstall()
     env.pending.shift()!.resolve(env.loud)
     for (let i = 0; i < 40 && !second.hearing().ever; i += 1) await wait(25)
@@ -561,7 +555,6 @@ test('stalled decoders stay within five across consecutive and overlapping meter
     expect(Math.max(0, ...levels_second)).toBeGreaterThan(0)
     second.stop()
 
-    // Release remaining orphans, then start two overlapping meters at once: total stays <= 5.
     while (env.pending.length > 0) env.pending.pop()!.resolve(env.loud)
     await wait(30)
     env.restall()

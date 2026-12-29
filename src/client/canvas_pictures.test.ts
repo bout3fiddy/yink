@@ -45,7 +45,6 @@ test('smaller encodes stay on the native path after the first fallback for this 
   for (const width of [400, 200, 100]) await resize({ width, height: width })
   expect(workers).toBe(1)
   expect(native).toBe(3)
-  // The next file can still use the worker, even in the same visit.
   await picture_resizer(blob, paint, encoder)({ width: 100, height: 100 })
   expect(workers).toBe(2)
   expect(native).toBe(3)

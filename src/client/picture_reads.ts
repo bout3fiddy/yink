@@ -1,5 +1,3 @@
-// One burst of screenshots must leave connections for the rest of the board. A list and
-// a canvas each own their reads. Identical concurrent requests share one slot and promise.
 import { media_slot } from './poll_fetch'
 import { after_paint, preview_turn } from './after_paint'
 import { pictures_count_max } from '../shared/board_picture'
@@ -7,7 +5,6 @@ import { assert } from '../shared/assert'
 import { time_real, type Time } from '../shared/time'
 
 type Load<T> = (src: string, signal: AbortSignal) => Promise<T | null>
-// An element needs its own slot even if another element is decoding the same URL.
 type Source<T> = string | ((signal: AbortSignal) => Promise<T | null>)
 type Entry<T> = { src: Source<T>; done: (value: T | null) => void }
 
@@ -44,10 +41,7 @@ export class PictureReads<T = string> {
     return result
   }
 
-  // The callback identifies one element, unlike an address shared by
-  // several callers. Release a queued element even if all slots are stuck.
   discard(task: Exclude<Source<T>, string>) {
-    // The local queue may have handed it to the shared HTTP queue already.
     this.frames.get(task)?.abort()
     const index = this.waiting.findIndex((entry) => entry.src === task)
     if (index < 0) return
@@ -56,8 +50,6 @@ export class PictureReads<T = string> {
     entry!.done(null)
   }
 
-  // Development React can replay effects synchronously on the same instance.
-  // Stop before the next task only if its owner really did leave.
   mount() {
     this.owner = 'mounted'
     return () => {
@@ -83,7 +75,6 @@ export class PictureReads<T = string> {
     if (!next) return
     this.active++
     const { src } = next
-    // A video can expire independently of its board while waiting for HTTP.
     const frame = this.protocol === 'http:' && typeof src !== 'string'
       ? new AbortController()
       : null
@@ -92,8 +83,6 @@ export class PictureReads<T = string> {
       if (frame) this.frames.delete(src)
       this.pending.delete(src)
       next.done(this.gone.signal.aborted ? null : result)
-      // The SDK starts its own image element or export read once it gets the
-      // address. Give that work a frame before releasing its slot.
       const release = () => {
         this.active--
         this.start()
@@ -108,8 +97,6 @@ export class PictureReads<T = string> {
   }
 }
 
-// Let the browser and the paired page's media worker retain their content-addressed files.
-// The canvas still gets the original address, including the width it asked for.
 const picture_wait_ms = 20_000
 
 export function picture_load(
@@ -134,8 +121,6 @@ export function picture_load(
     const stop = () => finish(false)
     const timer = time.timeout_set(stop, picture_wait_ms)
     signal.addEventListener('abort', stop, { once: true })
-    // Load only tells us the file arrived. On a zoom the canvas can otherwise
-    // stop to decode an entire screenshot in the first frame that displays it.
     image.decoding = 'async'
     image.onload = () => {
       if (phase !== 'loading') return
@@ -148,8 +133,6 @@ export function picture_load(
   })
 }
 
-// The canvas and exports both resolve assets through this queue. Tests supply
-// the image reader and choose when the browser presents a frame.
 export function canvas_reads(
   protocol: string,
   safari: boolean,
@@ -157,14 +140,9 @@ export function canvas_reads(
   load: Load<string> = picture_load,
   time: Time = time_real,
 ) {
-  // A local export can issue a second fetch for each loaded address in one
-  // turn. Give those reads a frame on both engines. HTTPS has a media worker.
   if (protocol === 'http:') {
     const yield_slot = (run: () => void) => preview_turn(run, paint, time)
     return new PictureReads(load, safari ? 2 : 3, yield_slot, protocol)
   }
-  // A paired phone still asks its worker for each picture and video range.
-  // Two photos and a video could stay open together for a second while an
-  // export requested another pair. Hold the same two slots across both uses.
   return new PictureReads(load, 2, undefined, protocol)
 }

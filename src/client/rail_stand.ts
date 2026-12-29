@@ -1,9 +1,3 @@
-// Where the list of boards stands: at the top, with every project and every board, or in one
-// project, with only what is in it. Work, the rowing club and fun can each be a project at the
-// top, and standing in one is the mode. Each device remembers where its list stood, the pen's
-// and the stage's apart, and a project's own link opens the list standing there, so the link
-// can be kept as an icon on the iPad's home screen.
-
 import { useCallback, useState } from 'react'
 import { assert } from '../shared/assert'
 import { project_id_pattern } from '../shared/board_project'
@@ -11,8 +5,6 @@ import type { Role } from '../shared/constants'
 
 const stand_param = 'in'
 
-// A project's own link: the page of the role, standing in the project. Keep non-place
-// query parameters such as a device pairing code so a new tab stays paired.
 export function project_href(_role: Role, id: string): string {
   assert(project_id_pattern.test(id), 'a project id is well formed')
   const search = typeof window === 'undefined' ? '' : window.location.search
@@ -36,7 +28,6 @@ export function use_stand(role: Role): [string | null, (id: string | null) => vo
   return [stand, stand_set]
 }
 
-// A project's link names where to stand, and is remembered as if the person had gone there.
 function stand_first(key: string): string | null {
   const linked = new URLSearchParams(window.location.search).get(stand_param)
 
@@ -58,6 +49,5 @@ function stand_store(key: string, id: string | null): void {
     if (id === null) window.localStorage.removeItem(key)
     else window.localStorage.setItem(key, id)
   } catch {
-    // Private browsing may refuse storage; the list still stands there for this visit.
   }
 }

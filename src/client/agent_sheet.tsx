@@ -1,11 +1,3 @@
-// The sheet an agent's held name brings up, where its board says how much it has left: who it
-// is and the model it works with, how hard it thinks, how full its memory of the chat is and how
-// much of the plan is left. Ending it is one small word at the foot, which asks once: the sheet
-// turns in place to the question, and what it holds rises in.
-//
-// It stands in the middle of the screen on an iPad and rises from the foot on a phone, as every
-// sheet does. A press outside it, or Escape, puts it away; asking, only Escape or Cancel does.
-
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { type AgentGauges, model_said } from '../shared/agent_gauges'
 import { assert } from '../shared/assert'
@@ -23,11 +15,9 @@ type Props = {
   done: () => void
   end: () => void
 
-  // The clock the plan's time is read against, and the reader's own way of saying it.
   now_ms?: number
 }
 
-// What ending an agent does, as its question says.
 export const end_said = 'It stops and leaves this board. What it said stays here.'
 
 export function AgentSheet(props: Props) {
@@ -37,7 +27,6 @@ export function AgentSheet(props: Props) {
   const id = useId()
   const { dialog, leave } = use_dialog(done, !asking, 'dialog')
   const turned = use_turn<HTMLDivElement>(asking)
-  // Turned to the question, Cancel has the focus, as it has on every question.
   useLayoutEffect(() => {
     if (asking) keep.current?.focus()
   }, [asking])
@@ -71,7 +60,6 @@ export function AgentSheet(props: Props) {
   )
 }
 
-// The sheet itself: who it is, how hard it thinks, what it has left, and the foot: End, Done.
 function Sheet({ id, agent, agents, gauges, tuner, done, end, now_ms }: Props & { id: string }) {
   return (
     <>
@@ -107,7 +95,6 @@ function Sheet({ id, agent, agents, gauges, tuner, done, end, now_ms }: Props & 
   )
 }
 
-// One line of what is used: its name, how much in words, and a bar under them.
 function Gauge({ name, said, used }: { name: string; said: string; used: number }) {
   assert(used >= 0 && used <= 100, 'a gauge reads a percent')
   return (
@@ -123,7 +110,6 @@ function Gauge({ name, said, used }: { name: string; said: string; used: number 
   )
 }
 
-// The plan is its program's: Claude's, ChatGPT's, or a plan unnamed.
 export function plan_name(model: string | undefined): string {
   if (model?.startsWith('claude') === true) return 'Claude plan'
   if (model?.startsWith('gpt') === true) return 'ChatGPT plan'
@@ -131,7 +117,6 @@ export function plan_name(model: string | undefined): string {
   return 'Plan'
 }
 
-// When the plan is whole again: at a time today, else on the day, as the chat says its times.
 export function whole_said(whole_at_ms: number, now_ms: number = Date.now()): string {
   assert(Number.isFinite(whole_at_ms), 'a time is a time')
   const at = new Date(whole_at_ms)

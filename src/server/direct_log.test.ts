@@ -1,5 +1,3 @@
-// The log of lines: timed, kept across restarts, bounded, and never in a line's way.
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

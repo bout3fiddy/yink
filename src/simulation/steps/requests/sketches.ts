@@ -1,7 +1,3 @@
-// Sketches on a drawing that one can play with. Some may move shapes: the page shows the move
-// first, and the person confirms it. Then the page asks the board to make it, by what it was
-// shown of the drawing (`src/client/sketch_run.ts`).
-
 import { document_hash } from '../../../shared/document_hash'
 import { sketch_read, type Sketch } from '../../../shared/living_sketch'
 import { shape_is_guest } from '../../../shared/multiplayer'
@@ -23,8 +19,6 @@ type Records = ReadonlyMap<string, RecordLike>
 type Playable = { readonly owner: RecordLike; readonly sketch: Sketch; readonly revision: string }
 type Move = { id: string; x?: number; y?: number; rotation?: number }
 
-// All a sketch was shown of the drawing, or null when it cannot be played with: a part is gone,
-// locked, a guest's, or on another page.
 function inputs(records: Records, owner: RecordLike, sketch: Sketch): RecordLike[] | null {
   const all = new Map<string, RecordLike>()
   const pages = new Set<string>()
@@ -46,7 +40,6 @@ function inputs(records: Records, owner: RecordLike, sketch: Sketch): RecordLike
   return pages.size === 1 ? [...all.values()] : null
 }
 
-// The sketches of a drawing that may move something.
 function playable(records: Records): Playable[] {
   return [...records.values()].flatMap((owner) => {
     const sketch = owner.typeName === 'shape' ? sketch_read(owner.meta) : null
@@ -70,7 +63,6 @@ const moved = (records: Records, moves: readonly Move[]) =>
   moves.every((move) => Object.entries(move).every(([name, value]) =>
     records.get(move.id)?.[name] === value))
 
-// Whoever has the board open sees a move that was made, until somebody changes it again.
 async function move_shown(world: World, pen: Pen, moves: readonly Move[]): Promise<void> {
   await waited(world, () => moved(pen.records(), moves), shown_ms_max)
   const now = pen.records()
@@ -86,7 +78,6 @@ const played: Step = {
     if (pen === null || pen.guest !== null) return
     const canvas = new Canvas(pen, prng, words_of(world, prng, pen), world.calm)
     if (canvas.pages().length === 0) return
-    // Not every sketch moves something.
     for (let left = 3; left > 0 && playable(pen.records()).length === 0; left -= 1) {
       const put = kind_records(canvas, prng.between(-500, 500), prng.between(-500, 500), 'sketch')
       await pen_draws(world, pen, 'a sketch', { put, remove: [] })
@@ -96,7 +87,6 @@ const played: Step = {
     if (all.length === 0) return
     const { owner, sketch, revision } = pick(prng, all)
     const moves = moves_some(prng, sketch)
-    // The person looks at it before they confirm it, and somebody else may draw meanwhile.
     if (!world.calm) await settled(world, prng.between(0, 5000))
     const { board, browser } = pen
     const same = () => playable(pen.records()).some((one) =>

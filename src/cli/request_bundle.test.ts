@@ -166,14 +166,12 @@ test('take_bundle_format lists phrases, base_sequence, shapes, hashes and stays 
   })
   expect(cut!.length).toBeLessThanOrEqual(bundle_chars_max)
 
-  // A take longer than the bundle lists says so, though it fits (#167).
   const many = huge.slice(0, 65).map((phrase) => ({ ...phrase, text: 'go' }))
   const listed = take_bundle_format({
     takes: [{ id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55', phrases: many }],
   })
   expect(listed).toContain('… and 1 more (use whiteboard-take for full phrases)')
 
-  // A single spoken phrase up to the take limit is delivered whole (#174).
   const long_phrase =
     'Please update the checklist and confirm every step before changing the release notes, ' +
     'rehearsing the rollback, verifying both logs, checking every checksum, and letting the ' +
@@ -228,8 +226,6 @@ test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when clos
   }
 })
 
-// A link in the place of the output folder (#203), the board's output folder, or the partial file
-// name (#211) is never written through.
 test('take_bundle_fetch never writes through a link in board outputs', async () => {
   const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
   const stroke = draw_stroke('shape:bird', 300, 400, false)
@@ -281,8 +277,6 @@ test('take_bundle_fetch never writes through a link in board outputs', async () 
   }
 })
 
-// A linked output root, sessions ancestor, or a sessions folder swapped mid-open never causes a
-// bundle render to create folders or write outside the board output tree.
 test('take_bundle_fetch never follows a linked or swapped output ancestor', async () => {
   const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
   const stroke = draw_stroke('shape:bird', 300, 400, false)
@@ -304,20 +298,17 @@ test('take_bundle_fetch never follows a linked or swapped output ancestor', asyn
   const open = fs.openSync
   let swap: ReturnType<typeof spyOn> | null = null
   try {
-    // Linked output root.
     fs.symlinkSync(outside, root)
     expect(await take_bundle_fetch(request, port, binding, root)).not.toContain('rendered_png:')
     expect(fs.readdirSync(outside)).toEqual([])
     fs.unlinkSync(root)
 
-    // Linked sessions ancestor.
     fs.mkdirSync(root)
     fs.symlinkSync(outside, sessions)
     expect(await take_bundle_fetch(request, port, binding, root)).not.toContain('rendered_png:')
     expect(fs.readdirSync(outside)).toEqual([])
     fs.unlinkSync(sessions)
 
-    // Swapped sessions ancestor after it is opened: write stays in the held folder, not outside.
     let swapped = false
     swap = spyOn(fs, 'openSync').mockImplementation(((...args) => {
       if (!swapped && path.basename(String(args[0])) === binding.session) {
@@ -338,8 +329,6 @@ test('take_bundle_fetch never follows a linked or swapped output ancestor', asyn
   }
 })
 
-// A board that renders take bundles without reading scenes still prunes aged bundles, partials,
-// ended-host logs and older scenes while keeping the newest scene.
 test('take_bundle_fetch prunes outputs, logs and older scenes', async () => {
   const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
   const stroke = draw_stroke('shape:bird', 300, 400, false)

@@ -1,7 +1,5 @@
 ----------------------------- MODULE Pairing -----------------------------
 EXTENDS Naturals
-\* Codes are volatile. A paired device survives restart. Forget invalidates
-\* outstanding codes and persists revocation before the caller returns.
 CONSTANTS Uses, LeaveCode, Volatile, ExtraUse
 VARIABLES available, paired, used, revoked
 vars == <<available,paired,used,revoked>>

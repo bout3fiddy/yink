@@ -1,5 +1,3 @@
-// the drawer's port, opened as a host opens it and called as whiteboard-draw calls it.
-
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -18,8 +16,6 @@ import {
 const ports: http.Server[] = []
 afterEach(() => ports.splice(0).forEach((server) => server.close()))
 
-// A port that answers a drawing waited on with what it was asked, as drawn, and one not
-// waited on as handed over.
 async function port_open(token: string): Promise<{ port: number; token: string }> {
   const server = http.createServer((request, response) => {
     void port_answer_read(request, token).then((asked) => {

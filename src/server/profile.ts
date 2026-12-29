@@ -1,5 +1,3 @@
-// The owner's own display name. Hosts can outlive a board process and even a
-// downgrade, so a separate reader must never import or replace a file.
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
 import { person_name_clean } from '../shared/multiplayer'

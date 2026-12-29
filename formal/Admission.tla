@@ -1,7 +1,5 @@
 ----------------------------- MODULE Admission -----------------------------
 EXTENDS Naturals
-\* Spend a guest QR once. Approval creates a session before the guest polls.
-\* Revocation may happen in that gap. The shorter knock lease can expire first.
 CONSTANTS Reissue, KeepAccess, WrongBoard
 VARIABLES invite, knock, active, delivered, revoked, usable
 vars == <<invite,knock,active,delivered,revoked,usable>>

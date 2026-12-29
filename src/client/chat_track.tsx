@@ -1,20 +1,11 @@
-// An answer in several messages, as a track: each thing the agent told the person while it
-// worked is a stop on a line, with its time, and the work between two stops lies on the line
-// between them, folded to its count, which opens into its steps. The answer is the last stop.
-// While the agent still works, the track ends at the stop it is on: what it is doing now, and
-// Stop. An answer told all at once has no track: it stands as it always has.
-
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
 import { AnswerText } from './chat_message'
 import type { Answer } from './chat_thread'
 import { StopButton, Typed, WorkDone, use_now, work_silence } from './chat_work'
 
-// A stop on the track: the steps that led to it, and what was told there, with when.
 export type Leg = { readonly steps: readonly WorkStep[]; readonly at_ms: number; text: string }
 
-// The said and the answer, each with the steps since the stop before it. Steps after the last
-// stop, while the agent still works, lead to the stop it is on: `ahead`.
 export function track_legs(
   said: readonly WorkStep[],
   steps: readonly WorkStep[],
@@ -101,7 +92,6 @@ export function AnswerTrack({ answer, said, time_of, stop }: TrackProps) {
   )
 }
 
-// The steps since the last stop, while they still go on, and how long it has been quiet.
 function WorkSoFar({ count, quiet_min }: { count: number; quiet_min: number | null }) {
   assert(count > 0 || quiet_min !== null, 'work so far has steps or silence')
   const parts: string[] = []

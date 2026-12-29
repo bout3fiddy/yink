@@ -1,12 +1,3 @@
-// A button that does a second thing when it is held. A press is a tap until it has stood a
-// moment: then it is `sure` to be more, which is when the button swells and something slow
-// may be got ready, and once it has stood long enough it is `held`. Lifted, taken away or
-// slid off before that, it is `let_go`, and a lift is the tap it always was.
-//
-// A finished hold ends in a click, as every press does, and that click is no tap: the button
-// asks `tapped` before it acts on one. Keys and assistive technology click without a press,
-// so a button's second thing must also be somewhere it can be chosen, such as a menu.
-
 import {
   useEffect,
   useMemo,
@@ -38,7 +29,6 @@ type HoldState =
 export class PressHold {
   private state: HoldState = { phase: 'idle' }
 
-  // `hold` is asked for each time, so a button may give its newest.
   constructor(private readonly hold: () => Hold) {}
 
   down({ pointerId, clientX, clientY, button }: PointerDown): void {
@@ -76,7 +66,6 @@ export class PressHold {
     if (preview) this.hold().let_go()
   }
 
-  // A keyboard click always reaches the action.
   tapped(event: { detail: number }): boolean {
     const consumed = this.state.phase === 'consumed'
     if (consumed) this.state = { phase: 'idle' }
@@ -93,15 +82,12 @@ export class PressHold {
 type PointerAt = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>
 type PointerDown = PointerAt & Pick<PointerEvent, 'button'>
 
-// The handlers of a button that can be held, and the question its click asks.
 export function use_press_hold(hold: Hold) {
   const latest = useRef(hold)
   latest.current = hold
   const press = useMemo(() => new PressHold(() => latest.current), [])
   useEffect(() => press.end, [press])
 
-  // A framed page loses the focus to the page around it while a press goes on, and its pointer
-  // events still come, so only an unfocused whole window ends the press.
   useEffect(() => {
     const away = new AbortController()
     const reset = () => press.end()
@@ -120,16 +106,11 @@ export function use_press_hold(hold: Hold) {
     onPointerUp: press.end,
     onPointerCancel: press.end,
 
-    // A finger held on a page asks some browsers for a menu, which would take the press away.
     onContextMenu: (event: MouseEvent) => event.preventDefault(),
   }
   return { events, tapped: (event: MouseEvent) => press.tapped(event) }
 }
 
-// A button's second thing, beside its tap: held, right-clicked, or asked for from the keyboard
-// with Shift+F10 or the menu key. `said` tells a screen reader how. While a press is sure to be
-// a hold, the button is `data-holding`, and swells. Without `second` it is a button like any
-// other.
 export function use_second(said: string, second: (() => void) | undefined) {
   const [holding, holding_set] = useState(false)
   const hold = use_press_hold({

@@ -5,7 +5,6 @@ import path from 'node:path'
 import * as editor from '@tldraw/editor'
 import { license_end_ms, license_file, license_ours, license_read } from './canvas_license'
 
-// The canvas's own check, which tldraw exports but leaves out of its typings.
 type Checked = {
   readonly isLicenseParseable: boolean
   readonly isDomainValid?: boolean
@@ -29,7 +28,6 @@ test('a board carries a key of its own from the environment or the data director
     expect(license_read(dir, { TLDRAW_LICENSE_KEY: 'from-env' })).toBe('from-env')
     expect(license_read(dir, { TLDRAW_LICENSE: 'other-name' })).toBe('other-name')
 
-    // Nothing that could leave the attribute it is written into: ours is used instead.
     for (const bad of ['a"b', 'a b', '<script>', 'x'.repeat(4097), '']) {
       fs.writeFileSync(path.join(dir, license_file), bad)
       expect(license_read(dir, {})).toBe(license_ours)
@@ -41,9 +39,6 @@ test('a board carries a key of its own from the environment or the data director
   }
 })
 
-// Checked as the canvas checks it, on the addresses it is for. A key copied wrong, or one a newer
-// canvas no longer takes, blanks every board over https five seconds after it opens, and nothing
-// on loopback shows it.
 test('our key is good on a handshake server, a name and the site, until it ends', async () => {
   const labels = ['b'.repeat(26), 'k3f9q2mz7x4c', 'www']
   const handshake_hosts = labels.map((name) => `${name}.yink.app`)
@@ -81,8 +76,6 @@ test('our key is good on a handshake server, a name and the site, until it ends'
   }
 })
 
-// The person's own key ends after the day it names, the whole of which still counts; a perpetual
-// key never ends here, and a key that names no day is taken as it is.
 test('a key ends the day after the day it names, unless it is perpetual', () => {
   const key = (flags: number, day: string) =>
     `tldraw-test/${btoa(JSON.stringify(['t', ['*'], flags, day]))}.c2ln`
@@ -95,8 +88,6 @@ test('a key ends the day after the day it names, unless it is perpetual', () => 
   }
 })
 
-// The key file is read through an O_NOFOLLOW descriptor: a link, a second name or a pipe put in
-// its place must never be read as the person's key, and an ordinary file is read as before.
 test('a linked or piped key file is not read, an ordinary one is', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'license-links-'))
   const outside = path.join(root, 'outside-key.txt')

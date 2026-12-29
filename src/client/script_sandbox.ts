@@ -1,20 +1,6 @@
-// Where a board script runs: a worker inside a frame that has no origin of its own. The frame
-// is sandboxed, so it has none of the page's storage or address and cannot reach its
-// document; its content policy allows no network at all, and the worker inherits it. The
-// script itself runs only in the worker, which has no document to navigate and no window to
-// open. A loop that never ends holds up the worker and nothing else, and stopping a script
-// removes the frame and everything in it.
-//
-// The frame only relays: the worker and the page speak in the messages `board_script.ts`
-// checks, and the page trusts a message only when it comes from the frame it made.
-//
-// The same harness and program run on the Mac when an agent tries a script before it goes on
-// the board (`cli/script_try.ts`), with nothing between them and the Mac.
-
 import { assert } from '../shared/assert'
 import { script_request_read, type ScriptRequest } from '../shared/board_script'
 
-// What a script calls. Run in the worker, before the script.
 const worker_api = (sketch: boolean) => `
 const handlers = { tap: [], scene: [], drag: [] }
 const calls = new Map()
@@ -74,18 +60,15 @@ const policy = [
   "base-uri 'none'",
 ].join('; ')
 
-// What the worker runs: the harness, then the script, then word that it is ready to hear.
 export function script_program(source: string, sketch = false): string {
   assert(typeof source === 'string', 'a script is text')
   const run = `try {\n${source}\n} catch (error) { failed(error) }`
   return `${worker_api(sketch)}\n${run}\nsend({ kind: 'ready' })\n`
 }
 
-// The frame's document: it starts the worker on the script and passes messages both ways.
 export function sandbox_document(source: string, sketch = false): string {
   const program = script_program(source, sketch)
 
-  // Carried as JSON inside a script element: no text of the script can end the element.
   const carried = JSON.stringify(program).replace(/</g, '\\u003c')
   const relay = `
 const program = new Blob([${carried}], { type: 'text/javascript' })
@@ -113,7 +96,6 @@ type Inbox =
   | { phase: 'loading'; queue: SandboxEvent[] }
   | { phase: 'ready' | 'closed' }
 
-// One running script. 'heard' is given each request the page understands.
 export class Sandbox {
   private readonly frame: HTMLIFrameElement
   private readonly listen: (event: MessageEvent) => void
@@ -147,8 +129,6 @@ export class Sandbox {
 
     if (this.inbox.phase === 'loading') {
       const { queue } = this.inbox
-      // Only the newest scene is worth keeping while the script starts. It keeps the place
-      // of the one it replaces: a tap told after a scene is still heard after it.
       const scene = (held: SandboxEvent) => held.kind === 'event' && held.name === 'scene'
       const at = scene(event) ? queue.findIndex(scene) : -1
 
@@ -161,7 +141,6 @@ export class Sandbox {
       return
     }
 
-    // The frame has no origin to name. It holds nothing the script may not see.
     this.frame.contentWindow?.postMessage(event, '*')
   }
 

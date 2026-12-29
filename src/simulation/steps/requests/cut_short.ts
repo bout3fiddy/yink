@@ -1,6 +1,3 @@
-// The board ends at any moment of a request, and begins again. What was asked is then wholly done
-// or not at all, and is done where the answer said so. Asked again, it is done once.
-
 import { pick, shuffled } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { settled } from '../../world/run'
@@ -20,7 +17,6 @@ import { pairs_of, ready, type Pair, type Ready } from './things'
 const rule = 'what the board was asked as it ended is done or not'
 const kinds_max = 4
 const after_answer = 2
-// Kept in memory only, as `gone_with_program` says: guests and all about them.
 const in_memory = /^\/api\/(multiplayer\/chat|latest|sessions)\b/
 
 type Cut = { readonly kind: string; readonly pair: Pair; readonly deep: number
@@ -31,7 +27,6 @@ type Left = { readonly none: string[]; readonly alone: string[]; readonly now: s
 const left_in = (seen: Seen, { words }: Ready): string[] =>
   left_of(seen, words).filter((line) => !in_memory.test(line))
 
-// One that is not asked, one that is, and one at a moment of which the board ends.
 async function cut_short(
   world: World, prng: Prng, { pair, deep, how, at, gap_ms }: Cut,
 ): Promise<Left | null> {
@@ -41,7 +36,6 @@ async function cut_short(
   const cut = await ready(world, prng, pair, deep)
   if (typeof none === 'string' || typeof alone === 'string' || typeof cut === 'string') return null
   if (!granted(await asks(world, prng, alone.a))) return null
-  // What an agent has in hand ends in one way or another, whenever the board does.
   if (await open_count(world) > open) return null
   const asked = await rests(world)
   if (asked === null) return null
@@ -55,7 +49,6 @@ async function cut_short(
   if (view === null) return null
   const seen = seen_now(world, view)
   const [now, still] = [left_in(seen, cut), left_in(seen, alone)]
-  // Of some things there is only one, and whoever asked last has it.
   const taken_over = differ(before, still).filter((line) => now.includes(line))
   return { none: left_in(seen, none), alone: [...still, ...taken_over].sort(), now, answer, cut }
 }
@@ -76,18 +69,15 @@ function told_half(world: World, { kind, how, at }: Cut, left: Left, words: stri
     `cut short:\n  ${now.join('\n  ')}`].join('\n').slice(0, 9000))
 }
 
-// It comes again under its own name, from whoever heard no answer.
 async function asked_again(world: World, prng: Prng, test: Cut, left: Left): Promise<void> {
   const { a, words } = left.cut
   if (granted(left.answer) || !names_itself(world, a.body) || sent_once.test(a.path)) return
   const answer = await asks(world, prng, a)
-  // Whoever has no right to it any more, now that the board has ended, does not ask again.
   if ([401, 403, 404, 0].includes(answer.status)) return
   const view = await rests(world)
   if (view === null) return
   const now = left_in(seen_now(world, view), { ...left.cut, words })
   if (granted(answer) && alike(now, left.alone)) return
-  // Work that was asked for later may have got less far, or an agent has answered otherwise.
   if (granted(answer) && !alike(left.now, left.none) && !alike(left.now, left.alone)) return
   told_half(world, test, { ...left, now, answer },
     granted(answer) ? 'asked again and not done once' : 'asked again and refused')
@@ -111,7 +101,6 @@ async function kind_cut(world: World, prng: Prng, kind: string, pair: Pair): Pro
       said(left.answer)}, ${is_right(left) ? 'right' : 'half'}`)
     if (is_right(left)) await asked_again(world, prng, test, left)
     else {
-      // Once more: what is not the same each time says nothing.
       if (work_over(world)) return true
       const again = await cut_short(world, prng, test)
       if (again === null || is_right(again) || !alike(again.alone, left.alone) ||

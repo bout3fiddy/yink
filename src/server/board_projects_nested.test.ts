@@ -1,8 +1,3 @@
-// Projects inside projects: work, the rowing club and fun at the top, each with projects of its
-// own. These hold what nesting promises: a project is never inside itself nor deeper than the
-// bound, a move on old news is refused, deleting a project hands what it held up a level and
-// deletes no board, and a registry with nesting is one an older daemon refuses to rewrite.
-
 import { expect, test } from 'bun:test'
 import { boards_within } from '../shared/board_project'
 import { project_depth_max } from '../shared/constants'
@@ -59,7 +54,6 @@ test('a project holds projects, never itself, and never deeper than the bound', 
   expect(registry.project_move(crew, null, rowing)).toMatchObject({ project: { id: crew } })
   expect('parent' in registry.project_find(crew)!).toBe(false)
 
-  // A chain as deep as it may go takes no project below it, made or moved there.
   let deepest = rowing
 
   for (let depth = 2; depth <= project_depth_max; depth += 1) {
@@ -69,7 +63,6 @@ test('a project holds projects, never itself, and never deeper than the bound', 
   expect(registry.project_create('Too deep', deepest)).toEqual({ kind: 'too_deep' })
   expect(registry.project_move(tempo, deepest, work)).toEqual({ kind: 'too_deep' })
 
-  // Nor may a project go where what it holds would end up too deep.
   const two_high = project(registry, 'Regatta')
   project(registry, 'Heats', two_high)
   const above = registry.project_find(deepest)!.parent!
@@ -92,7 +85,6 @@ test('deleting a project hands its boards and projects to the one it was in', ()
   expect(registry.project_find(rowing)!.boards).toEqual([own, eight])
   expect(parent_of(registry, heats)).toBe(rowing)
 
-  // At the top, what it held goes to the top, and its boards are loose.
   expect(registry.project_remove(rowing, 'Rowing club')).toBe('removed')
   expect('parent' in registry.project_find(heats)!).toBe(false)
   expect(registry.projects().some((one) => one.boards.includes(eight))).toBe(false)
@@ -114,7 +106,6 @@ test('nesting survives a restart in a format an older daemon refuses, and leaves
   const reopened = BoardRegistry.open(env)
   expect(reopened.projects()).toEqual(saved)
 
-  // With no project inside another, the file is in the projects format, as before nesting.
   expect(reopened.project_move(tempo, null, work)).toMatchObject({ project: { id: tempo } })
   const after = payload(env.disk.read('sessions.registry')!)
   expect(after.format).toBe('tldraw-sync.sessions.v9')
@@ -180,15 +171,12 @@ test('a project is put at a place among the projects of one place, with all it h
   const inside = (id: string) =>
     registry.projects().filter((one) => one.parent === id).map((p) => p.id)
 
-  // A new project stands first, where the list of boards names it.
   expect(top()).toEqual([fun, rowing, work])
 
-  // Rearranged at the top, counted without itself.
   expect(registry.project_move(work, null, null, 1)).toMatchObject({ kind: 'project' })
   expect(top()).toEqual([fun, work, rowing])
   expect(registry.project_move(fun, null, null, 3)).toEqual({ kind: 'stale' })
 
-  // Into another project at a place, and out again at a place.
   expect(registry.project_move(work, rowing, null, 0)).toMatchObject({
     project: { parent: rowing },
   })
@@ -207,7 +195,6 @@ test('a project lists its own boards first, then those of the projects in it, as
   const bridge = board(registry, 'FastBridge', tempo)
   const roadmap = board(registry, 'Roadmap', work)
 
-  // Tempo is newer, so kept first, yet Work's own board comes before Tempo's.
   expect(registry.projects().map((one) => one.id)).toEqual([tempo, work])
   expect(boards_within(registry.projects(), work)).toEqual([roadmap, bridge])
   expect(boards_within(registry.projects(), tempo)).toEqual([bridge])

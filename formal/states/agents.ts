@@ -1,6 +1,4 @@
-// Agent processes, turns and helpers. See README.md for the event and state conventions.
 export const agents = {
-  // Launch arbitration
   A01: {
     source: 'src/server/http_agents.ts',
     initial: 'ready',
@@ -15,7 +13,6 @@ export const agents = {
       },
     },
   },
-  // Provider catalogue
   A02: {
     source: 'src/server/agent_models.ts',
     initial: 'cold',
@@ -26,7 +23,6 @@ export const agents = {
       failed: { retry: 'querying' },
     },
   },
-  // Name, join and adopt
   A03: {
     source: 'src/cli/agent_host.ts',
     initial: 'initial',
@@ -41,7 +37,6 @@ export const agents = {
       ended: {},
     },
   },
-  // Host ownership and exit
   A04: {
     source: 'src/cli/agent_host.ts',
     initial: 'joined',
@@ -59,7 +54,6 @@ export const agents = {
       asleep: {},
     },
   },
-  // Listener retry inside a host
   A05: {
     source: 'src/cli/whiteboard_listen.ts',
     initial: 'finding',
@@ -72,7 +66,6 @@ export const agents = {
       ended: {},
     },
   },
-  // Host restart of a listener
   A06: {
     source: 'src/cli/agent_host.ts',
     initial: 'listening',
@@ -87,7 +80,6 @@ export const agents = {
       ended: {},
     },
   },
-  // Stream output and backpressure
   A07: {
     source: 'src/cli/whiteboard_listen.ts',
     initial: 'ready',
@@ -100,7 +92,6 @@ export const agents = {
       retry: {},
     },
   },
-  // Standalone listener ownership
   A08: {
     source: 'src/cli/listen_owner.ts',
     initial: 'watching',
@@ -110,7 +101,6 @@ export const agents = {
       released: {},
     },
   },
-  // Spool producer and consumer
   A09: {
     source: 'src/cli/listen_spool.ts',
     initial: 'idle',
@@ -123,7 +113,6 @@ export const agents = {
       expired: {},
     },
   },
-  // Request hydration
   A10: {
     source: 'src/cli/agent_host.ts',
     initial: 'accepted',
@@ -139,7 +128,6 @@ export const agents = {
       dispatched: {},
     },
   },
-  // Turn ownership and steering
   A11: {
     source: 'src/cli/agent_host_core.ts',
     initial: 'received',
@@ -152,7 +140,6 @@ export const agents = {
       ended: {},
     },
   },
-  // Stop before or after echo
   A12: {
     source: 'src/cli/agent_host_core.ts',
     initial: 'pending',
@@ -167,7 +154,6 @@ export const agents = {
       answered: {},
     },
   },
-  // Acknowledgement ordering
   A13: {
     source: 'src/cli/agent_host.ts',
     initial: 'idle',
@@ -178,7 +164,6 @@ export const agents = {
       settled: { newer: 'posting', latest: 'idle' },
     },
   },
-  // Engine permissions
   A14: {
     source: 'src/cli/agent_host.ts',
     initial: 'absent',
@@ -189,7 +174,6 @@ export const agents = {
       answered: { clear: 'absent' },
     },
   },
-  // Codex bridge
   A15: {
     source: 'src/cli/codex_bridge.ts',
     initial: 'starting',
@@ -202,7 +186,6 @@ export const agents = {
       interrupting: { result: 'idle' },
     },
   },
-  // Antigravity bridge
   A16: {
     source: 'src/cli/agy_bridge.ts',
     initial: 'idle',
@@ -214,7 +197,6 @@ export const agents = {
       settling: { restart: 'restarting' },
     },
   },
-  // Thinking change
   A17: {
     source: 'src/server/http_agents.ts',
     initial: 'steady',
@@ -225,7 +207,6 @@ export const agents = {
       deferred: { ready: 'pending', supersede: 'requested' },
     },
   },
-  // Idle decision and hibernation
   A18: {
     source: 'src/shared/agent_idle.ts',
     initial: 'busy',
@@ -238,7 +219,6 @@ export const agents = {
       sleeping: {},
     },
   },
-  // Sleep recovery and waking
   A19: {
     source: 'src/server/agent_sleep.ts',
     initial: 'scanning',
@@ -250,7 +230,6 @@ export const agents = {
       retired: {},
     },
   },
-  // Drawer capacity and lifetime
   A20: {
     source: 'src/cli/agent_host.ts',
     initial: 'cold',
@@ -267,7 +246,6 @@ export const agents = {
       overflow: { spare_done: 'occupied', exit: 'cold' },
     },
   },
-  // Delegated drawing result
   A21: {
     source: 'src/cli/drawer_core.ts',
     initial: 'queued',
@@ -281,7 +259,6 @@ export const agents = {
       reported: {},
     },
   },
-  // Context already delivered
   A22: {
     source: 'src/cli/agent_host.ts',
     initial: 'first',
@@ -294,7 +271,6 @@ export const agents = {
       },
     },
   },
-  // Brief refresh
   A23: {
     source: 'src/cli/agent_host.ts',
     initial: 'ready',
@@ -306,7 +282,6 @@ export const agents = {
       stopped: {},
     },
   },
-  // Background notes and cleanup
   A24: {
     source: 'src/cli/agent_host.ts',
     initial: 'inactive',
@@ -319,7 +294,6 @@ export const agents = {
       discarded: {},
     },
   },
-  // Host control polling
   A25: {
     source: 'src/cli/agent_host.ts',
     initial: 'lookup',

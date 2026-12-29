@@ -1,13 +1,9 @@
-/* The pictures and video a message took: tiles of their own above its words, at the right of
-   the column as the message is, from the Paper design "Pictures and videos in the chat". */
-
 .media {
   display: flex;
   justify-content: flex-end;
   max-width: min(420px, 88%);
 }
 
-/* One squircle that holds every tile: the pictures meet in thin seams of the chat's own sheet. */
 .media__tiles {
   display: grid;
   gap: 4px;
@@ -16,7 +12,6 @@
   border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
   background: var(--sheet);
-  /* Only an edge, so a light picture keeps its shape on the sheet: no soft shadow. */
   box-shadow: var(--lift-low);
 }
 
@@ -85,7 +80,6 @@ button.media__tile:active {
   outline-offset: -4px;
 }
 
-/* How many more pictures there are than the four shown, over the last. */
 .media__more {
   display: grid;
   position: absolute;
@@ -95,8 +89,6 @@ button.media__tile:active {
   font: var(--text-heading);
 }
 
-/* A video: its play mark in a disc at the middle, its length at the foot. Both read over any
-   frame, light or dark. */
 .media__play {
   display: grid;
   position: absolute;
@@ -128,7 +120,6 @@ button.media__tile:active {
   font-variant-numeric: tabular-nums;
 }
 
-/* Where this device has none of it: what it was, quietly. */
 .media__word {
   display: inline-flex;
   align-items: center;
@@ -146,7 +137,6 @@ button.media__tile:active {
   height: 12px;
 }
 
-/* Opened: the picture or video whole, on a dark ground over everything. */
 .viewer {
   position: fixed;
   inset: 0;
@@ -168,8 +158,6 @@ button.media__tile:active {
   background: var(--dark);
 }
 
-/* Opened from a tile or a video on the board, it comes up out of the dark as what opens from a
-   control does, and goes back into it before it is put away (`Viewer`): never a cut to black. */
 .viewer[open],
 .viewer[open]::backdrop {
   animation: fade-in var(--quick) var(--ease) backwards;
@@ -219,8 +207,6 @@ button.media__tile:active {
   background: var(--dark);
 }
 
-/* Over a picture the cross is cream, on a stone of its own that a dark picture or a light one
-   leaves in sight. */
 .viewer__close {
   --lead: var(--white);
   position: absolute;

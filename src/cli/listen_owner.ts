@@ -1,15 +1,12 @@
 import { parent_reader } from '../runtime/runtime'
 import { fstatSync, readFileSync } from 'node:fs'
 
-// One local kernel sample per second per listener, independent of events, uptime and dials.
 const parent_check_ms = 1000
 const spawning_parent = process.ppid
 export const owner_unavailable = 'session_owner_unavailable'
 
 function parent_probe() {
 
-  // Compare the live relationship, not kill(pid, 0): a recycled PID could be alive but it
-  // cannot become our parent just by recycling the number.
   const live = parent_reader()
 
   if (live !== null) return live
@@ -19,7 +16,6 @@ function parent_probe() {
   return {
     read: () => {
 
-      // The command name in parentheses may contain spaces or even a closing parenthesis.
       const stat = readFileSync('/proc/self/stat', 'utf8')
       const match = /^ \S (\d+) /.exec(stat.slice(stat.lastIndexOf(')') + 1))
 
@@ -66,8 +62,6 @@ export function watch_owner(mode: 'pipe' | 'parent', controller: AbortController
     }
   }
 
-  // Refuse an already orphaned launch before dialing. Behind a subreaper the original parent
-  // can be unobservable even at startup; use the session pipe rather than guessing ownership.
   check()
   const timer = setInterval(check, parent_check_ms)
 

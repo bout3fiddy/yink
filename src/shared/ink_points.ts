@@ -1,7 +1,3 @@
-// A pen stroke's samples as the canvas library keeps them: each segment's points packed into
-// one string, the first at full precision and the rest as small steps from the one before.
-// Boards saved before that keep plain lists of points, and both are read here.
-
 import { b64Vecs } from '@tldraw/tlschema'
 import { assert } from './assert'
 
@@ -10,7 +6,6 @@ type Segment = { type?: unknown; path?: unknown; dim?: unknown; points?: unknown
 
 const dim_of = (segment: NonNullable<Segment>) => (segment.dim === 2 ? 2 : 3)
 
-// The samples of one segment, in the stroke's own coordinates.
 export function segment_points(segment: Segment): InkPoint[] {
   assert(segment !== undefined, 'a segment was named')
   if (segment === null || typeof segment !== 'object') return []
@@ -22,7 +17,6 @@ export function segment_points(segment: Segment): InkPoint[] {
   return b64Vecs.decodePoints(segment.path, dim_of(segment)) as InkPoint[]
 }
 
-// How many samples a segment holds, told from the length of what is stored.
 export function segment_points_count(segment: Segment): number {
   assert(segment !== undefined, 'a segment was named')
   if (segment === null || typeof segment !== 'object') return 0
@@ -39,7 +33,6 @@ export function segment_points_count(segment: Segment): number {
   return count
 }
 
-// One freehand segment holding these samples.
 export function segments_free(points: readonly InkPoint[]) {
   assert(points.length > 0, 'a stroke has a sample')
   assert(points.every(point_plain), 'every sample is a finite point')
@@ -69,9 +62,6 @@ const point_plain = (point: unknown): point is InkPoint => {
 const packed_base64_pattern =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 
-// Why a stroke cannot be read back, or null if it can. The tldraw schema checks a packed
-// segment's path only as a string, so malformed base64, ragged payloads, and non-finite points
-// are refused here.
 export function record_ink_problem(record: unknown): string | null {
   assert(record !== undefined, 'a record was named')
   if (!inked(record)) return null
@@ -102,8 +92,6 @@ export function record_ink_problem(record: unknown): string | null {
   return null
 }
 
-// A stroke as an agent reads it: each segment's samples as a plain list of points. Any other
-// record is given as it is.
 export function record_plain<R>(record: R): R {
   assert(record !== undefined, 'a record was named')
   if (!inked(record)) return record
@@ -116,8 +104,6 @@ export function record_plain<R>(record: R): R {
   return { ...record, props: { ...record.props, segments } }
 }
 
-// The same stroke as the board keeps it. A segment an agent wrote as points is packed; one that
-// is not plainly a list of points is left for the board's own checks to refuse.
 export function record_packed<R>(record: R): R {
   assert(record !== undefined, 'a record was named')
   if (!inked(record)) return record

@@ -1,7 +1,3 @@
-/* Talk while sketching. The pen is the tool that listens: held, its cell grows downward in
-   place and the rail is longer by it, never wider. The whole cell is one evergreen stone with
-   everything the take needs inside it, and moss while paused. */
-
 .strip__pen {
   display: flex;
   flex-direction: column;
@@ -9,10 +5,8 @@
   border-radius: var(--round);
 }
 
-/* Three dots under the pen say that it can listen: they are the voice's bars at rest. */
 .strip__pen-button {
   align-content: center;
-  /* A finger held on it is a hold, not a wish to select or to copy. */
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
@@ -34,7 +28,6 @@
   transition: transform var(--quick) var(--ease);
 }
 
-/* Held a moment, the pen swells under the finger: it is about to listen. */
 .strip__pen[data-swelling='true'] {
   transform: scale(1.1);
 }
@@ -49,7 +42,6 @@
   color: var(--green);
 }
 
-/* Inside the stone the pen is drawn straight on it, and is fainter while it is put down. */
 .strip__pen:not([data-phase='idle']) .strip__button {
   background: transparent;
   color: inherit;
@@ -59,7 +51,6 @@
   opacity: 0.5;
 }
 
-/* The bars start four pixels into the pen's own square, so the stone is 148px in all. */
 .strip__talk {
   display: flex;
   flex-direction: column;
@@ -67,7 +58,6 @@
   box-sizing: border-box;
   width: 44px;
   height: 104px;
-  /* Cut at its foot as it grows, and not at its top, which the bars stand above. */
   clip-path: inset(-8px 0 0);
 }
 
@@ -79,7 +69,6 @@
   stroke-width: 2.2;
 }
 
-/* A control is pressed on its whole 44px and seen as a 36px stone, so the two stand apart. */
 .strip__talk .strip__button {
   position: relative;
   flex: none;
@@ -111,10 +100,6 @@
   background: var(--green);
 }
 
-/* The rail stands in the middle of the canvas. Grown, it hangs below its own foot and takes no
-   more room there, so its top, and the pen under the finger, stay where they are: a rail that
-   moved would put Pause under the finger as it lifts. On the lowest canvases Undo and Redo hang
-   off the foot of the screen until the take stops. */
 .strip:has(.strip__pen:not([data-phase='idle'])) {
   margin-bottom: -104px;
 }
@@ -141,9 +126,6 @@
   }
 }
 
-/* Where the strip lies along the bottom (`styles.css`), the cell grows upward instead: the pen
-   stays in the strip under the finger, the bars rise over it, and Stop stands at the top. The
-   strip keeps its height, and the stone stands above it. */
 @media (max-width: 720px), (max-height: 480px) {
   .strip__pen {
     flex-direction: column-reverse;
@@ -169,11 +151,6 @@
   }
 }
 
-/* The words said with nothing drawn, hung from the Chat button by a thread, for they go with
-   the chat's message: only the room they need, as far from the canvas's right edge as the
-   button is. The whole card lets every press through: the Pencil writes on the paper under
-   it. At most three lines: one of the phrase before, two of the phrase being said, newest
-   words kept in sight. */
 .talk-strip {
   --words: min(360px, 100% - 2 * var(--edge));
   position: absolute;
@@ -195,7 +172,6 @@
   font: var(--text-yours);
 }
 
-/* The thread, from the middle of the Chat button down to the words. */
 .talk-strip::before {
   position: absolute;
   right: 52px;
@@ -227,12 +203,10 @@
   font-size: inherit;
 }
 
-/* Words still being heard are quieter than those heard. */
 .talk-strip__row i {
   opacity: 0.6;
 }
 
-/* Over the strokes of the phrase being said, under every control: the green of its words. */
 .talk-marks {
   position: absolute;
   inset: 0;
@@ -247,9 +221,6 @@
   pointer-events: none;
 }
 
-/* A take's words on threads from their drawings: over the strokes, under every control, and
-   letting every press through. A thread is ink's grey and its dot ink; the one being said is
-   evergreen. */
 .talk-threads {
   position: absolute;
   inset: 0;
@@ -284,7 +255,6 @@
   fill: var(--green);
 }
 
-/* Said, a pill of the first words, its bars over the thread. */
 .talk-thread {
   position: absolute;
   display: flex;
@@ -326,8 +296,6 @@
   opacity: 0.6;
 }
 
-/* Being said, a card: what was said of the drawing before in a quiet line, then the newest
-   words, kept in sight. */
 .talk-thread[data-open='true'] {
   display: grid;
   gap: 4px;
@@ -364,9 +332,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Takes in the chat: moss cards above the field, as far apart as the field is from them. The
-   newest is open; the ones before it are folded to a row each. The same card stands in the
-   thread, where the slip is its ground. */
 .talk-draft {
   display: grid;
   flex: none;
@@ -402,7 +367,6 @@
   padding-left: 8px;
 }
 
-/* A take's name and how long it is. */
 .talk-card__name {
   flex: 1 1 auto;
   min-width: 0;
@@ -417,7 +381,6 @@
 
 
 
-/* A folded take: its first picture, its name and how it begins. Pressed, it opens. */
 .talk-card[data-folded='true'] {
   padding: 8px 6px 8px 8px;
 }
@@ -498,7 +461,6 @@
   margin-block: -8px;
 }
 
-/* On the person's green slip, what would be green is the slip's own cream. */
 .chat__slip .talk-card {
   --green: var(--ink);
   background: transparent;
@@ -512,7 +474,6 @@
   padding-top: 0;
 }
 
-/* The phrase being said, in the card of the take being recorded: evergreen, as on the canvas. */
 .talk-card__phrases li[data-now='true'] .talk-card__words {
   color: var(--green);
 }

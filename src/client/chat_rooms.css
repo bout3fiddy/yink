@@ -1,7 +1,3 @@
-/* The board's chats: the pill at the head, the list it opens, and the offer to carry an earlier
-   chat on. The parts of the Paper design "Chats, new or joined", in the chat's own tokens. */
-
-/* The open chat, named in a chip of its own colour: moss, as a chosen chip is. */
 .chat__agent.chat__switch {
   --cut: var(--moss);
   align-self: flex-start;
@@ -15,7 +11,6 @@
   color: var(--green);
 }
 
-/* Seen at 40, as every stone of the head's row; pressed at 44. */
 .chat__agent.chat__switch::after {
   position: absolute;
   inset: -2px;
@@ -42,7 +37,6 @@
   white-space: nowrap;
 }
 
-/* The other chats here, as small discs that overlap, ringed in the pill's own moss. */
 .chat__switch-others {
   display: inline-flex;
   flex: none;
@@ -50,7 +44,6 @@
   padding-left: 2px;
 }
 
-/* Each placed, so the ring of one at work stays under the discs after it. */
 .chat__switch-others > span {
   display: inline-flex;
   position: relative;
@@ -87,7 +80,6 @@
   transform: rotate(180deg);
 }
 
-/* Open, the pill becomes the list's title, and folds it away again. */
 .chat__agent.chat__switch[aria-expanded='true'] {
   gap: 6px;
   padding: 0 8px 0 0;
@@ -104,9 +96,6 @@
   color: var(--lead);
 }
 
-/* Every chat of the board, here now and earlier: one place each, no lines between. Open, it is
-   the chat's whole body, flush with it, and the conversation waits unseen below: its place in
-   the thread is kept, and nothing of it, the newest arrow or the field, lies over the list. */
 .chat:has(.chat__rooms) > .chat__head {
   flex: 1 1 0;
   min-height: 0;
@@ -135,15 +124,10 @@
   box-shadow: none;
 }
 
-/* The list's rows run to the sheet's edge, which scrolls, so their focus ring is drawn inside
-   them rather than cut off at the edge. */
 :where(:root:not([data-pressed])) .chat__rooms .button:focus-visible {
   outline-offset: calc(0px - var(--stroke-firm));
 }
 
-/* Find a chat or board: a field, a well on the blotter, a finger tall, standing on the edge the
-   headings and the rows' discs stand on. Its clear cross is at its end, a finger wide, so the
-   well keeps its room on that side in the field instead. */
 .chat__rooms-search-wrap {
   padding: 0 12px 8px;
 }
@@ -180,8 +164,6 @@
   color: var(--ink);
 }
 
-/* Sixteen pixels or more: Safari on the iPad zooms the page into any smaller field it focuses.
-   The well draws the ring, not the field in it. */
 .chat__rooms-search-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -209,7 +191,6 @@
   appearance: none;
 }
 
-/* Under the pointer the cross darkens, as a word does. */
 @media (hover: hover) {
   .chat__rooms-search-clear:hover {
     color: var(--ink);
@@ -221,8 +202,6 @@
   height: 16px;
 }
 
-/* A part of the list: its name in small lead, on the content edge, and its rows. Space alone
-   parts one from the next. */
 .chat__rooms-part {
   display: grid;
   gap: 2px;
@@ -241,8 +220,6 @@
   font-weight: 600;
 }
 
-/* Earlier chats, folded: a row named as the parts are named, with how many at its end and the
-   caret that turns as it opens. */
 .chat__rooms-fold-label {
   overflow: hidden;
   color: var(--lead);
@@ -288,8 +265,6 @@
   list-style: none;
 }
 
-/* A chat is a row of the list: its agent's disc, its name, and the last said under it. Under
-   the pointer, the row's wash (buttons.css); the open chat stays pale moss under it. */
 .chat__room {
   --cut: var(--sheet);
   gap: 14px;
@@ -310,7 +285,6 @@
   height: 20px;
 }
 
-/* Only the switch and chat list show a disconnected agent with an empty ring. */
 :is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc {
   background: color-mix(in srgb, var(--agent) 40%, var(--cut));
 }
@@ -331,8 +305,6 @@
   padding-block: 6px;
 }
 
-/* The agent's name, then the board it lives on in lead. The board gives way first; the name
-   cuts itself short only when the board has gone. */
 .chat__room-head {
   display: flex;
   align-items: baseline;
@@ -373,7 +345,6 @@
   white-space: nowrap;
 }
 
-/* A new chat on a board: a pale moss disc with the evergreen plus, where an agent's would be. */
 .chat__room-start-disc {
   display: inline-grid;
   flex: none;
@@ -390,7 +361,6 @@
   height: 18px;
 }
 
-/* When it last spoke, and under it its news: evergreen for new words, amber while it asks. */
 .chat__room-when {
   display: grid;
   flex: none;
@@ -434,10 +404,6 @@
   background: var(--amber);
 }
 
-/* On a phone each chat on this board is one line, a row of 48: its creature, its name, cut only
-   where it meets the time, and the time at the row's end. The last words wait in the chat
-   itself. A chat on another board puts the board under its agent's name, two lines, so where
-   it lives is always said; a board to start a chat on, found by a search, keeps its project. */
 @media (max-width: 720px) {
   .chat__room:not(.chat__room--start[data-other='true']) .chat__room-line {
     display: none;
@@ -453,7 +419,6 @@
     gap: 2px;
   }
 
-  /* Its news stands beside the time, so the row stays compact. */
   .chat__room-when {
     grid-auto-flow: column;
     align-items: center;
@@ -462,10 +427,6 @@
   }
 }
 
-/* Upright on a phone the list runs the sheet's whole width, 8pt in from each side, however
-   much room the head keeps at its right for the button beside its own row. The sheet is as
-   wide as the screen, and the head is inset at its left as styles.css sets it: 24px, or the
-   edge on a narrow phone. */
 @media (max-width: 720px) and (min-height: 481px) {
   .chat__sheet.chat__rooms {
     --head-left: 24px;

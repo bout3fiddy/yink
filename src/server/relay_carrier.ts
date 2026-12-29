@@ -1,9 +1,3 @@
-// What one line carries, taken to this board's own relay listener on loopback (http.ts,
-// relay_origin): each stream RelayClientCore opens becomes a request, or a live connection,
-// there, and each answer goes back down the line as frames. The line is the connection to the
-// handshake (relay_client.ts), or a device's own channel straight to this computer (direct.ts): the
-// listener treats both as from elsewhere, and checks the device again.
-
 import { join_header } from '../shared/sync_join'
 import { join_read } from './sync_join'
 import { sync_gzip } from './sync_gzip'
@@ -23,22 +17,13 @@ import { RelayClientCore, type ClientAction } from './relay_client_core'
 
 export type CarrierOptions = {
   readonly direct?: boolean
-  // The relay listener, http://127.0.0.1:<port>.
   readonly local: string
-  // A frame for the far side of the line. Called only while the line is up.
   readonly send: (bytes: Uint8Array) => void
-  // The far side broke the rules of its frames: the line is to be dropped. What it carried has
-  // already ended here.
   readonly left: (reason: string) => void
-  // The headers a stream reaches the listener with, from those the far side sent: a line that
-  // knows who is at its far end says so here. As sent, when not given.
   readonly head?: (headers: Header[]) => Header[]
-  // How many streams are taken at once, where more than the far side may open
-  // (relay_client_core.ts): a line of two channels.
   readonly streams?: number
 }
 
-// Bun's WebSocket and Node's take headers as well, which the browser's type does not know.
 type SocketOptions = { headers?: Record<string, string>; protocols?: string[] }
 type SocketCtor = new (url: string, o: SocketOptions) => WebSocket
 
@@ -60,8 +45,6 @@ export class RelayCarrier {
     this.core = new RelayClientCore(options.streams)
   }
 
-  // A frame from the far side. One the runtime chokes on ends the line, not the board: a failed
-  // assertion is a bug here and still stops everything.
   heard(bytes: Uint8Array): void {
     assert(bytes instanceof Uint8Array, 'a frame is bytes')
     try {
@@ -73,7 +56,6 @@ export class RelayCarrier {
     }
   }
 
-  // The line is over, however it ended: what it carried ends with it.
   closed(): void {
     this.act(this.core.handshake_closed())
     assert(this.core.streams_open === 0, 'nothing is carried without its line')
@@ -140,8 +122,6 @@ export class RelayCarrier {
   }
 
   private async fetch(id: number, method: string, path: string, headers: Header[], sent: boolean) {
-    // A handshake server woken from sleep counts its streams from one again: one of the same number
-    // that is still finishing here is over, as far as the handshake server knows.
     this.fetch_forget(id)
     assert(!this.fetches.has(id), 'a stream is fetched once')
     assert(path.startsWith('/') && !path.startsWith('//'), 'a path stays at the listener')
@@ -184,7 +164,6 @@ export class RelayCarrier {
         }
       }
 
-      // Let go of before the far side is told: telling it may end the line under this.
       this.fetch_done(id, f)
       if (!cancelled()) this.act(this.core.local_end(id))
     } catch {
@@ -192,8 +171,6 @@ export class RelayCarrier {
       if (!cancelled()) this.act(this.core.local_failed(id))
     } finally {
       this.fetch_done(id, f)
-      // An answer that ended before its request's body did: the rest of the body is not
-      // waited for, and the connection it was being sent on is not used again half-written.
       if (f.phase === 'receiving') {
         f.phase = 'cancelled'
         f.abort.abort()
@@ -226,9 +203,6 @@ export class RelayCarrier {
     assert(!this.lives.has(id), 'a forgotten live connection is gone')
   }
 
-  // The request's body, read from the handshake server a piece at a time: each piece the board
-  // takes gives the handshake server room for one more. It is as long as the visitor said, or it
-  // fails: never longer.
   private body_stream(id: number, f: Fetching, declared: number | null): ReadableStream {
     assert(declared === null || Number.isSafeInteger(declared), 'a length is whole')
     let read = 0
@@ -270,7 +244,6 @@ export class RelayCarrier {
     const rest = Object.fromEntries(headers_local(named, null))
     let live: WebSocket
 
-    // A header or protocol the socket will not send ends this one connection, never the board.
     try {
       const Socket = WebSocket as unknown as SocketCtor
       live = new Socket(`${this.options.local.replace('http', 'ws')}${path}`, {
@@ -310,9 +283,6 @@ export class RelayCarrier {
   }
 }
 
-// WebSocket compression ends at the loopback listener. On the way to a paired page
-// compress large drawing messages before cutting them into parts. Keep the same
-// size limit before and after compression and never make a stroke wait its turn.
 export function sync_message(data: string, packed: boolean): string | Uint8Array {
   assert(typeof data === 'string', 'only text may be sent compressed')
   if (!packed || data.length < 16 * 1024 || data.length > live_message_bytes_max) return data
@@ -322,7 +292,6 @@ export function sync_message(data: string, packed: boolean): string | Uint8Array
   return sync_gzip(data) ?? data
 }
 
-// The length a visitor's body said it has: the board reads no body without one.
 function length_declared(headers: readonly Header[]): number | null {
   const text = headers.find(([name]) => name === 'content-length')?.[1]
   if (text === undefined || !/^\d{1,12}$/.test(text)) return null
@@ -331,11 +300,6 @@ function length_declared(headers: readonly Header[]): number | null {
   return length
 }
 
-// The headers the board's listener is sent. A body reaches it in chunks, which lose its length,
-// so the length goes in a header of this connection's own; whatever the handshake server sent by
-// that name, or any of its own, is left out first. Of the cookies only the handshake server's
-// device cookie goes on, as the handshake server already keeps: the plain one of the home network
-// never pairs a device through the handshake server.
 export function headers_local(
   headers: readonly Header[],
   length: number | null,

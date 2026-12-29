@@ -1,5 +1,3 @@
-// A grant lasts for one admission. A release forgets completed work without stopping it.
-// Ending the grant first makes it unavailable, even to callbacks that run during teardown.
 import { assert } from '../shared/assert'
 import { elapsed_monotonic_ms, type Time, type TimerHandle } from '../shared/time'
 
@@ -9,7 +7,7 @@ type Admission = {
   id: string
   time: Time
   board?: string
-  until_ms?: number // Deadline in elapsed milliseconds on this grant’s clock.
+  until_ms?: number
 }
 
 export type Grant = Readonly<Pick<Admission, 'kind' | 'id' | 'time'> & {
@@ -34,7 +32,6 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
     if (signal.aborted) return
     if (timer !== undefined) time.timeout_clear(timer)
     controller.abort()
-    // Set iteration skips work released by a preceding callback.
     let failed: unknown
     let threw = false
     for (const item of work) {
@@ -47,7 +44,6 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
     work.clear()
     if (threw) throw failed
   }
-  // The platform bounds a single wait. An early callback also waits out the remainder.
   const watch = () => {
     if (until_ms === undefined) return
     const left_ms = until_ms - elapsed_monotonic_ms(time)
@@ -58,7 +54,6 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
   return {
     kind, id, time, board: board ?? null, until_ms: until_ms ?? null, signal, end,
     get live() {
-      // A late timer must not leave the lease open for one more turn.
       if (until_ms !== undefined && elapsed_monotonic_ms(time) >= until_ms) end()
       return !signal.aborted
     },

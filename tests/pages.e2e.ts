@@ -1,8 +1,3 @@
-// A board is a pad of pages. Turning to a new page keeps what was drawn, each device stays on
-// its own page, and a request names the page it was sent from so the agent draws there. A page
-// may be named, by the person or by the agent that made it, and every screen sees the name. A pen
-// finds its pages on the board's home; the Mac keeps its stone with their pictures.
-
 import { expect, test, type Locator, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,10 +18,8 @@ import { shot_checked } from './layout_faults'
 import { board_home_open, page_turn, strip_open } from './top_strip'
 import { pages_listed } from '../src/client/board_pages'
 
-// Each case owns its disposable board, screens and files. Either worker can take it.
 test.describe.configure({ mode: 'parallel' })
 
-// The Mac's pages stone. A pen has none: its pages are on the board's home.
 async function pill(page: Page) {
   await strip_open(page)
   return page.getByRole('button', { name: /^Pages/ })
@@ -34,7 +27,6 @@ async function pill(page: Page) {
 const page_in_front = async (page: Page) =>
   (await canvas_editor(page)).evaluate((editor) => editor.getCurrentPageId())
 
-// The page in front by its number and its name, in the words the Mac's stone says them.
 async function front(page: Page) {
   const { pages, id } = await (await canvas_editor(page)).evaluate((editor) => ({
     pages: editor.getPages().map(({ id, name, index }) => ({ id, name, index })),
@@ -48,14 +40,12 @@ async function front(page: Page) {
 }
 const front_is = (page: Page, said: string) => expect.poll(() => front(page)).toBe(said)
 
-// A new page from the board's home, which turns to it and puts the home away.
 async function page_add(page: Page) {
   await board_home_open(page)
   await page.locator('.board-home').getByRole('button', { name: 'New page', exact: true }).click()
   await expect(page.locator('.board-home')).toHaveCount(0)
 }
 
-// A page row's menu, from the keyboard, as a held row brings it.
 async function row_menu(page: Page, row: RegExp) {
   const tree = await board_home_open(page)
   await tree.getByRole('button', { name: row }).focus()
@@ -78,7 +68,6 @@ test('a page turned on one device stays there, and a request names it', async ({
     const second = await page_in_front(ipad)
     expect(second).not.toBe('page:page')
 
-    // The new page is blank, and the first page's ink is kept.
     const shapes = (await canvas_editor(ipad)).evaluate((editor) => [
       editor.getCurrentPageShapeIds().size,
       editor.getPageShapeIds('page:page' as never).size,
@@ -88,7 +77,6 @@ test('a page turned on one device stays there, and a request names it', async ({
     await chat_send(ipad, 'Draw it here.')
     expect(bound('poll').events.at(-1).page).toBe(second)
 
-    // Another device opens on the newest page, and turning there leaves the iPad where it is.
     const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true })
     await phone.addInitScript(pencil_owned)
     const other = await phone.newPage()
@@ -98,7 +86,6 @@ test('a page turned on one device stays there, and a request names it', async ({
     await front_is(other, 'Pages, page 1 of 2')
     await front_is(ipad, 'Pages, page 2 of 2')
 
-    // Each keeps its own page across a reload.
     await other.reload()
     await front_is(other, 'Pages, page 1 of 2')
     await ipad.reload()
@@ -107,10 +94,6 @@ test('a page turned on one device stays there, and a request names it', async ({
   })
 })
 
-// A page is deleted from its row's menu on the board's home, held as a board in the list is, and
-// the board asks first. The person could not delete a page at all. It goes from every screen; a
-// device that had it in front turns to the page before it, not to the first; Undo on the device
-// that deleted it brings it back.
 test('a page held is deleted, once asked, from every screen, and Undo brings it back', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, origin, session }) => {
     await ipad.setViewportSize(ipad_landscape)
@@ -124,14 +107,12 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
       [...editor.getPages()].sort((a, b) => (a.index < b.index ? -1 : 1)).map((page) => page.id),
     )
 
-    // The phone opens on the newest page, the one the iPad has in front and will delete.
     const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true })
     await phone.addInitScript(pencil_owned)
     const other = await phone.newPage()
     await other.goto(`${origin}/s/${session}`)
     await front_is(other, 'Pages, page 3 of 3')
 
-    // A page held brings its menu; Delete asks, Cancel keeps it, and the home stays open.
     const tree = await board_home_open(ipad)
     const older = tree.getByRole('button', { name: /^Page 2/ })
     await expect(older).toHaveAccessibleDescription('Hold for actions')
@@ -144,7 +125,6 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     await expect(tree).toBeVisible()
     await front_is(ipad, 'Pages, page 3 of 3')
 
-    // The page in front, held and deleted: both screens turn to the page before it.
     await finger_hold(ipad, tree.locator('[aria-current="page"]'), 600)
     await tree.getByRole('menuitem', { name: 'Delete page' }).click()
     const deleting = ipad.getByRole('dialog', { name: 'Delete page 3?' })
@@ -160,8 +140,6 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     expect((await left).sort()).toEqual([first, second].sort())
     await shot_checked(ipad, 'page-deleted.png')
 
-    // From the keyboard, Shift+F10 brings the menu too; Delete asks with Cancel ready, and
-    // Escape is Cancel.
     const menu = await row_menu(ipad, /^Page 1/)
     await menu.getByRole('menuitem', { name: 'Delete page' }).press('Enter')
     const keyed = ipad.getByRole('dialog', { name: 'Delete page 1?' })
@@ -170,7 +148,6 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     await expect(keyed).toHaveCount(0)
     await expect(tree).toBeVisible()
 
-    // Undo on the iPad brings the third page back, with its drawing, on both screens.
     await ipad.keyboard.press('Escape')
     await expect(ipad.locator('.board-home')).toHaveCount(0)
     await (await canvas_editor(ipad)).evaluate((editor) => void editor.undo())
@@ -185,7 +162,6 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
   })
 })
 
-// The last page of a board cannot be deleted: its menu offers only Rename.
 test('the only page of a board is not offered to delete', async ({ browser }) => {
   await board_pad(browser, async ({ ipad }) => {
     await ipad.setViewportSize(ipad_landscape)
@@ -196,14 +172,11 @@ test('the only page of a board is not offered to delete', async ({ browser }) =>
   })
 })
 
-// Inside its card's padding, whatever the page's shape: the person's tall page ran out of the
-// foot of its card, over the ring that marks the page they are on.
 async function picture_inside(page: Page) {
   const shot = page.getByRole('dialog', { name: 'Pages' }).locator('.pages__shot:has(img)')
   await expect(shot).toHaveCount(1)
   const img = shot.locator('img')
   await expect.poll(() => img.evaluate((image: HTMLImageElement) => image.naturalHeight)).toBeGreaterThan(0)
-  // Both at one moment: the panel they are in may still be sliding in.
   const { card, picture } = await shot.evaluate((element) => {
     const box = element.getBoundingClientRect()
     const pad = parseFloat(getComputedStyle(element).paddingTop)
@@ -219,12 +192,10 @@ async function picture_inside(page: Page) {
   expect(picture.right).toBeLessThanOrEqual(card.right + 0.5)
 }
 
-// The Mac's list of pages pictures them; a pen lists them by name on the board's home.
 test('a tall page is pictured inside its card, on the Mac wide and narrow', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage }) => {
     await ipad.setViewportSize(ipad_landscape)
 
-    // A page far taller than it is wide.
     await stroke(ipad, { x: 400, y: 80 }, { x: 0, y: 220 })
     await stroke(ipad, { x: 440, y: 80 }, { x: 4, y: 220 })
 
@@ -240,8 +211,6 @@ test('a tall page is pictured inside its card, on the Mac wide and narrow', asyn
   })
 })
 
-// A page is named from its row's menu on the board's home. The name is the board's: the row says
-// it, another device lists it, and a request from the page tells the agent.
 test('a page is named where it stands, and the agent is told its name', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, bound }) => {
     await ipad.setViewportSize(ipad_landscape)
@@ -257,7 +226,6 @@ test('a page is named where it stands, and the agent is told its name', async ({
     await expect(tree.getByRole('button', { name: /^Login flow/ })).toBeFocused()
     await front_is(ipad, 'Pages, page 2 of 2, Login flow')
 
-    // Escape keeps the name it had, and the home stays open.
     await (await row_menu(ipad, /^Login flow/)).getByRole('menuitem', { name: 'Rename' }).click()
     await field.fill('Something else')
     await field.press('Escape')
@@ -265,7 +233,6 @@ test('a page is named where it stands, and the agent is told its name', async ({
     await front_is(ipad, 'Pages, page 2 of 2, Login flow')
     await shot_checked(ipad, 'pages-named.png')
 
-    // Put away mid-word, the name is kept as typed.
     await (await row_menu(ipad, /^Login flow/)).getByRole('menuitem', { name: 'Rename' }).click()
     await field.fill('Sign-in flow')
     await ipad.locator('.board-home__title').click()
@@ -276,7 +243,6 @@ test('a page is named where it stands, and the agent is told its name', async ({
     await chat_send(ipad, 'Draw it here.')
     expect(bound('poll').events.at(-1)).toMatchObject({ page_name: 'Sign-in flow' })
 
-    // On the phone the name leads its row; a name taken away leaves the page its number.
     await ipad.setViewportSize({ width: 393, height: 852 })
     await ipad.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
     await board_home_open(ipad)
@@ -291,7 +257,6 @@ test('a page is named where it stands, and the agent is told its name', async ({
   })
 })
 
-// Where a name's first letter stands, and its face: of words as drawn, or of the field over them.
 const name_place = (name: Locator) =>
   name.evaluate((node) => {
     const style = getComputedStyle(node)
@@ -301,8 +266,6 @@ const name_place = (name: Locator) =>
     return { x, y, size: style.fontSize, weight: style.fontWeight }
   })
 
-// The Mac's field for a page's name once touched the picture over it, hid the page's number and
-// moved the name; a new folder's stood a step in from the folders, and a folder's name thinned.
 test('a name is typed exactly where it stands', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage }) => {
     await ipad.setViewportSize(ipad_landscape)
@@ -349,8 +312,6 @@ test('a name is typed exactly where it stands', async ({ browser }) => {
   })
 })
 
-// An agent puts its work on a page of its own, named, in one edit, as whiteboard-edit --help
-// says. Nobody's screen turns to it; the person finds it among the pages by its name.
 test('an agent puts work on a named page of its own, and no screen turns', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, root, cli, file }) => {
     await ipad.setViewportSize(ipad_landscape)
@@ -362,8 +323,6 @@ test('an agent puts work on a named page of its own, and no screen turns', async
       const ink = scene.records.find((record: { typeName: string }) => record.typeName === 'shape')
       return { scene, ink }
     }
-    // An edit of a record that changed since it was read is refused: the stroke is saved whole
-    // before the agent reads it.
     await expect.poll(() => scene_read().ink?.props.isComplete).toBe(true)
     const { scene, ink } = scene_read()
     const edit = {
@@ -392,8 +351,6 @@ test('an agent puts work on a named page of its own, and no screen turns', async
   })
 })
 
-// The Mac shows the page being drawn on, and its own pages are a press away beside the board's
-// name: the person found no way to turn the page on the Mac at all. Both editors can change pages.
 test('the Mac turns its own page with follow off and can edit it', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, cli }) => {
     expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
@@ -422,7 +379,6 @@ test('the Mac turns its own page with follow off and can edit it', async ({ brow
       (await canvas_editor(stage)).evaluate((editor) => editor.getCurrentPageShapeIds().size)
     expect(await shapes()).toBe(1)
 
-    // Drawing on the iPad's page leaves the Mac on the page it turned to.
     await stroke(ipad, { x: 420, y: 320 }, { x: 20, y: 15 })
     await expect.poll(async () =>
       (await canvas_editor(stage)).evaluate((editor) => editor.getPageShapeIds(editor.getPages()[1]!.id).size),
@@ -435,7 +391,6 @@ test('the Mac turns its own page with follow off and can edit it', async ({ brow
   })
 })
 
-// A revision in chat can be on a page the person never opened, even one the agent made.
 test('Show on canvas turns to the page the answer drew on', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, root, bound, cli }) => {
     expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
@@ -481,8 +436,6 @@ test('Show on canvas turns to the page the answer drew on', async ({ browser }) 
   })
 })
 
-// Open in chat on Home turns the board to the page the ask was worked on, not the one this
-// device was left on: where the agent drew for it, else where it was asked from.
 test('an ask opened in chat from Home turns the board to its page', async ({ browser }) => {
   await board_pad(browser, async ({ root, file, ipad, cli, bound, origin, session }) => {
     await ipad.setViewportSize(ipad_landscape)
@@ -508,27 +461,22 @@ test('an ask opened in chat from Home turns the board to its page', async ({ bro
     }
     const open_from_home = async (title: string) => {
       await ipad.goto(`${origin}/`)
-      // Read on the board as it came, an answer waits among those opened; the line opens it.
       await (await home_line(ipad, new RegExp(`^${title}`))).click()
       const sheet = ipad.getByRole('group', { name: title })
       await expect(sheet).toContainText('Done.')
       await sheet.getByRole('button', { name: 'Open in chat' }).click()
-      // Open in chat opens the chat beside Home without changing the background view.
       await expect(ipad).toHaveURL(`${origin}/`)
       await expect(ipad.getByRole('complementary', { name: 'Chat' })).toContainText('Done.')
-      // Tapping the chat's board link then opens the board on the ask's page.
       await ipad.locator('.chat__origin-link').click()
       await expect(ipad).toHaveURL(`${origin}/s/${session}`)
     }
 
-    // Answered in words: the page it was asked from.
     const words = await asked('Read the tides.')
     await left_on_first()
     words('Tides')
     await open_from_home('Tides')
     await expect.poll(() => page_in_front(ipad)).toBe(second)
 
-    // Drawn on a page the agent made: that page, not the one it was asked from.
     await left_on_first()
     const drawn = await asked('Chart the tides.')
     const scene = cli('whiteboard-scene', '--binding', file)

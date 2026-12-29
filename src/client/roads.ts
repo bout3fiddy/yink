@@ -1,9 +1,3 @@
-// The page's direct line to its computer (direct_road.ts), put under the page so that nothing else
-// in it need know it is there. Both at home and away, the handshake server carries the app itself,
-// pairing, and the meeting a line begins with: nothing of the board goes by it. The page's
-// requests are sent by `fetch` as ever and its live connection is made as a WebSocket as ever:
-// both go straight down the line.
-
 import { assert } from '../shared/assert'
 import { device_kind } from '../shared/telemetry'
 import { LineHistory } from './line_history'
@@ -12,14 +6,11 @@ import { DirectRoad, given_up, type DirectState } from './direct_road'
 import { elapsed_wall_safe_ms } from './direct_line'
 import { page_holds } from './page_hold'
 
-// How long the page's first word to its computer waits for the worker that carries its
-// pictures (public/sw.js) to be in place: it is, within a moment, on every visit but the first.
 const media_wait_ms = 2000
 
 let direct: DirectRoad | null = null
 let media: Promise<void> = Promise.resolve()
 
-// What the page says of its line, for whoever looks: open, being met for, or why there is none.
 function direct_noted(state: DirectState): void {
   const root = document.documentElement
   root.dataset.boardLine = state.at
@@ -34,10 +25,6 @@ const mend_wait_ms = 1500
 type Control = 'unregistered' | 'waiting' | 'ready' | 'uncontrolled' | 'repairing'
 let control: Control = 'unregistered'
 
-// A page loaded past its worker (a reload that skips it) is given none for as long as it
-// lives, and its pictures would then be asked of the handshake server, which has none. Such a
-// page, once its line is open, loads itself again the ordinary way: once, so a browser that
-// never gives it a worker is not sent round and round.
 async function media_mended(): Promise<void> {
   const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
   if (workers === undefined || workers.controller !== null || control === 'repairing') return
@@ -50,13 +37,11 @@ async function media_mended(): Promise<void> {
     window.sessionStorage.setItem(mended_kept, '1')
     window.location.reload()
   } catch {
-    // No worker to be had here, or nowhere to note the reload: the page stays as it is.
   } finally {
     control = workers.controller === null ? 'uncontrolled' : 'ready'
   }
 }
 
-// On a page at an https address, once.
 export function roads_install(): void {
   if (direct !== null || window.location.protocol !== 'https:') return
 
@@ -67,7 +52,6 @@ export function roads_install(): void {
   const now_ms = elapsed_wall_safe_ms
   const connect = (stun: readonly string[]) =>
     new RTCPeerConnection({ iceServers: [{ urls: [...stun] }] })
-  // What the last meeting that did not open saw, told to the computer with the next.
   const saw: { said: string | null } = { said: null }
   const dev = device_kind(navigator.userAgent, navigator.maxTouchPoints ?? 0)
   const loaded_at = Math.round(performance.timeOrigin)
@@ -87,7 +71,6 @@ export function roads_install(): void {
   media = media_carried()
   document.documentElement.dataset.boardLine = 'idle'
   window.fetch = (async (input, init) => {
-    // Whatever the board says may name a picture: none is asked for before it can be carried.
     if (typeof input === 'string' && input.startsWith('/api/')) await media
     return line.fetch(input, init)
   }) as typeof window.fetch
@@ -103,8 +86,6 @@ export function roads_install(): void {
   window.addEventListener('pageshow', look)
 }
 
-// `new WebSocket`, as the page and its libraries call it: the board's live connection is made
-// on the line when one is open, and any other connection as the browser makes it.
 function sockets_by_road(native: typeof WebSocket, line: DirectRoad): typeof WebSocket {
   assert(typeof native === 'function', 'the browser makes live connections')
   return new Proxy(native, {
@@ -116,14 +97,11 @@ function sockets_by_road(native: typeof WebSocket, line: DirectRoad): typeof Web
   })
 }
 
-// Calls `tell` when a live connection should be made again; returns how to call that off.
 export function road_turned(tell: () => void): () => void {
   if (direct === null) return () => undefined
   return direct.on_turn(tell)
 }
 
-// The live connection's address once the line it will be made on is there; the address given
-// where there is none.
 export async function road_socket(href: string): Promise<string> {
   if (direct === null) return href
   await media
@@ -132,10 +110,6 @@ export async function road_socket(href: string): Promise<string> {
 
 type MediaAsked = { readonly path: string; readonly headers: [string, string][] }
 
-// The worker that hands the page each picture, recording and video the browser fetches by its
-// address (public/sw.js), and this page's answer to it: the request is made here, by the line
-// that is open, and its answer passed back a piece at a time, each when the worker asks.
-// Resolves once the worker is in place, or at once where there is none to be had.
 function media_carried(): Promise<void> {
   const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
 
@@ -156,7 +130,6 @@ function media_carried(): Promise<void> {
 
   control = 'waiting'
   return new Promise((done) => {
-    // A worker claiming this page after the deadline still ends the need for repair.
     const deadline = window.setTimeout(() => {
       if (control === 'waiting') control = 'uncontrolled'
       done()
@@ -193,7 +166,6 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
 
   try {
     if (typeof asked.path !== 'string' || !asked.path.startsWith('/api/')) throw new Error('path')
-    // At a direct address (e.g. Tailscale HTTPS) the browser fetches it as well as the page would.
     if (direct?.now.at === 'off') return port.postMessage({ pass: true })
     const asked_headers = new Headers(asked.headers)
     asked_headers.set('x-board-sw', '1')
@@ -203,7 +175,6 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
     answer.headers.forEach((value, name) => headers.push([name, value]))
     port.postMessage({ head: { status: answer.status, headers } })
     const reader = answer.body?.getReader()
-    // An answer with no body is whole already: the worker asks for nothing more.
     if (reader === undefined) return port.postMessage({ end: true })
 
     for (;;) {
@@ -228,8 +199,6 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
 
 export type Sent = { readonly status: number; readonly body: unknown }
 
-// Sends one large body to the board, saying how far it has gone: down the line when the page
-// has one, and as the browser sends one otherwise. `abort` gives it up.
 export function road_send(
   path: string,
   headers: Record<string, string>,
@@ -249,12 +218,8 @@ export function road_send(
   let plainly: { abort: () => void } | null = null
   const told = (bytes: number) => progress(body.size === 0 ? 1 : bytes / body.size)
   const init = { method: 'POST', headers, body, signal: gone.signal }
-  // The wait for the line ends with the request: given up while a line is met for, the send
-  // fails now, as fetch would fail it.
   const ready = given_up(road.ready(), gone.signal)
   const done = ready.then(async (line): Promise<Sent> => {
-    // No meeting was had (an older computer, carried by the handshake server): sent as the browser
-    // sends one, which says how far it has gone. A network in the way fails it, below.
     if (gone.signal.aborted) throw new DOMException('The request was given up.', 'AbortError')
     if (line === 'blocked') throw new TypeError('This network does not reach your computer.')
     if (line === 'handshake') {

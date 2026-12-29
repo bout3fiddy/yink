@@ -1,7 +1,3 @@
-/* A sheet from the foot of the chat (bottom_sheet.tsx). A flat tint of the ink lies over the
-   chat behind it, with no blur and no shade, and the sheet rises as wide as the chat, its top
-   corners turned. Both lie over everything else in the chat, its grip and the way back to the
-   newest message too. */
 .bottom-sheet__tint {
   position: absolute;
   inset: 0;
@@ -27,7 +23,6 @@
   background: var(--sheet);
   color: var(--lead);
   font: var(--text-body);
-  /* Taken down by a finger on its head, it follows it; let go short of away, it goes back. */
   translate: 0 var(--pull, 0px);
   transition: translate var(--standard) var(--ease);
   animation: from-foot var(--open) var(--ease) backwards;
@@ -37,13 +32,10 @@
   transition: none;
 }
 
-/* Turned to from another sheet of its panel, which stood just there, it is in place already:
-   neither it nor its tint arrives again (bottom_sheet.tsx). Put away, it goes as any does. */
 .presence:not([data-leaving]) > :is(.bottom-sheet, .bottom-sheet__tint)[data-turned] {
   animation: none;
 }
 
-/* Put away, it slides down from wherever it is, and the tint goes with it. */
 .presence[data-leaving] > .bottom-sheet {
   animation: to-foot var(--standard) var(--ease-away) forwards;
 }
@@ -51,8 +43,6 @@
 .presence[data-leaving] > .bottom-sheet__tint {
   animation: fade-out var(--standard) var(--ease-away) forwards;
 }
-/* The head is what a finger pulls down: the grabber, the heading and its line, from the
-   sheet's very top. */
 .bottom-sheet__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -87,7 +77,6 @@
   overscroll-behavior: contain;
 }
 
-/* Scrolled, the body is cut hard under the head, and a rule says where. */
 .bottom-sheet[data-scrolled] > .bottom-sheet__head {
   box-shadow: 0 var(--stroke-hair) 0 var(--rule);
 }
@@ -99,9 +88,6 @@
   padding-top: 16px;
 }
 
-/* The room at the sheet's edges is the sheet's. A chat it holds (an ask's composer on Home, a
-   workflow's Edit and Investigate) stands on those edges as the title does, and adds none of
-   its own: that room is for the chat beside the board, where nothing holds it. */
 .bottom-sheet .chat__head {
   padding: 0 0 12px;
 }

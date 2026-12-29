@@ -1,8 +1,3 @@
-// An agent that finds work belonging on another board offers, in its answer, to start an agent
-// there (client/visual_start.tsx). The person's press starts it and hands it the task
-// (server/starts.ts), and the offer then says how that goes, on every device. An offer is named
-// by the board and the answer it is in, and its part there.
-
 import { assert } from './assert'
 import { effort_valid, model_pattern, type Effort } from './agent_models'
 import { member_label_valid } from './board_member'
@@ -32,8 +27,6 @@ export const start_phases = [
 ] as const
 export type StartPhase = (typeof start_phases)[number]
 
-// How a start goes. `failed` is one no agent came for: it can be pressed again. `stopped` is
-// work that ended without an answer. `said` names the answer, once there is one.
 export type StartShown = {
   readonly key: string
   readonly from: string
@@ -43,13 +36,11 @@ export type StartShown = {
   readonly said: string | null
 }
 
-// Every start kept, and what each listed board is called.
 export type StartsShown = {
   readonly starts: readonly StartShown[]
   readonly boards: Readonly<Record<string, string>>
 }
 
-// Words for an agent are what a request may hold, so the board can hand over any it took.
 const words = (value: unknown, max: number): value is string =>
   request_text_valid(value) && value.trim() !== '' && value.length <= max
 const line = (value: unknown, max: number): value is string =>

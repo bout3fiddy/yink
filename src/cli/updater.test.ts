@@ -1,5 +1,3 @@
-// The boundary of a native update. Run the real launcher, installer and readers with a
-// private home. No network, service manager, running board or wait for a progress row.
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -17,7 +15,6 @@ afterEach(() => {
 })
 
 const unrelated = 'test-session-value'
-// Never the number of the tree under test: an update to the number it is on has nothing to do.
 const version = '999.0.0'
 
 function fixture(custom = true) {
@@ -27,7 +24,6 @@ function fixture(custom = true) {
   const data = custom ? path.join(root, 'my boards') : path.join(home, 'data')
   const file = path.join(home, 'settings.json')
   const current = path.join(home, 'current')
-  // The runner's path can contain the port digits, especially in Bun's per-process tmpdir.
   const paths = [root, process.execPath, import.meta.dir].join(':')
   const port = ['8137', '18463', '29176', '41029'].find(value => !paths.includes(value))
   if (!port) throw Error('expected a distinct fixture port')
@@ -50,8 +46,6 @@ function fixture(custom = true) {
 
 type Fixture = ReturnType<typeof fixture>
 
-// Isolate the platform calls. Bun's node:child_process uses Bun.spawn underneath. Observe
-// the final argv and environment, including the retry when the Linux service declines.
 const launch_probe = `
   import { mock } from 'bun:test'
   import fs from 'node:fs'
@@ -147,8 +141,6 @@ test('one private file is ready before launch and restores the effective setting
   expect(env).toMatchObject({ ...board.settings, BOARD_DATA_DIR: board.data })
 })
 
-// yink_env(env, package_root) reads the stable home's settings before normalizing aliases.
-// A flat install and a command reached through current have the same home.
 const load: (env: NodeJS.ProcessEnv, package_root: string) => void = yink_env
 
 test('a command reached through the link uses the same home, retaining explicit overrides', () => {
@@ -167,8 +159,6 @@ test('a command reached through the link uses the same home, retaining explicit 
   expect(env.YINK_EXTRA).toBe(settings.YINK_EXTRA)
 })
 
-// A small numbered release. Its command identifies the actual build selected by either
-// launcher, without starting a board. As in release.yml, the archive has one top folder.
 function package_make(root: string, number: string) {
   fs.mkdirSync(path.join(root, 'lib'), { recursive: true })
   fs.mkdirSync(path.join(root, 'dist'))
@@ -311,8 +301,6 @@ test('interruption at rename leaves the old link whole and the same update can r
   expect(fs.readFileSync(path.join(board.current, 'lib/yink.mjs'), 'utf8')).toContain(version)
 })
 
-// An earlier release's envelope, including a cleared draft and a read ahead of the board.
-// Keep the bytes independent of today's validation and patch construction.
 function saved_chat(data: string, place: string) {
   const disk = disk_open(data)
   const writer = 'tab_kept'
@@ -355,7 +343,6 @@ for (const place of ['settings', 'packs', 'another-retired-place']) {
   })
 }
 
-// Read the simple words written for these paths (no quotes or XML metacharacters).
 function service(board: Fixture, platform: string) {
   const linux = platform === 'Linux'
   const service = linux ? '.config/systemd/user/tldraw-sync.service'
@@ -398,8 +385,6 @@ for (const platform of ['Linux', 'Darwin']) {
   })
 }
 
-// A flat install of 1.13.0, or of 0.5.0. Its command can only find the boards by BOARD_DATA_DIR.
-// Simulate the manager's start and the replies from each service, including a bad start.
 function round_trip(fault = '', old = '1.13.0') {
   const board = upgrading()
   const { home, root } = board
@@ -443,7 +428,6 @@ function round_trip(fault = '', old = '1.13.0') {
   return { ...board, back, previous, running, run }
 }
 
-// Rollback SameHome: the manager starts the old release on the original folder and port.
 for (const old of ['1.13.0', '0.5.0']) {
   test(`return to ${old} without a download, then update again in the same folder`, () => {
     const { back, running, current, data, root, run, settings } = round_trip('', old)
@@ -458,7 +442,6 @@ for (const old of ['1.13.0', '0.5.0']) {
     })
     expect(list.stdout.toString()).toBe('default\n0123456789abcdef\n')
     update_record_write({ state: 'updating', from: old, to: version, at_ms: 30 }, data)
-    // The old release gives the installer its own real package directory as YINK_HOME.
     const forward = run('', fs.realpathSync(current))
     expect(forward.exitCode, forward.stderr.toString()).toBe(0)
     expect(fs.readFileSync(path.join(current, 'dist/index.html'), 'utf8')).toBe(version)

@@ -1,9 +1,5 @@
 ----------------------------- MODULE Scripts -----------------------------
 EXTENDS Naturals
-\* Permission follows the source hash, not the shape. A worker sends a
-\* batch touching two shapes. A screen is read-only for script edits. The left
-\* shape is a group the batch may move or remove, with all it holds: held is a lock inside it.
-\* away: the right shape is on a page other than the one in view (#159).
 CONSTANTS TrustShape, IgnoreLock, HalfBatch, EditStage, SkipHeld, EditAway
 VARIABLES hash, allowed, running, queued, role, locked, left, right, held, away
 vars == <<hash,allowed,running,queued,role,locked,left,right,held,away>>

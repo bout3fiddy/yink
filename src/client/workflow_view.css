@@ -1,14 +1,3 @@
-/* Workflows on Home and a project's page (workflow_view.tsx): lines on vellum, no boxes. Where
-   Home is wide, a line is columns under quiet heads: the workflow, when, two weeks of runs, and
-   Play. The heads and every line share the list's columns (a subgrid), so they stand aligned
-   whatever their words. Narrower, as on an iPad held upright, when and this week's runs go on
-   the board's line (when under it where the line says how the workflow stands), and the bars
-   stand beside; on a phone the bars take a line of their own with Play. Beside a workflow's
-   sheet a line is one line: the name over its board or how it stands, the count and Play. The
-   open button is the whole line, Play laid over its end, so every part of it but Play opens the
-   workflow. The bars are Home's own (DayBars). Home is the container (home_work.css). */
-
-/* Under the tabs, on a page too old to read the lists: one line and its way on. */
 .page-behind {
   display: flex;
   align-items: center;
@@ -43,8 +32,6 @@
   list-style: none;
 }
 
-/* The line's open button fills it; Play stands at its end, over the button. Lines meet, with
-   no gap between them that opens nothing. */
 .workflows__row {
   align-items: center;
 }
@@ -59,7 +46,6 @@
   font: var(--text-small);
 }
 
-/* The row button's own gap would shift its columns off the heads': it takes the list's. */
 .workflows__open {
   grid-row: 1 / -1;
   align-items: center;
@@ -69,7 +55,6 @@
   min-width: 0;
 }
 
-/* The line chosen is pale moss whole, under Play too, coming and going as a board's does. */
 .workflows__row {
   transition: background-color var(--quick) var(--ease);
 }
@@ -89,7 +74,6 @@
   padding-block: 8px;
 }
 
-/* A long name wraps to a second line, then is cut short. */
 .workflows__name {
   display: -webkit-box;
   overflow: hidden;
@@ -135,7 +119,6 @@
   font-weight: 600;
 }
 
-/* A running line says what its agent is doing now, in its words, as Home's card does. */
 .workflows__doing {
   min-width: 0;
   overflow: hidden;
@@ -151,8 +134,6 @@
   font: var(--text-small);
 }
 
-/* When and this week's runs on the board's line are for narrower lines: a wide one has the
-   column and the bars. */
 .workflows__when-inline,
 .workflows__week,
 .workflows__count {
@@ -167,7 +148,6 @@
   grid-column: 3;
 }
 
-/* Play over the button's end: only Play itself takes a press, its gaps fall to the line. */
 .workflows__play {
   position: relative;
   z-index: 1;
@@ -185,7 +165,6 @@
   pointer-events: auto;
 }
 
-/* Empty: the hint takes the lane's width, one line on an iPad, and wraps only where it must. */
 .workflows__empty {
   max-width: none;
 }
@@ -194,8 +173,6 @@
   text-wrap: pretty;
 }
 
-/* An iPad held upright: when and this week's runs on the board's line, when under it where the
-   line says how the workflow stands, and the bars beside. */
 @container home (max-width: 719px) {
   .workflows {
     grid-template-columns: minmax(0, 1fr) max-content calc(var(--control) - 12px);
@@ -213,7 +190,6 @@
     grid-row: 1;
   }
 
-  /* One order on every line: the board, how it stands, when it runs, this week's count. */
   .workflows__when {
     display: none;
   }
@@ -229,8 +205,6 @@
   }
 }
 
-/* A phone: the name across the line, and under it how the workflow stands beside its bars,
-   drawn finer, and Play: no line of the bars' own, so a line stays short. */
 @container home (max-width: 439px) {
   .workflows {
     grid-template-columns: minmax(0, 1fr) max-content calc(var(--control) - 12px);
@@ -245,7 +219,6 @@
     grid-template-rows: auto auto;
   }
 
-  /* The line's rows are the open button's, so Play stands level with the bars. */
   .workflows__open {
     grid-row: 1 / span 2;
     grid-template-rows: subgrid;
@@ -294,24 +267,17 @@
   }
 }
 
-/* Where the page dims beside a workflow's sheet, as on an iPad held upright, a tap on the shade
-   puts the sheet away, and nothing under it is pressed. Where the sheet lies over the page and
-   nothing dims, a line beside it opens (workflow_view.tsx). On a phone the sheet covers
-   the rows, and the shade above it is pressed to put it away. */
 @media (max-width: 759px) {
   .ask-sheet.workflow-sheet .bottom-sheet__tint {
     display: block;
   }
 }
 
-/* A workflow's sheet (workflow_sheet.tsx), on the panel an ask opens on: its name in a
-   heading's size, the recipe in the agent's words, then plain rows and lists, no boxes. */
 .ask-sheet.workflow-sheet .bottom-sheet__title {
   font: var(--text-heading);
   letter-spacing: 0;
 }
 
-/* The head stands on the body's edge, the words under it lined up with it. */
 .workflow-sheet .bottom-sheet__head {
   padding-inline: 0;
 }
@@ -340,8 +306,6 @@
   font-weight: 600;
 }
 
-/* Investigate and Edit, first under the title, over a rule: the recipe they are about is under
-   it, however long. */
 .workflow-sheet__words {
   display: flex;
   align-items: center;
@@ -380,8 +344,6 @@
   margin: 0 -12px;
 }
 
-/* How a run ended, a tick or a cross in its colour, or the dot of work going on (Home's own),
-   standing on its title's line. */
 .workflow-sheet__run-mark {
   display: grid;
   flex: none;
@@ -414,7 +376,6 @@
   font-weight: 400;
 }
 
-/* When it started, who started it, and the agent that ran it, by its disc. */
 .workflow-sheet__run-when {
   display: flex;
   flex-wrap: wrap;
@@ -433,17 +394,14 @@
   font: var(--text-small);
 }
 
-/* The caret on a run's row turns where it stands as the run opens. */
 .workflow-sheet__run-open .home__fold {
   height: 1lh;
   color: var(--lead);
 }
 
-/* A run opened: its work as an ask's sheet shows it, under the row's words. */
 .workflow-sheet__log {
   display: grid;
 
-  /* The column is the sheet's, so a long command is cut with an ellipsis, not the card. */
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 0 0 12px 32px;
@@ -453,16 +411,12 @@
   margin-top: 0;
 }
 
-/* Investigate's line under its title: which run it asks about. */
 .workflow-sheet__from {
   margin: 0 0 8px;
   color: var(--lead);
   font: var(--text-small);
 }
 
-/* Edit and Investigate (workflow_chat.tsx): the board's chat fills the panel under its head,
-   with its own thread, scroll and composer. The panel stands at its full height, so the
-   composer stays at its foot while nothing has been said. */
 .ask-sheet.workflow-sheet[data-mode='chat'] .bottom-sheet {
   height: calc(100% - var(--edge));
 }
@@ -481,8 +435,6 @@
   min-height: 0;
 }
 
-/* The When sheet (workflow_when.tsx): the schedule's switch and, while it is on, its days, time
-   and window. */
 .workflow-when {
   display: flex;
   flex-direction: column;
@@ -521,8 +473,6 @@
   padding-bottom: 8px;
 }
 
-/* The schedule said as one sentence, in a title's size and the body's weight. While one of its
-   words is open, the sentence parts under that word's line and the rest of it fades. */
 .workflow-when__sentence {
   display: flex;
   flex-direction: column;
@@ -554,7 +504,6 @@
   text-decoration-color: transparent;
 }
 
-/* What opens under a word: a well on the blotter, its corners a tile's. */
 .workflow-when__fold .fold__in {
   padding-bottom: 4px;
 }
@@ -569,7 +518,6 @@
   background: var(--blotter);
 }
 
-/* The painted week: seven shares of one line, a painted day pale moss, its letter green. */
 .workflow-when__week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -591,8 +539,6 @@
   color: var(--green);
 }
 
-/* The arc of the day: a green bead at each time, the held one larger with a white eye, its time
-   large in the middle, the hours named inside it. */
 .workflow-when__arc {
   position: relative;
   align-items: center;
@@ -606,7 +552,6 @@
   cursor: pointer;
 }
 
-/* The ring goes round the bead the keys are on. */
 .workflow-when__bead:focus-visible {
   outline: var(--stroke-firm) solid var(--green);
   outline-offset: 4px;
@@ -642,7 +587,6 @@
   outline: none;
 }
 
-/* Drawn off the arc, it is dropped as the finger lifts. */
 .workflow-when__bead[data-off] {
   opacity: 0.3;
 }
@@ -684,7 +628,6 @@
   font: var(--text-title);
 }
 
-/* Two weeks: the month and its steps, then a disc to each day, a dot under each it runs on. */
 .workflow-when__month {
   display: flex;
   align-items: center;
@@ -734,7 +677,6 @@
   background-color: var(--green);
 }
 
-/* The ways to stop: plain rows on the sheet, the chosen one's name green with a tick. */
 .workflow-when__ends {
   display: flex;
   flex-direction: column;
@@ -758,7 +700,6 @@
   font-weight: 600;
 }
 
-/* The device's own picker lies over the time, unseen: a press on it opens it. */
 .workflow-when__input {
   position: absolute;
   inset: 0;

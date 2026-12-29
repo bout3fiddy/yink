@@ -1,8 +1,3 @@
-// Agents of one board with names that are alike: the same, in other letters, one the beginning of
-// another, one that is a word of Yink's own. They come from the page and from a terminal. Whoever
-// is asked by name is the one that has it in hand, is shown with it and answers it, also with all
-// asked at once, and whoever is ended by name is the one that goes.
-
 import { ledger_of } from '../../agents/ledger'
 import { untroubled } from '../../agents/untroubled'
 import { pick, shuffled } from '../../outside/chance'
@@ -47,7 +42,6 @@ async function some_come(world: World, prng: Prng, board: string): Promise<void>
 const here = (chat: Chat | null): Member[] =>
   (chat?.members ?? []).filter(({ label }) => there(chat).includes(label))
 
-// Those who have a name that another one of them has too cannot be asked by it.
 function reached_check(world: World, to: Member, members: readonly Member[], item: Item): void {
   const ledger = ledger_of(world)
   const names = members.map(({ label }) => label).join(', ')
@@ -75,7 +69,6 @@ async function all_asked(world: World, prng: Prng, board: string): Promise<void>
   const now = here(await chat_read(world.stage, board))
   for (const item of items) {
     const to = sent.get(item.id)!
-    // One that went, or got another name meanwhile, is not there to be asked.
     if (now.some(({ id, label }) => id === to.id && label === to.label)) {
       reached_check(world, to, members, item)
     }

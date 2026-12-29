@@ -7,8 +7,6 @@ import { board_home_chosen, board_home_open_on, board_home_set } from './board_h
 import { PageSheets } from './page_sheets'
 import { TodoDetailSheet } from './todo_sheet'
 
-// Regression: opening chat from a to-do must hold the board's home closed so the board opens
-// directly on its page with chat (#186).
 test('opening chat from a to-do opens the board page, not its home', async () => {
   const env = browser_install()
   const board = '0123456789abcdef'
@@ -43,8 +41,6 @@ test('opening chat from a to-do opens the board page, not its home', async () =>
   }
 })
 
-// Home left while the sheet is still going down chooses no board, so the next choice of that board
-// opens on its home again (#192).
 test('a page left before its sheet has gone holds no board to its page', async () => {
   const env = browser_install('1000ms')
   const board = '0123456789abcdef'

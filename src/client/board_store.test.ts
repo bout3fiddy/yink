@@ -441,8 +441,6 @@ test('a settled edit is no longer kept for the next visit', async () => {
   }
 })
 
-// The order take_saved, neighbour write, served, close follows board_store.ts: the kept text a
-// neighbour rewrote meanwhile must not carry the taken strokes into the next opening.
 test('strokes one tab took and served are not kept for the next opening', async () => {
   const board = '0123456789abcdef'
   const stored = new Map<string, string>()

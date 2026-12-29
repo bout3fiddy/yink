@@ -1,7 +1,3 @@
-// Where everything on the leaf goes: a file drawn as a leaf, its first line at the stem and its
-// last at the tip, a vein for each large function and a hole where a claim points. Plain numbers
-// in and out, so the drawing is tested without drawing it.
-
 import { assert } from '../shared/assert'
 import { word_w } from './data_plot_layout'
 
@@ -43,7 +39,6 @@ type Shape = {
   readonly half: (t: number) => number
 }
 
-// The rib bends up a little, and the leaf is widest before its middle, as a beech leaf is.
 function leaf_shape(w: number, top: number, foot: number): Shape {
   assert(w > 0 && foot > top, 'a leaf has room')
   const h = foot - top
@@ -107,7 +102,6 @@ function veins_of(shape: Shape, parts: readonly LeafPart[], lines: number): Vein
     })
 }
 
-// Marks a few lines apart in one function are one hole.
 type Cluster = { inside: string; lines: number[]; t: number }
 
 function clusters_of(marks: readonly LeafMark[], lines: number): Cluster[] {
@@ -126,7 +120,6 @@ const where_text = (lines: readonly number[]) => {
   return each.length === 1 ? `line ${each[0]}` : `lines ${each.slice(0, 3).join(', ')}`
 }
 
-// Words over one edge of the leaf stand side by side, each as near its own hole as it can.
 export function words_apart(
   wanted: readonly { readonly x: number; readonly w: number }[],
   right: number,
@@ -147,7 +140,6 @@ export function words_apart(
   return placed
 }
 
-// A few holes stand on the upper half, so their words take room over one edge only.
 const one_side_max = 3
 const side_of = (index: number, count: number): 1 | -1 =>
   count > one_side_max && index % 2 === 1 ? 1 : -1
@@ -189,7 +181,6 @@ export function leaf_place(input: {
   const { parts, marks, w, h } = input
   const lines = Math.max(1, input.lines)
   assert(Number.isFinite(lines), 'a file has a length')
-  // Words stand over an edge only when there are holes to tell of. Else the leaf has their room.
   const told = clusters_of(marks, lines).length
   const shape = leaf_shape(
     w,
@@ -197,7 +188,6 @@ export function leaf_place(input: {
     Math.max(60, told > one_side_max ? h - words_room : h),
   )
   const steps = Array.from({ length: outline_steps + 1 }, (_, k) => k / outline_steps)
-  // The edge waves a little, always the same way, so the leaf looks grown and never moves.
   const wave = (k: number) => 1 + 0.018 * Math.sin(k * 1.9) + 0.012 * Math.sin(k * 3.7)
   const edge = (side: 1 | -1) => steps.map((t, k) => beside(shape, t, side, wave(k + side)))
   const loop = [...steps.slice(3, -4)]

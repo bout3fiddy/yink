@@ -3,16 +3,10 @@ import { body_reserve } from './http_body'
 
 type Route = Response | Promise<Response> | undefined
 
-// Bun can retain a transport reference after a revoked WebSocket's close callback. Drain the
-// operations that can actually write to disk, not the lifetime of that transport reference.
 export const requests_max = 2048
-// The questions pages leave waiting on their held connections (http_held.ts) have room of their
-// own: however many wait, a page, an agent's call or a drawing's connection is never refused
-// for them. A device keeps four connections of sixteen questions, the Mac thirty-two.
 export const held_waiting_max = 1024
 
 export class HttpWork {
-  // Space is reusable at revocation. Shutdown still joins disk cleanup already under way.
   private joining = 0
   private pending = 0
   private held = 0
@@ -27,7 +21,6 @@ export class HttpWork {
     return this.counted(handle, false, request)
   }
 
-  // A question a page's held connection carries, in its own room.
   held_run(handle: () => Route, request?: Request): Route {
     assert(this.held <= held_waiting_max, 'held questions at work are bounded')
     assert(this.joining >= this.held, 'shutdown joins every held question')

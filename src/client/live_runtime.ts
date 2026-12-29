@@ -1,5 +1,3 @@
-// Vite bundles this entry and React for the preview document. The parent
-// never imports it. No provider, network access or board actions are exposed.
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
@@ -42,7 +40,6 @@ export function start(code: string, data: unknown, key: string) {
     event.preventDefault()
     fail(String(event.reason?.message ?? event.reason))
   })
-  // Do not turn normal links, drag navigation or a form submission into a page load.
   for (const type of ['click', 'auxclick', 'dragover', 'drop', 'submit']) {
     addEventListener(type, (event) => {
       if (!type.endsWith('click') || event.composedPath().some((el) => {
@@ -64,7 +61,7 @@ export function start(code: string, data: unknown, key: string) {
     const app = React.createElement(exports.default, { data, onEvent })
     flushSync(() => root.render(app))
     report({ kind: 'ready' })
-    void first_frame(report).catch(() => { /* A missing poster leaves the file visible. */ })
+    void first_frame(report).catch(() => { })
   }
   Object.assign(window, { __live: run })
   const script = document.createElement('script')
@@ -73,8 +70,6 @@ export function start(code: string, data: unknown, key: string) {
   document.body.append(script)
 }
 
-// Clone only the first render, synchronously before the preview can take input.
-// A browser that cannot rasterize this document still runs the component.
 async function first_frame(report: (message: object) => void) {
   const w = innerWidth
   const h = innerHeight

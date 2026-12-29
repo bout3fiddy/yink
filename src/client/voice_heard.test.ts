@@ -16,7 +16,6 @@ import {
 
 type Heard = { loudest: number | null; recorder?: boolean; hidden?: boolean }
 
-// Ticks of a meter that hears the same each time.
 function ticks(from: Hearing, count: number, { loudest, recorder, hidden }: Heard) {
   let hearing = from
   for (let at = 0; at < count; at++) {
@@ -28,7 +27,6 @@ function ticks(from: Hearing, count: number, { loudest, recorder, hidden }: Hear
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('a meter whose sound context hears nothing', () => {
-  // 2026-12-17: an iPad's bars stayed flat for four seconds over a voice it was recording.
   test('listens to the recorder alone within a fifth of a second', () => {
     expect(deaf_ticks_max * 50).toBeLessThanOrEqual(200)
     for (const loudest of [0, null]) {

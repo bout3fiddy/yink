@@ -1,4 +1,3 @@
-// Both screens show the same native scene; only visibility and camera are local.
 import {
   cloneElement,
   forwardRef,
@@ -51,8 +50,6 @@ type SurfaceProps = {
   children?: ReactNode
 }
 
-// The key the board's keeper holds, bound into the page by the Mac. Absent, the canvas draws
-// wherever the page is not https.
 const canvas_license =
   typeof document === 'undefined' ? undefined : document.documentElement.dataset.canvasLicense
 
@@ -64,8 +61,6 @@ export function Surface({
   tools,
   children,
 }: SurfaceProps) {
-  // Busy while views the board is not showing are still on their way in.
-  // A long block scrolls on both screens, so its listeners are the surface's own.
   const mount = useCallback(
     (editor: Editor) => {
       const stop_scroll = block_scroll_install(editor)
@@ -107,7 +102,6 @@ let dot_grids_count = 0
 
 function DotGrid({ x, y, z }: TLGridProps) {
   const id = useMemo(() => `surface-dots-${(dot_grids_count += 1)}`, [])
-  // Lines a pixel wide (styles.css), on the screen's pixels.
   const { size, minor, major } = grid_tile(dot_gap_px(z), 1)
   const offset = (value: number) => (((value * z) % size) + size) % size
   return (
@@ -130,9 +124,6 @@ function DotGrid({ x, y, z }: TLGridProps) {
   )
 }
 
-// A growing pen path can extend far outside its first-point wrapper. Painting successive
-// partial bounds into the sheet's tiles can damage ink underneath, visible after Undo. Give
-// only the unfinished pen record its own compositing hint; release it on split or pen-up.
 class SurfaceDraw extends DrawShapeUtil {
   override component(shape: TLDrawShape) {
     const svg = super.component(shape)
@@ -144,17 +135,11 @@ class SurfaceDraw extends DrawShapeUtil {
 }
 
 const writing_layer = { willChange: 'transform' }
-// The pinned SDK decides what is off screen by measuring every shape on the page, and a text
-// shape is measured by laying its words out in the document. A shape this view hides is never
-// drawn, hit or selected, so it is left out of that question unmeasured: a board opens, and a
-// tab changes, at the cost of what it shows, not of everything it holds. A shape a script shows
-// elsewhere than the drawing has it is painted wherever its own place is.
-// The pen page starts on its pen for the same reason: the selection tool, entered, asks what
-// lies under the pointer, and that question is answered by measuring the whole page.
 function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: Util): Util {
-  const Stock = Base as unknown as typeof ShapeUtil<TLShape>
+  const Stock = Base as unknown as new (
+    ...args: ConstructorParameters<typeof ShapeUtil>
+  ) => { editor: Editor; canCull(shape: TLShape): boolean }
 
-  // @ts-expect-error A default shape util is concrete; only its declared type is abstract.
   class Shown extends Stock {
     override canCull(shape: TLShape) {
       const { editor } = this
@@ -176,15 +161,9 @@ const stock_shapes = defaultShapeUtils.filter(
 )
 const surface_shapes = [...stock_shapes, ...surface_own].map(unmeasured_while_hidden)
 
-// The canvas mounts the contents of every shape, even one whose wrapper it immediately
-// hides off screen. On a dense sheet most of that first paint is for words nobody can see.
-// Keep the wrapper, geometry, fonts and stacking as they are. Draw its contents the first
-// time the canvas would show them, and keep them mounted from then on.
 type Waiting = { pending: Map<() => void, TLShapeId>; stop: () => void }
 const waiting = new WeakMap<Editor, Waiting>()
 
-// One watch per editor, only while shapes still await their first paint. The canvas already
-// exempts editing, selection, blocks and shapes moved into view by a script from culling.
 function wait_for_view(editor: Editor, id: TLShapeId, show: () => void) {
   if (!editor.getCulledShapes().has(id)) return show()
 
@@ -233,9 +212,6 @@ const SurfaceShape = forwardRef<HTMLDivElement, TLShapeWrapperProps>(function Su
   )
 })
 
-// tldraw wraps its canvas in a context menu even with its interface hidden, and a touch held
-// still opens it: a resting or lingering finger put a menu over the drawing. The board has no
-// use for one, so the canvas is mounted bare, and the browser's own menu is refused there too.
 const surface_components: TLComponents = {
   ...components_quiet,
   Grid: DotGrid,
@@ -243,9 +219,6 @@ const surface_components: TLComponents = {
   ContextMenu: null,
 }
 
-// A local editor can open a dense overview. Mounting thousands of React components
-// in the editor's synchronous first commit froze input. Give React a chance to
-// yield between shapes and commit the drawing whole. Later edits stay immediate.
 function LocalCanvas(props: React.ComponentProps<typeof DefaultCanvas>) {
   const editor = useEditor()
   const [ready, set_ready] = useState(() => editor.getCurrentPageShapeIds().size < 1000)

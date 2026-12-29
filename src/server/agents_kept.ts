@@ -1,7 +1,3 @@
-// What working agents said of themselves (their model, level and gauges) outlives the board: one
-// that restarts shows each agent's sheet at once, not only when that agent next speaks. It is
-// only ever shown, so a kept file that cannot be read is forgotten, never a reason not to start.
-
 import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { assert } from '../shared/assert'
@@ -11,7 +7,6 @@ export type Kept = { read: () => string | null; write: (text: string) => void }
 export type AtWorkKept = { agent: string; model?: string; effort?: Effort }
 type Boards<T> = Map<string, Map<string, T>>
 
-// Well under the 512 KiB the file may hold: 64 boards of a few agents take a few KiB.
 export const kept_text_max = 256 * 1024
 const agent_name_max = 64
 
@@ -73,8 +68,6 @@ const at_work_valid = (value: unknown): value is AtWorkKept => {
   )
 }
 
-// Everything known is written whole, when an agent says something new of itself. A level the
-// person chose and the agent has not yet taken up is not kept: they choose it again.
 export function kept_write(
   kept: Kept | undefined,
   at_work: Boards<AtWorkKept & { wanted?: unknown }>,
@@ -90,10 +83,6 @@ export function kept_write(
 
   if (text.length > kept_text_max) return
 
-  // An agent says its model, its level and its gauges again each time it listens. While the
-  // store holds this exact text already there is nothing new to show after a restart, so the
-  // file is left as it is instead of committing the same words anew. A store that cannot be
-  // read is written to all the same: whether the write worked is the write's own answer.
   let held: string | null = null
   try {
     held = kept.read()
@@ -105,7 +94,6 @@ export function kept_write(
   try {
     kept.write(text)
   } catch {
-    // Kept only to be shown after a restart: the board goes on, and says it again next time.
   }
 }
 

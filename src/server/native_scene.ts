@@ -1,18 +1,3 @@
-// The native shared scene of one board: the sync room's own records, which the person and the
-// agent both edit, and the journal of the agent's revisions (`native_edit_revision.ts`). A
-// board is native exactly when its directory holds `native.journal`, written when the board was
-// created; a board made before is left as it was, with its Agent canvas.
-//
-// The host edits with its binding; the iPad's Undo and Redo revert one revision through its
-// pairing. Each runs alone, in order, and is acknowledged only once the room and the journal
-// are both on disk. The push that applies a revision also records it in the document's meta
-// (`native_marker_key`), so the iPad orders it among the person's own edits, and the trail of
-// retained revisions (`native_trail_key`), so an iPad that was away can place what it missed.
-//
-// A retried request names the same request id. It is answered from the journal while the
-// revision is retained. Once it may have expired, it is refused rather than applied twice: the
-// request names the journal's `base_sequence` it read, and any revision it made is no older.
-
 import type { TLSocketRoom } from '@tldraw/sync-core'
 import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
 import { request_page_valid, type BoardEvent } from '../shared/whiteboard'
@@ -60,14 +45,10 @@ export type NativeEdit = {
   readonly request_id: string
   readonly base_sequence: number
   readonly request: SceneRequest
-  // Decide the edit and write nothing.
   readonly dry?: boolean
-  // What fills in the fields an edit leaves out; without it records are taken as sent.
   readonly defaults?: EditDefaults
 }
 
-// A decided edit names the base_sequence a following one may give, and a written or replayed
-// one the hash of each record it put, so the next edit needs no scene read in between.
 export type NativeOutcome =
   | {
       readonly kind: 'written' | 'replayed'
@@ -129,8 +110,6 @@ export class NativeScene {
     private readonly room_save: () => void,
   ) {}
 
-  // A new native board's journal, written before the board is listed, so no listed board is
-  // ever half native. Ids are random per board: one board's minted ids never name another's.
   static create_file(disk: Disk, ids: { room_epoch: string; id_namespace: string }): void {
     assert(disk.read(journal_file) === null, 'a board becomes native only when it is new')
 
@@ -139,7 +118,6 @@ export class NativeScene {
     assert(disk.read(journal_file) !== null, 'the native journal was saved')
   }
 
-  // Every record the journal could still put back: both sides of each retained change.
   records_retained(): SceneRecord[] {
     assert(this.journal.entries.length <= revisions_retained_max, 'the journal is bounded')
     const records = journal_records(this.journal)
@@ -147,8 +125,6 @@ export class NativeScene {
     return records
   }
 
-  // The only pending entry we can meet is from 1.13.0. Settle it once,
-  // alongside room migration, before either part of the import commits.
   static open(
     file: BoardFile,
     room: Room,
@@ -170,8 +146,6 @@ export class NativeScene {
     return scene
   }
 
-  // The old release must see the snapshot before the receipt. An interrupted
-  // copy is retried with the next snapshot, or on opening from the rows.
   copy_to(disk: Disk): void {
     if (!this.copy) return
     disk.write_atomic(journal_file, this.copy)
@@ -184,9 +158,6 @@ export class NativeScene {
     return sequence
   }
 
-  // An answer may be on a page the agent made, far from the page the person asked from.
-  // Look back only through this agent's edits while the request was open. Null when every edit
-  // made meanwhile is still kept and none is this agent's: others drew, and it did not.
   answer_page(event: BoardEvent, end = event.revision_answered): string | null | undefined {
     const start = event.revision_sent
 
@@ -221,7 +192,6 @@ export class NativeScene {
 
     if (created && request_page_valid(created.id)) return created.id
 
-    // A changed shape may sit inside a group or a frame. Stop at a missing or cyclic parent.
     const seen = new Set<string>()
     for (const { after } of entry.changes) {
       if (after?.typeName !== 'shape') continue
@@ -288,7 +258,6 @@ export class NativeScene {
     assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a sequence was validated')
     if (!authorized()) return { kind: 'not_authorized' }
 
-    // A disjoint later edit passes record CAS but is still the newer Undo step.
     if (seen !== undefined && seen !== this.revision) return { kind: 'stale_history' }
 
     return outcome(this.write({ kind: 'revert', sequence }))
@@ -312,7 +281,6 @@ export class NativeScene {
         assert(copy !== undefined, 'the new revision has a settled envelope')
         this.journal = result.journal
         this.copy = copy
-        // COMMIT has succeeded. Retry a transient mirror failure before answering.
         try {
           this.room_save()
         } catch (error) {
@@ -331,8 +299,6 @@ export class NativeScene {
   }
 }
 
-// A request the journal no longer remembers is answered only when it provably never ran: every
-// revision it could have made is at or after its base, and all of those are still retained.
 function replay_window(
   journal: RevisionJournal,
   edit: NativeEdit,
@@ -353,7 +319,6 @@ function replay_window(
   return edit.base_sequence < oldest ? 'replay_expired' : 'fresh'
 }
 
-// The adds of an edit are its first changes, in request order, so a replay names the same ids.
 function minted_replayed(entry: RevisionEntry, request: SceneRequest): RevisionMinted[] {
   const added = entry.changes.filter((change) => change.before === null)
   assert(added.length === request.adds.length, 'a replayed edit added what the request asks')
@@ -367,8 +332,6 @@ function minted_replayed(entry: RevisionEntry, request: SceneRequest): RevisionM
   return minted
 }
 
-// Whether the room would take a plan's records, or why it would not: it checks every put
-// against the tldraw schema and refuses the whole push when one fails.
 function plan_fits(plan: RevisionPlan): string | null {
   assert(plan.entry.changes.length >= 1, 'a plan writes something')
   const puts = plan.entry.changes.flatMap((change) => change.after ?? [])
@@ -398,7 +361,6 @@ function outcome(result: RevisionWriteResult, request?: SceneRequest): NativeOut
   }
 
   if (result.kind === 'replayed') {
-    // Give the original ids and hashes, even if a later edit changed these records.
     const sequence = result.sequence
     assert(sequence !== null && request !== undefined, 'a replay names its edit')
     const entry = result.journal.entries.find((candidate) => candidate.sequence === sequence)
@@ -446,9 +408,6 @@ function unavailable(result: RevisionWriteResult): NativeOutcome {
   return { kind: 'unavailable', reason: problem ?? result.room_problem ?? 'the room is unreadable' }
 }
 
-// Runs inside the revision's own push: the marker lands at the same clock as its records, and
-// import reads old markers as evidence a push landed. The trail beside it is for pages
-// only: it is written from the journal as it was before this revision, and never read back.
 function marker_put(store: SceneStore<TLRecord>, journal: RevisionJournal, entry: RevisionEntry) {
   const document = store.get(TLDOCUMENT_ID)
   assert(document !== null && document.typeName === 'document', 'a board has its document')
@@ -460,7 +419,6 @@ function marker_put(store: SceneStore<TLRecord>, journal: RevisionJournal, entry
   store.put({ ...document, meta })
 }
 
-// Read without settling: activation must not mutate any board while checking the root.
 export function journal_read(disk: Disk): SavedJournal | null {
   const bytes = disk.read(journal_file)
 

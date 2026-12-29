@@ -1,12 +1,3 @@
-// Reversible agent edits on a real pinned `TLSocketRoom` (sync 4.2.3), with a human editing
-// through a real editable session. Human pushes are whole records, which is what the editor's
-// history replays on undo and redo (see native_scene_semantics.test.ts), so a human undo here is
-// a push of a record's earlier bytes. Virtual time and a fixed seed make every run replayable.
-//
-// Each refusal checks the room's documents, its document clock and the saved journal are exactly
-// as before. Each write checks every record outside the revision is byte-identical afterwards,
-// and that the journal acknowledging it was saved first.
-
 import { segments_free } from '../shared/ink_points'
 import { afterEach, expect, test } from 'bun:test'
 import { TLSocketRoom, type RoomSnapshot } from '@tldraw/sync-core'
@@ -55,7 +46,6 @@ const room_epoch = 'epoch-test'
 const id_namespace = 'testns0001'
 const board_seed = 4_219
 
-// The wire protocol of the pinned sync 4.2.3, as native_scene_semantics.test.ts checks.
 const sync_protocol_version = 8
 const human_session = 'ipad'
 
@@ -118,7 +108,6 @@ class Board {
     return result
   }
 
-  // An agent edit request goes through the same parser an HTTP or CLI caller would use.
   async edit(value: unknown, request_id?: string): Promise<RevisionWriteResult> {
     const parsed = scene_request_parse(value)
     assert(parsed.ok, `the request parses: ${parsed.ok ? '' : parsed.errors.join('; ')}`)
@@ -131,7 +120,6 @@ class Board {
     return this.write({ kind: 'revert', sequence })
   }
 
-  // One human gesture: a push of whole records, which the room must accept.
   human(diff: Diff): void {
     this.client_clock += 1
     const push = { type: 'push', clientClock: this.client_clock, diff }
@@ -208,7 +196,6 @@ test('a new tap after the controls scan diverges the entire write', async () => 
   const parsed = scene_request_parse({ adds: [geo('shape:new-box')], deletes: [], updates: [],
     view_controls: { ...config, controls: [] } })
   assert(parsed.ok, 'the request removes the unused control and adds a shape')
-  // Feed the planner the pre-tap snapshot and the applier the live transaction.
   const snapshot = board.room.getCurrentSnapshot()
   board.human_put({ ...geo('shape:human'), meta: {
     view: { on_tap: { control: 'details', value: 'on' } },
@@ -257,7 +244,6 @@ function shape_base(id: string, type: string, options: Options) {
   }
 }
 
-// A native pen stroke: freehand points carry pressure in `z`, and `isPen` marks Pencil input.
 function stroke(id: string, options: Options = {}): SceneRecord {
   const points = options.points ?? [
     { x: 0, y: 0, z: 0.31 },
@@ -363,7 +349,6 @@ function conflicts(result: RevisionWriteResult): readonly RevisionConflict[] {
   return result.plan.conflicts
 }
 
-// Proves an outcome changed nothing at all: room bytes, document clock, journal and saves.
 async function unchanged_by(
   board: Board,
   run: () => Promise<RevisionWriteResult>,
@@ -379,7 +364,6 @@ async function unchanged_by(
   return result
 }
 
-// Every record outside `ids` is byte-identical between two states.
 function outside_equal(before: State, after: State, ids: ReadonlySet<string>): void {
   for (const [id, bytes] of before.documents) {
     if (!ids.has(id)) expect(after.documents.get(id)).toBe(bytes)
@@ -390,7 +374,6 @@ function outside_equal(before: State, after: State, ids: ReadonlySet<string>): v
   }
 }
 
-// The acknowledged journal is exactly the one saved last, so a restart reads what was reported.
 function saved_matches(board: Board): void {
   const last = board.saved[board.saved.length - 1]
   assert(last !== undefined, 'something was saved')
@@ -433,7 +416,6 @@ test('an agent tidies an original human stroke, and a revert restores its bytes'
   const rough = record_canonical(board.record('shape:rough'))
   const before = board.state()
 
-  // One logical operation: smooth the path and pressure, restack it, and add a box.
   const tidy = update(board, 'shape:rough', {
     index: 'a5',
     props: {
@@ -452,7 +434,6 @@ test('an agent tidies an original human stroke, and a revert restores its bytes'
   expect(record_canonical(board.record('shape:rough'))).toBe(record_canonical(tidy.record))
   outside_equal(before, after, new Set(['shape:rough', box]))
 
-  // The human keeps drawing elsewhere; reverting the agent operation leaves that stroke alone.
   board.human_put(stroke('shape:later', { x: 300, index: 'a9' }))
   const later = board.state()
   const reverted = written(await board.revert(sequence))
@@ -496,14 +477,12 @@ test('a stale base refuses the whole edit atomically, whoever changed the record
   const read_a = update(board, 'shape:a', { x: 5 })
   const read_b = update(board, 'shape:b', { x: 45 })
 
-  // The human moves `b` after the agent read it; the agent's edit of `a` is refused with it.
   board.human_put({ ...board.record('shape:b'), x: 41 })
   const result = await unchanged_by(board, () =>
     board.edit(request({ updates: [read_a, read_b], adds: [geo('shape:new-box')] })),
   )
   expect(conflicts(result)).toEqual([{ id: 'shape:b', reason: 'stale_base', related_id: null }])
 
-  // A delete is guarded the same way, and a missing record is named precisely.
   const gone = removal(board, 'shape:a')
   board.human_remove('shape:a')
   const missing = await unchanged_by(board, () => board.edit(request({ deletes: [gone] })))
@@ -511,7 +490,6 @@ test('a stale base refuses the whole edit atomically, whoever changed the record
     { id: 'shape:a', reason: 'record_missing', related_id: null },
   ])
 
-  // Changing a record's kind is refused; reading it afresh then succeeds.
   const retyped = { record: geo('shape:b', { x: 41 }), base_hash: board.hash('shape:b') }
   const kind = await unchanged_by(board, () => board.edit(request({ updates: [retyped] })))
   expect(conflicts(kind)[0]?.reason).toBe('type_changed')
@@ -529,7 +507,6 @@ test('deletes carry their group and binding closure; reverts restore original id
   board.human_put(binding('binding:tie', 'shape:arrow', 'shape:left'))
   const original = board.state()
 
-  // Deleting a bound child alone would leave the binding dangling.
   const alone = await unchanged_by(board, () =>
     board.edit(request({ deletes: [removal(board, 'shape:left')] })),
   )
@@ -537,7 +514,6 @@ test('deletes carry their group and binding closure; reverts restore original id
     { id: 'shape:left', reason: 'dependent_kept', related_id: 'binding:tie' },
   ])
 
-  // Ungroup `right` into a new agent group, and delete `left` with its binding, as one step.
   const sequence = written(
     await board.edit(
       request({
@@ -568,7 +544,6 @@ test('a revert is refused when later work touched its records or depends on them
   )
   const box = `shape:edit-${id_namespace}-1`
 
-  // A human arrow bound to the agent's box: removing the box would orphan the human's binding.
   board.human_put(arrow('shape:arrow', { index: 'a3' }))
   board.human_put(binding('binding:human', 'shape:arrow', box))
   const bound = await unchanged_by(board, () => board.revert(sequence))
@@ -577,7 +552,6 @@ test('a revert is refused when later work touched its records or depends on them
   ])
   board.human_remove('binding:human')
 
-  // A human edit and its undo restore identical bytes, but the room clock still moved.
   const revised = board.record('shape:rough')
   board.human_put({ ...revised, x: 99 })
   board.human_put(revised)
@@ -586,7 +560,6 @@ test('a revert is refused when later work touched its records or depends on them
     { id: 'shape:rough', reason: 'changed_since', related_id: null },
   ])
 
-  // A human delete of the agent's box, then its undo, is also later work the revert keeps.
   const box_record = board.record(box)
   board.human_remove(box)
   const deleted = await unchanged_by(board, () => board.revert(sequence))
@@ -606,7 +579,6 @@ test('a revert never resurrects a stroke the human deleted again after the agent
   const rough = board.record('shape:rough')
   const sequence = written(await board.edit(request({ deletes: [removal(board, 'shape:rough')] })))
 
-  // The human brings the stroke back with undo, then deletes it again: the latest intent is gone.
   board.human_put(rough)
   board.human_remove('shape:rough')
   const result = await unchanged_by(board, () => board.revert(sequence))
@@ -627,7 +599,6 @@ test('undoing two edits of one stroke works newest first and restores the origin
     await board.edit(request({ updates: [update(board, 'shape:rough', { x: 20 })] })),
   )
 
-  // Out of order, the older revert would wipe the newer edit, so it is refused.
   const early = await unchanged_by(board, () => board.revert(first))
   expect(conflicts(early)[0]?.reason).toBe('changed_since')
 
@@ -661,7 +632,6 @@ test('repeated requests and reverts answer from the journal; redo reverts a reve
   const again = await unchanged_by(board, () => board.revert(sequence))
   expect([again.kind, again.sequence]).toEqual(['already_reverted', undo])
 
-  // Redo puts back the agent's exact records, including the minted box id.
   const redone = board.state()
   const redo = written(await board.revert(undo))
   expect(board.record('shape:rough')['x']).toBe(30)
@@ -670,7 +640,6 @@ test('repeated requests and reverts answer from the journal; redo reverts a reve
   written(await board.revert(redo))
   expect(board.room.getRecord(box)).toBeUndefined()
 
-  // An unchanged edit records nothing.
   const same = update(board, 'shape:rough', {})
   expect((await unchanged_by(board, () => board.edit(request({ updates: [same] })))).kind).toBe(
     'unchanged',
@@ -688,7 +657,6 @@ test('the journal retains eight revisions; older ones expire, unknown ones refus
   expect((await unchanged_by(board, () => board.revert(1))).kind).toBe('expired')
   expect((await unchanged_by(board, () => board.revert(10))).kind).toBe('unknown')
 
-  // The expired revision's box is ordinary content now; the oldest retained one still reverts.
   expect(board.room.getRecord(`shape:edit-${id_namespace}-1`)).toBeDefined()
   written(await board.revert(2))
   expect(board.room.getRecord(`shape:edit-${id_namespace}-2`)).toBeUndefined()
@@ -696,7 +664,6 @@ test('the journal retains eight revisions; older ones expire, unknown ones refus
   saved_matches(board)
 })
 
-// Produce the old on-disk input independently. Production only writes settled receipts.
 function legacy_intent(journal: RevisionJournal, plan: RevisionPlan): string {
   assert(plan.entry.sequence === journal.sequence_next, 'the plan is current')
   assert(plan.entry.write_clock > journal.clock_observed, 'the write would advance the clock')
@@ -722,7 +689,6 @@ test('a restart settles a pending revision from the room and never reuses minted
     expect(revision_apply(store, planned.plan, clock)).toBe('applied')
   })
 
-  // Crash after the write: only the intent was saved. Recovery reads the restarted room.
   const restarted = new TLSocketRoom<TLRecord>({
     schema,
     initialSnapshot: board.room.getCurrentSnapshot(),
@@ -738,7 +704,6 @@ test('a restart settles a pending revision from the room and never reuses minted
   written(await board.revert(1))
   expect(board.record('shape:rough')['x']).toBe(0)
 
-  // Crash before the write: recovery records nothing and keeps the reserved id spent.
   const second = revision_edit_plan(
     board.journal,
     board.view(),
@@ -760,7 +725,6 @@ test('a restart settles a pending revision from the room and never reuses minted
   expect(board.room.getRecord(`shape:edit-${id_namespace}-2`)).toBeUndefined()
 })
 
-// A board restart as `board.ts` makes one: the clock jumps and every tombstone is dropped.
 function restarted_view(snapshot: RoomSnapshot): RoomView {
   const clock = Math.max(snapshot.clock ?? 0, snapshot.documentClock ?? 0) + 1_000
   const room = new TLSocketRoom<TLRecord>({
@@ -774,7 +738,6 @@ function restarted_view(snapshot: RoomSnapshot): RoomView {
   return viewed.view
 }
 
-// The same saved room with its document's marker replaced, or its document clock moved.
 function marker_replaced(snapshot: RoomSnapshot, marker: unknown, clock_shift = 0): RoomSnapshot {
   const documents = snapshot.documents.map((document) => {
     if (document.state.id !== TLDOCUMENT_ID) return document
@@ -806,7 +769,6 @@ test('a delete-only revision is recognized after a restart by its exact marker o
     store.put({ ...document, meta: { ...document.meta, native_revision: marker } })
   })
 
-  // Crash before the settle. The restart drops the tombstone; the marker is what remains.
   const saved = board.room.getCurrentSnapshot()
   const settle = (snapshot: RoomSnapshot) => {
     const settled = revision_settle(intended.journal, restarted_view(snapshot))
@@ -818,8 +780,6 @@ test('a delete-only revision is recognized after a restart by its exact marker o
   expect(recovered.entries.map((entry) => entry.request_id)).toEqual(['request-delete'])
   expect(recovered.sequence_next).toBe(2)
 
-  // Negative controls: a room without the marker, a room replaced by another board's, another
-  // transaction at the same sequence, and a marker the document no longer holds at its clock.
   const controls: [string, RoomSnapshot][] = [
     ['no marker', marker_replaced(saved, undefined)],
     ['replaced room', marker_replaced(saved, { ...marker, room_epoch: 'epoch-other' })],
@@ -835,7 +795,6 @@ test('a delete-only revision is recognized after a restart by its exact marker o
     expect([name, journal.entries.length, journal.sequence_next]).toEqual([name, 0, 1])
   }
 
-  // Applied, but its deletion clock is gone: the revert is refused, never resurrecting.
   const reverting = revision_revert_plan(recovered, restarted_view(saved), 1)
   assert(reverting.kind === 'refused', `the revert is refused: ${reverting.kind}`)
   expect(reverting.conflicts).toEqual([
@@ -862,7 +821,6 @@ test('a failed intent save or a diverged write leaves the room and journal untou
   expect(board.state()).toEqual(before)
   expect(board.journal).toBe(journal_before)
 
-  // A human push lands between planning and the store update: the guard refuses the write.
   const planned = revision_edit_plan(
     journal_before,
     board.view(),
@@ -938,11 +896,6 @@ test('damaged saved journals are refused with a reason', async () => {
   expect(revision_journal_decode(text).ok).toBe(true)
 })
 
-// Seeded replay: a human and an agent interleave strokes, edits, deletes and undo-like re-puts
-// with agent edits and reverts. After every agent action: a refusal changed nothing; a write
-// changed only its revision's records, put exactly their recorded bytes, left nothing dangling,
-// and was saved before it was acknowledged. Replay a failure with its printed seed; keep failing
-// seeds in `replay_seeds_kept`.
 const replay_seeds_first = 1
 const replay_seeds_count = 16
 const replay_steps = 40
@@ -1029,7 +982,6 @@ test('seeded human and agent interleavings never change untracked records', asyn
 
   for (const seed of seeds) {
 
-    // One board at a time: each installs and restores the virtual-time globals in turn.
     const board = new Board(seed)
     const prng = new Prng(seed)
 
@@ -1045,7 +997,6 @@ test('seeded human and agent interleavings never change untracked records', asyn
     }
   }
 
-  // The schedule must exercise every outcome, or the properties above hold vacuously.
   expect(tally.edits).toBeGreaterThan(50)
   expect(tally.reverts).toBeGreaterThan(10)
   expect(tally.refusals).toBeGreaterThan(10)

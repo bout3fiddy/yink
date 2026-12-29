@@ -1,7 +1,3 @@
-// Reads untrusted JSON: a scene proposal written by an agent, or a saved canvas. Reading
-// never throws on bad input. The reader keeps the first problem it meets, with the path to it,
-// and the caller reports that problem as an ordinary error.
-
 import { assert } from './assert'
 import { board_id_pattern, board_name_clean } from './board_session'
 import {
@@ -14,10 +10,6 @@ export type Json = Record<string, unknown>
 
 export type Problem = { path: string; message: string }
 
-// Every proposal starts with the same header: what it was made from, and by whom. The board
-// session is the one the snapshot was taken from; a header without one is read as null, and
-// the caller decides whether that is allowed. A title is offered for a board that has no name
-// yet.
 export type Header = {
   snapshot: string
   base_revision: number
@@ -88,7 +80,6 @@ export class JsonReader {
     return value
   }
 
-  // A missing optional choice takes the first option, which is its default.
   choice<T extends string>(
     source: Json,
     key: string,
@@ -109,7 +100,6 @@ export class JsonReader {
     return found
   }
 
-  // A list of count_min to count_max items, or an empty list after a problem.
   list(value: unknown, path: string, count_min: number, count_max: number): unknown[] {
     assert(count_min >= 0, 'a list minimum is never negative')
     assert(count_min <= count_max, 'a list range is not empty')
@@ -135,7 +125,6 @@ export class JsonReader {
   }
 }
 
-// The snapshot and revision a proposal builds on, and who made it.
 export function header_read(reader: JsonReader, root: Json, path: string): Header {
   assert(path.length > 0, 'a header has a path')
   const snapshot = reader.text(root, 'snapshot', path, 16, null)
@@ -166,7 +155,6 @@ export function header_read(reader: JsonReader, root: Json, path: string): Heade
   return { snapshot, base_revision, agent, summary, session, title }
 }
 
-// Null reads as absent, as a parsed header writes it, so a read header can be written back.
 function header_session_read(reader: JsonReader, root: Json, path: string): string | null {
   if (root.session === undefined || root.session === null) return null
 

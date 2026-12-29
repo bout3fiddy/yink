@@ -22,8 +22,6 @@ test('the length goes by its own name, whatever the handshake server sent', () =
   expect(headers_local(sent, 13)).toEqual([['x-relay-length', '13']])
 })
 
-// The handshake server serves the app's pages and files from its own copy of the build the Mac
-// runs: the Mac says which as soon as it is connected, before any visitor can come.
 test('a Mac names the build it runs as soon as it reaches its handshake server', () => {
   const sent: Uint8Array[] = []
   const socket = {
@@ -52,14 +50,11 @@ test('a Mac names the build it runs as soon as it reaches its handshake server',
   const first = frame_decode(sent[0])
   expect(first).toEqual({ type: frame.app, id: 0, app: app.id, generation: app.generation })
   client.stop()
-  // Even an open callback already queued when the client stopped cannot republish.
   open()
   expect(sent).toHaveLength(1)
   expect(client.up).toBe(false)
 })
 
-// The handshake server closes a Mac that breaks one of its rules and says which: the Mac's log
-// keeps it, on one line, whatever the handshake server sent.
 test('a Mac logs why its handshake server closed the call', () => {
   const logged: string[] = []
   const socket = {

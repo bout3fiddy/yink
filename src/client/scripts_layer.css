@@ -1,6 +1,3 @@
-/* A board's scripts on the canvas: small round stones, softly lifted. The layer covers the
-   pane and lets every press through; only a marker takes one. */
-
 .scripts {
   position: absolute;
   inset: 0;
@@ -17,8 +14,6 @@
   left: 0;
 }
 
-/* Run and Stop are the same pale stone with an evergreen mark: a drawing that runs stays what is
-   looked at. Both are larger to a finger than they look. */
 .scripts__marker {
   display: grid;
   place-items: center;
@@ -42,20 +37,14 @@
   inset: -6px;
 }
 
-/* A script whose shape is its button hides it as soon as it is up. The stop under the shape
-   waits that moment to be seen, so none flashes there first; it can be pressed at once. */
 .scripts__marker[aria-pressed='true'][data-stood='false'][data-unseen='false'] {
   animation: fade-in var(--quick) var(--ease) var(--open) backwards;
 }
 
-/* The drawing is started and stopped by a touch on it and beside it, and this is for who uses
-   the keyboard or has the screen read out. No finger finds it. */
 .scripts__marker[data-unseen='true']:not(:focus-visible) {
   opacity: 0;
   pointer-events: none;
 }
-/* Standing where its script's hidden shape was, the stop is a pill that begins at that shape's
-   size and is as wide as the script's words in it need. Its sizes are set where it is placed. */
 .scripts__marker[data-stood='true'] {
   display: flex;
   width: max-content;
@@ -68,8 +57,6 @@
   white-space: nowrap;
 }
 
-/* The words' room opens from nothing. What parts them from the mark is inside it, so that a
-   closed pill is no wider than the button it was. */
 .scripts__opens {
   display: grid;
   grid-template-columns: 1fr;
@@ -88,9 +75,6 @@
   text-overflow: ellipsis;
 }
 
-/* It comes over the shape it stands for in the app's evergreen, the colour of a button, and at
-   once opens to its words while it pales. Going, it closes the same way back to the shape,
-   painted again under it, and leaves presses to that. All of it takes less than `blend_ms`. */
 .scripts__marker[data-phase='going'] {
   opacity: 0;
   pointer-events: none;
@@ -127,8 +111,6 @@
   }
 }
 
-/* The ink changes at once, where the paling ground is as far from the one as from the other:
-   faded, it would be the ground's own colour for a moment and the mark would go out. */
 @keyframes scripts-ink {
   0%,
   26% {
@@ -161,7 +143,6 @@
   height: 1em;
 }
 
-/* A script that failed: the marker is ringed in ink, the weight the board gives trouble. */
 .scripts__marker[data-failed='true'] {
   color: var(--ink);
   outline: var(--stroke-firm) solid var(--ink);

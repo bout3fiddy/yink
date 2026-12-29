@@ -1,8 +1,5 @@
 ----------------------------- MODULE PlaceTurn -----------------------------
 EXTENDS Naturals
-\* A phone's earlier Home, this iPad's choice of Settings and the phone's
-\* next turn can arrive in any order. The middle write may be refused, or
-\* accepted with its reply lost so its echo arrives on a later poll.
 CONSTANTS DeliverEarly, LoseNewer, KeepDetail, SuppressEcho
 VARIABLES phase, screen, seen, detail, chose, stopped
 vars == <<phase, screen, seen, detail, chose, stopped>>

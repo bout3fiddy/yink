@@ -1,24 +1,3 @@
-// The board's pages with their pictures. On the Mac a pill beside the board's name opens them;
-// a pen has no pill: its pages are on the board's home (board_home.tsx), whose Files opens this
-// box on its files. The pill says which page is in front; on a board of one page it is the page
-// icon alone. Pressed, it opens every page of the board: on an iPad in a box in the middle of
-// the board, as a grid of pictures, and on a phone over the whole screen, as a list. "New page"
-// comes first, then the newest page, down to the first. A page chosen comes to the front on this
-// device only.
-//
-// A page may be named, and its name is the board's: every screen, and every agent, sees it.
-// The page in front is renamed by pressing its name; an agent names the pages it makes.
-//
-// A page is deleted by holding it, as a board in the list is, and the board asks first. It goes
-// from every screen, and Undo here brings it back. A screen that had it in front turns to the
-// page before it. The last page of a board is kept.
-//
-// The pill stands in the title's slot, where a drawing's views stand too, and never over what
-// is drawn. The Pencil cannot draw through the box: a press outside it puts it away.
-//
-// On a canvas that cannot be drawn on, the Mac's, the pages are only turned: none is made or
-// named there.
-
 import {
   useContext,
   useEffect,
@@ -73,8 +52,6 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 const narrow_query = '(max-width: 720px)'
 
-// A board opens on the page this device was last on, or on its newest page. Installed before
-// the kept camera, which belongs to that page.
 export function page_opening_install(
   editor: Editor,
   session: string,
@@ -89,7 +66,6 @@ export function page_opening_install(
 
   const stop_beside = page_beside_install(editor)
 
-  // Kept as the page in front changes, by a press here or because it went from under us.
   let held = editor.getCurrentPageId() as string
   const stop_kept = editor.store.listen(
     () => {
@@ -102,7 +78,6 @@ export function page_opening_install(
       try {
         storage()?.setItem(page_key(session), now)
       } catch {
-        // A full or closed store keeps nothing: the board opens next on its newest page.
       }
     },
     { scope: 'session' },
@@ -113,9 +88,6 @@ export function page_opening_install(
   }
 }
 
-// A page deleted under this device, by another screen, by Undo or by Redo, while it is in
-// front: this device turns to the page before it, as the screen that deleted it did. tldraw
-// alone would turn to the first page.
 function page_beside_install(editor: Editor): () => void {
   let beside: { removed: TLPageId; to: TLPageId } | null = null
   const before = editor.sideEffects.registerBeforeDeleteHandler('page', (page) => {
@@ -143,11 +115,8 @@ type Props = {
   title: string
   started_ms: number | null
 
-  // Told when a page is chosen here by hand, after it has come to the front.
   onTurn?: () => void
 
-  // Whether the stone stands in the title's slot: on the pen, the board's home opens the box
-  // instead, on its files (board_home.tsx). Asked for, it opens on them, and says it has.
   stone?: boolean
   asked?: boolean
   onAsked?: () => void
@@ -168,7 +137,6 @@ export function BoardPages(props: Props) {
     open_set(true)
     onAsked?.()
   }, [asked, onAsked, loading])
-  // Page turns, deletion and thumbnails all need the complete page, including its groups.
   const ready = useValue('pages ready', () => loading?.whole.get() ?? true, [loading])
   const phase = !open ? 'closed' : ready ? 'listed' : 'waiting'
   const show = () => {
@@ -177,7 +145,6 @@ export function BoardPages(props: Props) {
     open_set(true)
   }
   const pill = useRef<HTMLButtonElement>(null)
-  // Put away, the box goes as it came, and only then leaves the page.
   const presence = use_presence<HTMLDivElement>(phase === 'listed', undefined, true)
   const pages = useValue('board pages', () => editor.getPages(), [editor])
   const current = useValue('page in front', () => editor.getCurrentPageId(), [editor])
@@ -232,7 +199,6 @@ type StoneProps = {
   onPress: () => void
 }
 
-// The stone in the title's slot that opens the pages, saying which page is in front.
 function PagesStone({ pill, open, dialog, said, number, onPress }: StoneProps) {
   return (
     <div className="pages-pill" data-open={open}>
@@ -264,7 +230,6 @@ type OpenProps = {
   close: (back?: boolean) => void
   onTurn?: () => void
 
-  // What keeps it on the page while it goes. Inside the portal, where its motion is.
   presence: { ref: RefObject<HTMLDivElement>; props: object }
   first_view: 'pages' | 'files'
 }
@@ -287,8 +252,6 @@ function PagesOpen(props: OpenProps) {
   const files = use_files_view(editor, listed, close, onTurn, props.first_view)
   const grid = files.shown === null
   const { shots, items, thumbs, reads } = use_shots(editor, session, newest_first, grid)
-  // Turned between its pages and its files, the box glides to its new height, and what it
-  // shows rises in.
   const turned = use_turn<HTMLDivElement>(grid)
 
   return createPortal(
@@ -337,7 +300,6 @@ function PagesOpen(props: OpenProps) {
   )
 }
 
-// A page chosen comes to the front, or a new one is made, and the pages are put away.
 function use_page_go(
   editor: Editor,
   listed: readonly PageListed[],
@@ -356,7 +318,6 @@ function use_page_go(
   return { editable, full, go }
 }
 
-// Escape puts the pages away, and goes no further.
 const escape_closes = (close: () => void) => (event: KeyboardEvent) => {
   if (event.key !== 'Escape') return
 
@@ -364,8 +325,6 @@ const escape_closes = (close: () => void) => (event: KeyboardEvent) => {
   close()
 }
 
-// A day is said once, on the newest page of it that says days, as the chat says it once over
-// its messages. In the grid a named page says its name instead.
 function days_said(newest_first: readonly PageListed[], now_ms: number, whole: boolean) {
   const days = newest_first.map((page) => page_day(page.started_ms, now_ms, whole))
   let said: string | null = null
@@ -385,12 +344,9 @@ type HeadProps = {
   first: RefObject<HTMLButtonElement>
   close: (back?: boolean) => void
 
-  // The count as a switch between the pages and the files, where the board shows files.
   children: ReactNode
 }
 
-// On a phone the close is a stone at the top left, as a whole-screen view has, beside the
-// board's name. In the box it is at the top right, across from the count.
 function PagesHead({ whole, title, count, first, close, children }: HeadProps) {
   const closer = (
     <Button
@@ -422,8 +378,6 @@ function PagesHead({ whole, title, count, first, close, children }: HeadProps) {
   )
 }
 
-// The board's files beside its pages: the count becomes two tabs, its pages and its files, and
-// the files' tab shows them by page in the pages' place. Pressing a file goes to it.
 function use_files_view(
   editor: Editor,
   listed: readonly PageListed[],
@@ -444,8 +398,6 @@ function use_files_view(
     place_go(editor, { ids: [id] })
     onTurn?.()
   }
-  // WebKit can leave the keyboard outside the dialog on a click. Keep
-  // Escape and the next Tab on the panel the person just chose.
   const select = (tab: HTMLButtonElement, next: typeof view) => {
     tab.focus({ preventScroll: true })
     view_set(next)
@@ -506,10 +458,8 @@ type ItemProps = {
   whole: boolean
   press: () => void
 
-  // Null where pages are not named.
   rename: ((name: string | null) => void) | null
 
-  // Asks to delete the page, once it is held; null where it cannot be deleted.
   doom: (() => void) | null
 }
 
@@ -541,8 +491,6 @@ function PagePicture({ shot, missing, reads }: PictureProps) {
   )
 }
 
-// A page, its picture and what it is called. The page in front has its picture and its name
-// apart: the picture puts the pages away, and the name, pressed, is typed over.
 function PageItem(props: ItemProps) {
   const { page, day, day_shown, here, whole, press, rename, doom } = props
   const [naming, naming_set] = useState(false)
@@ -620,13 +568,9 @@ type WordsProps = {
   whole: boolean
   pencil?: boolean
 
-  // The field its name is typed in, in the name's own place.
   field?: ReactNode
 }
 
-// In the grid, the page's number and its name, or the day it was started. In the list, its
-// name over its number, day and whether it is in front. A page that can be named shows a
-// pencil while it is in front. Named, only its name turns into the field: the rest stands.
 function PageWords(props: WordsProps) {
   const { page, day, day_shown, here, whole, pencil: named, field } = props
   const pencil = named === true && <span className="pages__pencil">{icon_rename_small}</span>
@@ -667,8 +611,6 @@ type NamingProps = Pick<WordsProps, 'page' | 'day' | 'day_shown' | 'whole'> & {
   cancel: () => void
 }
 
-// The name typed where it stands. Return or leaving the field keeps it, and so does putting
-// the pages away; Escape keeps the name it had. A name left empty is the page's number again.
 function PageNaming({ done, cancel, ...words }: NamingProps) {
   const { page, whole } = words
   const [draft, draft_set] = useState(page.name ?? '')
@@ -710,10 +652,6 @@ function PageNaming({ done, cancel, ...words }: NamingProps) {
   )
 }
 
-// The pictures of the pages, drawn while the list is open and kept while the board is: those in
-// view first, then the rest in the list's order.
-// The grid stays mounted behind Files to keep its place. Only a visible
-// grid owns reads, observers and exports. Each return gets a fresh queue.
 function use_shots(editor: Editor, session: string, listed: readonly PageListed[], grid: boolean) {
   const items = useRef<HTMLUListElement>(null)
   const reads = useMemo(() => grid ? new PictureReads(picture_fetch) : null, [editor, grid])
@@ -741,13 +679,10 @@ function use_shots(editor: Editor, session: string, listed: readonly PageListed[
       seen.disconnect()
       close()
     }
-    // The order is read again only when it changes, not as each render makes a new list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thumbs, order_key, grid])
   return { shots, items, thumbs, reads }
 }
 
-// What the pill says to a screen reader: the page in front, by its number and its name.
 function pill_said(here: PageListed, count: number): string {
   if (count < 2) return 'Pages'
 
@@ -755,8 +690,6 @@ function pill_said(here: PageListed, count: number): string {
   return `Pages, page ${here.number} of ${count}${named}`
 }
 
-// A name for every screen. Named nothing, the page is called by its number again. Naming is not
-// a change to the drawing that Undo takes back.
 export function page_rename(editor: Editor, page: PageListed, name: string | null) {
   if (name === page.name) return
 
@@ -771,12 +704,10 @@ type DeletingProps = {
   editor: Editor
   page: PageListed
 
-  // Where the focus goes once the page is deleted, and the asking put away.
   back: RefObject<HTMLButtonElement>
   done: (page: null) => void
 }
 
-// The board asks before the page held is deleted.
 export function PageDeleting({ editor, page, back, done }: DeletingProps) {
   return (
     <ConfirmDelete
@@ -792,7 +723,6 @@ export function PageDeleting({ editor, page, back, done }: DeletingProps) {
   )
 }
 
-// What the board asks before a page is deleted.
 export function page_delete_said(page: PageListed): { title: string; said: string } {
   if (page.name === null) {
     return {
@@ -807,8 +737,6 @@ export function page_delete_said(page: PageListed): { title: string; said: strin
   }
 }
 
-// The page and its drawing go, on every screen, as one step that Undo takes back. Deleted while
-// in front here, the page before it comes to the front first.
 export function page_delete(editor: Editor, page: TLPageId) {
   const listed = pages_listed(editor.getPages(), null)
   const beside = page_beside(listed, page) as TLPageId | null
@@ -824,8 +752,6 @@ export function page_delete(editor: Editor, page: TLPageId) {
   assert(editor.getCurrentPageId() !== page, 'a deleted page is not in front')
 }
 
-// A blank page on top of the others, started today, and in front here. Turning the page is not
-// a change to the drawing that Undo takes back.
 export function page_new(editor: Editor, listed: readonly PageListed[]): TLPageId {
   const top = editor.getPages().reduce((a, b) => (a.index > b.index ? a : b))
   const id = PageRecordType.createId()

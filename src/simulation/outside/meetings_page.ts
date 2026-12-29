@@ -1,14 +1,9 @@
-// The browser's own name for its side of a meeting (`RTCPeerConnection`), as much of it as pages
-// use here. What the page does on hearing of something is the page's, and so is what it throws.
-
 import type { Lane, Meetings, Message, Peer } from './meetings'
 import type { Program } from './program'
 
 type Told = ((event: unknown) => void) | null
 type Words = { type: 'offer' | 'answer'; sdp: string }
 
-// How loud something is that a side could send, asked of what gives the sound: null when this
-// browser does not say.
 export const loudness = new WeakMap<object, () => Promise<number | null>>()
 
 async function sent_told(track: object): Promise<Map<string, Record<string, unknown>>> {
@@ -55,7 +50,6 @@ class Channel {
   }
 }
 
-// `enter` runs what the page does on hearing of something, and `made` is told of each side made.
 type Given = {
   meetings: Meetings; program: Program; enter: (run: () => void) => void
   made: (peer: Peer) => void
@@ -111,7 +105,6 @@ class PagePeer {
     return { type, sdp: this.meetings.words(this.peer, type === 'offer' ? 'actpass' : 'active') }
   }
 
-  // Sound that would be sent, were the two ever to meet.
   addTrack(track: object) {
     if (this.connectionState === 'closed') {
       throw new DOMException('The connection is closed.', 'InvalidStateError')
@@ -130,7 +123,6 @@ class PagePeer {
     return this.described('offer')
   }
 
-  // Given none, it says what is its turn to say.
   async setLocalDescription(words?: Words): Promise<void> {
     if (this.connectionState === 'closed') {
       throw new DOMException('The connection is closed.', 'InvalidStateError')
@@ -188,7 +180,6 @@ class PagePeer {
   }
 }
 
-// The connection as a page knows it.
 export function peer_class(
   meetings: Meetings, program: Program, enter: (run: () => void) => void,
   made: (peer: Peer) => void = () => {},
@@ -200,7 +191,6 @@ export function peer_class(
   }
 }
 
-// One where there is nobody to meet. A page may still ask it how loud its sound is.
 export const peer_alone_class = () => class RTCPeerConnection {
   connectionState = 'new'
   localDescription: Words | null = null

@@ -1,6 +1,3 @@
-// Safety alone also passes if Send is never enabled. Inspect the graph in
-// reverse to require a path to completion from EVERY recoverable state.
-// This is possibility under cooperative inputs. It promises no deadline.
 import { strict as assert } from 'node:assert'
 import { graph } from './edges'
 
@@ -28,8 +25,6 @@ for (const mode of ['Workspace', 'selection', 'voice']) {
     assert(goals.has(id), mode + ' stranded ' + JSON.stringify(states.get(id)))
   }
 
-  // Demand complete traces, including a lost receipt while on the other
-  // board, the return home, Undo and a final stage update.
   function trace(steps: string) {
     let ids = [...paths.keys()]
     for (const step of steps.split(' ')) {

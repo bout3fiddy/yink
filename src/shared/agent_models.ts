@@ -1,14 +1,9 @@
-// The models an agent may work with, as its own program names and describes them, and the one
-// it starts with: what the board offers beside each agent, and what a page checks it reads.
-
 import { assert } from './assert'
 import { member_label_valid } from './board_member'
 import { unplain_pattern } from './multiplayer'
 
-// A model's name as its program takes it, such as "fable" or "gpt-6.2-astra": never an option.
 export const model_pattern = /^[a-z0-9][a-z0-9.-]{0,63}$/u
 
-// Only levels listed for the chosen model are offered.
 export const efforts = [
   'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent',
 ] as const
@@ -21,22 +16,16 @@ export type Thinker = {
   readonly name: string
   readonly about: string
   readonly efforts?: readonly Effort[]
-  // Each level names a distinct model variant. There is no separate Auto choice.
   readonly level_required?: true
 }
 
-// For one agent: a few of its program's models, and the one it starts with, which is among them.
 export type Thinkers = { readonly models: readonly Thinker[]; readonly chosen: string }
 
-// Offered at most, newest first as the program orders them; the chosen one besides, when it is
-// an older one.
 export const thinkers_max = 3
-// agy lists several families, and the configured model can follow.
 export const offer_max = 16
 export const thinker_name_max = 40
 export const thinker_about_max = 160
 
-// The offer as a page reads it from the board, or null when it is not one.
 export function thinkers_checked(
   value: unknown,
   agents_max: number,
@@ -104,17 +93,12 @@ function thinker_valid(value: unknown): value is Thinker {
   )
 }
 
-// A working agent's thinking as the chat shows it: the levels its model offers, the level it
-// thinks at (none when it was left to its program), and the one the person chose that it takes
-// up with their next message.
 export type ThinkingShown = {
   readonly efforts: readonly Effort[]
   readonly effort?: Effort
   readonly wanted?: Effort
 }
 
-// What a request tells the agent that takes it, when the person chose another level: the model
-// to work with (a level of Gemini's is a model of its own) and the level, or none.
 export type ThinkingWanted = { readonly model: string; readonly effort?: Effort }
 
 export function thinking_shown_valid(value: unknown): value is ThinkingShown {
@@ -128,7 +112,6 @@ export function thinking_shown_valid(value: unknown): value is ThinkingShown {
 
   if (!offered || Object.keys(value).length > 3) return false
 
-  // The level it works at and the one chosen are each among those offered.
   for (const level of [effort, wanted]) {
     if (level !== undefined && !levels.includes(level as Effort)) return false
   }

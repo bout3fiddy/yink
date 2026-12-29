@@ -1,7 +1,3 @@
-// What came with a request reaches the agent whole: the words, and every picture, recording, video
-// and chosen shape just as it was sent, and nothing that was not. The same for a board's notes that
-// were made shorter: they are what an AI program gave, and those of before are kept.
-
 import { createHash } from 'node:crypto'
 import { ledger_of, type Handed, type Request, type Take } from '../../agents/ledger'
 import { uuid_v7 } from '../../agents/commands_canvas'
@@ -27,11 +23,9 @@ const files_of = (...files: readonly File[]) =>
 const sent_of = (...sent: readonly (Uint8Array | undefined)[]) =>
   files_of(...sent.map((bytes) => bytes && { bytes: bytes.length, sha256: hash(bytes) }))
 
-// What of a request is not what the agent was handed. Null when all of it is.
 function handed_wrong({ raw, text, whole }: Handed, sent: Request): string | null {
   const { pictures = [], sound, video, film, mark, take } = sent
   const shapes = (sent.shapes ?? []) as { id: string }[]
-  // What was said in a recording may stand in the place of words.
   if (mark !== null && sound === undefined && !text.includes(mark.word)) return 'words'
   if (take !== undefined && !text.includes(take.id)) return 'talk along with drawing'
   const { session = sent.board, crop, crops = [], ...got } = (raw ?? {}) as Raw
@@ -44,8 +38,6 @@ function handed_wrong({ raw, text, whole }: Handed, sent: Request): string | nul
     : !Bun.deepEquals(held.map(({ id }) => id).sort(), [...sent.chosen].sort())) {
     return 'chosen shapes'
   }
-  // Of a great many shapes the words tell the first, and say so. While something is wrong a host
-  // may hand the request over without them.
   const phrases = (take?.phrases ?? []).map((ids) => ids.join(', '))
   const named = [...shapes.map(({ id }) => id), ...phrases]
   if ((whole || /pre-hydrated/i.test(text)) && !text.includes('truncated') &&
@@ -69,7 +61,6 @@ export function carried_check(world: World): void {
 
 const first_of = (text: string, line: RegExp) => line.exec(text)?.[0]
 
-// Notes made shorter keep the title and what the board is about, and are what the program gave.
 export function shortened_check(world: World): void {
   const { shortened } = ledger_of(world)
   const { mac, place } = world
@@ -78,7 +69,6 @@ export function shortened_check(world: World): void {
   for (const { file, node: { mtime_ms } } of files.all()) {
     if (!file.endsWith('/AGENTS.before-tidy.md') || file.startsWith(place.data)) continue
     const [now, before] = [read(file.replace('.before-tidy', '')), read(file)]
-    // Somebody may have written there since.
     const mine = shortened.filter((one) => one.before.trim() === before)
     const gave = mine.find(({ said }) =>
       now === '' ? said.trim() === '' : now !== null && said.includes(now))

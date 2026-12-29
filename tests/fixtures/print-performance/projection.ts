@@ -1,4 +1,3 @@
-// Historical scene wire format, used only to prepare the native renderer control's input.
 import type { CanvasRecord } from '../../../src/shared/canvas_types'
 import { assert } from '../../../src/shared/assert'
 import { interactive_scene_format, type InteractiveScene } from '../../../src/shared/canvas_types'

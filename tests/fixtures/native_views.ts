@@ -1,4 +1,3 @@
-// Seed a fresh native room with one synthetic season drawing for the browser journey.
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import type { TLPage } from '@tldraw/tlschema'
 import { binding_install } from '../../src/cli/whiteboard_file'
@@ -20,7 +19,6 @@ const root = process.argv[2]
 
 if (!root) throw new Error('Expected a new fixture directory.')
 
-// Never open or replace an existing board.
 mkdirSync(root, { mode: 0o700 })
 const storage = session_storage(root)
 const disk = disk_open(root)
@@ -115,7 +113,6 @@ try {
     }),
   ]
 
-  // A whole sheet of 342 independent eight-shape scenes, including groups and bindings.
   if (name === '--dense') {
     const tile = records.splice(2)
     const ids = new Set(tile.map((record) => String(record.id)))

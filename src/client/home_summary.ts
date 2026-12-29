@@ -1,7 +1,3 @@
-// What Home says before it lists anything: what came since the person was last here, and how
-// the agents stand, in two plain sentences, so status is known without asking. And which of
-// the waiting answers the person has opened already, to fold into one line.
-
 import { assert } from '../shared/assert'
 import { agent_pace, type AgentNow } from '../shared/board_agents_now'
 import { ask_wants_yes, type Ask } from '../shared/board_asks'
@@ -9,7 +5,6 @@ import { ago_words } from './home_latest'
 
 const seen_key = 'yink.home.seen'
 
-// When this device last opened Home; null on its first visit or without storage.
 export function home_seen_read(storage: () => Storage | null = () => window.localStorage) {
   try {
     const kept = Number(storage()?.getItem(seen_key) ?? Number.NaN)
@@ -27,7 +22,6 @@ export function home_seen_keep(
   try {
     storage()?.setItem(seen_key, String(now_ms))
   } catch {
-    // Without storage, each visit is a first.
   }
 }
 
@@ -35,7 +29,6 @@ const numbers = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'E
 
 const count_words = (count: number) => numbers[count] ?? String(count)
 
-// Names as said aloud: one, two with and, more with commas, past three how many others.
 export function names_words(names: readonly string[]): string {
   const unique = [...new Set(names)]
   assert(unique.length > 0, 'someone is named')
@@ -48,7 +41,6 @@ export function names_words(names: readonly string[]): string {
 
 const clock = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' })
 
-// When the person was last here: the time today, else the day.
 function seen_words(seen_ms: number, now_ms: number): string {
   const today = new Date(now_ms).toDateString() === new Date(seen_ms).toDateString()
   return today ? `at ${clock.format(seen_ms)}` : ago_words(seen_ms, now_ms)
@@ -57,8 +49,6 @@ function seen_words(seen_ms: number, now_ms: number): string {
 const asked = (ask: Ask) => ask.state === 'attention' || ask_wants_yes(ask)
 const when = (ask: Ask) => ask.ended_ms ?? ask.at_ms
 
-// What waits on the person, as one sentence: what came since the last visit, by who, else how
-// much waits.
 export function since_words(waiting: readonly Ask[], seen_ms: number | null, now_ms: number) {
   const questions = waiting.filter(asked)
   const answers = waiting.filter((ask) => !asked(ask))
@@ -95,7 +85,6 @@ export function since_words(waiting: readonly Ask[], seen_ms: number | null, now
 
 const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`)
 
-// How the agents stand, as one sentence: how many are at work, and who has gone quiet.
 export function work_words(working: readonly AgentNow[], now_ms: number): string {
   if (working.length === 0) return 'Nobody is at work.'
 
@@ -112,18 +101,14 @@ export function work_words(working: readonly AgentNow[], now_ms: number): string
     : `${at_work} ${names} have gone quiet.`
 }
 
-// The agents at work as Home lists them: those quiet so long they may be stuck first, then the
-// longest at it.
 export function agents_listed(working: readonly AgentNow[], now_ms: number): AgentNow[] {
   const quiet = (agent: AgentNow) => (agent_pace(agent, now_ms) === 'quiet' ? 0 : 1)
   return [...working].sort((a, b) => quiet(a) - quiet(b) || a.since_ms - b.since_ms)
 }
 
 export type Waiting = {
-  // Questions, and answers this device has yet to open, newest first.
   readonly open: readonly Ask[]
 
-  // Answers opened here but not yet ticked checked: folded into one line.
   readonly opened: readonly Ask[]
 }
 

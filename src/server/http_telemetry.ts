@@ -1,8 +1,3 @@
-// A page's batch of taps (shared/telemetry.ts), kept by this Mac alone (telemetry_store.ts). Only
-// the person's own devices reach here: http.ts checks them, and a guest is refused. A batch that
-// is not one is refused whole; a record that is not one is counted as dropped. A Mac with no
-// store, a test's, takes the batch and keeps nothing.
-
 import { history_max, attempt_read, type Attempt } from '../shared/line_history'
 import { assert } from '../shared/assert'
 import { telemetry_batch_parse, telemetry_body_bytes_max } from '../shared/telemetry'
@@ -47,7 +42,6 @@ function history_accept(
 ): Response {
   const invalid = () => json_error(400, 'invalid_history', 'Invalid connection history.')
   const list = body.failures
-  // None failed, most often: the line's own opening is told all the same.
   if (!Array.isArray(list) || list.length > history_max) return invalid()
   if (store && !store.reserve_history(list.length + 1)) {
     return json_error(429, 'telemetry_busy', 'Too many records this minute.')

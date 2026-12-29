@@ -1,8 +1,3 @@
-// Where a person was on a board is where the board opens for them next: the draw page keeps
-// its camera on the device, by board, and takes it up again on a reload. A board opened here
-// for the first time on bare paper, with the drawing elsewhere, shows the whole drawing instead.
-// Only this page's own camera is kept: nothing is sent, and no other screen follows.
-
 import { react, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { arrival_watch, board_loading } from './board_loading'
@@ -21,8 +16,6 @@ function kept_read(storage: () => Store | null, key: string): View | null {
   }
 }
 
-// Take up the kept view, or wait for the drawing and show all of it. Then keep what the
-// person moves to. A device that cannot keep it opens as it always did.
 export function view_keep_install(
   editor: Editor,
   session: string,
@@ -54,15 +47,12 @@ export function view_keep_install(
     try {
       storage()?.setItem(key, JSON.stringify({ x, y, z }))
     } catch {
-      // A full or closed store keeps nothing: the board opens next as a new one does.
     }
   }
   stops.push(
     react('view kept', () => {
       const now = editor.getCamera()
 
-      // The view a board opens on is not written again: with nothing kept it is nobody's
-      // choice yet, and what was kept is kept already.
       if (now.x === held.x && now.y === held.y && now.z === held.z) return
 
       if (timer === null) timer = setTimeout(write, write_wait_ms)
@@ -84,15 +74,12 @@ export function view_keep_install(
   }
 }
 
-// Fit once the opening page is here, if the person has not moved and no shape is visible.
 export function first_fit_install(editor: Editor, opened: View): () => void {
   const loading = board_loading(editor.store)
   const fit = () => {
     const now = editor.getCamera()
     if (now.x !== opened.x || now.y !== opened.y || now.z !== opened.z) return
 
-    // A single visible shape settles the camera. Measuring the whole page
-    // first sorts all its ids and lays out even the labels below the screen.
     const ids = editor.getCurrentPageShapeIds()
     if (!ids.size) return
     const view = editor.getViewportPageBounds()
@@ -106,8 +93,6 @@ export function first_fit_install(editor: Editor, opened: View): () => void {
     if (box) camera_fit(editor, box)
   }
 
-  // Only the drawing's arrival is watched. The drawing is looked at once, afterwards and
-  // outside the watch: watched, every stroke after would have its bounds worked out again.
   return arrival_watch(
     () => loading?.whole.get() !== false || loading.front() === editor.getCurrentPageId(),
     fit,

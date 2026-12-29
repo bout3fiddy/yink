@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test'
 
-// Each end of a meeting numbers the frames it accepts. The HTTP adapter keeps
-// the existing candidate list on the wire. Only new frames go to RTC.
 type Place = { readonly candidate: string }
 type LineFrame<T> = { readonly id: number; readonly value: T }
 type LineFrames = {
@@ -10,7 +8,6 @@ type LineFrames = {
 }
 
 test('one meeting assigns frame ids at admission, before any RTC work', async () => {
-  // Load at the test boundary so the production paths can run before the module exists.
   const module_path = './line_poll'
   const { LineFrames }: { LineFrames: new (limit: number) => LineFrames } =
     await import(module_path)

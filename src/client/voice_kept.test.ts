@@ -1,6 +1,3 @@
-// A recording that waits is its chat's: each piece is put after what the chat holds, joined
-// into one the board takes, and a full device never lets one go.
-
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -51,8 +48,6 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, 'window')
 })
 
-// The least a browser's recorder writes: a header, then a segment and clusters of unknown
-// size, facts, one track, and blocks of one byte each, twenty milliseconds apart.
 const unknown = [1, 255, 255, 255, 255, 255, 255, 255]
 const element = (name: number[], body: number[]) => [...name, 0x80 | body.length, ...body]
 function recording(sounds: number[], cut = 0) {
@@ -70,7 +65,6 @@ function recording(sounds: number[], cut = 0) {
   return Uint8Array.from(bytes.slice(0, bytes.length - cut))
 }
 
-// The sounds of a joined recording and when each is heard, read from the blocks written.
 function blocks(bytes: Uint8Array) {
   const found: [number, number][] = []
 
@@ -93,7 +87,6 @@ const piece = (sounds: number[], seconds: number): VoiceDraft => ({
   early: '00000000-0000-4000-8000-000000000000',
 })
 
-// A lone piece is kept as it was written; joined again it reads as the others do.
 const sound_of = (voice: VoiceDraft) => {
   const bytes = Uint8Array.from(atob(voice.audio), (c) => c.charCodeAt(0))
   return blocks(webm_join([bytes])!).map(([, sound]) => sound)
@@ -114,14 +107,12 @@ test('each chat keeps its own recording, and going on adds to it', () => {
   expect(voice_keep(session, pip, piece([9], 1), heard)).toBe(true)
   expect(voice_keep(session, moss, piece([3], 2.5), heard)).toBe(true)
 
-  // What a page opened afresh reads from the device.
   const kept = draft_chat_load(session, stores, moss)
   expect(sound_of(kept.voice!)).toEqual([1, 2, 3])
   expect(kept.voice!.seconds).toBe(3.5)
   expect(kept.voice!.peaks).toHaveLength(4)
   expect(kept.strip).toEqual({ seconds: 3.5, levels: [50, 100, 50, 100], pauses: [2] })
 
-  // The board heard each piece as it was made, never the whole.
   expect(kept.voice!.early).toBeUndefined()
   expect(draft_chat_load(session, stores, pip).voice!.early).toBeDefined()
   expect(sound_of(draft_chat_load(session, stores, pip).voice!)).toEqual([9])
@@ -135,7 +126,6 @@ test('going on from what is kept, the piece names the whole as the board heard i
   expect(sound_of(whole)).toEqual([1, 2, 3])
   expect(whole.early).toBe(piece([3], 1).early!)
 
-  // What it went on from is not what is here now, or is gone: the board heard something else.
   voice_keep(session, moss, piece([4], 1), { ...heard, after })
   expect(draft_chat_load(session, stores, moss).voice!.early).toBeUndefined()
   voice_keep(session, pip, piece([5], 1), { ...heard, after })
@@ -163,8 +153,6 @@ test('a full device never lets a recording go', () => {
   expect(JSON.parse(held.get(other)!).voice).toBeDefined()
 })
 
-// The next message may be recorded while the last is on its way. Refused or let go, the last
-// comes back before it: neither recording is lost.
 test('a message handed back keeps what was recorded since, after its own', () => {
   const said = (sounds: number[], type: VoiceDraft['type'] = 'audio/webm'): VoiceDraft => ({
     session,
@@ -185,7 +173,6 @@ test('a message handed back keeps what was recorded since, after its own', () =>
   const words = send_prepare('@Moss look')
   expect(request_handed_back(field, words, 'look')).toMatchObject({ voice: field.voice, strip })
 
-  // Two that cannot be one recording: nothing comes back, so nothing is written over.
   const other = { ...field, voice: said([3], 'audio/mp4') }
   expect(request_handed_back(other, { ...request, voice: said([1], 'audio/mp4') }, '')).toBeNull()
 })

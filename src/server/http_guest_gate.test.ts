@@ -19,7 +19,6 @@ function guest_admitted(guests: Guests): string {
   return guest.id
 }
 
-// A guest who only keeps a socket open sends no request that would sweep an ended lease.
 test('a guest lease that ends closes its live socket and its credential', () => {
   const time = new VirtualTime()
   time.wall_step(-time.now_ms())
@@ -37,7 +36,6 @@ test('a guest lease that ends closes its live socket and its credential', () => 
   expect(guests.expiry(guest_id)).toBeNull()
 })
 
-// An early callback cannot shorten the lease (InFlight's Kept).
 test('a clock set back leaves a guest its whole lease', () => {
   const timers: (() => void)[] = []
   let now_ms = 60 * 60_000
@@ -55,7 +53,6 @@ test('a clock set back leaves a guest its whole lease', () => {
   const closed: (number | undefined)[] = []
   guest_socket_track(guest_id, { close: (code) => closed.push(code) })
 
-  // The timer fires with ten minutes left on the clock.
   now_ms = 50 * 60_000 + guest_ttl_ms
   timers.shift()!()
   expect(closed).toEqual([])

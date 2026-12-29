@@ -1,5 +1,3 @@
-// Named outcomes for the control part of each operation. Counters, identity
-// and data guards stay in the owning subsystem and its more detailed models.
 import { boards } from './boards'
 import { requests } from './requests'
 import { agents } from './agents'
@@ -25,8 +23,6 @@ export type Behavior = keyof typeof catalog
 export type Phase<K extends Behavior> = keyof (typeof catalog)[K]['states'] & string
 type Transitions = Readonly<Record<string, Readonly<Record<string, string>>>>
 
-// A missing event is disallowed. Ignored events that can arrive in normal
-// operation have an explicit edge back to the same phase.
 export function step<K extends Behavior>(id: K, phase: Phase<K>, event: string): Phase<K> | null {
   const states: Transitions = catalog[id].states
   const allowed = Object.hasOwn(states, phase) ? states[phase] : undefined

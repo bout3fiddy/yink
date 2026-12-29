@@ -1,6 +1,3 @@
-// One change saved at a time, from a sheet: busy while it is sent, and a refusal kept to be said
-// where it was asked. A to-do's sheet and a workflow's.
-
 import { useEffect, useRef, useState } from 'react'
 
 export type Written = { readonly ok: boolean; readonly message?: string }
@@ -11,7 +8,6 @@ type Going = { key: string | undefined; then?: () => void }
 
 type Next = Going & { slot: string | undefined; write: () => Promise<Written> }
 
-// `key` names what is being changed: another, and what was said of the last goes.
 export function use_one_write(key?: string) {
   const [save, set] = useState<Save>({ phase: 'ready' })
   const pending = useRef<Promise<Written> | null>(null)

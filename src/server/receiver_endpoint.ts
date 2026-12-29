@@ -4,8 +4,6 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { wake_receiver_valid } from '../shared/wake'
 
-// Trust the login home, not a caller-supplied directory, URL or executable. Only the receiver
-// creates the directory and endpoint. The daemon never fixes permissions or follows a symlink.
 export function receiver_path(name: string, create = false) {
   if (!wake_receiver_valid(name) || !process.getuid) throw Error('Invalid receiver name or OS.')
 
@@ -25,7 +23,6 @@ export function receiver_path(name: string, create = false) {
   const socket = path.join(directory, `${name}.sock`)
   assert(path.dirname(socket) === directory, 'a name cannot leave the private directory')
 
-  // Darwin sockaddr_un.sun_path holds 104 bytes including the terminator.
   if (Buffer.byteLength(socket) > 103) throw Error('Socket path exceeds 103 bytes.')
 
   if (create) fs.mkdirSync(directory, { mode: 0o700, recursive: true })

@@ -1,11 +1,3 @@
-// Idle-agent lifecycle end-to-end: helpers start lazily and shed when idle; an idle
-// agent stays awake while its board is open or while it owns a background child job; once quiet
-// and closed it sleeps with no process at all, and the board starts it again with --resume on
-// the next message; a long-dormant agent outside the keep floor retires cleanly; and a host
-// whose daemon stops exits cleanly instead of lingering forever.
-//
-// Run: bun run build && bunx playwright test tests/agent_idle.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { host_pids, hosts_started, hosts_stop } from './agent_processes'
 import { spawnSync } from 'node:child_process'
@@ -93,7 +85,6 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
 
   const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
   const page = await context.newPage()
-  // Every fake_claude process for this board carries the board's temp root in --add-dir / prompt.
   const fake_procs = () =>
     spawnSync('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8' })
       .stdout.split('\n')
@@ -114,10 +105,8 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
 
     const badge = chat_pill(page).locator('.chat__disc')
     await expect(badge).toHaveAttribute('data-agent-status', 'awake')
-    // 1. Lazy helpers: only the thinker is running after join (no desk or drawer spawned yet).
     expect(fake_procs()).toBe(1)
 
-    // Ask initial session id before hibernation.
     await field(page).fill('resume?')
     await send_button(page).click()
     const fresh = answers(page, /Resumed: fresh \(session fake-session-[a-f0-9]+\)\./)
@@ -125,7 +114,6 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     const initial_text = (await fresh.textContent()) ?? ''
     const session_id = /fake-session-[a-f0-9]+/.exec(initial_text)![0]
 
-    // No desk started. An explicit drawing starts a drawer, which sheds when idle.
     expect(fake_procs()).toBe(1)
     const agents_dir = path.join(root, 'agents')
     const binding = fs.readdirSync(agents_dir).find((name) => name.endsWith('.binding'))!
@@ -134,18 +122,14 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await expect(messages(page).getByText('Drew: a quick card')).toBeVisible({ timeout: joined_ms })
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(1)
 
-    // 2. Board-open guard: while the page is open, thinker stays awake past hibernate_idle_ms.
     await page.waitForTimeout(1700)
     expect(fake_procs()).toBe(1)
 
-    // 3. Close the board tab -> it sleeps with no process, thinker or host, and stays on board.
     const project = command(root, 'project-create', '--name', 'Coast').project.id
     command(root, 'session-move', '--session', session, '--project', project)
     await page.goto(`http://127.0.0.1:${port}/`)
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
     await expect.poll(() => host_pids(root, session).length, { timeout: joined_ms }).toBe(0)
-    // Its answers, read in the chat, wait on Home in the fold of those opened, each with its
-    // disc asleep.
     await home_opened_show(page)
     const discs = page.locator('.home__disc[data-agent-status="sleeping"]')
     await expect(discs.first()).toHaveAccessibleName('Pip, sleeping')
@@ -156,7 +140,6 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await expect(row.locator(discs)).toBeVisible()
     await expect(row).toHaveAccessibleName(/Pip, sleeping/)
 
-    // 4. Reopen board: sleeping, and on it. Sending starts a host, which wakes it with --resume.
     await page.goto(board_url)
     await chat_open(page)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
@@ -167,7 +150,6 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     expect(fake_procs()).toBeGreaterThanOrEqual(1)
     expect(host_pids(root, session)).toHaveLength(1)
 
-    // 5. Live child-job guard: a background job vetoes hibernation even after closing the board.
     await field(page).fill('bg: run watcher')
     await send_button(page).click()
     await expect(answers(page, 'Started background job.')).toBeVisible({ timeout: joined_ms })
@@ -175,7 +157,6 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await page.waitForTimeout(1700)
     expect(fake_procs()).toBe(1)
 
-    // 6. Even after a long clean stop, the same conversation wakes on the next message.
     command(root, 'stop')
     await expect.poll(host_procs, { timeout: joined_ms }).toBe(0)
     expect(fs.existsSync(file)).toBe(true)
@@ -250,7 +231,6 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
 
-    // Give the newer board a strictly later join timestamp, then close the browser tab.
     await page.waitForTimeout(300)
     await page.goto(`http://127.0.0.1:${port}/s/${s2}`)
     await chat_open(page)
@@ -261,7 +241,6 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
     const members_of = (session: string) =>
       (command(root, 'whiteboard-members', '--session', session).members as unknown[]).length
 
-    // Older agent (rank 2 > kept_min 1) retires cleanly; newer agent (rank 1 <= kept_min 1) stays.
     await expect.poll(() => members_of(s1), { timeout: joined_ms }).toBe(0)
     await page.waitForTimeout(700)
     expect(members_of(s2)).toBe(1)
@@ -343,8 +322,6 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
     await expect(fresh).toBeVisible({ timeout: joined_ms })
     const session_id = /fake-session-[a-f0-9]+/.exec((await fresh.textContent()) ?? '')![0]
 
-    // Quiet and closed: it sleeps, and nothing of it runs, neither thinker nor host. Its record
-    // is beside its binding, and it is still a member of the board.
     await page.goto('about:blank')
     await expect.poll(() => host_pids(root, session).length, { timeout: joined_ms }).toBe(0)
     expect(fake_procs()).toBe(0)
@@ -353,8 +330,6 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
     const members = command(root, 'whiteboard-members', '--session', session).members as unknown[]
     expect(members).toHaveLength(1)
 
-    // The agent is still there by its name, asleep; the next message starts a host on the newest
-    // code, which takes the record and wakes the same session.
     await page.goto(board_url)
     await chat_open(page)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })

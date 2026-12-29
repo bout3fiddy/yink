@@ -1,7 +1,3 @@
-// A background request owns its response until the last byte, including over HTTPS.
-// A failed Wi-Fi connection leaves even quick reads waiting. Over plain HTTP two
-// windows used every connection just finding out whether the computer was back.
-// Keep room for a foreground request in each.
 import { assert } from '../shared/assert'
 import { held_answer_bytes_max } from '../shared/held'
 
@@ -17,8 +13,6 @@ export class Polls {
     return this.slot(signal, async () => complete(await read(), signal), false)
   }
 
-  // Never occupy both places with stalled photos or video decodes. A
-  // waiting chat or Follow can pass a picture that cannot start yet.
   private take(media: boolean) {
     if (this.active >= active_max || (media && this.media)) return false
     this.active++
@@ -63,8 +57,6 @@ export class Polls {
   }
 }
 
-// Fetch resolves at the headers. The connection stays busy until the last byte,
-// even on a refusal the caller will never read. These polls only carry JSON.
 async function complete(response: Response, signal?: AbortSignal | null): Promise<Response> {
   if (!response.body) return response
   let bytes = new Uint8Array(0)
@@ -97,8 +89,6 @@ async function complete(response: Response, signal?: AbortSignal | null): Promis
 
 const polls = new Polls()
 
-// A local chat body and two slow images can tie up three connections even
-// when each queue respects its own bound. A media read ends at load or abort.
 export function media_slot<T>(
   signal: AbortSignal, read: () => Promise<T>, protocol = globalThis.location?.protocol,
 ) {

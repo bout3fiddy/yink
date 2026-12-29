@@ -1,37 +1,14 @@
 ------------------------------ MODULE Claims ------------------------------
 EXTENDS Naturals, FiniteSets
-\* Independent ordinary requests. A board either has a single owner
-\* replaced by handoff, or two members, one of whom can be removed.
-\* The member a request is exposed to holds its claim, and only an answer in
-\* a claim still held is taken. The holder's host keeps what it handed its
-\* agent, and then the answer, until the board has heard that answer: one
-\* lost, refused or left behind by a restart is sent again, and the work is
-\* not run again. Started again in the middle of the work, the host cannot
-\* tell whether it was done: it asks the vendor's run, then the person, and
-\* runs it again only on the person's word. A restart ends the vendor's run;
-\* what that run recorded stays.
-\* An agent stopped from outside, by a signal to its program or its host, is
-\* not lost so: its host marks what was in hand as cut and opens the same
-\* conversation again, where the agent reads what it had done. That work goes
-\* on unasked, GoMax times at most; stopped again after that, the person is
-\* asked as before.
 CONSTANTS Ids, Managed, DropReplay, CutAll, AllowStale,
           DropOnEnd, DropOnRefusal, DropOnRestart, AnswerFirst, NeedAnchor,
           RerunUnknown, AskFirst, TakeOld,
           GoMax, ForgetCut, GoOnUnknown, GoForever
 VARIABLES log, live, seen, sending, inspected, pending, reviewed, stale, retired,
           work, rec, made, runs, vendor, anchor, goes, owed
-\* work: in the host's hands, "none", "running" or "asking" the person.
-\* rec: what the host keeps on disk, "none", "begun", "cut" or the "answer".
-\* goes: times cut work went on unasked. owed: it was cut and is to go on, for
-\* the properties only.
-\* made, runs: answers given and times the host handed it over unasked, for
-\* the properties only. vendor: "done" once the vendor's run recorded an
-\* answer. anchor: the request its turn began with.
 hosts == <<work, rec, made, runs, vendor, anchor, goes, owed>>
 vars == <<log, live, seen, sending, inspected, pending, reviewed, stale, retired, hosts>>
 Agents == {1, 2}
-\* The host is followed for two requests; a third, in DEEP, has only Ack.
 Hosted == Ids \cap {1, 2}
 Fresh == [phase |-> "fresh", lane |-> 0]
 Open(r) == r.phase \in {"exposed", "received", "working"}
@@ -47,8 +24,6 @@ Init ==
   /\ vendor = [i \in Ids |-> "none"] /\ anchor = [i \in Ids |-> i]
   /\ goes = [i \in Ids |-> 0] /\ owed = [i \in Ids |-> FALSE]
 
-\* The digest, change count, listener activity and incarnation are abstracted
-\* by inspected. Any journal write invalidates an outstanding inspection.
 Dirty == inspected' = IF inspected = "none" THEN "none" ELSE "old"
 Wrote == IF log' = log THEN UNCHANGED inspected ELSE Dirty
 Expose(i, a) ==
@@ -57,8 +32,6 @@ Expose(i, a) ==
   /\ sending' = i /\ Dirty
   /\ UNCHANGED <<live, seen, pending, reviewed, stale, retired, hosts>>
 
-\* Only a definite first drop may undo exposure. A throw or crash before
-\* knowing the outcome, and a backpressured send, all keep the claim.
 FinishSend ==
   /\ sending # 0 /\ sending' = 0
   /\ \/ /\ log' = [log EXCEPT ![sending] = Fresh] /\ UNCHANGED seen
@@ -66,14 +39,12 @@ FinishSend ==
         /\ seen' = [seen EXCEPT ![sending] = @ \cup {log[sending].lane}]
   /\ UNCHANGED <<live, inspected, pending, reviewed, stale, retired, hosts>>
 
-\* A dropped reconnect frame does not establish that the first send failed.
 Reconnect(i) ==
   /\ i \in Exposed
   /\ log' = IF DropReplay THEN [log EXCEPT ![i] = Fresh] ELSE log
   /\ Dirty
   /\ UNCHANGED <<live, seen, sending, pending, reviewed, stale, retired, hosts>>
 
-\* Any host of the holder, of this code or older, telling the board how it goes.
 Ack(i, a) ==
   /\ a \in live /\ log[i].lane = a /\ i \in Exposed
   /\ LET p == log[i].phase
@@ -84,8 +55,6 @@ Ack(i, a) ==
   /\ Dirty
   /\ UNCHANGED <<live, seen, sending, pending, reviewed, stale, retired, hosts>>
 
-\* What the holder's host does with a request the board sends it, first or
-\* again, by what it holds of it. In hand, only the receipt goes again.
 Unknown(i) == rec[i] = "begun" \/ (rec[i] = "none" /\ log[i].phase = "working")
 Doing(i) ==
   CASE work[i] # "none" -> "hold"
@@ -97,16 +66,11 @@ Doing(i) ==
     [] Unknown(i) -> "ask"
     [] OTHER -> "run"
 
-\* The receipt goes before an answer: the board takes none while queued. An
-\* answer is taken in a claim still held, whatever became of the request
-\* its turn began with.
 Receipt(p, first) == IF p = "exposed" /\ first THEN "received" ELSE p
 Takes(i, p, j) ==
   /\ p \in {"received", "working"} /\ log[i].lane \in live
   /\ (j = i \/ j \notin retired \/ ~NeedAnchor)
 
-\* Lost, nothing it sends reaches the board; it does all else as it would.
-\* What it hands over is kept as begun first, an answer before it is sent.
 Respond(i, lost) ==
   LET d == Doing(i)
       gives == d \in {"answer", "recall"}
@@ -131,21 +95,17 @@ Respond(i, lost) ==
      /\ Wrote
      /\ UNCHANGED <<live, seen, sending, pending, reviewed, stale, retired>>
 
-\* Its agent takes the request into a turn, and the board is told so.
 Echo(i) ==
   /\ work[i] = "running" /\ log[i].phase = "received" /\ log[i].lane \in live
   /\ log' = [log EXCEPT ![i].phase = "working"] /\ Dirty
   /\ UNCHANGED <<live, seen, sending, pending, reviewed, stale, retired, hosts>>
 
-\* The vendor's run ends and records its answer, whether its host sees it or not.
 Ends(i) ==
   /\ work[i] = "running" /\ vendor[i] = "none"
   /\ vendor' = [vendor EXCEPT ![i] = "done"]
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
   /\ UNCHANGED <<work, rec, made, runs, anchor, goes, owed>>
 
-\* A turn of one host ends: its requests are answered together, each under
-\* the request the turn began with.
 Finish(S) ==
   /\ \E a \in Agents : \A i \in S : log[i].lane = a
   /\ \A i \in S : work[i] = "running" /\ vendor[i] = "done"
@@ -156,8 +116,6 @@ Finish(S) ==
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
   /\ UNCHANGED <<runs, vendor, goes, owed>>
 
-\* The host sends a kept answer. Taken, its reply can still be lost. Refused,
-\* by the board or on the way, the host keeps it; lost, nothing changes.
 Post(i) ==
   /\ rec[i] = "answer"
   /\ \/ /\ Takes(i, log[i].phase, anchor[i])
@@ -170,8 +128,6 @@ Post(i) ==
   /\ UNCHANGED <<live, seen, sending, pending, reviewed, stale, retired>>
   /\ UNCHANGED <<work, made, runs, vendor, anchor, goes, owed>>
 
-\* The host stops and is started again: what it held in hand is gone, and
-\* what it kept on disk is not.
 Crash(a) ==
   /\ \E i \in Ids : /\ log[i].lane = a
                     /\ work[i] # "none" \/ (DropOnRestart /\ rec[i] = "answer")
@@ -181,9 +137,6 @@ Crash(a) ==
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
   /\ UNCHANGED <<made, runs, vendor, anchor, goes, owed>>
 
-\* The agent of a host is stopped from outside, and the host knows it: its work
-\* in hand is marked before anything else. A host stopped with it is a Crash
-\* that follows. A question already before the person stays there.
 Cut(a) ==
   LET hit == {i \in Ids : log[i].lane = a /\ work[i] = "running"}
       on == {i \in hit : goes[i] < GoMax \/ GoForever}
@@ -194,8 +147,6 @@ Cut(a) ==
      /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
      /\ UNCHANGED <<made, runs, vendor, anchor, goes>>
 
-\* The person says whether to run it again; if not, it ends as it is, and that
-\* end is the answer.
 Choose(i, yes) ==
   /\ work[i] = "asking"
   /\ work' = [work EXCEPT ![i] = IF yes THEN "running" ELSE "none"]
@@ -204,7 +155,6 @@ Choose(i, yes) ==
   /\ UNCHANGED <<log, live, seen, sending, inspected, pending, reviewed, stale, retired>>
   /\ UNCHANGED <<runs, vendor, goes, owed>>
 
-\* A full journal lets go of an ended request another turn began with.
 Retire(i) ==
   /\ log[i].phase \in {"answered", "interrupted"} /\ i \notin retired
   /\ \E k \in Ids \ {i} : anchor[k] = i
@@ -215,8 +165,6 @@ Inspect ==
   /\ ~Managed /\ live = {1} /\ inspected' = "valid" /\ reviewed' = Exposed
   /\ UNCHANGED <<log, live, seen, sending, pending, stale, retired, hosts>>
 
-\* Membership removal and takeover cannot be mixed in the real registry.
-\* A change commits before its journal effect. No delivery until recovery.
 Commit(a) ==
   /\ a \in live
   /\ IF Managed THEN /\ live = Agents /\ live' = live \ {a}
@@ -235,8 +183,6 @@ Recover ==
   /\ pending' = {}
   /\ UNCHANGED <<live, seen, sending, inspected, reviewed, stale, retired, hosts>>
 
-\* A restart after a registry commit still owes the same interruptions.
-\* Repeated replay of a handoff is explored separately in Requests.
 Restart ==
   /\ Dirty /\ UNCHANGED <<log, live, seen, sending, pending, reviewed, stale, retired, hosts>>
 Next ==
@@ -263,20 +209,12 @@ OnlyTarget == \A i \in Ids :
 Stable == [][\A i \in Ids : log[i].phase \in {"interrupted", "answered"} =>
                                  log'[i] = log[i]]_vars
 Completes == \A i \in Ids : (i \in pending) ~> (log[i].phase = "interrupted")
-\* An answer is kept until the board has it, through a lost or refused
-\* acknowledgement and a restart.
 KeptUntilHeard == \A i \in Ids :
     made[i] /\ Open(log[i]) /\ log[i].lane \in live => rec[i] = "answer"
-\* The host hands work to an agent once; again only on the person's word.
 OneRun == \A i \in Ids : runs[i] <= 1
-\* The person is asked only when the vendor's run has no answer to give.
 PersonLast == \A i \in Ids : work[i] = "asking" => vendor[i] = "none"
-\* Work cut from outside goes on, and the person is not asked of it; work whose
-\* end is unknown for any other reason never goes on by itself; and none goes on
-\* for ever.
 CutGoesOn == \A i \in Ids : work[i] = "asking" => ~owed[i]
 OnlyCut == [][\A i \in Ids : goes'[i] # goes[i] => owed[i]]_vars
 Bounded == \A i \in Ids : goes[i] <= GoMax
-\* Sent again with nothing lost, a kept answer ends its request.
 Delivers == [][\A i \in Ids : Respond(i, FALSE) => rec'[i] # "answer"]_vars
 =============================================================================

@@ -1,4 +1,3 @@
-// Exercise the deployed process interface against private temporary storage and a harmless opener.
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -107,9 +106,6 @@ test('a stale process file permits startup and a busy port is never selected', a
   expect(await port_free(port)).toBe(true)
 }, 30_000)
 
-// A page left open keeps trying its board's port while the board restarts. One that connected
-// in the moment the port was tried, and waited, held that check open for good: `serve` never
-// started, on GitHub's Mac once in sixty starts.
 test('a port is found free while a caller keeps trying it', async () => {
   const port = await port_any()
   const held: net.Socket[] = []
@@ -131,11 +127,6 @@ test('a port is found free while a caller keeps trying it', async () => {
   }
 })
 
-// Linux now and then gives a connection the port it is going to as the port it leaves from: with
-// nothing listening, it meets itself. The port check took that for a program: on GitHub's Linux
-// `serve` gave up on a free port and a journey's board did not start. Unheld, a free port among
-// those the system gives out answers its own caller once in some fourteen thousand tries; held, as
-// the check holds it, never. macOS refuses such a connection, so only Linux can show it.
 test.skipIf(process.platform !== 'linux')(
   'a held port never answers the check with the check\'s own connection',
   async () => {
@@ -143,7 +134,6 @@ test.skipIf(process.platform !== 'linux')(
     const [first, last] = range.trim().split(/\s+/).map(Number) as [number, number]
     const even_first = first + (first % 2)
     let port = 0
-    // An even port: the system gives those to connections first.
     do port = even_first + 2 * Math.floor(Math.random() * ((last - even_first) / 2))
     while (!(await port_free(port)))
     const release = await port_hold(port)
@@ -202,7 +192,6 @@ test('capture follows home, but explicit retired targets never do', async () => 
   const out = path.join(dir, 'absent.png')
   expect((await run('fetch', '--session', 'default', '--out', out)).code).toBe('unknown_session')
   expect(fs.existsSync(out)).toBe(false)
-  // The board's folder goes with it, and nothing its code link leads to.
   const home = path.join(dir, 'home')
   const code = fs.mkdtempSync(path.join(dir, 'code-'))
   const { folder } = folder_ensure(home, id, 'Mine')
@@ -219,8 +208,6 @@ test('capture follows home, but explicit retired targets never do', async () => 
   expect((await run('status')).session).toBe(next)
 }, 60_000)
 
-// A linked board with one square, and a stage that answers as the Mac page does: a picture
-// for shapes, nothing in an area. Each request it heard is kept.
 async function render_board() {
   const board = await daemon()
   const { dir, run, origin, port } = board
@@ -259,7 +246,6 @@ test('whiteboard-render asks the open stage and saves its picture with the boxes
   expect(await render()).toMatchObject({ code: 'usage_error', exit_code: 1 })
   expect((await render('--area', '0,0,0,1')).code).toBe('usage_error')
 
-  // An id the board does not hold is told by the board, with no stage asked.
   expect(await render('--shapes', 'shape:pen-r,shape:gone', '--no-open')).toMatchObject({
     code: 'unknown_shapes',
     missing: ['shape:gone'],
@@ -290,7 +276,6 @@ test('whiteboard-render asks the open stage and saves its picture with the boxes
     const empty = await render('--area=-500,-500,10,10')
     expect(empty).toMatchObject({ code: 'area_empty', exit_code: 3 })
 
-    // An answer comes once: a late one, or one to a request never made, finds nothing waiting.
     expect((await answer(heard[0]!.id, { error: 'nothing_there' })).status).toBe(404)
     expect((await answer('not-a-request', { error: 'nothing_there' })).status).toBe(400)
   } finally {
@@ -310,7 +295,6 @@ test('whiteboard-render opens the board stage when none is open, as fetch does',
 
   for (let n = 0; n < 100 && !fs.existsSync(opened); n++) await Bun.sleep(50)
 
-  // At an address that says an agent opened it: such a stage closes itself when it is done with.
   expect(fs.readFileSync(opened, 'utf8')).toBe(stage_lent_url(linked.stage_url))
   const close = await stage_open()
 

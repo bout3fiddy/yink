@@ -1,10 +1,3 @@
-// A stand-in for the handshake server in a browser journey, with no Cloudflare in it: an https listener at
-// a handshake server's name on this machine that hands on to the computer's relay listener what the handshake server
-// hands on (shared/handshake_carries.ts, the real handshake server's own rule), and nothing else. The handshake server serves the app and carries pairing, the asking for the
-// home road, and the meeting a device's own line begins with. Nothing of the board goes by it:
-// what a page asks of the board there is refused, and written down, so a journey can say that
-// the page never tried.
-
 import { handshake_carries } from '../src/shared/handshake_carries'
 import { headers_crossing } from '../src/shared/relay_frames'
 
@@ -12,7 +5,6 @@ export type Carried = { readonly method: string; readonly path: string }
 
 export type HandshakeStandIn = {
   readonly origin: string
-  // What was handed on to the computer, and what was turned away, in order.
   readonly carried: Carried[]
   readonly refused: Carried[]
   stop(): void
@@ -41,7 +33,6 @@ export function handshake_stand_in(
       }
 
       carried.push(said)
-      // Only a test's own disposable host opts in. WebKit has no CDP network shaping.
       if (process.env.YINK_TEST_HANDSHAKE === 'wifi' && url.pathname.startsWith('/api/')) {
         await Bun.sleep(35)
       }

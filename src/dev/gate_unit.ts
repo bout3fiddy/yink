@@ -1,16 +1,7 @@
-// The CLI, listeners and servers spend much of their time waiting on children and
-// sockets. Pack files into balanced chunks and run them through a bounded worker
-// pool matched to available CPUs, so neither straggler lanes nor Mac CPU
-// oversubscription slows the unit job. Tests within each file stay serial as some
-// replace the clock or environment. Local discovery is unchanged. A file that
-// bounds a wait by the wall clock runs last, alone: beside the others it measured
-// the runner's queue (macOS, 50275086643).
 import { git } from './gate_github'
 import { existsSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 
-// The same small checks run locally before a build and at the front of each unit job.
-// Everything outside this list still runs in the regular gate, including new files.
 export const quick_files = [
   'tests/transitions.test.ts',
   'tests/services.test.ts',
@@ -27,8 +18,6 @@ export const quick_files = [
   'src/server/approval_journal.test.ts',
 ] as const
 
-// The simulation's own test packs Yink and makes runs. It has a job of its own on Linux, and never
-// runs inside unit.
 export const sim_unit_files = [
   'src/simulation/simulation.test.ts',
 ] as const
@@ -39,11 +28,8 @@ export function unit_file(file: string) {
   return /[._](test|spec)\.[cm]?[jt]sx?$/i.test(file)
 }
 
-// macOS runs only OS-sensitive unit suites (fs, SQLite, CLI spawns, signals,
-// sockets, WebRTC, native peer). Fail closed: unknown directories still run on Mac.
 export function mac_unit_file(file: string) {
   if (file === 'src/tiger_style.test.ts') return false
-  // It compares the simulated disk, a Mac's, with the real one.
   if (file === 'src/simulation/outside/files.test.ts') return true
   return !/^(src\/(client|shared|docs|site|names|dev|simulation)\/)/.test(file)
 }
@@ -52,8 +38,6 @@ type Lane =
   | 'cli' | 'listeners' | 'transport' | 'cli_board' | 'board_wake' | 'cli_other'
   | 'server_a' | 'server_b' | 'client_a' | 'client_b' | 'rest_a' | 'rest_b' | 'timed'
 
-// By its name and not its place: a new file moves no other into another group, where what one
-// test leaves behind meets a test it never met before (2026-12-27).
 function half(file: string): 'a' | 'b' {
   let sum = 0
   for (const letter of file) sum += letter.charCodeAt(0)
@@ -95,10 +79,6 @@ export function unit_groups(files: readonly string[], phase: 'all' | 'remaining'
   return Object.values(groups)
 }
 
-// Bun rejects .only in CI. Apply the same check to these local units without
-// changing the parent environment (local browsers must still take the queue).
-// Groups running side by side draw their boards' ports from separate sets (tests/board_child.ts):
-// from one set, two now and then chose the same port and a board did not start.
 export function unit_command(files: string[], lane = 0) {
   if (!files.length) throw new Error('Empty unit test group')
   const env = { ...process.env, CI: 'true', TEST_PARALLEL_INDEX: String(lane) }
@@ -145,13 +125,9 @@ if (import.meta.main) {
   }
   const groups = unit_groups(git(['ls-files', '-z']).split('\0'), phase)
   const timed = groups.pop() ?? []
-  // Order heaviest chunks first so shorter chunks pack cleanly into the tail.
-  // Allow modest I/O overlap (children/sockets) without Mac oversubscription.
   const order = [3, 5, 7, 0, 6, 9, 1, 4, 2, 8, 10, 11]
   const queue = order.map((i) => groups[i] ?? []).filter((files) => files.length > 0)
   const cpus = availableParallelism()
-  // Keep macOS workers within real CPUs: Mac OS unit chunks all spawn children
-  // and sockets, so oversubscribing a 3-core runner causes 5s timeout flakes.
   const limit = process.platform === 'darwin' ? Math.min(3, cpus) : Math.min(5, cpus + 1)
   const workers = Math.max(1, limit)
   const results = await run_pool(queue, workers, (files) => run(files, queue.indexOf(files)))

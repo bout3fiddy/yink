@@ -1,6 +1,3 @@
-// Whoever hears no answer sends the same again: a page, a command, a device. It leaves what it
-// leaves once, and is answered as the first was. The first may have been done, half done, or not.
-
 import { pick, prng_fork } from '../../outside/chance'
 import type { Program } from '../../outside/program'
 import type { Prng } from '../../prng'
@@ -19,10 +16,8 @@ import { address_of, asker, said, type Answered } from './other_ways'
 const rest_ms = 2000
 const rests_max = 40
 const up_ms_max = 60_000
-// After this the disk has all of what was written before.
 export const on_disk_ms = 61_000
 
-// Until all that was asked has come to its end. Null when it does not.
 export async function at_rest(world: World): Promise<View | null> {
   for (let count = 0; count < rests_max; count += 1) {
     await settled(world, rest_ms * (1 + count / 4))
@@ -34,7 +29,6 @@ export async function at_rest(world: World): Promise<View | null> {
   return null
 }
 
-// Everybody's answers are lost, one in some, for a while: what was asked is done all the same.
 const answers_lost: Step = {
   name: 'answers are lost for a while', weight: 1,
   run: (world, prng) => {
@@ -49,8 +43,6 @@ const answers_lost: Step = {
   },
 }
 
-// Whether anybody said something else of what a request names since it was sent first. That may
-// have ended it: an agent that goes on, or is done, takes its question back.
 type Between = { readonly body: string; readonly names: readonly string[]; others: boolean }
 const between_of = new WeakMap<World, Set<Between>>()
 
@@ -73,14 +65,12 @@ function between_look(world: World, bytes: Uint8Array | null): void {
 const between_ends = (world: World, one: Between): void =>
   void between_of.get(world)!.delete(one)
 
-// Whether the thing was ended by somebody else before the second came.
 const ended_between = ({ others }: Between, again: Answered): boolean =>
   again.status === 404 && others
 
 type Sent = { readonly first: Answered; readonly again: Answered }
 type Send = () => Promise<Answered>
 
-// As whoever asked is there now: a program of theirs may have ended with the board.
 const sender = (world: World, prng: Prng, bytes: Recorded): Send =>
   async () => {
     const one = asker(world, prng, bytes)
@@ -110,7 +100,6 @@ async function lost(world: World, send: Send): Promise<Answered> {
   return answer
 }
 
-// The disk fails at one of the changes made for it, and at all after that until it is put right.
 async function half_done(world: World, prng: Prng, send: Send): Promise<Answered> {
   let left = prng.below(pick(prng, [2, 6, 20]))
   world.trouble.disk_full = true
@@ -159,7 +148,6 @@ function words_own(world: World, { body }: Recorded): string[] {
   return [...world.marks.in(text).map(({ word }) => word), ...names_made(world, body)]
 }
 
-// In how many things of each list the marks of a request stand.
 function marks_places(world: World, view: View, { path, body }: Recorded): Map<string, number> {
   const words = new Set(world.marks.in(`${path} ${Buffer.from(body ?? '').toString('latin1')}`)
     .map(({ word }) => word))
@@ -177,8 +165,6 @@ function marks_places(world: World, view: View, { path, body }: Recorded): Map<s
   return found
 }
 
-// Where the second answer names another thing than the first. What was asked for may have got on
-// since, and so may the lists it stands in.
 function answers_differ(first: string, again: string): string[] {
   const [one, other] = [first, again].map((text) => json_of(Buffer.from(text)))
   if (one == null || other == null) return []
@@ -190,8 +176,6 @@ function answers_differ(first: string, again: string): string[] {
 const names_one = (value: unknown) =>
   typeof value === 'string' && /^[\w:-]{8,}$/.test(value) && /\d/.test(value)
 
-// Sound sent as it is recorded, which nothing depends on: a page sends each piece once, and no more
-// of them after one that failed (`voice_early` in src/client/voice_record.ts).
 export const sent_once = /\/voice\/early\b/
 
 const rule = 'what is sent again is done once'
@@ -221,7 +205,6 @@ const again_way: Step = {
     const how = pick(prng, Object.keys(ways))
     if (!world.calm && /started|disk/.test(how)) return
     const next = () => anew(world, prng, one.asked)
-    // One that is sent once, to see what one leaves.
     const single = next()
     const well = granted(await sender(world, prng, single)())
     if (world.calm && !well) return world.note(`${what} is not taken again`)
@@ -234,9 +217,7 @@ const again_way: Step = {
     world.note(`${what} is sent again ${how}: ${said(first)}, then ${said(again)}`)
     between_ends(world, between)
     if (ended_between(between, again) || !world.calm) return
-    // Another device may ask the second time: what the first could not ask is not sent again.
     if (first.status >= 400 && first.status < 500) return
-    // Whoever may no longer ask, as a guest after the board has ended, is not one who asks again.
     if ([401, 403, 404, 0].includes(again.status) && how.includes('started')) return
     const detail = `${Buffer.from(bytes.body ?? '').toString('utf8', 0, 600)}\n${
       first.status} ${first.text.slice(0, 600)}\n${again.status} ${again.text.slice(0, 600)}`
@@ -274,9 +255,6 @@ async function left_once(world: World, test: Test): Promise<void> {
   await changes_nothing(world, view, [{ what, detail, bytes, send }])
 }
 
-// What a request that comes once more adds, it adds each time it comes. What else goes on, as a
-// phone that looks for the board by itself, adds to what is kept as well: at some other time, or
-// also while nothing comes.
 async function grows_by_it(world: World, all: readonly Again[]): Promise<ReadonlySet<string>> {
   const none = kept_counts(world)
   if (await at_rest(world) === null) return new Set()
@@ -288,7 +266,6 @@ async function grows_by_it(world: World, all: readonly Again[]): Promise<Readonl
     .filter((key) => !alone.has(key)))
 }
 
-// How far the person has read is told by each page that is open, as it comes to show something.
 const told_by_pages = /^\/api\/follow (version|reads)\b/
 type Again = Pick<Test, 'what' | 'detail' | 'bytes' | 'send'>
 async function changes_nothing(world: World, before: View, all: readonly Again[]): Promise<void> {
@@ -306,7 +283,6 @@ async function changes_nothing(world: World, before: View, all: readonly Again[]
   for (const [at, [was, is]] of views_differ(before, after)) {
     const place = place_key(at)
     if ([...of_the_program, told_by_pages].some((pattern) => pattern.test(place))) continue
-    // More in one list moves all that is in it: said once.
     const [part] = /^\S+( \S+)?/.exec(place)!
     if (seen.has(part)) continue
     seen.add(part)
@@ -324,8 +300,6 @@ async function changes_nothing(world: World, before: View, all: readonly Again[]
   }
 }
 
-// The names of its own: every request is looked at as it is asked. While somebody sends all they
-// ask twice, each that bears one is.
 type Twice = { readonly prng: Prng; readonly doubled: boolean; readonly sent: Recorded[] }
 const twice_of = new WeakMap<World, Twice>()
 
@@ -346,7 +320,6 @@ export function again_setup(world: World): void {
   }
 }
 
-// Whoever asks hears nothing of the first, and goes by the second.
 async function sent_twice(
   world: World, prng: Prng, asked: Recorded, send: () => Promise<Response>,
 ): Promise<Response> {
@@ -363,7 +336,6 @@ async function sent_twice(
     text: await answer.clone().text() }), () => null)
   const again = await other.finally(() => between_ends(world, between))
   const now = { status: again.status, text: await again.clone().text() }
-  // Whoever asks may have lost their right to it in between.
   const ended = ended_between(between, now) ||
     !world.calm && (again.status === 401 || again.status === 403)
   if (first !== null && granted(first) && !ended) {
@@ -374,7 +346,6 @@ async function sent_twice(
 }
 
 const sent_max = 5
-// Something is done, and each request it took is sent twice; later all of them come once more.
 const step_again = (calm_steps: () => readonly Step[]): Step => ({
   name: 'all that somebody asks comes again', weight: 1.5, calm: 3, much: true,
   run: async (world, prng) => {
@@ -389,7 +360,6 @@ const step_again = (calm_steps: () => readonly Step[]): Step => ({
     const sent = twice.sent.slice(0, sent_max)
     if (!world.calm || sent.length === 0) return
     const how = pick(prng, [null, null, 'SIGTERM', 'SIGKILL'] as const)
-    // What was still under way when the board ended may be made good by asking again.
     if (how !== null && await at_rest(world) === null) return
     if (how !== null) await started_again(world, how)
     const view = await at_rest(world)

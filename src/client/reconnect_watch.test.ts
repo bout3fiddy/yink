@@ -11,7 +11,6 @@ import {
 
 type Status = Watched['connectionStatus']
 
-// A connection whose attempts hang unless the test lets one through, on a clock the test turns.
 function rig(status: Status = 'online') {
   const listeners = new Set<(event: { status: Status }) => void>()
   const timers: { at: number; run: () => void }[] = []
@@ -32,7 +31,6 @@ function rig(status: Status = 'online') {
     },
     sendMessage: () => void state.pings++,
 
-    // Letting go of a connection that is online tells its listeners it is offline.
     restart() {
       state.restarts++
 
@@ -85,7 +83,6 @@ test('an attempt that hangs is made again, less often each time, until it is bac
   expect(state.restarts).toBe(0)
   expect(timers).toHaveLength(0)
 
-  // A drop that mends within the wait is the library's own to mend.
   set('offline')
   pass(stuck_first_ms - 1)
   set('online')
@@ -93,7 +90,6 @@ test('an attempt that hangs is made again, less often each time, until it is bac
   pass(60_000)
   expect(state.restarts).toBe(0)
 
-  // One that does not is tried again at 4, 12 and 28 seconds, then every 16.
   set('offline')
   set('offline')
   pass(stuck_first_ms)
@@ -105,7 +101,6 @@ test('an attempt that hangs is made again, less often each time, until it is bac
   pass(stuck_max_ms * 3)
   expect(state.restarts).toBe(6)
 
-  // Back, nothing more is tried, and the next loss is met as quickly as the first.
   set('online')
   hear()
   pass(120_000)
@@ -123,7 +118,6 @@ test('out of sight nothing is hurried, and a refusal for good is never asked aga
   expect(state.restarts).toBe(0)
   expect(timers).toHaveLength(1)
 
-  // In sight again, the wait is the first one: nothing was tried while hidden.
   state.seen = true
   pass(stuck_first_ms)
   expect(state.restarts).toBe(1)
@@ -150,7 +144,6 @@ test('a connection that opens and is never answered is let go and made again', (
   expect(state.restarts).toBe(1)
   expect(state.status).toBe('offline')
 
-  // The next one is given longer, and dropping while it is waited for is met as any drop is.
   set('online')
   pass(unanswered_first_ms)
   expect(state.restarts).toBe(1)
@@ -158,7 +151,6 @@ test('a connection that opens and is never answered is let go and made again', (
   pass(stuck_first_ms)
   expect(state.restarts).toBe(2)
 
-  // Answered, the connection is left alone however quiet the board is.
   set('online')
   hear()
   pass(600_000)
@@ -172,7 +164,6 @@ test('after an unanswered connection is let go, an attempt that hangs is made ag
   pass(unanswered_first_ms)
   expect(state).toMatchObject({ restarts: 1, status: 'offline' })
 
-  // Nothing opens now: the plain wait for a connection is already running.
   pass(stuck_first_ms - 1)
   expect(state.restarts).toBe(1)
   pass(1)
@@ -208,7 +199,6 @@ test('a page back in sight asks for a sign of life, and takes silence for an ans
   pass(3_600_000)
   expect(state.pings).toBe(0)
 
-  // Alive, the connection is kept.
   back()
   expect(state.pings).toBe(1)
   pass(alive_ms - 1)
@@ -216,7 +206,6 @@ test('a page back in sight asks for a sign of life, and takes silence for an ans
   pass(60_000)
   expect(state.restarts).toBe(0)
 
-  // Dead, it is let go, and what follows is the plain wait for a connection.
   back()
   pass(alive_ms)
   expect(state.restarts).toBe(1)
@@ -224,7 +213,6 @@ test('a page back in sight asks for a sign of life, and takes silence for an ans
   pass(stuck_first_ms)
   expect(state.restarts).toBe(2)
 
-  // Back while offline, a long wait begins again from the first.
   pass(60_000)
   const { restarts } = state
   back()
@@ -266,7 +254,6 @@ test('a wait that has grown to minutes is not sat out by someone who is back', (
   pass(alive_ms)
   expect(state.restarts).toBe(restarts + 1)
 
-  // And the one after it is waited for no longer than the second try ever is.
   set('online')
   pass(2 * unanswered_first_ms)
   expect(state.restarts).toBe(restarts + 2)
@@ -322,7 +309,6 @@ test('successive wake events keep one deadline for an unanswered connection', ()
   const { state, set, back, pass, stop } = rig('offline')
   set('online')
 
-  // A wake just before the deadline does not move it.
   back()
   pass(alive_ms - 1)
   back()
@@ -330,7 +316,6 @@ test('successive wake events keep one deadline for an unanswered connection', ()
   expect(state.restarts).toBe(1)
   expect(state.status).toBe('offline')
 
-  // A check left out of sight is short again when the page is back.
   set('online')
   back()
   state.seen = false
@@ -339,7 +324,6 @@ test('successive wake events keep one deadline for an unanswered connection', ()
   pass(alive_ms)
   expect(state.restarts).toBe(2)
 
-  // Wakes that keep coming are met once, not once per wake.
   set('online')
   back()
   for (let wake = 0; wake < 6; wake++) {

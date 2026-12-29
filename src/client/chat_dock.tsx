@@ -1,16 +1,3 @@
-// The tray: what the agents are doing, in one place just above the composer. Each agent at
-// work stands in it as one row, however many of the person's messages it has in hand: sent
-// while it works, they steer the one job, and the person saw three rows, three counts and three
-// Stops for one agent read as three agents at work. A request stands there from when its agent
-// takes it until the first words of its answer come; then the answer takes its place in the
-// thread, under the request, and stays there. The row says what the agent is doing now, and
-// under that who it is, how many messages it has and how many steps it took. Opened, it lists
-// the messages, a line each, and then the steps; its one Stop ends all of it. Up to three
-// agents stand whole; with more, the freshest stands and the rest fold to one line that opens
-// them all. The tray scrolls when it holds more than its room, within its own edge, and fades
-// at an end that holds more, so no line is cut off against its rim. An agent gone quiet is told
-// by its disc, which rests paler and stops breathing; no line says for how long.
-
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { assert } from '../shared/assert'
 import { take_words, takes_named } from '../shared/take'
@@ -28,26 +15,20 @@ import { Button } from './button'
 
 const no_steps: readonly WorkStep[] = []
 
-// More agents than this at once fold to the freshest and one line for the rest.
 export const tray_whole_max = 3
 
-// An answer whose agent is at work and has not yet begun to write it stands in the tray. One
-// whose agent has told the person something stands in the thread, its track ending at the work.
 export const work_docked = (entry: Entry): boolean =>
   entry.type === 'answer' &&
   entry.writing === true &&
   entry.text === '' &&
   entry.said === undefined
 
-// An answer waiting on what its agent asked: the question stays in the thread to be answered.
 const asking = (entry: Entry): boolean =>
   entry.type === 'answer' && entry.question !== undefined && entry.question.chosen === undefined
 
 type Stop = (id: string) => void
 type TimeOf = (ms: number) => string
 
-// The thread without the work standing in the tray, and the tray. An answer in the tray keeps
-// its place in the thread only for a question it waits on.
 export function work_split(
   shown: readonly Entry[],
   agents: readonly string[],
@@ -65,11 +46,6 @@ export function work_split(
   return { entries, tray: <WorkDock {...props} /> }
 }
 
-// When an answer's first words come, it leaves its agent's row in the tray and stands in the
-// thread: the answer glides there from where the row stood, so the eye follows one thing from
-// the tray into the thread. `docked` is the answers in the tray now; `pane` holds both.
-// Called after anything that scrolls the thread for the same change, so the answer is measured
-// where it ends.
 export function use_tray_handoff(pane: RefObject<HTMLElement>, docked: readonly string[]) {
   const rows = useRef(new Map<string, DOMRect>())
   const was = useRef<readonly string[]>([])
@@ -99,8 +75,6 @@ export function use_tray_handoff(pane: RefObject<HTMLElement>, docked: readonly 
   })
 }
 
-// The person's own words for a request, as its row is named: the first line they wrote, or
-// what they said, or what they sent where there were no words.
 export function task_title(mine: Mine): string {
   const text = mine.text ?? ''
   const talked = takes_named(text).length > 0
@@ -122,15 +96,12 @@ export function task_title(mine: Mine): string {
   return title
 }
 
-// One agent at work: the requests it has in hand, oldest first, and all their steps as one
-// list in the order they were taken, for the work is one job however it was asked for.
 export type Crew = {
   readonly author: string | undefined
   readonly answers: readonly Answer[]
   readonly steps: readonly WorkStep[]
 }
 
-// The work in the tray, one crew for each agent, in the order each took its first request.
 export function work_crews(answers: readonly Answer[]): Crew[] {
   const held = new Map<string, Answer[]>()
 
@@ -152,12 +123,9 @@ export function work_crews(answers: readonly Answer[]): Crew[] {
   return crews
 }
 
-// When an answer last moved: its newest step, or when it was taken.
 const moved_ms = (answer: Answer) => answer.steps?.at(-1)?.at_ms ?? answer.at_ms
 const crew_moved_ms = (crew: Crew) => Math.max(...crew.answers.map(moved_ms))
 
-// What the agent is doing now, in its own words: the step it told last, whichever request it
-// told it on. While it waits on what it asked, that it waits. Nothing before its first step.
 export function crew_doing(crew: Crew): string | undefined {
   if (crew.answers.some(asking)) return 'Waiting for you'
 
@@ -169,8 +137,6 @@ export function crew_doing(crew: Crew): string | undefined {
   return inline_words(latest.status!)
 }
 
-// Under it: the agent, how many messages it has in hand where there is more than one, how
-// many steps it has taken on them, and how long it has been quiet once past the quiet mark.
 export function crew_line(crew: Crew, quiet_min: number | null = null): string {
   const count = crew.answers.length
   assert(count > 0, 'a crew has work in hand')
@@ -242,7 +208,6 @@ type FoldProps = {
   press: () => void
 }
 
-// The other agents at work, folded to one line under the freshest: their discs and how many.
 function TrayFold({ folded, agents, open, press }: FoldProps) {
   assert(open || folded.length > 0, 'a folded tray holds some work back')
   return (
@@ -268,17 +233,12 @@ function TrayFold({ folded, agents, open, press }: FoldProps) {
 
 type RowProps = Omit<DockProps, 'answers'> & { crew: Crew }
 
-// One agent at work: what it is doing now, who it is and how much it has in hand, a caret that
-// opens the row and one Stop for all of it. Touched, the row opens; touched again it closes,
-// growing and shrinking into place rather than coming and going at once. Before its first
-// step the agent has said nothing, and the row is named by the person's newest words.
 function CrewRow({ crew, titles, agents, stop, time_of }: RowProps) {
   const [open, open_set] = useState(false)
   const { answers, steps } = crew
   const quiet_min = work_silence(steps, use_now(steps.length > 0))
   const quiet = quiet_min !== null
   const doing = crew_doing(crew)
-  // A message sent from the agent's own chat names it first; here that goes without saying.
   const names = crew.author === undefined ? [] : [crew.author]
   const asks = answers.map((answer) => {
     const title = (answer.request && titles.get(answer.request)) || 'Message'
@@ -319,9 +279,6 @@ function CrewRow({ crew, titles, agents, stop, time_of }: RowProps) {
   )
 }
 
-// The board stops one request at a time. Stopping the first in an agent's turn interrupts the
-// turn, and with it the agent's work on the rest; each is stopped too, so none of them carries on
-// in the next turn and every one says it was stopped.
 function stop_all(requests: readonly string[], stop: Stop) {
   assert(requests.length > 0, 'Stop stops something')
 
@@ -330,8 +287,6 @@ function stop_all(requests: readonly string[], stop: Stop) {
 
 type RowToggleProps = { count: number; open: boolean; press: () => void }
 
-// The caret that opens the row, named by the messages it shows: up while shut, since the tray
-// stands on the composer and opens upwards, and down once open, as the fold's does.
 function RowToggle({ count, open, press }: RowToggleProps) {
   assert(count > 0, 'a row holds some messages')
   const messages = `${count} ${count === 1 ? 'message' : 'messages'}`
@@ -358,8 +313,6 @@ type MoreProps = {
   time_of: TimeOf
 }
 
-// The row opened: the messages the agent has in hand, a line each, oldest first, and then its
-// steps, which open in turn under them.
 function CrewMore({ asks, steps, time_of }: MoreProps) {
   const [open, open_set] = useState(false)
   assert(asks.length > 0, 'an opened row lists its messages')
@@ -382,7 +335,6 @@ function CrewMore({ asks, steps, time_of }: MoreProps) {
 
 type ToggleProps = { steps: readonly WorkStep[]; open: boolean; press: () => void }
 
-// How many steps there have been, in words that open them, and then close them again.
 function StepsToggle({ steps, open, press }: ToggleProps) {
   assert(steps.length > 0, 'only steps open')
   return (
@@ -400,8 +352,6 @@ function StepsToggle({ steps, open, press }: ToggleProps) {
 
 type StepsProps = { steps: readonly WorkStep[]; time_of: TimeOf; close(): void }
 
-// Every step with its time, newest last and still being written. A touch on them closes them,
-// as the words over them do.
 function TaskSteps({ steps, time_of, close }: StepsProps) {
   assert(steps.length > 0, 'opened steps have some')
   return (

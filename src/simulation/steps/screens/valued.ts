@@ -1,6 +1,3 @@
-// What stands somewhere between two ends, such as a divider or a slider: a key of the arrows moves
-// it, the opposite key brings it back, and it never says that it is past its ends.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { Hand } from '../../screen/hand'
@@ -12,7 +9,6 @@ import { until } from './pages'
 
 const valued = '[role="separator"][aria-valuenow],[role="slider"][aria-valuenow]'
 const [sideways, upright] = [['ArrowRight', 'ArrowLeft'], ['ArrowUp', 'ArrowDown']] as const
-// A line that stands is moved to its sides, and one that lies up and down. A slider takes both.
 const ways_of = (one: Element) => one.getAttribute('role') === 'slider' ? [sideways, upright]
   : [one.getAttribute('aria-orientation') === 'vertical' ? sideways : upright]
 
@@ -58,7 +54,6 @@ export async function valued_check(world: World, prng: Prng, page: Page): Promis
     if (!within(value)) find('past its ends', `${label} is at ${value}, past its ends.`,
       `from ${least} to ${most}`)
   }
-  // At one of its ends the first key moves nothing, and the second away from there.
   if (first === was) {
     if (second === was) find('does not move', `No key of the arrows moves ${label}.`, `at ${was}`)
   } else if (second !== was) {

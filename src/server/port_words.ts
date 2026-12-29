@@ -1,26 +1,15 @@
-// The words a computer and its home router say to each other when the computer asks for a way
-// in from outside: one UDP port of the router's, sent on to the computer for a while. Three
-// ways of asking are in use, and a router speaks some or none: PCP (RFC 6887), NAT-PMP (RFC
-// 6886), and UPnP's WANIPConnection. Here each is only made and read, so each can be tested
-// against bytes: who is asked, and when, is port_map.ts. Everything read is untrusted, as
-// anything on the home network can answer: what does not parse is null, and used for nothing.
-
 import { assert } from '../shared/assert'
 
 export const router_port = 5351
 
 export type Mapped = {
-  // The router's port, and for how long it leads to the computer.
   readonly port: number
   readonly lifetime_s: number
-  // The router's own address outside, where it says it. NAT-PMP says it in another answer.
   readonly address: string | null
 }
 
 const port_ok = (port: number) => Number.isInteger(port) && port > 0 && port <= 0xffff
 
-// An IPv4 address of the internet at large: one a device anywhere could send to. A router
-// that sits behind another, or behind its provider's shared address, has none.
 export function address_public(address: string): boolean {
   assert(typeof address === 'string', 'an address is text')
   const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address)?.slice(1).map(Number)
@@ -42,7 +31,6 @@ function address_bytes(address: string): Uint8Array {
   return new Uint8Array(parts)
 }
 
-// NAT-PMP. Where the router is seen from outside: asked with two bytes, answered with twelve.
 export const pmp_address_ask = (): Uint8Array => new Uint8Array([0, 0])
 
 export function pmp_address_read(bytes: Uint8Array): string | null {
@@ -52,7 +40,6 @@ export function pmp_address_read(bytes: Uint8Array): string | null {
   return [...bytes.subarray(8, 12)].join('.')
 }
 
-// A UDP port asked for, for `lifetime_s`: none, to give it back.
 export function pmp_map_ask(internal: number, external: number, lifetime_s: number): Uint8Array {
   assert(port_ok(internal), 'the computer has a port to be reached at')
   assert(external === 0 || port_ok(external), 'a port of the router is asked for, or any')
@@ -87,12 +74,10 @@ export function pmp_map_answer(
   if (view.getUint16(8) !== internal) return null
   const port = view.getUint16(10)
   const lifetime_s = view.getUint32(12)
-  // A port given back is answered with none, for no time.
   if (lifetime_s > 0 && !port_ok(port)) return null
   return { port, lifetime_s, address: null }
 }
 
-// PCP. Whether the router speaks it, asked with a request that maps nothing (ANNOUNCE).
 export function pcp_announce_ask(local: string): Uint8Array {
   const bytes = new Uint8Array(24)
   bytes[0] = 2
@@ -108,7 +93,6 @@ export function pcp_announce_read(bytes: Uint8Array): true | null {
   return bytes[0] === 2 && bytes[1] === 128 && bytes[3] === 0 ? true : null
 }
 
-// One request maps a port: who asks, a nonce the answer must carry back, and the port.
 export function pcp_map_ask(
   local: string,
   nonce: Uint8Array,
@@ -125,14 +109,12 @@ export function pcp_map_ask(
   bytes[0] = 2
   bytes[1] = 1
   view.setUint32(4, lifetime_s)
-  // The asker, as an IPv4 address written the IPv6 way.
   bytes.set([0xff, 0xff], 18)
   bytes.set(address_bytes(local), 20)
   bytes.set(nonce, 24)
   bytes[36] = 17
   view.setUint16(40, internal)
   view.setUint16(42, external)
-  // Any address of the router's outside: all zeroes, the IPv4 way.
   bytes.set([0xff, 0xff], 54)
   return bytes
 }
@@ -171,13 +153,11 @@ export function pcp_map_answer(
   const lifetime_s = view.getUint32(4)
   const port = view.getUint16(42)
   if (lifetime_s > 0 && !port_ok(port)) return null
-  // Only an IPv4 address written the IPv6 way is one this computer asked for.
   const mapped = bytes.subarray(44, 56).every((byte, at) => byte === (at >= 10 ? 0xff : 0))
   const address = mapped ? [...bytes.subarray(56, 60)].join('.') : null
   return { port, lifetime_s, address }
 }
 
-// UPnP. Who on the home network is a router that maps ports: asked of everyone at once.
 export const upnp_services = [
   'urn:schemas-upnp-org:service:WANIPConnection:2',
   'urn:schemas-upnp-org:service:WANIPConnection:1',
@@ -197,24 +177,17 @@ export function upnp_search(service: string): Uint8Array {
   return new TextEncoder().encode(`${lines.join('\r\n')}\r\n\r\n`)
 }
 
-// Where an answer says the router describes itself: only at `gateway`, the router this
-// computer's own traffic leaves by. Anything on the network can answer a search, and one that
-// names another place is not believed.
 export function upnp_found(answer: string, gateway: string): URL | null {
   assert(typeof answer === 'string' && typeof gateway === 'string', 'an answer and a router')
   if (answer.length > 4096 || !/^HTTP\/1\.[01] 200\b/.test(answer)) return null
   const location = /^location:[ \t]*(\S+)[ \t]*$/im.exec(answer)?.[1]
   if (location === undefined || !URL.canParse(location)) return null
   const url = new URL(location)
-  // Where a router describes itself is a plain place: one that asks something of the router
-  // by its address alone is not fetched, as anything at home may send an answer in its name.
   if (url.search !== '' || url.hash !== '') return null
   if (url.username !== '' || url.password !== '') return null
   return url.protocol === 'http:' && url.hostname === gateway ? url : null
 }
 
-// Where the router takes its orders, from how it describes itself: the first service of a
-// kind this computer knows. Its address is kept to the router's own.
 export function upnp_control(description: string, from: URL): { url: URL; service: string } | null {
   assert(from.protocol === 'http:', 'a router describes itself over plain http, at home')
   assert(typeof description === 'string', 'a description is text')
@@ -237,7 +210,6 @@ export type UpnpAction =
   | 'GetExternalIPAddress'
   | 'GetSpecificPortMappingEntry'
 
-// An order for the router, as its kind of service takes one.
 export function upnp_order(
   service: string,
   action: UpnpAction,
@@ -265,8 +237,6 @@ export function upnp_order(
 const upnp_error_pattern = /<([A-Za-z_][\w.-]*:)?errorCode>\s*(\d+)\s*<\/\1errorCode>/i
 const upnp_fault_pattern = /<(?:[A-Za-z_][\w.-]*:)?Fault(?:\s|>|\/)/i
 
-// XML comments are not part of an answer's meaning: strip them before reading UPnP fields
-// or faults, including an unclosed comment at the tail of a cut answer (#162).
 function upnp_plain(answer: string): string {
   assert(typeof answer === 'string', 'an answer is text')
   const plain = answer.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
@@ -274,7 +244,6 @@ function upnp_plain(answer: string): string {
   return plain
 }
 
-// The numeric UPnP error code in a SOAP fault, or null when the answer names none.
 export function upnp_error_code(answer: string): number | null {
   assert(typeof answer === 'string', 'an answer is text')
   if (answer.length > 512 * 1024) return null
@@ -284,7 +253,6 @@ export function upnp_error_code(answer: string): number | null {
   return code
 }
 
-// Whether a UPnP answer carries a SOAP fault, even when sent with HTTP 200 (#163).
 export function upnp_fault(answer: string): boolean {
   assert(typeof answer === 'string', 'an answer is text')
   if (answer.length > 512 * 1024) return true
@@ -326,7 +294,6 @@ function upnp_complete(answer: string): boolean {
   return answer.slice(at).trim() === '' && !/[<>]/.test(answer.replace(tags, ''))
 }
 
-// The router's address outside, from its answer to GetExternalIPAddress.
 export function upnp_address_read(answer: string): string | null {
   assert(typeof answer === 'string', 'an answer is text')
   if (answer.length > 64 * 1024) return null
@@ -334,7 +301,6 @@ export function upnp_address_read(answer: string): string | null {
   const said = /<NewExternalIPAddress>\s*([0-9.]{7,15})\s*<\/NewExternalIPAddress>/i.exec(plain)
   const parts = said?.[1]?.split('.').map(Number) ?? []
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part > 255)) return null
-  // Said again plainly: a router may write its numbers in ways another reader takes otherwise.
   return parts.join('.')
 }
 
@@ -346,8 +312,6 @@ function ipv4_plain(address: string): string | null {
   return parts.join('.')
 }
 
-// Whether the router's way at a port leads to this computer's port, from its answer to
-// GetSpecificPortMappingEntry. Null: the answer does not say.
 export function upnp_mapping_read(answer: string, local: string, internal: number): boolean | null {
   assert(typeof answer === 'string' && local.length > 0, 'an answer and an address')
   if (answer.length > 64 * 1024) return null

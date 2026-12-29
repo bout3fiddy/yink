@@ -1,15 +1,3 @@
-// The board's chat: a column of the person's messages and the agent's answers on the vellum,
-// at a reading measure, with the composer at its foot. Each message keeps a receipt of what
-// became of it, and an answer that drew on the Agent canvas offers a way there. Words go
-// alone unless the person has explicitly attached shapes to the message.
-//
-// What the agents are doing stands in one place: from when an agent takes a request until its
-// answer's first words come, its line stands just above the composer, so the person sees it
-// without scrolling. It breathes while the agent thinks and writes out what the agent says it
-// is doing; then the answer takes its place in the thread, under the request, and grows there.
-// A question the agent asks stays in the thread, where it was asked. A line also stands under
-// a recording while it is being heard.
-
 import { answer_leads } from '../shared/answer_places'
 import { answer_yes } from '../shared/answer_yes'
 import { MineMessage, receipt_words, time_of } from './chat_mine'
@@ -88,18 +76,14 @@ export type ChatProps = {
   title: string
   linked: boolean
 
-  // The board has yet to say whether an agent is linked: until then none is said to be missing.
   linked_asking?: boolean
   online: boolean
   chat: Chat
 
-  // Whether an agent is connected, or null until the board has said.
   present: boolean | null
   read_seq: number | null
   reads: Reads
 
-  // The board's agents now, each with the chat it is in; the chat on screen, on a board with
-  // several, and how another is chosen.
   joined: Joined
   lane: string | null
   lane_set: (name: string) => void
@@ -107,40 +91,26 @@ export type ChatProps = {
   composer_props: Parameters<typeof composer_ready>[1]
   onOpenCanvas: (page?: string) => void
 
-  // No thread stands over the message box, as on Home: it shows what is on its way itself.
   threadless?: boolean
 
-  // Stops a request not yet answered.
   stop: (id: string) => void
 
-  // Starts, ends and answers the board's agents. Without it the chat offers none of that.
   actions?: AgentActions
-  // What stands after the messages in an agent's chat: a guest's words waiting to be sent on.
   extra?: import('react').ReactNode
 
-  // The thread above the composer shows the message that waits, with its ways on. Where none
-  // does, as in an ask's sheet, the composer shows it itself.
   waiting_shown?: boolean
   listed?: boolean
 
-  // The people's chat, on a board with guests: a chat of the list, which no agent hears.
   people?: PeopleRoom
 
-  // What an empty chat says to begin, where the role's own words are not about it, as on a
-  // workflow's panel, which has no board beside it.
   empty?: string
 
-  // Shown when the open chat belongs to a different board than the screen beside it: names the
-  // chat's home board and jumps the canvas there if tapped.
   other_board?: { origin: string; onGoBoard?: () => void }
 
-  // Workspace-wide chats across all boards, for the global Chats dropdown.
   global_chats?: GlobalSheetProps
 
-  // It takes the place of another board's chat in a drawer that stands, so it rises in.
   turned_in?: boolean
 
-  // The keys of a drawer it is drawn into from elsewhere.
   drawer_keys?: (event: KeyboardEvent<HTMLElement>) => void
 }
 
@@ -160,7 +130,6 @@ export function ChatPane(props: ChatProps) {
   )
 }
 
-// The chat as it is read: its chats, the one open, what is said in it, and the tray.
 function thread_of(props: ChatProps) {
   const { chat, composer, lane } = props
   const { messages, asked } = chat
@@ -189,7 +158,6 @@ function can_list_chats(props: ChatProps, room: Room | null): boolean {
 function Conversation(props: ChatProps) {
   const { chat, lane, people } = props
   const { rooms, named, room, shown, entries, tray, waiting_shown } = thread_of(props)
-  // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
@@ -257,17 +225,12 @@ function Conversation(props: ChatProps) {
   )
 }
 
-// Turned to another of what the chat shows (one of its chats, the people's, or the list of
-// them), the head stands and what is under it rises in. The foot rises only as it turns into
-// another, as the field into the bar that carries a chat on; who is at the door, as the list
-// is put away.
 function use_chat_turn(
   root: RefObject<HTMLElement>,
   shows: string,
   foot: string,
   turned_in: boolean,
 ) {
-  // Another board's chat is chosen from the list, which the chat before it held.
   const was = useRef({ shows: turned_in ? 'list' : shows, foot })
   useLayoutEffect(() => {
     const chat = root.current
@@ -293,9 +256,6 @@ function use_chat_turn(
   }, [root, shows, foot])
 }
 
-// The person's message goes up from the field into the thread as it is sent, as an answer
-// comes down into it from the tray: it glides from where the field stood. Called after what
-// scrolls the thread for the same change, so it is measured where it ends.
 function use_sent_glide(root: RefObject<HTMLElement>, shows: string) {
   type Seen = { shows: string; rows: ReadonlySet<Element>; field: DOMRect | undefined }
   const seen = useRef<Seen | null>(null)
@@ -318,8 +278,6 @@ function use_sent_glide(root: RefObject<HTMLElement>, shows: string) {
   })
 }
 
-// What stands under a chat: the people's well, an agent to start that carries the chat on, or
-// the composer.
 function ChatFoot({ props, carry }: { props: ChatProps; carry: ReturnType<typeof carry_here> }) {
   if (props.people?.open) return <>{props.people.foot}</>
 
@@ -336,11 +294,8 @@ function ChatFoot({ props, carry }: { props: ChatProps; carry: ReturnType<typeof
   )
 }
 
-// The chat as it is read: its chats, the one open, and the names its agents are drawn by.
 type ViewProps = ChatProps & { rooms: readonly Room[]; room: Room | null; named: readonly string[] }
 
-// An earlier chat, whose agents have all left, is carried on where its field would be, when an
-// agent set up on the Mac can be added to it. Elsewhere the field stays.
 function carry_here(props: ChatProps, room: Room | null): { chat: string; left: string } | null {
   const { actions, chat, online } = props
 
@@ -352,7 +307,6 @@ function carry_here(props: ChatProps, room: Room | null): { chat: string; left: 
   return { chat: room.lane, left: room_name(room) }
 }
 
-// How a chat shows in the head and the list: whether its agent is connected, and at work.
 function room_looks(props: ViewProps) {
   const { chat, present } = props
   const at_work = new Set(
@@ -368,7 +322,6 @@ function room_looks(props: ViewProps) {
   return { connected, working }
 }
 
-// The list of chats the head's pill opens, the people's chat first when there is one.
 function HeadSheet(props: ViewProps & { close: () => void }) {
   const { rooms, room, named, people, close, global_chats } = props
   const { connected, working } = room_looks(props)
@@ -400,9 +353,6 @@ function HeadSheet(props: ViewProps & { close: () => void }) {
   )
 }
 
-// Who is here, and the say over them, in one line: the open chat in a pill that opens the list
-// of chats, and the plus that starts an agent in a new one. What stands in the way of chatting
-// is said there instead. The chat holds which of the head's sheets is open.
 type HeadProps = ViewProps & { sheet: CrewSheet; sheet_set: (sheet: CrewSheet) => void }
 
 function ChatOriginLink({
@@ -501,14 +451,11 @@ function ChatHead(props: HeadProps) {
   )
 }
 
-// How much an agent has left, where its board says, for the sheet its held name brings up.
 function agent_gauges(props: ViewProps, name: string): AgentGauges | null {
   const member = [...props.chat.members].reverse().find((one) => one.label === name)
   return (member && props.chat.gauges[member.id]) ?? null
 }
 
-// How hard an agent thinks, where the person may change it while it works: on the sheet its
-// held name brings up, over End.
 function agent_tuner(props: ViewProps, name: string): ReactNode {
   const { chat, actions } = props
   const member = [...chat.members].reverse().find((one) => one.label === name)
@@ -525,7 +472,6 @@ function agent_tuner(props: ViewProps, name: string): ReactNode {
   )
 }
 
-// What stands in the way of chatting, in words.
 function StandingLine({ standing }: { standing: Standing }) {
   return (
     <p className="chat__standing" role="status" data-present={standing.present}>
@@ -534,7 +480,6 @@ function StandingLine({ standing }: { standing: Standing }) {
   )
 }
 
-// A chat with nothing in it yet says so, and what a first message can carry from this screen.
 function ChatEmpty({ role, words }: { role: Role; words: string | undefined }) {
   return (
     <div className="chat__empty">
@@ -549,14 +494,8 @@ function ChatEmpty({ role, words }: { role: Role; words: string | undefined }) {
   )
 }
 
-// The scroll a resize brings with it comes within a few frames of it: a move so long after the
-// last is the reader's. It is not the time of a motion, and holds where stillness is asked for.
 const resize_settle_ms = 300
 
-// A phone's chat pulled up gives its head row back to the messages while they are read down, and
-// shows it again at the first move up. Words arriving at the newest never move it: those are
-// followed from the foot, where the reader is not reading down. The head giving its room, or the
-// sheet rising, resizes the thread, and what that moves is not reading.
 function use_read_away(scroller: { current: HTMLElement | null }) {
   useEffect(() => {
     const element = scroller.current
@@ -577,7 +516,6 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
       const reading = chat.dataset.reading === 'true'
       top = element.scrollTop
 
-      // The thread holding the reader's place through a drawn edge is not the reader moving.
       if (chat.dataset.holding === 'true') return
 
       if (performance.now() - resized_at < resize_settle_ms) return
@@ -598,10 +536,6 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
   }, [])
 }
 
-// How far the thread scrolls as it is laid out: to the foot of its last part. What glides into
-// it from below, as a message from the field or an answer from the tray, reaches past that
-// while it moves, and the browser lets the thread be scrolled there: followed there, the
-// thread would fall back as the glide ends.
 function thread_end(thread: HTMLElement): number {
   const last = thread.lastElementChild
 
@@ -612,9 +546,6 @@ function thread_end(thread: HTMLElement): number {
   return Math.max(0, Math.ceil(foot - thread.clientHeight))
 }
 
-// Whether a part beside the thread, as the field or the tray, is gliding to a new height. It
-// measures that height before it holds the old one, and the browser clamps the thread to it for
-// a moment: a thread followed is put back before that is drawn, not taken as the reader's move.
 function beside_resizing(thread: HTMLElement): boolean {
   const resizing = (one: Animation) =>
     one.effect instanceof KeyframeEffect && one.effect.getKeyframes().some((key) => 'height' in key)
@@ -625,9 +556,6 @@ function beside_resizing(thread: HTMLElement): boolean {
 
 function watch_thread(element: HTMLElement, pin: () => void) {
   const grown = new ResizeObserver(pin)
-  // WebKit can clamp the thread while a footer is out of the tree. Equal
-  // final heights produce no resize. Restore the bottom before the queued
-  // scroll event misidentifies that clamp as the reader moving up.
   const chat = element.parentElement
   assert(chat !== null && chat.classList.contains('chat'), 'a chat holds the thread and footer')
   const swapped = new MutationObserver(pin)
@@ -635,8 +563,6 @@ function watch_thread(element: HTMLElement, pin: () => void) {
   const lane = element.querySelector('.chat__lane')
   assert(lane !== null, 'a thread holds its lane')
   grown.observe(lane)
-  // The tray can rise after the question's last line is already in
-  // place. Follow the new bottom as the space for the thread shrinks.
   grown.observe(element)
   return () => {
     swapped.disconnect()
@@ -644,9 +570,6 @@ function watch_thread(element: HTMLElement, pin: () => void) {
   }
 }
 
-// Keeps the newest message in sight as messages arrive, unless the reader has scrolled back.
-// Then it says the reader is away from the newest, whether an answer has come in below since,
-// and how to go back there.
 function use_follow(count: number, lane: string | null, answered: boolean, carrying: boolean) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -654,7 +577,6 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
   has_messages.current = count > 0
   const [position, move] = useState<'following' | 'detached' | 'fresh'>('following')
 
-  // Another conversation is read from its newest words, wherever the last one was left.
   useLayoutEffect(() => {
     following.current = true
     move('following')
@@ -666,8 +588,6 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     if (element === null) return
     let top = element.scrollTop
     const scrolled = () => {
-      // Scrolling an empty chat (such as the start-an-agent picker) or holding through a resize
-      // never detaches from following messages.
       const holding = element.closest<HTMLElement>('.chat')?.dataset.holding === 'true'
       if (!has_messages.current || holding) {
         top = element.scrollTop
@@ -689,7 +609,6 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
       element.removeEventListener('scroll', scrolled)
     }
   }, [])
-  // A new conversation, message or carry bar follows in the same commit.
   useLayoutEffect(() => {
     if (count === 0) {
       following.current = true
@@ -712,9 +631,6 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
   return { scroller, away: position !== 'following', fresh: position === 'fresh', newest }
 }
 
-// The way back to the newest message, above the field while the reader is scrolled away from
-// it. It says so when an answer has come in below: the round stone gives way to one that says
-// it. Each pops in where it stands and goes the same way, as what opens from a control does.
 function Newest(props: { away: boolean; fresh: boolean; press: () => void }) {
   assert(typeof props.fresh === 'boolean', 'whether an answer waits below is known')
   assert(typeof props.press === 'function', 'the way back can be pressed')
@@ -738,20 +654,13 @@ function Newest(props: { away: boolean; fresh: boolean; press: () => void }) {
   )
 }
 
-// Under this much height left in sight, a chat beside the canvas is too short to read and
-// write in: the chat takes the whole width until the keyboard goes.
 export const chat_split_height_min_px = 400
 
-// Whether the chat should take the whole width for a keyboard that leaves `visible_px` in sight.
 export function chat_cramped(visible_px: number): boolean {
   assert(Number.isFinite(visible_px), 'a visible height is a number')
   return visible_px < chat_split_height_min_px
 }
 
-// The part of the screen a keyboard leaves in sight, told to the chat as the inset under it,
-// so the composer stays above the keyboard. The page's own size, and every view, stay as
-// they were. When too little is left, the chat is marked cramped, and lies over the canvas
-// from edge to edge; the canvas keeps its size and camera underneath.
 function use_keyboard_inset() {
   const root = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -777,12 +686,8 @@ function use_keyboard_inset() {
   return root
 }
 
-// The line at the head of the chat: what stands in the way of chatting, or else whether an agent
-// is connected to hear it, which `present` marks. Where several agents have chips, the chips say
-// which are connected, and the line speaks only when none is.
 type Standing = { text: string; present?: boolean }
 
-// Where no agent is and one set up on the Mac can be started, the chat offers to start it.
 function startable_here({ actions, chat, online }: ChatProps): boolean {
   const none = chat.denied || (chat.items !== null && chat.crew.length === 0)
   const offered = chat.startable.length > 0 || chat.starting !== null
@@ -804,7 +709,6 @@ function standing_text(props: ViewProps): Standing | null {
     return { text: 'No agent linked. Link one on the computer to chat here.' }
   }
 
-  // Where there is a chat, its pill says whether its agent is connected.
   if (present === false && props.rooms.length === 0) return { text: 'No agent connected', present }
 
   return null
@@ -812,11 +716,8 @@ function standing_text(props: ViewProps): Standing | null {
 
 type EntryProps = ViewProps & { entry: Entry; before: Entry | undefined; yes: YesThread | null }
 
-// The agents' names not repeated before every message sent to the chat on screen.
 const lane_names = (room: Room | null) => room?.names ?? []
 
-// The person's own message. Thumbs alone are shown filled where they were pressed, and with
-// words, the words are its slip; one in trouble is shown whole, with its ways on.
 function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesThread | null }) {
   const rest = yes?.rest.get(mine.key)
 
@@ -830,7 +731,6 @@ function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesTh
 const asker_left = (answer: Answer, { joined }: ViewProps): boolean =>
   answer.author !== undefined && !joined.some((one) => one.label === answer.author)
 
-// The questions an answer ends with: with thumbs to press while they wait, else as told.
 function yes_rows(answer: Answer, yes: YesThread | null, props: ViewProps) {
   if (yes?.open?.key === answer.key && yes.open.drawn) return null
 
@@ -847,7 +747,6 @@ function yes_rows(answer: Answer, yes: YesThread | null, props: ViewProps) {
 
   const told = yes.told.get(answer.key)
 
-  // Asked in a sentence and never pressed, a question is only read, where it was said.
   if (told === undefined && read.spoken) return null
 
   const alone = told !== undefined && yes_only(told.by, yes.rest.get(told.by.key))
@@ -855,7 +754,6 @@ function yes_rows(answer: Answer, yes: YesThread | null, props: ViewProps) {
   return <YesTold asks={read.asks} picks={told?.picks ?? null} when={when} />
 }
 
-// What a visual in an answer may do: the same questions, asked and told by its own parts.
 function drawn_of(
   answer: Answer, yes: YesThread | null, props: ViewProps,
 ): DrawnReply {
@@ -924,11 +822,8 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
   const question = answer.question
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
   const steps = answer.steps ?? no_steps
-  // Yink's own way to the canvas, for an answer that drew and leads nowhere itself.
   const drew = answer.canvas_revision !== null
   const unled = useMemo(() => drew && !answer_leads(answer.text ?? ''), [drew, answer.text])
-  // Written here, its words grow in a region that glides to each new height, and the thread's
-  // follow rides it; one already whole stands as it is.
   const [written] = useState(answer.writing === true)
   const said =
     answer.said !== undefined ? (

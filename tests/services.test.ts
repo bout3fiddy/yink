@@ -18,7 +18,6 @@ test('a lost approval receipt survives a cold restart and a later agent answer',
     const decision = { ...draft, edited_text: 'Add a blue line' }
     const accept = () => board.people('draft/decide', decision)
 
-    // Discard the receipt unread. Recover both IDs independently from the agent.
     const lost = await accept()
     expect(lost.status).toBe(200)
     await lost.body!.cancel()
@@ -63,7 +62,6 @@ test('a busy SQLite journal leaves the draft pending and competing retries commi
     const before = await reply(board.chat())
     const writer = sqlite_open(board.file)
     try {
-      // Another SQLite writer holds the reservation until the failed request returns.
       writer.exec('BEGIN IMMEDIATE')
       expect(await reply(accept(), 503)).toMatchObject({ code: 'storage_failure' })
       expect(await reply(board.chat())).toEqual(before)

@@ -1,5 +1,3 @@
-// `yink install` against an agents file in every state a power cut or a hand can leave it: an
-// existing file that names no agents is reported, and a first install writes the defaults.
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -123,7 +121,6 @@ test('an install folder is written so the agents file still reads back', async (
   process.env.HOME = home
 
   try {
-    // A sibling of home shares its whole beginning, and . is the folder yink runs in.
     for (const folder of [path.join(root, 'agent-home2'), '.']) {
       const agents_read = (await import('../server/agents_config')).agents_read
       const seen: { read: ReturnType<typeof agents_read> } = { read: { error: 'unread' } }

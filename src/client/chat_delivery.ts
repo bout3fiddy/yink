@@ -1,8 +1,3 @@
-// What a pad sends to its board's chat and reads back from it. A draft and the one request not
-// yet confirmed are kept for each chat of a board on this device, so a reload, a lost Mac or a
-// closed tab loses no words and a retry is the same request, never a second one. Words alone
-// never read shape content. Only an explicit Attach reads the records to pin the selection hash.
-
 import type { WorkflowAbout } from '../shared/workflows'
 import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
 import { voice_strip_valid, type VoiceStrip } from './voice_strip'
@@ -67,7 +62,6 @@ export type YesLines = {
   readonly text: string
 }
 
-// New requests never set include_sketch. A pending whole-sketch send from an old page may.
 export type Send = {
   kind: EventKind
   request_id: string
@@ -77,90 +71,67 @@ export type Send = {
   crops?: CropDraft[]
   voice?: VoiceDraft
 
-  // A video sent ahead to the board, which the request names.
   video?: VideoRef
   selection?: Selection
   text?: string
 
-  // The page this device was on: the agent draws there.
   page?: string
 
-  // Another board (and page) the person was viewing while sending to this chat.
   viewing_board?: string
   viewing_page?: string
 
   yes_lines?: YesLines | null
 }
 
-// Keep the legacy draft flag false on disk, so an old page never upgrades this to a board share.
 export type Draft = {
   text: string
   include_sketch: boolean
   selection?: Selection
   preview?: string
 
-  // The pictures held for the message: `crop` is the first and `crops` the rest, as sent.
   crop?: CropDraft
   crops?: CropDraft[]
   voice?: VoiceDraft
 
-  // How that recording's strip was drawn, to show it again. Never sent.
   strip?: VoiceStrip
 
-  // A video the board already holds, for the message to name.
   video?: VideoRef
   pending: Send | null
 
-  // The pending request was made beside the field, which keeps its own words and attachment.
   aside?: true
 
   yes_field?: string | null
 
-  // The chat the message is written in, by its id, on a board with several: each chat keeps its
-  // own message and its own request (`draft_chat_load`). None for a board's one chat.
   chat?: string
 }
 
-// The parts of the browser's storage a draft uses: this device's, and the tab's own, where an
-// earlier page kept its note.
 export type DraftStores = {
   local: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> &
     Partial<Pick<Storage, 'length' | 'key'>>
   tab: Pick<Storage, 'getItem' | 'removeItem'>
 }
 
-// A failure whose words are written for the person sending. Anything else that is thrown, such
-// as a lost connection, a timeout or an unreadable reply, is reported as a missing confirmation.
 export class SendError extends Error {}
 
-// What may be typed, and words handed back after a refusal put before it: see `use_composer`.
 export const draft_length_max = 24576
 export const draft_empty: Draft = { text: '', include_sketch: false, pending: null }
 export const draft_key = (session: string) =>
   `tldraw-sync.chat.${session}${page_generation ? `.${page_generation}` : ''}`
 const draft_key_legacy = (session: string) => `tldraw-sync.notify.${session}`
 
-// The words, a selection with its preview, or a recording and the pictures of one message:
-// in the draft or, once it is being sent, in the request, never both.
 const draft_stored_length_max = crop_base64_max + pictures_base64_max + 256 * 1024
 
 const request_timeout_ms = 5000
 
-// A held question is answered within `chat_wait_ms`; the rest is for the answer to travel.
 const chat_held_timeout_ms = chat_wait_ms + request_timeout_ms
 
-// A picture is up to a megabyte, and the Mac may be reached over a relayed tailnet. Each
-// picture after the first is given half as long again, up to the three more that fill the
-// room all of a message's pictures share: further ones are smaller, not more to carry.
 const picture_timeout_ms = 20_000
 const pictures_timed_max = 3
 
-// The pictures a draft or a request holds, in the order they were attached.
 export function pictures_of(held: { crop?: CropDraft; crops?: CropDraft[] }): CropDraft[] {
   return held.crop ? [held.crop, ...(held.crops ?? [])] : []
 }
 
-// The same pictures as a draft and a request carry them: the first, then the rest.
 export function pictures_fields(pictures: readonly CropDraft[]) {
   assert(pictures.length <= pictures_count_max, 'a message carries a few pictures')
   return { crop: pictures[0], crops: pictures.length > 1 ? pictures.slice(1) : undefined }
@@ -171,7 +142,6 @@ const pictures_length = (pictures: readonly CropDraft[]) =>
 
 export const pictures_full = `A message carries up to ${pictures_count_max} pictures. Remove one.`
 
-// One more picture on the message, or why it cannot go with the others.
 export function pictures_added(held: readonly CropDraft[], next: CropDraft): CropDraft[] {
   if (held.length >= pictures_count_max) throw new SendError(pictures_full)
 
@@ -184,11 +154,6 @@ export function pictures_added(held: readonly CropDraft[], next: CropDraft): Cro
   return [...held, next]
 }
 
-// A picture a device holds is read for what it must be: its board, its edges, and the room it
-// takes beside the rest of a message. Its bytes are opened where they are opened, not here:
-// when the person picks one, where the view draws one, and by the board before it stores one.
-// A draft is never dropped over a picture this device will not decode, or its words and the
-// request waiting beside that picture would go with it.
 function picture_held_valid(value: unknown, session: string): value is CropDraft {
   const c = value as CropDraft | null
 
@@ -216,15 +181,10 @@ function pictures_valid(pictures: readonly unknown[], session: unknown): boolean
   )
 }
 
-// A chat is at most sixty-four requests, each with a note and an answer of 16 KiB.
 const chat_size_bytes_max = 4 * 1024 * 1024
 
-// This device's draft for a board. A note kept by an earlier page in the tab is moved here,
-// once, with its unconfirmed request: that request carried the sketch, as every send then did.
-// A draft that this page did not write is refused, never guessed at.
 export function draft_load(session: string, stores: DraftStores): Draft {
 
-  // The rows an earlier page kept under its bell held no words, and the chat replaces them.
   stores.tab.removeItem(`tldraw-sync.inbox.${session}`)
   const raw = stores.local.getItem(draft_key(session))
 
@@ -254,16 +214,11 @@ function draft_stored(stores: DraftStores, key: string, json: string): void {
   } catch (error) {
     if (!stores.local.key) throw error
 
-    // Reclaiming what other drafts can give up takes one bounded attempt, and the write is
-    // tried once more after it: a device that refused a write once may have room again.
     drafts_lighten(stores.local as Storage, key)
     stores.local.setItem(key, json)
   }
 }
 
-// On a board with several chats, each chat keeps its own message and its own request, under a
-// key of its own, so a message that waits in one chat never holds up another. The board's own
-// key is its one chat's while it has no more (`draft_load`).
 const draft_chat_key = (session: string, chat: string) => `${draft_key(session)}.to.${chat}`
 
 export function draft_chat_load(session: string, stores: DraftStores, chat: string): Draft {
@@ -275,7 +230,6 @@ export function draft_chat_load(session: string, stores: DraftStores, chat: stri
   return { ...draft_parse(raw, false, session), chat }
 }
 
-// A chat with nothing written in it and nothing waiting keeps nothing.
 export function draft_chat_save(session: string, stores: DraftStores, draft: Draft): void {
   const { chat } = draft
   assert(chat !== undefined && member_label_valid(chat), 'a message is kept for its chat')
@@ -288,7 +242,6 @@ export function draft_chat_save(session: string, stores: DraftStores, draft: Dra
   draft_stored(stores, key, JSON.stringify(draft))
 }
 
-// Whether a message has anything in it: words, shapes, pictures, a recording or a video.
 export function draft_written(draft: Draft): boolean {
   const { text, selection, crop, voice, video } = draft
   return text !== '' || !!selection || !!crop || !!voice || !!video
@@ -319,8 +272,6 @@ function draft_yes_valid(text: string, words: unknown): words is string {
   )
 }
 
-// A video that has arrived, put in the message it was chosen for: in place of shapes, beside
-// anything else. A message whose words are being sent from the field takes none.
 export function draft_filmed(draft: Draft, video: VideoRef | undefined): Draft | null {
   if (draft.pending !== null && !draft.aside) return null
 
@@ -330,11 +281,6 @@ export function draft_filmed(draft: Draft, video: VideoRef | undefined): Draft |
 const draft_prefix = 'tldraw-sync.chat.'
 const boards_lightened_max = 256
 
-// A device's storage is small, and a picture is most of a draft. When a save does not fit,
-// the pictures waiting unsent in other drafts are let go, words and all else kept: the
-// message being written now matters more than a picture parked elsewhere. A recording is
-// never let go: it cannot be made again. Returns whether anything was freed. A request
-// already made is never touched.
 export function drafts_lighten(
   storage: Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem'>,
   keep_key: string,
@@ -354,7 +300,6 @@ export function drafts_lighten(
     try {
       const draft = JSON.parse(storage.getItem(key) ?? 'null') as Partial<Draft> | null
 
-      // A request already made is never touched, nor the picture written beside it.
       if (draft === null || typeof draft !== 'object' || draft.pending != null) continue
       if (!draft.crop) continue
 
@@ -362,14 +307,12 @@ export function drafts_lighten(
       storage.setItem(key, JSON.stringify(light))
       freed = true
     } catch {
-      // A draft that cannot be read or rewritten is left for its own board to refuse.
     }
   }
 
   return freed
 }
 
-// Pictures, a recording or a video go without a selection or the sketch, beside one another.
 function draft_carried(draft: Partial<Draft>, session: string, accompanied: boolean): void {
   const { crop, crops, voice, video } = draft
   const more = crops === undefined || (crop !== undefined && Array.isArray(crops) && crops.length)
@@ -378,7 +321,6 @@ function draft_carried(draft: Partial<Draft>, session: string, accompanied: bool
     throw Error('Cannot read this board’s cropped image.')
   }
 
-  // A recording is held beside pictures, as it is sent with them: only shapes exclude it.
   if (voice !== undefined && (!voice_draft_valid(voice, session) || accompanied)) {
     throw Error('Cannot read this board’s recording.')
   }
@@ -388,7 +330,6 @@ function draft_carried(draft: Partial<Draft>, session: string, accompanied: bool
   }
 }
 
-// A selection's preview, and the chat the message is written in.
 function draft_marks(
   draft: Partial<Draft>,
   text: string,
@@ -437,8 +378,6 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     throw Error('Cannot read this board’s attached selection.')
   }
 
-  // Unsent old whole-board toggles do not authorize a new send. Exact pending retries survive.
-
   const { crop, crops, voice, video } = draft
   draft_carried(draft, session, selection !== undefined || include_sketch)
 
@@ -459,13 +398,10 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
   }
   const pending = draft.pending ?? null
 
-  // A request for an interpretation, left unconfirmed by a page from before the upgrade, is
-  // dropped here and never sent again. The words that were written stay.
   if (pending === null || event_kind_retired(pending.kind)) {
     return { ...fields, pending: null }
   }
 
-  // Ignore any destination cached by older pages, preserving the request's replay key.
   const { target: _, ...fields_sent } = pending as Partial<Send> & { target?: unknown }
   const send = legacy ? { ...fields_sent, include_sketch: true } : fields_sent
 
@@ -526,7 +462,6 @@ export function send_valid(value: Partial<Send>): value is Send {
 
 export function request_id(): string {
 
-  // UUIDv7 is available on HTTP iPad origins via getRandomValues, unlike randomUUID.
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   let time = Date.now()
 
@@ -548,7 +483,6 @@ export function selection_capture(editor: Editor, session: string): Selection {
   return selection_of(editor, session, editor.getSelectedShapeIds())
 }
 
-// The reference a message carries to these shapes as they are drawn now.
 export function selection_of(
   editor: Editor,
   session: string,
@@ -576,7 +510,6 @@ export function selection_of(
   return selection
 }
 
-// Send and retry use the pinned reference, never the current editor selection.
 export function send_prepare(
   text: string,
   selection?: Selection,
@@ -621,7 +554,6 @@ export function send_prepare(
   return body
 }
 
-// The board's link is all a page needs: no request carries a credential.
 const fetch_options = (timeout_ms = request_timeout_ms) =>
   ({
     redirect: 'error',
@@ -645,8 +577,6 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
     return { ok: null, message: 'Update and restart the board. Your message is kept.' }
   }
 
-  // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
-  // A board from before pages refuses a page, so it is not told one.
   const heavy = !!send.crop || !!send.voice
   const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
   const { yes_lines: _, ...wire } = send
@@ -667,7 +597,6 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   }
   let { response, body } = await post(await Promise.all(pictures_of(send).map(picture_named)))
 
-  // The computer has let a GIF go since, or cannot get it: the message takes its picture along.
   if (response.status === 409 && body.code === 'gif_gone') {
     ({ response, body } = await post(pictures_of(send)))
   }
@@ -687,8 +616,6 @@ function carried_timeout_ms(send: Send): number {
   return picture_timeout_ms * (1 + Math.min(more, pictures_timed_max) / 2)
 }
 
-// The board names every picture it took, in order, at the size each was sent. The picture of a GIF
-// from Giphy is the computer's own.
 function pictures_confirmed(e: Partial<BoardEvent>, send: Send): boolean {
   const sent = pictures_of(send)
   const taken = e.crop ? [e.crop, ...(e.crops ?? [])] : []
@@ -732,7 +659,6 @@ function receipt_checked(value: unknown, send: Send): Receipt {
   return { id: e.id, state: e.state!, created_at_ms: e.created_at_ms!, sketch_hash: e.sketch_hash }
 }
 
-// The token this device was paired with, which lets it start, end and allow agents.
 export const device_key = 'tldraw-sync.device'
 const device_header = 'x-board-device'
 
@@ -744,8 +670,6 @@ export function device_token(): string | null {
   }
 }
 
-// One of the person's own actions on the board's agents. 'unpaired' when this device must be
-// paired with the Mac first; false when the board refused for another reason.
 async function agents_post(session: string, action: string, body: object) {
   const token = device_token()
   const response = await page_write(`${whiteboard_path}${action}?${board_query(session)}`, {
@@ -767,8 +691,6 @@ async function agents_post(session: string, action: string, body: object) {
   return refusal?.code === 'unpaired' ? ('unpaired' as const) : false
 }
 
-// An agent starts in a new chat, or carries on the chat named, by the id of the agent that began
-// it; with the model chosen for it, or its own; for a workflow's panel, told which workflow.
 export const agent_start = (
   session: string,
   agent: string,
@@ -785,12 +707,9 @@ export const agent_start = (
     ...(about !== undefined && { about }),
   })
 
-// The level a working agent thinks at from the person's next message, by the agent's id.
 export const agent_think = (session: string, member: string, effort: Effort) =>
   agents_post(session, 'agent/thinking', { member, effort })
 
-// The models each agent set up on the Mac may work with, as its own program lists them, or
-// null when the board does not say. The board may take some seconds to ask the programs.
 export async function agent_models(session: string): Promise<Record<string, Thinkers> | null> {
   const token = device_token()
   const response = await fetch(`${whiteboard_path}agent/models?${board_query(session)}`, {
@@ -805,7 +724,6 @@ export async function agent_models(session: string): Promise<Record<string, Thin
   return thinkers_checked(answer?.thinkers, agent_names_max)
 }
 
-// Longer than the board waits for the programs.
 const models_timeout_ms = 15_000
 
 export const agent_end = (session: string, agent: string) =>
@@ -814,8 +732,6 @@ export const agent_end = (session: string, agent: string) =>
 export const question_choose = (session: string, id: string, key: string, choice: number) =>
   agents_post(session, 'event/choose', { id, key, choice })
 
-// Pairs this device with the Mac, with the code the Mac showed. True once it is paired.
-// 'kept' when this page already held the token it is told: opened again, it says nothing.
 export async function device_pair(code: string): Promise<'paired' | 'kept' | 'refused'> {
   const response = await fetch('/api/devices/pair', {
     ...fetch_options(),
@@ -832,8 +748,6 @@ export async function device_pair(code: string): Promise<'paired' | 'kept' | 're
   return kept ? 'kept' : 'paired'
 }
 
-// The person stops a request not yet answered. The chat that follows shows it stopped; false
-// when the board refused, because the request had ended meanwhile or the board was unlinked.
 export async function event_stop(session: string, id: string): Promise<boolean> {
   assert(/^[0-9a-f-]{36}$/.test(id), 'a request is named by its id')
   const response = await page_write(`${whiteboard_path}event/stop?${board_query(session)}`, {
@@ -846,8 +760,6 @@ export async function event_stop(session: string, id: string): Promise<boolean> 
   return response.ok
 }
 
-// The person ticks an answer as checked, or takes the tick back, for every device. False when
-// the board refused.
 export async function event_check(session: string, id: string, checked: boolean) {
   assert(/^[0-9a-f-]{36}$/.test(id), 'a request is named by its id')
   const response = await page_write(`${whiteboard_path}event/check?${board_query(session)}`, {
@@ -860,8 +772,6 @@ export async function event_check(session: string, id: string, checked: boolean)
   return response.ok
 }
 
-// On Home the answer and its reply box need the same first chat. Share only
-// the read in flight. Either view can leave without cancelling the other.
 type FirstChat = {
   session: string
   stop: AbortController
@@ -870,8 +780,6 @@ type FirstChat = {
 }
 let first_chat: FirstChat | null = null
 
-// The last cancellation ends sharing immediately, before fetch settles.
-// A successor can take the slot while the old promise still has callbacks.
 function first_phase(read: FirstChat) {
   if (first_chat !== read) return 'retired'
   return read.stop.signal.aborted ? 'aborted' : 'shared'
@@ -889,10 +797,6 @@ function first_read(session: string): FirstChat {
   return read
 }
 
-// The board's chat. `since` is the change count last seen: an answer with no items means
-// nothing changed. 'denied' means the board has no linked agent to chat with.
-// With `since`, the board is asked to hold the question until the chat changes: an answer
-// reaches the page as it is given, not at the next poll. `gone` ends a held question early.
 export async function chat_fetch(
   session: string,
   since: number | null,
@@ -929,7 +833,6 @@ async function chat_request(
   const asked = away === undefined ? '' : `&away=${away}`
   const after = since === null ? '' : `&since=${since}&wait=1${known}${members}${asked}`
   const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
-  // A held question goes with the page's others, on its one held connection (held_fetch.ts).
   const ask = since === null ? board_poll : held_fetch
   const response = await ask(`${whiteboard_path}chat?${board_query(session)}${after}`, {
     ...fetch_options(),
@@ -951,7 +854,6 @@ async function chat_request(
   return chat_checked(JSON.parse(text), session)
 }
 
-// A board with no agent to chat with, and the agents the person could start there.
 export type Denied = { denied: true; startable: readonly string[]; starting: string | null }
 
 const agent_names_max = 8
@@ -1026,7 +928,6 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
 
   if (chat.crew !== undefined && !agent_names_valid(chat.crew)) return null
 
-  // The crew as the board knows it: the same agents, in the same order, each whole.
   const members = chat.members ?? []
   const crew = chat.crew ?? []
   const known =

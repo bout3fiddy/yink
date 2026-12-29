@@ -1,13 +1,3 @@
-// The paired devices, as a paired device's own Settings shows them: the list, a name a device
-// gives itself, and one device removed. Who may call each is decided here, route by route, and
-// never left to the gate (http.ts), which a request over loopback does not pass:
-// - a paired device, by the token it shows, from anywhere, the handshake server too: the list,
-// removing
-//     any one device (itself among them), and its own name;
-//   - the Mac itself (`mac`: over loopback, with the machine's key): the list and removing one.
-//     It has no entry, so it names none.
-// Loopback alone is no one: any program on the Mac could ask. A device not paired gets nothing.
-
 import { assert, AssertionError } from '../shared/assert'
 import { device_name_length_max, devices_max } from './devices'
 import {
@@ -68,7 +58,6 @@ function device_name(request: Request, token: string | null, body: unknown): Res
   const serving = devices_serving()
   assert(serving !== null, 'a name is given on a board that serves devices')
 
-  // The Mac's key is no device: there is no entry of its own to name.
   if (token === null || !device_paired(token)) return unpaired()
 
   const name = (body as { name?: unknown } | null)?.name

@@ -1,7 +1,3 @@
-// The smaller parts a visual is built of, and those that set and send. What the person sets is
-// kept in the visual's own state; only Ask and Send reach the agent, as a message from the
-// person, and a Send always shows the words it would send before it is pressed.
-
 import { useContext, useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { useStateStore } from '@json-render/react'
 import { picture_src } from '../shared/board_picture'
@@ -50,7 +46,6 @@ export function GridPart({
 export function PicturePart({ hash, alt, of }: PartProps<'Picture'>) {
   const session = useContext(DrawnReplies)?.session ?? null
   const [lost, lost_set] = useState(false)
-  // One that does not come says what it showed, not the browser's mark for a broken picture.
   if (session === null || lost) return <p className="visual-words" data-quiet="true">{alt}</p>
   return (
     <PlaceOf alt={alt} of={of}>
@@ -65,8 +60,6 @@ export function PicturePart({ hash, alt, of }: PartProps<'Picture'>) {
   )
 }
 
-// A picture or drawing of a piece of a canvas is pressed to go to that piece, as a place named
-// in a sentence is. Of nothing, or where there is no way to go, it is only looked at.
 type PlaceOfProps = { alt: string; of: string | undefined; children: ReactNode }
 
 export function PlaceOf({ alt, of, children }: PlaceOfProps) {
@@ -94,7 +87,6 @@ function PlacePressed({ place, children }: { place: ShapeComment; children: Reac
   )
 }
 
-// Anything drawn, pressed to choose it. Where its place holds a list, any number are chosen.
 export function OptionPart({
   bind,
   value,
@@ -118,7 +110,6 @@ export function OptionPart({
       aria-label={label ?? value}
       onClick={press}
     >
-      {/* It is pressed to choose it, so nothing inside goes anywhere. */}
       <PlaceGo.Provider value={null}>{children}</PlaceGo.Provider>
       <span className="visual-option__tick" aria-hidden="true">
         {on && icon_done}
@@ -219,15 +210,12 @@ function ButtonDrawn({ label, icon, quiet, press }: ButtonLook & { press: () => 
   )
 }
 
-// Goes where a link in the answer would, from any board. Where there is no way to go, there is
-// no button: one that did nothing is what it replaced.
 function PlaceButton({ place, label, ...look }: ButtonLook & { place: ShapeComment }) {
   const { press, lost } = use_place_press(place)
   if (press === null) return null
   return <ButtonDrawn {...look} label={`${label}${lost ?? ''}`} press={press} />
 }
 
-// Sends once: while one is on its way nothing is pressed again. Refused, it can be.
 function use_sending(reply: DrawnReply | null) {
   const [sending, sending_set] = useState(false)
   const send = async (ask: string, said: string) => {

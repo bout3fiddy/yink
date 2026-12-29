@@ -1,6 +1,3 @@
-// What the gate and the release ask of git and of GitHub: run a command, find the gate's run
-// for a commit or a branch, wait for it, and read what its failed jobs printed.
-
 import { spawnSync } from 'node:child_process'
 import { new_failures, progress, type GateJob, type GateRun } from './gate_report'
 
@@ -38,7 +35,6 @@ function run_view(run_id: number): GateRun {
   return JSON.parse(done.out) as GateRun
 }
 
-// The newest run of the gate for a commit or for a branch, or null when there is none yet.
 export function run_find(filter: string[]): GateRun | null {
   const args = ['run', 'list', '--workflow', workflow, '--limit', '1', '--json', 'databaseId']
   const done = command('gh', args.concat(filter))
@@ -56,22 +52,17 @@ export function failed_logs_print(run: GateRun, printed = new Map<number, boolea
   for (const line of lines) console.log(line)
 }
 
-// A fast-forward to main can have the same commit as a narrower branch run.
 export function push_filter(sha: string, branch: string) {
   return ['--commit', sha, '--branch', branch, '--event', 'push']
 }
 
 type Update = { jobs: GateJob[]; tag: string | undefined }
 
-// A run view takes three requests. For progress alone read its jobs in one.
-// On completion, missing data or a changed response format ask for the whole
-// run again. A jobs response can never authorize a pass or a release.
 export function running_jobs(run: GateRun, last: Update | null, ask = command): Update | null {
   const url = 'repos/{owner}/{repo}/actions/runs/' + run.databaseId + '/jobs?per_page=100'
   const args = ['api', '--include', url]
   if (last?.tag) args.push('--header', 'If-None-Match: ' + last.tag)
   const { ok, out } = ask('gh', args)
-  // gh exits nonzero for 304. Only reuse the response we sent a tag for.
   if (last?.tag && /^HTTP\/[\d.]+ 304\b/.test(out)) return last
   const end = out.search(/\r?\n\r?\n/)
   if (!ok || end < 0) return null

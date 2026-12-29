@@ -1,4 +1,3 @@
-// The local editor renders requested images without moving its camera or changing tools.
 import type { Editor } from 'tldraw'
 import {
   fetch_wait_ms_max,
@@ -26,13 +25,8 @@ import type { NativeViewChoice } from './native_view_choice'
 
 type ConnectionWatch = { current: () => void }
 
-// The image is drawn once nobody has been at the Mac, nor drawn on the board, and the board has
-// been open, this long: drawing a full board holds the page for frames at a time, which would be
-// seen as a board opens or follows a phone to another, as someone pans, or as strokes come in.
 const image_quiet_ms = 1000
 
-// Someone who keeps panning holds it back no longer than this, so a fetch waiting on the image
-// (`fetch_wait_ms_max`) still finds it. The drawing then takes turns with the page.
 const image_quiet_wait_ms_max = 1500
 assert(
   render_delay_ms + image_quiet_wait_ms_max < fetch_wait_ms_max,
@@ -72,8 +66,6 @@ export function container_watch(editor: Editor): () => void {
   return () => observer.disconnect()
 }
 
-// The image is of the drawing at rest, whichever view this Mac shows: it is identified by the
-// records alone, so it never depends on a choice made on one screen.
 function upload_start(
   editor: Editor,
   session: string,
@@ -93,8 +85,6 @@ function upload_start(
       },
       render: (signal) => canvas_image(editor, signal, views),
 
-      // Called straight after the uploader has checked that the records still hash to `hash`,
-      // so these bounds are the bounds of the drawing in the image.
       upload: async (hash, bytes) => {
         const bounds = views.at_rest(() => editor.getCurrentPageBounds())
         const bounds_query =
@@ -110,18 +100,14 @@ function upload_start(
     image_hash,
   )
 
-  // A stroke from another screen is drawn here as it comes, so it counts as a touch.
   const listen_stop = preview_changes(editor.store, () => {
     quiet.touch()
     uploader.change_notify()
   })
 
-  // If uploads exhausted retries while the board was down, reconnecting retries the drawing.
   const previous = connection?.current
   if (connection !== undefined) connection.current = () => uploader.online_notify()
 
-  // Let the fitted canvas paint before starting the first export's rest interval. On a dense
-  // page layout can otherwise consume the entire interval before the first user input.
   let stop_turn = preview_turn(() => {
     stop_turn = preview_turn(() => uploader.change_notify())
   })
@@ -135,14 +121,9 @@ function upload_start(
   }
 }
 
-// The pictures of the pages wait for a longer quiet than the image of the drawing, which agents
-// wait on, and come after it. Someone who never leaves the Mac alone holds them back no longer
-// than this.
 const shots_quiet_ms = 2500
 const shots_quiet_wait_ms_max = 30_000
 
-// The board keeps a picture of each page for every screen's list of pages, so a phone shows
-// them without drawing each: the Mac draws those it lacks while nobody is at it.
 function shots_start(editor: Editor, session: string): () => void {
   const quiet = page_quiet_start(shots_quiet_ms, shots_quiet_wait_ms_max)
   const listen_stop = editor.store.listen(() => quiet.touch(), { scope: 'document' })
@@ -154,14 +135,10 @@ function shots_start(editor: Editor, session: string): () => void {
   }
 }
 
-// Bounds to a thousandth of a page unit keep the query short.
 function rounded(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
-// Everything on the canvas as one PNG, or null when there is nothing on it. When `views` is
-// given, the view at rest is held synchronously once the export lane opens, so queued exports
-// neither render in a local view nor keep the screen in rest mode while waiting.
 export async function canvas_image(
   editor: Editor,
   signal?: AbortSignal,
@@ -179,7 +156,6 @@ export async function canvas_image(
 
         if (ids.length === 0 || bounds === undefined) return Promise.resolve(null)
 
-        // Sharp for a drawing of ordinary size, and capped so a sprawling one stays a sane file.
         const edge_px = Math.max(bounds.w, bounds.h) + image_padding_px * 2
         const pixel_ratio = Math.min(image_scale_max, image_edge_pixels_max / edge_px)
         const options = {

@@ -1,4 +1,3 @@
-// The shipped pages must use only the shared scene, even for a linked board with agent edits.
 import { expect, test } from './journey'
 import { canvas_only } from './canvas_editor'
 import { marker_write } from './native_marker'

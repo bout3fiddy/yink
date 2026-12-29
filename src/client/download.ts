@@ -38,8 +38,6 @@ export function download_for(editor: Editor, session: string, shape: TLShape): D
 
 const size_valid = (n: number) => Number.isSafeInteger(n) && n > 0 && n <= video_bytes_max
 
-// Only small files may be assembled in RAM. The direct line is pull-driven. Wait for each
-// write before reading again, including when the computer is much faster than the device.
 export const memory_bytes = 8 * 1024 * 1024
 type Save = {
   signal: AbortSignal
@@ -48,8 +46,6 @@ type Save = {
 }
 type Ready = { blob: Blob; discard(): Promise<void> }
 
-// A download is held in one place. Only a loading transfer owns a controller.
-// A waiting transfer owns a complete file until Save or cancellation.
 export type Transfer =
   | { kind: 'idle' }
   | { kind: 'loading'; controller: AbortController; percent: number }
@@ -67,7 +63,6 @@ function deliver(ready: Ready, name: string) {
   link.download = name
   link.href = URL.createObjectURL(ready.blob)
   link.click()
-  // The browser takes the file asynchronously, after this press has returned.
   window.setTimeout(() => {
     URL.revokeObjectURL(link.href)
     void ready.discard()
@@ -97,7 +92,6 @@ export async function download_press(
   try {
     const ready = await device.prepare(file, { signal, progress })
     if (signal.aborted) return await ready.discard()
-    // A slow transfer can outlast the browser's permission from the first press.
     if (!device.allowed()) return show({ kind: 'waiting', ready })
     device.deliver(ready, file.name)
     show({ kind: 'done' })
@@ -155,8 +149,6 @@ async function file_stream(file: Download, save: Save) {
 
 export class StorageUnavailable extends Error {}
 
-// Private windows may deny storage entirely. Never fall back to an unbounded blob.
-// An interrupted browser may leave a file behind. Reclaim only our own old scratch files.
 async function scratch(name: string) {
   let discard = async () => {}
   try {

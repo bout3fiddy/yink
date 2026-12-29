@@ -1,32 +1,3 @@
-// What an agent says about particular shapes, carried in the words it already sends, so no
-// request, journal or host changes meaning.
-//
-// An answer may end with comments pinned to shapes, in the format a person's comments are
-// sent in (`shape_comments.ts`), alone or after other words and one empty line. The board
-// pins them to those shapes on the canvas.
-//
-//   Two things to fix.
-//
-//   Comments on shapes:
-//   1. [shape:a shape:b] These overlap
-//
-// Or it may link the words it says about shapes where it says them (`places_inline`), and
-// the board pins those, numbered as they come.
-//
-//   Keep it light: [Pencil always draws](shape:a shape:b), and a finger taps a panel.
-//
-// A status line while working may end with the shapes the agent is working on, in brackets.
-// The board marks them on the canvas until the request ends.
-//
-//   Redrawing the header [shape:a shape:b]
-//
-// An answer may begin with what was asked, in a few words, on a line of its own. The board
-// keeps it as the request's title, which Home tracks the request by, and shows the rest.
-//
-//   Title: Home with less clutter
-//
-//   Four ideas are on the page.
-
 import { answer_yes } from './answer_yes'
 import { assert } from './assert'
 import { selection_count_max } from './chat_selection'
@@ -39,8 +10,6 @@ import {
 } from './shape_comments'
 import { message_length_max } from './whiteboard'
 
-// What an answer pins: its words before the comments, or the whole answer when its places are
-// linked in its sentences (inline).
 export type Pinned = {
   readonly lead: string
   readonly comments: readonly ShapeComment[]
@@ -51,8 +20,6 @@ export type Focus = { readonly text: string; readonly ids: readonly string[] }
 const block_start = `\n\n${comments_header}\n`
 const focus_pattern = /^(.*?)\s*\[(shape:[\w.-]{1,128}(?: shape:[\w.-]{1,128})*)\]$/su
 
-// The comments an answer pins and the words before them, or null for an answer with none.
-// Questions it ends with come after them, and are read apart.
 export function answer_pinned(answer: string): Pinned | null {
   assert(typeof answer === 'string', 'an answer is text')
   const text = answer_yes(answer)?.lead ?? answer
@@ -66,7 +33,6 @@ export function answer_pinned(answer: string): Pinned | null {
   return { lead, comments }
 }
 
-// An answer whose places are linked in its sentences, or null for one that links none.
 function answer_linked(text: string): Pinned | null {
   const places = places_inline(text)
 
@@ -76,7 +42,6 @@ function answer_linked(text: string): Pinned | null {
   return { lead: text, comments: places, inline: true }
 }
 
-// A status line's words, and the shapes it says the agent is working on.
 export function status_focus(status: string): Focus {
   assert(typeof status === 'string', 'a status line is text')
   const match = focus_pattern.exec(status)
@@ -90,7 +55,6 @@ export function status_focus(status: string): Focus {
   return { text: match[1]!, ids }
 }
 
-// The status line that says these words about these shapes, or null when it would not fit.
 export function status_focused(text: string, ids: readonly string[]): string | null {
   assert(typeof text === 'string', 'a status line is text')
   assert(ids.length > 0, 'a focus names a shape')
@@ -100,19 +64,14 @@ export function status_focused(text: string, ids: readonly string[]): string | n
   return same && read.text === text.trim() && status.length <= message_length_max ? status : null
 }
 
-// A title is one short line: a few words, never a paragraph.
 export const title_length_max = 60
 const title_pattern = /^Title:[ \t]*(\S[^\n]*?)[ \t]*(?:\n+|$)/u
 
-// Control characters, line/paragraph breaks, bidi controls, tags, and lone surrogates are
-// refused in titles, while ordinary emoji (including ZWJ sequences) remain allowed.
 const title_unplain_pattern =
   /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
 
 export type Titled = { readonly title: string | null; readonly body: string }
 
-// The title an answer begins with, and the words after it. An answer that begins with none,
-// with one too long or unplain to be a title, or with nothing after it, is all body.
 export function answer_titled(text: string): Titled {
   assert(typeof text === 'string', 'an answer is text')
   const match = title_pattern.exec(text.trimStart())
@@ -146,8 +105,6 @@ export function title_saved(value: string): string | null {
 
 const title_mark = 'Title:'
 
-// An answer as it is being written, as it will read once whole: without its title line, which
-// may not have ended yet. A first line that is no title is kept.
 export function draft_untitled(draft: string): string {
   const head = draft.trimStart()
 

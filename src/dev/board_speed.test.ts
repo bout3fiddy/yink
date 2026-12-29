@@ -2,8 +2,6 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { compare } from './board_speed'
 
-// Keep first and return, status reads and both screens distinct. A missing row must fail
-// the gate even if Playwright reported success (e.g. the benchmark wasn't enabled).
 const sample = `Running 7 tests using 1 worker
 paired {"shell_ms":120}
 local {"shell_ms":175}

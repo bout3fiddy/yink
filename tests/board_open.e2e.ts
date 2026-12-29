@@ -1,5 +1,3 @@
-// A board with views opens at the cost of what it shows. The dense sheet holds 342 cranes that
-// its view at rest hides, each named in words; a text is measured by laying it out in the page.
 import { expect, test } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -12,8 +10,6 @@ const cranes = 342
 
 test.use({ trace: 'off', viewport: ipad_landscape, hasTouch: true })
 
-// Counts the layouts of shown and of hidden words, and notes both on the first frame that has
-// a shape in the page.
 function measure_probe() {
   const seen = { shown: 0, hidden: 0, built: 0, shown_at_first_shape: -1, hidden_at_first_shape: -1 }
   const measured = new WeakSet<Node>()
@@ -60,16 +56,11 @@ test('a dense board opens without laying out the texts its view hides', async ({
     expect((await sample()).hidden_at_first_shape).toBe(0)
     await expect(page.locator('[data-shape-id^="shape:scene-crane"]')).toHaveCount(0)
 
-    // The hidden ones are laid out afterwards, so that choosing their view does not wait for it.
     await expect.poll(async () => (await sample()).hidden).toBeGreaterThanOrEqual(cranes)
-    // Measure every shape. Within a batch, repeated words should reuse the markup
-    // already laid out. Rebuilding it 342 times stalled the first interaction.
     const { built, hidden } = await sample()
     expect(built).toBeGreaterThan(0)
     expect(built).toBeLessThan(hidden! / 2)
 
-    // The last label starts well outside the viewport. It must gain its contents
-    // when it comes into view, without waiting for another edit to redraw it.
     const last = page.locator('.surface [data-shape-id="shape:scene-caption-341"] .tl-rich-text')
     await expect(last).toHaveCount(0)
     await fit_drawing(page)

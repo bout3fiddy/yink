@@ -1,18 +1,12 @@
-// Answers as agents write them: not one line of words alone, but several parts in the marks that
-// Yink reads (src/client/chat_markup.ts), with questions at the end for the person to say yes or
-// no to (src/shared/answer_yes.ts). The mark of the answer stands in it once.
-
 import { pick } from '../outside/chance'
 import type { Prng } from '../prng'
 import type { World } from '../world/world'
 import { ledger_of } from './ledger'
 
-// Longer ones are at the limit of what may be sent, and stay as they are.
 const shaped_max = 1000
 const shapes_max = 200
 
 const nouns = ['the plan', 'tests', 'both pages', 'a wider table', 'the boat', 'budget', 'colours']
-// Some words, few enough for that many characters.
 type Say = (length_max?: number) => string
 const say_with = (prng: Prng): Say => (length_max = 80) =>
   Array.from({ length: prng.between(1, Math.max(1, Math.floor(length_max / 14))) },
@@ -59,7 +53,6 @@ const ends: readonly ((say: Say, prng: Prng) => string)[] = [
   (say) => `Shall I build ${say(60)}?`,
 ]
 
-// The shapes an agent knows of: those a request names, and those it last read the board to have.
 export function shapes_read(world: World, id: string): string[] {
   const ledger = ledger_of(world)
   const handed = ledger.handed.filter((one) => one.id === id).at(-1)
@@ -71,7 +64,6 @@ export function shapes_read(world: World, id: string): string[] {
   return [...new Set(known)].slice(0, shapes_max)
 }
 
-// Words that lead to shapes of the drawing, as Yink's help has agents write them.
 function places(say: Say, prng: Prng, shapes: readonly string[]): string {
   const line = prng.chance(0.2) ? ` @${prng.between(1, 40)}` : ''
   return many(prng, () => {
@@ -81,7 +73,6 @@ function places(say: Say, prng: Prng, shapes: readonly string[]): string {
   })
 }
 
-// Notes that fit no sentence, each pinned to its shapes (src/shared/shape_comments.ts).
 function pinned(say: Say, prng: Prng, shapes: readonly string[]): string {
   const lines = Array.from({ length: prng.between(1, 4) }, (_, at) => {
     const some = [...new Set([pick(prng, shapes), pick(prng, shapes)])].sort()
@@ -90,7 +81,6 @@ function pinned(say: Say, prng: Prng, shapes: readonly string[]): string {
   return `Comments on shapes:\n${lines.join('\n')}`
 }
 
-// `text` as it is, or among other parts.
 export function answer_shaped(prng: Prng, text: string, shapes: readonly string[]): string {
   if (text.length > shaped_max || prng.chance(0.4)) return text
   const say = say_with(prng)

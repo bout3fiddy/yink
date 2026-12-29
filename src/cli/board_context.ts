@@ -1,16 +1,3 @@
-// What a board keeps for its agents, in a folder of its own the person can open, so that an
-// agent joining it knows the board without digging through it. Each board has one folder:
-//
-//   ~/tldraw-sync/boards/Mechanics (acc4ecca1f00000c)/
-//     AGENTS.md    its purpose, standing preferences, active decisions and open questions
-//     CLAUDE.md    one line, @AGENTS.md, as Claude reads CLAUDE.md and every other agent AGENTS.md
-//     brief.md     the board as it is now, written by the host from the board itself
-//     pages/       one note per page, kept while the board is quiet
-//     folders.txt  local paths agents have used for this board, one per line
-//   ~/tldraw-sync/parts/   drawings worth drawing again, shared by every board
-//
-// All agents start here. Remembering a path neither changes that nor grants access to it.
-
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -53,7 +40,6 @@ const chat_lines_max = 12
 const chat_line_chars_max = 300
 const folder_name_chars_max = 60
 const note_chars_max = 2000
-// Read older and hand-written files generously. Only the automatic rewrite has a hard limit.
 export const agents_chars_max = 8000
 export const agents_target_chars = 1000
 export const agents_rule = [
@@ -63,9 +49,7 @@ export const agents_rule = [
   'commit IDs and test results.',
 ].join(' ')
 
-// A name that is safe as one part of a path, and still reads as the name.
 export function name_cleaned(name: string): string {
-  // Cut by whole characters, and no half of a pair kept: the disk would spell it otherwise.
   const cleaned = name
     .replace(/[\p{Cs}\ufffd]/gu, '')
     .replace(/[/\\:\0]/gu, '-')
@@ -96,8 +80,6 @@ function boards_ensure(home: string): string {
   return boards
 }
 
-// The board's folder, found by its id whatever it was called, and named as the board is now. Never
-// a link: an agent can put one in its folder's place, and the host would write where it leads.
 export function folder_find(home: string, session: string): string | null {
   const boards = boards_plain(home)
   return boards === null ? null : folder_find_in(home, boards, session)
@@ -204,8 +186,6 @@ const board_temps = new Set([
   'folders.txt',
 ])
 
-// Makes the board's folder if it has none, renames it after the board, and fills in what is
-// missing. Neither the project nor the agent supplies a working directory.
 export function folder_ensure(
   home: string,
   session: string,
@@ -273,9 +253,6 @@ function folder_place(
   return path.basename(found)
 }
 
-// The board's folder, made bare when the board has none yet: its first agent makes the rest of
-// it, as for a new board (folder_ensure). The folder is found again once
-// made, as the disk may not spell a name as it was given. Null when it could not be made.
 export function folder_bare(home: string, session: string, name: string | null): string | null {
   assert(board_id_pattern.test(session), 'a board is named by its id')
 
@@ -309,8 +286,6 @@ export function folder_bare(home: string, session: string, name: string | null):
   return folder
 }
 
-// A deleted board's folder goes with it: its notes, its brief and its code link, never the code
-// the link leads to. The parts it saved stay on the shelf, for every board. False when it had none.
 export function folder_remove(home: string, session: string): boolean {
   assert(board_id_pattern.test(session), 'a board is named by its id')
   const folder = folder_find(home, session)
@@ -338,9 +313,6 @@ export function folder_remove(home: string, session: string): boolean {
   return true
 }
 
-// Old links could come from an unrelated board or a machine default. Preserve them as
-// unverified leads, once, without following them or changing any existing notes or links.
-// Exclusive creation also protects simultaneous starts and an existing empty list.
 export function folders_ensure(folder: string, held = folder): void {
   const file = path.join(held, 'folders.txt')
   if (fs.lstatSync(file, { throwIfNoEntry: false })) return
@@ -399,7 +371,6 @@ const home_readme = [
   '',
 ].join('\n')
 
-// The words of a page's note, by the page's id or key, as a file of the board's folder.
 export function note_file(folder: string, page_key: string): string {
   const name = page_key.startsWith('page:') ? page_note_name(page_key) : name_cleaned(page_key)
   const file = path.join(folder, 'pages', `${name}.md`)
@@ -438,8 +409,6 @@ export function note_write(folder: string, page_key: string, text: string): void
   board_write(folder, note_file(folder, page_key), `${note}\n`)
 }
 
-// ---- The brief: the board as it is now, from its records and its chat. ----
-
 export type SceneRecord = {
   id: string
   typeName?: string
@@ -469,8 +438,6 @@ export type PageSeen = {
   regions: Region[]
 }
 
-// Each page, with its words in reading order, top to bottom and left to right, how many
-// shapes of each kind it holds, and the regions its shapes fall into.
 export function pages_seen(records: readonly SceneRecord[]): PageSeen[] {
   const by_id = new Map(records.map((record) => [record.id, record]))
   const pages = records.filter((record) => record.typeName === 'page')
@@ -506,7 +473,6 @@ export function page_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): st
 
 export type Place = { x: number; y: number }
 
-// Where a shape is on its page: its own place within each group or frame it sits in, added up.
 export function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Place {
   let x = shape.x ?? 0
   let y = shape.y ?? 0
@@ -523,14 +489,9 @@ export function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): P
   return { x, y }
 }
 
-// ---- Where a shape is drawn: its box on the page, from its record alone. ----
-
 const font_units: Record<string, number> = { s: 18, m: 24, l: 36, xl: 44 }
 const note_units = 200
 
-// The box a shape takes on its page, upright around it when it is turned. Sizes come from the
-// record, with no canvas to measure words: a text's box is reckoned from its letters, near
-// enough to say where it is. A group has none: its children are placed themselves.
 export function box_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Box | null {
   const size = size_of(shape)
 
@@ -556,7 +517,6 @@ export function box_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Box
   return Object.values(box).every(Number.isFinite) ? box : null
 }
 
-// A shape's own box, from its own corner and before any turn.
 function size_of(shape: SceneRecord): Box | null {
   const props = shape.props ?? {}
   const number = (value: unknown, otherwise = 0) =>
@@ -584,7 +544,6 @@ function size_of(shape: SceneRecord): Box | null {
   if (shape.type === 'draw' || shape.type === 'highlight') {
     const segments = Array.isArray(props.segments) ? props.segments : []
     const points = segments.flatMap((segment: object | null) => segment_points(segment))
-    // A stroke's scale is the weight of its line: its points are stretched by scaleX and scaleY.
     return points_box(points, number(props.scaleX, 1), number(props.scaleY, 1))
   }
 
@@ -624,7 +583,6 @@ function points_box(points: readonly unknown[], scale_x: number, scale_y: number
 
 type ArrowEnds = { start?: string; end?: string }
 
-// An arrow bound to shapes runs between them, wherever its own record last put its ends.
 function arrow_box(
   arrow: SceneRecord,
   ends: ArrowEnds,
@@ -644,7 +602,6 @@ function arrow_box(
   return points_box([from, point(ends.end, arrow.props?.end)], 1, 1)
 }
 
-// The map of one page: its shapes as the map takes them, and the regions they fall into.
 export function page_items(
   records: readonly SceneRecord[],
   page: string,
@@ -679,7 +636,6 @@ export function page_items(
   return items
 }
 
-// A shape's words as one line: its text, its label, a frame's name, or its live data metadata.
 export function shape_words(shape: SceneRecord): string | null {
   const props = shape.props ?? {}
   const rich = rich_plain(props.richText)
@@ -716,7 +672,6 @@ function data_shape_words(meta: unknown): string {
   return parts.join(' ')
 }
 
-// The words of tldraw's rich text, each paragraph after the last.
 export function rich_plain(value: unknown): string {
   const out: string[] = []
   const pending: unknown[] = [value]
@@ -762,9 +717,6 @@ function counts_of(shapes: readonly SceneRecord[]): string {
   return shapes.length === 0 ? 'empty' : `${shapes.length} shapes: ${parts.join(', ')}`
 }
 
-// The brief: short enough to read at the start of every request that needs it, and cut where
-// it would not be, so a board of any size costs an agent the same. Every page is named; its
-// regions say where things are, and their words share what room is left.
 export function brief_text(input: BriefInput, now: Date): string {
   const pages = pages_seen(input.records)
   const agents = input.agents.length > 0 ? input.agents.join(', ') : 'none'
@@ -783,8 +735,6 @@ export function brief_text(input: BriefInput, now: Date): string {
   return cut([head, ...body, chat].join('\n').trim(), brief_chars_max)
 }
 
-// A page's regions, each with the area it takes and as many of its words as fit its share.
-// The area is what whiteboard-render and whiteboard-scene take, to look closer at that region.
 export const regions_heading =
   'Its regions, each "x,y,w,h (shapes)" and then its words. Look closer with --area=x,y,w,h:'
 
@@ -800,7 +750,6 @@ function regions_section(page: PageSeen, share: number): string {
   return `${regions_heading}\n${lines.join('\n')}\n`
 }
 
-// Whole words only, and how many were left out.
 function region_words(words: readonly string[], room: number): string {
   const kept: string[] = []
   let used = 0
@@ -849,8 +798,6 @@ type ChatItemSeen = {
 }
 type ChatMessageSeen = { author?: { label: string }; text?: string; created_at_ms?: number }
 
-// The chat as plain lines with who said each: the person's messages, the answers under them,
-// and what agents said unasked.
 export function chat_lines(
   items: readonly ChatItemSeen[],
   messages: readonly ChatMessageSeen[],

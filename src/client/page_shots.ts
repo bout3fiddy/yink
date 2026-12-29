@@ -9,24 +9,17 @@ import { preview_put } from './preview_request'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
-// How long a list waits to hear which pictures the board has before drawing its own.
 const offered_wait_ms_max = 2000
 
-// What the board keeps of the pictures, and what the page draws now.
 export type PageShotsIO = {
-  // Each page the board has a current picture of, with the hash of what it shows. Null when
-  // the board cannot say, or this board's pictures are each screen's own.
   offered(gone: AbortSignal, mode?: 'idle'): Promise<ReadonlyMap<string, string> | null>
   address(page: string, hash: string): string
 
-  // What each page draws now, by hash, or of just those named.
   hashes(only?: ReadonlySet<string>): ReadonlyMap<string, string>
 
-  // Whether the board took the picture.
   give(page: string, hash: string, png: Blob, gone: AbortSignal): Promise<boolean>
 }
 
-// The board's own pictures, over this page's connection to it.
 export function page_shots_io(editor: Editor, session: string): PageShotsIO {
   const query = board_query(session)
   let version = -1
@@ -42,9 +35,6 @@ export function page_shots_io(editor: Editor, session: string): PageShotsIO {
 
       try {
         const path = `${path_page_shots}?${query}`
-        // A visible list can fall back to drawing locally. The idle keeper
-        // has no second visit to wake it. Wait for a slot before starting
-        // its request clock, with the board signal covering both waits.
         const idle = mode === 'idle'
         const signal = idle ? gone : signal_within(offered_wait_ms_max, gone)
         const response = await poll_fetch(path, { cache: 'no-store', signal }, (url, init) => {
@@ -63,7 +53,6 @@ export function page_shots_io(editor: Editor, session: string): PageShotsIO {
     address,
     hashes: (only) => {
       if (!shared()) return new Map()
-      // The store clock changes synchronously, including edits before listeners run.
       const clock = editor.store.history.get()
       if (clock === version) return cached
       const types = editor.store.scopedTypes.document
@@ -78,13 +67,11 @@ export function page_shots_io(editor: Editor, session: string): PageShotsIO {
     give: async (page, hash, png, gone) => {
       if (!shared()) return false
 
-      // A refused picture is drawn again where it is next wanted.
       return preview_put(address(page, hash), png, gone).catch(() => false)
     },
   }
 }
 
-// The pages the board names, each with a well-formed hash; anything else is left out.
 function offered_read(body: unknown): ReadonlyMap<string, string> | null {
   const pages = (body as { pages?: unknown } | null)?.pages
 
@@ -101,8 +88,6 @@ function offered_read(body: unknown): ReadonlyMap<string, string> | null {
   return offered
 }
 
-// A mutable preview is private to the open list. This single read goes through the
-// page's own transport, so an image element cannot retry it on another road.
 export async function picture_fetch(src: string, gone: AbortSignal): Promise<Blob | null> {
   const signal = signal_within(offered_wait_ms_max, gone)
   const response = await fetch(src, { signal, cache: 'no-store' })

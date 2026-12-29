@@ -1,9 +1,5 @@
 ----------------------------- MODULE Asleep -----------------------------
 EXTENDS Naturals, FiniteSets
-\* Service-wide sleeping-agent tracking, budget cap, wake protection, lost-wake
-\* retirement, ownership handoff, and removal cleanup across member removal,
-\* listener close, and retire sweeps (src/server/agents_asleep.ts,
-\* src/server/board_registry.ts, src/server/request_listener.ts).
 CONSTANTS OverCap, SkipDiskScan, SkipCloseSweep, SkipRetireSweep, CapRetireSweep,
           SkipHandoffSweep, IgnoreOwnerOnSweep, WipeNewOwner,
           RetireWaking, RetireClaimedEarly, DropLostOnRequest, KeepLostWhenKept,
@@ -61,7 +57,6 @@ Init ==
     /\ displaced_pending = FALSE
     /\ wiped_live = FALSE
 
-\* An awake or woken host opens a listener, claiming any sleep record on disk.
 HostConnect(m) ==
     /\ ~listeners_full
     /\ member[m] = "present"
@@ -86,14 +81,12 @@ HostConnect(m) ==
                THEN "none" ELSE journal_retry
     /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, displaced_vars, invalid_vars>>
 
-\* Host passes its idle check and begins writing a sleep record.
 HostBeginSleep(m) ==
     /\ host[m] = "awake"
     /\ host' = [host EXCEPT ![m] = "sleeping"]
     /\ UNCHANGED <<member, socket, disk, tracked, expired, pending_sweep, retired_waking,
                    queued, refused, listeners_full, journal_retry, displaced_vars, invalid_vars>>
 
-\* Host writes .sleep beside .binding and exits. May happen after removal or close.
 HostWriteSleep(m) ==
     /\ host[m] = "sleeping"
     /\ host' = [host EXCEPT ![m] = "asleep"]
@@ -103,7 +96,6 @@ HostWriteSleep(m) ==
     /\ UNCHANGED <<member, socket, tracked, expired, retired_waking, queued, refused,
                    listeners_full, journal_retry, displaced_vars, invalid_vars>>
 
-\* Woken host claims .sleep on disk and dies before subscribing.
 HostClaimLost(m) ==
     /\ member[m] = "present"
     /\ socket[m] = "none"
@@ -114,7 +106,6 @@ HostClaimLost(m) ==
     /\ UNCHANGED <<member, socket, tracked, expired, pending_sweep, retired_waking,
                    queued, refused, listeners_full, journal_retry, displaced_vars, invalid_vars>>
 
-\* Woken host claims .sleep on disk while the 64-listener cap is full and stays alive retrying.
 HostClaimRetrying(m) ==
     /\ listeners_full
     /\ member[m] = "present"
@@ -127,8 +118,6 @@ HostClaimRetrying(m) ==
     /\ UNCHANGED <<member, socket, tracked, pending_sweep, retired_waking,
                    queued, refused, listeners_full, journal_retry, displaced_vars, invalid_vars>>
 
-\* Other boards fill or free the service-wide 64-listener cap.
-\* Freeing a full table starts a fresh wake_wait_ms window for claimed waking hosts.
 ToggleListenersFull ==
     /\ listeners_full' = ~listeners_full
     /\ expired' =
@@ -141,8 +130,6 @@ ToggleListenersFull ==
     /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking,
                    queued, refused, journal_retry, displaced_vars, invalid_vars>>
 
-\* A host started before a server restart claims .sleep after the new server restored it
-\* as "sleeping" with no wake timestamp yet.
 HostClaimSleeping(m) ==
     /\ member[m] = "present"
     /\ socket[m] = "none"
@@ -152,9 +139,6 @@ HostClaimSleeping(m) ==
     /\ UNCHANGED <<member, socket, host, tracked, expired, pending_sweep, retired_waking,
                    queued, refused, listeners_full, journal_retry, displaced_vars, invalid_vars>>
 
-\* Server closes the listener: normal left() tracks sleepers up to Cap (and wakes any
-\* sleeper that already owns an unresolved request exposed in the sleep/close window);
-\* late close of a detached listener sweeps any sleep record of a removed member.
 SocketClose(m) ==
     /\ socket[m] \in {"open", "detached"}
     /\ socket' = [socket EXCEPT ![m] = "none"]
@@ -177,8 +161,6 @@ SocketClose(m) ==
     /\ UNCHANGED <<member, host, expired, pending_sweep, retired_waking, queued, listeners_full,
                    journal_retry, displaced_vars, invalid_vars>>
 
-\* A request exposed to a dying listener in its sleep/close window stays owned by m
-\* and must wake m as soon as SocketClose tracks its sleep record.
 RequestWhileSleeping(m) ==
     /\ member[m] = "present"
     /\ socket[m] = "open"
@@ -188,7 +170,6 @@ RequestWhileSleeping(m) ==
     /\ UNCHANGED <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
                    refused, listeners_full, journal_retry, displaced_vars, invalid_vars>>
 
-\* Removing a member detaches its socket, drops tracking, and scans disk for its records.
 RemoveMember(m) ==
     /\ member[m] = "present"
     /\ LET next_mem == [member EXCEPT ![m] = "removed"]
@@ -212,8 +193,6 @@ RemoveMember(m) ==
                THEN "none" ELSE journal_retry
     /\ UNCHANGED <<host, pending_sweep, retired_waking, listeners_full, displaced_vars, invalid_vars>>
 
-\* Ownership handoff on initial member 1: member[1] stays "present" for the replacement
-\* owner while the displaced owner's socket is detached and its sleep record is swept.
 Handoff ==
     /\ ~handoff
     /\ member[1] = "present"
@@ -242,7 +221,6 @@ Handoff ==
                THEN "none" ELSE journal_retry
     /\ UNCHANGED <<member, pending_sweep, retired_waking, listeners_full, wiped_live, invalid_vars>>
 
-\* A displaced host that began sleeping before handoff writes its late sleep record after.
 DisplacedWriteSleep ==
     /\ displaced_host = "sleeping"
     /\ displaced_host' = "asleep"
@@ -252,7 +230,6 @@ DisplacedWriteSleep ==
                    queued, refused, listeners_full, journal_retry, handoff, displaced_sock,
                    wiped_live, invalid_vars>>
 
-\* The displaced owner's detached listener closes and sweeps only stale-owner records.
 DisplacedClose ==
     /\ displaced_sock = "detached"
     /\ displaced_sock' = "none"
@@ -268,8 +245,6 @@ DisplacedClose ==
                    listeners_full, journal_retry, handoff, displaced_host, displaced_pending,
                    invalid_vars>>
 
-\* A durable request arrives and schedules a wake for a tracked sleeper.
-\* A workflow-held listener on another member does not count as free for open work.
 Wake(m) ==
     /\ member[m] = "present"
     /\ tracked[m] = "sleeping"
@@ -283,8 +258,6 @@ Wake(m) ==
     /\ UNCHANGED <<member, socket, host, disk, pending_sweep, retired_waking, refused,
                    listeners_full, displaced_vars, invalid_vars>>
 
-\* The wake_wait_ms window elapses without the host connecting. A live retrying host
-\* reconnects within wake_wait_ms once capacity opens, so it can only time out while full.
 WakeExpire(m) ==
     /\ tracked[m] = "waking"
     /\ expired[m] = "none"
@@ -294,9 +267,6 @@ WakeExpire(m) ==
     /\ UNCHANGED <<member, socket, host, disk, tracked, pending_sweep, retired_waking,
                    queued, refused, listeners_full, journal_retry, displaced_vars, invalid_vars>>
 
-\* A request arrives past wake_wait_ms after a woken host claimed .sleep without connecting.
-\* While the 64-listener cap is full, a retrying host keeps a fresh wake window instead of
-\* retiring; once capacity opens, a lost host is retired regardless of idle keep policies.
 RequestAfterLost(m) ==
     /\ member[m] = "present"
     /\ socket[m] = "none"
@@ -328,8 +298,6 @@ RequestAfterLost(m) ==
     /\ UNCHANGED <<socket, host, disk, pending_sweep, listeners_full, journal_retry,
                    displaced_vars, invalid_vars>>
 
-\* A request arrives after a host claimed a record that the restarted server still tracks
-\* as "sleeping": grant the wake window instead of retiring the starting host immediately.
 RequestClaimed(m) ==
     /\ member[m] = "present"
     /\ socket[m] = "none"
@@ -347,7 +315,6 @@ RequestClaimed(m) ==
     /\ UNCHANGED <<socket, host, disk, pending_sweep, queued, refused, listeners_full,
                    journal_retry, displaced_vars, invalid_vars>>
 
-\* A malformed, oversized, or session-mismatched .sleep file lands in the agents folder.
 CorruptSleep ==
     /\ ~invalid_disk
     /\ invalid_disk' = TRUE
@@ -356,8 +323,6 @@ CorruptSleep ==
                    queued, refused, listeners_full, journal_retry, displaced_on_restart,
                    displaced_vars>>
 
-\* A transient journal read failure leaves a tracked sleeper's durable request pending retry
-\* until the next retire tick retries ready().
 JournalReadFail ==
     /\ journal_retry = "none"
     /\ \E m \in Members :
@@ -366,9 +331,6 @@ JournalReadFail ==
     /\ UNCHANGED <<member, socket, host, disk, tracked, expired, pending_sweep, retired_waking,
                    queued, refused, listeners_full, displaced_vars, invalid_vars>>
 
-\* Server restart: AgentsAsleep.open scans on-disk sleep records up to Cap, preferring
-\* previously-tracked sleepers ahead of budget-refused ones, sweeps stale removed/displaced/
-\* invalid records, refills remaining slots, and dispatches durably queued unpolled requests.
 ServerRestart ==
     /\ \A m \in Members : socket[m] # "detached" /\ host[m] \notin {"lost", "retrying"}
     /\ displaced_sock = "none"
@@ -406,10 +368,6 @@ ServerRestart ==
             /\ UNCHANGED <<member, socket, host, queued, retired_waking, listeners_full,
                            handoff, displaced_sock, displaced_host, wiped_live>>
 
-\* Periodic retire tick: sweeps stale on-disk records of removed or displaced owners (even
-\* when Cap active records fill the budget), retries boards whose last journal read failed
-\* before deciding idle retirement, retires lost hosts even when idle policy keeps healthy
-\* sleepers, and retires idle sleepers not actively waking when idle policy allows.
 RetireTick ==
     \E kept \in BOOLEAN :
       LET ClaimedSleeping(m) == tracked[m] = "sleeping" /\ ~disk[m]

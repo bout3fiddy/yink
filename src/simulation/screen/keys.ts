@@ -1,13 +1,9 @@
-// The keyboard of a person at a page, and what they paste. Words arrive as a browser brings them:
-// key by key, by dictation all at once, or first as a guess that is then settled.
-
 import type { PageWindow } from './dom'
 import type { Hand, Held } from './hand'
 
 type Field = HTMLInputElement | HTMLTextAreaElement
 
 const by_key = 'button,a[href],summary,[type="checkbox"],[type="radio"]'
-// Inputs into which nobody writes words.
 const wordless = /^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/
 const field_is = (element: Element): element is Field => element.tagName === 'TEXTAREA' ||
   (element.tagName === 'INPUT' && !wordless.test((element as HTMLInputElement).type))
@@ -40,7 +36,6 @@ export class Keys {
     return event
   }
 
-  // One key, with what a browser does for it when the page does not.
   async key(key: string, held: Held = {}): Promise<boolean> {
     if (key === 'Enter' || (key === ' ' && this.active !== null && !field_is(this.active))) {
       const { page, document } = this.hand
@@ -58,22 +53,18 @@ export class Keys {
       else if (free && !apart) this.done_by_browser(target, key, held.shiftKey ?? false)
       const to = target.isConnected ? target : this.active ?? this.hand.document.body
       const lifted = to.dispatchEvent(this.key_event('keyup', key, held))
-      // Space works a button as it comes up.
       if (native && key === ' ' && lifted && to === target && !target.matches('a')) work()
-      // What is no button of the browser's does its work for a key by itself, and says it did.
       const own = !free && !target.matches(by_key)
       press?.ends(plain && !own ? 1 : null, plain ? '' : 'with another key')
     })
   }
 
-  // What the keyboard is on is pressed by these keys, a link by Enter alone.
   private presses(target: HTMLElement, key: string): boolean {
     if (target.matches(':disabled,[aria-disabled="true"]')) return false
     return key === 'Enter' && target.matches(`${by_key},[role="button"]`) ||
       key === ' ' && target.matches('button,summary,[role="button"]:not(a)')
   }
 
-  // The browser itself closes what lies over the whole page, unless the page wants to do it.
   private dialog_left(): void {
     const { window } = this
     const dialog = [...this.hand.document.querySelectorAll('dialog[open]')].at(-1) as
@@ -107,7 +98,6 @@ export class Keys {
     all.at((at + (back ? -1 : 1)) % Math.max(1, all.length))?.focus()
   }
 
-  // Puts words where the keyboard is.
   private insert(text: string, how: string, pressed = false, composing = false): void {
     const { active, window } = this
     if (active === null) return
@@ -123,7 +113,6 @@ export class Keys {
       unknown as Event)
   }
 
-  // As a browser does it, past what a library lays over the field's value.
   private value_set(field: Field, value: string): void {
     const { HTMLInputElement, HTMLTextAreaElement } = this.window
     const { prototype } = field.tagName === 'INPUT' ? HTMLInputElement : HTMLTextAreaElement
@@ -141,7 +130,6 @@ export class Keys {
     try {
       field.setSelectionRange(start + put.length, start + put.length)
     } catch {
-      // A field of another kind, such as a date, has no place in it.
     }
   }
 
@@ -186,11 +174,9 @@ export class Keys {
     }
   }
 
-  // Writes words, in one of the ways a device brings them.
   async write(text: string, how: 'keys' | 'whole' | 'guessed', pace_ms: number): Promise<boolean> {
     if (how === 'whole') return this.hand.act(() => this.insert(text, 'insertText'))
     if (how === 'guessed') return this.guessed(text, pace_ms)
-    // Letters by the few: what matters is that there are many turns, not that there are all.
     const step = Math.max(1, Math.ceil(text.length / 8))
     for (let at = 0; at < text.length; at += step) {
       const part = text.slice(at, at + step)
@@ -202,7 +188,6 @@ export class Keys {
     return true
   }
 
-  // As a keyboard for Japanese does, and a voice: a guess stands there first.
   private async guessed(text: string, pace_ms: number): Promise<boolean> {
     const tell = (name: string, data: string) => {
       const { window } = this
@@ -211,8 +196,6 @@ export class Keys {
     }
     await this.hand.act(() => tell('compositionstart', ''))
     await this.hand.wait(pace_ms)
-    // Whoever has such a keyboard settles the guess with Enter, which is not meant for the page.
-    // Safari tells of it only after the end, and by its number alone.
     const { faults: { prng } } = this.hand.page
     const [settles, after] = [prng.chance(0.5), prng.chance(0.7)]
     const enter = (name: string, isComposing: boolean) => {
@@ -228,7 +211,6 @@ export class Keys {
     })
   }
 
-  // Pastes words, or a picture, where the keyboard is.
   async paste(text: string, file: File | null = null): Promise<boolean> {
     const { window } = this
     return this.hand.act(() => {

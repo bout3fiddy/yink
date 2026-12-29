@@ -1,6 +1,3 @@
-// Builds the documentation into <site>/docs: each page's words set in one frame, with the lists,
-// the diagrams, the CLI's pages and a search index. Its style and script are site/docs/, copied
-// there with the rest of the site.
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -12,10 +9,6 @@ import { cli_commands_listed, cli_slug, pages_all } from './nav'
 
 const pages_dir = path.join(import.meta.dirname, 'pages')
 
-// `<code-block title="…">` is a code panel with a copy button. A line that begins with # is a
-// comment. `<clip name="boards/code" size="1416x984">words</clip>` is a silent looping video with
-// its still shown first, which plays while it is on screen. `<diagram name="…">` is one of
-// diagrams.ts.
 export function page_expand(words: string): string {
   const blocks = words.replace(
     /<code-block title="([^"]*)">\n?([\s\S]*?)<\/code-block>/g,
@@ -60,8 +53,6 @@ const plain = (html: string) =>
 
 type Entry = { href: string; title: string; page?: string; where: string; text: string }
 
-// A page is found by its title and each of its sections by its heading, so a search leads to the
-// place on the page where the words are.
 function entries(slug: string, title: string, where: string, words: string): Entry[] {
   return words.split(/(?=<h2 id=")/).map((part, at) => {
     const head = /^<h2 id="([^"]+)">([\s\S]*?)<\/h2>/.exec(part)

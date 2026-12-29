@@ -1,7 +1,3 @@
-// Generic HTTP routes for read-only SQLite canvas feeds:
-//   POST /api/feeds/:name/query   — batched parameterized read-only SELECTs
-//   GET  /api/feeds/:name/stream  — SSE `{ feed, rev, updated_ms }` change pings
-
 import { assert } from '../shared/assert'
 import {
   feed_api_prefix,
@@ -95,7 +91,6 @@ const streams_kept = (store: SqliteFeedStore): Set<symbol> => {
   return kept
 }
 
-// The line one feed's ping goes out as.
 const event = (payload: FeedPingEvent) =>
   `id: ${payload.rev}\nevent: rev\ndata: ${JSON.stringify(payload)}\n\n`
 

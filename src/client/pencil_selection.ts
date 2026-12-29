@@ -3,14 +3,11 @@ import { assert } from '../shared/assert'
 import { contacts_listen } from './contacts'
 import { eraser_rub_lift, eraser_rub_start } from './eraser_ink_first'
 
-// A selection survives picking the pen or eraser back up. Only a blank Pencil press with
-// an existing selection is ambiguous. All other presses take the SDK's ordinary path.
 function blank_press(tool: StateNode, info: TLPointerEventInfo) {
   const { editor } = tool
 
   if (!info.isPen || info.button !== 0) return
 
-  // A fresh tip replaces an unfinished tap without committing ink or dismissing selection.
   if (tool.getCurrent()?.id === BlankPress.id) tool.transition('idle')
 
   if (info.target !== 'canvas') return
@@ -37,8 +34,6 @@ class BlankPress extends StateNode {
 
   private unlisten: (() => void) | null = null
 
-  // A press whose lift never comes is ended by the page's one list of contacts: a cancel, a
-  // lost capture, a hidden page, or a new first Pencil contact that proves the lift was lost.
   override onEnter(info: TLPointerEventInfo) {
     this.down = info
     this.release()
@@ -68,7 +63,6 @@ class BlankPress extends StateNode {
     const { coarseDragDistanceSquared, dragDistanceSquared } = this.editor.options
     const coarse = this.editor.getInstanceState().isCoarsePointer
 
-    // Some devices deliver the final displacement only on release.
     if (dx * dx + dy * dy > (coarse ? coarseDragDistanceSquared : dragDistanceSquared)) {
       this.start_tool()
       this.parent.getCurrent()?.onPointerMove?.(info)
@@ -97,7 +91,6 @@ class BlankPress extends StateNode {
     if (info.pointerId === this.down.pointerId) this.start_tool()
   }
 
-  // Start at the original pen-down with its pressure, never at the drag threshold.
   private start_tool() {
     this.parent.transition('idle')
     const idle = this.parent.getCurrent()
@@ -123,8 +116,6 @@ class BoardPen extends DrawShapeTool {
   }
 }
 
-// The eraser takes ink first (`eraser_ink_first.ts`). Its own handlers run before its state's,
-// so the lift is seen here before the rub's state takes what is marked.
 class BoardEraser extends EraserTool {
   static override children() {
     return [...super.children(), BlankPress]

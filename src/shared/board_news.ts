@@ -1,41 +1,24 @@
-// What a board has answered lately, and what its agents wait on the person to answer, sent with
-// the list of boards so the list can mark the ones that hold something new. Which answers are
-// unread is the reading device's own knowledge and stays there: the board sends only each late
-// answer's place among its answers and the chat it is in, and of each question waiting, how many
-// answers came before it and its chat, never their words.
-
 import { assert } from './assert'
 import { addressed_to } from './addressed'
 import { chats_by_id, member_chat, type BoardMember, type ChatsRead } from './board_member'
 import { event_kind_retired, event_state_terminal, type EventState } from './whiteboard'
 
-// No reader needs more than the last ten answers: past ten the list says a number.
 export const news_answers_max = 10
 
-// Nor more than ten questions waiting on them, the oldest.
 export const news_questions_max = 10
 
 export type NewsAnswer = readonly [seq: number, chat: string | null]
 
-// A question an agent waits on the person to answer: how many of the board's answers came
-// before it, and its chat.
 export type NewsQuestion = readonly [after: number, chat: string | null, kind: 'asks']
 
-// Newest first, a question among the answers where it came.
 export type BoardNews = readonly (NewsAnswer | NewsQuestion)[]
 
 export const news_asks = (line: NewsAnswer | NewsQuestion): line is NewsQuestion =>
   line.length === 3
 
-// The board's agents now, as their chats know them: each by its id and name, with the chat it
-// carries on when it carries on one another agent began.
 export type Who = BoardMember
 export type Joined = readonly Who[]
 
-// Which chat a line is in, by the id of the agent that began it, a name that never changes. A
-// line is in the chat of the agent that took it or wrote it, even after that agent has left,
-// else in the chat of the agent here it names. `taken_by` is undefined for a request nobody has
-// taken; one of those that names no agent here is in no chat.
 export function chat_of(
   joined: Joined,
   taken_by: Who | undefined,
@@ -52,8 +35,6 @@ export function chat_of(
   return named === undefined ? null : member_chat(named)
 }
 
-// Which chat a line is in, named as it is read: by the agent in that chat now, else by the id of
-// the agent that began it.
 export function lane_of(
   joined: Joined,
   taken_by: Who | undefined,
@@ -63,7 +44,6 @@ export function lane_of(
   return chat === null ? null : lane_named(joined, chat)
 }
 
-// A chat, by the id of the agent that began it, as it is read: by its agent here, else by that id.
 export function lane_named(joined: Joined, chat: string): string {
   assert(chat.length > 0, 'a chat is named')
   const here = joined.find((who) => member_chat(who) === chat)
@@ -71,15 +51,12 @@ export function lane_named(joined: Joined, chat: string): string {
   return here?.label ?? chat
 }
 
-// The chat a lane reads, by the id of the agent that began it: the chat of the agent here by
-// that name, else the lane itself, which is then that id. The inverse of lane_named.
 export function lane_chat(joined: Joined, lane: string): string {
   assert(lane.length > 0, 'a lane is named')
   const here = joined.find((who) => who.label === lane)
   return here === undefined ? lane : member_chat(here)
 }
 
-// The members of a board's lines and its agents here, each read with its chat named by id.
 export function chats_heard(
   lines: readonly { readonly claim?: Who; readonly author?: Who }[],
   joined: Joined,
@@ -97,16 +74,12 @@ export type AnswerAsked = {
   readonly claim?: Who
   readonly text?: string
 
-  // Ticked checked by the person, on any device: read on every one, so never news.
   readonly checked_at_ms?: number
 
-  // What the agent asks the person while it holds the request; `chosen` once they answered.
   readonly question?: { readonly chosen?: number; readonly after?: number }
 }
 export type AnswerSaid = { readonly answer_seq: number; readonly author?: Who }
 
-// One of a board's latest answers: its place among the answers, its chat by id, and the request
-// it ended or the words an agent said unasked, whichever it was.
 export type Answered<E, M> = {
   readonly seq: number
   readonly chat: string | null
@@ -114,10 +87,6 @@ export type Answered<E, M> = {
   readonly said: M | null
 }
 
-// The latest answers of one board, newest first: those that ended a request with words, and
-// those an agent said unasked, each with its chat by id, as a device keeps what it has read.
-// They are the same answers the board's chat counts as unread. Whatever reads a board's latest
-// answers reads them here, so the list's marks and the words beside them never disagree.
 export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
   events: readonly E[],
   messages: readonly M[],
@@ -156,9 +125,6 @@ export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
   return latest
 }
 
-// Those answers as the list of boards sends them: each one's place and chat, never its words.
-// An answer the person ticked checked is read, wherever they ticked it. Among them, newest
-// first as they came, the questions agents wait on the person to answer.
 export function board_news(
   events: readonly AnswerAsked[],
   messages: readonly AnswerSaid[],
@@ -168,7 +134,6 @@ export function board_news(
   const answers = latest.map(({ seq, chat }): NewsAnswer => [seq, chat])
   const questions = questions_waiting(events, joined, latest[0]?.seq ?? 0).reverse()
 
-  // A question stands after the answers that came before it, and before the next.
   const place = (line: NewsAnswer | NewsQuestion) => (news_asks(line) ? line[0] + 0.5 : line[0])
   const news = [...answers, ...questions].sort((a, b) => place(b) - place(a))
   assert(answers.length <= news_answers_max, 'only the latest answers are sent')
@@ -177,8 +142,6 @@ export function board_news(
   return news
 }
 
-// The questions on the person's open requests that they have not answered, the oldest first.
-// One asked before the board counted the answers it came after stands after them all.
 function questions_waiting(
   events: readonly AnswerAsked[],
   joined: Joined,
@@ -219,7 +182,6 @@ const question_valid = (value: unknown): value is NewsQuestion =>
 
 const line_valid = (value: unknown) => answer_valid(value) || question_valid(value)
 
-// Read by the page from the network: every board's news is checked before it is counted.
 export function news_valid(value: unknown): value is Readonly<Record<string, BoardNews>> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
 

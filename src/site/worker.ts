@@ -1,5 +1,3 @@
-// The public site and the licensed canvas share a build on yink.app. Keep existing update scripts
-// and asset fetches on tldraw-sync.com working while redirecting pages and demos to yink.app.
 import { site_fetch, type Assets } from './markdown'
 
 export default {

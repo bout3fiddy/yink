@@ -1,7 +1,3 @@
-// See what was drawn: a picture of some shapes with what lies around them, or of one area of
-// the page, and the box each shape in it is drawn in. The Mac's stage renders it with the
-// canvas itself; when no stage is open, one is opened, as fetch does, unless --no-open.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -35,14 +31,11 @@ import { binding_headers } from './whiteboard_scope'
 
 const render_help = 'yink whiteboard-render --help'
 
-// A stage just opened may not hear the first request: its canvas mounts after it connects.
-// It is asked at most this many times, each wait bounded by the board.
 const render_asks_after_open_max = 3
 
 const usage = (message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: render_help })
 
-// What the flags ask to see, or why they ask for nothing.
 export function render_ask_of(options: Options): RenderAsk | Outcome {
   const { shapes, area, page } = options
 
@@ -97,8 +90,6 @@ export async function render_command(
   return render_saved(answer, binding, options, output_root)
 }
 
-// A closed stage can be opened once. Only a stage still preparing its
-// drawing gets another attempt, within the caller's existing limit.
 function render_next(answer: ApiAnswer, phase: 'initial' | 'opened') {
   if (answer.kind !== 'answer') return 'settle'
   if (phase === 'initial' && answer.body.code === 'stage_closed') return 'open'
@@ -111,7 +102,6 @@ function render_request(port: number, binding: Binding, ask: RenderAsk): Promise
   return api_request(port, route, JSON.stringify(ask), binding_headers(binding))
 }
 
-// Opens the board's stage and waits for it, or says why not. Null once it is open.
 async function stage_opened(binding: Binding, no_open: boolean): Promise<Outcome | null> {
   const found = await session_find(binding.session)
 
@@ -189,7 +179,6 @@ function render_saved(
   return success('render_saved', human, file, counted)
 }
 
-// The board's own code and sentence. A stage that is not there or not ready is worth a retry.
 function render_refusal(answer: ApiAnswer): Outcome {
   const code = answer.kind === 'answer' ? answer.body.code : null
   const retry = `${render_help.replace(' --help', '')} --binding <file> … --json`
@@ -222,11 +211,9 @@ function render_path(session: string, output_root = output_directory_root): stri
   return file
 }
 
-// Written aside and renamed, so a reader never sees half a picture.
 function png_write(file: string, png: Uint8Array): void {
   assert(png.byteLength > 0, 'a picture is never empty')
   const partial = `${file}.${process.pid}.partial`
-  // Made anew, so that a link put under its name is not written through.
   fs.rmSync(partial, { force: true })
   fs.writeFileSync(partial, png, { mode: 0o600, flag: 'wx' })
   fs.renameSync(partial, file)

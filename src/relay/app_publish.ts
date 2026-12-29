@@ -1,12 +1,3 @@
-// Packs a built app (dist/) as the handshake server fetches it: bun src/relay/app_publish.ts <dist>
-// <out> writes <out>/app-<id>.pack and prints id=<id>, which release.yml publishes. The files are
-// read as the board reads them (static_files_load), so the id is the one a Mac running them names.
-//
-// A computer that builds the app itself, as the one this is made on does, runs a build no release
-// has. With the handshake server's own Cloudflare credentials (YINK_WORKERS_TOKEN and
-// YINK_ACCOUNT_ID) it may put its build in the handshake server's store directly:
-// bun src/relay/app_publish.ts <dist> --store
-
 import '../runtime/yink_env'
 import fs from 'node:fs'
 import path from 'node:path'

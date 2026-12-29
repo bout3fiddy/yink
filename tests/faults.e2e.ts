@@ -1,5 +1,3 @@
-// One temporary host per worker. Only the phone's requests are intercepted. The server,
-// the recorded voice and the two agents' separate inboxes are real.
 import type { Ask } from '../src/shared/board_asks'
 import { path_sync } from '../src/shared/constants'
 import { held_answer_encode, held_pong, held_said_read } from '../src/shared/held'
@@ -40,7 +38,6 @@ const tapped = 'Check the north pier'
 const newer = 'Check the harbour mouth'
 const generation = 'n1-' + '7'.repeat(32)
 
-// Keep a real answer in the sheet, including its link to the original agent.
 async function answered(host: Omit<Host, 'news'>, binding: string) {
   const { origin, session, cli, poll } = host
   const headers = { 'content-type': 'application/json', 'x-board-generation': generation }
@@ -80,7 +77,6 @@ const test = journey.extend<{}, { host: Host }>({
       const second = ['--label', 'Second', '--out', binding('Second')]
       expect(cli('whiteboard-join', '--session', session, ...second).code).toBe('joined')
       await answered(host, binding('Agent'))
-      // Keep the delayed response independent of other sends using this worker.
       const news = await (await fetch(origin + '/api/latest')).json()
       await use({ ...host, news })
     } finally {
@@ -94,7 +90,6 @@ const test = journey.extend<{}, { host: Host }>({
   }, { scope: 'worker' }],
 })
 
-// A private binding never belongs in a trace. Chromium supplies the make-believe microphone.
 test.use({
   viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
   trace: 'off', permissions: ['microphone'], actionTimeout: action_ms, navigationTimeout: navigation_ms,
@@ -104,8 +99,6 @@ const line = (page: Page) => page.getByRole('button', { name: new RegExp('^' + t
 const sheet = (page: Page) => page.getByRole('group', { name: tapped, exact: true })
 const close = (page: Page) => sheet(page).getByRole('button', { name: 'Close', exact: true })
 
-// An answer once opened folds into Home's line of those opened, which opens them again. The
-// lines are pressed once they stand, not while they fold open.
 async function opened_shown(page: Page) {
   const opened = page.getByRole('button', { name: /you have opened/ })
   await expect(opened).toBeVisible()
@@ -113,8 +106,6 @@ async function opened_shown(page: Page) {
   await settled(page)
 }
 
-// Whether an answer counts as read before Home lists it depends on when the board's read lands,
-// so a journey that needs every line opens the fold of those opened only when there is one.
 async function lines_shown(page: Page) {
   const opened = page.getByRole('button', { name: /you have opened/ })
   if ((await opened.count()) > 0 && (await opened.getAttribute('aria-expanded')) === 'false') {
@@ -138,15 +129,12 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   const send = await pending()
   expect(send.request().postDataJSON().voice).toBeTruthy()
 
-  // Closing alone used to hide a stuck send. Come back to a real way out on this sheet.
   const remove = panel.getByRole('button', { name: 'Remove voice message' })
   await close(page).tap()
   await expect(panel).toBeHidden()
   await opened_shown(page)
   await line(page).tap()
   await expect(panel).toBeVisible()
-  // Send in another lane with the first POST still unanswered. A board-wide
-  // lock can otherwise go unnoticed when the test itself breaks the connection.
   await panel.getByRole('button', { name: 'Open in chat' }).tap()
   await chat_choose(page, 'Second')
   await chat_send(page, 'Check the sea wall height')
@@ -154,8 +142,6 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   expect(other).toHaveLength(1)
   await chat_button(page).tap()
   await expect(page.getByRole('complementary', { name: 'Chat' })).toHaveCount(0)
-  // The sheet has the conversation. A stalled status read must not hide a
-  // local recording or prevent removing it while the link is being checked.
   const statuses = new RegExp('/api/status\\?session=' + host.session + '$')
   const checking = await hold(page, statuses)
   await opened_shown(page)
@@ -177,12 +163,9 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   expect(delivered).toHaveLength(1)
 })
 
-// Return the first matching request, still unanswered. The caller decides when it ends.
 async function hold(page: Page, path: RegExp) {
   let accept!: (route: Route) => void
   const held = new Promise<Route>((resolve) => { accept = resolve })
-  // Keep interception active until teardown. Removing the last route can
-  // release other requests still being held when this one finishes.
   let first = true
   await page.route(path, (route) => {
     if (!first) return route.fallback()
@@ -196,7 +179,6 @@ test('a restart during send leaves a working retry and delivers once', async ({ 
   const { origin, session, cli } = host
   await page.goto(origin + '/s/' + session)
   await chat_open(page)
-  // Keep the first agent's answers waiting for the Home journey in any test order.
   await chat_choose(page, 'Second')
   const event = /\/api\/whiteboard\/event\/v2\?/
   const posted = await hold(page, event)
@@ -210,8 +192,6 @@ test('a restart during send leaves a working retry and delivers once', async ({ 
   const go = mine(page, words).getByRole('button', { name: 'Send again' })
   await expect(go).toBeVisible()
   await expect(mine(page, words).getByRole('button', { name: 'Discard' })).toBeEnabled()
-  // The page smooths over short disconnects. An enabled button can still belong
-  // to the old connection. Observe the new board answering this same page.
   let reconnected = false
   page.on('websocket', (socket) => {
     if (new URL(socket.url()).pathname !== path_sync) return
@@ -233,8 +213,6 @@ test('a restart during send leaves a working retry and delivers once', async ({ 
   await expect(send_button(page)).toBeEnabled()
 })
 
-// Hold the touch where it landed while the delayed list paints. A locator.tap() here would
-// move with the target and conceal the very fault this journey is for.
 async function tap_during_update(page: Page, button: Locator, update: () => void) {
   const box = (await button.boundingBox())!
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -257,8 +235,6 @@ test('stalled reads leave Close usable and a late Home list opens the line tappe
 }) => {
   const follow = await hold(page, /\/api\/follow$/)
   const chat = /\/api\/whiteboard\/chat\?/
-  // Hold later watches on the shared socket as well as the first HTTP reads.
-  // The socket stays responsive. Closing only the sheet must release its watches.
   const watches = new Map<number, string>()
   const watching = (path: RegExp) => [...watches.values()].some((value) => path.test(value))
   let shared: WebSocketRoute | null = null
@@ -272,11 +248,9 @@ test('stalled reads leave Close usable and a late Home list opens the line tappe
       else watches.set(said.ask, said.path)
     })
   })
-  // The sheet and its composer share the first read. Keep it unanswered until both leave.
   const stalled = new Set<Request>()
   page.on('requestfailed', (request) => stalled.delete(request))
   await page.route(chat, (route) => { stalled.add(route.request()) })
-  // Simulate two neighbouring lines. Only the newest disappears during the touch.
   const path = /\/api\/latest$/
   const news = { ...host.news }
   const ask = news.asks.find((item) => item.title === tapped)
@@ -298,7 +272,6 @@ test('stalled reads leave Close usable and a late Home list opens the line tappe
   await page.unroute(chat)
   await waiting.continue()
 
-  // Home has shown one list, and its next question waits on the socket for another.
   const listed = /\/api\/latest\?since=/
   await expect.poll(() => watching(listed), { timeout: navigation_ms }).toBe(true)
   const titles = page.getByRole('region', { name: 'Waiting for you' }).locator('.lines__what')
@@ -318,8 +291,6 @@ test('stalled reads leave Close usable and a late Home list opens the line tappe
   })
   const opened = page.locator('.ask-sheet [role="group"]').first()
   await expect(opened).toHaveAccessibleName(tapped, { timeout: action_ms })
-  // Follow or Back can name Home again. The same open line still owns its
-  // first read, even if the answer hasn't arrived when the address repeats.
   const answer = await first()
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
   await answer.continue()

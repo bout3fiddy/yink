@@ -1,7 +1,3 @@
-// The SDK inlines hundreds of computed properties on every label. For the
-// pinned RichTextSVG's plain paragraph, only three elements carry style.
-// Match their inputs and measured layout within a single SVG. Keep every
-// other subtree, including marked text, lists and blocks, on the full path.
 import { assert } from '../shared/assert'
 import { background_turn } from './after_paint'
 
@@ -48,8 +44,6 @@ export class PreviewLabels {
     return false
   }
 
-  // Wait until the SDK has resolved fonts and written the original.
-  // Leave the words and their order exactly where the SDK put them.
   async apply(svg: SVGSVGElement, signal?: AbortSignal) {
     signal?.throwIfAborted()
     assert(!svg.isConnected, 'shared preview rules belong only to a detached SVG')

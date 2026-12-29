@@ -1,5 +1,3 @@
-// A real local board, a TSX file like a Paper export and the same component edited
-// on the canvas. No accounts, remote assets, bundled fixtures or app test interfaces.
 import { expect, test, type Locator, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,7 +8,6 @@ import { board_pad, ipad_landscape, type Pad } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
-// The file the agent places, also used in the design system.
 const starter = {
   name: 'Greenhouse.tsx',
   source: `import { useState } from 'react'
@@ -134,7 +131,6 @@ async function exercise_editor(page: Page) {
   await edit(page, shape, '<strong>It works</strong>')
   await play(shape)
   await expect(preview(shape).getByText('It works')).toBeVisible()
-  // An incoming edit invalidates the run, even before the next manual Play.
   const ed = await canvas_editor(page)
   await ed.evaluate(editor => {
     const { id } = editor.getCurrentPageShapes().find(s => s.meta.live)!
@@ -155,7 +151,6 @@ async function exercise_editor(page: Page) {
 
 async function pair(page: Page) {
   const editor = await canvas_editor(page)
-  // Place two copies side by side and keep the same source. Only Play can start them.
   const ids = await editor.evaluate(ed => {
     const first = ed.getCurrentPageShapes().find(shape => shape.meta.live)!
     const second = 'shape:second' as TLShapeId
@@ -208,7 +203,6 @@ async function pair(page: Page) {
 
 async function interruption(page: Page) {
   const { editor, ids, a, b } = await pair(page)
-  // Stop, deletion and a new incarnation with the same id must not restart old code.
   await editor.evaluate((ed, id) => {
     const old = ed.getShape(id)!
     ed.deleteShape(id)
@@ -267,7 +261,6 @@ test('the phone saves quick edits and returns touch to the board', async ({ brow
     await box.click()
     await ipad.keyboard.press('ControlOrMeta+a')
     const source = '<b>Looking good</b>'
-    // CodeMirror inserts the closing tag as the opening tag is typed.
     await ipad.keyboard.type('<b>Looking good')
     await expect(box).toHaveText(source)
     await ipad.keyboard.press('ControlOrMeta+Enter')
@@ -276,8 +269,6 @@ test('the phone saves quick edits and returns touch to the board', async ({ brow
     await expect(shape.locator('iframe')).toHaveJSProperty('inert', true)
     const center = await shape.boundingBox()
     const [x, y] = [center!.x + 80, center!.y + 90]
-    // Desktop WebKit's touchscreen.tap emits only click here. The board listens
-    // for pointerdown/up, so exercise its real mouse pointer in that engine.
     if (test.info().project.name === 'webkit') await ipad.mouse.click(x, y)
     else await ipad.touchscreen.tap(x, y)
     await expect.poll(() => ed.evaluate(editor => editor.getSelectedShapeIds().length)).toBe(1)
@@ -294,7 +285,6 @@ test('live components share source, run locally and release input', async ({ bro
       await ipad.reload()
       await expect(editor_canvas(ipad)).toBeVisible()
     }
-    // Creation is an agent edit. Neither flag state adds an action to the board menu.
     await flag(true)
     await expect(await menu(ipad)).toHaveCount(0)
     await flag(false)
@@ -307,7 +297,6 @@ test('live components share source, run locally and release input', async ({ bro
     const original = await interruption(ipad)
     await flag(false)
     const ed = await canvas_editor(ipad)
-    // The restart may open the newest page if the quick round-trip was batched.
     await ed.evaluate((editor, id) => { editor.setCurrentPage(id) }, original)
     await expect.poll(() => ed.evaluate(editor =>
       editor.getCurrentPageShapes().filter(s => s.meta.live).length,

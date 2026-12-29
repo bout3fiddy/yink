@@ -1,10 +1,3 @@
-// The taps the person's pages tell this Mac (shared/telemetry.ts), kept a day to a file in the
-// data directory: telemetry/taps-YYYY-MM-DD.jsonl, one record a line, by this Mac's own day.
-// Everything here is bounded so it can never cost the board: records a minute, bytes waiting
-// to be written, bytes a day, and days and bytes kept, the oldest day going first. Writes are
-// appended one after another off the request, and one that fails is told to the log and passed
-// by: telemetry is never worth stopping a board for.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -29,7 +22,6 @@ type Deps = {
   readonly log: (line: string) => void
 }
 
-// This Mac's day for a moment, as its file is named.
 export function telemetry_day(ms: number): string {
   assert(Number.isFinite(ms), 'a day is of a real moment')
   const date = new Date(ms)
@@ -76,7 +68,6 @@ export class TelemetryStore {
     return true
   }
 
-  // Takes what the minute and the queue have room for, at once; the rest is refused, counted.
   accept(records: readonly TelemetryRecord[], dropped: number): TelemetryAccepted {
     assert(Number.isInteger(dropped) && dropped >= 0, 'a count of dropped records')
     const now = this.deps.now_ms()
@@ -85,7 +76,6 @@ export class TelemetryStore {
     const taken = records.slice(0, Math.max(0, room))
     const refused = records.length - taken.length
     const told = dropped + refused
-    // A dropped note takes a minute slot and is written only when a slot remains beside taken.
     const noted = told > 0 && room > taken.length
     const counted = taken.length + (noted ? 1 : 0)
 
@@ -105,7 +95,6 @@ export class TelemetryStore {
     return { kind: 'kept', kept: taken.length, refused }
   }
 
-  // Resolves once everything accepted so far is written or passed by.
   readonly settled = (): Promise<void> => this.chain
 
   private queue(day: string, text: string, bytes: number): void {
@@ -169,7 +158,6 @@ export class TelemetryStore {
 
 const day_open = (file: string, flags: number) => fs.promises.open(file, flags, 0o600)
 
-// A link in the folder's own place is refused by this open itself, not by a look before it.
 const day_folder_flags =
   fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW |
   (fs.constants.O_NONBLOCK ?? 0)
@@ -177,15 +165,12 @@ const day_folder_flags =
 const day_append_flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT |
   fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0)
 
-// The day file as it stands; anything else counts as absent.
 const file_size = (file: string): Promise<number> =>
   fs.promises.lstat(file).then(
     (stat) => stat.isFile() && stat.nlink === 1 ? stat.size : 0,
     () => 0,
   )
 
-// Days past those kept go, and then the oldest days until what is kept is within its bytes.
-// Today's file is never removed here: its own cap bounds it.
 export async function telemetry_prune(
   directory: string,
   today: string,
@@ -225,7 +210,6 @@ export async function telemetry_prune(
   }
 }
 
-// The day so many days before another, by the calendar.
 function days_before(day: string, count: number): string {
   assert(/^\d{4}-\d{2}-\d{2}$/.test(day) && count >= 0, 'a day and a count of days')
   const [year, month, date] = day.split('-').map(Number) as [number, number, number]

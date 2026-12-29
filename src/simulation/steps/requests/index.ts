@@ -1,6 +1,3 @@
-// Everything a page of Yink asks for by its address, besides boards, projects, people and agents,
-// which have parts of their own.
-
 import type { Kit } from '../../world/run'
 import type { Step } from '../../world/step'
 import { agents_draw_steps } from './agents_draw'
@@ -43,7 +40,6 @@ const rules = [...todo_rules, ...workflow_rules, ...settings_rules, ...signal_ru
   ...take_rules]
 const rows = [todos_row, workflows_row]
 
-// What anybody may do in a calm moment, of all parts of the run.
 let calm_steps: readonly Step[] = []
 
 export const requests_kit: Kit = {

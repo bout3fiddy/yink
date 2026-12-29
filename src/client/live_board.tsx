@@ -6,8 +6,6 @@ import { LiveSession } from './live_session'
 export const LiveBoard = createContext<LiveSession | null>(null)
 export const LiveReader = createContext(true)
 
-// Only the owner's drawing page supplies this context. A guest, render, thumbnail or
-// screen with the switch off sees the ordinary shape and can never start a document.
 export function LiveProvider(props: { editor: Editor | null; children: ReactNode }) {
   const { editor, children } = props
   const [session] = useState(() => new LiveSession())

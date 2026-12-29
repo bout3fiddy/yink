@@ -1,6 +1,3 @@
-// Several pictures on one message, as a device holds them: appended up to a count and a
-// total size, kept with the draft and with the request, and remembered small once sent.
-
 import { expect, test } from 'bun:test'
 import { pictures_base64_max, pictures_count_max, type CropDraft } from '../shared/chat_crop'
 import {
@@ -26,7 +23,6 @@ import {
 
 const session = 'abcdabcdabcdabcd'
 
-// A PNG as far as a draft is checked on a device: a true header, then filler of a length.
 function picture(edge: number, length = 64): CropDraft {
   const header = Buffer.alloc(24)
   Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(header)
@@ -85,8 +81,6 @@ test('a draft and its request keep every picture in order across a reload', () =
   expect(send_prepare('One', undefined, crop)).not.toHaveProperty('crops')
 })
 
-// Regression: a recording held beside a picture was saved and then refused on the next load,
-// so a reload left the field shut with "Cannot read this board’s draft".
 test('a draft that holds a recording beside pictures is read again after a reload', () => {
   const stores = stores_new()
   const held = [picture(2), picture(3)]
@@ -121,7 +115,6 @@ test('a saved draft with more pictures than a message carries is refused, not tr
 
 const id = (n: number) => `018f3f2a-0000-7000-8000-${String(n).padStart(12, '0')}`
 
-// A thumbnail as this page writes one: a PNG data URL no more than a hundred pixels a side.
 const thumb = (edge = 96, length = 64) => `data:image/png;base64,${picture(edge, length).png}`
 
 test('only thumbnails this page could have written are read back', () => {
@@ -168,7 +161,6 @@ test('the oldest thumbnails are let go first, by count and by length', () => {
   expect(length).toBeLessThanOrEqual(thumbs_length_max)
   expect(Object.keys(bounded)).toEqual([id(5), id(6), id(7), id(8)])
 
-  // Ten at the most a thumbnail may be are one message, kept whole whatever else is let go.
   const widest = Array<string>(10).fill(thumb(96, 32768 - 'data:image/png;base64,'.length))
   expect(thumbs_read(JSON.stringify({ [id(9)]: widest }))).toEqual({ [id(9)]: widest })
   const newest = thumbs_added(bounded, id(9), widest)

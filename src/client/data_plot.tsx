@@ -1,6 +1,3 @@
-// A live plot on the canvas: lines, dots, columns or a heat grid from one query's rows, at the
-// size of its shape. A mouse reads a mark by resting on it and a finger by a tap.
-
 import './data_plot.css'
 import { useMemo, useState, type CSSProperties } from 'react'
 import { useEditor } from 'tldraw'
@@ -16,8 +13,6 @@ const forms = { ...forms_plain, spans: spans_draw }
 const plot_draw = (frame: Frame): Drawn => forms[frame.meta.form ?? 'line'](frame)
 type Look = { readonly name: string; readonly tone: string; readonly hollow: boolean }
 
-// The words for the looks of the marks. Lines are named at their ends and a grid along its
-// sides; marks that look alike have no words of their own here.
 function looks_of(rows: readonly SqlRow[], form: DataWidgetMeta['form']): Look[] {
   if (form !== 'scatter' && form !== 'columns' && form !== 'spans') return []
   const key = form === 'scatter' ? 'sub' : 'series'
@@ -96,7 +91,6 @@ function ReadoutCard(props: {
   )
 }
 
-// The same numbers in words, for a reader that does not see the marks.
 function Spoken(props: { rows: readonly SqlRow[]; drawn: Drawn; name: string }) {
   return (
     <ul className="visually-hidden" aria-label={props.name}>
@@ -137,7 +131,6 @@ function Plot(props: {
   const ref = use_board_tap<HTMLDivElement>((tap) => {
     const at = local(ref.current!, tap, w, h)
     const found = still.at(at.x, at.y)
-    // A mark that only leads elsewhere goes there at once. One with an action word says it first.
     if (found?.row && !str(found.row.action_label)) row_act(store, found.row)
     else set_place(found ? at : null)
   })
@@ -148,7 +141,6 @@ function Plot(props: {
       style={{ height: h }}
       onPointerMove={(event) => {
         if (event.pointerType !== 'mouse' || event.buttons !== 0) return
-        // Resting on the card itself keeps the mark it speaks of.
         if (event.target instanceof Element && event.target.closest('.dp-read')) return
         set_place(local(event.currentTarget, { x: event.clientX, y: event.clientY }, w, h))
       }}

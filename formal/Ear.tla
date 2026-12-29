@@ -1,8 +1,5 @@
 ----------------------------- MODULE Ear -----------------------------
 EXTENDS Naturals, Sequences
-\* Two chat instances, even on the same board. The order tells which chat is on
-\* top, never which chat a microphone belongs to. One bit distinguishes a new
-\* recording from a replacement microphone on the same recording.
 CONSTANTS KeepSpeech, SharedWake, SharedLoud, TopTaps,
           KeepTimer, LateOpen, LateGrant, LateAnswer
 VARIABLES stack, paused, take, levels, held, wakes, recording, timers,
@@ -20,7 +17,6 @@ Init ==
     /\ wakes = {} /\ recording = {} /\ timers = {}
     /\ mending = {} /\ asking = {} /\ hidden = FALSE /\ late = <<>>
 
-\* A press, or an explicit resume. Closing a paused chat also retires its right to resume.
 Tap(c) ==
     /\ c \notin Live /\ ~hidden
     /\ stack' = Append(stack, c) /\ paused' = paused \ {c}
@@ -29,8 +25,6 @@ Tap(c) ==
     /\ levels' = [levels EXCEPT ![c] = <<c, take[c]>>]
     /\ UNCHANGED <<take, held, mending, asking, hidden, late>>
 
-\* Observe one outstanding callback across any number of turns, including
-\* reopening at the same address. It carries the identity of the old run.
 Retire(c) ==
     LET kind == IF c \in asking THEN "grant" ELSE IF c \in mending THEN "wait" ELSE "answer"
     IN late' \in {late, <<c, kind>>}
@@ -49,8 +43,6 @@ Send(c) == /\ held[c] # "none" /\ held' = [held EXCEPT ![c] = "none"]
            /\ UNCHANGED <<stack, paused, take, levels, wakes, recording, timers,
                           mending, asking, hidden, late>>
 
-\* Stop the old device before the rest. The spoken clock is stopped during
-\* the rest too. Only the chat's own continued permission allows a request.
 Swap(c) ==
     /\ c \in Open /\ ~hidden /\ mending' = mending \cup {c}
     /\ recording' = recording \ {c} /\ wakes' = wakes \ {c}

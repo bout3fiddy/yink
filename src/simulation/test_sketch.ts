@@ -1,6 +1,3 @@
-// Fixtures for canvas tests: a disk holding a saved sketch of a few squares, as an older
-// version of the board would have left it, and a valid scene proposal for any snapshot.
-
 import type { TLSocketRoom } from '@tldraw/sync-core'
 import {
   createTLSchema,
@@ -21,8 +18,6 @@ import { SimulatedDisk } from './simulated_disk'
 
 const schema = createTLSchema()
 
-// A change to a live room without a revision receipt, including the room side
-// of a 1.13.0 edit interrupted before settlement. Validate every fixture put.
 export function sketch_write(
   room: Pick<TLSocketRoom<TLRecord>, 'storage'>,
   write: (store: SceneStore<TLRecord>) => void,
@@ -52,8 +47,6 @@ export function sketch_square(shape_id: string, x: number): TLRecord {
   } as unknown as TLRecord
 }
 
-// A pen stroke as the iPad draws one: where it starts on the page, its pen samples relative to
-// that point, and its ink. One stroke is one native tldraw draw shape.
 export function sketch_stroke(
   shape_id: string,
   x: number,
@@ -74,7 +67,6 @@ export function sketch_stroke(
   } as unknown as TLRecord
 }
 
-// Writes a saved board holding these shapes, replacing any board already on the disk.
 export function sketch_save(disk: SimulatedDisk, shapes: readonly TLRecord[]): void {
   const records = [
     DocumentRecordType.create({ id: TLDOCUMENT_ID }),
@@ -98,11 +90,6 @@ export function sketch_disk(shapes: readonly TLRecord[]): SimulatedDisk {
   return disk
 }
 
-// A scene with one control of each kind. At rest (summer, plan, labels off) it shows the house,
-// the sun, the arrow from the sun, and the caption, lifted out of a group that holds only it.
-// In winter the snow replaces the sun, and the arrow, bound to the sun, goes with it. With the
-// labels on the group holds the note and the caption again. Taps on the sun and the snow swap
-// the season.
 export function scene_controlled(
   snapshot: string,
   base_revision: number,

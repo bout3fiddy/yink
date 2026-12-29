@@ -17,7 +17,6 @@ import {
 } from './whiteboard_board'
 import { settled } from './layout_faults'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({
   trace: 'off',
   viewport: ipad_landscape,
@@ -64,7 +63,6 @@ async function geometry(page: Page) {
     await expect(edge).toHaveAttribute('aria-valuenow', String(width))
     for (const n of [1, 2, 5, 9]) {
       await field(page).fill(Array(n).fill('Gate swing').join('\n'))
-      // The well glides to its new height: measured where it comes to stand.
       await settled(page)
       const input = (await field(page).boundingBox())!
       const left = (await selection_button(page).boundingBox())!
@@ -72,12 +70,9 @@ async function geometry(page: Page) {
       const mic = (await page.locator('.chat__voice').boundingBox())!
       expect(left.y).toBe(send.y)
 
-      // The microphone stays beside typed words (3d46c97): before Send and level with it.
       expect(mic.y + mic.height / 2).toBe(send.y + send.height / 2)
       expect(mic.x + mic.width).toBeLessThanOrEqual(send.x)
 
-      // One line stands between the attachment, with the GIFs beside it, and the controls. More
-      // take the whole width above them, and past six they scroll.
       if (n === 1) {
         expect(input.height).toBe(44)
         expect(input.x).toBe(left.x + 2 * 44)
@@ -154,8 +149,6 @@ async function cancel_and_rotate(page: Page) {
   await page.setViewportSize({ width: 2300, height: 1000 })
   await expect(page.locator('.crop')).toHaveCSS('width', '1980px')
   await drag(page, 20, 180, 1600, 100, 8)
-  // The action bar is centred on the changing dimensions. The last raw
-  // pointer sample must be on screen before the browser targets Attach.
   await expect(page.locator('.crop output')).toHaveText('1600 × 100')
   await finger_after_drag(page, page.getByRole('button', { name: 'Attach', exact: true }))
   await expect(page.locator('.crop output')).toContainText('smaller area')
@@ -174,8 +167,6 @@ async function retry_crop(page: Page) {
   }
   let posts = 0
 
-  // One route for both answers: while Playwright is still taking a spent one away, a second
-  // put in its place can be dropped, and the message then goes to the Mac after all.
   await page.route(
     post,
     (route) => {
@@ -219,8 +210,6 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
     await cancel_and_rotate(page)
     const before = (await wall.boundingBox())!
 
-    // Finish the two-finger gesture before choosing screen coordinates. A wheel zoom can
-    // deliver a trailing camera update during the drag, correctly invalidating the crop.
     const client = await page.context().newCDPSession(page)
 
     try {
@@ -248,7 +237,6 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
       }
     })
 
-    // Unlike a locator gesture, raw touch input does not check layout or hit testing.
     const surface = page.getByRole('group', { name: 'Crop rectangle' })
     const box = (await surface.boundingBox())!
     await surface.tap({ trial: true, position: { x: x - box.x, y: y - box.y } })

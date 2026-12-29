@@ -1,26 +1,3 @@
-// Native renderer control, not a measurement of the shipping UI. Builds only the isolated
-// control and drives Chromium on synthetic records. Historical SVG samples are in results.json.
-//
-// Each sample runs to the renderer reporting the view drawn, plus two frames: the frame that
-// commits it and the one that paints it. Each renderer names where its samples start. Every
-// view is then checked on screen, the same way for every renderer: the shape only that view
-// shows is in the page with ink on it, the other views' shapes are not, and nothing failed.
-// No timing is a pass or a fail: a run fails only when what is painted is wrong.
-//
-// The dense run: the 772-element scene of 120 states. Each of six disjoint views of 8 to 200
-// top-level shapes from cold, then each again, a change of one minor control (a few shapes),
-// and on a fresh page a quick run of four choices. The sweep (`--sweep`): for each size, a
-// small view at rest, then a view of that many shapes it does not share, cold; a toggle adding
-// 8 shapes to it; and revisits; with heap and long tasks.
-//
-// Run: node tests/fixtures/print-performance/prepare-bench.mjs [--rounds 1]
-//        [--renderer native-control] [--sweep 100,200,400,600,751] [--dense]
-//        [--out dir] [--reference dir] [--profile]
-// A sweep runs alone unless `--dense` asks for the dense run as well.
-// `--out` keeps one screenshot per dense view; `--reference` compares them with an earlier
-// run's of the same renderer. `--profile` builds without minifying and prints where the first
-// cold switch to the largest dense view spends its time, as sampled by Chromium's profiler.
-
 import { chromium } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -43,13 +20,8 @@ const viewport = { width: 1440, height: 900 }
 const rounds_max = 10
 const sweep_default = [100, 200, 400, 600, sweep_roots_count_max]
 
-// A shape is painted when its box holds this much ink: each pixel counts by how far it is
-// from white, so a thin outline far zoomed out still counts, while the white sheet counts
-// nothing and one of its pale dots well under this.
 const ink_min = 4
 
-// A pixel differs from the reference when a channel moves by more than this, and a view
-// matches while at most this many of its pixels differ: anti-aliasing, not a missing shape.
 const pixel_channel_tolerance = 48
 const pixels_differ_max = 40
 
@@ -88,7 +60,6 @@ function options_read(argv) {
 
   if (options.rounds > rounds_max) throw new Error(`--rounds is at most ${rounds_max}.`)
 
-  // A sweep alone is asked for unless the dense run is asked for too.
   options.dense ??= options.sweep === null
 
   for (const name of options.renderers) {
@@ -100,7 +71,6 @@ function options_read(argv) {
   return options
 }
 
-// The sizes of a sweep, or the default sizes when none follow the option.
 function sweep_read(text) {
   if (text === undefined || !/^\d+(,\d+)*$/.test(text)) return sweep_default
 
@@ -115,14 +85,12 @@ function sweep_read(text) {
   return counts
 }
 
-// Same synthetic control input, without a legacy daemon, publish or mounted product page.
 function fixture(control_url, scene) {
   const revision = 1
   const interactive = { ...scene, revision, format: 'tldraw-sync.interactive.v1' }
   return { control_url, revision, scene_text: JSON.stringify({ revision, interactive }) }
 }
 
-// The dense scene's views: each mode at rest elsewhere, and one minor change of the largest.
 function dense_views(revision) {
   const key = (state) => {
     const rest = state.mode === 'm0' && state.step === 's0' && state.lens === 'l0'
@@ -146,7 +114,6 @@ function dense_views(revision) {
   return { views, minor, back }
 }
 
-// The sweep scene's views: small at rest, large, and large with its extra notes.
 function sweep_views(revision) {
   return {
     small: {
@@ -176,7 +143,6 @@ function sweep_views(revision) {
   }
 }
 
-// The view shown is the one chosen: its own shape is painted, and no other view's is there.
 async function painted_check(renderer, session, view) {
   const box = await renderer.shape_box(session, view.sentinel)
 
@@ -198,7 +164,6 @@ async function painted_check(renderer, session, view) {
   return png
 }
 
-// In the page: the ink in a screenshot's box, in any colour, as whole pixels' worth.
 async function ink_count([base64, box]) {
   const image = new Image()
   image.src = `data:image/png;base64,${base64}`
@@ -223,7 +188,6 @@ async function ink_count([base64, box]) {
   return Math.round(ink * 10) / 10
 }
 
-// In the page: how many pixels differ between two screenshots of the same size.
 async function pixels_differ([first, second, tolerance]) {
   const decode = async (base64) => {
     const image = new Image()
@@ -253,8 +217,6 @@ async function pixels_differ([first, second, tolerance]) {
   return count
 }
 
-// What the page costs while nobody touches it: main-thread task time per second, the script
-// heap and the document's nodes, read by Chromium over two quiet seconds.
 async function idle_cost(page) {
   const session = await page.context().newCDPSession(page)
   await session.send('Performance.enable')
@@ -268,7 +230,6 @@ async function idle_cost(page) {
   const after = await read()
   await session.detach()
 
-  // TaskDuration is in seconds: seconds per quiet millisecond are milliseconds per second.
   const task_ms_per_s = ((after.TaskDuration - before.TaskDuration) * 1e6) / quiet_ms
   return {
     task_ms_per_s: Math.round(task_ms_per_s * 10) / 10,
@@ -285,7 +246,6 @@ async function profile_start(page) {
   return session
 }
 
-// Self and inclusive time by function, the largest first.
 async function profile_stop(session) {
   const { profile } = await session.send('Profiler.stop')
   await session.detach()
@@ -307,7 +267,6 @@ async function profile_stop(session) {
     self.set(name, (self.get(name) ?? 0) + ms)
     const seen = new Set()
 
-    // Each function counted once per sample it is anywhere on the stack of.
     for (let id = profile.samples[index]; id !== undefined; id = parents.get(id)) {
       const caller = by_id.get(id).callFrame.functionName
 
@@ -343,8 +302,6 @@ function stats(samples) {
   }
 }
 
-// One dense round on a fresh page: each view once from cold, each again, then one minor
-// change of the largest view. Screenshots of each view are kept from the first round.
 async function dense_round(browser, renderer, board, keep, profile) {
   const session = await renderer.open(browser, board, viewport)
   const { views, minor, back } = dense_views(board.revision)
@@ -396,8 +353,6 @@ async function dense_round(browser, renderer, board, keep, profile) {
   return result
 }
 
-// On a fresh page, so no view is drawn yet: four choices a few milliseconds apart, of which
-// the last must be the one painted.
 async function dense_rapid(browser, renderer, board) {
   const session = await renderer.open(browser, board, viewport)
   const { views } = dense_views(board.revision)
@@ -444,7 +399,6 @@ async function dense(browser, renderer, board, options) {
   }
 }
 
-// One sweep size on a fresh page: the large view cold, its extra notes, then revisits.
 async function sweep_round(browser, renderer, board, keep) {
   const session = await renderer.open(browser, board, viewport)
   const views = sweep_views(board.revision)
@@ -508,7 +462,6 @@ async function sweep(browser, chosen, board, counts, rounds) {
   return { sizes, cold_ms_per_shape: slopes }
 }
 
-// The least-squares slope of y on x, in y's units per x.
 function slope(points) {
   if (points.length < 2) return null
 

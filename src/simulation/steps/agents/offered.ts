@@ -1,7 +1,3 @@
-// An agent found work that belongs on another board, and offered to start an agent there. The
-// person presses Start, now and then twice or on two devices at once: one agent comes, and is
-// given the task once.
-
 import type { StartAsk, StartsShown } from '../../../shared/starts'
 import { pick } from '../../outside/chance'
 import { untroubled } from '../../agents/untroubled'
@@ -39,7 +35,6 @@ const offer_started: Step = {
     const all = sessions.map(({ id }) => id).filter((id) => id !== 'default')
     if (all.length === 0) return
     const board = pick(prng, all)
-    // Where no agent is set up, there is none to offer.
     const startable = (await chat_read(browser, board))?.startable ?? []
     if (startable.length === 0) return
     const mark = world.mark('request', browser.person, board)
@@ -53,7 +48,6 @@ const offer_started: Step = {
     const twice = prng.chance(0.3)
     const [answer] = await Promise.all([press(), ...(twice ? [press()] : [])])
     world.note(`an offer is started on ${board}: ${answer!.status} ${answer!.json?.code ?? ''}`)
-    // A release from before offers knows no such address.
     if (answer!.status === 404) return
     const refused = ['feature_off', 'busy', 'full']
     if (refused.includes(String(answer!.json?.code))) return

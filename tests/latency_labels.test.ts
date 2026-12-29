@@ -1,5 +1,3 @@
-// Force one hidden shape per turn. Counting calls per second would depend on the host,
-// while identity, style changes and disconnection between turns must hold at every speed.
 import { expect, test } from 'bun:test'
 import { runInNewContext } from 'node:vm'
 import type { TLShapeId } from 'tldraw'

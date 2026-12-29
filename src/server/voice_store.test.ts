@@ -1,4 +1,3 @@
-// VoiceKeep.tla. Offer through the same queue as the boards. Inspect only settled writes.
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -53,7 +52,6 @@ async function offer(store: VoiceKeep, ...batch: VoiceNote[]) {
   expect(errors).toEqual([])
 }
 
-// The old representation, including its UTF-8 byte cost. The last line can stop anywhere.
 function entry(n: VoiceNote) {
   const { session, request_id, page, transcript, at_ms: t } = n
   const { sha256, type, seconds, bytes } = n.ref
@@ -67,13 +65,11 @@ const charge = (n: VoiceNote) => n.ref.bytes + Buffer.byteLength(text(n))
 function legacy(n: VoiceNote, line = text(n)) {
   fs.mkdirSync(folder(n.at_ms), { recursive: true })
   const file = path.join(folder(n.at_ms), entry(n).file)
-  // The rest of the sound is silence. Large days need only sparse files.
   fs.writeFileSync(file, n.audio.subarray(0, 12))
   fs.truncateSync(file, n.ref.bytes)
   fs.appendFileSync(notes(n.at_ms), line)
 }
 
-// Split a large day into real, individually admissible six-digit recording sizes.
 function fill(at: number, bytes: number) {
   const overhead = Buffer.byteLength(text(note(0, voice_bytes_max, at)))
   const count = Math.ceil(bytes / voice_bytes_max)
@@ -86,7 +82,6 @@ function fill(at: number, bytes: number) {
   expect(bytes).toBe(0)
 }
 
-// The day files are also read by voice_keep.test.ts. Check every field and the named bytes.
 function check_last(...expected: VoiceNote[]) {
   const lines = fs.readFileSync(notes(), 'utf8').trimEnd().split('\n').map(s => JSON.parse(s))
   expect(lines.slice(-expected.length)).toEqual(expected.map(entry))
@@ -172,7 +167,6 @@ test('a batch of fresh keys and replays reads the old entries only at opening', 
   expect(fs.readFileSync(notes(), 'utf8').trimEnd().split('\n')).toHaveLength(255)
 })
 
-// Inspect the committed index from a second connection. Never create it for the writer.
 function index() {
   const file = path.join(directory, 'notes.sqlite')
   expect(fs.existsSync(file), 'the Mac has a SQLite voice index').toBe(true)
@@ -233,7 +227,6 @@ test('a failed read leaves the old notes intact for the next recording', async (
   legacy(whole)
   legacy(part, tail)
 
-  // Fault every read of today's old notes for this recording alone.
   const store = start()
   const readFile = fs.promises.readFile.bind(fs.promises)
   const read = spyOn(fs.promises, 'readFile').mockImplementation(((file: string, ...rest: []) => {
@@ -258,7 +251,6 @@ test('a failed read leaves the old notes intact for the next recording', async (
     const sound = path.join(folder(n.at_ms), entry(n).file)
     expect(fs.readFileSync(sound)).toEqual(Buffer.from(n.audio))
   }
-  // Opening SQLite can leave an empty file. No part of the import may have committed.
   if (fs.existsSync(path.join(directory, 'notes.sqlite'))) {
     const db = index()
     try {
@@ -285,7 +277,6 @@ test('one indexed row per sound across import, restart and next-day replay', asy
   legacy(retry, text(retry).slice(0, -2))
   await offer(start(), b)
   check_index(a, b)
-  // The recording belongs to the committed index even if the old line disappears.
   fs.rmSync(notes(a.at_ms), { force: true })
   await offer(start(), a, b)
   check_index(a, b)
@@ -369,7 +360,6 @@ test('unversioned voice index migrates and newer layouts are refused untouched',
   await offer(start(), first)
   const file = path.join(directory, 'notes.sqlite')
 
-  // Simulate commit aa883772: notes table present with user_version = 0.
   const db = sqlite_open(file)
   try {
     db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 0;')
@@ -386,7 +376,6 @@ test('unversioned voice index migrates and newer layouts are refused untouched',
     upgraded.close()
   }
 
-  // A newer voice index version is refused without touching the file.
   const newer_dir = path.join(directory, 'newer-voice')
   fs.mkdirSync(newer_dir)
   const newer_file = path.join(newer_dir, 'notes.sqlite')

@@ -1,7 +1,3 @@
-// The client's live view of the shared to-do store (`/api/todos`). Uses a single shared
-// long-poll loop while mounted and `todos` is switched on, so Home and Project pages stay in
-// sync across iPad, phone, and Mac. Never polls when the `todos` flag is off.
-
 import { useSyncExternalStore } from 'react'
 import { feed_readers, use_feed } from './feed_readers'
 import { path_todos, todos_state_valid, type TodoItem, type TodoState } from '../shared/todos'
@@ -14,11 +10,9 @@ import { signal_within } from './signal_within'
 
 type Feed =
   | { phase: 'closed'; state: null }
-  // Not answered yet: what this device kept of the last answer, if anything.
   | { phase: 'loading'; state: TodoState | null }
   | { phase: 'current'; state: TodoState }
   | { phase: 'offline'; state: TodoState | null }
-  // The computer answered in a way this page is too old to read: what it shows is not the latest.
   | { phase: 'behind'; state: TodoState | null }
   | { phase: 'failed'; state: TodoState | null; problem: string }
 
@@ -130,7 +124,6 @@ async function poll_loop(): Promise<void> {
         if (body.unchanged !== true) {
           const state = state_parse(body)
           if (state === null) {
-            // Asked again at once, a page that cannot read the answer would never stop asking.
             publish({ phase: 'behind', state: snapshot.state })
             kept_look()
             await delay(retry_delay_ms, abort.signal)
@@ -181,7 +174,6 @@ function restart_poll(): void {
   if (readers.count() > 0 && visible()) void poll_loop()
 }
 
-// Read while a page shows the list and is in sight; let go with the last.
 const readers = feed_readers({ wake: restart_poll, rest: stop_poll, hidden: stop_poll })
 
 function subscribe(listener: () => void): () => void {
@@ -237,7 +229,6 @@ async function post_action(payload: Record<string, unknown>): Promise<MutationRe
     const parsed = state_parse(body.state)
     if (parsed !== null) {
       if (state_accept(parsed, since_epoch)) publish({ phase: 'current', state: parsed })
-      // Wake the long-poll with the new version.
       restart_poll()
     }
     return { ok: true, item: body.item, offer_mute: body.offer_mute === true }

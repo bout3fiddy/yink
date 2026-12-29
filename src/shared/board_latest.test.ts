@@ -1,6 +1,3 @@
-// The feed of late answers, as its pure parts make it: an answer's opening words, one board's
-// entries beside its news, the caps and the order of the whole, and what a page will accept.
-
 import { expect, test } from 'bun:test'
 import {
   board_latest,
@@ -61,7 +58,6 @@ test('the opening words are the first line that says anything, plain', () => {
   expect(latest_text('*emphasis* stays')).toBe('*emphasis* stays')
   expect(latest_text('-5 degrees')).toBe('-5 degrees')
 
-  // A line of marks alone has nothing under them: it is kept as it is.
   expect(latest_text('#')).toBe('#')
   expect(latest_text('**')).toBe('**')
   expect(latest_text('')).toBe('')
@@ -79,7 +75,6 @@ test('a long line is cut between words, with a mark that there was more', () => 
   expect(words.startsWith(cut.slice(0, -1))).toBe(true)
   expect(words[cut.length - 1]).toBe(' ')
 
-  // One word longer than the line is cut where the line ends, and a pair is never split.
   const unbroken = latest_text('x'.repeat(latest_text_length_max + 1))
   expect(unbroken).toBe(`${'x'.repeat(latest_text_length_max - 1)}…`)
   const faces = Array.from(latest_text('😀'.repeat(latest_text_length_max + 40)))
@@ -92,7 +87,6 @@ test('comments pinned to shapes are not the opening words, unless they are all t
   expect(latest_text(pinned)).toBe('Two things to fix.')
   expect(latest_text('Comments on shapes:\n1. [shape:a] Make this bolder')).toBe('Make this bolder')
 
-  // Words that only resemble the block stay words.
   expect(latest_text('Comments on shapes:\n1. [circle] No such name')).toBe('Comments on shapes:')
 })
 
@@ -124,7 +118,6 @@ test('the entries of a board are the answers its news counts, with their words a
     at_ms: 77,
   })
 
-  // An older request kept no time of its answer: it is placed when it was sent.
   expect(entries[2]).toMatchObject({ who: 'Ratchet', at_ms: 20, page: null, page_name: null })
   expect(entries[3]).toEqual({
     board,

@@ -1,8 +1,3 @@
-// The project routes: make a project, at the top or in another, rename it, order its boards,
-// move it into another or to the top, delete it, and move a board into or out of one. Bodies are
-// untrusted JSON, bounded like every other body. A change names what its caller last saw, and is
-// refused when that is no longer so.
-
 import { origin_own } from './http_origin'
 import { assert } from '../shared/assert'
 import { project_id_pattern } from '../shared/board_project'
@@ -59,7 +54,6 @@ export async function projects_route(request: Request, registry: BoardRegistry):
 
   assert(request.method === 'POST', 'a project is only changed by a POST')
 
-  // An order carries every board of a place; the rest name one board each.
   const size_bytes_max =
     pathname === path_sessions_order
       ? board_order_request_size_bytes_max
@@ -95,7 +89,6 @@ export async function projects_route(request: Request, registry: BoardRegistry):
   return remove(id, fields, registry)
 }
 
-// `{"name": "...", "parent": id | null}`, the parent left out for a project at the top.
 function create(fields: Record<string, unknown>, registry: BoardRegistry): Response {
   const name = board_name_given(fields.name, board_name_length_max)
   const parent = fields.parent ?? null
@@ -137,8 +130,6 @@ function rename(id: string, fields: Record<string, unknown>, registry: BoardRegi
   return json_no_store({ project: result.project })
 }
 
-// `{"project": id | null, "boards": [id, ...]}`: list that project's boards, or the boards in
-// none, in this order. The boards named are the ones the caller saw there.
 function order(fields: Record<string, unknown>, registry: BoardRegistry): Response {
   const { project, boards } = fields
 
@@ -166,7 +157,6 @@ function order(fields: Record<string, unknown>, registry: BoardRegistry): Respon
   return json_no_store({ project, boards })
 }
 
-// `{"project": id, "name": "..."}`. The boards stay, in no project.
 function remove(id: string, fields: Record<string, unknown>, registry: BoardRegistry): Response {
   const { name } = fields
 
@@ -186,9 +176,6 @@ function remove(id: string, fields: Record<string, unknown>, registry: BoardRegi
   return json_no_store({ deleted: id })
 }
 
-// `{"project": id, "to": id | null, "from": id | null, "index"?: n}`: file the project, with all
-// it holds, in `to` or at the top, given that it is now in `from`; at place `index` among the
-// projects there when it is given.
 function project_move(
   id: string,
   fields: Record<string, unknown>,
@@ -221,9 +208,6 @@ function project_move(
   return json_no_store({ project: result.project })
 }
 
-// `{"session": id, "project": id | null, "from": id | null, "index"?: n}`: file the board in
-// `project`, given that it is now in `from`; at place `index` among the boards there when it is
-// given, which also rearranges the boards of one place.
 function move(fields: Record<string, unknown>, registry: BoardRegistry): Response {
   const { session, project: to, from, index } = fields
 
@@ -256,7 +240,6 @@ function move(fields: Record<string, unknown>, registry: BoardRegistry): Respons
   return json_no_store({ session, project: result.project })
 }
 
-// A place in a list is counted from 0 at its top, and may be left out.
 function index_valid(value: unknown, count_max: number): value is number | undefined {
   return value === undefined || (Number.isInteger(value) && (value as number) >= 0 &&
     (value as number) <= count_max)

@@ -1,7 +1,3 @@
-// What a page tells the board by itself, without a tap for it: where the person is and what they
-// have read, so that their other devices follow; what they tapped; what a microphone did.
-
-// The commands of agents name each other: the list of all of them is read first.
 import '../../agents/commands'
 import { command_judged, command_start } from '../../agents/command_checks'
 import { pick } from '../../outside/chance'
@@ -18,7 +14,6 @@ import { read_once, type Asked, type Left, type Rule } from './watch'
 
 const path_follow = '/api/follow'
 const path_device_name = '/api/devices/name'
-// A board keeps the drafts typed last, so many of them.
 const drafts_max = 8
 
 type Reads = { all: number; lanes: Record<string, number> }
@@ -30,7 +25,6 @@ const followed = async (world: World) => await read_once(world, path_follow) as 
 
 const at_board: SlotRead = async (world) => {
   const place = (await followed(world))?.place
-  // None is also what stays of a board that was deleted.
   return place === undefined || place.board === null ? unsure : place.board
 }
 const chat_open: SlotRead = async (world) => (await followed(world))?.place?.chat_open ?? unsure
@@ -44,7 +38,6 @@ const draft: SlotRead = async (world, name) => {
   return held?.text ?? ''
 }
 
-// The furthest that was read in each chat, by what the board took. It never goes back.
 const read_furthest = new WeakMap<World, Map<string, number>>()
 const furthest_of = (world: World): Map<string, number> => {
   const all = read_furthest.get(world) ?? new Map<string, number>()
@@ -110,12 +103,10 @@ function named(world: World, { program, json }: Asked): Left[] {
   if (browser === undefined) return []
   const name = `name of the device ${browser.computer.host.name}`
   const kept = clean(json.name)
-  // Half of a character is not kept.
   const value = typeof kept === 'string' ? Buffer.from(kept).toString() : kept
   return [{ name, value, read: devices_name }]
 }
 
-// Whoever asks for it, and in whatever way: the devices are strangers' from then on.
 function removed(world: World, { json }: Asked, all: boolean): Left[] {
   for (const device of [...world.paired]) {
     if (all || device.device_id === json.id) device_given_away(world, device, true)
@@ -129,7 +120,6 @@ export const signal_rules: readonly Rule[] = [
   { path: '/api/devices/forget-one', makes: (world, asked) => removed(world, asked, false) },
 ]
 
-// Each browser has a name of its own for this, made as its first page opens.
 function writer_of({ storage }: Browser, prng: Prng): string {
   const known = storage.get('writer') ?? `w${prng.below(2 ** 32).toString(36).padStart(8, '0')}`
   storage.set('writer', known)
@@ -169,7 +159,6 @@ const followed_on: Step = {
   },
 }
 
-// Pages wait to be told of changes, each on a connection it holds. Nobody waits for them.
 const page_waits: Step = {
   name: 'a page waits to be told of a change', weight: 2,
   run: async (world, prng) => {
@@ -231,11 +220,9 @@ const sound_asked: Step = {
       page, taken: prng.chance(0.1),
       sound: Buffer.alloc(2 * prng.between(50, 10_000), 1).toString('base64'),
     } })
-    // Off until somebody wants it.
     if ((await ask()).status === 404) {
       await world.command(['feature-on', '--name', 'auto_send'])
     }
-    // The page asks again and again for as long as the person talks. Away for a moment, it waits.
     for (let count = prng.between(1, 12); count > 0; count -= 1) {
       const { status } = await ask()
       await settled(world, status === 200 ? 100 : 2000)
@@ -255,8 +242,6 @@ const device_named: Step = {
   },
 }
 
-// `yink unpair`: every device of the person's is a stranger's from then on, until it is paired
-// again.
 const all_removed: Step = {
   name: 'every device is removed', weight: 0.25,
   run: async (world) => {
@@ -268,8 +253,6 @@ const all_removed: Step = {
     await command_judged(world, { name: 'unpair', args, works: false }, child)
     const code = child.ending?.code ?? null
     world.note(`every device is removed: ${code}`)
-    // One that says no may have been asked and not heard the answer. One that was paired meanwhile
-    // may be gone as well.
     for (const gone of [...world.paired]) {
       device_given_away(world, gone, code === 0 && there.has(gone))
     }

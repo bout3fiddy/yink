@@ -1,10 +1,3 @@
-// What the send that happens by itself (`auto_send.ts`) hears. Whatever records, a take or the
-// chat, its microphone is also heard here while the flag is on, and given a tenth of a second at
-// a time to the models on this computer (tools/auto_send.py). While they are away, or where the
-// page's sound does not reach them, the recorder's own loudness still says when the voice rests:
-// then nothing is known of what was asked, and every rest is a patient one. With the flag off
-// nothing is heard at all.
-
 import { board_query } from '../shared/board_session'
 import { levels_per_second } from '../shared/chat_voice'
 import { speech_of } from '../shared/take'
@@ -14,8 +7,6 @@ import { bytes_base64 } from './picture_attach'
 export type Heard = {
   readonly quiet: number
   readonly speaking: boolean
-  // How likely the speaker has finished their turn, heard at their last rest by the model;
-  // null while it is away or has not yet been asked.
   readonly done: number | null
   readonly words: string
 }
@@ -58,8 +49,6 @@ function samples_trim(parts: Int16Array[], samples: number): number {
   return samples
 }
 
-// The microphone's own rate, brought to 16 kHz in the worklet: an iPad's context at 16 kHz
-// gave the models nothing (2026-12-17), so the context keeps the device's rate.
 const processor = `registerProcessor('auto-ear', class extends AudioWorkletProcessor {
   constructor() {
     super()
@@ -80,7 +69,6 @@ const processor = `registerProcessor('auto-ear', class extends AudioWorkletProce
   }
 })`
 
-// The voice by its loudness alone: whether something was said, and how long it has rested.
 export function heard_levels(levels: readonly number[]): Heard | null {
   const last = speech_of(levels, levels_per_second).lastIndexOf(true)
 
@@ -90,8 +78,6 @@ export function heard_levels(levels: readonly number[]): Heard | null {
   return { quiet, speaking: quiet < 0.3, done: null, words: '…' }
 }
 
-// One ear per open chat scope: owns its audio worklets, wake callbacks, loudness buffer and
-// server stream identity. Pausing or closing the scope stops and clears all of them together.
 export class ChatEar implements ScopeEar {
   private loudness: Loudness | null = null
   private said: Answer | null = null
@@ -111,7 +97,6 @@ export class ChatEar implements ScopeEar {
   private stop_timer: () => void = noop
   private readonly wakes = new Set<() => void>()
   private readonly untaps = new Set<() => void>()
-  // One identity per open chat, also over plain http where a browser gives no `randomUUID`.
   private readonly page = crypto.getRandomValues(new Uint32Array(4)).join('-')
 
   constructor(private readonly host: EarHost) {}
@@ -206,7 +191,6 @@ export class ChatEar implements ScopeEar {
     if (this.loudness === null) {
       this.loudness = { levels, from: 0 }
     } else if (this.loudness.levels !== levels) {
-      // Fresh recording: clear earlier loudness and retire any reply from the previous one.
       this.loudness = { levels, from: 0 }
       this.epoch += 1
       this.said = null
@@ -254,7 +238,6 @@ export class ChatEar implements ScopeEar {
 
         this.sound_add(Int16Array.from(data, (v) => Math.max(-1, Math.min(1, v)) * 32767))
       }
-      // Safari runs only what reaches the speaker: a silent path keeps the worklet running.
       const silent = context.createGain()
       silent.gain.value = 0
       context.createMediaStreamSource(stream).connect(node).connect(silent)

@@ -1,6 +1,3 @@
-// An agent's helpers, read from Claude Code's list of the background tasks running (as it
-// printed them, 2.x), and what Home says of an agent while they work.
-
 import { expect, test } from 'bun:test'
 import {
   agent_with_helpers,

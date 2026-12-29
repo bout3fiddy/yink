@@ -1,7 +1,3 @@
-// The board session commands: list the boards, make a new one, rename one. Each board is a
-// whole board of its own; every board command takes --session <id> to work on one of them,
-// and works on the oldest remaining board without it.
-
 import { generation_headers } from '../shared/generation'
 import { assert } from '../shared/assert'
 import {

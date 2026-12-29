@@ -1,9 +1,3 @@
-// A board's picture made narrower, for a page that draws it small (`shared/board_picture.ts`).
-// The picture is decoded, averaged down over the area each new pixel covers, and written again
-// as a PNG. Its colour chunks are copied, so a screenshot in Display P3 is read in P3 as the
-// original is. Any PNG a board keeps can be read: every colour type and bit depth, interlaced
-// or not. A stream that does not decode is refused here, as a browser shows nothing for it.
-
 import { promisify } from 'node:util'
 import { crc32, deflate, deflateSync, inflateSync } from 'node:zlib'
 import { assert } from '../shared/assert'
@@ -18,7 +12,6 @@ type Header = {
   readonly interlaced: boolean
 }
 
-// What a picture shows: 8-bit RGBA, row by row, without the premultiplication a browser does.
 export type Pixels = { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 
 type Parts = {
@@ -32,13 +25,10 @@ type Parts = {
 const png_signature = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
 const png_chunks_max = 4096
 
-// The chunks that say how a picture's numbers are colours. Copied whole, checksum and all.
 const colour_chunk_types = new Set(['iCCP', 'sRGB', 'gAMA', 'cHRM', 'cICP'])
 
-// Samples in a pixel, by colour type: grey, RGB, palette index, grey and alpha, RGBA.
 const channels_of: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
 
-// Adam7: where each pass starts, and how far apart its pixels are, across and down.
 const adam7 = [
   [0, 0, 8, 8],
   [4, 0, 8, 8],
@@ -49,7 +39,6 @@ const adam7 = [
   [0, 1, 1, 2],
 ] as const
 
-// The picture `width` pixels wide, or null when its bytes cannot be read as a PNG.
 export function png_scale(png: Uint8Array, width: number, scale?: Scale): Uint8Array | null {
   assert(Number.isInteger(width) && width >= 1, 'a copy has a width')
   const parts = png_parts(png)
@@ -78,7 +67,6 @@ export function png_scale(png: Uint8Array, width: number, scale?: Scale): Uint8A
   return copy.byteLength <= picture_bytes_max ? copy : null
 }
 
-// What a PNG shows, or null when its bytes cannot be read as one.
 export function png_decode(png: Uint8Array): Pixels | null {
   const parts = png_parts(png)
   const pixels = parts === null ? null : png_pixels(parts)
@@ -117,7 +105,6 @@ function png_header(data: Uint8Array): Header | null {
   return header.width * header.height > picture_pixels_max ? null : header
 }
 
-// The chunks a picture is read from. Each one is in bounds and checks out.
 function png_parts(png: Uint8Array): Parts | null {
   assert(png instanceof Uint8Array, 'a picture is bytes')
 
@@ -175,8 +162,6 @@ type Pass = {
   readonly step: number
 }
 
-// The passes a picture's rows come in, each with how many bytes a row of it takes and how far
-// back its filters look: one pass, or Adam7's seven, less any that hold no pixel.
 function passes_of(header: Header): Pass[] {
   const bits = channels_of[header.colour]! * header.depth
   assert(bits >= 1 && bits <= 64, 'a pixel is up to eight bytes')
@@ -191,7 +176,6 @@ function passes_of(header: Header): Pass[] {
   return held
 }
 
-// The whole picture as 8-bit RGBA, or null when its pixel data is not what its header says.
 function png_pixels(parts: Parts): Pixels | null {
   const { header } = parts
   const passes = passes_of(header)
@@ -226,7 +210,6 @@ function png_pixels(parts: Parts): Pixels | null {
   return at === raw.byteLength ? { width: header.width, height: header.height, rgba } : null
 }
 
-// Puts a row's pixels in their places in the picture: side by side, or `dx` apart in a pass.
 function line_place(line: Uint8Array, width: number, rgba: Uint8Array, to: number, dx: number) {
   assert(to + ((width - 1) * dx + 1) * 4 <= rgba.byteLength, 'a row lies within the picture')
   assert(width * 4 <= line.byteLength, 'the line holds the row')
@@ -241,8 +224,6 @@ function line_place(line: Uint8Array, width: number, rgba: Uint8Array, to: numbe
   }
 }
 
-// The pixel data inflated, or null when it is not a zlib stream or holds more than the
-// picture's rows: a small file is never let grow without bound.
 function inflated(data: Uint8Array, bytes_max: number): Uint8Array | null {
   assert(data.byteLength > 0, 'a picture has pixel data')
   assert(bytes_max >= 2, 'a picture has a row of at least one byte and its filter')
@@ -258,7 +239,6 @@ function inflated(data: Uint8Array, bytes_max: number): Uint8Array | null {
   return raw
 }
 
-// Undoes a row's filter in place, against the row above it as already undone.
 function row_unfilter(filter: number, row: Uint8Array, above: Uint8Array, step: number): boolean {
   assert(row.byteLength === above.byteLength, 'rows of one pass are the same length')
   assert(step >= 1 && step <= 8, 'a filter looks back up to one pixel')
@@ -290,7 +270,6 @@ function paeth(left: number, up: number, corner: number): number {
 
 type Sample = (row: Uint8Array, i: number) => number
 
-// One undone row as RGBA in `line`. False for a palette index the palette does not hold.
 function row_rgba(parts: Parts, row: Uint8Array, width: number, line: Uint8Array): boolean {
   const { depth, colour } = parts.header
   assert(line.byteLength >= width * 4, 'a line holds the row')
@@ -305,7 +284,6 @@ function row_rgba(parts: Parts, row: Uint8Array, width: number, line: Uint8Array
 
   if (colour === 3) return row_palette(parts, row, width, line, sample)
 
-  // A sample as eight bits: the nearest to it, as a browser rounds.
   const level = (v: number) => Math.round((v * 255) / (2 ** depth - 1))
   const alpha = colour === 4 || colour === 6
   const channels = channels_of[colour]!
@@ -351,8 +329,6 @@ function row_palette(
   return true
 }
 
-// The one grey or colour a picture without alpha may name as clear, as samples at its depth.
-// A tRNS chunk of the wrong length is passed over, as libpng passes over it.
 function clear_of(parts: Parts): readonly [number, number, number] | null {
   const { colour } = parts.header
   const data = parts.transparency
@@ -366,7 +342,6 @@ function clear_of(parts: Parts): readonly [number, number, number] | null {
   return colour === 2 && data.byteLength === 6 ? [at(0), at(1), at(2)] : null
 }
 
-// Reads the `i`th sample of a row at a bit depth, as the number it is at that depth.
 function sample_reader(depth: number): Sample {
   assert([1, 2, 4, 8, 16].includes(depth), 'a depth is one PNG allows')
 
@@ -381,9 +356,6 @@ function sample_reader(depth: number): Sample {
   }
 }
 
-// Each new pixel is the average of the old ones under it, weighed by how much of each it
-// covers, with colour weighed by alpha so a clear pixel lends none of its colour. Rows are
-// taken one at a time: only two rows of sums are held, and the copy itself.
 export function pixels_average(pixels: Pixels, width: number, height: number): Pixels {
   assert(width >= 1 && width <= pixels.width, 'a copy is no wider than the picture')
   assert(height >= 1 && height <= pixels.height, 'a copy is no taller than the picture')
@@ -397,7 +369,6 @@ export function pixels_average(pixels: Pixels, width: number, height: number): P
   for (let y = 0; y < pixels.height; y++) {
     const first = down.first[y]!
 
-    // Every old row under the new row `row_at` is in its sums: write it out.
     while (row_at < first) {
       sums_write(sums[0], rgba, row_at * width * 4, area)
       sums = [sums[1], sums[0].fill(0)]
@@ -419,9 +390,6 @@ export function pixels_average(pixels: Pixels, width: number, height: number): P
 
 type Spans = { first: Uint32Array; weight_first: Float64Array; weight_second: Float64Array }
 
-// Which new pixels each old one lies under, as the first and how much of it lies under that
-// one and the next. Lengths are counted in parts of 1/(old × new), so every weight is whole
-// and each new pixel's weights add up to the old length.
 function spans(from: number, to: number): Spans {
   assert(to >= 1 && to <= from, 'a copy is no longer than the picture')
   const first = new Uint32Array(from)
@@ -475,7 +443,6 @@ function row_add(pixels: Pixels, y: number, across: Spans, weight_y: number, sum
   }
 }
 
-// One new row from its sums: alpha is the covered average, colour the alpha-weighed one.
 function sums_write(sums: Float64Array, rgba: Uint8Array, to: number, area: number): void {
   assert(to + sums.length <= rgba.length, 'a row is written within the copy')
   assert(area >= 1, 'each new pixel covers some of the picture')
@@ -503,8 +470,6 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out
 }
 
-// An 8-bit PNG of the pixels: RGB where every pixel is opaque, RGBA otherwise. Each row takes
-// the filter that leaves it smallest, by the usual measure, so a screenshot stays small.
 export function png_encode(pixels: Pixels, colour_chunks: readonly Uint8Array[] = []): Uint8Array {
   const rows = rows_filtered(pixels)
   let row = rows.next()
@@ -516,7 +481,6 @@ export function png_encode(pixels: Pixels, colour_chunks: readonly Uint8Array[] 
   return png_wrap(pixels.width, pixels.height, channels, deflateSync(raw), colour_chunks)
 }
 
-// The same bytes, made between other work: `breathe` is called after every few rows.
 export async function png_encode_apart(
   pixels: Pixels, breathe: () => Promise<void>,
 ): Promise<Uint8Array> {
@@ -538,7 +502,6 @@ const deflated = promisify<Uint8Array, Uint8Array>(deflate)
 
 type Filtered = { readonly channels: 3 | 4; readonly raw: Uint8Array }
 
-// Each row with the filter that suits it, one at a time.
 function* rows_filtered({ width, height, rgba }: Pixels): Generator<number, Filtered> {
   assert(rgba.byteLength === width * height * 4, 'the pixels fill the picture')
   let opaque = true
@@ -566,7 +529,6 @@ function* rows_filtered({ width, height, rgba }: Pixels): Generator<number, Filt
   return { channels, raw }
 }
 
-// Both scalers leave the container, including the unmodified color profile, to the board.
 function png_wrap(
   width: number,
   height: number,
@@ -591,8 +553,6 @@ function png_wrap(
   return Buffer.concat(parts)
 }
 
-// Writes the row into `out` after its filter byte, by whichever filter leaves the smallest
-// sum of bytes read as signed: the measure libpng uses to choose.
 function row_filtered(row: Uint8Array, above: Uint8Array, step: number, out: Uint8Array) {
   assert(row.byteLength === above.byteLength, 'rows of a picture are the same length')
   assert(out.byteLength === row.byteLength + 1, 'a filtered row has room for its filter byte')
@@ -618,8 +578,6 @@ function row_filtered(row: Uint8Array, above: Uint8Array, step: number, out: Uin
   row_filter_apply(filter, out.subarray(1), above, step)
 }
 
-// Applies a filter in place: from the last byte back, so each byte is told from the row as
-// it was before filtering.
 function row_filter_apply(filter: number, row: Uint8Array, above: Uint8Array, step: number) {
   assert(filter >= 0 && filter <= 4, 'a filter is one PNG has')
   assert(row.byteLength === above.byteLength, 'rows of a picture are the same length')

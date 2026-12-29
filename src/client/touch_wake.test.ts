@@ -172,7 +172,6 @@ test('ignores mouse taps, drags, disabled or inert controls, and cancels on hide
     const stop = touch_wake_install(env.doc as unknown as Document, 15)
 
     try {
-      // Mouse tap: never recovered.
       env.pointer('pointerdown', {
         pointerId: 3, pointerType: 'mouse', isPrimary: true, button: 0,
         clientX: 10, clientY: 10, timeStamp: 300, target: button,
@@ -180,7 +179,6 @@ test('ignores mouse taps, drags, disabled or inert controls, and cancels on hide
       env.pointer('pointerup', {
         pointerId: 3, clientX: 10, clientY: 10, timeStamp: 320, target: button,
       })
-      // Drag past tap slop: never recovered.
       env.pointer('pointerdown', {
         pointerId: 4, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 10, clientY: 10, timeStamp: 400, target: button,
@@ -189,7 +187,6 @@ test('ignores mouse taps, drags, disabled or inert controls, and cancels on hide
       env.pointer('pointerup', {
         pointerId: 4, clientX: 40, clientY: 10, timeStamp: 430, target: button,
       })
-      // Disabled or inert: never recovered.
       button.disabled = true
       env.pointer('pointerdown', {
         pointerId: 5, pointerType: 'touch', isPrimary: true, button: 0,
@@ -208,7 +205,6 @@ test('ignores mouse taps, drags, disabled or inert controls, and cancels on hide
         pointerId: 6, clientX: 10, clientY: 10, timeStamp: 620, target: button,
       })
       button.inert = false
-      // Hidden before wait expires: cancelled.
       env.pointer('pointerdown', {
         pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 10, clientY: 10, timeStamp: 700, target: button,
@@ -267,7 +263,6 @@ test('suppresses one late native click after recovery without blocking others', 
     const stop = touch_wake_install(env.doc as unknown as Document, 15, 45)
 
     try {
-      // 1. Late native click on the recovered control is suppressed once.
       env.pointer('pointerdown', {
         pointerId: 10, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 100, target: button,
@@ -280,7 +275,6 @@ test('suppresses one late native click after recovery without blocking others', 
       expect(browser_click(env.doc, button, 1)).toBe(false)
       expect(button.clicks).toBe(1)
 
-      // 2. Click on another control or keyboard click (detail 0) is never suppressed.
       env.pointer('pointerdown', {
         pointerId: 11, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 200, target: button,
@@ -295,12 +289,10 @@ test('suppresses one late native click after recovery without blocking others', 
       expect(browser_click(env.doc, button, 0)).toBe(true)
       expect(button.clicks).toBe(3)
 
-      // 3. After the ghost window expires, a dropped tap never swallows a later click.
       await wait(60)
       expect(browser_click(env.doc, button, 1)).toBe(true)
       expect(button.clicks).toBe(4)
 
-      // 4. Starting a new contact clears prior suppression so a quick follow-up click passes.
       env.pointer('pointerdown', {
         pointerId: 12, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 400, target: button,
@@ -370,14 +362,12 @@ test('recovers quick taps on same or distinct controls without dropping prior ta
     }
 
     try {
-      // 1. Two quick taps on one control with neither click delivered: both recover.
       tap(20, first, 100)
       advance(80)
       tap(21, first, 180)
       advance(260)
       expect(first.clicks).toBe(2)
 
-      // 2. Native click on first control cancels only first, keeping second's pending recovery.
       advance(600)
       tap(22, first, 1000)
       advance(40)
@@ -387,7 +377,6 @@ test('recovers quick taps on same or distinct controls without dropping prior ta
       expect(first.clicks).toBe(3)
       expect(second.clicks).toBe(1)
 
-      // 3. Tap 1 recovers, Tap 1's late click is suppressed while Tap 2 stays pending and wins.
       advance(600)
       tap(24, second, 2000)
       advance(100)
@@ -398,7 +387,6 @@ test('recovers quick taps on same or distinct controls without dropping prior ta
       advance(100)
       expect(second.clicks).toBe(3)
 
-      // 4. More than 8 rapid taps stay bounded at pending_max (8).
       const burst = new MockControl(env.doc)
       for (let i = 0; i < 12; i += 1) tap(30 + i, burst, 3000 + i * 30)
       advance(300)
@@ -437,7 +425,6 @@ test('recovers a tap from touchend alone when pointerup never arrives', async ()
       advance(260)
       expect(button.clicks).toBe(1)
 
-      // Dragging past slop on touchmove does not recover.
       const drag = { identifier: 2, clientX: 40, clientY: 60 }
       touch('touchstart', [drag], [drag], 500)
       touch('touchmove', [{ identifier: 2, clientX: 80, clientY: 60 }], [
@@ -473,7 +460,6 @@ test('a touch outside controls keeps a recovered control’s ghost-click guard',
     }
 
     try {
-      // 1. Touch on a non-Element target (e.g. blank canvas) preserves button's ghost guard.
       recover(40, 100)
       expect(button.clicks).toBe(1)
       env.pointer('pointerdown', {
@@ -483,7 +469,6 @@ test('a touch outside controls keeps a recovered control’s ghost-click guard',
       expect(browser_click(env.doc, button, 1)).toBe(false)
       expect(button.clicks).toBe(1)
 
-      // 2. Touch on a non-control Element or another control also preserves button's ghost guard.
       advance(600)
       recover(42, 1000)
       expect(button.clicks).toBe(2)
@@ -522,7 +507,6 @@ test('a drag or cancelled touch on a recovered control keeps its ghost-click gua
     }
 
     try {
-      // 1. A drag starting on the recovered control does not disarm its ghost-click guard.
       recover(45, 100)
       expect(button.clicks).toBe(1)
       env.pointer('pointerdown', {
@@ -536,7 +520,6 @@ test('a drag or cancelled touch on a recovered control keeps its ghost-click gua
       expect(browser_click(env.doc, button, 1)).toBe(false)
       expect(button.clicks).toBe(1)
 
-      // 2. A cancelled touch on the recovered control also keeps its ghost-click guard.
       advance(600)
       recover(47, 1100)
       expect(button.clicks).toBe(2)
@@ -571,7 +554,6 @@ test('keyboard click keeps pending touch recovery while button_taps cancels it',
     }
 
     try {
-      // 1. Keyboard click (detail 0) leaves the pending touch recovery intact.
       env.pointer('pointerdown', {
         pointerId: 50, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 100, target: button,
@@ -584,7 +566,6 @@ test('keyboard click keeps pending touch recovery while button_taps cancels it',
       advance(260)
       expect(button.clicks).toBe(2)
 
-      // 2. button_taps synthetic button.click() (detail 0) cancels pending recovery once.
       advance(600)
       Object.assign(button, { contains: (n: unknown) => n === button, click: detail_zero_click })
       env.pointer('pointerdown', {
@@ -627,7 +608,6 @@ test('touchend and pointerup for the same tap recover at most once in either ord
     }
 
     try {
-      // 1. iOS order (touchend before pointerup) with dropped click recovers once.
       env.pointer('pointerdown', {
         pointerId: 60, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 100, target: button,
@@ -640,7 +620,6 @@ test('touchend and pointerup for the same tap recover at most once in either ord
       advance(300)
       expect(button.clicks).toBe(1)
 
-      // 2. Native click arriving between touchend and pointerup is not doubled by pointerup.
       advance(600)
       env.pointer('pointerdown', {
         pointerId: 61, pointerType: 'touch', isPrimary: true, button: 0,
@@ -679,7 +658,6 @@ test('a second touch-only tap on a pending control is recovered without losing t
     }
 
     try {
-      // 1. First tap schedules via pointerup + Chrome-order touchend (must stay 1 recovery).
       env.pointer('pointerdown', {
         pointerId: 70, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 100, target: button,
@@ -690,7 +668,6 @@ test('a second touch-only tap on a pending control is recovered without losing t
       })
       touch('touchend', 70, 131)
 
-      // 2. Quick second tap arrives via touchend only while the first is still pending.
       touch('touchstart', 71, 180)
       touch('touchend', 71, 210)
       advance(600)
@@ -729,14 +706,11 @@ test('rapid taps within 25 ms recover separately while opposite-source pairs ded
     }
 
     try {
-      // 1. Two distinct rapid pointer taps within 25 ms each recover.
       pointer_tap(80, 100)
       pointer_tap(81, 110)
       advance(300)
       expect(button.clicks).toBe(2)
 
-      // 2. Two rapid paired pointer+touch taps with unrelated pointerId/touch.identifier
-      //    (as in real Chrome and Safari) still dedupe each pair to one recovery.
       advance(600)
       env.pointer('pointerdown', {
         pointerId: 82, pointerType: 'touch', isPrimary: true, button: 0,
@@ -783,7 +757,6 @@ test('cached Home pointer replay cancels pending recovery while keyboard replay 
     const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
 
     try {
-      // 1. Touch tap held by cached Home and replayed by home_press_give activates once.
       home_press_hold()
       env.pointer('pointerdown', {
         pointerId: 90, pointerType: 'touch', isPrimary: true, button: 0,
@@ -803,7 +776,6 @@ test('cached Home pointer replay cancels pending recovery while keyboard replay 
       advance(300)
       expect(button.clicks).toBe(1)
 
-      // 2. Held keyboard click replayed by home_press_give keeps an unrelated touch recovery.
       advance(600)
       home_press_hold()
       env.pointer('pointerdown', {
@@ -861,7 +833,6 @@ test('cached Home mouse and Pencil replays keep pending touch recovery', () => {
       env.win.dispatchEvent(event)
     }
     try {
-      // Mouse and Pencil clicks held by cached Home keep a separate pending touch recovery.
       for (const [i, type] of (['mouse', 'pen'] as const).entries()) {
         home_press_hold()
         press(92 + i * 2, 'touch', 100 + i * 1000)
@@ -873,7 +844,6 @@ test('cached Home mouse and Pencil replays keep pending touch recovery', () => {
         expect(button.clicks).toBe(i * 2 + 2)
         advance(600)
       }
-      // WebKit touch compatibility click carrying pointerType mouse still cancels recovery.
       home_press_hold()
       press(96, 'touch', 2200)
       click_at({ pointerType: { value: 'mouse' } })
@@ -937,7 +907,6 @@ test('Safari Pencil stylus TouchEvents keep cached Home non-touch marker', () =>
       advance(300)
       expect(button.clicks).toBe(2)
 
-      // A direct finger touchend alongside a stylus still clears the marker and cancels recovery.
       advance(600)
       home_press_hold()
       tap(103, 'touch', 1100)
@@ -993,7 +962,6 @@ test('touch recovery firing during cached Home keeps newer presses and holds lon
       })
     }
     try {
-      // 1. Recovery firing after a newer mouse press keeps the newer press intact.
       home_press_hold()
       tap(201, 'touch', touch_btn, 100)
       tap(202, 'mouse', mouse_btn, 130)
@@ -1008,7 +976,6 @@ test('touch recovery firing during cached Home keeps newer presses and holds lon
       home_press_give()
       expect([touch_btn.clicks, mouse_btn.clicks]).toEqual([0, 1])
 
-      // 2. With no newer press held, a lone recovery firing during cached Home is still held.
       advance(600)
       home_press_hold()
       tap(206, 'touch', touch_btn, 2500)
@@ -1040,7 +1007,6 @@ test('mouse and Pencil clicks keep pending touch recovery and ghost guards intac
     }
 
     try {
-      // 1. Mouse and Pencil clicks leave a pending touch recovery scheduled.
       press(95, 'touch', 100)
       press(96, 'mouse', 140)
       expect(browser_click(env.doc, button, 1)).toBe(true)
@@ -1056,7 +1022,6 @@ test('mouse and Pencil clicks keep pending touch recovery and ghost guards intac
       advance(260)
       expect(button.clicks).toBe(4)
 
-      // 2. Mouse click after recovery passes while keeping the touch ghost-click guard.
       advance(600)
       press(99, 'touch', 2000)
       advance(260)
@@ -1067,7 +1032,6 @@ test('mouse and Pencil clicks keep pending touch recovery and ghost guards intac
       expect(browser_click(env.doc, button, 1)).toBe(false)
       expect(button.clicks).toBe(6)
 
-      // 3. Mouse lift without a click expires on the next turn so ghost suppression holds.
       advance(600)
       press(101, 'touch', 3000)
       advance(260)
@@ -1168,7 +1132,6 @@ test('touch fallback ignores taps beside another pointer and keeps lone cross-id
     }
 
     try {
-      // 1. Finger lift while a mouse button is held down is not a lone tap.
       env.pointer('pointerdown', {
         pointerId: 120, pointerType: 'mouse', isPrimary: true, button: 0,
         clientX: 200, clientY: 200, timeStamp: 50, target: new EventTarget(),
@@ -1188,7 +1151,6 @@ test('touch fallback ignores taps beside another pointer and keeps lone cross-id
         pointerId: 120, clientX: 200, clientY: 200, timeStamp: 420, target: new EventTarget(),
       })
 
-      // 2. Touch-only finger press interrupted mid-touch by a mouse press is not a lone tap.
       touch('touchstart', 0, 500)
       env.pointer('pointerdown', {
         pointerId: 122, pointerType: 'mouse', isPrimary: true, button: 0,
@@ -1201,7 +1163,6 @@ test('touch fallback ignores taps beside another pointer and keeps lone cross-id
       advance(260)
       expect(button.clicks).toBe(0)
 
-      // 3. Lone touch with unrelated pointerId/touch.identifier still recovers via fallback.
       env.pointer('pointerdown', {
         pointerId: 125, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 900, target: button,
@@ -1259,7 +1220,6 @@ test('a touch interrupted by hiding the page or pagehide never recovers after re
     }
 
     try {
-      // 1. Visibility change to hidden clears the fallback's active touch.
       touch('touchstart', 7, 100)
       env.doc.visibilityState = 'hidden'
       env.doc.dispatchEvent(new Event('visibilitychange'))
@@ -1269,7 +1229,6 @@ test('a touch interrupted by hiding the page or pagehide never recovers after re
       advance(300)
       expect(button.clicks).toBe(0)
 
-      // 2. pagehide also clears the fallback's active touch.
       touch('touchstart', 8, 500)
       env.win.dispatchEvent(new Event('pagehide'))
       touch('touchend', 8, 540)
@@ -1311,7 +1270,6 @@ test('a follow-up tap passes its own click while still blocking an earlier ghost
     }
 
     try {
-      // 1. Tap 1 recovers; tap 2 passes its own click; tap 1's late ghost click is still blocked.
       pointer_tap(130, 100)
       advance(280)
       expect(button.clicks).toBe(1)
@@ -1322,7 +1280,6 @@ test('a follow-up tap passes its own click while still blocking an earlier ghost
       advance(600)
       expect(button.clicks).toBe(2)
 
-      // 2. Touch-only follow-up tap also passes its own click while keeping tap 1's ghost guard.
       touch_tap(132, 1100)
       advance(280)
       expect(button.clicks).toBe(3)
@@ -1366,7 +1323,6 @@ test('a delayed pointerup after touchend recovery does not recover the same tap 
       advance(250)
       expect(button.clicks).toBe(1)
 
-      // Matching pointerup arrives after the recovery timer fired; it must still dedupe.
       env.pointer('pointerup', {
         pointerId: 140, clientX: 41, clientY: 61, timeStamp: 141, target: button,
       })
@@ -1422,7 +1378,6 @@ test('recovers a chrome button click when WebKit lets a tap fall through to the 
     const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
 
     try {
-      // Tap falls through to canvas at (340, 70), inside chat_button's box -> recovers.
       env.pointer('pointerdown', {
         pointerId: 160, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 340, clientY: 70, timeStamp: 100, target: canvas_bg,
@@ -1433,7 +1388,6 @@ test('recovers a chrome button click when WebKit lets a tap fall through to the 
       advance(260)
       expect(chat_button.clicks).toBe(1)
 
-      // Tap outside button box on canvas -> does not click chat_button.
       env.pointer('pointerdown', {
         pointerId: 161, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 150, clientY: 70, timeStamp: 500, target: canvas_bg,
@@ -1444,7 +1398,6 @@ test('recovers a chrome button click when WebKit lets a tap fall through to the 
       advance(260)
       expect(chat_button.clicks).toBe(1)
 
-      // While a covering dialog/drawer/sheet is open -> does not click through.
       covered = true
       env.pointer('pointerdown', {
         pointerId: 162, pointerType: 'touch', isPrimary: true, button: 0,
@@ -1489,14 +1442,12 @@ test('disjoint rapid taps across pointer and touch fallback paths each recover',
     }
 
     try {
-      // 1. Pointer-only tap [100, 110] followed by touch-only tap [115, 125] both recover.
       pointer_tap(170, 100, 110)
       touch('touchstart', 1, 115)
       touch('touchend', 1, 125)
       advance(300)
       expect(button.clicks).toBe(2)
 
-      // 2. Touch-only tap [1000, 1010] followed by pointer-only tap [1015, 1025] both recover.
       advance(600)
       touch('touchstart', 2, 1000)
       touch('touchend', 2, 1010)
@@ -1504,7 +1455,6 @@ test('disjoint rapid taps across pointer and touch fallback paths each recover',
       advance(300)
       expect(button.clicks).toBe(4)
 
-      // 3. Out-of-order arrival: later tap [2015, 2025] lifts before delayed earlier [2000, 2010].
       advance(600)
       touch('touchstart', 3, 2015)
       touch('touchend', 3, 2025)
@@ -1543,7 +1493,6 @@ test('a pointer lift delayed past the ghost window still deduplicates one physic
       touch('touchstart', 1, 1000)
       touch('touchend', 1, 1040)
 
-      // Advance past wait_ms + ghost_ms (750 ms) before the stalled pointerup arrives.
       advance(800)
       expect(button.clicks).toBe(1)
       env.pointer('pointerup', {
@@ -1552,7 +1501,6 @@ test('a pointer lift delayed past the ghost window still deduplicates one physic
       advance(300)
       expect(button.clicks).toBe(1)
 
-      // A later distinct tap still recovers cleanly.
       env.pointer('pointerdown', {
         pointerId: 181, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 2000, target: button,
@@ -1615,13 +1563,10 @@ test('docked rail allows chrome fall-through outside its box while scrim and mod
         advance(260)
       }
       try {
-        // Docked rail leaves Chat at x=340 uncovered -> recovers.
         tap(190, 340, 100)
         expect(chat.clicks).toBe(1)
-        // Control inside the docked rail's box (x=100) is covered -> blocked.
         tap(191, 100, 500)
         expect(covered_btn.clicks).toBe(0)
-        // Overlay scrim or open modal dialog blocks recovery even outside the rail box.
         modal_or_scrim = rail as unknown as Element
         tap(192, 340, 900)
         expect(chat.clicks).toBe(1)
@@ -1684,12 +1629,10 @@ test(
       advance(260)
     }
     try {
-      // Touchend-only and pointer taps on headline outside the open drawer recover.
       touch_tap(200, 94, 100)
       expect(headline_btn.clicks).toBe(1)
       pointer_tap(201, 94, 700)
       expect(headline_btn.clicks).toBe(2)
-      // Touchend-only and pointer taps inside the drawer box stay blocked.
       touch_tap(202, 742, 1300)
       pointer_tap(203, 742, 1900)
       expect(covered_btn.clicks).toBe(0)
@@ -1724,7 +1667,6 @@ test('touch fallback ignores taps beside a Pencil held or pressed on a video', (
       })
     }
     try {
-      // 1. Pencil held on a video before and during the finger tap blocks recovery.
       pen('pointerdown', 200, 100)
       touch('touchstart', 1, 120)
       touch('touchend', 1, 140)
@@ -1732,7 +1674,6 @@ test('touch fallback ignores taps beside a Pencil held or pressed on a video', (
       expect(button.clicks).toBe(0)
       pen('pointerup', 200, 160)
 
-      // 2. Pencil press + lift on a video mid-finger-touch also blocks recovery.
       touch('touchstart', 2, 500)
       pen('pointerdown', 201, 510)
       pen('pointerup', 201, 520)
@@ -1740,7 +1681,6 @@ test('touch fallback ignores taps beside a Pencil held or pressed on a video', (
       advance(300)
       expect(button.clicks).toBe(0)
 
-      // 3. Once the Pencil is gone, a lone finger tap recovers normally.
       touch('touchstart', 3, 900)
       touch('touchend', 3, 920)
       advance(300)
@@ -1770,7 +1710,6 @@ test('a touch interrupted by top-level window blur never recovers on a late touc
     }
 
     try {
-      // 1. Touch with pointerdown reset by top-level window blur does not recover on touchend.
       env.pointer('pointerdown', {
         pointerId: 210, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 100, target: button,
@@ -1781,14 +1720,12 @@ test('a touch interrupted by top-level window blur never recovers on a late touc
       advance(300)
       expect(button.clicks).toBe(0)
 
-      // 2. Touch-only fallback contact without pointerdown also clears on top-level window blur.
       touch('touchstart', 2, 500)
       env.win.dispatchEvent(new Event('blur'))
       touch('touchend', 2, 540)
       advance(300)
       expect(button.clicks).toBe(0)
 
-      // 3. A fresh tap after focus returns still recovers normally.
       touch('touchstart', 3, 900)
       touch('touchend', 3, 930)
       advance(300)
@@ -1818,7 +1755,6 @@ test('a touch drag reported only by pointermove never recovers on touchend', () 
     }
 
     try {
-      // 1. touchend without pointerup after pointermove-only drag away and back.
       env.pointer('pointerdown', {
         pointerId: 220, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 100, target: button,
@@ -1832,7 +1768,6 @@ test('a touch drag reported only by pointermove never recovers on touchend', () 
         pointerId: 220, clientX: 41, clientY: 60, timeStamp: 145, target: button,
       })
 
-      // 2. pointerup before touchend after pointermove-only drag away and back.
       env.pointer('pointerdown', {
         pointerId: 221, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 40, clientY: 60, timeStamp: 600, target: button,
@@ -1846,7 +1781,6 @@ test('a touch drag reported only by pointermove never recovers on touchend', () 
       advance(300)
       expect(button.clicks).toBe(0)
 
-      // 3. A clean tap afterward still recovers.
       touch('touchstart', 3, 40, 1200)
       touch('touchend', 3, 40, 1240)
       advance(300)
@@ -1888,13 +1822,11 @@ test('touchend recovers chrome fall-through and deduplicates against pointerup',
     }
 
     try {
-      // 1. touchend alone on a canvas fall-through recovers the chrome button.
       touch('touchstart', 1, 100)
       touch('touchend', 1, 130)
       advance(300)
       expect(chat.clicks).toBe(1)
 
-      // 2. pointerup + touchend for one fall-through tap deduplicate to a single click.
       env.pointer('pointerdown', {
         pointerId: 230, pointerType: 'touch', isPrimary: true, button: 0,
         clientX: 340, clientY: 70, timeStamp: 1000, target: canvas,
@@ -1924,7 +1856,6 @@ test('resets drifted root viewport on focusout, dialog/video close, and visualVi
     const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
 
     try {
-      // 1. Blurring an editable field snaps root scroll immediately and again after settle.
       const out = new Event('focusout')
       Object.defineProperty(out, 'target', { value: field, configurable: true })
       env.doc.dispatchEvent(out)
@@ -1932,19 +1863,16 @@ test('resets drifted root viewport on focusout, dialog/video close, and visualVi
       advance(360)
       expect(env.scrolled.length).toBe(2)
 
-      // 2. Dialog close and webkitendfullscreen snap root scroll back to (0, 0).
       env.doc.dispatchEvent(new Event('close'))
       expect(env.scrolled.length).toBe(3)
       env.doc.dispatchEvent(new Event('webkitendfullscreen'))
       expect(env.scrolled.length).toBe(4)
 
-      // 3. visualViewport scroll with keyboard open does NOT fight the keyboard.
       view.height = 500
       view.offsetTop = 64
       view.dispatchEvent(new Event('scroll'))
       expect(env.scrolled.length).toBe(4)
 
-      // 4. Once keyboard closes with leftover offsetTop, visualViewport resize snaps to (0, 0).
       view.height = 844
       view.offsetTop = 64
       view.dispatchEvent(new Event('resize'))
@@ -1965,12 +1893,10 @@ test('viewport repair does not fight an upward-shifted iOS keyboard', () => {
     const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
 
     try {
-      // iPhone geometry: offsetTop + height === innerHeight makes keyboard_covered_px() === 0.
       view.dispatchEvent(new Event('scroll'))
       view.dispatchEvent(new Event('resize'))
       expect(env.scrolled.length).toBe(0)
 
-      // Overscroll and zoomed upward-shifted keyboard also keep viewport repair quiet.
       view.offsetTop = 305
       view.dispatchEvent(new Event('scroll'))
       view.scale = 2
@@ -1979,13 +1905,11 @@ test('viewport repair does not fight an upward-shifted iOS keyboard', () => {
       view.dispatchEvent(new Event('scroll'))
       expect(env.scrolled.length).toBe(0)
 
-      // Settle timer after a close event does not fight an open upward-shifted keyboard.
       env.doc.dispatchEvent(new Event('close'))
       expect(env.scrolled.length).toBe(1)
       advance(360)
       expect(env.scrolled.length).toBe(1)
 
-      // Once dismissed with leftover offsetTop, visualViewport resize snaps back to (0, 0).
       view.scale = 1
       view.height = 844
       view.offsetTop = 64

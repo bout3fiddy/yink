@@ -1,6 +1,3 @@
-// Goal: a stop that stands for its script's hidden shape comes and goes with the shape under it.
-// Method: step what stands through a start, new words, a stop, and a start again mid-way.
-
 import { expect, test } from 'bun:test'
 import { revision_change } from './sketch_run'
 import {
@@ -20,7 +17,6 @@ test('a standing stop comes, keeps its words as it goes, and can come again', ()
   const coming = standing_next(none, new Map([['a', 'Stop']]))
   expect(coming).toEqual(stand('Stop', 'coming'))
 
-  // New words do not start it coming again, and nothing new leaves the very same object.
   expect(standing_next(coming, new Map([['a', 'Bar 2']]))).toEqual(stand('Bar 2', 'coming'))
   const there = stand('Bar 2', 'there')
   expect(standing_next(there, new Map([['a', 'Bar 3']]))).toEqual(stand('Bar 3', 'there'))
@@ -93,7 +89,6 @@ test('a script edit that reaches into a locked group changes nothing at all', ()
   expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
 
-// tldraw removes a group with all it holds, locked or not: the edit asks after each of them.
 test('a script edit that removes a group holding a locked shape changes nothing at all', () => {
   const shape = (id: string, parentId: string, isLocked: boolean) => {
     return { id, type: 'geo', parentId, isLocked, x: 0, props: {}, meta: {} }
@@ -120,7 +115,6 @@ test('a script edit that removes a group holding a locked shape changes nothing 
   expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
 
-// A group is moved with all it holds, so a locked child cannot be reached by moving its group.
 test('a script edit that moves a group holding a locked shape changes nothing at all', () => {
   const shape = (id: string, parentId: string, isLocked: boolean) => {
     return { id, type: 'geo', parentId, isLocked, x: 0, props: {}, meta: {} }
@@ -151,8 +145,6 @@ test('a script edit that moves a group holding a locked shape changes nothing at
   expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
 
-// tldraw deletes a binding with its target shape: removing an unlocked target cannot detach a
-// locked arrow (#183).
 test('a script edit that removes a locked arrow target changes nothing at all', () => {
   const shape = (id: string, isLocked: boolean) => {
     return { id, type: 'geo', isLocked, x: 0, props: {}, meta: {} }
@@ -179,7 +171,6 @@ test('a script edit that removes a locked arrow target changes nothing at all', 
   expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
 
-// A script sees only the page in view, and changes nothing on another, though it knows its ids.
 test('a script edit that reaches a shape on another page changes nothing at all', () => {
   const shape = (id: string, parentId: string) => {
     return { id, type: 'geo', parentId, isLocked: false, x: 0, props: {}, meta: {} }
@@ -205,7 +196,6 @@ test('a script edit that reaches a shape on another page changes nothing at all'
   expect(edit_apply(editor as never, { ...removed, add: [] })).toEqual(refused)
 })
 
-// The bound is on how many shapes a run labels, not on how often it changes a label.
 test('a script with all its labels shown can still change them', () => {
   const labels = new Map<string, string>()
   for (let n = 0; n < 64; n += 1) labels.set(`shape:${n}`, 'before')

@@ -1,7 +1,3 @@
-// A request with one or two things in it changed, at any depth: another value, one of another
-// request, one that is a little over what is allowed, nothing at all, or the same thing twice.
-// The limits are all those Yink's own source names, whatever each is for.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { odd_value } from '../../world/words'
@@ -9,7 +5,6 @@ import { json_of, type Recorded, type World } from '../../world/world'
 import { limits_named } from './source_limits'
 
 export type Holder = Record<string, unknown>
-// Something in a request: what holds it, and under which name.
 export type Place = { readonly holder: Holder; readonly name: string }
 
 const places_max = 5000
@@ -19,7 +14,6 @@ const list_max = 3000
 const inside = (value: unknown): value is Holder =>
   typeof value === 'object' && value !== null
 
-// Whole ones only: a request says how long, how many or how much.
 export const limits: readonly number[] = [...limits_named().keys()]
   .filter((one) => Number.isInteger(one) && one > 0).sort((a, b) => a - b)
 
@@ -37,7 +31,6 @@ export function places(json: Holder): Place[] {
   return found
 }
 
-// At the edge of what some limit allows, or just over it.
 function at_limit(prng: Prng, value: unknown): unknown {
   const under = (most: number) => pick(prng, limits.filter((one) => one <= most))
   if (typeof value === 'number') return pick(prng, limits) * pick(prng, [1, -1]) + prng.below(2)
@@ -57,7 +50,6 @@ function at_limit(prng: Prng, value: unknown): unknown {
   return words.repeat(Math.ceil(length / words.length)).slice(0, length)
 }
 
-// What another request says under the same name, at any depth.
 function of_another(world: World, prng: Prng, name: string): unknown {
   const json = json_of(pick(prng, world.asked).body)
   const there = json === null ? [] : places(json).filter((one) => one.name === name)
@@ -78,7 +70,6 @@ export function gone({ holder, name }: Place): void {
   else delete holder[name]
 }
 
-// A small step from a value that was right: one more or less, the other of two, one letter.
 function beside(prng: Prng, value: unknown): unknown {
   if (typeof value === 'number') return value + pick(prng, [1, -1, 0.5, value, -2 * value])
   if (typeof value === 'boolean') return !value
@@ -102,7 +93,6 @@ const turns: readonly (readonly [Turn, number])[] = [
   }, 2.5],
 ]
 
-// Every level of depth has its chance, and so has every single thing.
 export function place_some(json: Holder, prng: Prng): Place | null {
   const all = places(json)
   if (all.length === 0) return null
@@ -110,7 +100,6 @@ export function place_some(json: Holder, prng: Prng): Place | null {
   return pick(prng, Object.keys(json).map((name) => ({ holder: json, name })))
 }
 
-// Null when there is nothing in it to change.
 export function body_altered(world: World, prng: Prng, asked: Recorded): Recorded | null {
   const json = json_of(asked.body)
   if (json === null || Object.keys(json).length === 0) return null

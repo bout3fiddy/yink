@@ -9,8 +9,6 @@ type Canvas = Awaited<ReturnType<typeof canvas_editor>>
 const ink_selector =
   '.surface .tl-shape[data-shape-type="draw"]:not([data-shape-id^="shape:scene-"])'
 
-// One continuous flourish, then the downstrokes, arch and dots of “hi!”. The long version
-// crosses the pinned draw tool's 600-point split; that is still only one pen contact.
 function handwriting(split: boolean): readonly (readonly Point[])[] {
   const flourish = Array.from({ length: split ? 612 : 44 }, (_, i): Point => [
     280 + (i % 120 < 60 ? i % 60 : 60 - (i % 60)) * 3,
@@ -44,9 +42,6 @@ function handwriting(split: boolean): readonly (readonly Point[])[] {
   ]
 }
 
-// The SDK starts a new record at the last point of the previous one. Restore
-// each local origin before comparing, including the pressure at the join.
-// A missing sample after point 600 can still leave two complete records.
 export function check_split(ink: TLDrawShape[], stroke: readonly Point[]) {
   const [first, second] = ink.map((shape) => {
     expect(shape.rotation).toBe(0)
@@ -55,7 +50,6 @@ export function check_split(ink: TLDrawShape[], stroke: readonly Point[]) {
   })
   expect(ink).toHaveLength(2)
   expect(first!.at(-1)).toEqual(second![0])
-  // The tool scales the pen force by 1.25, rounding to hundredths before packing it.
   const expected = stroke.map(([x, y], i) => [x, y, [50, 63, 75][i % 3]])
   expect(first!.concat(second!.slice(1))).toEqual(expected)
 }
@@ -72,7 +66,6 @@ export async function write_word(
 
     for (let i = 0; i <= points.length; i++) {
 
-      // A resting hand joins an already moving Pencil, then lifts before the final dot.
       if (palm && index === 0 && i === 12) {
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchStart',
@@ -109,7 +102,6 @@ async function finger(page: Page, name: string) {
   return {
     tap: () => page.touchscreen.tap(x, y),
 
-    // A fingertip centred inside the icon, but with a contact patch near the left edge.
     broad: async (cdp: CDPSession) => {
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
@@ -124,8 +116,6 @@ function records(editor: Editor) {
   return editor.getCurrentPageShapesSorted().filter((s) => !s.id.startsWith('shape:scene-'))
 }
 
-// Capture immutable pre-Undo records at finger-down, not by pausing the input generator
-// between pen-up and the tap. No editor reads or callbacks on pen moves.
 function observe(editor: Canvas) {
   return editor.evaluateHandle((e) => {
     const probe = { contacts: [] as number[], ink: [] as TLDrawShape[], stops: 0, target: '' }
@@ -154,7 +144,6 @@ function observe(editor: Canvas) {
             .getCurrentPageShapesSorted()
             .filter((s) => !s.id.startsWith('shape:scene-')) as TLDrawShape[]
 
-          // Diagnostic only: verify the actual pinned tool made one start mark per contact.
           type HistoryProbe = { debug(): { undos: TLHistoryEntry<TLRecord>[] } }
           const history = e['history'] as unknown as HistoryProbe
           probe.stops = history
@@ -227,7 +216,6 @@ async function first_undo(page: Page, local: Canvas, mode: Schedule) {
   try {
     if (mode === 'missed pen-up') {
 
-      // Fault injection: Chromium releases the tip, but the draw tool misses its terminal event.
       await page.evaluate(() => {
         window.addEventListener('pointerup', (e) => e.stopPropagation(), {
           capture: true,
@@ -253,7 +241,7 @@ async function first_undo(page: Page, local: Canvas, mode: Schedule) {
     }
 
     for (const [i, points] of word.entries()) {
-      if (!tab && !i) continue // Checked across both records above.
+      if (!tab && !i) continue
 
       const record = ink[i + (tab ? 0 : 1)]!
       const [x, y] = points[0]!
@@ -291,12 +279,9 @@ export async function handwriting_history(page: Page, peer: Page, url: string, m
   try {
     expect(await local.evaluate((e) => e.getInstanceState().isPenMode)).toBe(true)
     const { ink, stops } = await first_undo(page, local, mode)
-    // The board answers with points, as an agent reads them; the screens are read the same.
     const plain = ink.map(record_plain)
     const shown = async (e: typeof local) => (await e.evaluate(records)).map(record_plain)
     const saved = (n: number) => plain.slice(0, n === 0 ? 0 : n + ink.length - stops)
-    // Read the room and both screens soon after each tap, then back off if
-    // the edit takes longer. Playwright consumes the list for each poll.
     const after_tap = () => ({ intervals: [24, 48, 100, 250, 500, 1000] })
     const check = (n: number) =>
       Promise.all([
@@ -332,8 +317,6 @@ export async function handwriting_history(page: Page, peer: Page, url: string, m
       await redo.tap()
       await prefix(i)
     }
-
-    // No sync or paint barrier between taps. The room may send a single network patch.
 
     for (let i = 0; i < 3; i++) await undo.tap()
 

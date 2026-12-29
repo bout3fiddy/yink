@@ -11,8 +11,6 @@ import {
 
 test.use({ trace: 'off' })
 
-// Someone at the words the moment the shapes are attached. The button took the keyboard back a
-// frame later, and what they did next with the attachment left them without it.
 function write_once_attached() {
   const button = document.querySelector('button.chat__add')!
   new MutationObserver((_, seen) => {
@@ -22,8 +20,6 @@ function write_once_attached() {
   }).observe(button, { attributes: true })
 }
 
-// Behavioral regression, also runnable against the old one-tap toggle. The same two touches
-// must never attach again, even though the same shape is still selected on the canvas.
 test('a second tap at Remove cannot share the selection with the next note', async ({
   browser,
 }) => {

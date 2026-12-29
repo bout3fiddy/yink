@@ -1,5 +1,3 @@
-// Run the shipped worker in isolation. The page answers only a requested piece.
-// Control the header deadline so that a late page and a cancelled pull can be replayed.
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { expect, test } from 'bun:test'
@@ -130,7 +128,6 @@ test('cancelling while a stream pull waits sends one stop and ignores late repli
   expect(page.state()).toEqual({ closed: 1, fetched: 0, waiting: false })
 })
 
-// A board's page is framed by none (http_gate.ts). Once kept, the worker serves it itself.
 test('the app page kept on the device keeps the server guard on it', async () => {
   const kept = new Map<string, Response>()
   const cache = {

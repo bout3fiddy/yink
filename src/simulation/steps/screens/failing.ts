@@ -1,8 +1,3 @@
-// Each thing on the screen that sends something is pressed, and what it sends goes wrong once: it
-// is lost, its answer is lost, it is refused, or it takes long. Then the page says so, or shows
-// what the board has, which is what a page opened now shows; and the next press works. Where a
-// press opens a field, something is written in it and sent, and those words are not lost either.
-
 import { pick } from '../../outside/chance'
 import { Hand } from '../../screen/hand'
 import { Keys } from '../../screen/keys'
@@ -44,16 +39,12 @@ const faults: Readonly<Record<string, Fault>> = {
     return send()
   },
 }
-// Whether it was done is not told by these.
 const unsure = /^is answered/
 
-// Words that tell somebody that a thing did not work, or not yet.
 const told_so = new RegExp('\\b(not|cannot|can’t|couldn’t|didn’t|failed?|fails|lost|offline|' +
   'again|error|wrong|unable|no answer|waiting|unsent|retry|busy|problem|yet|later|trouble)\\b',
   'gi')
 export const says = (text: string) => text.match(told_so)?.length ?? 0
-// The parts of a page that say so, or say something in a whole sentence, as that there are as many
-// as there can be. One may take the place of another.
 const sentence = /^[A-Z]\S*( \S+){3,}\.$/
 const troubles = (page: Page): ReadonlySet<string> => {
   const all = new Set<string>()
@@ -64,7 +55,6 @@ const troubles = (page: Page): ReadonlySet<string> => {
   look(shown_read(page).root)
   return all
 }
-// It may say it in the same words as the last time, which stood there still.
 const failed_already = (words: string) => sentence.test(words) &&
   /\b(not|couldn’t|cannot|can’t|again)\b/i.test(words)
 const says_more = (page: Page, before: ReadonlySet<string>): boolean =>
@@ -72,8 +62,6 @@ const says_more = (page: Page, before: ReadonlySet<string>): boolean =>
 
 type Sent = { readonly method: string; readonly path: string }
 
-// What several things send alike is sent whatever is pressed: that a page tells where somebody is,
-// or that they did something, nobody waits for.
 const alike_max = 2
 const senders = new WeakMap<World, Map<string, Set<string>>>()
 function sent_by(world: World, path: string, label: string): boolean {
@@ -84,7 +72,6 @@ function sent_by(world: World, path: string, label: string): boolean {
   return labels.size <= alike_max
 }
 
-// What a page tells of itself, and nobody waits for.
 const beside = /\/(telemetry|follow|autosend|features)\b/
 
 const known_quiet = new WeakMap<World, Set<string>>()
@@ -94,13 +81,11 @@ const quiet_of = (world: World): Set<string> => {
   return known
 }
 
-// One page and what was tried there.
 class Tries {
   readonly hand: Hand
   readonly tried = new Set<string>()
   sends = 0
   looks = 0
-  // What was there before the last press. What came with it is tried first.
   before: ReadonlySet<Element> = new Set()
 
   constructor(readonly world: World, readonly prng: Prng, readonly page: Page) {
@@ -125,13 +110,11 @@ class Tries {
     return pick(this.prng, some.length > 0 ? some : fresh)
   }
 
-  // A field that stands on the page by itself.
   field_next(): Element | null {
     const all = this.hand.writables().filter((one) => !this.tried.has(unmarked(one)))
     return all.length === 0 ? null : pick(this.prng, all)
   }
 
-  // The field that is ready to be written in, when a press opened one.
   field(): Element | null {
     const { document } = this.hand
     return this.hand.writables().find((one) => one === document.activeElement) ?? null
@@ -139,7 +122,6 @@ class Tries {
 
   press = (one: Element) => this.hand.press(one, this.page.device.touch ? 'touch' : 'mouse')
 
-  // Does it with everything it sends going wrong. Gives what that was.
   async failed(one: Element, fault: Fault, act: () => Promise<unknown>): Promise<Sent[]> {
     const { world, page } = this
     const sent: Sent[] = []
@@ -163,7 +145,6 @@ class Tries {
   }
 }
 
-// Where the page shows something else than one opened now, and says nothing of it.
 export async function unlike(
   it: { readonly world: World; readonly page: Page; readonly gone: boolean },
 ): Promise<string[]> {
@@ -210,7 +191,6 @@ async function control_failed(it: Tries, one: Element): Promise<void> {
   if (it.gone || says_more(page, told)) return
   if (after === before && !unsure.test(how) || it.looks >= looks_max) return
   it.looks += 1
-  // What was so before is not of this press.
   const [apart] = await unlike(it)
   if (apart === undefined || it.gone) return
   if (says_more(page, told)) return
@@ -219,14 +199,12 @@ async function control_failed(it: Tries, one: Element): Promise<void> {
   `${sent.map(({ method, path }) => `${method} ${path}`).join('\n')}\n${apart}`)
 }
 
-// Whether some words stand on the page, also in a field.
 const stands = (hand: Hand, words: string): boolean => {
   const fields = [...hand.document.querySelectorAll('input,textarea')]
   return (hand.document.body.textContent ?? '').includes(words) ||
     fields.some((one) => (one as HTMLInputElement).value.includes(words))
 }
 
-// Something is written where a press opened a field, and sent by the key that ends a line.
 async function field_failed(it: Tries, field: Element, label: string): Promise<void> {
   const { world, prng, page, hand } = it
   const words = `so ${prng.below(1e6).toString(36)}`
@@ -255,7 +233,6 @@ async function field_failed(it: Tries, field: Element, label: string): Promise<v
     'kept, as what sent it went wrong. It is gone from the page, which says nothing of it.',
   `${waited.map(({ method, path }) => `${method} ${path}`).join('\n')}, which ${how}`)
 }
-// Whether anything comes of a press.
 export async function does_something(
   { world, page, hand }: { world: World; page: Page; hand: Hand }, one: Element,
   press: () => Promise<unknown>,
@@ -267,7 +244,6 @@ export async function does_something(
     shown_read(page).text !== before || !hand.pressables().includes(one), seen_ms_max)
 }
 
-// Pressed again, with nothing wrong, it sends once more, or was done after all.
 async function again_works(it: Tries, one: Element): Promise<void> {
   const { world, page, hand } = it
   if (it.gone || !hand.pressables().includes(one)) return
@@ -284,7 +260,6 @@ async function again_works(it: Tries, one: Element): Promise<void> {
 
 async function all_failed(it: Tries): Promise<void> {
   const { world, prng, hand } = it
-  // What is wrong already is told elsewhere.
   if ((await unlike(it)).length > 0) return
   for (let count = 0; count < presses_max && it.sends < sends_max && !it.gone; count += 1) {
     const one = it.next()

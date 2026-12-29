@@ -1,9 +1,3 @@
-// A recording waits with its chat until it is sent. As Nanda asked on 2026-12-16: paused, then
-// the chat or a sheet closed, another agent's chat turned to, or the app put away, it is still
-// there, and going on adds to the same recording.
-//
-// Run: bun run build && npx playwright test tests/voice_kept.e2e.ts
-
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -31,15 +25,12 @@ const row = (page: Page) => page.locator('.chat__take:not(.chat__take--picture)'
 const loud = (page: Page) => page.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
 const press = (page: Page, name: string) => page.getByRole('button', { name }).click()
 
-// A make-believe microphone with someone speaking into it. A page opened afresh needs another.
 async function speaker(page: Page) {
   await microphone_fake(page)
-  // WebKit may drop an object nobody holds, and the make-believe microphone set on it.
   await page.evaluate(() => Object.assign(window, { devices_held: navigator.mediaDevices }))
   await say(page, true)
 }
 
-// Speaks for a while from the button named, then pauses.
 async function said(page: Page, start: string) {
   const before = await loud(page).count()
   await press(page, start)
@@ -55,7 +46,6 @@ async function waits(page: Page) {
   await expect(page.getByRole('button', { name: 'Continue recording' })).toBeEnabled()
 }
 
-// The seconds of sound in a saved recording, read through to its end.
 function seconds_of(file: string) {
   const args = ['-v', 'error', '-i', file, '-ac', '1', '-ar', '8000', '-f', 'u8', '-']
   return execFileSync(ffmpeg, args).length / 8000
@@ -77,7 +67,6 @@ test('a paused recording outlives the chat and the page, and is gone on with', a
     await waits(ipad)
     expect(await loud(ipad).count()).toBe(bars)
 
-    // The app ended and opened again.
     await ipad.reload()
     await chat_open(ipad)
     await speaker(ipad)
@@ -88,7 +77,6 @@ test('a paused recording outlives the chat and the page, and is gone on with', a
     await expect(row(ipad).locator('.chat__wave b')).toHaveCount(1)
     await shot_checked(ipad, 'gone-on.png')
 
-    // Closed while still recording: what was said until then is kept.
     await press(ipad, 'Continue recording')
     await ipad.waitForTimeout(spoken_ms)
     await chat_button(ipad).click()
@@ -104,7 +92,6 @@ test('a paused recording outlives the chat and the page, and is gone on with', a
     expect(Math.abs(seconds_of(saved) - event.voice.seconds)).toBeLessThan(1)
     await expect(row(ipad)).toHaveCount(0)
 
-    // Discarded, nothing waits.
     await said(ipad, 'Record a voice message')
     await press(ipad, 'Discard recording')
     await ipad.reload()
@@ -125,7 +112,6 @@ test('each agent’s chat keeps its own recording', async ({ browser, shared_boa
     await microphone_wake(ipad)
     await expect.poll(() => loud(ipad).count()).toBeGreaterThan(8)
 
-    // Turned to the other chat while recording: it stays in the one it was said to.
     await chat_choose(ipad, 'Second')
     await expect(row(ipad)).toHaveCount(0)
     await said(ipad, 'Record a voice message')
@@ -200,8 +186,6 @@ test.describe('pinned chat across board switches', () => {
     await microphone_wake(ipad)
     await expect.poll(() => loud(ipad).count()).toBeGreaterThan(10)
 
-    // Switch boards while the recording is still live: the open chat stays on First board until
-    // explicitly switched, and stopping saves the recording to First board alone.
     await board_switch(ipad, 'Second board', other, async () => {
       await expect(row(ipad)).toHaveAccessibleName('Recording')
     })
@@ -213,7 +197,6 @@ test.describe('pinned chat across board switches', () => {
     await expect(row(ipad)).toHaveCount(0)
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
 
-    // Back on the board where it began, the recording waits and sends there alone.
     await board_switch(ipad, 'First board', session)
     await ipad.locator('[aria-controls="chat-rooms"]').click()
     await ipad.locator('.chat__rooms').getByRole('button', { name: /First board/ }).click()

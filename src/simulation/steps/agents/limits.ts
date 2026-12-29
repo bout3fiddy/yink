@@ -1,7 +1,3 @@
-// Commands given something odd, missing, too long or too many while nothing else goes on. One that
-// is refused says why and leaves all as it was. What the command does not even ask the board for,
-// the board itself refuses as well: a page or another program asks without the command.
-
 import { command_start, printed_json, said_check, type Who } from '../../agents/command_checks'
 import { command_made, oddly, type Made } from '../../agents/commands'
 import { pick } from '../../outside/chance'
@@ -22,35 +18,28 @@ import { agent_some, all_rests, ended, given_of } from './terminal'
 type Named = Made & { readonly name: string }
 type Swap = { readonly was: string; readonly is: string }
 
-// Programs that only show something say nothing of how it went, and one ends the board.
 const left_out = new Set(['stop', 'pair', 'whiteboard-key'])
 const long_max = 20_000
 const after_ms = 200
 const rest_ms_max = 30_000
 
 function odd_text(prng: Prng): string {
-  // Each length has its chance, short or long.
   if (prng.chance(0.4)) return 'long '.repeat(long_max).slice(0, long_max ** prng.fraction() | 0)
   const one = odd_value(prng)
   return (typeof one === 'string' ? one : JSON.stringify(one)).replaceAll('\0', '')
 }
 
-// Files anywhere but in the board's own folder, which is looked at through what the board tells.
 function files_seen({ mac, place }: World): Map<string, string> {
   return new Map([...mac.files.all()].flatMap(({ file, node }) =>
-    // A program that listens writes beside its private file all the time.
     node.kind === 'file' && !file.startsWith(place.data) && !file.includes('.spool/')
       ? [[file, `${node.ino} ${node.size} ${node.mtime_ms}`] as const] : []))
 }
 
-// Whether an agent that was started before is still on its way, or one is at work: it joins or
-// answers meanwhile by itself.
 const others_go_on = (world: World, views: View) => places_open(views).length > 0 ||
   world.work_goes_on.some((goes_on) => goes_on()) ||
   [...views.values()].some((view) =>
     (view as { starting?: unknown } | null)?.starting !== undefined)
 
-// Does something that is to change nothing when it is refused. Whether it was.
 export async function nothing_changes(
   world: World, name: string, about: string, act: () => Promise<boolean>,
 ): Promise<void> {
@@ -75,7 +64,6 @@ export async function nothing_changes(
   })
 }
 
-// Runs it, and says whether it was refused, and what it asked the board to do.
 async function runs(world: World, who: Who, made: Named) {
   const before = new Set(world.asked)
   const child = command_start(who, made)
@@ -89,7 +77,6 @@ async function runs(world: World, who: Who, made: Named) {
   if (code === 0 && said !== null) made.done?.(said)
   const asked = world.asked.filter((one) =>
     !before.has(one) && one.method !== 'GET' && one.body !== null && one.by === who.by)
-  // Another agent began to draw and gave up: what it did until then is its own.
   return { refused: code !== 0 && said?.code !== 'draw_refused', asked }
 }
 
@@ -105,7 +92,6 @@ const swapped = (value: unknown, swaps: readonly Swap[]): unknown => {
     ? Number(swap.is) : swap.is
 }
 
-// What a command asked, with other values in the places of those it was given.
 function asked_with(asked: Recorded, swaps: readonly Swap[]): Recorded {
   const body = JSON.stringify(swapped(json_of(asked.body), swaps))
   return { ...asked, body: new TextEncoder().encode(body) }
@@ -129,7 +115,6 @@ async function board_asked(world: World, made: Named, asked: Recorded): Promise<
   })
 }
 
-// Whether nobody works on anything any more: what agents do meanwhile changes a board as well.
 async function at_rest(world: World, boards: readonly string[]): Promise<boolean> {
   for (let wait_ms = 100; wait_ms < rest_ms_max; wait_ms *= 2) {
     const chats = await Promise.all(boards.map((id) => chat_read(world.stage, id)))
@@ -158,7 +143,6 @@ async function limit_tried(world: World, prng: Prng): Promise<void> {
       async () => (await runs(world, who, odd)).refused)
     return all_rests(world, prng, board)
   }
-  // Once as it should be, then the same command again with one value that is odd.
   const well = await runs(world, who, first)
   await all_rests(world, prng, board)
   const next = await command_made(given, first.name)
@@ -177,14 +161,12 @@ async function limit_tried(world: World, prng: Prng): Promise<void> {
     return refused
   })
   const last = well.asked.at(-1)
-  // One that begins as an option does is refused for how the line is written, not for what it says.
   if (own && last !== undefined && first.args.length === odd.args.length &&
     first.args[at - 1] === odd.args[at - 1] && !odd.args[at]!.startsWith('-')) {
     const swaps = first.args.map((was, place) => ({ was, is: odd.args[place]! }))
       .filter(({ was, is }) => was !== is)
     const asked = asked_with(last, swaps)
     const without = asked_with(last, swaps.filter(({ is }) => is !== odd.args[at]))
-    // Only when that value goes to the board at all.
     const goes = Buffer.compare(asked.body!, without.body!) !== 0
     if (goes && world.serving()) await board_asked(world, odd, asked)
   }
@@ -194,7 +176,6 @@ async function limit_tried(world: World, prng: Prng): Promise<void> {
 export const limit_steps: readonly Step[] = [{
   name: 'a command is given something odd', weight: 2, calm: true,
   run: async (world, prng) => {
-    // At other times agents and the person now and then write one wrong: agents/commands.ts.
     if (world.calm && world.serving()) await limit_tried(world, prng)
   },
 }]

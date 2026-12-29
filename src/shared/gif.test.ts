@@ -49,7 +49,6 @@ describe('a GIF read', () => {
       if (cut) [...gif_pictures(cut, cut.frames.map((_, index) => index))]
     }
 
-    // Any byte changed is still read, or refused, and never throws.
     for (let at = 6; at < bytes.length; at++) {
       const odd = bytes.slice()
       odd[at] = 255 - odd[at]!

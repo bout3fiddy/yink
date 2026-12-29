@@ -1,7 +1,3 @@
-// This computer's identity and handshake address under yink.app, from the names service
-// (src/names/worker.ts). The name and secret are kept in `https.name` beside the boards, readable
-// only by this user, and its handshake address in `https.door`. Without `https.name` the board
-// asks the names service for nothing. File names stay for compatibility with existing installs.
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -9,7 +5,6 @@ import { file_forced, folder_forced, temporary_remove } from '../cli/context_fil
 
 export const names_service = 'https://names.yink.app'
 export const https_name_file = 'https.name'
-// The file name stays: older installs read it from the data directory.
 export const handshake_file = 'https.door'
 
 const zone_current = '.yink.app'
@@ -34,9 +29,6 @@ function refused(reason: string): { kind: 'refused'; reason: string } {
   return { kind: 'refused', reason }
 }
 
-// A private file (this computer's name and secret, or its handshake address) is used only if it is
-// this user's and nobody else can read it, checked on the open descriptor, not on a path checked
-// before it was opened.
 export function private_read(file: string, label: string, bytes_max: number): FileRead {
   assert(path.isAbsolute(file), 'a private file is read by its full path')
   assert(bytes_max > 0 && bytes_max <= 64 * 1024, 'a private file is small')
@@ -70,8 +62,6 @@ export function private_read(file: string, label: string, bytes_max: number): Fi
   }
 }
 
-// Replace a private file whole: written beside it with only this user able to read it, then
-// renamed over it, so a crash leaves the old one or the new one.
 export function private_write(file: string, text: string): void {
   assert(path.isAbsolute(file), 'a private file is written by its full path')
   assert(text.length > 0 && text.length <= 64 * 1024, 'a private file is small and not empty')
@@ -87,7 +77,6 @@ export function private_write(file: string, text: string): void {
   folder_forced(path.dirname(file))
 }
 
-// Our name and our handshake address move between zones by the same rule.
 function name_state(name: unknown, current: RegExp, former: RegExp) {
   if (typeof name !== 'string') return { kind: 'invalid' } as const
   if (current.test(name)) return { kind: 'current', name } as const
@@ -165,7 +154,6 @@ export function names_client(base = names_service, request = fetch): Names {
     },
     async handshake(identity) {
       assert(name_pattern.test(identity.name), 'a handshake server is asked for by our own name')
-      // The phone book is asked at /door and answers in a door field: its deployed form.
       const handshake = String((await post('/door', identity)).door)
       if (!handshake_pattern.test(handshake)) {
         throw new Error('names /door: an answer that is not a handshake name')
@@ -176,9 +164,6 @@ export function names_client(base = names_service, request = fetch): Names {
   }
 }
 
-// This computer's handshake server (src/relay/worker.ts), asked of the names service once and kept
-// beside the identity. Null until the computer has an identity, and while the names service cannot
-// be reached.
 export async function handshake_ensure(directory: string, names: Names): Promise<string | null> {
   assert(path.isAbsolute(directory), 'the data directory is an absolute path')
   const file = path.join(directory, handshake_file)

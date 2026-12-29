@@ -1,9 +1,3 @@
-// A board's opening message split into what the view at rest shows and batches of the rest.
-// Whatever the drawing, the parts together are the message; the first part shows the view at
-// rest and holds every bound arrow; and no part holds a shape without the whole of its
-// groups, or one end of a binding without the other. So nothing a page can do to what it
-// holds reaches a record it has yet to receive.
-
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
 import {
@@ -90,9 +84,6 @@ test('the view at rest comes first, with whole groups and every bound arrow', ()
   )
   const split = open_split(diff)!
 
-  // The shown arrow brings the hidden card it points at. A shape that names no view is shown,
-  // and brings the whole of its hidden group. A bound arrow comes with both its ends, though
-  // no view at rest shows them. The stack's two ends come whatever they show.
   expect(ids(split.first).sort()).toEqual(
     [
       'document:document',
@@ -115,7 +106,6 @@ test('the view at rest comes first, with whole groups and every bound arrow', ()
     ['shape:winter-frame', 'shape:winter-in-frame', 'shape:winter-alone'],
   ])
 
-  // Every entry is the message's own, untouched.
   for (const part of [split.first, ...split.rest]) {
     for (const [id, op] of Object.entries(part)) expect(op).toBe(diff[id]!)
   }
@@ -137,7 +127,6 @@ test('the board sends the first part as its opening, then each batch, or the mes
     data: { part: 0, diff: { 'shape:w': diff['shape:w'] } },
   })
 
-  // What a reconnecting page is sent, and everything that is no opening, goes as it is.
   expect(opening_parts(JSON.stringify({ ...opening, hydrationType: 'wipe_presence' }))).toBeNull()
   expect(opening_parts(JSON.stringify({ ...opening, diff: null }))).toBeNull()
   expect(opening_parts(JSON.stringify({ type: 'data', data: [] }))).toBeNull()
@@ -165,15 +154,12 @@ test('a message with nothing to hold back, or that is no plain opening, is taken
   )
   expect(open_split(held)?.rest).toHaveLength(1)
 
-  // A reconnection's diff patches and removes: never split.
   expect(open_split({ ...held, 'shape:a': ['patch', { x: ['put', 1] }] })).toBeNull()
   expect(open_split({ ...held, 'shape:gone': ['remove'] })).toBeNull()
   expect(open_split({ ...held, 'shape:odd': ['put', null] })).toBeNull()
   expect(open_split({})).toBeNull()
 })
 
-// A drawing of up to seven hundred shapes in any order: groups that nest, sometimes in a
-// ring or under a shape that is not there, and bindings between any two names.
 function drawing_random(prng: Prng): OpenDiff {
   const count = prng.between(1, 700)
   const name = (n: number) => `shape:s${n}`
@@ -191,7 +177,6 @@ function drawing_random(prng: Prng): OpenDiff {
     }
   }
 
-  // A child before its group, a binding before its ends.
   for (let n = entries.length - 1; n > 0; n--) {
     const other = prng.below(n + 1)
     ;[entries[n], entries[other]] = [entries[other]!, entries[n]!]
@@ -202,7 +187,6 @@ function drawing_random(prng: Prng): OpenDiff {
 
 type Related = { parentId?: string; fromId?: string; toId?: string }
 
-// Each record comes once, in the same part as everything of the drawing it names.
 function parts_whole(diff: OpenDiff, parts: readonly OpenDiff[], seed: number): void {
   const held = new Set<string>()
 
@@ -221,7 +205,6 @@ function parts_whole(diff: OpenDiff, parts: readonly OpenDiff[], seed: number): 
         expect(id in part, `seed ${seed}: part ${at} lacks ${id}`).toBe(true)
       }
 
-      // An arrow that is bound never arrives on a board already drawn.
       if (record.fromId !== undefined) expect(at, `seed ${seed}`).toBe(0)
     }
   }
@@ -230,7 +213,6 @@ function parts_whole(diff: OpenDiff, parts: readonly OpenDiff[], seed: number): 
   expect(parts.every((part) => ids(part).length > 0)).toBe(true)
 }
 
-// The view at rest, and the two ends of the page's stack, are in the first part.
 function first_shows(diff: OpenDiff, first: OpenDiff, seed: number): void {
   type Kept = { id: string; typeName: string; index?: string; parentId?: string } & Fields
   const records = Object.values(diff).map((op) => op[1] as Kept)
@@ -242,7 +224,6 @@ function first_shows(diff: OpenDiff, first: OpenDiff, seed: number): void {
     if (record.meta !== winter) expect(record.id in first, `seed ${seed}`).toBe(true)
   }
 
-  // Two shapes may share an index: one of them at each end is enough to stack against.
   const first_on_page = on_page.filter((record) => record.id in first)
 
   for (const end of [by_index[0], by_index.at(-1)]) {
@@ -251,7 +232,6 @@ function first_shows(diff: OpenDiff, first: OpenDiff, seed: number): void {
   }
 }
 
-// Replay one seed with `SEED=<seed> SEEDS=1 bun test opening_parts`.
 test('seeded: the parts are the message, and no part holds half of a group or a binding', () => {
   const seeds_count = Number(process.env.SEEDS ?? 150)
   const seed_first = Number(process.env.SEED ?? 1)

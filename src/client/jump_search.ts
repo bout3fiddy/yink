@@ -1,7 +1,3 @@
-// Instant local filtering and ranking for the fast jumper (jump_sheet.tsx). Operates solely on
-// data the client already holds in memory: boards, their folder paths and About lines, active
-// agents, and recent page visits.
-
 import { assert } from '../shared/assert'
 import type { AgentNow } from '../shared/board_agents_now'
 import { latest_text, latest_text_length_max } from '../shared/board_latest'
@@ -48,7 +44,6 @@ export type JumpResults = {
 const boards_max = 6
 const agents_max = 5
 
-// Folder path from root to parent project, e.g. "Yink dev / Tech".
 export function board_folder_path(
   projects: readonly BoardProject[],
   board_id: string,

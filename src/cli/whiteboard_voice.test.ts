@@ -1,6 +1,3 @@
-// The recording of a delivered request is saved only to a new file, and a file that cannot
-// be written is reported as a failed save with a new --out path to try.
-
 import { afterEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'

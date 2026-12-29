@@ -1,29 +1,19 @@
-// What people say to a page, against what comes of it. All they say while the page shows that it
-// records goes where they sent it, each moment once and in order. What they say while it rests
-// goes nowhere.
-
 import type { Page } from '../../screen/page'
 import { moment_ms, moments_in, type Moment } from '../../screen/speaking'
 import type { Mark } from '../../world/marks'
 import type { World } from '../../world/world'
 import { marks_out, shown_read } from './shown'
 
-// One time that a person talks to a page, as they saw it.
 export type Talk = {
   readonly page: Page
   readonly mark: Mark
-  // When the page showed that it recorded, without the person's pauses. The last may still go on.
   readonly parts: { readonly from_ms: number; to_ms: number }[]
-  // How often something had happened to the microphone as it began, and whether the page had any
-  // way all the time to tell how loud it is.
   readonly changes: number
   measured: boolean
   sent: boolean
-  // What makes it impossible to say what must come of it.
   spoiled: string | null
 }
 
-// Sound that left a page: a message, or a stretch of talk beside a drawing, in its pieces.
 type Left = {
   readonly page: Page
   readonly name: string
@@ -39,17 +29,13 @@ function said_of(world: World): Said {
   return said
 }
 
-// A page shows that it records a moment after it does, and a press takes a moment to be felt.
 const begin_ms = 400
 const end_ms = 200
-// How much may be missing or double where one recording ends and the next begins.
 const seam_most = 3
-// Shorter ones say little of their length and bars.
 const long_enough = 40
 
 const never_ms = Number.MAX_SAFE_INTEGER
 
-// Whether a page has any way now to tell how loud its microphone is.
 export function measures(page: Page): boolean {
   const { deaf, calls, reads } = page.device.microphone
   return !deaf.has(page) || calls === 'well' || reads === 'well'
@@ -68,7 +54,6 @@ export function part_begun(world: World, talk: Talk): void {
   talk.parts.push({ from_ms: world.clock.elapsed_ms(), to_ms: never_ms })
 }
 
-// Whether one went on until now, or until the page was last seen to record.
 export function part_ended({ parts }: Talk, to_ms: number): boolean {
   const last = parts.at(-1)
   if (last?.to_ms !== never_ms) return false
@@ -76,14 +61,12 @@ export function part_ended({ parts }: Talk, to_ms: number): boolean {
   return true
 }
 
-// Something became of how a page measures sound: whoever talks to it goes on.
 export function measures_changed(world: World): void {
   for (const talk of said_of(world).talks) {
     if (talk.parts.at(-1)?.to_ms === never_ms) talk.measured &&= measures(talk.page)
   }
 }
 
-// How the person ended it. What was thrown away is kept nowhere, unless a part of it went before.
 const thrown_ms = 3000
 export function talk_over(world: World, talk: Talk, how: 'sent' | 'gone'): void {
   if (talk.page.device.microphone.changes !== talk.changes) talk.spoiled ??= 'it changed'
@@ -97,7 +80,6 @@ export function talk_over(world: World, talk: Talk, how: 'sent' | 'gone'): void 
   })
 }
 
-// The person did something at the page that takes back what they said.
 const takes_back = /\b(discard|remove|delete|cancel|clear|end|new)\b/i
 export function talks_taken_back(world: World, page: Page, pressed: string): void {
   if (!takes_back.test(pressed)) return
@@ -108,8 +90,6 @@ export function talks_taken_back(world: World, page: Page, pressed: string): voi
 
 const sound_of = (audio: string) => new Uint8Array(Buffer.from(audio, 'base64'))
 
-// Sound as it leaves a page, ahead of its message, too. No word of it is one that nobody was to
-// hear.
 export function sound_leaves(world: World, page: Page, audio: string): void {
   for (const mark of world.marks.in(Buffer.from(sound_of(audio)).toString('latin1'))) {
     if (mark.nowhere === undefined) continue
@@ -121,7 +101,6 @@ export function sound_leaves(world: World, page: Page, audio: string): void {
 
 export type Sound = { readonly name: string; readonly piece: number; readonly audio: string }
 
-// What a page gives the board for good. Told once the board has it.
 export function sound_given(world: World, page: Page, { name, piece, audio }: Sound): () => void {
   sound_leaves(world, page, audio)
   const { left } = said_of(world)
@@ -146,12 +125,10 @@ function order_check(world: World, one: Left): void {
 
 const where = ({ device, number, entry }: Page) => `${device.name}, page ${number}, ${entry.url}`
 
-// What a message tells of its recording, against the recording.
 export function told_check(
   world: World, page: Page, audio: string, seconds: number, peaks: readonly number[],
 ): void {
   const all = moments_in(sound_of(audio))
-  // Whoever slept meanwhile may count that time, and heard nothing in it.
   const slept = page.device.browser.computer.sleeps.some((one) => one.until_ms > page.opened_ms)
   if (all.length < long_enough || slept) return
   const long = all.length * moment_ms / 1000
@@ -180,7 +157,6 @@ const all_said = (talk: Talk): Set<number> => {
     at * moment_ms > at_ms - end_ms && at * moment_ms < until_ms + begin_ms)
   const said = new Set<number>()
   for (const { from_ms, to_ms } of talk.parts) {
-    // What is held in the hand stops recording as it is put away.
     const away_ms = device.touch ? hidden_at.find((at_ms) => at_ms > from_ms) ?? never_ms : never_ms
     const [begin, end] = [from_ms + begin_ms, Math.min(to_ms, away_ms, now_ms) - end_ms]
     if (end <= begin) continue
@@ -190,7 +166,6 @@ const all_said = (talk: Talk): Set<number> => {
   return said
 }
 
-// What a page still has of a recording, and shows.
 const has_it = /\b(voice message|recording|take)\b/i
 const begins = /^record\b/i
 const still_there = (page: Page) => [shown_read(page).text,
@@ -224,7 +199,6 @@ function twice_check(world: World, left: readonly Left[]): void {
       const key = `${one.page.device.name} ${at}`
       const other = first.get(key) ?? one
       first.set(key, other)
-      // Whoever talks to a drawing while the chat still records says it to both.
       if (other === one || holds !== 'voice' || is_take(other) !== is_take(one)) continue
       const pair = `${other.name} and ${one.name}`
       twice.set(pair, (twice.get(pair) ?? 0) + 1)
@@ -237,7 +211,6 @@ function twice_check(world: World, left: readonly Left[]): void {
   }
 }
 
-// Measures of sound, recorders and readers of files are let go of with the recording they are for.
 const sounding_most = { contexts: 4, recorders: 0, reads: 8 }
 const sounding_most_while = { contexts: 8, recorders: 8, reads: 12 }
 export function sounding_check(world: World, page: Page, records: boolean): void {
@@ -250,7 +223,6 @@ export function sounding_check(world: World, page: Page, records: boolean): void
   }
 }
 
-// Once everything has come to rest.
 export function said_check(world: World): void {
   const { talks, left } = said_of(world)
   const all = [...left.values()]

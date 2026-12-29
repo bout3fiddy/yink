@@ -1,10 +1,4 @@
 ----------------------------- MODULE PageFolders -----------------------------
-\* A board's pages in folders, one level deep, on two devices that write from what
-\* they last saw. The folder list is one record, written whole; each page's folder is
-\* on the page's own record. A device deletes a folder and files at the top the pages
-\* it saw in it, while another moves a page into that folder. What a screen shows is
-\* derived from both: a page naming a folder no longer listed stands at the top.
-\* Deleting a folder never deletes a page.
 EXTENDS FiniteSets
 CONSTANTS DeleteCascade, TrustMeta
 Pages == {"p1", "p2"}
@@ -49,8 +43,6 @@ Spec == Init /\ [][Next]_vars
 
 TypeOK == /\ pages \subseteq Pages /\ listed \subseteq Folders
           /\ filed \in [Pages -> Folders \cup {None}]
-\* No folder change takes a page away.
 PagesKept == pages = Pages
-\* Every page is shown once, in a listed folder or at the top.
 ShownListed == \A p \in pages : Shown(p) \in listed \cup {None}
 ==============================================================================

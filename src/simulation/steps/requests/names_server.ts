@@ -1,7 +1,3 @@
-// Other computers ask the server of names for a name and an address of their own, as Yink does when
-// it is first installed: several from one home, the same again, and with something in it changed.
-// Each is given its own, always the same, and nobody that of another.
-
 import { pick } from '../../outside/chance'
 import type { Program } from '../../outside/program'
 import type { Prng } from '../../prng'
@@ -16,7 +12,6 @@ type Said = { readonly status: number; readonly json: Record<string, unknown> }
 const given = new WeakMap<World, Named[]>()
 
 const at_once_max = 4
-// More than a home has computers, so that some are told to come back later.
 const claims_most = 24
 
 async function asks(program: Program, path: string, body: Uint8Array): Promise<Said | null> {
@@ -46,7 +41,6 @@ function named(world: World, all: Named[], { status, json: { name, secret } }: S
   all.push({ name, secret, address: null })
 }
 
-// Whoever asks with a name and its secret is told its address, and nobody else is told any.
 function address_told(world: World, all: readonly Named[], body: Uint8Array, said: Said): void {
   const asked = json_of(body) ?? {}
   const whose = all.find(({ name, secret }) => name === asked.name && secret === asked.secret)
@@ -58,7 +52,6 @@ function address_told(world: World, all: readonly Named[], body: Uint8Array, sai
       `${Buffer.from(body)}: ${status} ${String(door)}`)
     return
   }
-  // What is changed besides the two may be refused.
   if (status >= 400 && status < 500 && !plain(body, whose)) return
   const other = all.some((one) => one !== whose && one.address === door)
   if (status === 200 && typeof door === 'string' && !other &&
@@ -89,7 +82,6 @@ async function addresses(world: World, prng: Prng, program: Program, all: Named[
   const asked: Recorded = {
     by: world.you, method: 'POST', path: '/door', headers: {}, body: bytes({ name, secret }),
   }
-  // A name is no secret: it stands in every link. Somebody may try it with a secret of their own.
   const made_up = Array.from({ length: 64 }, () => prng.below(16).toString(16)).join('')
   const wrong = [made_up, ...all.map((one) => one.secret).filter((one) => one !== secret)]
   const altered = Array.from({ length: 2 }, () => body_altered(world, prng, asked)?.body ?? null)

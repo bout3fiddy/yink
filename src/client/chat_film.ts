@@ -1,9 +1,3 @@
-// A video the person films or chooses, sent to the board as soon as it is chosen, so that by
-// the time the words are written it is already there. It goes as the file itself, never read
-// into the page: a phone's video is hundreds of megabytes. The message then names it by its
-// hash. One frame of it, drawn small, and its length are read here where the browser can play
-// it; neither is needed, since a browser may not read every kind of video it can send.
-
 import { useCallback, useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -23,39 +17,29 @@ import { road_send } from './roads'
 import { thumb_edge_max } from './picture_thumbs'
 import type { KeptFilm, KeptPicture } from './media_kept'
 
-// A video still on its way, or one that did not arrive and can be sent again.
 export type Arriving = {
   readonly file: File
   readonly state: 'arriving' | 'failed'
 
-  // How much of it the Mac has, from 0 to 1.
   readonly progress: number
   readonly frame: string | null
   readonly message: string
 }
 
-// Words for the person, each saying what to do next.
 export class FilmError extends Error {}
 
-// A video arrives over the network as fast as it goes; one that has not moved for this long
-// is not going to.
 const stall_ms_max = 30_000
 
-// How long the browser is given to read a video's length and draw a frame of it.
 const look_ms_max = 8_000
 const frame_at_seconds = 0.1
 
-// The frame a sent video's tile shows: sharp at the tile's size on a dense screen.
 const poster_edge_max = 720
 const poster_quality = 0.85
 
-// Videos chosen this visit, kept until their message is sent; a second takes the first's place.
-// As many may be on their way at once, in each board's chats.
 const films_max = 4
 
 const megabytes = video_bytes_max / (1024 * 1024)
 
-// The first video among what was chosen, pasted or dropped, if any.
 export function video_among(files: FileList | null | undefined): File | null {
   for (const file of Array.from(files ?? [])) {
     if (file.type.startsWith('video/')) return file
@@ -64,7 +48,6 @@ export function video_among(files: FileList | null | undefined): File | null {
   return null
 }
 
-// One video, sent to the board. `progress` is told how far it has gone; `abort` stops it.
 export function video_send(session: string, file: File, progress: (part: number) => void) {
   assert(file.type.startsWith('video/'), 'only a video is sent here')
   let stall = 0
@@ -80,11 +63,9 @@ export function video_send(session: string, file: File, progress: (part: number)
       return reject(new FilmError(`This video is over ${megabytes} MB. Choose a shorter one.`))
     }
 
-    // The page's generation fences this as any other write: a newer board refuses it.
     const headers: Record<string, string> = { 'content-type': file.type }
     if (page_generation) headers[generation_header] = page_generation
 
-    // By whichever road the page has to its computer (roads.ts), which says how far it went.
     const path = `${whiteboard_path}${video_route}?${board_query(session)}`
     const sent = road_send(path, headers, file, (part) => {
       watch()
@@ -107,7 +88,6 @@ export function video_send(session: string, file: File, progress: (part: number)
   return { done, abort: () => sending?.abort() }
 }
 
-// The video the board says it kept, or why it did not.
 function film_answer(status: number, body: unknown, file: File): VideoKept | FilmError {
   const answer = (body ?? {}) as { code?: unknown; message?: unknown; video?: unknown }
 
@@ -117,7 +97,6 @@ function film_answer(status: number, body: unknown, file: File): VideoKept | Fil
     if (kept.bytes === file.size) return { type: kept.type, bytes: kept.bytes, sha256: kept.sha256 }
   }
 
-  // The board says why it refused: a video it cannot keep, or no room for one.
   const told = (status >= 400 && status < 500) || status === 507
 
   if (told && typeof answer.message === 'string') return new FilmError(answer.message)
@@ -125,7 +104,6 @@ function film_answer(status: number, body: unknown, file: File): VideoKept | Fil
   return new FilmError('The computer did not keep the video. Send it again.')
 }
 
-// Its length and one frame near its start, as far as this browser can play it.
 type Look = { frame: string | null; poster: KeptPicture | null; seconds?: number }
 
 export async function video_look(file: File): Promise<Look> {
@@ -151,7 +129,6 @@ export async function video_look(file: File): Promise<Look> {
     const pictures = await pictures_draw(video)
     return { ...pictures, ...(seconds !== undefined && { seconds }) }
   } catch {
-    // A video this browser cannot play is still sent: it is only not seen here.
     return { frame: null, poster: null, ...(seconds !== undefined && { seconds }) }
   } finally {
     video.removeAttribute('src')
@@ -160,10 +137,6 @@ export async function video_look(file: File): Promise<Look> {
   }
 }
 
-// WebKit can say a paused seek is finished while it has no decoded frame.
-// Reading it then blocks the UI for a second and can give an empty poster.
-// Play muted only until the browser presents a frame near the start. Keep
-// the seek path for older browsers and devices that disallow playback.
 function frame_ready(video: HTMLVideoElement, at: number): Promise<boolean> {
   if (typeof video.requestVideoFrameCallback !== 'function') return Promise.resolve(false)
 
@@ -193,7 +166,6 @@ function frame_ready(video: HTMLVideoElement, at: number): Promise<boolean> {
   })
 }
 
-// Waits for one event the video fires after `start`, within a bound.
 function video_event(video: HTMLVideoElement, name: string, start: () => void): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const timer = window.setTimeout(() => finish(Error('too slow')), look_ms_max)
@@ -211,9 +183,6 @@ function video_event(video: HTMLVideoElement, name: string, start: () => void): 
   })
 }
 
-// On WebKit the first drawImage from a video can block the page for a second,
-// even on a small frame. Give a worker the decoded frame, never the film.
-// The two pictures keep the same dimensions and encodings in both paths.
 const pictures_source = `onmessage = async ({ data }) => {
   const { frame, width, height, poster, thumb, quality } = data
   const draw = async (edge, type) => {
@@ -274,7 +243,6 @@ async function worker_pictures(video: HTMLVideoElement): Promise<Look | null> {
   }
 }
 
-// A frame drawn small enough to be kept beside the chat, as a picture's is.
 function frame_draw(video: HTMLVideoElement): string | null {
   const { videoWidth: width, videoHeight: height } = video
 
@@ -295,7 +263,6 @@ function frame_draw(video: HTMLVideoElement): string | null {
   return preview_valid(url) ? url : null
 }
 
-// The same frame, larger, for the sent message's tile; null where the browser draws none.
 async function poster_draw(video: HTMLVideoElement): Promise<KeptPicture | null> {
   const { videoWidth: width, videoHeight: height } = video
 
@@ -319,7 +286,6 @@ async function poster_draw(video: HTMLVideoElement): Promise<KeptPicture | null>
   return blob === null ? null : { blob, ...drawn }
 }
 
-// A video arrived, held for the message it goes with; the oldest held for that chat are let go.
 const memory_key = (session: string, chat: string | undefined, sha256: string) =>
   `${session}\n${chat ?? ''}\n${sha256}`
 
@@ -337,8 +303,6 @@ function film_remembered<T>(
   for (const old of held.slice(0, -films_max)) films.delete(old)
 }
 
-// Frames drawn and videos arrived this visit, by board, chat and hash, for the tile to show and the
-// sent message to remember. The page holds them, not the board: a message may wait in another chat.
 const frames = new Map<string, string>()
 const films = new Map<string, KeptFilm>()
 
@@ -357,7 +321,6 @@ function memory_get<T>(
   return undefined
 }
 
-// A video on its way to the Mac, for the message of one chat of one board.
 type Flight = {
   chat: string | undefined
   arriving: Arriving
@@ -365,9 +328,6 @@ type Flight = {
   readonly abort: () => void
 }
 
-// The videos on their way, by board and chat. The page holds them, not the board's chat, so a
-// video goes on while the person turns to another chat or another board, and lands in its own
-// message when it arrives. A reload still ends them.
 const flights = new Map<string, Flight>()
 const flights_watching = new Set<() => void>()
 const flight_key = (session: string, chat: string | undefined) => `${session}\n${chat ?? ''}`
@@ -391,19 +351,14 @@ function flight_drop(key: string) {
   flights_changed()
 }
 
-// The key a flight is held by now: a message written before its board had several chats is
-// given to the first chat shown (`film_carried`).
 function flight_key_of(flight: Flight): string | null {
   for (const [key, one] of flights) if (one === flight) return key
 
   return null
 }
 
-// A video that arrived, for the message of `chat` on `session`'s board.
 export type FilmLanded = (session: string, chat: string | undefined, video: VideoRef) => void
 
-// A video sent for the message of one chat, in place of any on its way for it, and held by the
-// page until it arrives, fails, or is let go.
 function flight_start(session: string, chat: string | undefined, file: File, landed: FilmLanded) {
   const key = flight_key(session, chat)
   const previous = flights.get(key)
@@ -414,8 +369,6 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
     flight.arriving = { ...flight.arriving, progress }
     flights_changed()
   })
-  // A retry starts a new upload of the very same File. Even if the failed
-  // attempt is still drawing its poster, a second decoder has nothing to add.
   const retry = previous?.arriving.file === file ? previous : null
   const look = retry?.look ?? video_look(file)
   const frame = retry?.arriving.frame ?? null
@@ -423,7 +376,6 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
   const flight: Flight = { chat, arriving, look, abort: send.abort }
   flights.set(key, flight)
 
-  // As many as a chat keeps on its way: its oldest is let go for the newest.
   const prefix = `${session}\n${chat ?? ''}\n`
   const held = [...flights.keys()].filter((key) => key.startsWith(prefix))
 
@@ -461,8 +413,6 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
   )
 }
 
-// The message written before the board had several chats is the first chat's now, and so is
-// its video on the way.
 export function film_carried(session: string, to: string) {
   const flight = flights.get(flight_key(session, undefined))
 
@@ -475,9 +425,6 @@ export function film_carried(session: string, to: string) {
   flights_changed()
 }
 
-// The video of the message being written in one chat: on its way, or kept by the board and
-// named in the draft (`video_set`). A second chosen takes the place of the first. One that
-// arrives after the person has turned away goes to `landed`, wherever its message is now.
 export function use_film(
   session: string,
   chat: string | undefined,
@@ -510,7 +457,6 @@ export function use_film(
 
 export type Film = ReturnType<typeof use_film>
 
-// A length in minutes and seconds, as a phone shows one.
 export function film_length(seconds: number): string {
   const whole = Math.max(1, Math.round(seconds))
   const minutes = Math.floor(whole / 60)

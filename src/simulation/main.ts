@@ -1,26 +1,3 @@
-// Runs the simulation from the command line, over many seeds and in several processes.
-//
-//   bun run simulate                          a new set of seeds, for half a minute
-//   bun run simulate --seconds 3600           the same for an hour
-//   bun run simulate --from 1 --count 200     these seeds, and no more
-//   bun run simulate --seeds 5,8,13           these
-//   bun run simulate --seed 22                one run, with all that happened in it
-//   bun run simulate --seed 22 --cut          the same, cut down to the steps each finding needs
-//
-// `--steps` sets how many steps a run has, `--workers` how many processes work, and `--detail` says
-// more of each finding. `--reach <file>` writes what the runs found and which statements of Yink
-// they reached, for gate.ts, and with `--each` what each run reached by itself.
-//
-// For a program that has it run while a computer is idle:
-//
-//   bun run simulate --seconds 80 --workers 1 --memory 1200 --json
-//
-// It may be killed at any moment, and ends by itself after so many seconds: what is not done then
-// is left. Each run has so many MB. The last line is {"key", "words", "replay", "commit"} for
-// something new, and it ends with 1. `replay` is the command that says the same line again. Of
-// several, the one that came in the fewest runs stands last. It ends with 0 when nothing new came,
-// and with 2 when no run was done in that time and memory.
-
 import { stop as packer_stop } from 'esbuild'
 import fs from 'node:fs'
 import { given, memory_words, pieces_do, share_out } from './processes'
@@ -39,13 +16,11 @@ import type { Marked } from './yink/instrument'
 import { reached, reached_size } from './yink/pack'
 import { git } from './yink/version'
 
-// Yink's texts, and how many statements they count, or none.
 type Given = { readonly texts: Texts; readonly statements: number }
 type Told = {
   readonly findings: readonly Finding[]
   readonly not_simulated: readonly string[]
   readonly releases_old: readonly string[]
-  // The statements it reached, each told once by a process, and for `--each` all of the run.
   readonly reached: readonly number[]
   readonly each: { readonly work_ms: number; readonly reached: readonly number[] } | null
 }
@@ -54,12 +29,9 @@ type Found = { readonly first: Finding; readonly seeds: Set<number> }
 const seconds_default = 30
 const workers_default = 4
 const seeds_max = 2 ** 31
-// Of work. The longest run seen took 40 seconds of it, and GitHub's computers take about twice as
-// long.
 const run_ms_max = 120_000
 const cut_ms_max = 40_000
 
-// What another program keeps of a finding.
 const words_max = 1500
 
 const steps_count = number_after('steps') ?? steps_default
@@ -87,10 +59,8 @@ async function worker(): Promise<void> {
   })
 }
 
-// What all runs came to.
 type Sum = {
   runs: number
-  // Not told of: they took more memory than they were given.
   too_large: number
   releases_old: readonly string[]
   readonly reached: Set<number>
@@ -164,7 +134,6 @@ function share_made(sum: Sum, marks: Marked): Share {
   return {
     count: sum.runs, steps: steps_count, releases_old: sum.releases_old,
     not_simulated: [...sum.missing],
-    // In the same order each time, whichever run ended first.
     found: [...sum.found.values()].map(({ first: { check, key, words, known }, seeds }) =>
       ({ check, key, words, known, seeds: [...seeds].sort((a, b) => a - b) }))
       .sort((one, other) => one.key < other.key ? -1 : 1),
@@ -173,7 +142,6 @@ function share_made(sum: Sum, marks: Marked): Share {
   }
 }
 
-// What another program asks for this finding by.
 const short = ({ key }: Finding): string => Bun.hash(key).toString(36)
 
 function lines_json(found: readonly Found[]): string[] {
@@ -189,11 +157,8 @@ function lines_json(found: readonly Found[]): string[] {
   }))
 }
 
-// What a process says last when it is stopped (processes.ts).
 const stopped_words = /(?:It took too much memory\. )?It was stopped after .*/
 
-// A run that was stopped: something in it goes round for ever, or is too much work, or its
-// process died.
 const hung = (printed: string): Finding => ({
   check: 'the rest keeps working', key: 'a run does not end', at_ms: 0, step: 0,
   words: 'A run did not end: a program in it goes round for ever, or it was too much work. ' +

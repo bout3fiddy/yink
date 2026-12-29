@@ -1,5 +1,3 @@
-// Three ordinary drawings. The only domain rules live in the source sent to the worker.
-// Resolve roles after the host has minted IDs, just as an agent does on someone's drawing.
 type Shape = { id: string; type: string; x: number; y: number; props: object }
 type Link = { id: string; type: 'arrow'; fromId: string; toId: string; props: object }
 type Roles = Record<string, string[]>

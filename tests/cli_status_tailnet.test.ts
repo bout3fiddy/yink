@@ -28,7 +28,6 @@ const interfaces: typeof os.networkInterfaces = () => ({
   ],
 })
 
-// The production discovery and parser, fed a fixed `tailscale status` answer.
 const active = () => tailnet_discovery(async () => tailscale('Running'), interfaces)
 const inactive = () => tailnet_discovery(async () => tailscale('Stopped'), interfaces)
 
@@ -165,7 +164,6 @@ test('the status command always reports tailnet_draw_url in JSON', async () => {
   expect(json).toHaveProperty('tailnet_draw_url')
   expect(json.session).toBe(home)
 
-  // The host's real Tailscale state decides the value; its shape is fixed either way.
   if (json.tailnet_draw_url !== null) {
     const tailnet = new URL(json.tailnet_draw_url)
     expect(tailnet.pathname).toBe('/s/default')

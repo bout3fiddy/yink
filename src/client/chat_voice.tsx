@@ -1,18 +1,3 @@
-// Voice in the composer. The microphone stands beside Send. Pressed, a row opens above the
-// field and moves with the person's voice; the field, the attachment and Send stay where they
-// are, so a picture can be attached and words typed while speaking. The same button pauses
-// the recording and goes on with it: every part is one recording. Send takes it with
-// whatever else is held, as one message, and the row's own cross lets only the recording go.
-// A pause puts it with its chat's draft (`voice_kept.ts`), and so does closing the chat,
-// turning to another, or putting the app away: it waits there, and goes on from the same row.
-// No clock is shown, recording or after: the wave is the recording. Sound recorded alone, after
-// a flick (`voice_flick.ts`), has the well to itself instead: the button at its left end as Stop,
-// then the wave, how long it has been, and the cross.
-// The microphone is shown where this page can record, and where it could over a secure
-// link, to say so; elsewhere Send stays alone. It is open from a press to the pause, the send or
-// the cross that ends its recording, and at no other time, so its light says what it does. The
-// next message may be recorded while the last is still on its way.
-
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { atom, useValue, type Atom } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
@@ -49,9 +34,6 @@ export type Voice = ReturnType<typeof use_voice>
 const insecure_text = 'Voice needs a secure link. Open this board over https, or on the computer.'
 const unjoined_text = 'Could not add that to the recording. What you had is still here.'
 
-// The recorder itself. It is paused only where its pieces cannot be joined; elsewhere a pause
-// ends the piece, which is being put away until it is with its chat.
-// `raw`: sound alone, recorded after a flick or while the microphone is held.
 type Capture =
   | { phase: 'idle' }
   | {
@@ -140,13 +122,11 @@ function use_trouble(
   return { text, set: trouble_set, move }
 }
 
-// The recording ends and becomes its chat's, after what that chat holds.
 function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<Saved> {
   const current = owner.get()
   assert(current.phase === 'recording' || current.phase === 'paused', 'something is recorded')
   const { held, session, chat, raw } = current
   const place: Place = { chat }
-  // Idle in the same turn as the chat has the piece, or its bars are drawn twice for a frame.
   const done = (added: boolean, said = '') => {
     const now = owner.get()
     if (now.phase === 'saving' && now.held === held) owner.set({ phase: 'idle' })
@@ -157,7 +137,6 @@ function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<Saved> {
   }
   const kept: Promise<Saved> = held.finish().then(
     (piece) => {
-      // Discarded while it was being put away.
       if (discarded.has(held)) return { kept: false, chat: place.chat }
 
       const added = voice_keep(session, place.chat, piece, held)
@@ -170,8 +149,6 @@ function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<Saved> {
     },
   )
   const saving: Capture = { phase: 'saving', raw, held, session, chat, place, kept }
-  // The composer may be gone before the chat has the piece: until this save is done, nothing
-  // puts the page anew, or its speech would be cut off before it is kept.
   const release = page_holds(() => true)
   kept.then(release, release)
   owner.set(saving)
@@ -180,7 +157,6 @@ function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<Saved> {
 
 const discarded = new WeakSet<Recording>()
 
-// The recorder's recording, while it still has one to end.
 function recording_of(owner: Owner) {
   const current = owner.get()
   return 'held' in current && current.phase !== 'saving' ? current.held : null
@@ -204,7 +180,6 @@ async function recording_start(
 
   const prior = owner.get()
 
-  // Another chat's recording may still be on its way there.
   const other = prior.phase === 'saving' && (prior.session !== session || prior.chat !== chat)
   if (prior.phase !== 'idle' && !other) return
 
@@ -227,7 +202,6 @@ async function recording_start(
       if (opening() !== null) owner.set({ phase: 'idle' })
       return
     }
-    // A late microphone belongs to the press that requested it.
     const now = opening()
     if (now === null) return begun.cancel()
     owner.set({ phase: 'recording', raw, held: begun, session, chat: now.chat })
@@ -240,7 +214,6 @@ async function recording_start(
   }
 }
 
-// A pause ends the piece and keeps it; where it cannot be joined, the recorder is held.
 function recording_pause(owner: Owner, save: () => void) {
   const current = owner.get()
 
@@ -255,7 +228,6 @@ function recording_pause(owner: Owner, save: () => void) {
 const sound_taken = (capture: Capture) =>
   (capture.phase === 'starting' || capture.phase === 'recording') && capture.raw
 
-// The finger lifted: what was held is put with its chat. A microphone not yet open is let go.
 function recording_release(owner: Owner, save: () => void) {
   const current = owner.get()
 
@@ -296,9 +268,6 @@ async function recording_kept(owner: Owner, save: () => Promise<Saved>) {
   }
 }
 
-// One recording at a time, from the press that starts it to the end that keeps it or
-// throws it away. The row opens with the press: its bars move once the microphone has opened
-// and sound is being recorded.
 function use_recorder(
   { composer, composer_props, listed, joined, threadless }: ChatProps,
   scope: ChatScope | null,
@@ -320,7 +289,6 @@ function use_recorder(
     dead_set(false)
     return recording_save(owner, trouble.set)
   }
-  // Leaving what it was recorded in keeps it; a microphone still opening is let go.
   const leave = () => {
     listen.current = null
     if (recording()) void save()
@@ -349,7 +317,6 @@ function use_recorder(
     waking_set(recording()?.waking() ?? false)
   })
 
-  // Loaded again, the page is given a microphone that is heard. What was said is with its chat.
   const reload = () => {
     const again = () => window.location.reload()
 
@@ -360,9 +327,7 @@ function use_recorder(
   }
   const said = trouble.text || (dead ? silent_text : '')
   const mends = { waking: waking && capture.phase === 'recording', reload: dead ? reload : null }
-  // Ends it and keeps it with its chat. Says whether the chat has it.
   const keep = () => recording_kept(owner, save)
-  // Whether sound alone is being taken now, or its microphone is opening.
   const sounds = () => sound_taken(owner.get())
   const acts = {
     recording, sounds, start, release, pause, resume, discard, finish, keep, send_in,
@@ -378,7 +343,6 @@ function use_sends(chat: string | undefined, send: () => void) {
   return (at: string | undefined) => sends.current.get(at) ?? send
 }
 
-// Ends it and keeps it with its chat, then does `then`, as a send does.
 function recording_finish(
   owner: Owner,
   save: () => Promise<Saved>,
@@ -393,7 +357,6 @@ function recording_finish(
 
   if (recording_of(owner)) return void save().then((saved) => saved.kept && then(saved.chat))
 
-  // Sent before the microphone had opened: the rest goes, with nothing recorded.
   if (current.phase === 'starting') owner.set({ phase: 'idle' })
 
   then(chat)
@@ -424,8 +387,6 @@ function use_stays(
     live.current.chat === chat
 }
 
-// Turned to another chat, the composer closed, or, on a touch screen, the app put away: the
-// recording is kept with its chat. A tablet may end an app it has put away at any time.
 function use_leaving(
   session: string,
   at: string | undefined,
@@ -445,7 +406,6 @@ function use_leaving(
 
     if (before === at) return
 
-    // The board's one chat has become one of several: what is being recorded is in it.
     const current = owner.get()
 
     if (before !== undefined) latest.current()
@@ -470,18 +430,15 @@ function use_leaving(
       window.removeEventListener('pagehide', closing)
     }
   }, [])
-  // Run before passive effect cleanups close the scope so a live recording enters `closing`.
   useLayoutEffect(() => {
     const leaving = latest.current
     return () => leaving()
   }, [session, scope])
 }
 
-// Whether a pause may end what the recorder makes: its pieces are WebM, which can be joined.
 const voice_joins = () =>
   formats.find((type) => MediaRecorder.isTypeSupported(type))?.startsWith('audio/webm') === true
 
-// What the composer shows of its chat's recording: the recorder's, else the one that waits.
 function voice_shown(
   props: ChatProps,
   capture: Capture,
@@ -491,7 +448,6 @@ function voice_shown(
   const { composer, composer_props } = props
   const waits = composer.voice
   const joins = !!waits && ability === 'ready' && voice_joins() && voice_continuable(waits)
-  // Sound held is gone on with only by holding again.
   const continues = joins && !waits?.raw
   const own =
     capture.phase === 'idle' ? false
@@ -508,8 +464,6 @@ function voice_shown(
   return { phase, before, joins, continues, here, saving, raw }
 }
 
-// Flicked or held, the microphone records sound alone: from rest, or going on with sound held
-// before. `away`: its button is not at rest in its place.
 function use_holds(
   recorder: ReturnType<typeof use_recorder>,
   waits: ChatProps['composer']['voice'],
@@ -526,7 +480,6 @@ function use_holds(
   const lock = () => locked_set(true)
   const { sounds, release } = recorder
   const sounding = sound_taken(recorder.capture)
-  // The lock goes with its recording: kept, the next would begin as if already flicked.
   useEffect(() => {
     if (!sounding) locked_set(false)
   }, [sounding])
@@ -534,8 +487,6 @@ function use_holds(
   return { flicks: on, holdable, locked, away, pill, sounding, ...acts }
 }
 
-// A recording of the message that waits goes with that message, which comes back to the field
-// without it.
 function voice_remove(composer: ChatProps['composer']) {
   if (composer.voice) return composer.voice_set(undefined)
 
@@ -553,13 +504,11 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     props, capture, recorder.waking, ability,
   )
   const blocked = !composer.readable || !composer_props.linked
-  // A press here starts the recorder: for a first piece, or to go on with one that waits.
   const starts =
     (phase === 'idle' && !composer.voice) || (capture.phase !== 'paused' && continues && !saving)
   const press = () => {
     if (ability === 'insecure') return recorder.trouble_set(session, composer.at, insecure_text)
 
-    // A touch the device took away leaves held sound recording: a tap ends it.
     if (raw) return recorder.release()
 
     if (capture.phase === 'recording') return recorder.pause()
@@ -569,13 +518,11 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     if (starts) void recorder.start(voice_spent(composer.voice))
   }
   const discard = () => {
-    // Another chat's recording, still on its way there, is not this row's to discard.
     if (!('held' in capture) || here) recorder.discard()
 
     if (composer.voice) composer.voice_set(undefined)
   }
 
-  // The microphone is asked for as a press that will start a recording comes down.
   const primes = ability === 'ready' && starts && !blocked
   const able = ability === 'ready' && !blocked
   const holds = use_holds(recorder, composer.voice, able, phase === 'idle', joins)
@@ -584,26 +531,22 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     ...controls,
     raw,
     ...holds,
-    // Whether the recorder still has this chat's sound that is not with the chat yet.
     capturing: capture.phase !== 'idle' && (capture.phase !== 'saving' || here),
     send: () => recorder.finish((chat) => recorder.send_in(chat)()),
     recording: capture.phase === 'recording',
     ...recording_on(recorder),
 
-    // Ends the recording and keeps it with the message, then sends it as `send` would.
     kept_then: (send: () => void) => {
       const asked = composer.at
       recorder.finish((chat) => (chat === asked ? send() : recorder.send_in(chat)()))
     },
     primed: primes && scope !== null ? scope.primed : {},
     blocked,
-    // A recording may be made while the last message is on its way, and goes once that has.
     unsendable: blocked || composer.busy || !!composer.pending,
     held: held_shown(composer, props.threadless).voice,
     sending: composer.busy,
 
     remove: () => voice_remove(composer),
-    // How many bars the recording has so far, to draw each as it comes.
     bars: () => recording()?.levels.length ?? 0,
     seconds: () => recording()?.seconds() ?? 0,
     strip: () =>
@@ -613,8 +556,6 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
   }
 }
 
-// The send that happens by itself (`auto_send.ts`): the recording goes, or is let go, and another
-// begins.
 function recording_on(recorder: ReturnType<typeof use_recorder>) {
   const again = (token: symbol | null) => {
     if (token !== null && recorder.stays() === token) {
@@ -639,7 +580,6 @@ function recording_on(recorder: ReturnType<typeof use_recorder>) {
   }
 }
 
-// The bars of what waits, then of what is being recorded, a gap between them.
 function strip_live(before: VoiceStrip | null, live: Recording | null) {
   const kept = (before?.levels ?? []).map((level) => level / strip_level_max)
   const at = kept.length
@@ -650,7 +590,6 @@ function strip_live(before: VoiceStrip | null, live: Recording | null) {
   }
 }
 
-// Whether the microphone gives sound, read from the recording while its row is open.
 function use_watched(running: boolean, scope: ChatScope | null, read: () => void) {
   const latest = useRef(read)
   latest.current = read
@@ -668,8 +607,6 @@ const voice_names = {
   paused: 'Continue recording',
 } as const
 
-// Where it can be flicked it has both its faces, the microphone and Stop, and turns from one to
-// the other as it is pulled far enough.
 const flick_faces = (
   <span className="chat__voice-face" aria-hidden="true">
     {icon_microphone}
@@ -677,7 +614,6 @@ const flick_faces = (
   </span>
 )
 
-// One button: it starts a recording, pauses it, and goes on with it.
 export function VoiceButton({ voice }: { voice: Voice }) {
   const flick = use_voice_flick(voice)
   const faces = voice.holdable || voice.raw || voice.away
@@ -686,13 +622,11 @@ export function VoiceButton({ voice }: { voice: Voice }) {
       kind="icon"
       ref={flick.button}
       className="chat__voice"
-      // Sound alone is not paused: a tap, or the lift that ends a hold, stops it.
       aria-label={voice.raw ? 'Stop recording' : voice_names[voice.phase]}
       data-open={voice.open}
       data-flicks={voice.flicks || undefined}
       data-sounding={voice.sounding || undefined}
       data-stops={(voice.sounding && voice.locked) || undefined}
-      // Sound alone stays pressable while its microphone opens, or the lift may go unheard.
       disabled={!voice.raw && (voice.blocked || voice.phase === 'starting')}
       {...flick.props(voice.primed)}
       onClick={(event) => flick.tapped(event) && voice.press()}
@@ -704,8 +638,6 @@ export function VoiceButton({ voice }: { voice: Voice }) {
   )
 }
 
-// The pill the button draws out over the well as it goes left. While sound is taken it is the
-// recorder: the wave, how long it has been, and the cross that lets it go.
 export function VoicePill({ voice }: { voice: Voice }) {
   if (!voice.holdable && !voice.raw && !voice.away) return null
 
@@ -742,13 +674,10 @@ export function spoken_text(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-// One bar for each step of loudness, as tall as it was loud. Quiet is a dot, not a gap, so
-// a pause still reads as time.
 const bar = (level: number, key: number) => (
   <i key={key} data-quiet={level < 0.06} style={{ height: `${Math.round(level * 100)}%` }} />
 )
 
-// A whole recording, drawn from the steps kept with it.
 export function Wave({ peaks }: { peaks: readonly number[] }) {
   return (
     <span className="chat__wave" aria-hidden="true">
@@ -757,11 +686,8 @@ export function Wave({ peaks }: { peaks: readonly number[] }) {
   )
 }
 
-// More bars than the widest composer shows: the strip is cut at its left edge.
 const live_bars = 160
 
-// The row while recording: the newest sound enters at the right and walks left, a small gap
-// stands where the person paused, and a line stands at the end while sound is still coming.
 function LiveWave({ voice }: { voice: Voice }) {
   const [, redraw] = useState(0)
   const live = voice.phase === 'recording'
@@ -771,7 +697,6 @@ function LiveWave({ voice }: { voice: Voice }) {
   useEffect(() => {
     if (!live) return
 
-    // Drawn in the frame after a bar comes, not up to a bar's length later.
     let [drawn, frame] = [-1, 0]
     const look = () => {
       const bars = latest.current()
@@ -812,12 +737,8 @@ function LiveWave({ voice }: { voice: Voice }) {
 
 const flat = Array.from({ length: voice_peaks_max }, () => 0)
 
-// What is being said, or was, in its own row above the field until it is sent: it folds open
-// as the recording starts, glides to the height of what was said as it ends, and folds shut as
-// it goes.
 export function VoiceTake({ voice }: { voice: Voice }) {
   const held = voice.held
-  // Sound alone is shown in the pill, on the well.
   const live = voice.open && !voice.raw
   return (
     <Fold open={live || !!held}>
@@ -852,7 +773,6 @@ const live_names = {
   paused: 'Recording paused',
 } as const
 
-// The newest of what has been heard, from a word's start: about three lines of a phone's row.
 const words_shown_max = 140
 
 function words_newest(words: string): string {
@@ -864,7 +784,6 @@ function words_newest(words: string): string {
 
 function VoiceLive({ voice }: { voice: Voice }) {
   const paused = voice.phase === 'paused'
-  // What has been heard so far takes the wave's place, so the person sees it is listening.
   const words = use_queue_words()
   return (
     <div

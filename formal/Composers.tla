@@ -1,7 +1,5 @@
 ----------------------------- MODULE Composers -----------------------------
 EXTENDS Naturals
-\* Two chats on one board. Follow patches race a device holding a retry.
-\* Only a request moved out of the field can be returned with later words.
 CONSTANTS CrossChat, RemoteOverwrites, LoseLater, DropPending
 VARIABLES lane, field, pending, sibling, second
 vars == <<lane,field,pending,sibling,second>>

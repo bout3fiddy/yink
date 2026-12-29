@@ -1,12 +1,3 @@
-// The handshake server and the Mac's side of it, run together in one simulated world: visitors with
-// and without keys, bodies of every size cut every way, live connections, a Mac that drops off and
-// comes back, keys taken back, and every step in a random order chosen by one seed. After each
-// step: nothing reached the Mac that the handshake server should have turned away, every answer
-// reached the visitor that asked for it whole, and neither side broke the rules of its frames. The
-// app's pages and files are the handshake server's own: a page goes by the Mac only for its word on
-// the device, a file never does, and of the Mac's answers only data reaches anyone. Replay a
-// failure with `SEED=<seed> bun test relay_simulation`.
-
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
 import { HandshakeCore, type HandshakeAction, type MacState, type Visit } from './handshake_core'
@@ -31,7 +22,6 @@ type Visitor = {
   asked: Asked
   live: boolean
   navigates: boolean
-  // A Mac that answers this request for data with a page of its own.
   paged: boolean
   may: boolean
   admitted: boolean
@@ -64,8 +54,6 @@ type Served = {
 const kinds: Kind[] = ['key', 'key', 'key', 'revoked', 'stranger', 'none', 'code', 'code_write']
 kinds.push('elsewhere')
 
-// One seed's world: the blind handshake server, the Mac's side, the visitors, and the frames
-// between them.
 class World {
   readonly prng: Prng
   handshake = new HandshakeCore(own)
@@ -78,9 +66,9 @@ class World {
   readonly to_handshake: Uint8Array[] = []
   readonly to_mac: Uint8Array[] = []
   linked = false
-  readonly visitors = new Map<number, Visitor>() // by stream id
+  readonly visitors = new Map<number, Visitor>()
   readonly all: Visitor[] = []
-  readonly served = new Map<number, Served>() // what the Mac's board saw, by stream id
+  readonly served = new Map<number, Served>()
   readonly tasks: (() => void)[] = []
   readonly stats = {
     admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, sleeps: 0, pages: 0, files: 0,
@@ -116,7 +104,6 @@ class World {
         v!.head = a.status
         return
       case 'page':
-        // The Mac's word on a page, and nothing it would have shown.
         expect(v!.asked).toBe('page')
         expect(v!.head).toBeNull()
         expect(v!.got.length).toBe(0)
@@ -201,7 +188,6 @@ class World {
         this.served.delete(a.id)
         return
       case 'ws_send': {
-        // The board answers each message in the order it came, as a server on one socket does.
         const s = this.served.get(a.id)!
         s.echo.push(a.data as string)
         this.tasks.push(() => {
@@ -214,12 +200,10 @@ class World {
     }
   }
 
-  // The Mac's board sees a request and judges admission itself against its own live keys and code.
   board_sees(id: number, path: string, live: boolean): void {
     const visitor = this.visitors.get(id)
     expect(visitor).toBeDefined()
     expect(visitor!.may).toBe(true)
-    // No file of the app is asked of the Mac: the handshake server has its own.
     expect(visitor!.asked === 'file' && !visitor!.live).toBe(false)
     expect(path).toBe(visitor!.path)
     const served = { body: [], done: false, answer: null, at: 0, open: false, echo: [] }
@@ -330,7 +314,6 @@ class World {
     }
   }
 
-  // What the visitor shows the blind handshake server.
   visit_shown(v: Visitor): Visit {
     const writes = v.method !== 'GET' || v.live
     return {
@@ -354,13 +337,11 @@ class World {
     if ('refused' in result) {
       v.done = 'refused'
       this.stats.refused += 1
-      // A visitor the worker should pass is turned away only when the Mac is away or full.
       if (v.may) expect(!this.handshake.mac_here || this.handshake.streams_open >= 64).toBe(true)
       return
     }
     expect(v.may).toBe(true)
     if ('file' in result) {
-      // The app's own file, from the handshake server's copy of the build the Mac runs.
       expect(v.asked === 'file' && !v.live).toBe(true)
       expect(result.app.id).toBe(app)
       expect(result.file).toBe(v.path.split('?')[0]!)
@@ -392,8 +373,6 @@ class World {
     this.client_do(this.client.app(app, null))
   }
 
-  // Worker hibernates and wakes when idle (no mid-fragment live message in memory): HTTP streams
-  // drop while surviving open live sockets stay, and epoch advances past any in-flight Mac work.
   sleep(): void {
     if (this.live_partial.size > 0) return
     this.stats.sleeps += 1
@@ -455,7 +434,6 @@ class World {
     v.done = 'failed'
   }
 
-  // Let everything in flight finish, then check what each live visitor heard.
   settle(): void {
     const busy = () => this.to_mac.length || this.to_handshake.length || this.tasks.length
     for (let rest = 0; rest < 200_000 && busy(); rest++) {
@@ -474,8 +452,6 @@ class World {
   }
 }
 
-// Whether the blind worker should pass this visitor on: no /.relay path, no foreign-origin writes,
-// no data navigations, and pages/files only once the Mac has named its build.
 function may_pass(v: Visitor, app_said: boolean): boolean {
   const writes = v.live || v.method !== 'GET'
   if (v.path.startsWith('/.relay')) return false
@@ -492,7 +468,6 @@ function answer_check(v: Visitor): void {
     return
   }
   expect(v.head).toBe(200)
-  // The answer is the one made for this visitor's own path and body, and no other.
   expect(Buffer.compare(joined(v.got), answer_for(v.path, v.body))).toBe(0)
 }
 
@@ -517,7 +492,6 @@ test('the handshake server lets in exactly whom it should; each answer comes who
     }
     for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += stats[key]
   }
-  // The runs reached what they are for: many visitors both ways, answers, live talk, cuts, sleeps.
   if (seed_fixed === null) {
     expect(total.admitted).toBeGreaterThan(1000)
     expect(total.refused).toBeGreaterThan(1000)

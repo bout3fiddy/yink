@@ -6,15 +6,12 @@ import { action_ms, board_linked, chat_button } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
-// Compare in memory: a failed scan must not print an address or attach a screenshot.
 async function expect_code(stage: Page, expected: string) {
   const sheet = stage.getByRole('complementary', { name: 'Open on a phone or tablet' })
   await expect(sheet.getByRole('img', { name: 'QR code for the draw page' })).toBeVisible()
   await expect(sheet.locator('.guide__code')).toHaveCount(1)
-  // The sheet names itself and says what to do; it never spells an address out.
   await expect(sheet.getByRole('heading', { name: 'Open on a phone or tablet' })).toBeVisible()
   expect(await sheet.innerText()).not.toMatch(/\d|\.local|:\/\//)
-  // A wide card with the code at the left of the words, and no line drawn round either.
   const [card, tile] = [(await sheet.boundingBox())!, sheet.locator('.pair__tile')]
   expect(card.width).toBeGreaterThan(card.height * 1.5)
   expect((await tile.boundingBox())!.x).toBeLessThan((await sheet.getByRole('heading').boundingBox())!.x)

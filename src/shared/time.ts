@@ -1,15 +1,12 @@
-// Time is passed in, never reached for. Production hands out the real clock; the simulator
-// hands out a virtual one, which is what makes every run replayable from a seed.
-
 import { assert } from './assert'
 
 export type TimerHandle = { readonly timer: unique symbol }
 
 export type Time = {
-  now_ms(): number // Wall dates. May jump in either direction.
-  elapsed_ms(): number // Durations and deadlines, on the same timeline as timers.
-  steady_ms?(): number // Monotonic time a wall-clock correction never moves.
-  order_next(): number // A shared sequence, even for events in the same millisecond.
+  now_ms(): number
+  elapsed_ms(): number
+  steady_ms?(): number
+  order_next(): number
   timeout_set(callback: () => void, delay_ms: number, unref?: boolean): TimerHandle
   timeout_clear(handle: TimerHandle): void
 }
@@ -17,9 +14,6 @@ export type Time = {
 let elapsed = 0
 let steady = 0
 let order = 0
-// Some runtimes hold performance.now() still for a whole machine sleep, which would keep a
-// lease alive past the wall date shown with it. The wall count from the same origin carries
-// elapsed through sleep too, while the clamp keeps a wall step backward out of it.
 const perf_base_ms = Math.floor(performance.now())
 const wall_base_ms = Date.now() - performance.now()
 const uptime_base_ms = system_uptime_ms()

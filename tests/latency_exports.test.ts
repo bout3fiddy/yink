@@ -1,5 +1,3 @@
-// Execute the same pinned SDK passages as the browser with each async boundary held.
-// A dismissed export must unwind without laying out, embedding or serialising more content.
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -95,8 +93,6 @@ function style_embedder(globals: object) {
   return runInNewContext(body + '\nnew StyleEmbedder()', globals)
 }
 
-// Drive the SDK's actual style loops with a clock that advances by the cost
-// of one label. A small export still finishes without waiting for a turn.
 function style_writer(ms: number, cancel: boolean) {
   const gone = new AbortController()
   const events: string[] = []
@@ -159,8 +155,6 @@ test('only possible CSS URLs need parsing, even beside text and mixed case', asy
   expect(fonts).toEqual(['serif'])
 })
 
-// Use the actual pinned SDK clock race and our transformed SVG completion
-// path. A deadline can expire while the root is mounted but still empty.
 function export_with_deadline(time: VirtualTime, mounted: Promise<void>) {
   const path = 'node_modules/@tldraw/editor/dist-esm/lib/exports/ExportDelay.mjs'
   const code = readFileSync(path, 'utf8')
@@ -212,8 +206,6 @@ for (const duration of [100, 3000]) {
   })
 }
 
-// A first lookup can finish after the editor has already abandoned its SVG.
-// Use one asset object for every visit, as the SDK's cache keys by identity.
 function image_export(first: () => Promise<string | null>, bad?: string, owned = true) {
   const code = transformed('shapes/image/ImageShapeUtil', 'export-picture', 'tldraw')
   const helper = code.slice(code.indexOf('async function getDataURIFromURL'),

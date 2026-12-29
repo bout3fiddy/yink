@@ -1,7 +1,3 @@
-// What the ear has heard of the voice being recorded, stretch by stretch, shown while the person
-// goes on: the queue that goes whole, once, when the model is sure they have finished
-// (tools/auto_send.py). Empty when nothing is heard yet, or nothing is recording.
-
 import { useSyncExternalStore } from 'react'
 
 let words = ''

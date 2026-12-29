@@ -1,5 +1,3 @@
-// Cheap local feedback, never evidence to omit a CI check. Imports do not describe
-// what a browser loads over HTTP, a process launches or a test reads from disk.
 import { lstatSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { branch_changes, main_base } from './gate_changes'
@@ -8,8 +6,6 @@ import { candidate } from './gate_scope'
 import { quick_files, unit_command, unit_file } from './gate_unit'
 
 const style = ['src/tiger_style.test.ts', 'src/client/type.test.ts']
-// Keep expensive suites (real CLI processes, full simulations, listeners) on
-// GitHub. Include the small tests of their inputs, even outside src/client.
 const small = [
   /^src\/(client|shared|dev|docs|site|names)\/\w+\.test\.tsx?$/,
   /^src\/server\/(agents_\w+|approval_\w+|chat\w*|crop_images)\.test\.ts$/,
@@ -48,8 +44,6 @@ function dependants(sources: Map<string, string>) {
   return users
 }
 
-// Follow direct users first, then their users. Cycles and multiple paths to
-// the same test add it only once. Unresolved edges cannot narrow the GitHub gate.
 export function nearby(
   changed: string[], sources: Map<string, string>, users = dependants(sources),
 ) {
@@ -66,7 +60,6 @@ export function feedback(changed: string[], sources: Map<string, string>, recent
   const users = dependants(sources)
   function readers(paths: string[]) {
     const files = new Set<string>()
-    // The docs tests read pages, the site assets and the command list by name.
     if (paths.some((path) => /^(src\/(docs|cli)|site)\//.test(path))) {
       files.add('src/docs/build.test.ts')
     }
@@ -76,8 +69,6 @@ export function feedback(changed: string[], sources: Map<string, string>, recent
   const take = (files: string[]) =>
     files.filter((file) => small.some((test) => test.test(file))).slice(0, extra_max)
   const related = readers(changed)
-  // On a long branch, old edits can take all eight slots. Keep those tests
-  // and add the ones the current edit would get if it were the only change.
   const branch = take(related)
   const paths = new Set(changed)
   const current = readers(recent.filter((file) => paths.has(file)))
@@ -91,8 +82,6 @@ export function feedback(changed: string[], sources: Map<string, string>, recent
 function sources_read(local: boolean) {
   const args = ['ls-files', '-t', '-z', '--cached']
   if (local) args.push('--others', '--exclude-standard')
-  // -t tags each untracked file with "? ". Include non-source files too:
-  // they can require a full gate even though they have no imports.
   const names = git(args).split('\0').filter(Boolean)
   const untracked = local ? names.filter((s) => s.startsWith('? ')).map((s) => s.slice(2))
     : undefined
@@ -108,8 +97,6 @@ function sources_read(local: boolean) {
   return { sources, untracked }
 }
 
-// TypeScript tracks dependencies and diagnostics across edits in this worktree.
-// The GitHub compiler always starts fresh, without this local build information.
 export function local_commands(paths: string[], controls: boolean, local: boolean) {
   const commands: string[][] = []
   if (!paths.length || paths.some((path) => !path.endsWith('.md'))) {
@@ -153,8 +140,6 @@ export async function check_changes(mode: 'push' | 'plan' | 'local') {
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) stop('Missing local test ' + file)
   }
   const files = checks.tests.map((file) => './' + file)
-  // Overlap compiler startup and any browser queue wait with the small tests.
-  // Show a fault as it happens, then reap every process before a push or exit.
   const others = commands.map((args) => Bun.spawn(['bun', 'run', ...args], {
     stdout: 'inherit', stderr: 'inherit',
   }))

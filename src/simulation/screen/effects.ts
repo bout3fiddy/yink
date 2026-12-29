@@ -1,13 +1,8 @@
-// Whether anything came of a press, as far as anybody could tell: something on the page is
-// otherwise than before, or it asked, opened, kept, copied or played something.
-
 import type { Page } from './page'
 
 const watched = { subtree: true, childList: true, characterData: true, attributes: true }
-// A button that only shows that it is pressed has done nothing yet.
 const of_the_press = /^(style|data-.*)$/
 
-// What a page does outside itself.
 const outside = ({ asked_count, opened_count, entry, files_asked, sounding, device }: Page) =>
   [asked_count, opened_count, entry.url, files_asked === null, device.clipboard,
     device.kept_count, ...Object.values(sounding)].join(' ')
@@ -30,7 +25,6 @@ export class Effects {
     this.observer.observe(window.document.body as never, watched)
   }
 
-  // To press a control puts the keyboard on it, or away.
   private get focused(): Element | null {
     const { activeElement, body } = this.page.window.document
     return [this.on, body].includes(activeElement as never) ? null : activeElement as never

@@ -1,5 +1,3 @@
-// The documentation's pages, in the order their lists show them. A page's words are in
-// pages/<slug>.html; the CLI's pages are made from its own help, so they cannot fall behind it.
 import type { Command } from '../cli/help'
 
 export type Tab = 'Get started' | 'Guides' | 'CLI reference' | 'Architecture' | 'Security'
@@ -10,7 +8,6 @@ const page = (slug: string, title: string): Page => ({ slug, title })
 
 export const cli_slug = (command: Command) => `cli-${command}`
 
-// Every command has one place in these lists; the test holds them to that.
 export const cli_groups: Record<string, Command[]> = {
   'Board': ['start', 'serve', 'status', 'fetch', 'stop'],
   'Devices and agents': ['install', 'update', 'pair', 'unpair', 'agent-host'],

@@ -1,19 +1,3 @@
-// The view one device shows of a native board's drawing (`native_views.ts`). Every view's
-// shapes are ordinary records of the shared scene; a view only hides some of them on this
-// screen. Choosing one writes nothing: it is kept in this page's memory, sent nowhere, works
-// offline, and is let go on reload. So an edit made in one view is the same edit in every view,
-// and a hidden shape comes back exactly as it was, with any edit made to it before.
-//
-// The canvas hides what a view leaves out (tldraw's `getShapeVisibility`): a hidden shape is
-// not drawn, hit, selected or erased, a hidden group hides what it holds, and an arrow hides
-// with the shape either end is bound to, as a legacy view did. A shape lost from view while
-// selected is let go, so no action taken in one view reaches what that view does not show.
-//
-// A tap that no tool takes chooses what the tapped shape names: on the Mac stage, whose hand
-// only looks, and on the iPad, a finger while the Pencil holds the tools. A press that a tool
-// takes stays an edit. The image agents read is drawn in the view at rest, whatever this
-// device shows, so it never depends on a choice made here.
-
 import { useEffect, useMemo } from 'react'
 import {
   atom,
@@ -46,7 +30,6 @@ import { contact_for_drawings } from './finger'
 import { SwitchPlaced, type SwitchChoice } from './view_switch'
 import { views_measure } from './views_measure'
 
-// A press that moves further than this, or lasts longer, is a drag or a hold, not a tap.
 const hit_margin_px = 10
 
 export class NativeViewChoice {
@@ -55,7 +38,6 @@ export class NativeViewChoice {
   private readonly effects = new WeakMap<Editor, Computed<ViewInEffect | null>>()
   private waiting: (() => void) | null = null
 
-  // The view in effect on this editor, or null for a board whose drawing has no views.
   effect(editor: Editor): ViewInEffect | null {
     let effect = this.effects.get(editor)
 
@@ -79,7 +61,6 @@ export class NativeViewChoice {
 
     if (next === null) return false
 
-    // Another view's shapes may still be on their way in: have them all before showing it.
     this.waiting?.()
     this.waiting = null
     const loading = board_loading(editor.store)
@@ -98,9 +79,6 @@ export class NativeViewChoice {
     return true
   }
 
-  // Given to the canvas once, before it mounts. Re-run by the canvas whenever what it reads
-  // changes: the shape, the document's controls, the choice, or an arrow's bindings.
-  // During agent rest renders, unapproved guest shapes stay hidden even on unviewed boards.
   readonly visibility = (shape: TLShape, editor: Editor): 'hidden' | 'inherit' => {
     if (this.mode.get() === 'rest' && shape_is_guest(shape)) return 'hidden'
 
@@ -115,8 +93,6 @@ export class NativeViewChoice {
     return 'inherit'
   }
 
-  // Runs `render` with the view at rest in effect inside a transaction so live reactions never
-  // see the flip. Async exports pass `atRest` so tldraw's post-font `exportToSvg` runs here too.
   at_rest<T>(render: () => T): T {
     assert(this.mode.get() === 'chosen', 'renders at rest do not nest')
     return transact(() => {
@@ -131,8 +107,6 @@ export class NativeViewChoice {
   }
 }
 
-// An arrow is shown only where both shapes it is bound to are: a binding never dangles. An
-// arrow bound to an arrow is left to that arrow's own conditions, so no judgement loops.
 function arrow_end_hidden(editor: Editor, arrow: TLShape): boolean {
   assert(arrow.type === 'arrow', 'only an arrow has ends')
 
@@ -145,7 +119,6 @@ function arrow_end_hidden(editor: Editor, arrow: TLShape): boolean {
   return false
 }
 
-// The switch, the taps and the release of hidden shapes, for a drawing with views.
 export function NativeViews({ choice }: { choice: NativeViewChoice }) {
   const editor = useEditor()
   const effect = useValue('native view', () => choice.effect(editor), [editor, choice])
@@ -165,7 +138,6 @@ export function NativeViews({ choice }: { choice: NativeViewChoice }) {
   return <SwitchPlaced key={key} editor={editor} choice={switched} />
 }
 
-// A shape a view hides is let go: never left selected, or open for typing, out of sight.
 function use_hidden_released(editor: Editor): void {
   useEffect(
     () =>
@@ -182,8 +154,6 @@ function use_hidden_released(editor: Editor): void {
   )
 }
 
-// The views not on show are measured ahead, so choosing one is quick. Started once the whole
-// drawing has arrived: the others' shapes follow the first view in.
 function use_hidden_measured(editor: Editor, viewed: boolean): void {
   const whole = useValue('board whole', () => board_loading(editor.store)?.whole.get() ?? true, [
     editor,
@@ -191,14 +161,10 @@ function use_hidden_measured(editor: Editor, viewed: boolean): void {
   useEffect(() => (viewed && whole ? views_measure(editor) : undefined), [editor, viewed, whole])
 }
 
-// Taps that no tool takes, answered as they lift. Which contacts are down, and whether one was
-// a tap or a drag, a pinch or a lost lift, is the page's one list to say (`contacts.ts`).
 function use_taps(editor: Editor, choice: NativeViewChoice): void {
   useEffect(() => {
     const container = editor.getContainer()
 
-    // The contact that may yet be a tap here, by its serial: never a pointer id, which the
-    // browser reuses for the next contact.
     let armed: 'idle' | { serial: number } = 'idle'
 
     return contacts_listen({
@@ -222,8 +188,6 @@ function use_taps(editor: Editor, choice: NativeViewChoice): void {
   }, [editor, choice])
 }
 
-// A press no tool takes: the stage's hand, or anything but the Pencil while the Pencil holds
-// the tools. One press at a time, on the canvas itself, of a drawing with views.
 function tap_possible(editor: Editor, choice: NativeViewChoice, contact: Contact): boolean {
   if (!contact.primary || !contact.alone || contact.button !== 0) return false
 
@@ -238,8 +202,6 @@ function tap_possible(editor: Editor, choice: NativeViewChoice, contact: Contact
   return contact_for_drawings(editor, contact.type)
 }
 
-// What a tap at this point on the screen chooses: the tap of the shape shown there, or of the
-// nearest group round it. Hidden shapes are never hit.
 function tap_find(
   editor: Editor,
   choice: NativeViewChoice,

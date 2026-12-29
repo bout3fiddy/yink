@@ -1,6 +1,3 @@
-// Stories: many things of one kind done one after another in a calm moment, each held against what
-// Yink’s documentation says of it.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import type { Kit } from '../../world/run'
@@ -12,10 +9,8 @@ import { flows_story } from './flows'
 import { ideas_story } from './ideas'
 import { rest_story } from './rest'
 
-// What is counted for all boards together needs more than two.
 const boards_wanted = [2, 2, 3, 4] as const
 
-// Some boards, in any order, and new ones where there are too few.
 async function boards_some(world: World, prng: Prng): Promise<string[]> {
   const listed = async () => (await boards_list(world.stage)).sessions.map(({ id }) => id)
     .filter((id) => id !== 'default')
@@ -38,8 +33,6 @@ type Story = (world: World, prng: Prng, boards: readonly string[]) => Promise<vo
 const story = (name: string, tells: Story): Step => ({
   name, weight: 0.3, calm: 3, much: true,
   run: async (world, prng) => {
-    // Each needs all to be well from its beginning to its end, and Yink as the documentation
-    // of this release has it.
     if (!world.calm || !world.serving() || world.release_older()) return
     await tells(world, prng, await boards_some(world, prng))
   },

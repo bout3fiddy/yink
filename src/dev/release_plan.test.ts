@@ -46,8 +46,6 @@ test('a release within a day of the last is too soon, and one a day after is not
   expect(release_too_soon(1000, 1000 + day_ms)).toBe(false)
 })
 
-// Publishing asks for every job in one run on main. A commit fast-forwarded from a branch has
-// only the Mac's there, so 2.1.0, taken up on one, was tagged and then refused (2026-12-23).
 test('a release has a commit of its own at the head of main', () => {
   expect(release_commit_wanted(true, 'Release 2.0.0.', '2.1.0')).toBe(true)
   expect(release_commit_wanted(false, 'Release 2.1.0.\n', '2.1.0')).toBe(false)

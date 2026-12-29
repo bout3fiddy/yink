@@ -1,7 +1,3 @@
-// Other releases of Yink, beside this source: the last ones people had, among them the oldest they
-// can go back to, taken as they were from the repository's history, and those to come, which are
-// this source under a higher number.
-
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,29 +10,22 @@ export type Release = {
   readonly version: string
   readonly command: Pack
   readonly picture_thread: Pack
-  // The document of its page.
   readonly page: string
-  // What it has a browser run between its pages and the network.
   readonly worker: string
 }
 
-// As Yink's own pages say (architecture-storage.html).
 const kept_back = '1.13.0'
 const place = path.join(fs.realpathSync(os.tmpdir()), `yink-simulation-${process.getuid?.() ?? 0}`)
-// Some people do not update for long: so many minor releases back.
 const minors_count = 6
 const files = ['command.js', 'picture_thread.js', 'index.html', 'sw.js'] as const
 
-// Which of them, when these are the last of each minor release.
 export const releases_wanted = (minors: readonly string[]): string[] =>
   [...new Set([kept_back, ...minors.slice(0, minors_count)])]
 
-// None without the repository's history.
 const releases_old = releases_wanted(released_minors)
   .filter((one) => one !== version && git('rev-parse', '--verify', `v${one}^{commit}`) !== null)
   .sort((one, other) => older(one, other) ? -1 : 1)
 
-// Packed once, and kept beside the system's other temporary files.
 async function release_packed(old: string): Promise<string> {
   const own = ['pack.ts', 'releases.ts'].map((name) =>
     fs.readFileSync(path.join(import.meta.dir, name), 'utf8'))
@@ -62,7 +51,6 @@ async function release_packed(old: string): Promise<string> {
     }
     fs.copyFileSync(path.join(source, 'index.html'), path.join(done, 'index.html'))
     fs.copyFileSync(path.join(source, 'public/sw.js'), path.join(done, 'sw.js'))
-    // Another process may have been faster.
     try {
       fs.renameSync(done, folder)
     } catch (error) {
@@ -83,7 +71,6 @@ function release_old(old: string, folder: string): Release {
   }
 }
 
-// This source as a later release. Its lines are the same, and it is told apart by its number only.
 function release_next(now: Release, next: string): Release {
   const own = `version: "${now.version}"`
   assert(now.command.text.includes(own), 'a release says its number')
@@ -91,7 +78,6 @@ function release_next(now: Release, next: string): Release {
   return { ...now, version: next, command: new Pack(now.command.name, text) }
 }
 
-// Every release a run may ask for, each made when it is first run.
 export class Releases {
   private readonly made = new Map<string, Release>()
   private readonly folders = new Map<string, string>()
@@ -104,7 +90,6 @@ export class Releases {
     for (const old of releases_old) this.folders.set(old, await release_packed(old))
   }
 
-  // Older ones there are here, oldest first.
   get old(): string[] {
     return [...this.folders.keys()]
   }

@@ -1,5 +1,3 @@
-// Run only the requested journeys. This module is used by Bun and by Playwright as a reporter.
-// No application entry point imports the probes. The report contains timings and fixture names.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -121,8 +119,6 @@ function phases(values: Data, prefix = '') {
   values[prefix + 'to_paint_ms'] = ready - message
 }
 
-// Keep the original timestamps. Isolate time before socket creation, to the first message,
-// and from its arrival to a visible drawing. A missing measurement is never a zero.
 export function latency_rows(output: string, engine: string, repeat: number): Sample[] {
   const rows: Sample[] = []
   const followed = new Set<string>()
@@ -159,18 +155,15 @@ type Report = {
   profile: boolean
   samples: Sample[]
   failures: unknown[]
-  // The original reports predate the run status and bundle stamp.
   status?: string
   bundle?: string
   rust?: string
 }
 
-// The production entry names the content-hashed scripts and styles.
 function bundle_stamp() {
   return createHash('sha256').update(readFileSync('dist/index.html')).digest('hex')
 }
 
-// A peer rebuild leaves dist unchanged. Stamp the executable outside the measurement.
 function rust_stamp() {
   const adapter = process.env.BOARD_RTC
   if (adapter && adapter !== 'werift') {
@@ -178,8 +171,6 @@ function rust_stamp() {
   }
 }
 
-// Use nearest ranks. Expose both the sample count and maximum, and withhold
-// p95 until at least one observation would fall above it.
 export function distribution(values: number[]) {
   if (!values.length || values.some((ms) => !Number.isFinite(ms))) {
     throw new Error('Expected finite measurements')
@@ -204,8 +195,6 @@ export function latency_groups(reports: Report[]) {
     const seen = new Set<string>()
     for (const { engine, scenario, repeat, values } of samples) {
       let label = engine + ',' + scenario
-      // Older reports gave the following desktop's first and return
-      // visits the same name. Preserve the order within each repeat.
       const key = repeat + ',' + label
       if (values.followed && seen.has(key)) label += ' return'
       seen.add(key)

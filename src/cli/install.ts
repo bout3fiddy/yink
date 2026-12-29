@@ -1,7 +1,3 @@
-// `yink install`: what this person wants of agents started from a board, written once
-// to their own config. An existing file is kept as it is: it is theirs to edit. Then this Mac
-// gets a name of its own for https (install_https.ts), and the iPad is paired, at that name.
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -50,7 +46,6 @@ function say_for(mode: OutputMode): (line: string) => void {
   return mode === 'human' ? progress_print : () => {}
 }
 
-// Which of the agents' programs are on PATH.
 function program_which(program: string): string | null {
   const local = path.join(process.env.HOME ?? os.homedir(), '.local', 'bin')
   const search = process.env.PATH ?? ''
@@ -62,8 +57,6 @@ const programs_here = () => ({
   agy: program_which('agy') !== null,
 })
 
-// The folder agents check models in, as the agents file reads it back: ~ stands for home,
-// a relative path for the folder yink runs in, and home's own boundary decides the ~.
 function folder_shown(given: string): string {
   const home = os.homedir()
   const folder = path.resolve(
@@ -129,8 +122,6 @@ export async function install_main(args: string[]): Promise<number> {
     return outcome_print(usage(message), mode)
   }
 
-  // Where to hear, as the one-line install asked it before anything ran: a service's key comes
-  // in the environment, as an argument would show it to every process here.
   const voice_given = voice_from(values.voice, process.env.TLDRAW_SYNC_VOICE_KEY)
 
   if (voice_given === 'refused') {
@@ -182,7 +173,6 @@ function agents_refused(why: string, mode: OutputMode): 1 {
   return 1
 }
 
-// How to get an agent's program that is not here.
 function program_hint(program: string): string {
   const name = path.basename(program)
   if (name === 'claude') {
@@ -197,7 +187,6 @@ function program_hint(program: string): string {
   return 'it is not on PATH'
 }
 
-// The agents a board can start, in one line: who, and how much they do unasked.
 export function agents_line(agents: readonly AgentConfig[], kept: string | null): string {
   assert(agents.length > 0, 'install writes at least Claude')
   const names = agents.map((agent) => agent.name)
@@ -214,7 +203,6 @@ const permissions_words: Record<Permissions, string> = {
   'never-ask': 'never asking',
 }
 
-// --voice and its key, as given: none, a choice, or one that cannot be.
 export function voice_from(hear: string | undefined, key: string | undefined) {
   if (hear === undefined) return null
   if (hear === 'here') return { hear } satisfies Voice
@@ -224,7 +212,6 @@ export function voice_from(hear: string | undefined, key: string | undefined) {
   return 'refused' as const
 }
 
-// Asked on the person's terminal when there is one; the suggested way when there is not.
 function permissions_choose(): Permissions {
   const terminal = terminal_open()
 
@@ -237,7 +224,6 @@ function permissions_choose(): Permissions {
   }
 }
 
-// Where recordings become words, asked only where hearing them here is slow, and only once.
 async function voice_install(
   given: Voice | null,
   say: (line: string) => void,
@@ -264,7 +250,6 @@ async function voice_install(
   say(`  ✓ Voice is heard ${by}`)
 }
 
-// The identity, and the wait for its handshake server, against the running board if there is one.
 async function https_install(say: (line: string) => void): Promise<void> {
   const directory = data_directory()
   const found = await board_find(directory)
@@ -276,8 +261,6 @@ async function https_install(say: (line: string) => void): Promise<void> {
     port,
     handshake: async () => {
       const answer = await api_request(port!, `${path_status}?server=1`, null)
-      // The status answer names the handshake server in a field called door, which older builds
-      // also read.
       const handshake = answer.kind === 'answer' ? answer.body.door : null
       return typeof handshake === 'string' ? handshake : null
     },
@@ -286,8 +269,6 @@ async function https_install(say: (line: string) => void): Promise<void> {
   })
 }
 
-// Recordings are heard on this computer when it can, with uv to run the ear: on Apple silicon
-// with mlx-whisper, on Linux with faster-whisper.
 function transcriber(): string | null {
   const program = path.join(repo_root, 'tools', 'hear.py')
   const apple = os.platform() === 'darwin' && os.arch() === 'arm64'
@@ -313,8 +294,6 @@ function board_not_ready(found: Found): Outcome | null {
   })
 }
 
-// `yink unpair`: every paired device forgotten, on every network at once. The handshake
-// server is told by the running board (relay_client.ts), with nothing for this command to do.
 export async function unpair_main(mode: OutputMode = 'human'): Promise<number> {
   const found = await board_find(data_directory())
   const not_ready = board_not_ready(found)
@@ -360,8 +339,6 @@ export async function unpair_main(mode: OutputMode = 'human'): Promise<number> {
   )
 }
 
-// `yink pair`: a one-time code for one of the person's devices, as an address to open
-// there. Opened within ten minutes, it lets that device start, end and allow agents.
 export async function pair_main(mode: OutputMode = 'human'): Promise<number> {
   const found = await board_find(data_directory())
   const not_ready = board_not_ready(found)
@@ -396,8 +373,6 @@ export async function pair_main(mode: OutputMode = 'human'): Promise<number> {
     )
   }
 
-  // The address the Mac's own stage shows first is where the device reaches this Mac; it opens
-  // there at Home, on no board, since it is paired with the Mac and not with one board.
   const home = found.status.session
   const shown = await api_request(
     found.status.port,
@@ -405,7 +380,6 @@ export async function pair_main(mode: OutputMode = 'human'): Promise<number> {
     null,
     { [header_board_stage]: 'browser-qr' },
   )
-  // The stage's address carries a code of its own; this one carries the code just asked for.
   const urls = [shown.kind === 'answer' ? shown.body.url : null, found.status.draw_url]
   const reached = urls.find((url): url is string => typeof url === 'string' && URL.canParse(url))!
   const pairing = pairing_device(`${new URL(reached).origin}${path_draw}`, code)

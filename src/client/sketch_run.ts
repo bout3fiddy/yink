@@ -1,5 +1,3 @@
-// One local instrument on a drawing page. The sandbox knows only the named roles.
-// Its edits stop here as previews until the person presses Apply outside the sandbox.
 import { atom, computed, type Editor, type TLRecord, type TLShape, type TLShapeId } from 'tldraw'
 import {
   pose_back,
@@ -30,9 +28,6 @@ const points_max = 8192
 const lifetime_ms = 15 * 60 * 1000
 const stale = 'The drawing changed. Check it and try again.'
 
-// Keep the full set of records used for the preview. An unrelated stroke changes neither
-// the revision nor the audio clock. A moved parent matters even when its children did not move.
-// Marks drawn inside a gathering area are inputs too, from the moment their stroke is finished.
 export function sketch_inputs(
   editor: Editor, owner: string, sketch: Sketch, held?: (id: string) => boolean,
 ) {
@@ -50,7 +45,6 @@ export function sketch_inputs(
     if (id !== owner) parts.push(shape)
     if (records.size > sketch_reads_max) return null
   }
-  // A mark past what the named roles leave is left out: no stroke of anyone's stops the sketch.
   for (const [id, role] of gathered(editor, owner, sketch)) {
     if (held?.(id)) continue
     const shape = editor.getShape(id as TLShapeId)
@@ -65,8 +59,6 @@ export function sketch_inputs(
   return { parts, roles, revision: document_hash([...records.values()]) }
 }
 
-// What a part brings: itself, what holds it and an arrow's links. A guest plays with what they
-// draw, so a gathered mark may be theirs; the sketch and the roles its author named never are.
 function family_of(editor: Editor, sketch: Sketch, shape: TLShape, kind: Kind) {
   const family: TLRecord[] = []
   for (const member of [shape, ...editor.getShapeAncestors(shape)]) {
@@ -82,7 +74,6 @@ function family_of(editor: Editor, sketch: Sketch, shape: TLShape, kind: Kind) {
 
 type Kind = 'sketch' | 'role' | 'mark'
 
-// A mark is a finished shape of the page, a guest's too: not a container, not of the sketch.
 function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, string> {
   if (!sketch.gather.size) return new Map()
   const wanted = new Set(sketch.gather.values())
@@ -105,7 +96,6 @@ function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, st
   return sketch_gathered(sketch, areas, marks)
 }
 
-// The named roles must fit; a gathered mark gets only what they leave, and past it is left out.
 function scene(editor: Editor, sketch: Sketch, parts: TLShape[], roles: Map<string, string>) {
   let left = points_max
   return parts.flatMap((shape) => {
@@ -136,8 +126,6 @@ function scene(editor: Editor, sketch: Sketch, parts: TLShape[], roles: Map<stri
   })
 }
 
-// Readers can refresh their scene. A writer must never propose a move
-// based on an older input set after a document change.
 export function revision_change(was: string, now: string, writers: number) {
   if (was === now) return 'same'
   return writers === 0 ? 'refresh' : 'stale'
@@ -145,8 +133,6 @@ export function revision_change(was: string, now: string, writers: number) {
 
 type Pending = { call: number; moves: readonly ShapeChange[] }
 
-// Review freezes the worker's input. While a write is in flight, stopping
-// retires its preview but keeps its place until that write settles.
 type Run =
   | { phase: 'idle' }
   | { phase: 'running'; sandbox: Sandbox }
@@ -170,7 +156,6 @@ export class SketchRun {
     return phase === 'sending' || phase === 'retiring'
   })
   readonly poses = new Map<string, Pose>()
-  // The named roles and, while it runs, the marks gathered into them.
   readonly roles = atom<ReadonlyMap<string, string>>('sketch roles', new Map())
   private revision = ''
   private timer = 0
@@ -226,7 +211,6 @@ export class SketchRun {
     if (next === 'same') return
     if (next === 'stale') return this.stop(stale)
     try {
-      // Release a departing mark before another drawing can gather it.
       const labels = new Map(this.labels.get())
       for (const id of this.roles.get().keys()) {
         if (inputs.roles.has(id)) continue
@@ -320,7 +304,6 @@ export class SketchRun {
         return this.stop('The sketch stopped. Check its rules.')
       case 'end':
         return this.stop('Finished.')
-      // No page navigation, global view changes, hidden shapes or unbound grabs.
       default:
         return
     }

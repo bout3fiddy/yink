@@ -1,8 +1,3 @@
-// What a device keeps of a board's chat between visits, and what it sends. A note an earlier
-// page kept in the tab moves to the device once, with its unsent request, which carried the
-// sketch as every send then did. A request for the retired Interpret is never sent again, and
-// the words written with it are kept. Words alone never read the sketch.
-
 import { afterEach, expect, test } from 'bun:test'
 import {
   agent_start,
@@ -85,7 +80,6 @@ test('a note an earlier page kept moves to this device once, its request with th
     pending: { ...legacy_pending('sketch_notify'), include_sketch: true },
   })
 
-  // Moved, not copied: the tab keeps nothing of it, and the next load reads the device's.
   expect(tab.size).toBe(0)
   expect(JSON.parse(local.get(draft_key(session))!)).toEqual(draft)
   expect(draft_load(session, stores)).toEqual(draft)
@@ -160,7 +154,6 @@ test('a video already on the Mac is a complete request, kept in the draft by its
   draft_save(session, stores, { ...draft, video: undefined, pending: filmed })
   expect(draft_load(session, stores).pending).toEqual(filmed)
 
-  // Another board's video, or one beside shapes, is not this board's draft.
   local.set(draft_key('default'), JSON.stringify(draft))
   expect(() => draft_load('default', stores)).toThrow()
   const selection = { session, ids: ['shape:left'], hash: 'a'.repeat(16) }
@@ -168,7 +161,6 @@ test('a video already on the Mac is a complete request, kept in the draft by its
   expect(() => draft_load(session, stores)).toThrow()
 })
 
-// A device's storage with room for `quota` characters, as Safari's has for a few million.
 function storage_small(quota: number) {
   const held = new Map<string, string>()
   const used = () => [...held].reduce((sum, [name, value]) => sum + name.length + value.length, 0)
@@ -216,7 +208,6 @@ test('a full device lets go of pictures parked on other boards, never of words o
   expect(JSON.parse(small.getItem(sending)!).pending.crop.png).toHaveLength(1800)
   expect(small.getItem('unrelated')).toHaveLength(200)
 
-  // With nothing left to let go, the save fails as it did, and what was stored stays.
   const more = { ...draft, text: 'w'.repeat(4000) }
   expect(() => draft_save(session, limited, more)).toThrow('quota')
   expect(JSON.parse(small.getItem(draft_key(session))!)).toEqual(draft)
@@ -254,28 +245,23 @@ test('each chat of a board keeps its own message and its own request', () => {
   const video = { session, type: 'video/webm' as const, bytes: 3, sha256: 'a'.repeat(64) }
   expect(draft_chat_load(session, stores, chat)).toEqual({ ...draft_empty, chat })
 
-  // Kept with its words and its video, it is read again as it was, for its chat alone.
   const message = { ...draft_empty, text: 'For the first', video, chat }
   draft_chat_save(session, stores, message)
   expect(draft_chat_load(session, stores, chat)).toEqual(message)
   expect(draft_chat_load(session, stores, other)).toEqual({ ...draft_empty, chat: other })
   expect(draft_load(session, stores)).toEqual(draft_empty)
 
-  // A request waiting in one chat is that chat's: the others and the board's own are free.
   const pending = send_prepare('@Second on its way')
   draft_chat_save(session, stores, { ...message, pending, aside: true })
   expect(draft_chat_load(session, stores, chat)).toEqual({ ...message, pending, aside: true })
   expect(draft_chat_load(session, stores, other).pending).toBeNull()
   expect(draft_load(session, stores).pending).toBeNull()
 
-  // A request alone is kept; nothing written and nothing waiting leaves nothing behind.
   draft_chat_save(session, stores, { ...draft_empty, chat, pending })
   expect(draft_chat_load(session, stores, chat)).toEqual({ ...draft_empty, chat, pending })
   draft_chat_save(session, stores, { ...draft_empty, chat })
   expect([...local.keys()]).toEqual([])
 
-  // The board's own draft may say which chat its message was written in, as an earlier page
-  // kept it.
   draft_save(session, stores, { ...message, pending })
   expect(draft_load(session, stores)).toEqual({ ...message, pending })
   local.set(draft_key(session), JSON.stringify({ ...message, chat: '' }))
@@ -298,8 +284,6 @@ test('a video that arrives takes the place of shapes, and waits while the field 
   expect(draft_filmed({ ...draft_empty, pending, aside: true }, video)).toMatchObject({ video })
 })
 
-// With the device full, a save gives up pictures parked with nothing waiting. A picture kept
-// beside a request another chat has already made is not parked: that chat keeps it whole.
 test('a full device gives up a parked picture, never one beside a waiting request', () => {
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ' +
@@ -324,8 +308,6 @@ test('a full device gives up a parked picture, never one beside a waiting reques
   const draft = { ...draft_empty, chat: here, text: 'w'.repeat(1500) }
   const size = (key: string, value: unknown) => key.length + JSON.stringify(value).length
 
-  // One save stays over the room by less than a parked picture frees, so the third save
-  // must give up a picture to fit, and the one beside a waiting request is not one of them.
   const quota =
     size(other, parked) +
     size(`${draft_key(session)}.to.${chat}`, waiting) +
@@ -346,8 +328,6 @@ test('a full device gives up a parked picture, never one beside a waiting reques
   })
 })
 
-// A picture whose bytes this device will not open still belongs to the draft that holds it,
-// with its words and its request: the draft is read back as it was saved, not shut for it.
 test('a picture this device will not open is still read back with its draft', () => {
   const chat = 'm-0123456789abcdef-2'
   const draft = {

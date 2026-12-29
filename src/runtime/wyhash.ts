@@ -1,7 +1,3 @@
-// Wyhash as Zig's standard library has it (final version 4), which is what Bun.hash.wyhash runs:
-// every saved board carries this checksum, so Node must reach the same sixty-four bits as Bun
-// for the same bytes. Bun computes it natively; this is Node's, in BigInt arithmetic.
-
 import { assert } from '../shared/assert'
 
 const mask = (1n << 64n) - 1n
@@ -12,7 +8,6 @@ const secret = [
   0x589965cc75374cc3n,
 ] as const
 
-// The 128-bit product of two 64-bit words, folded: its low half xor its high half.
 function mix(a: bigint, b: bigint): bigint {
   const product = a * b
   return (product & mask) ^ (product >> 64n)

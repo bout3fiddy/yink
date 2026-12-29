@@ -1,4 +1,3 @@
-// Judge every view of the loom and shadow drawings by what the native stage actually paints.
 import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -52,7 +51,6 @@ for (const answer of answers) {
           bottom: box.y + area.bottom * scale,
         })
 
-        // Diff against the same sheet with the shapes hidden. Grid dots are paper, not ink.
         const backdrop = await page.addStyleTag({ content: '.surface .tl-shapes { opacity: 0 }' })
         const paper = await pixels_read(page, action_ms)
         await backdrop.evaluate((element) => element.remove())

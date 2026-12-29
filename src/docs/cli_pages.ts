@@ -1,5 +1,3 @@
-// One page for each command, from the words `--help` prints: its usage as it is, then its prose,
-// with the lines the help sets in as blocks of their own.
 import { help_commands, help_top, type Command } from '../cli/help'
 import { cli_groups, cli_slug } from './nav'
 
@@ -12,8 +10,6 @@ const copy_icon = `<svg class="code__glyph" viewBox="0 0 24 24" aria-hidden="tru
 <svg class="code__done" viewBox="0 0 24 24" aria-hidden="true">
 <path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`
 
-// Code as the chat shows it: a bone well with its copy on a small white stone at the first line,
-// and what the code is for named above it. `pre` is already escaped and marked.
 export function code_panel(title: string, pre: string, wrap = false): string {
   return `<figure class="code${wrap ? ' wrap' : ''}"><figcaption>${title}</figcaption>` +
     `<div class="code__well"><pre>${pre}</pre>` +
@@ -21,13 +17,10 @@ export function code_panel(title: string, pre: string, wrap = false): string {
     `</div></figure>`
 }
 
-// A --flag in escaped words, set apart so a reader finds it. A flag has letters and hyphens only,
-// and never follows a letter, so "a--b" and a URL's "--" are left alone.
 const flag_pattern = /(?<![\w-])--[a-z][a-z-]*/g
 const flags_marked = (words: string) =>
   words.replace(flag_pattern, (flag) => `<span class="flag">${flag}</span>`)
 
-// The guide a command is explained in, where there is one.
 const guides: Partial<Record<Command, [string, string]>> = {
   start: ['operations.html', 'Run and troubleshoot'],
   serve: ['operations.html', 'Run and troubleshoot'],
@@ -83,7 +76,6 @@ const guides: Partial<Record<Command, [string, string]>> = {
   'whiteboard-picture': ['chat.html', 'Chat, pictures and video'],
 }
 
-// The usage is the first line and every line set in under it.
 export function help_parts(help: string): { usage: string; rest: string[] } {
   const lines = help.split('\n')
   let end = 1
@@ -94,8 +86,6 @@ export function help_parts(help: string): { usage: string; rest: string[] } {
   return { usage: usage.replace(/^ {7}/gm, ''), rest: lines.slice(end) }
 }
 
-// Prose lines are joined into paragraphs, as the help wraps them for a terminal; lines set in
-// keep their layout.
 function help_blocks(lines: string[]): string {
   const blocks: { set_in: boolean; lines: string[] }[] = []
   let gap = true
@@ -118,12 +108,6 @@ function help_blocks(lines: string[]): string {
   return blocks.map(help_block).join('\n')
 }
 
-// A table the help sets in, a name and what it means in two columns as a terminal shows them, is
-// rows here, so a narrow screen shows the meanings under their names. The meanings start at one
-// column, where most lines' second column starts. A line set in to it goes on the meaning above;
-// one set in less begins a row, set further in when it is, or goes on a name that has no meaning
-// yet. A name that runs past the column ends at its last gap of two spaces. A block that is not
-// that shape, or a row left without a meaning, is code.
 type Row = { name: string; meaning: string; under: boolean }
 
 function help_rows(lines: string[]): Row[] | null {
@@ -163,7 +147,6 @@ function help_rows(lines: string[]): Row[] | null {
   return rows.every((row) => row.meaning !== '') ? rows : null
 }
 
-// A name in words is set as words; one with any sign of code is code.
 function help_row(row: Row): string {
   const name = html_escape(row.name)
   const words = /^[A-Za-z][a-z ,']*$/.test(row.name) && row.name.includes(' ')
@@ -182,7 +165,6 @@ function help_block(block: { set_in: boolean; lines: string[] }): string {
   return `<p>${flags_marked(words.replaceAll('\n', ' '))}</p>`
 }
 
-// The usage is a panel with a copy button, as the code on the other pages is.
 function usage_panel(usage: string): string {
   return code_panel('Usage', flags_marked(html_escape(usage)), true)
 }
@@ -203,7 +185,6 @@ ${help_blocks(rest)}
 </div></section>`
 }
 
-// The first sentence of a command's prose, for the overview's list.
 function summary(command: Command): string {
   const { rest } = help_parts(help_commands[command])
   const prose = rest.filter((line) => !line.startsWith(' ')).join(' ').trim()

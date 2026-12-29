@@ -1,8 +1,3 @@
-// The microphone flicked to the left records sound alone until it is tapped. The button goes
-// with the finger, flies to the well's left end as Stop, and rolls home when it is tapped. The
-// microphone is asked for as the finger lifts: opened under it, an iPhone takes the touch away
-// in the middle of the pull, and the button never moved (2026-12-24).
-
 import { expect, test, type Page } from './journey'
 import { chat_open, read_event } from './whiteboard_board'
 import { microphone_fake, microphone_slow, microphone_state, say } from './microphone_fake'
@@ -18,7 +13,6 @@ const middle = async (page: Page) => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
 
-// A finger where the browser gives us one, and the mouse in WebKit, which does not.
 async function finger(page: Page, engine: string) {
   if (engine === 'webkit') {
     return {
@@ -42,7 +36,6 @@ async function finger(page: Page, engine: string) {
   }
 }
 
-// Every place the button is drawn at, a frame at a time, until it has been still for a while.
 const flight = (page: Page) =>
   page.evaluate(() => new Promise<number[]>((done) => {
     const at: number[] = []
@@ -76,7 +69,6 @@ test('flicked left, the microphone records until it is tapped', async ({
     const home = await middle(ipad)
     const hand = await finger(ipad, browserName)
 
-    // Pulled a little and let rest there, it springs home, and no microphone was asked for.
     await hand.down(home.x, home.y)
     await hand.move(home.x - 20, home.y)
     await expect.poll(async () => (await middle(ipad)).x).toBeLessThan(home.x - 14)
@@ -86,7 +78,6 @@ test('flicked left, the microphone records until it is tapped', async ({
     expect((await microphone_state(ipad)).asked).toBe(0)
     await expect(button(ipad)).toHaveAccessibleName('Record a voice message')
 
-    // Flicked at once, with no hold first: it is asked for only as the finger lifts.
     await hand.down(home.x, home.y)
     for (const pulled of [16, 34, 52]) await hand.move(home.x - pulled, home.y)
     await expect.poll(async () => (await middle(ipad)).x).toBeLessThan(home.x - 40)
@@ -96,7 +87,6 @@ test('flicked left, the microphone records until it is tapped', async ({
     const path = await flown
     await say(ipad, true)
 
-    // It lands at the well's left end, having gone past it and come back past where it rests.
     const well = (await ipad.locator('.chat__composer').boundingBox())!
     const rest = path.at(-1)!
     expect(Math.abs(rest - (well.x + 26))).toBeLessThan(1)
@@ -105,13 +95,11 @@ test('flicked left, the microphone records until it is tapped', async ({
     expect(Math.min(...path)).toBeLessThan(rest - 3)
     expect(Math.max(...path.slice(landed))).toBeGreaterThan(rest + 6)
 
-    // It is the recorder, alone: nothing opens above the field, and it does not end by itself.
     await expect(pill(ipad)).toBeVisible()
     await expect(pill(ipad).locator('time')).toHaveText('0:02')
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
     expect((await microphone_state(ipad)).live).toBe(1)
 
-    // Tapped, it stops, rolls home, and Send stands where it was. The sound waits for it.
     await stop(ipad).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
     await expect(take(ipad)).toBeVisible()
@@ -127,7 +115,6 @@ test('flicked left, the microphone records until it is tapped', async ({
     expect(event.voice.seconds).toBeGreaterThan(1)
     await expect(button(ipad)).toBeVisible()
 
-    // Let go by its cross, it rolls home and nothing is kept.
     await button(ipad).press('ArrowLeft')
     await expect(pill(ipad)).toBeVisible()
     await ipad.getByRole('button', { name: 'Discard recording' }).click()
@@ -135,8 +122,6 @@ test('flicked left, the microphone records until it is tapped', async ({
     await expect(take(ipad)).toHaveCount(0)
     expect((await microphone_state(ipad)).live).toBe(0)
 
-    // Held still, and the touch taken away as the microphone opens: it goes left, where a tap
-    // ends it.
     if (hand.cancel === null) return
     await microphone_slow(ipad, 60)
     await hand.down(home.x, home.y)

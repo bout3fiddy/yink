@@ -1,6 +1,5 @@
 ----------------------------- MODULE History -----------------------------
 EXTENDS Naturals
-\* One shared Undo, up to Limit queued taps. HTTP and room are independent.
 CONSTANTS Limit, EarlyDrain, LeakTimer, ForgetForeign
 VARIABLES phase, taps, timer, request, edited, settled
 vars == <<phase,taps,timer,request,edited,settled>>

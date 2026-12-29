@@ -1,12 +1,3 @@
-// The far side of a line from the one RelayClientCore answers (relay_client_core.ts), for a page
-// that holds the line itself: its channel straight to its own computer (client/direct_line.ts).
-// With no clock or network of its own. Each request the page makes, and each live connection it
-// opens, becomes a stream of frames (relay_frames.ts), and each frame from the computer becomes
-// what the page is to be told. It is the handshake server's part in a visit
-// (relay/handshake_core.ts) without the handshake server's judgement: nobody else comes in by a
-// page's own line, and the computer judges every stream again. A computer that breaks the rules of
-// its frames is left.
-
 import { assert } from './assert'
 import {
   close_code_ok,
@@ -26,8 +17,8 @@ import {
 } from './relay_frames'
 
 export type VisitorAction =
-  | { kind: 'line'; bytes: Uint8Array } // a frame for the computer
-  | { kind: 'pull'; id: number } // the computer has room for one more piece of the body
+  | { kind: 'line'; bytes: Uint8Array }
+  | { kind: 'pull'; id: number }
   | { kind: 'head'; id: number; status: number; headers: Header[] }
   | { kind: 'piece'; id: number; bytes: Uint8Array }
   | { kind: 'end'; id: number }
@@ -41,8 +32,8 @@ type Http = {
   kind: 'http'
   response: 'waiting' | 'body'
   request: 'uploading' | 'sent'
-  send_credit: number // pieces this side may still send the computer
-  recv_room: number // pieces the computer may still send here
+  send_credit: number
+  recv_room: number
 }
 
 export type Opened = { readonly id: number; readonly actions: VisitorAction[] }
@@ -57,14 +48,11 @@ export class VisitorCore {
     return this.streams.size
   }
 
-  // Whether the line holds all the streams it may: one more waits for one to end.
   get full(): boolean {
     assert(this.streams.size <= streams_max, 'the streams are few')
     return this.streams.size >= streams_max
   }
 
-  // A request of the page's. Null when the line is full, or the request could not cross it:
-  // the page then makes it some other way, or fails it.
   request(method: string, path: string, headers: Header[], body: boolean): Opened | null {
     assert(typeof body === 'boolean', 'a request says whether it sends a body')
     if (!methods.includes(method) || !request_head_fits(method, path, headers)) return null
@@ -84,7 +72,6 @@ export class VisitorCore {
     return { id, actions }
   }
 
-  // A live connection of the page's, open once the computer accepts it.
   live(path: string, headers: Header[]): Opened | null {
     assert(typeof path === 'string', 'a live connection has a path')
     if (!request_head_fits('GET', path, headers)) return null
@@ -98,7 +85,6 @@ export class VisitorCore {
 
   private id_take(): number {
     let id = this.next_id
-    // An id still in use is passed over: after four thousand million streams they come round.
     while (this.streams.has(id)) id = id === 0xffff_ffff ? 1 : id + 1
     this.next_id = id === 0xffff_ffff ? 1 : id + 1
     assert(id >= 1 && id <= 0xffff_ffff, 'a stream id fits four bytes and is never the line own')
@@ -106,7 +92,6 @@ export class VisitorCore {
     return id
   }
 
-  // A piece of a request's body, read after a pull.
   piece(id: number, bytes: Uint8Array): VisitorAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http' || stream.request !== 'uploading') return []
@@ -118,7 +103,6 @@ export class VisitorCore {
     return actions
   }
 
-  // The request's body is all sent.
   done(id: number): VisitorAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http' || stream.request !== 'uploading') return []
@@ -127,7 +111,6 @@ export class VisitorCore {
     return [line({ type: frame.end, id })]
   }
 
-  // The page gave a request up before its answer ended, or closed its live connection.
   gone(id: number, code = 1001, reason = ''): VisitorAction[] {
     const stream = this.streams.get(id)
     assert(Number.isInteger(code), 'a close code is a whole number')
@@ -141,7 +124,6 @@ export class VisitorCore {
     return [line({ type: frame.abort, id })]
   }
 
-  // The page has taken a piece of the answer: the computer may send one more.
   took(id: number): VisitorAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http') return []
@@ -151,7 +133,6 @@ export class VisitorCore {
     return [line({ type: frame.credit, id, pieces: 1 })]
   }
 
-  // A live message from the page, cut into pieces. One too large closes its connection.
   say(id: number, data: string | Uint8Array): VisitorAction[] {
     const stream = this.streams.get(id)
     assert(typeof data === 'string' || data instanceof Uint8Array, 'a message is text or bytes')
@@ -173,7 +154,6 @@ export class VisitorCore {
     return actions
   }
 
-  // The line ended, however it did: everything it carried ends here too.
   line_closed(): VisitorAction[] {
     const actions: VisitorAction[] = []
     for (const [id, stream] of this.streams) {
@@ -185,19 +165,16 @@ export class VisitorCore {
     return actions
   }
 
-  // A frame from the computer.
   from_line(data: unknown): VisitorAction[] {
     const f = frame_decode(data)
     if ('refused' in f) return this.leave(f.refused)
     assert(Number.isInteger(f.id) && f.id >= 0, 'a frame read has a whole stream id')
 
-    // Only this side opens streams, and only the computer says who may come in.
     const computers = [frame.response, frame.ws_accept, frame.body, frame.end, frame.abort]
     const known = [...computers, frame.ws_data, frame.ws_close, frame.credit] as number[]
     if (!known.includes(f.type)) return this.leave('a frame not for a page')
 
     const stream = this.streams.get(f.id)
-    // A stream this side has finished: what the computer sent before it heard is let fall.
     if (stream === undefined) return []
 
     return stream.kind === 'http' ? this.http_frame(f, stream) : this.live_frame(f, stream)
@@ -268,5 +245,4 @@ export class VisitorCore {
 
 const line = (f: Frame): VisitorAction => ({ kind: 'line', bytes: frame_encode(f) })
 
-// A live connection whose line was lost: the code a browser gives one that ended unsaid.
 const shut_lost = (id: number): VisitorAction => ({ kind: 'shut', id, code: 1006, reason: '' })

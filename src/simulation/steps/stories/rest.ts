@@ -1,10 +1,3 @@
-// Agents are asked, left alone, asked again and left for days, and each is awake, asleep or gone
-// as the documentation says. Of all boards the three that were at work last stay awake. The others
-// fall asleep after half an hour, or two when their answer is not read. One that sleeps wakes when
-// it is asked, goes on with the same conversation, and answers once, and nobody else wakes for it.
-// After two days without work all but the last five go, and those with an unread answer after
-// seven.
-
 import { ledger_of, type Agent } from '../../agents/ledger'
 import { untroubled } from '../../agents/untroubled'
 import { uuid_v7 } from '../../agents/commands_canvas'
@@ -30,11 +23,8 @@ const sleeps_ms = 30 * minute_ms
 const unread_ms = 2 * hour_ms
 const goes_ms = 2 * day_ms
 const unread_goes_ms = 7 * day_ms
-// Each is looked after once a minute, and has a moment to end.
 const late_ms = 8 * minute_ms
-// Of two that were at work this close together either may count as the later one.
 const close_ms = 2 * minute_ms
-// Those asleep are looked after more seldom.
 const looked_after_ms = 100 * minute_ms
 const boards_max = 3
 
@@ -43,10 +33,7 @@ type One = {
   readonly board: string
   readonly id: string
   readonly label: string
-  // When it was at work last, and since when the board was there all the time.
   last: Moment
-  // Whether it did something for the person since the story began. What one that was only started
-  // counts for is said nowhere.
   worked: boolean
   talk: { readonly id: string; readonly how: string } | null
 }
@@ -54,11 +41,8 @@ type One = {
 const runs = ({ hosts }: Agent) => [...hosts].some((host) => !host.gone)
 
 class Rest {
-  // The one that was at work last comes first.
   order: One[] = []
-  // Once the board stopped, all that have nothing to do may sleep.
   stopped: Moment | null = null
-  // Who set up the computer may have chosen how many stay awake, and how many stay at all.
   private readonly warm: number
   private readonly kept: number
   private readonly ledger
@@ -85,7 +69,6 @@ class Rest {
         about.join('\n')}`)
   }
 
-  // Whether somebody else gave an agent something to do meanwhile.
   others(): boolean {
     const { handed } = this.ledger
     const all = handed.slice(this.handed_count)
@@ -100,7 +83,6 @@ class Rest {
     this.talks(one)
   }
 
-  // What it goes on with now, held against what it went on with before.
   private talks(one: One): void {
     const { ledger, world } = this
     const program = [...ledger.ais].filter((ai) => !ai.gone && ai.parent !== null &&
@@ -139,7 +121,6 @@ class Rest {
     for (const { id } of ledger.handed.slice(this.handed_count)) this.asked.add(id)
   }
 
-  // Something is said on a board, to one by its name or to nobody, and answered by who should.
   async asks(board: string, to: One | null): Promise<void> {
     const { world, prng, order } = this
     const { stage } = world
@@ -182,7 +163,6 @@ class Rest {
     }
   }
 
-  // What names nobody goes to one that is awake, and wakes the last at work where all sleep.
   private chosen(own: readonly One[], awake: readonly One[], by: One): void {
     if (awake.includes(by)) return
     if (own.some((one) => awake.includes(one))) {
@@ -195,7 +175,6 @@ class Rest {
     }
   }
 
-  // How each is, as the board tells and as its programs are.
   async looks(): Promise<void> {
     const { world, order } = this
     if (this.others() || !world.serving()) return void (this.order = [])
@@ -207,7 +186,6 @@ class Rest {
     const own = new Set(order.map(({ board, label }) => `${board} ${label}`))
     const awake: One[] = []
     const here: One[] = []
-    // Those that were there before may have been at work later than any of these.
     const strange = { awake: 0, here: 0 }
     for (const [board, chat] of chats) for (const label of chat.listening ?? []) {
       const one = order.find((some) => some.board === board && some.label === label)
@@ -240,7 +218,6 @@ class Rest {
   private may_go(one: One, at: number): void {
     if (at < this.kept && one.worked) {
       const since = this.stopped !== null && this.stopped.ms >= one.last.ms
-      // What a board without an agent awake keeps of their work may be another thing.
       const slept = this.order.every(({ board, agent }) => board !== one.board || !runs(agent))
       const cause = since ? ', the board started again since'
         : slept ? ', all of its board slept' : ''
@@ -252,7 +229,6 @@ class Rest {
   }
 
   private may_sleep(one: One, at: number, awake: boolean): void {
-    // Once the board had stopped, none of them has to be awake before it was asked again.
     const { world, stopped } = this
     if (awake || stopped !== null && stopped.ms >= one.last.ms) return
     if (at < this.warm && one.worked) {
@@ -264,7 +240,6 @@ class Rest {
     }
   }
 
-  // Which of them stay is looked at above. Here only how many do.
   private too_many(awake: readonly One[], here: readonly One[]): void {
     const { world, warm, kept } = this
     const idle = awake.filter(({ last }) => gone_by(world, last, unread_ms + late_ms) === true)
@@ -282,12 +257,9 @@ class Rest {
   }
 }
 
-// A helper that draws has a conversation of its own.
 const drawer = ({ options: { argv } }: Program) =>
   argv.some((word) => word.includes('You are the drawer'))
 
-// How long nobody is there, and whether the computer sleeps meanwhile: often for a little less than
-// what the documentation names, or for a little more.
 const breaks: readonly (readonly [readonly [number, Way], number])[] = [
   [[sleeps_ms / 3, 'awake'], 1.5], [[sleeps_ms - 5 * minute_ms, 'awake'], 2.5],
   [[sleeps_ms + late_ms, 'awake'], 3.5], [[unread_ms + sleeps_ms, 'awake'], 4],
@@ -299,7 +271,6 @@ async function left_alone(rest: Rest, prng: Prng): Promise<void> {
   const { world } = rest
   const [ms, way] = pick_weighted(prng, breaks)
   await time_passes(world, ms, way)
-  // Then it is used for a while, in which each is looked after.
   if (way === 'asleep') await time_passes(world, prng.chance(0.7) ? looked_after_ms : 1, 'awake')
   await settled(world, 2 * minute_ms)
   await rest.looks()
@@ -336,7 +307,6 @@ export async function rest_story(
   }
 }
 
-// No program of an agent fell over by itself.
 function untroubled_but_asleep(world: World): () => boolean {
   const { mac } = world
   const count = mac.ended_count

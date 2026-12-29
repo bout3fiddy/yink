@@ -1,8 +1,3 @@
-// The routes of a linked board. Any page that can open the board's link, the iPad or the Mac
-// stage, may send a request, read the board's chat and take back an agent revision, and
-// nothing else. The host, on this machine and holding the board's own token, may poll,
-// acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
-
 import { voice_keep_current } from './voice_keep'
 import { helpers_valid } from '../shared/agent_helpers'
 import { origin_own } from './http_origin'
@@ -112,11 +107,8 @@ import {
   take_page_route,
 } from './http_takes'
 
-// An answer of 16 KiB, escaped as JSON by any host, with the fields around it.
 const ack_body_bytes_max = 64 * 1024
 
-// What a host is told of a request: the fields it has always had, and `include_sketch` when
-// the pad said. The board's own bookkeeping and the status line stay with the board.
 export function event_public(event: BoardEvent) {
   const { id, kind, request_id, sketch_hash, created_at_ms, state, text, include_sketch } = event
   const gifs = gif_words.told(event)
@@ -229,8 +221,6 @@ export async function whiteboard_route(
   return host_route(scoped, wake)
 }
 
-// One picture of a request, for the member it was delivered to. `picture` counts the
-// request's pictures from one; without it the first is meant, as an older host asks.
 function crop_route({ registry, session, url, request }: ScopedRequest, member: string) {
   if (url.searchParams.get('session') !== session) return denied(request)
 
@@ -264,7 +254,6 @@ function crop_route({ registry, session, url, request }: ScopedRequest, member: 
   })
 }
 
-// The recording of a request, as it was recorded, for the member it was delivered to.
 function voice_route({ registry, session, url, request }: ScopedRequest, member: string) {
   if (url.searchParams.get('session') !== session) return denied(request)
 
@@ -289,7 +278,6 @@ function voice_route({ registry, session, url, request }: ScopedRequest, member:
   })
 }
 
-// What a page sends of what is said: a take's pieces, or a voice message's as it is recorded.
 function page_sound({ registry, session, url, request, action }: ScopedRequest, early: boolean) {
   assert(early === (action === 'voice/early'), 'early sound is named so')
   const lookup = registry.board(session)
@@ -303,8 +291,6 @@ function page_sound({ registry, session, url, request, action }: ScopedRequest, 
     : take_page_route(action, lookup.board, url, request, current)
 }
 
-// The video of a request, as it was sent, for the member it was delivered to. It is read from
-// the disk as it goes out, never held whole.
 async function video_get_route(
   { registry, session, url, request }: ScopedRequest,
   member: string,
@@ -338,7 +324,6 @@ async function video_get_route(
 
 const sound_host_actions: readonly string[] = [...take_host_actions, 'voice/hear']
 
-// Talk while sketching, and voice messages as they are recorded, for the board's listener.
 function take_hosted({ registry, session, url, request, action }: ScopedRequest) {
   const early = action === 'voice/hear'
   assert(early || take_host_actions.some((known) => known === action), 'sound is routed here')
@@ -366,7 +351,6 @@ function idle_get_route({ registry, session, url, request }: ScopedRequest, memb
   return idle_verdict_route(registry, session, member)
 }
 
-// What a delivered request carries, each for the member it reached.
 const carried_routes = new Map([
   ['crop', crop_route],
   ['voice', voice_route],
@@ -374,9 +358,6 @@ const carried_routes = new Map([
   ['idle', idle_get_route],
 ])
 
-// A picture handed to the board, a video it keeps to be shown, or a picture asked of its stage.
-// What a host tells the board of its agent as it changes: how it thinks, how much it has left,
-// and its helpers at work; and a workflow's run it was started for, which it takes.
 const told_routes = new Map([
   ['thinking', thinking_hosted],
   ['gauges', gauges_hosted],
@@ -432,7 +413,6 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
 
   registry.listener_seen(session)
 
-  // A binding check proves identity without polling or opening the event journal.
   if (action === 'binding' && request.method === 'GET') {
     return json_no_store({ session, owner, protocol: whiteboard_protocol, sleep: true })
   }
@@ -495,8 +475,6 @@ type ScopedRequest = {
   local?: boolean
 }
 
-// A reader may ask to be held until the chat changes. It is answered as any reader is, by the
-// rules as they stand when the wait ends: a board unlinked meanwhile shows nothing.
 function chat_visit({ request, url, registry, session }: ScopedRequest) {
   assert(request.method === 'GET', 'the chat is read here, never written')
   assert(url.searchParams.get('session') === session, 'a page reads its own board’s chat')
@@ -513,10 +491,6 @@ function chat_visit({ request, url, registry, session }: ScopedRequest) {
   return chat_held(request, url, registry, session, read)
 }
 
-// What anyone who can open the board's link may do, from an iPad or the Mac stage: send a
-// request, read the chat it sends to, and take back an agent revision of the drawing the page
-// already edits. The page names its board in the address; no credential is asked for or
-// granted. Null is any other route, for the host's credentials to decide.
 function visitor_route(visit: ScopedRequest): Response | Promise<Response> | null {
   const { request, url, registry, session, action } = visit
   const crop = action === 'event/crop' || action === 'event/voice'
@@ -533,7 +507,6 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const agent_posts = ['agent/start', 'agent/end', 'agent/thinking']
   const agenting = modelling || (posting && agent_posts.includes(action))
 
-  // A video is sent ahead of the message that names it, as anyone who may send one does.
   const filming = posting && action === video_action
   const visiting = notifying || reading || reverting || taking || stopping || checking || agenting
 
@@ -541,34 +514,24 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   if (url.searchParams.get('session') !== session) return denied(request)
 
-  // Starting an agent and ending one are the person's, from the Mac or a device paired with it,
-  // as is asking which models each may work with.
   if (agenting) return agent_route(visit)
 
-  // A take is the page's own: it is kept whether or not an agent is linked to hear it.
-  // So is the sound of a voice message being recorded.
   if (taking) return page_sound(visit, early)
 
   if (reading) return chat_visit(visit)
 
-  // A tick is the person's record of having read an answer: it is kept on a board whose agents
-  // have all gone, as the chat it ticks is still read there.
   if (checking) return check_route(request, registry, session)
 
   if (!registry.members(session).length) return unlinked(request)
 
   assert(registry.find(session) !== null, 'only a listed board is visited')
 
-  // Rechecked after each await: a board unlinked, or passed to another host meanwhile, takes
-  // nothing more. A chat member arriving or leaving is neither an unlink nor a handoff.
   const term = registry.host_term(session)
   const current = () => registry.members(session).length > 0 && registry.host_term(session) === term
 
   if (stopping) {
     const choosing = action === 'event/choose'
 
-    // Allowing what an agent asks to do is the person's, as starting one is: anyone who can
-    // open the board may stop its work, but not let it act.
     if (choosing && !agents_power(request, visit.local === true, visit.key)) {
       return body_discard(request).then(unpaired)
     }
@@ -586,7 +549,6 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   return native_revert_route(request, registry, session, current)
 }
 
-// The requests still waiting, as a host is handed them.
 function poll_route(url: URL, board: Board, owner: string, member?: BoardMember) {
   if (url.searchParams.get('protocol') !== String(whiteboard_protocol)) return upgrade()
 
@@ -629,7 +591,6 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
 
   const source = request.headers.get('x-binding-session')
 
-  // A proof always names its own board. Never search other memberships to select one.
   const existing =
     source && registry.member_for_owner(source, owner)
       ? registry.find(source)
@@ -667,8 +628,6 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   })
 }
 
-// A Send names a replay key and carries words, a pinned selection, or both. Only legacy clients
-// request a whole sketch by hash. The server, not the client, supplies any selected records.
 async function event_route(visit: ScopedRequest, current: () => boolean) {
   const { request, registry, session, key } = visit
   const body = await body_read(request, request_size_bytes_max)
@@ -688,8 +647,6 @@ async function event_route(visit: ScopedRequest, current: () => boolean) {
   return event_submit(fields, lookup.board, registry, agent_sent)
 }
 
-// A request named by its id, and nothing else unless `more` names it: what the person sends to
-// stop a request or tick its answer.
 async function event_named(request: Request, more: readonly string[] = []) {
   const body = await body_read(request, 1024)
 
@@ -712,7 +669,6 @@ async function event_named(request: Request, more: readonly string[] = []) {
   return value as Record<string, unknown> & { id: string }
 }
 
-// The person stops one of the board's requests that is not yet answered: see `BoardEvents.stop`.
 async function stop_route(
   request: Request,
   registry: BoardRegistry,
@@ -741,7 +697,6 @@ async function stop_route(
   return json_no_store({ status: 'success', code: 'stopped', id: result.id })
 }
 
-// The person ticks an answer as checked, or takes the tick back: see `BoardEvents.check`.
 async function check_route(request: Request, registry: BoardRegistry, session: string) {
   const value = await event_named(request, ['checked'])
 
@@ -782,7 +737,6 @@ function agent_route({ request, registry, session, key, action, local }: ScopedR
     : agent_end_route(request, registry, session, key, local === true)
 }
 
-// The agent holding a request asks the person something on it: see `BoardEvents.question`.
 async function question_route(scoped: ScopedRequest, member: string) {
   const { request, registry, session } = scoped
 
@@ -821,7 +775,6 @@ async function question_route(scoped: ScopedRequest, member: string) {
   return json_no_store({ status: 'success', code: 'asked', event, key: question.key })
 }
 
-// The person answers an agent's question with one of its choices: see `BoardEvents.choose`.
 async function choose_route(
   request: Request,
   registry: BoardRegistry,
@@ -862,8 +815,6 @@ async function choose_route(
   return json_no_store({ status: 'success', code: 'chosen', id, choice })
 }
 
-// One enlarged body arrives at a time across every visiting board. Legacy sends keep their
-// 16 KiB cap.
 type Submission = 'free' | 'reading'
 let submission: Submission = 'free'
 
@@ -932,7 +883,6 @@ async function crop_body(visit: ScopedRequest): Promise<unknown> {
 
   submission = 'reading'
   try {
-    // A recording may come with pictures beside it: room for all of them.
     const voice_max = action === 'event/voice' ? crop_base64_max : 0
     const carried_max = voice_max + pictures_base64_max
     const body = await body_read(request, carried_max + request_size_bytes_max + 1024)
@@ -942,9 +892,6 @@ async function crop_body(visit: ScopedRequest): Promise<unknown> {
   }
 }
 
-// The message with a picture in the place of each GIF it only names (formal/GifSent.tla), or
-// null when this computer does not have one of them and cannot get it, or when together they are
-// more than a message carries: the pictures the page has instead are small.
 async function gifs_placed(
   { request, registry, session }: ScopedRequest, value: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
@@ -995,7 +942,6 @@ type CropRead = {
   readonly decoded: Carried
 }
 
-// Nothing here waits: what is decoded is this message alone, whatever else arrives.
 function crop_read(visit: ScopedRequest, value: Record<string, unknown>): CropRead | Response {
   const { request, registry, session, action, key } = visit
   const { crop, crops, voice, video, selection, ...fields } = value
@@ -1041,8 +987,6 @@ const video_missing = 'The computer no longer has this video. Remove it and choo
 const pictures_too_large =
   'These pictures are too large to send together. Remove one, or send it in its own message.'
 
-// Every picture of one message, each proven a bounded PNG. All of them or none: one that
-// cannot be read, or too many, refuses the message, and so does more than a message may carry.
 function pictures_decode(crop: unknown, crops: unknown, session: string) {
   const rest = crops === undefined ? [] : crops
 
@@ -1050,7 +994,6 @@ function pictures_decode(crop: unknown, crops: unknown, session: string) {
 
   if (crops !== undefined && rest.length === 0) return null
 
-  // Sizes first: nothing is inflated for a message that is refused for its size.
   const sizes = [crop, ...rest].map((c) => (c as { png?: unknown } | null)?.png)
 
   if (!sizes.every((png) => typeof png === 'string')) return null
@@ -1067,7 +1010,6 @@ function pictures_decode(crop: unknown, crops: unknown, session: string) {
   assert(more.length < pictures_count_max, 'a message carries a few pictures')
   assert(more.length === rest.length, 'every picture sent was read')
 
-  // How a GIF from Giphy was found goes with its picture to the agent.
   for (const [at, one] of [crop, ...rest].entries()) {
     const { giphy } = one as CropDraft
     if (giphy) gif_words.keep([first, ...more][at]!.ref.sha256, giphy, session)
@@ -1087,8 +1029,6 @@ const send_fields = new Set([
   'video',
 ])
 
-// What a request carries beside its words: `png` is the recording when there is one, with
-// the first picture in `picture`; otherwise `png` is the first picture. `more` are the rest.
 type Carried = {
   ref?: CropRef
   voice?: VoiceRef
@@ -1140,7 +1080,6 @@ function event_submit(
   const session = board.session
   const { sketch_hash: hash, include_sketch, request_id, text } = value ?? {}
 
-  // A page from before the upgrade may still ask for an interpretation. Nothing is queued.
   if (event_kind_retired(value?.kind)) return json_error(409, 'retired', retired_message)
   const kind = event_kinds.find((k) => k === value?.kind)
   if (include_sketch !== undefined && typeof include_sketch !== 'boolean') return invalid()
@@ -1194,8 +1133,6 @@ function event_submit(
   return event_response(event, sketch, hash, request_id, text)
 }
 
-// A request the board took: agents waiting are told. A recording is kept for a while on this Mac,
-// to tune when to send by itself.
 function queued(
   registry: BoardRegistry,
   event: { readonly unpolled?: boolean; readonly request_id?: string },
@@ -1216,8 +1153,6 @@ function queued(
   voice_keep_current()?.keep({ ...note, audio })
 }
 
-// What a Send names beside its words, each of this board and never with the sketch: shapes,
-// or a video sent ahead of it. Or why it cannot be queued.
 function send_attached(
   value: Record<string, unknown> | null,
   sketch: boolean,
@@ -1278,8 +1213,6 @@ function event_response(
   return json_no_store(event_public(event))
 }
 
-// Holds a reader that has seen everything until the conversation changes, the wait runs out,
-// or the reader goes. Everyone else is answered at once.
 async function chat_held(
   request: Request,
   url: URL,
@@ -1297,13 +1230,11 @@ async function chat_held(
 
   if (events.chat().changes_count !== Number(since)) return read()
 
-  // A reader that shows other agents connected than are is behind too.
   if (here !== null) {
     const { listening, sleeping } = listener_names(registry, session)
     if (here !== listening_key(listening, sleeping)) return read()
   }
 
-  // A member can join, leave or be replaced between reads without ever listening.
   const roster = url.searchParams.get('roster')
   if (roster !== null) {
     const shown = registry.members(session).slice(0, agents_shown_max)
@@ -1318,13 +1249,9 @@ async function chat_held(
   return read()
 }
 
-// What a reader sends back of the chat it shows: who is connected, the members, and what its
-// agents asked on other boards.
 const chat_keys = ['here', 'roster', 'away']
 const key_valid = (key: string | null) => key === null || listening_key_pattern.test(key)
 
-// The board's conversation, for any reader of the board. `since` is the change count the
-// reader last saw: when nothing has changed since, the answer is that number alone.
 function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const since = url.searchParams.get('since')
   const behind = url.searchParams.get('away')
@@ -1343,7 +1270,6 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const unchanged =
     since !== null && Number(since) === changes_count && (behind === null || behind === away)
   const crew = registry.members(session).slice(0, agents_shown_max)
-  // An agent of another board that asks here is of that board's members, not of these.
   const asks = events.flatMap(({ asked }) =>
     asked === undefined ? [] : asked.board === undefined ? [asked.by, asked.to] : [asked.to],
   )
@@ -1352,11 +1278,8 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const agents = members.map((member) => member.label)
   assert(members.every((member, at) => member.id === crew[at]!.id), 'each agent is read as itself')
   const presence = listener_names(registry, session)
-  // What agents asked one another is kept apart: it is shown in the asker's conversation, and
-  // is never one of the person's requests.
   const shown = events.filter((event) => event.asked === undefined)
   const asked = unchanged ? [] : events.filter((event) => event.asked !== undefined)
-  // Older answers can still find their page while the board holds the edit.
   const items = unchanged ? null : shown.map((event) => {
     const found = lookup.board.native.answer_page(event)
     const at = event.revision_answered
@@ -1439,8 +1362,6 @@ async function say_route(
 const away_key = (registry: BoardRegistry, session: string) =>
   asks_key(registry.asks_away(session).map(({ event }) => event))
 
-// What this board's agents asked on other boards, each set after the answers given here before
-// it was asked.
 function asked_away(
   registry: BoardRegistry, session: string, chat: EventsChat, read: ChatsRead,
 ): Pick<ChatResponse, 'asked_away'> {
@@ -1460,7 +1381,6 @@ function asked_away(
   return items.length === 0 ? {} : { asked_away: items }
 }
 
-// A question as the chat shows it; one from another board names that board.
 function asked_shown(registry: BoardRegistry, event: BoardEvent, read: ChatsRead) {
   const board = event.asked?.board
 
@@ -1470,7 +1390,6 @@ function asked_shown(registry: BoardRegistry, event: BoardEvent, read: ChatsRead
   return asked_item(event, name ?? board, read)
 }
 
-// POST asks another agent; GET with `event` reads back what this agent asked.
 function ask_hosted(scoped: ScopedRequest, member: BoardMember) {
   const { request, registry, session, url } = scoped
 
@@ -1482,8 +1401,6 @@ function ask_hosted(scoped: ScopedRequest, member: BoardMember) {
   return ask_route(request, registry, session, member)
 }
 
-// The board an agent asks on: its own, or any other board, named by its id or by its name. Of
-// boards that share a name, one of the asker's own project is meant; else its id must say which.
 function board_asked(registry: BoardRegistry, session: string, named: unknown): string | Response {
   if (named === undefined || named === session) return session
 
@@ -1509,9 +1426,6 @@ function board_asked(registry: BoardRegistry, session: string, named: unknown): 
   return board
 }
 
-// One agent asks another agent, of the same board or of any other board,
-// named by its label. The request waits on that agent's board for that agent alone, as the
-// person's requests do, and stays out of the person's chat.
 async function ask_route(
   request: Request,
   registry: BoardRegistry,
@@ -1566,9 +1480,6 @@ async function ask_route(
 
 type Asking = { board: string; to: BoardMember; from?: { board: string; held: number } }
 
-// The agent named, on the board named; asked from another board, how far the requests the
-// asker holds on its own board have come. Or why nobody can be asked.
-// Whether the agent asked waits on the asker, from what each agent is to answer on its board.
 function waits_on_asker(registry: BoardRegistry, asker: AgentPlace, asked: AgentPlace) {
   assert(asker.board !== asked.board || asker.member !== asked.member, 'an agent asks another')
   const holding = (place: AgentPlace) => {
@@ -1579,7 +1490,6 @@ function waits_on_asker(registry: BoardRegistry, asker: AgentPlace, asked: Agent
   return ask_waits_on_asker(asker, asked, holding)
 }
 
-// Why an agent's request was not queued, as the asker is told.
 function ask_refused(why: string, to: BoardMember): Response {
   assert(to.label !== '', 'the agent asked has a name')
 
@@ -1632,8 +1542,6 @@ function agent_asked(
   return { board, to, from: { board: session, held: own.board.events.held_hops(member.id) } }
 }
 
-// A request this agent asked, read back: its state, and its answer once it has one. One asked
-// of an agent of another board is read back from that board.
 function asked_route({ registry, session, url }: ScopedRequest, member: string) {
   if (url.searchParams.get('session') !== session) return invalid()
 
@@ -1665,10 +1573,7 @@ function asked_route({ registry, session, url }: ScopedRequest, member: string) 
   })
 }
 
-// The words an acknowledgement may carry beside its message, each refused as it is wrong.
 function words_refused(state: string, draft: unknown, said: unknown, heard: unknown) {
-  // The answer so far, and what the agent tells the person, come only from an agent at work,
-  // and are an answer's kind of text.
   const working = (words: unknown) =>
     words === undefined || (state === 'working' && reply_text_valid(words) && words !== '')
 
@@ -1680,7 +1585,6 @@ function words_refused(state: string, draft: unknown, said: unknown, heard: unkn
     return json_error(400, 'invalid_message', 'What is said is up to 16 KiB of text, at work.')
   }
 
-  // What a recording said, as its agent heard it: a request's kind of text.
   if (heard !== undefined && (!request_text_valid(heard) || heard === '')) {
     return json_error(400, 'invalid_message', 'What was heard is the words of a request.')
   }
@@ -1767,7 +1671,6 @@ function ack_answer(session: string, event: BoardEvent) {
   })
 }
 
-// The host says how its agent thinks.
 function thinking_hosted(scoped: ScopedRequest, member: string) {
   const { request, registry, session } = scoped
   assert(registry.members(session).some((one) => one.id === member), 'a member reports')
@@ -1775,7 +1678,6 @@ function thinking_hosted(scoped: ScopedRequest, member: string) {
   return thinking_report_route(request, registry, session, member)
 }
 
-// An agent started for a workflow's run takes it, by its request id (workflow_store.ts).
 async function run_hosted(scoped: ScopedRequest, id: string) {
   const { request, registry, session } = scoped
   const member = registry.members(session).find((one) => one.id === id)
@@ -1818,7 +1720,6 @@ async function run_hosted(scoped: ScopedRequest, id: string) {
   return json_no_store({ status: 'success', code: 'taken', request_id })
 }
 
-// The host says how much its agent has left.
 function gauges_hosted(scoped: ScopedRequest, member: string) {
   const { request, registry, session } = scoped
   assert(member !== '', 'a host reports as a member')
@@ -1827,7 +1728,6 @@ function gauges_hosted(scoped: ScopedRequest, member: string) {
   return gauges_report_route(request, registry, session, member)
 }
 
-// The host says its agent's helpers at work. One not listening has none the board keeps.
 async function helpers_hosted(scoped: ScopedRequest, member: string) {
   const { request, registry, session } = scoped
   assert(registry.members(session).some((one) => one.id === member), 'a member reports')

@@ -1,13 +1,9 @@
-// Pairing is how the iPad finds the Mac without anyone typing an address: the Mac shows a QR
-// code for its own draw page, in the terminal and on the stage.
-
 import { hostname, networkInterfaces } from 'node:os'
 import qrcode from 'qrcode-generator'
 import { assert } from '../shared/assert'
 import { path_draw } from '../shared/constants'
 import { run_sync } from '../runtime/runtime'
 
-// Rows of the QR code, top to bottom. Each row is a string of '1' (dark) and '0' (light).
 export type Pairing = { readonly url: string; readonly modules: readonly string[] }
 
 const modules_count_min = 21
@@ -24,8 +20,6 @@ export function pairing_create(host: string, port: number): Pairing {
   return pairing_encode(`http://${host}:${port}${path_draw}`)
 }
 
-// The pairing for one board's draw page: the same host and port, that board's path. The QR
-// code of the default board is the one it always was.
 export function pairing_board(pairing: Pairing, draw_path: string): Pairing {
   assert(pairing.url.endsWith(path_draw), 'a pairing leads to a draw page')
   assert(draw_path.startsWith('/'), 'a draw path is absolute')
@@ -36,18 +30,12 @@ export function pairing_board(pairing: Pairing, draw_path: string): Pairing {
   return pairing_encode(`${origin}${draw_path}`)
 }
 
-// A short-lived address that pairs a device with this Mac, apart from any board's address. The
-// code rides in the query: an icon saved to the home screen from the page keeps it there, and
-// pairs too. The person's icons lost it after the #. No request is logged with its address.
 export function pairing_device(draw_url: string, code: string): Pairing {
   assert(/^[0-9a-f]{32}$/.test(code), 'a pairing code is 128 bits of hex')
   assert(!draw_url.includes('#') && !draw_url.includes('?'), 'a draw address is a plain path')
   return pairing_encode(`${draw_url}?device=${code}`)
 }
 
-// The stage's QR on one network: exactly the address a person could type, the pen's Home or
-// one board's page. It carries no fragment, so a scan and a typed or shared link are the same
-// visit.
 export function pairing_option(host: string, port: number, page: string): Pairing {
   assert(page === path_draw || page.startsWith('/s/'), 'a stage QR leads to the pen')
   assert(!page.includes('#') && !page.includes('?'), 'the board address is plain')
@@ -56,7 +44,6 @@ export function pairing_option(host: string, port: number, page: string): Pairin
   return option
 }
 
-// The same board at an https address this Mac fronts it with, or listens on itself.
 export function pairing_secure(origin: string, page: string): Pairing {
   assert(
     /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/.test(origin),
@@ -66,10 +53,6 @@ export function pairing_secure(origin: string, page: string): Pairing {
   return pairing_encode(`${origin}${page}`)
 }
 
-// A guest's way to one board, at this computer's number on its own network. The handshake
-// server lets in paired devices alone, and many phones cannot look up a Bonjour name; the number
-// may change with the network, which an invite of ten minutes does not outlive. Where no such
-// number is found, the pairing's own host.
 export function pairing_guest(
   pairing: Pairing,
   page: string,
@@ -86,7 +69,6 @@ export function pairing_guest(
   return pairing_encode(`http://${address}${port && `:${port}`}${page}`)
 }
 
-// The first private address of a wired or wireless card: never a tunnel's, nor a container's.
 function address_home(interfaces: ReturnType<typeof networkInterfaces>): string | null {
   const names = Object.keys(interfaces).filter((name) => /^(en|eth|wl)/.test(name))
   const found = names
@@ -99,8 +81,6 @@ function address_home(interfaces: ReturnType<typeof networkInterfaces>): string 
 
 function pairing_encode(url: string): Pairing {
   assert(/^https?:\/\//.test(url), 'a pairing is a web address')
-  // Least error correction: a screen is not torn or smudged, and the code carries a pairing
-  // code too, so larger modules read more surely than spare ones.
   const code = qrcode(0, 'L')
   code.addData(url)
   code.make()
@@ -125,8 +105,6 @@ function pairing_encode(url: string): Pairing {
   return { url, modules }
 }
 
-// The Bonjour name survives a change of network or IP address, so a Home Screen bookmark
-// made once keeps working. The IP address is the fallback when the name cannot be read.
 export function pairing_host(): string {
   const host_bonjour = host_bonjour_read()
 
@@ -167,8 +145,6 @@ function host_bonjour_read(): string | null {
   return `${name}.local`
 }
 
-// Two module rows per terminal line, drawn with half blocks. Colours are set explicitly to
-// black on white so the code scans in a dark terminal as well as a light one.
 export function pairing_terminal(pairing: Pairing): string {
   assert(pairing.modules.length >= modules_count_min, 'QR code is at least version 1')
   assert(pairing.modules.length <= modules_count_max, 'QR code is at most version 40')

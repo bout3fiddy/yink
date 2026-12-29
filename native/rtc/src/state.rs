@@ -1,4 +1,3 @@
-//! The only owner of peer and lane admission. See formal/Rtc.tla.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lane {
     Board,

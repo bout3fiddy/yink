@@ -1,14 +1,7 @@
-// A broken CLI must not outlive its test, even when we deliberately kill its only parent.
-// Install the guard on the real clock before advancing any application timers.
 setTimeout(() => process.exit(124), 10_000).unref()
 
 type Timer = { at_ms: number; every_ms: number | null; run: () => void }
 
-// The listener's timers and its reading of the time, on a clock that moves only when told.
-// The runtime's own false clock is not used: Bun 1.3.5's counts from nothing while the timers
-// it keeps for itself count from when the machine started, so 31 minutes forward on a machine
-// up for less (a hosted test runner) makes those due for good, and the process spins and
-// hears nothing more.
 function clock_virtual() {
   const timers = new Map<object, Timer>()
   const now_real = { date: Date.now.bind(Date), monotonic: performance.now.bind(performance) }
@@ -29,7 +22,6 @@ function clock_virtual() {
   Date.now = () => now_real.date() + now_ms
   performance.now = () => now_real.monotonic() + now_ms
 
-  // Each timer due by then runs at its own time, the earliest first, as many times as it is due.
   return (advance_ms: number) => {
     const until_ms = now_ms + advance_ms
 

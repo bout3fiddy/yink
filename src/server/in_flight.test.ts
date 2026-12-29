@@ -1,10 +1,3 @@
-// The code against formal/InFlight.tla: once access ends, a request already under way does
-// nothing more and tells nothing more. Method: a real server and a paired device. Each request
-// is sent again and again. The first time, the device is forgotten in the turn after the first
-// check of its access; the next time after the second check; and so on, until a run makes fewer
-// checks. So access ends in every wait that the code could have asked after, and a wait that it
-// never asked after shows as an answer told, or a change made, to a device forgotten.
-
 import { afterAll, afterEach, expect, jest, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -35,7 +28,6 @@ import { whiteboard_route } from './http_whiteboard'
 import { pairing_create } from './pairing'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-in-flight-'))
-// Over Tailscale, where a key may be sent: from elsewhere, and heard by no one.
 const host = 'mac.tail1234.ts.net'
 const machine_key = '07'.repeat(32)
 const take = '11111111-2222-3333-4444-555555555555'
@@ -46,18 +38,14 @@ const env_before = kept_env.map((name) => [name, process.env[name]] as const)
 
 type World = Awaited<ReturnType<typeof world>>
 type Kind = {
-  // Who asks: a paired device, or a guest let onto the board.
   readonly guest?: boolean
   readonly path: string
-  // Its address beyond the path, and what it sends: a GET sends nothing.
   readonly query?: (at: World) => string | Promise<string>
   readonly body?: (at: World) => unknown
   readonly before?: (at: World) => unknown
-  // What another person does right after the device is forgotten, which wakes a held read.
   readonly wake?: (at: World) => unknown
 }
 
-// Giphy, on this computer: it takes any key, finds nothing, and has one GIF.
 const giphy = Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
@@ -90,7 +78,6 @@ type End = {
 type Opened = (socket: unknown) => void
 type Heard = (socket: unknown, message: string) => void
 
-// A paired device and a guest on the board, whose access ends when `end` says.
 function people_let_in(guests: Guests, devices: Devices, board: string, end: End) {
   const token = devices.pair(devices.code())!
   const invite = guests.invite_create(board)
@@ -100,7 +87,6 @@ function people_let_in(guests: Guests, devices: Devices, board: string, end: End
   const polled = guests.knock_poll(knock.id, knock.secret)
   if (polled?.state !== 'admitted') throw new Error('the guest was not let in')
 
-  // Both are asked for through here: counted, and no one's once access has ended.
   const stands = () => {
     if (end.gone) return false
     end.asked += 1
@@ -119,7 +105,6 @@ function people_let_in(guests: Guests, devices: Devices, board: string, end: End
   return { token, guest_token: polled.token }
 }
 
-// Reports once the server reads the first chunk of a request body, without disturbing it first.
 function body_watch(request: Request, on_part: () => void) {
   const stream = request.body
   if (stream === null) return
@@ -142,7 +127,6 @@ function body_watch(request: Request, on_part: () => void) {
 }
 
 async function server_watched(registry: BoardRegistry, end: End, home_file: HomeFile) {
-  // An answer is told in the turn that the route gives it, which is before a client has it.
   const serve = Bun.serve
   let opened: Opened = () => {}
   let heard: Heard = () => {}
@@ -177,13 +161,11 @@ async function server_watched(registry: BoardRegistry, end: End, home_file: Home
     },
   })
   spied.mockRestore()
-  // How the server opens a live connection and hears it, at moments of the test's choosing.
   return { server, opened, heard }
 }
 
 const header_end = Buffer.from('\r\n\r\n')
 
-// Wait until the full header block has arrived before reading status, length and body.
 function response_read(raw: Buffer): { status: number; text: string } | null {
   const split = raw.indexOf(header_end)
   if (split === -1) return null
@@ -196,8 +178,6 @@ function response_read(raw: Buffer): { status: number; text: string } | null {
   return { status, text: body.subarray(0, whole).toString('utf8') }
 }
 
-// The body comes in two parts, the second only once the server has read the first:
-// access can end between them without depending on a wall-clock delay.
 function ask_in_parts(
   port: number,
   route: string,
@@ -247,12 +227,10 @@ const frame = {
   png: Buffer.from(png(prng_named(1, 'gif'), 2, 2)).toString('base64'),
 }
 
-// A server with one board, one paired device, and the moment that its access ends.
 async function world() {
   const root = fs.mkdtempSync(path.join(directory, 'run-'))
   const home = path.join(root, 'home')
   fs.mkdirSync(home)
-  // The person's own settings files are out of reach, and what is kept is seen in `left`.
   process.env.XDG_CONFIG_HOME = path.join(home, 'config')
   settings_serve(home, () => later().then(later).then(() => true))
   const guests = guests_reset(new Guests())
@@ -285,7 +263,6 @@ async function world() {
     registry,
     paired: { devices, token, opened, heard },
     end,
-    // What another person has under way meanwhile, over before the server goes.
     aside: [] as Promise<unknown>[],
     root,
     home,
@@ -297,7 +274,6 @@ async function world() {
     as_mac: (route: string, body?: unknown) => send(route, body, mac),
     ask: (route: string, body?: unknown, guest = false) =>
       ask_in_parts(server.port!, route, body, guest ? visitor : device, end),
-    // All that a request could leave behind: files, the boards there are and what is on them.
     left: () => [
       ...files_read(home),
       ...[
@@ -312,7 +288,6 @@ async function world() {
     ],
     close() {
       server.stop(true)
-      // The settings stay open: an answer that comes late still looks at what is left.
       registry.destroy()
       settings_serve(null)
     },
@@ -330,7 +305,6 @@ const version = (route: string) => async (at: World) =>
 const renamed = (at: World) => at.registry.rename(at.id, 'Tides')
 const piece = { take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 0 }
 
-// An agent whose models are asked of its program, which takes a while. None is ever launched.
 const agents_listed = (at: World) => agents_serve(
   at.paired.devices,
   () => ({ ended: new Promise(() => {}) }),
@@ -350,7 +324,6 @@ const offered = (at: World) => ({
   key: 'an answer s', from: at.id, board: at.id, title: 'Look', task: 'Find why.', model: 'opus',
 })
 
-// One of each kind of request that a paired device can have under way.
 const kinds: Record<string, Kind> = {
   'the to-dos, held': {
     path: '/api/todos',
@@ -399,7 +372,6 @@ const kinds: Record<string, Kind> = {
   'GIFs looked for': {
     path: '/api/gifs',
     before: () => giphy_key_keep(giphy_key),
-    // Words asked before are answered without Giphy.
     query: () => `q=${Bun.randomUUIDv7()}`,
   },
   'a GIF taken': { path: '/api/gifs/file', query: () => 'id=cat1' },
@@ -409,7 +381,6 @@ const kinds: Record<string, Kind> = {
   },
   'a GIF from Giphy held': {
     path: '/api/gifs/held',
-    // One taken before is not fetched again.
     body: () => ({ giphy: {
       id: Bun.randomUUIDv7().replaceAll('-', ''), searched: 'cat', title: '',
     } }),
@@ -458,8 +429,6 @@ const differs = (before: readonly string[], now: readonly string[]) => [
   ...now.filter((one) => !before.includes(one)).map((one) => `new: ${one}`),
 ]
 
-// The device is forgotten in the turn after its check number `after`. What it was told and
-// what it changed from then on, and whether it was forgotten before the request was over.
 async function forgotten(kind: Kind, after: number) {
   const at = await world()
   try {
@@ -478,13 +447,11 @@ async function forgotten(kind: Kind, after: number) {
       wake()
       stood = at.left()
     }
-    // Woken too where its access never ends, once the server has taken up the request.
     at.end.on_asked = () => {
       if (kind.wake) setImmediate(wake)
     }
     at.end.after = after
     const { status, text } = await at.ask(`${kind.path}?${query}`, body, kind.guest)
-    // What another person woke it with is not its own change.
     const changed = at.end.gone && !kind.wake ? differs(stood, at.left()) : []
     const told = at.end.told && status < 400 ? text.slice(0, 200) : ''
     return { checks: at.end.asked, midway: at.end.told, status, told, changed }
@@ -514,15 +481,12 @@ for (const [name, kind] of Object.entries(kinds)) {
       runs.push({ after, ...run })
       if (run.checks < after) break
     }
-    // With access to the end it is answered, so a refusal above is for access and nothing else.
     expect(runs.pop()).toMatchObject({ status: 200, midway: false })
     expect(runs.some((run) => run.midway)).toBe(true)
     expect(runs.filter((run) => run.told !== '' || run.changed.length > 0)).toEqual([])
   }, 60_000)
 }
 
-// A live connection: none opens after access has ended, and one open ends with it, both before
-// anything more is read from it.
 for (const how of ['removed', 'out of time'] as const) {
   for (const when of ['before it opens', 'while it is open', 'beside one still open'] as const) {
     test(`a guest ${how} ${when} has no live connection`, () => {
@@ -540,7 +504,6 @@ for (const how of ['removed', 'out of time'] as const) {
         if (when !== 'before it opens') open()
         expect(closed).toEqual([])
 
-        // Out of time beside one still open: its timer is due, and has not yet run.
         if (how === 'removed') guests.kick(board_default_id, guest.id)
         else if (when === 'while it is open') jest.advanceTimersByTime(guest_ttl_ms)
         else jest.setSystemTime(guest_ttl_ms)
@@ -554,8 +517,6 @@ for (const how of ['removed', 'out of time'] as const) {
   }
 }
 
-// A device forgotten between its upgrade and its opening: the forget found no connection of it
-// to close, so the opening asks again.
 test('a device removed before its page opens has no live connection', async () => {
   const at = await world()
   try {
@@ -576,8 +537,6 @@ test('a device removed before its page opens has no live connection', async () =
   }
 })
 
-// Elapsed time reaches the end of a guest's lease before its timer runs: the next message from its
-// live connection is not read, and the connection closes.
 test('a guest out of time by the clock, before its timer, has no live connection', async () => {
   const at = await world()
   const now = spyOn(guests_store().time, 'elapsed_ms')
@@ -610,7 +569,6 @@ test('a guest out of time by the clock, before its timer, has no live connection
   }
 })
 
-// Nor is a guest that only listens sent the board's changes once its lease ends by the clock.
 test('a guest out of time by the clock, before its timer, is sent nothing more', async () => {
   const at = await world()
   const now = spyOn(guests_store().time, 'elapsed_ms')
@@ -644,8 +602,6 @@ test('a guest out of time by the clock, before its timer, is sent nothing more',
   }
 })
 
-// InFlight Still + Quiet for board members: a removed member's held sound long-poll returns 403
-// and never invokes hear_next() / early.hear() after waking.
 for (const route of ['take/hear', 'voice/hear'] as const) {
   test(`a removed member cannot receive ${route} audio from its held request`, async () => {
     const time = new VirtualTime()
@@ -709,7 +665,6 @@ for (const route of ['take/hear', 'voice/hear'] as const) {
   })
 }
 
-// Paths not asked for above yet. The list may only shrink: a new path is asked for, not added.
 const unasked = [
   '/api/autosend', '/api/devices', '/api/devices/code', '/api/devices/cookie',
   '/api/devices/forget', '/api/devices/forget-one', '/api/devices/name', '/api/devices/pair',

@@ -1,37 +1,21 @@
-// Going somewhere on the canvas is one glide: the view pulls back as far as the way needs,
-// travels and settles, so the person sees where they went and where from. A place far off
-// pulls back further, and takes longer. The path is van Wijk and Nuij's smooth zoom and pan
-// ("Smooth and efficient zooming and panning", 2003), the one d3's interpolateZoom takes; it
-// keeps the board's time and curve for an opening (`motion.tsx`).
-//
-// A touch on the canvas, or any other move of the camera, ends a glide where it is. Where the
-// person asked for less motion, the board's times are nothing and the view is simply there.
-
 import { Vec, type Editor, type VecLike } from 'tldraw'
 import { assert } from '../shared/assert'
 import { motion_curve, motion_ms } from './motion'
 
-// A view by the page point at its middle and how wide it is on the page.
 export type View = { readonly x: number; readonly y: number; readonly w: number }
 export type Path = { readonly ms: number; readonly at: (t: number) => View }
 
-// How a glide is timed: the board's time for an opening, and its curve for what arrives.
 export type Clock = { readonly open_ms: number; readonly ease: (t: number) => number }
 
-// How far a glide leans on zooming out to travel: √2, as d3 has it.
 const rho = Math.SQRT2
 
-// A glide takes an opening's time, and as much again as this share of it for each length of
-// its way, up to so many openings' time in all.
 const glide_share_per_length = 0.65
 const glide_openings_max = 2.5
 
-// The board's own clock, as the page reads it now.
 export function board_clock(): Clock {
   return { open_ms: motion_ms('open'), ease: motion_curve() }
 }
 
-// Where the path is a length `s` along it, measured as van Wijk and Nuij measure it.
 type Along = { readonly length: number; readonly at: (s: number) => View }
 
 const log_max_w = Math.log(Number.MAX_VALUE)
@@ -60,7 +44,6 @@ function linear_path(from: View, to: View): Along {
   return { length: 1, at }
 }
 
-// Only zooming: the middle stays, and the width changes by the same factor each step.
 function zoom_only(from: View, to: View): Along {
   assert(from.w > 0 && to.w > 0, 'a view has a width')
   const log_from = Math.log(from.w)
@@ -113,8 +96,6 @@ function zoom_and_pan(from: View, to: View, apart: number): Along {
   return { length, at }
 }
 
-// The way from one view to another, eased over its time by the clock's curve, and exactly at
-// either end.
 export function glide_path(from: View, to: View, clock: Clock): Path {
   assert(from.w > 0 && to.w > 0, 'a view has a width')
   assert([from.w, to.w].every(Number.isFinite), 'a view has a width')
@@ -135,7 +116,6 @@ export function glide_path(from: View, to: View, clock: Clock): Path {
 
 const glides = new WeakMap<Editor, () => void>()
 
-// Brings this screen's camera to `to`, gliding by the board's clock, or `clock`.
 export function camera_glide(editor: Editor, to: VecLike, clock = board_clock()): void {
   assert(to.z !== undefined && Number.isFinite(to.z) && to.z > 0, 'a camera has a zoom')
   assert([to.x, to.y].every(Number.isFinite), 'a camera lies on the page')
@@ -174,7 +154,6 @@ export function camera_glide(editor: Editor, to: VecLike, clock = board_clock())
     editor.off('stop-camera-animation', stopped)
     glides.delete(editor)
   }
-  // Setting the camera says every animation stops, this one's own steps among them.
   const stopped = () => {
     if (phase === 'gliding') end()
   }

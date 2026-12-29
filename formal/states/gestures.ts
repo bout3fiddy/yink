@@ -1,6 +1,4 @@
-// Contacts, tools and gesture ownership. See README.md for the event and state conventions.
 export const gestures = {
-  // Touch activation of a button
   G02: {
     source: 'src/client/contacts.ts',
     initial: 'idle',
@@ -10,7 +8,6 @@ export const gestures = {
       clicked: { release: 'idle' },
     },
   },
-  // Remembered Pencil and finger routing
   G03: {
     source: 'src/client/finger.ts',
     initial: 'touch',
@@ -21,7 +18,6 @@ export const gestures = {
       pan: { lift: 'pen_mode' },
     },
   },
-  // Finger gesture arbitration
   G04: {
     source: 'src/client/finger_board.ts',
     initial: 'free',
@@ -34,7 +30,6 @@ export const gestures = {
       draining: { last_lift: 'free', primary: 'press', reset: 'free' },
     },
   },
-  // Pencil stroke boundaries
   G05: {
     source: 'src/client/pencil_contact.ts',
     initial: 'idle',
@@ -43,7 +38,6 @@ export const gestures = {
       drawing: { fresh_down: 'drawing', chat: 'idle', lift: 'idle', cancel: 'idle' },
     },
   },
-  // Pencil on a blank area
   G06: {
     source: 'src/client/pencil_selection.ts',
     initial: 'idle',
@@ -54,7 +48,6 @@ export const gestures = {
       cleared: { next: 'idle' },
     },
   },
-  // Eraser preference during one rub
   G07: {
     source: 'src/client/eraser_ink_first.ts',
     initial: 'idle',
@@ -67,7 +60,6 @@ export const gestures = {
       lifting: { reenter: 'lifting', finish: 'idle' },
     },
   },
-  // Press versus hold
   G08: {
     source: 'src/client/press_hold.ts',
     initial: 'idle',
@@ -79,7 +71,6 @@ export const gestures = {
       activated: {},
     },
   },
-  // Drawing tool and speech coupling
   G09: {
     source: 'src/client/tool_strip.tsx',
     initial: 'pointer',
@@ -90,7 +81,6 @@ export const gestures = {
       lasso_take: { leave: 'pointer' },
     },
   },
-  // Lasso preview, speech targets and fading trail
   G11: {
     source: 'src/client/lasso.ts',
     initial: 'idle',
@@ -107,7 +97,6 @@ export const gestures = {
       selected: { start: 'preview' },
     },
   },
-  // Scrolling inside a block
   G12: {
     source: 'src/client/block_scroll.ts',
     initial: 'idle',
@@ -119,7 +108,6 @@ export const gestures = {
       focused: { key: 'focused', blur: 'idle' },
     },
   },
-  // Chat sheet gesture
   G13: {
     source: 'src/client/chat_sheet.tsx',
     initial: 'half',
@@ -131,7 +119,6 @@ export const gestures = {
       closed: {},
     },
   },
-  // Chat width resize
   G14: {
     source: 'src/client/chat_resize.tsx',
     initial: 'restored',
@@ -142,7 +129,6 @@ export const gestures = {
       clamped: { expand: 'restored', drag: 'preview' },
     },
   },
-  // Swipe to dismiss panels
   G15: {
     source: 'src/client/pull.ts',
     initial: 'idle',
@@ -155,7 +141,6 @@ export const gestures = {
       closed: {},
     },
   },
-  // Rail drag and filing
   G16: {
     source: 'src/client/rail_drag.ts',
     initial: 'idle',
@@ -169,7 +154,6 @@ export const gestures = {
       menu: { close: 'idle' },
     },
   },
-  // Thinking dial input
   G17: {
     source: 'src/client/thinking_dial.tsx',
     initial: 'steady',
@@ -179,7 +163,6 @@ export const gestures = {
       pending: { refusal: 'steady', report: 'steady' },
     },
   },
-  // Focus indicator ownership
   G18: {
     source: 'src/client/focus_press.ts',
     initial: 'keyboard',

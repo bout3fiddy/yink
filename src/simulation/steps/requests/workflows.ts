@@ -1,5 +1,3 @@
-// Workflows: words an agent is given again and again, by hand or at times of the day.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import type { Json } from '../../world/effects'
@@ -29,7 +27,6 @@ async function listed(world: World): Promise<State | null> {
   return state
 }
 
-// When it runs, without when that is next, and whether it is switched on, which is set by itself.
 function times({ days, minute, also, from, until, done }: Partial<Schedule>) {
   return {
     days: Array.isArray(days) ? [...new Set(days)].sort() : days, minute, also: also ?? [],
@@ -58,12 +55,10 @@ export const workflows_row: Row = {
 const fields = ['name', 'recipe', 'done_means', 'times', 'on', 'thinking', 'fallback'] as const
 const words = (text: unknown) => typeof text === 'string' ? text.trim() : unsure
 
-// One that names no agent gets the first that has the model.
 const whole = (thinking: unknown) =>
   typeof (thinking as Partial<Thinking> | null | undefined)?.agent === 'string' &&
   (thinking as Partial<Thinking>).effort !== undefined
 
-// No more of it is kept than what it is made of.
 const kept_of = (thinking: unknown) => {
   if (thinking === null) return null
   const { agent, model, effort } = thinking as Thinking
@@ -77,7 +72,6 @@ function left({ json }: Asked, id: string, board?: string): Left[] {
     ...(recipe !== undefined && { recipe: words(recipe) }),
     ...(done_means !== undefined && { done_means: clean(done_means) }),
     ...(typeof scheduled === 'boolean' && { on: scheduled }),
-    // One that is the new first model is dropped.
     ...(thinking !== undefined && {
       thinking: whole(thinking) ? kept_of(thinking) : unsure, fallback: unsure,
     }),
@@ -113,7 +107,6 @@ export const workflow_rules: readonly Rule[] = [{ path: path_workflows, sets, ma
 const date_of = (world: World, days: number) =>
   new Date(world.mac.date_ms() + days * 24 * 3600_000).toISOString().slice(0, 10)
 
-// Now and then soon, so that it is due while the run goes on.
 function schedule_some(world: World, prng: Prng): Json {
   const now = new Date(world.mac.date_ms())
   const soon = (now.getHours() * 60 + now.getMinutes() + prng.between(1, 90)) % 1440
@@ -130,8 +123,6 @@ function schedule_some(world: World, prng: Prng): Json {
   }
 }
 
-// They are written, played and stopped in `steps/agents/flows.ts`, which knows what their agents
-// are told. Here they get what is left: a name, what done means, and days to begin and end on.
 const workflow_named: Step = {
   name: 'a workflow is named and given days', weight: 2, calm: true, makes: true,
   run: async (world, prng) => {
@@ -153,7 +144,6 @@ const workflow_named: Step = {
   },
 }
 
-// Which model does it, and which one in its place when that cannot start, each chosen by itself.
 const model_chosen: Step = {
   name: 'a workflow is given a model', weight: 1.5, calm: true,
   run: async (world, prng) => {
@@ -181,7 +171,6 @@ const model_chosen: Step = {
   },
 }
 
-// A run is there once for each press or time that began it.
 export async function runs_check(world: World): Promise<void> {
   const seen = new Set<string>()
   for (const { workflow, cause, id } of (await listed(world))?.runs ?? []) {
@@ -194,17 +183,13 @@ export async function runs_check(world: World): Promise<void> {
   }
 }
 
-// Those that ended, each with its workflow, as they were told last.
 const ended = new WeakMap<World, Map<string, string>>()
 const kept_max = 64
-// Where as many as are kept were told of since the last look: older ones gave way then, also when
-// there are fewer by now.
 const crowded = new WeakSet<World>()
 export function runs_counted(world: World, runs: readonly unknown[]): void {
   if (runs.length >= kept_max) crowded.add(world)
 }
 
-// A run that ended is told of as long as its workflow is there, and while there are not too many.
 export async function runs_kept_check(world: World): Promise<void> {
   const state = await listed(world)
   if (state === null) return

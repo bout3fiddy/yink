@@ -1,11 +1,3 @@
-// The network edge. Everything arriving here is untrusted, so it is validated and bounded
-// before it reaches the board, which only asserts.
-//
-// Every board route names its board with `?session=<id>`; without it, a route serves the
-// home board for reads. Legacy unscoped writes and sync connections only reach the original
-// board: an old page reconnecting must never send its ink to a successor. The server has no
-// active board: two pages, or a page and an agent, can each work on a board of their own.
-
 import { record_plain } from '../shared/ink_points'
 import { feature_of_route } from '../shared/features'
 import { license_bind, license_end_ms, license_ours, license_valid } from './canvas_license'
@@ -187,45 +179,30 @@ export type ServerOptions = {
   readonly hostname: string
   readonly static_files: StaticFiles
 
-  // The default board's pairing. Every other board's QR code is made from it.
   readonly pairing: Pairing
   readonly tailnet_address?: () => Promise<string | null>
   readonly secure_origin?: (port: number) => Promise<string | null>
 
-  // Optional TLS credentials for tests or custom HTTPS listeners.
   readonly tls?: { readonly cert: string; readonly key: string }
 
-  // The canvas library's licence key. Without one it draws nothing on an https address.
   readonly canvas_license?: string | null
 
-  // Set on the listener the handshake server's connection reaches (relay_client.ts): every request
-  // on it came from elsewhere, through this computer's handshake server at this origin, and is
-  // never the computer's own.
   readonly relay_origin?: string
 
-  // The handshake server's origin, once this computer is connected to it: the address its stage's
-  // QR shows first.
   readonly handshake_origin?: () => string | null
 
-  // Where the person's taps are kept (http_telemetry.ts). None in tests: they are taken, unkept.
   readonly telemetry?: TelemetryStore
 
-  // Where the voice messages boards receive are kept a while (voice_keep.ts). None in tests.
   readonly voice_keep?: VoiceKeep
 
-  // Read-only SQLite data feeds for live canvas widgets (sqlite_feed.ts).
   readonly feeds?: SqliteFeedStore
 
-  // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
 }
 
-// The built app, held whole from the moment the board starts: a build made while it runs
-// replaces the files on disk and cannot change, or take away, what this board serves.
 export type StaticFile = { readonly bytes: Uint8Array<ArrayBuffer>; readonly type: string }
 export type StaticFiles = ReadonlyMap<string, StaticFile>
 
-// What the command line reads to find the board and report on it: one board session.
 export type BoardStatus = {
   readonly app: 'tldraw-sync'
   readonly pid: number
@@ -242,11 +219,9 @@ export type BoardStatus = {
   readonly protocol: number
   readonly agent_revision: number
 
-  // A request may name the page it was sent from. A board from before pages says nothing.
   readonly pages: true
 }
 
-// Discovery is about the daemon even when it has no board (or home cannot open).
 export type DaemonStatus = Pick<
   BoardStatus,
   'app' | 'pid' | 'port' | 'protocol' | 'draw_url' | 'stage_url' | 'stage_connected'
@@ -254,14 +229,9 @@ export type DaemonStatus = Pick<
   readonly session: string | null
   readonly generation?: string
   readonly native_only?: true
-  // The handshake server's address while this Mac is connected to it (handshake_keep.ts).
   readonly handshake?: string
 }
 
-// `session_id` is the sync library's id for one page's connection; `board` is the board session
-// the connection draws on or presents.
-// A page's live connection. `device`: the id of the paired device whose token let it in (see
-// devices.ts), or null for the Mac's own.
 type DrawingData = {
   session_id: string
   role: Role
@@ -280,7 +250,6 @@ type SocketData = DrawingData | RequestListener | HeldPeer
 type Socket = ServerSocket<SocketData>
 type Route = Response | Promise<Response> | undefined
 
-// A request as the server answers it: as it came, or as a page's held connection carried it.
 type Answer = (request: Request, server: Server<SocketData>) => Route
 
 const drawing = (data: SocketData): data is DrawingData =>
@@ -288,12 +257,10 @@ const drawing = (data: SocketData): data is DrawingData =>
 
 const static_files_count_max = 4096
 
-// The app is under seven megabytes with its compressed copies; this is room to grow.
 const static_bytes_max = 64 * 1024 * 1024
 const session_id_pattern = /^[A-Za-z0-9_-]{1,64}$/
 const guest_feature_poll_ms = 200
 
-// Every page's live connection and direct line belongs to its device's grant.
 export const device_sockets_close = () => devices_end()
 export const device_sockets_close_one = (id: string) => devices_end(id)
 
@@ -329,10 +296,6 @@ export async function server_start(options: ServerOptions): Promise<Server<Socke
     hostname: options.hostname,
     ...(options.tls ? { tls: { cert: options.tls.cert, key: options.tls.key } } : {}),
 
-    // The largest body any route accepts is a video, which is written to disk as it arrives.
-    // Any other body larger than an image is refused before a route sees it (`body_oversized`),
-    // and each route refuses one larger than its own limit, by its Content-Length, before
-    // reading a byte of it (`body_read`, `image_put`).
     max_body_bytes: Math.max(image_size_bytes_max, video_bytes_max),
     fetch: answer,
     websocket: {
@@ -382,8 +345,6 @@ export async function server_start(options: ServerOptions): Promise<Server<Socke
   return server
 }
 
-// Each request as the server answers it: as it came, or as a page's held connection carried it
-// (http_held.ts), through the one gate and the same routes.
 function answer_create(
   options: ServerOptions,
   page: string,
@@ -393,7 +354,6 @@ function answer_create(
 ): Answer {
   assert(page.length > 0, 'the page is built')
   assert(!work.closed, 'a server answers from its start')
-  // A held question waits in room of its own, and never takes another request's.
   const dispatch = (carried: boolean): Answer => (sent, server) => guard(() => {
     const valid = URL.parse(sent.url)?.pathname.startsWith('/')
     const relay = options.relay_origin
@@ -440,8 +400,6 @@ function socket_admit(registry: BoardRegistry, socket: Socket, page: HeldPeer | 
   socket_open(registry, socket, page)
 }
 
-// The board is opened when its first page connects. A connection it has no room for is
-// closed with a reason, and the page reconnects later.
 function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData): void {
   assert(board_id_pattern.test(data.board), 'an upgraded socket names a valid board')
   const lookup = registry.board(data.board)
@@ -451,7 +409,6 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
     return
   }
 
-  // How this page takes what the board sends is settled here, with its one socket object.
   const minimal = socket_minimal(socket, data)
   const accepted = lookup.board.session_open(
     data.session_id, data.role, minimal, data.guest, data.grant, data.renders,
@@ -463,7 +420,6 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
   }
 }
 
-// A guest's message is read only while its lease holds, which the clock can end first.
 function socket_heard(
   registry: BoardRegistry,
   socket: Socket,
@@ -478,12 +434,6 @@ function socket_heard(
   registry.board_open(data.board)?.session_message(data.session_id, socket_minimal(socket), text)
 }
 
-// A board's opening message carries every record it holds: megabytes of JSON for a large board,
-// and a tenth of that deflated. Send what is large compressed, to a page that can read it. A pen
-// stroke's small patches go as they are, so no stroke waits on a compressor. A page that asked
-// for gzip is sent it, as one binary message (`sync_gzip.ts`): what a WebSocket deflates is
-// inflated again where the direct line or the handshake server takes it up, so only this reaches
-// a phone away small. Any other page is sent text, deflated where its socket agreed to it.
 export const compress_from_chars = 16 * 1024
 
 const sockets_minimal = new WeakMap<object, WebSocketMinimal>()
@@ -494,15 +444,11 @@ type SocketSends = {
   close(code?: number, reason?: string): void
 }
 
-// What a page asked of its connection: an opening in parts, and large messages gzipped. A
-// guest's is sent nothing once its lease has ended, which the clock can do before its timer.
 type SocketAsks = Readonly<
   Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume' | 'grant'> & { guest?: GuestStamp | null }
 >
 const asks_none: SocketAsks = { parts: false, gzip: false }
 
-// The three members the sync room uses. The room knows a connection by this object, so each
-// socket has one.
 export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocketMinimal {
   assert(typeof socket.readyState === 'number', 'the socket reports its state')
   assert(typeof socket.send === 'function', 'the socket can send')
@@ -556,9 +502,6 @@ function guard_create(on_fatal: (error: AssertionError) => void) {
   }
 }
 
-// The page as the https front serves it. The licence key goes only there, the one address
-// that needs it, and nowhere else: not to plain-http visitors, logs, status or agents.
-// Whether a page, an icon saved to the home screen above all, opens with its pairing code.
 function page_code_note(url: URL, request: Request): void {
   assert(request.method === 'GET', 'only a page opened is noted')
   if (!url.searchParams.has('device')) return
@@ -566,8 +509,6 @@ function page_code_note(url: URL, request: Request): void {
   console.error(`pairing: ${device_named(request)} opened a page with a code`)
 }
 
-// The page a paired device opens, with the board's key until that key ends and ours after it: a
-// board runs for days, and the person's own key, such as tldraw's trial, can end while it does.
 function licensed_page(options: ServerOptions, page: string): (now_ms: number) => string {
   const license = options.canvas_license ?? null
   assert(license === null || license_valid(license), 'only a plain key enters HTML')
@@ -582,7 +523,6 @@ function licensed_page(options: ServerOptions, page: string): (now_ms: number) =
   return (now_ms) => (end_ms !== null && now_ms >= end_ms ? ours : own)
 }
 
-// Bind the immutable page to its root once, before listening, not on each poll or reconnect.
 function native_page(options: ServerOptions): string {
   const generation = options.registry.generation
 
@@ -595,7 +535,6 @@ function native_page(options: ServerOptions): string {
   return page_native(new TextDecoder().decode(file.bytes), generation)
 }
 
-// Read-only public routes need no fence.
 function stale_generation(request: Request, url: URL, generation: string | null): boolean {
   if (
     url.pathname === '/api/devices/code' ||
@@ -633,9 +572,6 @@ const request_route = (
   return answer_admitted(request, unread_drained(request, routed))
 }
 
-// The one way out of every route that waited (formal/InFlight.tla): access may have ended during
-// any of its waits, and then its answer goes to no one. What a route changes after a wait it
-// checks itself, right before.
 function answer_admitted(
   request: Request,
   routed: Response | Promise<Response>,
@@ -650,10 +586,6 @@ function answer_admitted(
   })
 }
 
-// A route that answered without reading the body it was sent: the body is read out and let go
-// before the answer leaves. One left on its connection would be taken for the next request
-// there, which then fails for no fault of its own; each line to this computer keeps such
-// connections (relay_carrier.ts), as a browser does.
 function unread_drained(
   request: Request,
   routed: Response | Promise<Response>,
@@ -727,9 +659,6 @@ function route(
   return static_response(options.static_files, page, request)
 }
 
-// Who asks for a setting. A paired device, or the Mac itself with its key, may change one: a
-// page or program that merely reaches loopback may only read. And a secret is taken only where
-// no one on the network hears it: over https, or on the Mac itself.
 function settings_asker(
   request: Request,
   url: URL,
@@ -747,8 +676,6 @@ function settings_asker(
   return { writer: mac || paired, unheard: local || request_secure(url, relay), who }
 }
 
-// What is the person's own, on no board: their settings, the GIFs they look for, and the agents
-// they start from an offer.
 const person_paths: readonly string[] = [...settings_paths, ...gifs_paths, path_starts]
 
 function person_route(
@@ -770,14 +697,12 @@ function person_route(
   }
 
   assert(gifs_paths.includes(url.pathname), 'only settings, GIFs and starts come here')
-  // A key for Giphy is less than an agent, which the page on the Mac may start.
   const here = machine_key !== undefined &&
     person_here(request, local, machine_key)
   const writer = asker.writer || here
   return gifs_route(request, url, { ...asker, writer, time: registry.clock(), on_fatal })
 }
 
-// A board's own routes, and the few that name none.
 function api_route(
   request: Request,
   url: URL,
@@ -797,7 +722,6 @@ function api_route(
 
   if (url.pathname === features_path) return features_route(request, settings_home())
 
-  // A feature switched off has no routes: asked here once, for every flagged route there is.
   if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
   if (url.pathname === auto_send_path) return auto_send_route(request, options.registry.clock())
@@ -869,8 +793,6 @@ async function workspace_route(request: Request, url: URL, options: ServerOption
   }
 }
 
-// On the Mac itself, its own programs send no page's address, and its stage sends its own. A page
-// of any other site open in the Mac's browser reaches localhost too: it may not write.
 function local_writer(request: Request, url: URL): boolean {
   assert(request_writes(request), 'only a write is asked where it came from')
   const named = request.headers.has('origin')
@@ -895,13 +817,11 @@ function daemon_status(options: ServerOptions, port: number | undefined, home: s
     draw_url: options.pairing.url,
     stage_url: `http://localhost:${port}`,
     stage_connected: (room?.sessions_count('stage') ?? 0) > 0,
-    // The field keeps its old name: an installed CLI reads it.
     ...(handshake === null ? {} : { door: handshake }),
   }
   return json_no_store(status)
 }
 
-// The routes that change the list of boards and its projects, not any one board.
 const registry_paths: readonly string[] = [
   path_sessions,
   path_sessions_rename,
@@ -983,7 +903,6 @@ function board_route(
 
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, options, local)
 
-  // A claim of agent identity is owner only where this board's binding admits it.
   const claimed = agent_header_claimed(request, options.machine_key)
   const owner = () =>
     (local && (!claimed || bound_agent(request, registry) !== null)) ||
@@ -1037,9 +956,6 @@ async function board_pairing(
     return json_no_store(pairing_board(options.pairing, page))
   }
 
-  // Only the Mac's own stage learns the tailnet address. The QR is the pen's Home, on no board,
-  // with a code that pairs the device scanning it, good for a few minutes: the device is paired
-  // with the Mac, not with the board the Mac happens to show. The person asked for this.
   const address = await options.tailnet_address?.()
 
   if (options.registry.find(id) === null) return lookup_error({ kind: 'not_found' })
@@ -1050,9 +966,6 @@ async function board_pairing(
   const paired = (shown: Pairing) => (code === null ? shown : pairing_device(shown.url, code))
   const local = paired(pairing_option(host, port, path_draw))
 
-  // An https address comes first: only there may a page use the microphone. The handshake server
-  // first, which reaches this computer from any network (at home and away, peer to peer); then a
-  // Tailscale front. Without a licence key the canvas would be blank on any of them.
   const secure = options.canvas_license
     ? (options.handshake_origin?.() ?? (await options.secure_origin?.(port)))
     : null
@@ -1075,8 +988,6 @@ const generation_moved = (request: Request) =>
     ),
   )
 
-// Pairing one of the person's devices with this Mac: a code from the Mac's command line,
-// traded by the device for the token it keeps.
 function devices_route(
   request: Request,
   url: URL,
@@ -1123,8 +1034,6 @@ function device_admit(request: Request, token: string, registry: BoardRegistry) 
   body_admit(request, () => device_paired(token), device_grant(id, registry.clock()))
 }
 
-// Whether a request from elsewhere may go on: null or a cookie to set if so (a page that pairs
-// with this very visit), the refusal if not. See http_gate.ts.
 function gate(
   request: Request,
   url: URL,
@@ -1137,9 +1046,6 @@ function gate(
   assert(one, 'one handshake server')
   assert(kind === 'open' || kind === 'page' || kind === 'closed', 'every path is judged')
 
-  // This computer's own programs use its key over loopback, which never comes here. An agent
-  // elsewhere on the home network shows its binding's own credential; a browser, the page it
-  // writes from.
   const agent = relay === null && agent_credential(request, url, options, false)
   const site = request.headers.get('sec-fetch-site')
   const navigates = request.headers.get('sec-fetch-mode') === 'navigate'
@@ -1191,9 +1097,6 @@ function gate(
   )
 }
 
-// Direct connections drain a refused upload so the browser hears the 403 rather than a reset.
-// Over the relay, the answer goes back in frames: drop the body instead of letting a stalled
-// upload hold one of the shared streams (#178, #181, #188).
 function gate_refuse(
   request: Request,
   relay: string | null,
@@ -1208,10 +1111,6 @@ function gate_refuse(
   return Promise.resolve(drop).then(() => response)
 }
 
-// The Mac itself, at its own address. Never over the handshake server: its listener is on loopback
-// too, and everything that comes in by it comes from elsewhere. A binding's credential for the
-// board the request names: what an agent on another computer shows. Any other bearer, however
-// formed, is no one's.
 function agent_credential(
   request: Request, url: URL, options: ServerOptions, local: boolean,
 ): boolean {
@@ -1255,20 +1154,14 @@ function loopback_request(
   assert(url.protocol === 'http:' || url.protocol === 'https:', 'a request is web')
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return false
 
-  // A proxy on the Mac, as Tailscale's front is, connects from loopback with a visitor's own
-  // Host: what it forwarded came from elsewhere.
   if (proxy_headers.some((name) => request.headers.has(name))) return false
 
-  // The address the connection really came from, never one the request names.
   const address = server.requestIP(request)?.address ?? ''
   const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)
   assert(!local || address.length > 0, 'loopback is a real address')
   return local
 }
 
-// A page's one connection for its held questions (http_held.ts), let in as a page's live
-// connection is (`route_access`). Each question it carries is let in or not as a request of its
-// own, from the address the connection came from.
 function held_upgrade(
   request: Request,
   server: Server<SocketData>,
@@ -1282,12 +1175,8 @@ function held_upgrade(
     return text(400, 'Expected a WebSocket connection.')
   }
 
-  // Through the handshake server, or a device's own line, a page's requests go many at once on
-  // one connection, each in the room the line gives it: none is held on a connection of its own.
   if (options.relay_origin !== undefined) return text(404, 'Ask plainly here.')
 
-  // From elsewhere, the gate let it in by a paired device's token: forgotten, the device has it
-  // closed with the rest of its pages.
   const grant = body_grant(request)
   const device = grant?.kind === 'device' ? grant.id : null
 
@@ -1304,12 +1193,9 @@ function held_upgrade(
   return server.upgrade(request, { data: peer }) ? undefined : text(400, 'Expected WebSocket.')
 }
 
-// Each one's held connections open now: a paired device's by its id, the Mac's own as one.
 const held_kept = new Map<string, Set<Socket>>()
 const held_holder = (peer: HeldPeer) => peer.device ?? 'this computer'
 
-// A held connection opens, if its device, or the Mac, keeps fewer than it may: one more is let
-// go at once, and its page asks as plain requests do (client/held_fetch.ts).
 function held_admit(socket: Socket, peer: HeldPeer): 'full' | 'reserved' {
   const holder = held_holder(peer)
   const kept = held_kept.get(holder) ?? new Set<Socket>()
@@ -1339,8 +1225,6 @@ function held_close(socket: Socket, peer: HeldPeer): void {
   assert(!held_kept.get(held_holder(peer))?.has(socket), 'a closed connection is not kept')
 }
 
-// The server as a question on a held connection meets it: from the address the connection came
-// from, and never made a live connection itself.
 function server_held(server: Server<SocketData>, address: string | null): Server<SocketData> {
   assert(address === null || address.length > 0, 'an address is named, or not known')
   const port = server.port
@@ -1354,7 +1238,6 @@ function server_held(server: Server<SocketData>, address: string | null): Server
   }
 }
 
-// Runs a route on the named board, opened if need be, or says why it cannot be served.
 function board_with(
   registry: BoardRegistry,
   id: string,
@@ -1380,7 +1263,6 @@ function sync_upgrade(
   const { registry } = options
   const admission = body_grant(request)
   const guest = admission?.kind === 'guest' ? guests_store().session(admission.id) : null
-  // Outside this computer, the gate let it in by a paired device's or guest's token.
   const device = admission?.kind === 'device' ? admission.id : null
   if (admission?.kind === 'guest' && (!guest || guest.board !== board)) {
     return text(403, 'Not authorized.')
@@ -1399,7 +1281,6 @@ function sync_upgrade(
   assert(session_id.length > 0, 'a session id that matched is not empty')
   assert(roles.includes(role), 'role is known')
 
-  // Only a drawing page that says it can take an opening in parts is sent one.
   const parts = role === 'draw' && url.searchParams.get('parts') === '1'
   const gzip = url.searchParams.get(sync_gzip_param) === '1'
   const stamp = guest === null ? null : { id: guest.id, name: guest.name }
@@ -1446,8 +1327,6 @@ function status_read(
   }
 }
 
-// A page on a board hands it a picture to keep, or fetches a picture it keeps by name, or a
-// video the canvas shows, in parts.
 const kept_paths = [path_picture, path_canvas_video, path_pdf]
 
 function picture_page_route(request: Request, url: URL, id: string, options: ServerOptions) {
@@ -1475,8 +1354,6 @@ function picture_page_route(request: Request, url: URL, id: string, options: Ser
   })
 }
 
-// A stage checks the existing rendering once. Never enqueue an image waiter or start an
-// export on this path. The normal sync handshake runs independently, even on a cache miss.
 function stage_preview(board: Board, request: Request): Response {
   const image = board.image_current()
   const headers = new Headers({ 'cache-control': 'no-store' })
@@ -1568,7 +1445,6 @@ function drawing_route(
   })
 }
 
-// Optional: `x,y,w,h` of the page area the stage rendered. Older stages send none.
 function bounds_parse(value: string | null): SketchBounds | null | 'malformed' {
   if (value === null) return null
 
@@ -1583,8 +1459,6 @@ function bounds_parse(value: string | null): SketchBounds | null | 'malformed' {
   return bounds
 }
 
-// The build writes each script, stylesheet and page again beside itself, compressed. A browser
-// that says it reads one is sent it: the app is a quarter of its size on the way to the iPad.
 const encodings = [
   ['br', '.br'],
   ['gzip', '.gz'],
@@ -1610,9 +1484,6 @@ function static_response(static_files: StaticFiles, pathname: string, request: R
 
   if (file === undefined) return text(404, 'Not found.')
 
-  // Built assets carry a content hash in their name, so they can be cached forever. The page
-  // itself is revalidated, which is what lets a new build reach the iPad.
-
   assert(pathname.startsWith('/'), 'a served path is absolute')
   assert(file.type.length > 0, 'a served file has a type')
   const immutable = pathname.startsWith('/assets/')
@@ -1628,8 +1499,6 @@ function static_response(static_files: StaticFiles, pathname: string, request: R
   })
 }
 
-// Every plain-text response is an error, and says what to do about it.
-// Only streamed uploads can be larger than an image.
 function body_oversized(request: Request): boolean {
   const declared = Number(request.headers.get('content-length') ?? 0)
   assert(image_size_bytes_max < video_bytes_max, 'only a video is larger than an image')
@@ -1640,8 +1509,6 @@ function body_oversized(request: Request): boolean {
   return path !== `${whiteboard_path}${video_route}` && path !== `${whiteboard_path}pdf`
 }
 
-// Read to its end first, as the server's own limit is, so the connection is clean for the next
-// request on it. That end is bounded by the server's limit.
 function body_refused(request: Request, relay: string | null): Promise<Response> {
   const declared = Number(request.headers.get('content-length'))
   assert(declared > image_size_bytes_max, 'only an oversized body is refused here')
@@ -1659,8 +1526,6 @@ function text(status: number, message: string): Response {
   })
 }
 
-// The set of files that may be served is fixed at startup. A request can only name a key of
-// this map, so there is no path to traverse.
 export function static_files_load(directory: string): StaticFiles {
   assert(path.isAbsolute(directory), 'static directory is an absolute path')
   const static_files = new Map<string, StaticFile>()
@@ -1860,7 +1725,6 @@ const knock_open_paths = new Set([
   `${path_multiplayer}/knock/poll`,
 ])
 
-// Unauthenticated invite & knock paths permitted only while the multiplayer flag is on.
 function guest_knock_allowed(request: Request, url: URL): boolean {
   assert(url.pathname.startsWith('/'), 'knock check inspects an absolute path')
   if (url.pathname === features_path && request.method === 'GET') return true

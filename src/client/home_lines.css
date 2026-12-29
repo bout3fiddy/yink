@@ -1,6 +1,3 @@
-/* Home's Overview as lines (home_lines.tsx): no cards and no columns. Space separates the parts;
-   a lane of colour at a line's edge says what kind of thing waits, as the boards' tally does. */
-
 .lines-wrap {
   container-type: inline-size;
 }
@@ -47,14 +44,12 @@
   list-style: none;
 }
 
-/* Lines stand a hair apart, so a pressed one's wash never runs into the next. */
 .lines__list {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-/* Beside a wide enough page, the agents stand in two lanes. */
 .lines__lanes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -65,7 +60,6 @@
   display: flex;
 }
 
-/* A line that waits: the agent's disc, its words, and when, all opening the ask's sheet. */
 .button.lines__row,
 .button.lines__agent {
   position: relative;
@@ -75,14 +69,11 @@
   padding-left: 12px;
 }
 
-/* Yes to its question, at the line's end. */
 .lines__thumb {
   flex: none;
   padding-top: 2px;
 }
 
-/* An answer swipes right to be checked (swipe_check.ts). The line covers what its swipe shows,
-   so it stands on the page's own colour, the wash of a hover laid over it. */
 .fold.lines__fold {
   flex: 1 1 auto;
   min-width: 0;
@@ -104,7 +95,6 @@
   }
 }
 
-/* The round action the swipe uncovers: it grows as the line is pulled, and its tick draws. */
 .lines__action {
   position: absolute;
   top: 50%;
@@ -127,7 +117,6 @@
   stroke-dashoffset: calc(1 - var(--drawn, 0));
 }
 
-/* Checked by a swipe: said, with the word that takes it back. */
 .lines__checked {
   display: flex;
   align-items: center;
@@ -143,7 +132,6 @@
   color: var(--green);
 }
 
-/* Undo keeps a finger's height, its word in the middle of it, in line with the words. */
 .lines__checked > .button {
   display: flex;
   align-items: center;
@@ -209,7 +197,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* An agent at work is a quieter line: its disc small, its words small. */
 .button.lines__agent {
   padding-block: 6px;
   padding-left: 12px;
@@ -223,7 +210,6 @@
   margin-top: 2px;
 }
 
-/* One quiet so long it may be stuck: the one line of the lanes in ink. */
 .lines__agent[data-quiet] .lines__doing {
   color: var(--ink);
 }
@@ -244,8 +230,6 @@
   color: var(--green);
 }
 
-/* Recently visited pages across boards: compact top list on a narrow screen (3 rows), quiet
-   right column beside Waiting and At work on a wide one (up to 6 rows). */
 .lines__recent-list {
   margin-inline: -12px;
 }

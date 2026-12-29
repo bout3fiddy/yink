@@ -1,74 +1,55 @@
-# Dependencies
 node_modules/
 
-# Build output
 dist/
 dist-site/
 lib/
 
-# Wrangler's local state
 .wrangler/
 
-# Environment
 .env
 .env.local
 .env.*.local
 
-# Logs
 logs/
 *.log
 npm-debug.log*
 
-# Editor
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# OS
 .DS_Store
 Thumbs.db
 
-# Temp files
 /tmp/
 *.tmp
 
-# Test coverage
 coverage/
 
-# Playwright
 playwright-report/
 test-results/
 
-# Bun
 bun.lockb
 
-# Claude Code local files
 .claude/*.local.*
 .claude/worktrees/
 
-# Git
 *.gitbundle
 *.bundle
 
-# Documents stay local; only the README's recordings are shared
 docs/*
 !docs/images/
 
-# Saved board
 data/
 
-# Local agent traces and review archives
 .pi/
 *.tgz
 
-# Promo video and marketing assets stay local
 promo/
 
-# Certificates and private keys never go to GitHub: the Mac keeps its own in data/.
 *.crt
 *.key
 *.pem
 
-# Python caches
 __pycache__/

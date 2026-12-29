@@ -1,10 +1,5 @@
-// The tuner's click as it passes from one level to the next: a short, dry tick like a radio's
-// detent, made fresh each time from a burst of noise through a narrow band, so no sound file
-// is fetched. The context is woken by the press that starts a drag, as Safari asks.
-
 import { assert } from '../shared/assert'
 
-// The tick's length, its loudness and the band it rings in.
 const tick_s = 0.018
 const tick_gain = 0.22
 const band_hz = 3400
@@ -12,7 +7,6 @@ const band_hz = 3400
 let context: AudioContext | null = null
 let noise: AudioBuffer | null = null
 
-// Called from the press itself: Safari lets sound start only from a person's touch.
 export function click_wake() {
   if (typeof window === 'undefined' || !('AudioContext' in window)) return
 
@@ -39,7 +33,6 @@ export function click_play(strong = false) {
   source.stop(at + tick_s + 0.005)
 }
 
-// A few milliseconds of noise, falling away at once: the body of the tick.
 function noise_made(audio: AudioContext): AudioBuffer {
   const length = Math.ceil(audio.sampleRate * (tick_s + 0.005))
   const buffer = audio.createBuffer(1, length, audio.sampleRate)

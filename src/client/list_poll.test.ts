@@ -1,5 +1,3 @@
-// The page's side of a held list (formal/News.tla), on a clock the test holds: what it asks,
-// when, and that nothing older than a change made here is ever shown.
 import { expect, test } from 'bun:test'
 import { news_encode, news_unchanged } from '../shared/news'
 import { ListEdits } from './list_edits'
@@ -71,7 +69,6 @@ test('a list shown is asked about by its version, and the next is shown as it co
   expect(pauses.at(-1)!.ms).toBe(list_soon_ms)
   expect((await next()).since).toBe(version(1))
 
-  // Held eight seconds with nothing new: asked again at once, as the wait was the computer's.
   clock.now_ms += 8000
   await answer(news_unchanged(version(1)))
   expect(pauses.at(-1)!.ms).toBe(list_soon_ms)
@@ -82,8 +79,6 @@ test('a list shown is asked about by its version, and the next is shown as it co
   stop()
 })
 
-// A computer from before versions answers at once, and so does one with no room to hold more:
-// either is asked as often as it always was, never in a tight loop.
 for (const kind of ['from before versions', 'with no room to wait'] as const) {
   test(`a computer ${kind} is asked every few seconds`, async () => {
     const { shown, pauses, answer, next, told, stop } = page(kind !== 'from before versions')
@@ -125,7 +120,6 @@ test('a change made here ends the question before it, whose answer is never show
   expect(older.gone.aborted).toBe(true)
   older.answer(list(1))
   await settle()
-  // What is on screen came from here, not from the computer: the whole list is asked for.
   expect(asked.at(-1)!.since).toBeNull()
   expect(asked).toHaveLength(3)
   expect(shown).toEqual([1])
@@ -134,8 +128,6 @@ test('a change made here ends the question before it, whose answer is never show
   stop()
 })
 
-// A move is on screen before the computer has it. Asked for then, the list would come back in
-// its old order for a moment.
 for (const how of ['kept', 'refused', 'lost'] as const) {
   test(`a move waits to be ${how} before the list is asked for again`, async () => {
     const { asked, pauses, edits, answer, next, stop } = page()
@@ -185,7 +177,6 @@ test('a page out of sight asks nothing, and one back in sight asks at once', asy
   sight.back()
   await settle()
   expect(asked.at(-1)!.since).toBe(version(1))
-  // A question held since before may have died with its connection.
   const held = asked.at(-1)!
   sight.back()
   await settle()

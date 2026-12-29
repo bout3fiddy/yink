@@ -1,8 +1,5 @@
 ----------------------------- MODULE Marks -----------------------------
 EXTENDS Naturals, FiniteSets
-\* Two tabs on one board share one bounded localStorage key for resolved
-\* comment numbers. Answer 1 stays in the request lane while standalone
-\* messages 2..5 rotate through a 2-slot message lane and may retire.
 CONSTANTS ClobberTab, DropOlder, EvictLive, Unbounded, NoFreshLive, StaleWins
 VARIABLES msgs, next_msg, view, mem, resolved, store, seen, live
 vars == <<msgs, next_msg, view, mem, resolved, store, seen, live>>
@@ -10,7 +7,6 @@ vars == <<msgs, next_msg, view, mem, resolved, store, seen, live>>
 Seqs == 1..5
 Notes == 1..2
 Tabs == 1..2
-\* One item plus two messages can be live at once; keep head + OlderCap entries.
 OlderCap == 3
 Empty == [s \in Seqs |-> {}]
 

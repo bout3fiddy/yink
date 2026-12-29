@@ -1,6 +1,3 @@
-// The files a person chooses when a page asks for some: pictures and films of theirs, or what else
-// the page takes, and now and then something damaged, or nothing after all.
-
 import { png } from '../../agents/picture'
 import { pick } from '../../outside/chance'
 import { film } from '../../pen/files'
@@ -33,7 +30,6 @@ const code = (prng: Prng): Chosen => {
   return { name, type: '', bytes: new TextEncoder().encode(source) }
 }
 
-// What the system lets a person choose, by what the field takes.
 function choices({ accept }: HTMLInputElement): ((prng: Prng) => Chosen)[] {
   const all = [
     ...(/image\//.test(accept) ? [picture, picture] : []),
@@ -65,8 +61,6 @@ function files_tell(page: Page, field: HTMLInputElement, files: File[]): void {
   delete (field as { files?: unknown }).files
 }
 
-// Tells the field that asks for files for as long as it does. Nobody can go elsewhere on a page
-// that waits for a choice. Here somebody else did, or the choice was left open and they went on.
 function field_asking(page: Page): (() => HTMLInputElement | null) | null {
   const { files_asked } = page
   if (files_asked === null) return null
@@ -75,7 +69,6 @@ function field_asking(page: Page): (() => HTMLInputElement | null) | null {
     : field
 }
 
-// Chooses one, where the page asks for some, and does not wait for what comes of it.
 export async function file_given(prng: Prng, page: Page, hand: Hand): Promise<string | null> {
   const field = field_asking(page)?.()
   page.files_asked = null
@@ -85,7 +78,6 @@ export async function file_given(prng: Prng, page: Page, hand: Hand): Promise<st
   return files[0]!.name
 }
 
-// How long somebody looks whether what they chose is there.
 const looks_ms = 2000
 
 export async function files_picked(world: World, prng: Prng, page: Page): Promise<void> {
@@ -105,7 +97,6 @@ export async function files_picked(world: World, prng: Prng, page: Page): Promis
     files_tell(page, field, files)
   })
   await settled(world, looks_ms)
-  // It is shown, or it is said why not.
   const there = !page.program.gone && page.device.shows(page) && !page.device.asleep
   if (effects.end() || !there || count === 0) return
   world.finding('the rest keeps working', `chosen in vain: ${field.getAttribute('aria-label')}`,

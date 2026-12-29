@@ -1,6 +1,3 @@
-// The life of pages: they are opened, reloaded, left, put out of sight, turned, and closed in the
-// middle of anything, and their browser may have no room for what they want to keep.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Device } from '../../screen/device'
 import { Hand } from '../../screen/hand'
@@ -22,9 +19,7 @@ import { visits_spoilt } from './visited'
 
 const guests_max = 3
 const show_ms_max = 20_000
-// How many reload by the keys that have the browser use nothing it keeps.
 const past_kept_chance = 0.2
-// Longer than an open page takes to have the device keep the app.
 const keep_ms_max = 12_000
 
 const open: Step = {
@@ -47,7 +42,6 @@ const leave: Step = {
     else if (how === 'forward') tab.move(1)
     else if (how === 'elsewhere') tab.open(await path_some(world, prng))
     else if (how === 'close') device.tab_close(tab)
-    // The same board a second time on the same device.
     else if (how === 'again') device.tab_open(new URL(tab.entries[tab.at]?.url ?? '/',
       device.browser.origin).pathname)
     else device.browser.restart()
@@ -55,7 +49,6 @@ const leave: Step = {
   },
 }
 
-// People open Yink, or load it again, and press what they see before the page is ready for it.
 const early: Step = {
   name: 'somebody presses a page that is still coming', weight: 2,
   run: async (world, prng) => {
@@ -98,7 +91,6 @@ const sight: Step = {
     const for_ms = prng.between(1, pick(prng, [300, 10_000, 600_000]))
     world.note(`${device.name} is put away for ${for_ms} ms`)
     device.awake_set(false)
-    // The system ends first what runs beside pages nobody sees.
     if (prng.chance(0.5)) {
       world.clock.after(prng.below(for_ms), null, () => device.site_worker.stop())
     }
@@ -126,7 +118,6 @@ const room: Step = {
     const device = pick(prng, all)
     const state = pick(prng, ['full', 'full', 'refused'] as const)
     const for_ms = prng.between(100, 120_000)
-    // Some browsers never have room, or are told to keep nothing.
     const stays = prng.chance(0.3)
     const long = stays ? 'from now on' : `for ${for_ms} ms`
     world.note(`${device.name} keeps nothing (${state}) ${long}`)
@@ -135,8 +126,6 @@ const room: Step = {
   },
 }
 
-// What a page kept in its browser and is nobody's words may be gone, or cut short, or be such as
-// another release wrote it. No page falls over it, and what is done afterwards counts as always.
 const spoilt: Step = {
   name: 'something a browser kept is not as it was left', weight: 0.6,
   run: (world, prng) => {
@@ -150,7 +139,6 @@ const spoilt: Step = {
     const { values } = device.local
     if (prng.chance(0.4)) {
       part_spoilt(world, prng, device)
-      // It is read as a page begins.
       if (prng.chance(0.6)) device.shown?.reload()
       return
     }
@@ -172,7 +160,6 @@ const spoilt: Step = {
   },
 }
 
-// One part of what is kept is not as this release writes it, beside words that are as they were.
 function part_spoilt(world: World, prng: Prng, device: Device): void {
   const { values } = device.local
   type Part = { name: string; whole: unknown; at: Record<string, unknown>; key: string }
@@ -206,7 +193,6 @@ function parsed(text: string): unknown {
   }
 }
 
-// Whether anything is kept at all is a setting of the browser, which holds for pages loaded later.
 export function storage_state(device: Device, state: 'open' | 'full' | 'refused'): void {
   const loads = (device.local.state === 'refused') !== (state === 'refused')
   device.local.state = state
@@ -214,7 +200,6 @@ export function storage_state(device: Device, state: 'open' | 'full' | 'refused'
   if (loads) for (const tab of device.tabs) tab.reload()
 }
 
-// The device knows it has no network, and says so to its pages. Gives what ends it sooner.
 function offline_for(world: World, device: Device, for_ms: number): () => void {
   const { host } = device.browser.computer
   world.note(`${device.name} is offline for ${for_ms} ms`)
@@ -241,7 +226,6 @@ const offline: Step = {
   },
 }
 
-// A device keeps the app, once it was open there for a while with nothing in its way.
 async function kept_by_now(world: World, { device, tab }: Page): Promise<boolean> {
   const { person, origin } = device.browser
   const as_ever = () => world.calm && person.kind === 'you' && device.local.state === 'open' &&
@@ -253,7 +237,6 @@ async function kept_by_now(world: World, { device, tab }: Page): Promise<boolean
   return as_ever()
 }
 
-// On a journey without a network somebody opens what they had open before.
 const opened_offline: Step = {
   name: 'the app is opened without a network', weight: 1, calm: true,
   run: async (world, prng) => {
@@ -270,7 +253,6 @@ const opened_offline: Step = {
     else tab.open(prng.chance(0.5) ? '/' : pathname)
     const there = () => !tab.loading && tab.page?.started === true
     const shown = await until(world, there, show_ms_max)
-    // What comes next in a quiet time is to find nothing wrong.
     if (world.calm) back()
     if (shown || !kept) return
     world.finding('what was saved stays saved', 'not there without a network',
@@ -279,7 +261,6 @@ const opened_offline: Step = {
   },
 }
 
-// A guest scans the code shown on a board, and is before the page a guest sees first.
 async function guest_page(world: World, prng: Prng): Promise<{ page: Page; board: string } | null> {
   const host = yours(world, prng)
   const { sessions } = await boards_list(host)
@@ -327,7 +308,6 @@ const guest: Step = {
   },
 }
 
-// The number Yink gave a guest, once they are in: by it they are sent away.
 async function guest_known(world: World, { device: { browser } }: Page): Promise<void> {
   await settled(world, 3000)
   const { json } = await browser.ask('/api/multiplayer/me')
@@ -342,7 +322,6 @@ function guest_fails(world: World, page: Page, what: string): void {
     (page.window.document.body.textContent ?? '').replace(/\s+/g, ' ').slice(-1500))
 }
 
-// The person sees who knocks, and lets them in: how many.
 async function guest_admit(world: World, prng: Prng, board: string): Promise<number> {
   const host = yours(world, prng)
   const look = async () => {
@@ -350,7 +329,6 @@ async function guest_admit(world: World, prng: Prng, board: string): Promise<num
     return (json?.knocks ?? []) as { id: string }[]
   }
   let knocks = await look()
-  // In a calm time they wait until somebody does.
   for (let left = 10; left > 0 && world.calm && knocks.length === 0; left -= 1) {
     await settled(world, 1000)
     knocks = await look()

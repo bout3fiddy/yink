@@ -1,7 +1,3 @@
-// Which pages of a board this device last visited, newest first, kept in local storage so the
-// board's home and main Home can return the person to where they were last working without
-// hunting through folders. Bounded to a small fixed history per board.
-
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { board_id_pattern, type BoardSession } from '../shared/board_session'
@@ -32,7 +28,6 @@ export type HomePageVisit = {
   readonly at_ms: number
 }
 
-// How many visited pages are kept per board, how many Board Home shows, and how many Home shows.
 export const page_visits_max = 8
 export const page_visits_shown = 4
 export const home_page_visits_shown = 6
@@ -167,8 +162,6 @@ function visit_public(visit: StoredPageVisit): PageVisit {
     : { id: visit.id, at_ms: visit.at_ms, name: visit.name }
 }
 
-// Largest stored rank across every board in `store` so a damaged, missing, or stale counter
-// never assigns a rank behind another board's visit.
 function visit_order_max_stored(store: Storage): OrderRank {
   let max: OrderRank = { gen: 0n, seq: 0 }
   try {
@@ -183,14 +176,10 @@ function visit_order_max_stored(store: Storage): OrderRank {
       }
     }
   } catch {
-    // Storage enumeration unavailable; fall back to the current board's stored entries.
   }
   return max
 }
 
-// Renumber every stored sequenced visit across all boards into dense ranks 1..K (gen 0) when a
-// stored visit reaches Number.MAX_SAFE_INTEGER. Returns null and restores any rewritten peer keys
-// if enumeration or any peer rewrite fails, so caller can advance generation without losing order.
 function visit_order_compact(
   store: Storage,
   session: string,
@@ -242,7 +231,6 @@ function visit_order_compact(
         try {
           store.setItem(visit_key(one), JSON.stringify(originals.get(one)!))
         } catch {
-          // Best-effort rollback of already rewritten peers.
         }
       }
       return null
@@ -251,7 +239,6 @@ function visit_order_compact(
   return { prior: rank, existing: boards.get(session)! }
 }
 
-// A device-wide monotonic rank for cross-board order so wall-clock steps reorder nothing.
 function visit_order_next(
   store: Storage | null,
   session: string,
@@ -266,7 +253,6 @@ function visit_order_next(
       if (parsed !== undefined && parsed.seq < visit_order_max) prior = parsed
     }
   } catch {
-    // Damaged counter recovers past every board's stored ranks below.
   }
   let stored = visit_order_max_stored(store)
   for (const one of existing) {
@@ -293,14 +279,10 @@ function visit_order_next(
       next.gen === 0n ? next.seq : { gen: generation_write(next.gen), seq: next.seq }
     store.setItem(visit_order_key, JSON.stringify(counter))
   } catch {
-    // Keep the computed order even when persisting the counter fails: the stored visit
-    // restores the device-wide maximum on the next keep across any board.
   }
   return { order: next, existing: kept }
 }
 
-// The pages this device visited on `session`, newest first, deduplicated and capped. The order is
-// the one they were kept in: the clock may have been put back between two visits.
 function page_visits_stored_read(
   session: string,
   storage: () => Storage | null,
@@ -348,7 +330,6 @@ export function page_visits_read(
   return page_visits_stored_read(session, storage).map(visit_public)
 }
 
-// Record `page` as visited now on `session`, moving it to the front and keeping the history small.
 export function page_visit_keep(
   session: string,
   page: string,
@@ -384,7 +365,6 @@ export function page_visit_keep(
       store.setItem(visit_key(session), JSON.stringify(next))
       wrote = true
     } catch {
-      // Storage full or disabled: keep going without history.
     }
   }
   if (wrote) visits_changed()
@@ -393,7 +373,6 @@ export function page_visit_keep(
   return next.map(visit_public)
 }
 
-// The visited pages that still exist on the board, newest first, up to `limit`.
 export function page_visits_listed(
   visits: readonly PageVisit[],
   listed: readonly PageListed[],
@@ -423,7 +402,6 @@ function home_visit_compare(a: RankedHomeVisit, b: RankedHomeVisit): number {
   return b.visit.at_ms - a.visit.at_ms
 }
 
-// Recently visited named pages across `boards`, newest first, capped at `limit`.
 export function home_page_visits_read(
   boards: readonly Pick<BoardSession, 'id'>[],
   limit: number = home_page_visits_shown,
@@ -455,7 +433,6 @@ export function home_page_visits_read(
   return ranked.slice(0, limit).map((one) => one.visit)
 }
 
-// Open a recently visited page directly from Home, skipping the board's home.
 export function page_visit_open(
   board: string,
   page: string,
@@ -468,7 +445,6 @@ export function page_visit_open(
   try {
     storage()?.setItem(page_key(board), page)
   } catch {
-    // Storage unavailable: open the board where it was.
   }
 
   board_home_hold(board)

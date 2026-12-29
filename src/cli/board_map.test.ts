@@ -21,8 +21,6 @@ const geo = (id: string, x: number, y: number, text = '', w = 100, h = 60): Scen
   props: { w, h, text },
 })
 
-// tldraw's agent kit made a hundred regions of this (tldraw/tldraw#10972): it joined a box only
-// when it lay inside another.
 test('a hundred boxes side by side, twenty units apart, are one region', () => {
   const grid = Array.from({ length: 100 }, (_, n) =>
     item(`s${n}`, (n % 10) * 120, Math.floor(n / 10) * 120),

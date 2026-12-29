@@ -1,6 +1,3 @@
-// How a simulated AI program reads its input and prints its output, as programs do: in pieces cut
-// anywhere, with a line now and then that is no message, and to nobody once its starter is gone.
-
 import { StringDecoder } from 'node:string_decoder'
 import type { Readable } from 'node:stream'
 import type { Program } from '../outside/program'
@@ -29,7 +26,6 @@ export async function input_whole(program: Program): Promise<string> {
   return Buffer.concat(chunks).toString()
 }
 
-// The board a program works for: the one its starter was told of.
 export function board_of({ parent }: Program): string | null {
   const argv = parent?.options.argv ?? []
   const at = argv.indexOf('--session')
@@ -44,7 +40,6 @@ export class Printer {
   line(text: string): void {
     const { program } = this
     if (program.gone) return
-    // Whoever read it has gone: the system ends a program that writes to nobody.
     if (program.parent === null) {
       return program.finish({ code: null, signal: 'SIGPIPE', error: null })
     }
@@ -54,7 +49,6 @@ export class Printer {
       return
     }
     if (!program.random.chance(0.15)) return program.output(1, bytes)
-    // A pipe hands over what is there, wherever that ends.
     const at = program.random.below(bytes.length)
     program.output(1, bytes.subarray(0, at))
     this.queue = bytes.subarray(at)
@@ -70,7 +64,6 @@ export class Printer {
   }
 }
 
-// Told to end, a program needs a moment for it, and says it was told. Some take long.
 export function signals_heard(world: World, ai: Ai): void {
   const { program } = ai
   program.on('SIGTERM', () => {
@@ -80,7 +73,6 @@ export function signals_heard(world: World, ai: Ai): void {
   })
 }
 
-// Conversations a program keeps on the disk, to go on with later.
 export class Conversations {
   constructor(private readonly program: Program, private readonly folder: string) {}
 
@@ -104,7 +96,6 @@ export class Conversations {
       mkdirSync(this.folder, { recursive: true })
       writeFileSync(`${this.folder}/${id}.json`, JSON.stringify(kept))
     } catch {
-      // A full disk: it goes on, and forgets.
     }
   }
 }

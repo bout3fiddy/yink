@@ -1,5 +1,3 @@
-// The commands. Each one returns a single outcome; printing it is the caller's job.
-
 import fs from 'node:fs'
 import { isIPv4 } from 'node:net'
 import os from 'node:os'
@@ -36,21 +34,16 @@ export type Options = BoardFlags & {
   readonly no_open: boolean
   readonly out: string | null
   readonly file: string | null
-  // The board session a command is about: null to resolve home once. A name for a board.
   readonly session: string | null
   readonly name: string | null
-  // The project a new board is filed in, or a board is moved to; --loose moves it to none.
   readonly project?: string
   readonly loose?: boolean
 
-  // The project a new project is made in, or a project is moved into; --top moves it to the top.
   readonly in?: string
   readonly top?: boolean
-  // Whether a person is reading: only then is the QR code worth printing.
   readonly terminal: boolean
 }
 
-// A running board, and the status of the one board session a command is about.
 export type SessionFound = { port: number; status: BoardStatus }
 
 const command_start = 'yink start'
@@ -59,15 +52,11 @@ const command_stop = 'yink stop'
 export const command_session_list = 'yink session-list --json'
 export const output_directory_root = path.join(os.tmpdir(), 'tldraw-sync')
 
-// A suggested retry must target the same identity even if home changes.
 export function session_flag(session: string): string {
   assert(board_id_pattern.test(session), 'a board id is well formed')
   return ` --session ${session}`
 }
 
-// Where a command writes for a board when it is not told: the default board keeps the paths it
-// always had, and every other board has a folder of its own, so two boards never overwrite each
-// other's image or snapshot.
 export function output_directory(session: string, root = output_directory_root): string {
   assert(board_id_pattern.test(session), 'a board id is well formed')
   const directory = session === board_default_id
@@ -77,8 +66,6 @@ export function output_directory(session: string, root = output_directory_root):
   return directory
 }
 
-// The output folders to make and hold open for a board: real tmpdir root, then each folder we
-// own beneath it so no link in the path is followed.
 export function output_folders(session: string, root = output_directory_root): string[] {
   assert(board_id_pattern.test(session), 'a board id is well formed')
   const below =
@@ -88,14 +75,10 @@ export function output_folders(session: string, root = output_directory_root): s
   return [fs.realpathSync(path.dirname(root)), ...below]
 }
 
-// The output folders to make and hold open for a board's native files: real tmpdir root, then
-// each folder we own beneath it so no link in the path is followed.
 export function output_native_folders(session: string, root = output_directory_root): string[] {
   return [...output_folders(session, root), 'native']
 }
 
-// Finds the running board and the status of the named session, or the outcome that says why
-// there is none. Capture the home id at discovery; all subsequent requests name that board.
 export async function session_find(session: string | null): Promise<SessionFound | Outcome> {
   const found = await board_find(data_directory())
   if (found.kind !== 'running') return not_running(found)
@@ -172,7 +155,6 @@ export function daemon_upgrade(): Outcome {
 export async function start(options: Options): Promise<Outcome> {
   const directory = data_directory()
   let found = await board_find(directory)
-  // Another start may be bringing the board up right now: give it the time a start gets.
   if (found.kind === 'not_responding') found = await running_wait(directory, { phase: 'waiting' })
   if (found.kind === 'not_responding') return not_running(found)
   if (found.kind === 'running') {
@@ -211,7 +193,6 @@ export async function start(options: Options): Promise<Outcome> {
   return board_ready(started.status, 'started', options)
 }
 
-// Waits for the board to answer: any board, or the one just spawned.
 async function running_wait(
   directory: string,
   startup:
@@ -260,7 +241,6 @@ async function board_ready(status: DaemonStatus, code: string, options: Options)
   })
 }
 
-// Dependencies installed and the client built from the current sources.
 export function prepare(): Outcome | null {
   if (!installed()) {
     return failure('not_installed', 'Dependencies are not installed.',
@@ -304,8 +284,6 @@ export function unconfirmed(check: string): Outcome {
   )
 }
 
-// The selected board's draw page on this Mac's Tailscale address: same port and path, no query
-// or fragment, so it can never carry a credential. Null when Tailscale is not active.
 export function draw_url_tailnet(draw_url: string, address: string | null): string | null {
   if (address === null) return null
 
@@ -318,8 +296,6 @@ export function draw_url_tailnet(draw_url: string, address: string | null): stri
   return url.href
 }
 
-// Discovery runs beside the board lookup and is bounded by its own status probe timeout. Only
-// the command line asks; the browser's status polling never waits for it.
 export async function status(
   options: Options,
   tailnet_address: () => Promise<string | null>,
@@ -351,8 +327,6 @@ export async function stop(): Promise<Outcome> {
 
   const { pid } = found.status
   process.kill(pid, 'SIGTERM')
-  // A quiet board usually exits in the first few milliseconds. Check its
-  // process locally before waiting a full poll. A slow save keeps its budget.
   const first_ms = 10
   for (let waited_ms = 0; waited_ms < stop_wait_ms_max;) {
     if (!process_alive(pid)) return success('stopped', 'The board is saved and stopped.', '', {})
@@ -381,7 +355,6 @@ export type ImageCurrent = {
   session: string
 }
 
-// The image of the drawing as it is now, opening the Mac page to render it if needed.
 export async function image_current(options: Options): Promise<ImageCurrent | Outcome> {
   const found = await session_find(options.session)
   if ('kind' in found) return found
@@ -402,7 +375,6 @@ export async function image_current(options: Options): Promise<ImageCurrent | Ou
         { action: 'ask_human', message: 'Draw something on a tablet or phone, then ask again.' },
         exit_codes.board_empty)
     }
-    // The image is behind the drawing. Without the board's Mac page, nothing will render it.
     const board = await session_find(session)
     if ('kind' in board) return board
     if (!board.status.stage_connected) {
@@ -415,9 +387,6 @@ export async function image_current(options: Options): Promise<ImageCurrent | Ou
     { action: 'retry', command: retry }, exit_codes.not_ready)
 }
 
-// Opens the Mac page and waits for it to connect. Returns a failure, or null once connected.
-// The page is opened for a picture, not for the person, and its address says so: it closes
-// itself when no more pictures are asked of it.
 export async function stage_open(
   board: BoardStatus,
   no_open: boolean,
@@ -446,9 +415,7 @@ export async function stage_open(
 
 function image_write(file: string, bytes: Uint8Array): void {
   assert(bytes.byteLength > 0, 'an image is never empty')
-  // Written aside and renamed, so a reader never sees half an image.
   const partial = `${file}.${process.pid}.partial`
-  // Made anew, so that a link put under its name is not written through.
   fs.rmSync(partial, { force: true })
   fs.writeFileSync(partial, bytes, { mode: 0o600, flag: 'wx' })
   fs.renameSync(partial, file)
@@ -495,7 +462,6 @@ function image_save(
   })
 }
 
-// Runs the board in this process. The process stays alive for as long as the server listens.
 export async function serve(options: Options): Promise<Outcome> {
   const directory = data_directory()
   const found = await board_find(directory)
@@ -511,8 +477,6 @@ export async function serve(options: Options): Promise<Outcome> {
   const port = await port_pick(options.port ?? port_from_env())
   if (typeof port !== 'number') return port
 
-  // Only serve owns a board. A poll or an acknowledgement can run hundreds of
-  // times per gate and needs none of the server's sync, storage or HTTP setup.
   const { server_run } = await import('../server/server_run')
   const { pairing_terminal } = await import('../server/pairing')
   const result = await server_run({ port, data_directory: directory, static_directory })

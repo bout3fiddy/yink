@@ -1,21 +1,3 @@
-// One Undo and one Redo on the iPad for the person's edits and the agent's revisions together,
-// newest first. The person's edits stay in tldraw's own history. An agent revision arrives
-// from the board, already saved, with a marker in the document's meta (`native_scene.ts`); it
-// is placed against the editor's scene history, not its selection or other local UI. An open
-// stroke that continues unchanged past the revision is one later step. Check local diffs
-// against the records here; the board checks a revision revert against its journal and room.
-// A queued tap waits for both persistence and the matching room marker.
-//
-// A page that was away places every revision it missed from the trail the board writes with
-// each marker, in the board's order and where they arrived: above everything drawn so far, as
-// a live revision is. A step another page took back or brought back moves between Undo and
-// Redo here as it did there. The board still decides each revert against the records it touched.
-//
-// Where the order cannot be known, Undo and Redo stop rather than guess, and say so when it
-// happens, not at the next tap: a revision the board refuses to take back, more missed than
-// the board retains, or a held step taken back out of turn ends the history below it. A step
-// of the person's that the agent's revision came after is then not undone.
-
 import {
   atom,
   isEqual,
@@ -75,7 +57,6 @@ assert(native_trail_max <= native_steps_max, 'every revision a trail names can b
 
 export type Revert = (sequence: number, seen: number) => Promise<RevertAnswer>
 
-// Asks the board to take one revision back. A refusal is final; anything else may be retried.
 export function revert_request(session: string): Revert {
   return async (sequence, seen) => {
     assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a revert names one revision')
@@ -100,8 +81,6 @@ export function revert_request(session: string): Revert {
   }
 }
 
-// What the board's reply to a revert means here. Only a reply naming this revision, as the
-// very next one after what this page had seen, says it was taken back.
 export function revert_answer(
   status: number,
   body: Record<string, unknown> | null,
@@ -146,8 +125,6 @@ export type HistoryState = {
   readonly waiting: boolean
 }
 
-// `enabled` is read only at a tap, an arrival or an answer from the board, so a diagnostic
-// that is off costs a drawing nothing.
 export type HistoryProbe = {
   readonly enabled: boolean
   record(event: HistoryEvent, state: HistoryState): void
@@ -162,8 +139,6 @@ type Changes = RecordsDiff<TLRecord>
 const marker_wait_ms = 10_000
 type Methods = Pick<Editor, 'undo' | 'redo' | 'getCanUndo' | 'getCanRedo'>
 
-// Replaces the editor's Undo and Redo, which every button and shortcut calls, with the shared
-// history. Returns the uninstall.
 export function native_history_install(
   editor: Editor,
   revert: Revert,
@@ -173,7 +148,6 @@ export function native_history_install(
   return native_history_create(editor, revert, notice, probe).uninstall
 }
 
-// The same, with the history's value readable: for a simulation that checks where it rests.
 export function native_history_create(
   editor: Editor,
   revert: Revert,
@@ -208,15 +182,12 @@ export function native_history_create(
   return { uninstall, flow: () => history.flow.get() }
 }
 
-// Holds the one `Flow` and performs what its transitions ask: a notice, a request to the
-// board, the marker timer, running the taps that waited. The person's own steps are tldraw's.
 class NativeHistory {
   readonly store: Interceptable
   readonly flow: Atom<Flow>
   private readonly history: ReturnType<typeof history_manager>
   private readonly local: Local
 
-  // The synchronous changes from our own undo or redo must never start another edit.
   private phase: 'listening' | 'applying' | 'disposed' = 'listening'
 
   private marker_timer: ReturnType<typeof setTimeout> | undefined
@@ -287,7 +258,6 @@ class NativeHistory {
     } else clearTimeout(this.marker_timer)
   }
 
-  // The board takes the revision back; this page then sees it arrive like any other change.
   private async ask(sequence: number, seen: number): Promise<void> {
     const answer = await this.revert(sequence, seen)
 
@@ -324,7 +294,6 @@ class NativeHistory {
   }
 
   private advance(direction: Direction): void {
-    // Flush queued pointer events before choosing a history, as Editor.undo itself does.
     this.editor.complete()
 
     const next = flow_next(this.flow.get(), direction, this.local)
@@ -372,7 +341,6 @@ class NativeHistory {
     clearTimeout(this.marker_timer)
   }
 
-  // Never run a waiting gesture inside a remote store transaction: wait for it to close.
   private drain(): void {
     queueMicrotask(() => {
       while (!this.disposed) {
@@ -387,7 +355,6 @@ class NativeHistory {
     })
   }
 
-  // Runs inside every store change, before anyone else sees it, in the order changes happen.
   intercept(changes: Changes, source: 'user' | 'remote'): void {
     if (this.disposed) return
     if (source === 'remote') {
@@ -408,9 +375,6 @@ class NativeHistory {
     this.apply(flow_edited(this.flow.get(), this.ink_continues(changes), this.local))
   }
 
-  // Whether this change is the next sample of the *same* create, from the same bytes, as the
-  // open stroke a revision arrived under. A remote modification of that stroke stays protected
-  // by the board's check of the records a revert touches.
   private ink_continues(changes: Changes): boolean {
     const ink = this.flow.get().ink
 

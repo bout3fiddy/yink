@@ -1,7 +1,3 @@
-// Time moves only when the simulator says so. While installed it also replaces the
-// global timer functions, `Date.now`, and the random sources, because the sync library calls
-// those directly. With every source of time and chance under one seed, a run is replayable.
-
 import { assert } from '../shared/assert'
 import type { Time, TimerHandle } from '../shared/time'
 import type { Prng } from './prng'
@@ -9,14 +5,11 @@ import type { Prng } from './prng'
 type Timer = { at_ms: number; sequence: number; callback: () => void; interval_ms: number | null }
 
 const timers_count_max = 10_000
-// An arbitrary fixed instant, so that no run depends on the day it happens to run.
 const epoch_ms = 1_700_000_000_000
 
 export class VirtualTime implements Time {
   private readonly timers = new Map<number, Timer>()
   private sequence = 0
-  // Keep the simulator's original precision for fractional frame timers. Only the displayed
-  // date moves on a wall step, so comparing a due time with now_ms() round-trips exactly.
   private tick_ms = epoch_ms
   private wall_offset_ms = 0
   private order = 0
@@ -68,8 +61,6 @@ export class VirtualTime implements Time {
     if (typeof id === 'number') this.timers.delete(id)
   }
 
-  // A wall date is relative to the current offset. A deadline set in elapsed time
-  // stays put even if a callback changes the wall clock while we drain timers.
   run_next(until_wall_ms: number): boolean {
     return this.run_due(until_wall_ms - this.wall_offset_ms)
   }
@@ -78,8 +69,6 @@ export class VirtualTime implements Time {
     return this.run_due(epoch_ms + until_elapsed_ms)
   }
 
-  // Run the earliest timer, breaking ties in creation order. If none is due, move to
-  // the requested tick and return false.
   private run_due(until_ms: number): boolean {
     assert(until_ms >= this.tick_ms, 'time does not run backwards')
     let next: Timer | null = null
@@ -122,7 +111,6 @@ const real = {
   random_values: crypto.getRandomValues.bind(crypto),
 }
 
-// Lets every pending promise continuation run before the simulator takes its next step.
 export function microtasks_drain(): Promise<void> {
   return new Promise((resolve) => real.setImmediate(resolve))
 }

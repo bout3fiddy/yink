@@ -1,4 +1,3 @@
-// Node requires duplex for a streamed body. Use its own Request, stopping before any I/O.
 import { deepStrictEqual, strictEqual } from 'node:assert'
 import { relay_request } from '../../src/server/http_gate'
 import { RelayCarrier } from '../../src/server/relay_carrier'

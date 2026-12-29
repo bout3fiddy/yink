@@ -3,8 +3,6 @@ import { follow_apply, follow_drafts_max, follow_empty } from '../shared/follow_
 import { microtasks_drain } from '../simulation/virtual_time'
 import { FollowHub, follow_hub } from './follow_client'
 
-// Holding the POST across an off/on cycle exercises an answer which has already
-// left the tab. A new subscription must own its own first place and drafts.
 test('a disabled Follow writer cannot move a new subscription', async () => {
   const first = Promise.withResolvers<Response>()
   const started = Promise.withResolvers<void>()
@@ -179,7 +177,6 @@ test('evicted drafts drop from client sequence tracking and deliver again if ret
     expect(seqs.size).toBe(follow_drafts_max)
     expect([...seqs.keys()].sort()).toEqual(Object.keys(host.drafts).sort())
 
-    // Retyping a previously evicted draft delivers once, then stays deduplicated on repeat polls.
     host = follow_apply(host, {
       kind: 'draft',
       board: 'default',
@@ -243,7 +240,6 @@ for (const timing of ['before-failure', 'after-failure'] as const) {
       ack.reject(new TypeError('lost reply'))
       await microtasks_drain()
       if (timing === 'after-failure') {
-        // Trigger the next poll carrying the older remote turn before the committed echo.
         await new Promise((done) => setTimeout(done, 60))
         await deliver_poll(remote)
       }
@@ -253,7 +249,6 @@ for (const timing of ['before-failure', 'after-failure'] as const) {
       await deliver_poll(server)
       expect(seen).toEqual(['home', 'settings'])
 
-      // Repeat polls of the same turn stay deduplicated, and a later local echo stays suppressed.
       await new Promise((done) => setTimeout(done, 60))
       await deliver_poll(server)
       expect(seen).toEqual(['home', 'settings'])
@@ -283,7 +278,6 @@ test('epoch change resets sequences and rejects delayed replies from retired epo
 
   try {
     hub.enable(true)
-    // Initial read on unwritten empty store (version 0, no epoch), then first live write stamps e1.
     replies.shift()!.resolve(Response.json(follow_empty()))
     await microtasks_drain()
     expect(seen).toEqual([])
@@ -294,8 +288,6 @@ test('epoch change resets sequences and rejects delayed replies from retired epo
     await microtasks_drain()
     expect(seen).toEqual([{ place: 'home', initial: false }])
 
-    // Next poll carries ?since=4&epoch=e1; server recovered to epoch 2 with lower place.seq (1)
-    // and higher version (5) from read marks. Must deliver 'settings' as a live update.
     await new Promise((done) => setTimeout(done, 60))
     expect(urls.at(-1)).toBe(`/api/follow?since=4&epoch=${e1}`)
     const s2 = {
@@ -312,7 +304,6 @@ test('epoch change resets sequences and rejects delayed replies from retired epo
     ])
     expect(hub.latest()?.epoch).toBe(e2)
 
-    // A delayed reply from retired epoch 1 (higher version) must never roll back epoch 2.
     await new Promise((done) => setTimeout(done, 60))
     const stale_e1 = { ...snapshot(9, 'phone_tab_1234', 'home'), epoch: e1 }
     replies.shift()!.resolve(Response.json(stale_e1))
@@ -321,7 +312,6 @@ test('epoch change resets sequences and rejects delayed replies from retired epo
     expect(hub.latest()?.version).toBe(5)
     expect(seen).toHaveLength(2)
 
-    // A delayed lower-version reply within epoch 2 must also be ignored.
     await new Promise((done) => setTimeout(done, 60))
     const stale_e2 = { ...follow_empty(), epoch: e2, version: 0 }
     replies.shift()!.resolve(Response.json(stale_e2))
@@ -347,7 +337,6 @@ test('a delayed pre-epoch legacy reply cannot roll back or retire a recovered ep
 
   try {
     hub.enable(true)
-    // Start on a legacy pre-epoch state, then advance to recovered epoch 2.
     replies.shift()!.resolve(Response.json(snapshot(2, 'phone_tab_1234', 'home')))
     await microtasks_drain()
     expect(hub.latest()?.epoch).toBeUndefined()
@@ -358,14 +347,12 @@ test('a delayed pre-epoch legacy reply cannot roll back or retire a recovered ep
     await microtasks_drain()
     expect(hub.latest()?.epoch).toBe(e2)
 
-    // Delayed legacy reply (no epoch, higher version) is dropped and never retires epoch 2.
     await new Promise((done) => setTimeout(done, 60))
     replies.shift()!.resolve(Response.json(snapshot(9, 'phone_tab_1234', 'home')))
     await microtasks_drain()
     expect(hub.latest()?.epoch).toBe(e2)
     expect(hub.latest()?.version).toBe(1)
 
-    // Subsequent epoch 2 updates still apply normally.
     await new Promise((done) => setTimeout(done, 60))
     replies.shift()!.resolve(Response.json({ ...snapshot(2, 'phone_tab_1234', 'home'), epoch: e2 }))
     await microtasks_drain()
@@ -402,7 +389,6 @@ for (const start of ['stamped', 'initial', 'legacy'] as const) {
         await microtasks_drain()
         await new Promise((done) => setTimeout(done, 60))
       }
-      // Next GET is in flight under the prior epoch while a local POST delivers newer epoch C.
       const delayed_get = gets.shift()!
       hub.push_place({ board: null, place: 'settings' })
       await microtasks_drain()
@@ -412,13 +398,11 @@ for (const start of ['stamped', 'initial', 'legacy'] as const) {
       await microtasks_drain()
       expect(hub.latest()?.epoch).toBe(ec)
 
-      // Delayed GET from skipped epoch B must neither roll back nor retire epoch C.
       delayed_get.resolve(Response.json({ ...snapshot(1, 'phone_tab_1234', 'home'), epoch: eb }))
       await microtasks_drain()
       expect(hub.latest()?.epoch).toBe(ec)
       expect(hub.latest_place()?.place).toBe('settings')
 
-      // Later updates in epoch C still reach the tab.
       await new Promise((done) => setTimeout(done, 60))
       gets.shift()!.resolve(Response.json({ ...snapshot(2, 'phone_tab_1234', 'home'), epoch: ec }))
       await microtasks_drain()
@@ -451,7 +435,6 @@ test('a delayed POST from a skipped recovery epoch cannot roll back a newer GET'
     gets.shift()!.resolve(Response.json({ ...snapshot(2, 'phone_tab_1234', 'home'), epoch: ea }))
     await microtasks_drain()
 
-    // Start a local POST under epoch A, then let the next poll advance the tab to epoch C first.
     hub.push_place({ board: null, place: 'settings' })
     await microtasks_drain()
     const delayed_post = posts.shift()!
@@ -460,7 +443,6 @@ test('a delayed POST from a skipped recovery epoch cannot roll back a newer GET'
     await microtasks_drain()
     expect(hub.latest()?.epoch).toBe(ec)
 
-    // Delayed POST from skipped epoch B must not roll back or retire epoch C.
     delayed_post.resolve(Response.json({
       state: { ...snapshot(1, 'phone_tab_1234', 'settings'), epoch: eb },
     }))
@@ -468,7 +450,6 @@ test('a delayed POST from a skipped recovery epoch cannot roll back a newer GET'
     expect(hub.latest()?.epoch).toBe(ec)
     expect(hub.latest_place()?.place).toBe('home')
 
-    // Subsequent epoch C updates still apply.
     await new Promise((done) => setTimeout(done, 60))
     gets.shift()!.resolve(
       Response.json({ ...snapshot(2, 'phone_tab_1234', 'settings'), epoch: ec }),

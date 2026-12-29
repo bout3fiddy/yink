@@ -1,7 +1,3 @@
-// One scope per open chat: owns the chat's lifetime signal, timers, primed microphone,
-// recording, device healing and optional auto-send ear. Pausing retires the current lifetime
-// and all running work together; closing retires the chat permanently.
-
 import type { PointerEvent } from 'react'
 import { assert } from '../shared/assert'
 import { time_real, type Time } from '../shared/time'
@@ -90,8 +86,6 @@ function scope_primer(life: Lifetime, time: Time) {
     }, () => undefined)
   }
   const prime = (event?: Pick<PointerEvent, 'pointerType'>): void => {
-    // On iOS/iPadOS touch screens, opening the microphone during pointerdown triggers an audio
-    // session transition that cancels the touch (pointercancel + touchcancel) before click fires.
     if (event?.pointerType === 'touch') return
     if (life.phase !== 'live' || primed.phase !== 'cold') return
     if (voice_ability() !== 'ready' || microphone_access() !== 'granted') return

@@ -1,14 +1,3 @@
-// Tries a board script on this Mac before it goes on the board (`shared/board_script.ts`). The
-// drawing is a scene file with an edit file laid over it as written, the program is one the
-// agent hands over, and the person's touches are a list of when and what. The program runs in
-// the harness a screen runs it in (`client/script_sandbox.ts`), each request read by the same
-// checks and limits, on a clock this run keeps: seconds of the program pass in well under one,
-// and the same files give the same calls.
-//
-// Nothing stands between the program and this Mac. The context it runs in has no network, files
-// or modules, but that is no wall: so a script found in the scene, which may be anyone's, is
-// never run here. Only the source in the agent's own edit file, or a file it names, is.
-
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { fileURLToPath } from 'node:url'
@@ -30,7 +19,6 @@ import {
   type TLShape,
 } from 'tldraw'
 import { getIndicesAbove, type IndexKey } from '@tldraw/utils'
-// the card is a geo value the schema here reads
 import { card_corner, card_geo as card, card_pull } from '../shared/card_geo'
 import { assert } from '../shared/assert'
 import { record_ink_problem, record_packed } from '../shared/ink_points'
@@ -79,15 +67,10 @@ export const try_seconds_default = 5
 export const try_seconds_max = 60
 const frame_ms = 1000 / 60
 
-// As a screen waits for a change to settle before it tells a script the scene, and holds the
-// words of so many shapes at once.
 const scene_settle_ms = 60
 const labels_max = 64
 const sketch_points_max = 8192
 
-// One call into the program may take this long, in the Mac's own time, and a run this many
-// turns of timers, frames, touches and answers. A program past either is stopped, as one that
-// never pauses holds up its worker for good.
 const try_child_flag = '--script-try-child'
 const entry_ms_max = 2000
 const worker_stall_ms_max = entry_ms_max + 250
@@ -101,7 +84,6 @@ const lineage_depth_max = 64
 const scene_file_bytes_max = 64 * 1024 * 1024
 const touches_file_bytes_max = 1024 * 1024
 
-// What is listed of a run. Past these, calls are counted and not listed.
 export const try_calls_listed_max = 1000
 const refused_listed_max = 100
 const logs_listed_max = 200
@@ -131,7 +113,6 @@ export type Tried = {
 const number_of = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0
 
-// The words of a shape, as a screen reads them: its rich text as plain lines, or a frame's name.
 function text_of(shape: Json): string {
   const props = shape.props !== null && typeof shape.props === 'object' ? shape.props : {}
   const plain = (node: Json | null, depth: number): string => {
@@ -151,7 +132,6 @@ function text_of(shape: Json): string {
   return typeof props.name === 'string' ? props.name : ''
 }
 
-// Words an agent wrote plainly as props.text, kept as the rich text the board keeps them as.
 function worded(record: Json): Json {
   const props = record.props
 
@@ -163,7 +143,6 @@ function worded(record: Json): Json {
   return { ...record, props: { ...rest, richText: toRichText(text) } }
 }
 
-// The drawing as the program's screen has it: its records by id, in the order they came.
 export class Drawing {
   private minted = 0
 
@@ -174,7 +153,6 @@ export class Drawing {
     assert(page.startsWith('page:'), 'a drawing is a page of shapes')
   }
 
-  // The page a shape is on, through the groups it is in, or null.
   static page_of(records: ReadonlyMap<string, Json>, id: string): string | null {
     let at = records.get(id)
 
@@ -189,7 +167,6 @@ export class Drawing {
     return null
   }
 
-  // A shape and each shape it is in, outward.
   lineage(id: string): string[] {
     const found: string[] = []
     let at = this.records.get(id)
@@ -202,14 +179,12 @@ export class Drawing {
     return found
   }
 
-  // Whether a shape is on the page and shown: not hidden, nor in a group that is.
   shown(id: string, hidden: ReadonlySet<string>): boolean {
     const lineage = this.lineage(id)
     const on_page = Drawing.page_of(this.records, id) === this.page
     return on_page && !lineage.some((held) => hidden.has(held))
   }
 
-  // The shapes of the page, as a script is told them (`client/board_scripts.ts`).
   scene(hidden: ReadonlySet<string>): SceneShape[] {
     const on_page = [...this.records.values()].filter(
       (record) => record.typeName === 'shape' && this.shown(record.id, new Set()),
@@ -238,7 +213,6 @@ export class Drawing {
     })
   }
 
-  // Bound shapes of a living sketch, matching client/sketch_run.ts scene().
   sketch_scene(sketch: Sketch): Json[] {
     let left = sketch_points_max
     const named = new Set((sketch as NamedSketch).named ?? sketch.roles.keys())
@@ -280,8 +254,6 @@ export class Drawing {
     })
   }
 
-  // The sketch with the marks it gathers from this drawing, as client/sketch_run.ts gathers
-  // them: finished shapes of the page, outside the sketch, centred inside an area role.
   sketch_gathered(sketch: Sketch, owner: string): NamedSketch {
     if (!sketch.gather.size) return sketch
     const shapes = [...this.records.values()].filter(
@@ -339,10 +311,8 @@ export class Drawing {
     return { x: cx, y: cy }
   }
 
-  // Makes an edit a script asked for, whole or not at all, as a screen does (`edit_apply`).
   apply(edit: ScriptEdit): Answer {
     const targets = [...edit.update.map((change) => change.id), ...edit.remove]
-    // On this page, and unlocked as tldraw counts it, by itself and its groups.
     const editable = (id: string) => {
       const shape = this.records.get(id)
       const locked = this.lineage(id).some((one) => this.records.get(one)?.isLocked === true)
@@ -353,8 +323,6 @@ export class Drawing {
 
     if (!targets.every(editable)) return { ok: false, reason: script_edit_refused.shapes }
 
-    // A group or frame goes with all it holds, moved or removed, each of which must be the
-    // script's to change.
     const within = (ids: Set<string>) => [...this.records.keys()].filter((id) =>
       this.lineage(id).some((one) => ids.has(one)))
     const held = within(new Set(edit.remove))
@@ -364,7 +332,6 @@ export class Drawing {
       return { ok: false, reason: script_edit_refused.shapes }
     }
 
-    // tldraw deletes bindings pointing at a removed shape (#183).
     if (held.length > 0) {
       const removed = new Set(held)
       const tied = [...this.records.values()].some(
@@ -377,7 +344,6 @@ export class Drawing {
       if (tied) return { ok: false, reason: script_edit_refused.shapes }
     }
 
-    // Props are checked by tldraw's schema before anything is made, as a screen checks them.
     const changed = edit.update.map(({ id, text, props: laid, ...placed }): Json => {
       const shape = this.records.get(id)!
       const given = Object.entries(placed).filter(([, value]) => value !== undefined)
@@ -527,7 +493,6 @@ function outline_of(records: ReadonlyMap<string, Json>, id: string) {
   return { points, width: outline_width(shape), closed: geometry.isClosed }
 }
 
-// tldraw's own check of a shape, with the board's card known to it.
 const shape_schema = createTLSchema().types.shape
 const laid_props_unchanged = (record: Json, held: Json) =>
   record.props === held.props || JSON.stringify(record.props) === JSON.stringify(held.props)
@@ -541,8 +506,6 @@ function props_refused(record: Json): string | null {
   }
 }
 
-// The box a shape takes from a corner: a group's is all that is in it, and a note's its paper.
-// Text is not measured here: its height is a guess from its lines.
 function extent_of(
   shape: Json,
   children: ReadonlyMap<string, Json[]>,
@@ -574,7 +537,6 @@ function extent_of(
   )
 }
 
-// What could not be done, said in a few words, for a request the checks refused.
 function why_refused(sent: unknown): string {
   const kind = (sent as { kind?: unknown } | null)?.kind
   const reasons: Record<string, string> = {
@@ -591,7 +553,6 @@ function why_refused(sent: unknown): string {
   return reasons[alike] ?? 'there is no such call'
 }
 
-// A value as it is listed: itself if it is small, and otherwise the start of its JSON.
 function listed(value: unknown): unknown {
   const json = JSON.stringify(value) ?? String(value)
   return json.length <= listed_length_max ? value : `${json.slice(0, listed_length_max)}…`
@@ -604,7 +565,6 @@ type Task = { readonly ms: number; readonly order: number; readonly run: () => v
 
 const earlier = (a: Task, b: Task) => a.ms < b.ms || (a.ms === b.ms && a.order < b.order)
 
-// What waits to happen, soonest first, and in the order it was asked for at one time.
 class Tasks {
   private readonly heap: Task[] = []
 
@@ -624,7 +584,6 @@ class Tasks {
     this.sift_up(at)
   }
 
-  // A cleared timer leaves the heap instead of sitting as a no-op turn.
   remove(task: Task): void {
     const heap = this.heap
     const at = task.at
@@ -705,8 +664,6 @@ class Tasks {
 const turn = () => new Promise<void>((done) => setImmediate(done))
 const enter_script = new vm.Script('__enter()')
 
-// A callback may end or fail the program before returning. Leaving the
-// callback must never put an ended program back in the running state.
 type Execution =
   | { phase: 'running' | 'complete' | 'end' | 'failed' }
   | { phase: 'callback'; call: () => unknown }
@@ -756,7 +713,6 @@ class Run {
     this.on_pulse(Math.round(this.now_ms))
   }
 
-  // What a worker offers the program, with this run's clock in place of the Mac's.
   private globals(): Json {
     const later = (repeat: boolean) => (callback: unknown, delay: unknown, ...rest: unknown[]) =>
       this.timer(callback, Number(delay) || 0, rest, repeat)
@@ -802,8 +758,6 @@ class Run {
     return task
   }
 
-  // Calls into the program, as a worker's turn does, for at most `entry_ms_max` of the Mac's
-  // time. What a timer or a frame gives back, the program's own promise, fails it if it fails.
   private enter(call: () => unknown): void {
     if (this.stopped()) return
 
@@ -837,7 +791,6 @@ class Run {
     this.handle_last += 1
     const handle = this.handle_last
 
-    // A string is code to evaluate, which no screen allows a script.
     if (typeof callback !== 'function') return handle
 
     if (this.live.size >= waiting_max) {
@@ -850,7 +803,6 @@ class Run {
     return handle
   }
 
-  // As a browser does, a timer set by a timer set by … five deep waits at least 4 ms.
   private timer_set(
     handle: number,
     call: () => unknown,
@@ -909,7 +861,6 @@ class Run {
     }
   }
 
-  // Tells the program something, as the page's message reaches its worker: as its own data.
   private tell(message: object): void {
     const listener = this.listener
 
@@ -929,7 +880,6 @@ class Run {
     }
   }
 
-  // What the program sent. A screen reads it with `script_request_read`, and so does this.
   private sent(message: unknown): void {
     if (this.stopped() || (message as { kind?: unknown } | null)?.kind === 'ready') return
 
@@ -948,7 +898,6 @@ class Run {
     }
   }
 
-  // Does what a screen does with a request (`BoardScripts.heard` or `SketchRun.hear`), here.
   private heard(request: ScriptRequest): void {
     if (this.sketch !== null && !this.sketch_allow(request)) return
 
@@ -1045,7 +994,6 @@ class Run {
       return result
     }
 
-    // A screen tells the scene once changes have settled, so a run of edits is told once.
     this.tally.kept += 1
     this.scene_wanted += 1
     const wanted = this.scene_wanted
@@ -1055,8 +1003,6 @@ class Run {
     return result
   }
 
-  // A touch reaches what a finger could reach on the screen: a tap any shape that is shown, and
-  // a drag only what the program grabs (or a control role in a living sketch).
   private touch(touch: Touch): void {
     const { tap, drag } = touch
     const raw_id = typeof tap === 'string' ? tap : (tap?.id ?? drag?.id ?? '')
@@ -1247,8 +1193,6 @@ function timed_out(ms: number, message: string): Tried {
 
 let child_started = false
 
-// Runs a script in a dedicated child process so microtask loops that bypass vm's synchronous
-// timeout on Bun are stopped cleanly via SIGKILL at the entry deadline.
 export async function script_try_child(): Promise<void> {
   if (child_started) return
   child_started = true
@@ -1332,7 +1276,6 @@ function child_watched(child: ChildProcessWithoutNullStreams, drawing: Drawing):
   })
 }
 
-// Runs a program against a drawing for some seconds of its own clock, with the person's touches.
 export async function script_try(
   drawing: Drawing,
   source: string,
@@ -1381,10 +1324,6 @@ function json_read(file: string, bytes_max: number, what: string): Read<unknown>
 const is_record = (value: unknown): value is Json =>
   value !== null && typeof value === 'object' && typeof (value as Json).id === 'string'
 
-// The scene's records with the edit laid over them as the board would write it, or what is
-// wrong. The edit is read and filled by the board's own code (`native_edit_fill.ts`): what an
-// add leaves out takes tldraw's default, an update keeps what it does not name, and only the
-// placeholder ids stay as written.
 async function records_laid(scene: unknown, edit: Json | null): Promise<Read<Map<string, Json>>> {
   const records = (scene as Json | null)?.records
 
@@ -1396,7 +1335,6 @@ async function records_laid(scene: unknown, edit: Json | null): Promise<Read<Map
 
   if (edit === null) return { value: held }
 
-  // Match whiteboard-edit: omitted adds/updates/deletes default to empty lists.
   const normalized =
     typeof edit === 'object' && !Array.isArray(edit)
       ? { adds: [], updates: [], deletes: [], ...edit }
@@ -1438,8 +1376,6 @@ async function records_laid(scene: unknown, edit: Json | null): Promise<Read<Map
 
 type Program = { readonly source: string; readonly sketch: Sketch | null }
 
-// The program to run: the source the agent wrote, in its edit file or a file of its own. Never
-// a script or sketch that is only in the scene.
 function program_read(edit: Json | null, shape: string, file: string | undefined): Read<Program> {
   const adds = Array.isArray(edit?.adds) ? edit.adds : []
   const updates = Array.isArray(edit?.updates) ? edit.updates : []
@@ -1589,7 +1525,6 @@ type Given = {
   seconds: number
 }
 
-// The files an agent gave, read and checked, or what is wrong with them.
 async function given_read(asked: Asked): Promise<Read<Given>> {
   const seconds = asked.seconds === undefined ? try_seconds_default : Number(asked.seconds)
 

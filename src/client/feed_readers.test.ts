@@ -1,6 +1,3 @@
-// Feeds read only while a page shows them and is in sight: joining while hidden waits for the
-// page to become visible before waking, and leaving stops listening.
-
 import { expect, test } from 'bun:test'
 import { feed_readers } from './feed_readers'
 

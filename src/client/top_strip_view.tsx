@@ -1,9 +1,3 @@
-// The pen's top left, drawn: folded, one stone of Menu and Home; open, a strip of the list of
-// boards, Home, and the board's name after its project's, which opens the project's page. The
-// board's name opens the board's home (board_home.tsx). The
-// views and pages of the drawing stand after it in the title slot, and fold with it. See
-// top_strip.ts.
-
 import {
   useCallback,
   useEffect,
@@ -23,10 +17,6 @@ import { motion_ease, motion_ms } from './motion'
 import { strip_folds, strip_open, type StripPress } from './top_strip'
 import { board_home_set, use_board_home } from './board_home_open'
 
-// Whether the strip is open on the board on screen, and its moves. While the list of boards is
-// shown the strip is not on screen, and nothing folds it: it is as it was when the list closes.
-// Going anywhere folds it at once, with the board it was open on; a press on the canvas or
-// Escape folds it back the way it came.
 export function use_strip(
   active: string | null,
   listed: boolean,
@@ -44,7 +34,6 @@ export function use_strip(
   useEffect(() => {
     if (phase !== 'open') return
 
-    // The views of a drawing or its pages, opened from the strip, are open.
     const opened = () => document.querySelector('.headline [aria-expanded="true"]') !== null
     const pressed = (event: PointerEvent) => {
       if (strip_folds(press_place(event.target), opened())) fold_back(false)
@@ -75,10 +64,6 @@ function escape_elsewhere(event: KeyboardEvent): boolean {
   )
 }
 
-// The row going back under its first stone the way it came out, at the board's time for a
-// change of place and gathering speed as it goes, taking no touch while it goes. Once it is
-// under the stone, it folds, and the stone is Menu again: focused, when the focus was in the row.
-// Whatever interrupts the animation, the row never stays inert.
 const fold_back_ms_max = 1200
 const fold_back_grace_ms = 250
 
@@ -103,7 +88,6 @@ function use_fold_back(folded: boolean, toggle: RefObject<HTMLButtonElement>, fo
     if (was.refocus) toggle.current?.focus()
   }, [toggle])
 
-  // Folded, the row is let go of its motion before it is seen: the stone stands as it is.
   useLayoutEffect(() => {
     if (folded) clear()
   }, [folded, clear])
@@ -153,14 +137,12 @@ function press_place(target: EventTarget | null): StripPress {
 }
 
 type StripProps = {
-  // The board on screen, whose name opens its home.
   board: string | null
   toggle: RefObject<HTMLButtonElement>
   open: boolean
   title: string | null
   project: BoardProject | null
 
-  // The list of boards the Boards button opens.
   rail: string
   onUnfold: () => void
   onBoards: () => void
@@ -186,7 +168,6 @@ export function TopStrip({ board, toggle, open, title, project, rail, ...moves }
   use_unfurl(root, open)
   useLayoutEffect(() => button_taps(root.current!), [])
 
-  // Home, one press from any board, folded or open: going Home was Menu, then Home, most often.
   const home = (
     <a
       className="rail-toggle title__home"
@@ -250,9 +231,6 @@ type NameProps = {
   onPlace: (to: Place) => void
 }
 
-// The board's name, after its project's, which is a way to the project's page. Folded, it is
-// still the page's heading, for a screen reader alone. Open, the board's name opens the board's
-// home, and pressed again, puts it away.
 function StripName({ board, name, project, open, onPlace }: NameProps) {
   const to: Place | null = project === null ? null : `project-${project.id}`
   const home = use_board_home(board)
@@ -289,7 +267,6 @@ function window_search(): string {
   return typeof window === 'undefined' ? '' : window.location.search
 }
 
-// A place is a real link, so it opens in a tab of its own with the usual modifier click.
 function place_go(event: MouseEvent, to: Place, onPlace: (to: Place) => void) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
 
@@ -299,8 +276,6 @@ function place_go(event: MouseEvent, to: Place, onPlace: (to: Place) => void) {
   onPlace(to)
 }
 
-// Opened, the row comes out sideways from under the stone it was folded into, quickly: its
-// moving edge is round, as the stone's is. It goes back the same way (use_fold_back).
 function use_unfurl(root: RefObject<HTMLDivElement>, open: boolean) {
   const was = useRef(open)
   useLayoutEffect(() => {
@@ -319,8 +294,6 @@ function use_unfurl(root: RefObject<HTMLDivElement>, open: boolean) {
   }, [open, root])
 }
 
-// The row's moving edge, out after its last stone and under its first: past the stones'
-// shadows, so they are whole while it moves.
 function strip_reach(row: HTMLElement, first: Element) {
   const reach_px = 12
   const box = row.getBoundingClientRect()

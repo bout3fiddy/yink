@@ -1,8 +1,3 @@
-// What the agent has marked on the canvas, read from the chat this page already holds: the
-// comments its newest answer pinned to shapes, and the shapes it says it is working on
-// (`shared/agent_marks.ts`). A comment stays until the reader resolves it on this device, or
-// the agent pins new ones.
-
 import { atom } from 'tldraw'
 import { assert } from '../shared/assert'
 import { answer_pinned, status_focus, type Focus } from '../shared/agent_marks'
@@ -14,19 +9,15 @@ import { thread_working } from './chat_thread'
 export type Note = {
   readonly key: string
   readonly n: number
-  // How many the answer pinned, resolved or not.
   readonly of: number
   readonly ids: readonly string[]
   readonly text: string
 }
 
 export type Marks = {
-  // The answer the notes came with, by its place among the board's answers. Zero for none.
   readonly seq: number
   readonly notes: readonly Note[]
   readonly focus: Focus | null
-  // Who pinned the notes and who is at work, by name, where the board knows; and the board's
-  // agents in the order they joined, which gives each its colour and creature.
   readonly by: string | null
   readonly focus_by: string | null
   readonly agents: readonly string[]
@@ -43,7 +34,6 @@ export const marks_none: Marks = {
 
 type Said = { readonly seq: number; readonly text: string; readonly by: string | null }
 
-// The newest words the agent has said that pin comments, wherever it said them.
 function said_newest(items: readonly ChatItem[], messages: readonly AgentMessage[]): Said | null {
   const said: Said[] = messages.map((message) => ({
     seq: message.answer_seq,
@@ -66,7 +56,6 @@ function said_newest(items: readonly ChatItem[], messages: readonly AgentMessage
   return pinning.reduce<Said | null>((a, b) => (a === null || b.seq > a.seq ? b : a), null)
 }
 
-// Every answer sequence currently present in the chat, and those that pin comments.
 function chat_seqs(
   items: readonly ChatItem[],
   messages: readonly AgentMessage[],
@@ -108,7 +97,6 @@ export function marks_read(
       of: comments.length,
       key: `${newest!.seq}:${index + 1}`,
     }))
-    // A place on another board keeps its number in the answer, and has no pin on this canvas.
     .filter((note) => note.board === undefined || note.board === board)
     .filter((note) => !resolved.includes(note.n))
   assert(notes.length <= comments_max, 'one answer pins a bounded number of comments')
@@ -129,9 +117,6 @@ type Stored = Kept & { older?: Kept[]; seen?: number; live?: number[] }
 type Parsed = { entries: Kept[]; known: Known | null }
 
 const kept_none: Kept = { seq: 0, resolved: [] }
-// The chat holds at most events_count_max + agent_messages_max answers at once, so keeping up to
-// that many older entries alongside the freshest live pinning set preserves every live answer
-// while staying strictly bounded (formal/Marks.tla).
 const kept_older_max = events_count_max + agent_messages_max
 
 function kept_entry_read(raw: unknown): Kept | null {
@@ -168,8 +153,6 @@ function known_read(raw: unknown): Known | null {
   return { seen: seen as number, live: unique }
 }
 
-// Retirement is monotonic: a higher seen watermark supersedes older views, and two views at the
-// same watermark keep only answers still live in both.
 function known_merge(a: Known | null, b: Known | null): Known | null {
   if (a === null) return b
   if (b === null) return a
@@ -179,7 +162,6 @@ function known_merge(a: Known | null, b: Known | null): Known | null {
   return { seen: a.seen, live: a.live.filter((seq) => allowed.has(seq)) }
 }
 
-// What this device stored, or nothing for anything else.
 export function kept_parse(raw: string | null): Kept {
   assert(raw === null || typeof raw === 'string', 'storage holds text')
 
@@ -334,7 +316,6 @@ export class AgentMarks {
     return { kept: { seq, resolved }, entries, known: saved.known, readable: read.ok }
   }
 
-  // The chat as this page now holds it.
   read(
     items: readonly ChatItem[] | null,
     messages: readonly AgentMessage[] = [],
@@ -346,7 +327,6 @@ export class AgentMarks {
     this.agents = agents
     const fresh = marks_read(this.items, messages, [], agents, this.session)
 
-    // Comments pinned since are new; resolutions from another tab on this device join ours.
     if (fresh.seq > 0) this.kept = this.merged(fresh.seq).kept
 
     const marks = marks_read(this.items, messages, this.kept.resolved, agents, this.session)
@@ -367,7 +347,6 @@ export class AgentMarks {
     this.open.set(this.visibility(key) === 'visible' ? key : null)
   }
 
-  // Read and done with, on this device.
   resolve(note: Note): void {
     assert(note.n >= 1 && note.n <= comments_max, 'a note has its number')
     const seq = this.marks.get().seq
@@ -392,7 +371,6 @@ export class AgentMarks {
       try {
         this.storage()?.setItem(this.key, JSON.stringify(packed))
       } catch {
-        // A device that cannot store shows the note again after a reload.
       }
     }
 

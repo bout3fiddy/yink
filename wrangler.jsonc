@@ -1,5 +1,3 @@
-// Keep the deployed Worker identity and GitHub build link. Both custom domains serve this
-// build. The Worker negotiates Markdown and routes only public pages and licensed demos.
 {
   "name": "tldraw-sync",
   "main": "src/site/worker.ts",

@@ -1,8 +1,3 @@
-// A board's own words to its agents: what the board is for and how its people like things done,
-// kept in the board's folder on the Mac, where its agents read and add to them. Opened from the
-// board's menu, over the page; Escape or Done puts it away. The words come a moment after the
-// sheet, and it grows to them rather than jumping.
-
 import { useId, useState } from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
 import {

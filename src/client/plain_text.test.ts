@@ -1,11 +1,6 @@
-// The words a box of plain text holds, read from the nodes WebKit and Chromium leave in it:
-// recorded from both, typing, pasting and breaking lines. Goal: the words are what the person
-// sees, with no line break the browser added only to hold the caret.
-
 import { expect, test } from 'bun:test'
 import { plain_text_read } from './plain_text'
 
-// Only what the reading looks at: a node's name, its text, and what it holds.
 type Fake = { nodeName: string; nodeValue: string | null; childNodes: Fake[] }
 
 const nodes = (children: (Fake | string)[]): Fake[] =>
@@ -27,11 +22,9 @@ test('an empty box, or one emptied, holds no words', () => {
 })
 
 test('the line break that holds the caret on an empty last line is not a word', () => {
-  // Shift and Return after "d": the browser adds a second break so the new line is drawn.
   expect(box('d', '\n', '\n')).toBe('d\n')
   expect(box('d\n\n')).toBe('d\n')
   expect(box('d', '\n', 'x')).toBe('d\nx')
-  // Backspace from there: the browser holds the line with a break element instead.
   expect(box('d', '\n', br)).toBe('d\n')
   expect(box('d', br)).toBe('d')
 })

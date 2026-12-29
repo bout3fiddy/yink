@@ -1,9 +1,3 @@
-// One computer for the direct line's journey (direct.e2e.ts): its relay listener on loopback,
-// as the handshake server's connection reaches it, and a stand-in for the handshake server in front (handshake_stand_in.ts)
-// that carries only what the handshake server carries. It prints one line of JSON when it is ready. On a
-// line of input it answers with what the handshake server has carried and refused so far (`handshake`), or
-// drops every line a device holds (`drop`), as a computer that slept and woke would.
-
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -51,13 +45,9 @@ async function port_free(): Promise<number> {
 }
 
 const handshake_port = await port_free()
-// On a loopback address: the canvas library hides itself five seconds after it starts on any
-// other https address without a key, and ours is for yink.app alone. A board's own address
-// carries that key, so the canvas stays; here a loopback address stands in for it.
 const handshake = `https://127.0.0.1:${handshake_port}`
 const devices = Devices.open(new SimulatedDisk())
 agents_serve(devices)
-// The two ends are on this machine: no one else's server is asked where it is.
 let recovered = 0
 let opened: Attempt | null = null
 direct_peers({ stun: [], told: (event) => {

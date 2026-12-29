@@ -1,21 +1,3 @@
-// What the iPad's shared history is doing at this moment, as one value: the timeline, the one
-// request it may have with the board, the taps waiting behind it, and an open stroke a revision
-// arrived under. Every transition is a pure function from that value and what happened to the
-// next value and a list of effects; `native_history.ts` holds the value and performs them.
-//
-// A request is in exactly one phase, so the combinations that used to be several fields
-// agreeing with each other cannot be written down wrongly:
-//
-//   idle        nothing is asked of the board.
-//   asking      the board has been asked to take a revision back and has not answered. `taken`
-//               says its marker already arrived through the room, before the answer.
-//   confirming  the board answered that it took the revision back; its marker has not arrived.
-//   abandoned   a revision by someone else arrived while asking. The answer is still awaited,
-//               so that only one request is ever in flight, and is ignored when it comes.
-//
-// A request is in flight exactly while asking or abandoned, and the marker timer runs exactly
-// while confirming: both effects are issued by the phase change itself, nowhere else.
-
 import { assert } from '../shared/assert'
 import type { NativeMarker, NativeTrail } from '../shared/native_scene'
 import {
@@ -38,8 +20,6 @@ export type Direction = 'undo' | 'redo'
 
 export const queued_taps_max = 8
 
-// One request to the board: the revision asked to be taken back, the history counts and the
-// newest revision seen when it was asked, and whether the person has drawn since.
 export type Flight = {
   readonly direction: Direction
   readonly target: number
@@ -54,8 +34,6 @@ export type Phase =
   | { readonly kind: 'confirming'; readonly flight: Flight; readonly sequence: number }
   | { readonly kind: 'abandoned' }
 
-// An unfinished stroke that a revision arrived under: where it lies in tldraw's history, and
-// which revision. `record` and `diff` are compared by the holder, never read here.
 export type Ink = {
   readonly record: unknown
   readonly diff: unknown
@@ -70,7 +48,6 @@ export type Flow = {
   readonly ink: Ink | null
 }
 
-// What a transition may read of tldraw's own history. It is asked, never changed.
 export type Local = {
   counts(): Counts
   depth(direction: Direction, floor: number): number | null
@@ -82,8 +59,6 @@ export type RevertAnswer =
   | { readonly kind: 'refused'; readonly message: string }
   | { readonly kind: 'failed'; readonly message: string }
 
-// What an opt-in diagnostic on this device may be told (`undo_log.ts`): the name of what
-// happened and counts, never a record, an id or a position.
 export type HistoryEvent =
   | 'arrival_edit'
   | 'arrival_revert'
@@ -134,7 +109,6 @@ export function flow_create(seen: number): Flow {
   return flow
 }
 
-// The revision the board is being asked to take back, or has said it took back.
 export function flow_reverting(flow: Flow): number | null {
   const phase = flow.phase
   return phase.kind === 'asking' || phase.kind === 'confirming' ? phase.flight.target : null
@@ -151,20 +125,17 @@ export function flow_next(flow: Flow, direction: Direction, local: Local): Next 
 
   if (depth === null) return 'limit'
 
-  // While the board decides one step, the order of the next is not yet known.
   if (flow_reverting(flow) !== null) return 'none'
 
   return direction === 'undo' ? undo_next(flow.timeline, depth) : redo_next(flow.timeline, depth)
 }
 
-// The button stays live while a revert is under way, so a tap made then can wait its turn.
 export function flow_available(flow: Flow, direction: Direction, local: Local): boolean {
   if (flow_reverting(flow) !== null) return true
 
   return flow_next(flow, direction, local) !== 'none'
 }
 
-// One transition being worked out: the value so far and the effects so far.
 class Run {
   readonly effects: Effect[] = []
 
@@ -191,7 +162,6 @@ class Run {
     this.effects.push({ kind: 'trace', event, flow: this.flow })
   }
 
-  // The only place a request is sent or the marker timer is set: with the phase that owns it.
   phase_set(phase: Phase): void {
     const before = this.flow.phase
 
@@ -213,8 +183,6 @@ class Run {
     this.flow = { ...this.flow, phase }
   }
 
-  // History below this point cannot be ordered: it ends here, both ways, and says so. A
-  // request still unanswered stays awaited, and its answer will be ignored.
   end(message: string): void {
     const { undos, redos } = this.local.counts()
     const ended = timeline_create(this.flow.timeline.seen)
@@ -233,8 +201,6 @@ class Run {
     this.trace('ended')
   }
 
-  // When the next step is one the board has let go, that direction ends here. It is said as
-  // the step comes up, by the arrival or the tap that uncovered it, not by a refusal later.
   expire(direction: Direction): void {
     const { timeline } = this.flow
 
@@ -247,8 +213,6 @@ class Run {
     this.trace('ended')
   }
 
-  // The board took the step back and this page has seen it arrive: both are needed before a
-  // waiting tap may run, since HTTP confirms it is saved and the room that records are current.
   settle(flight: Flight, sequence: number): void {
     const { timeline } = this.flow
     assert(timeline.seen === sequence, 'both confirmations name the same revision')
@@ -264,15 +228,12 @@ class Run {
     if (this.flow.queued.length > 0) this.effects.push({ kind: 'drain' })
   }
 
-  // A revision that is not this page's own request arrived while taps or a request waited.
   foreign(): void {
     const phase = this.flow.phase
     const flying = phase.kind === 'asking' || phase.kind === 'confirming'
 
     if (!flying && this.flow.queued.length === 0) return
 
-    // Only a request against the observed head could have committed. If its marker arrived
-    // but its answer did not, keep the new revision above a barrier rather than guessing.
     if (phase.kind === 'confirming' || (phase.kind === 'asking' && phase.taken)) {
       this.end(foreign_notice)
       return
@@ -293,8 +254,6 @@ function tap_action(flow: Flow): 'step' | 'queue' | 'full' {
   return flow.queued.length < queued_taps_max ? 'queue' : 'full'
 }
 
-// A tap on Undo or Redo. Admitted: the holder runs the step now. Otherwise it waits its turn
-// behind the board, or is turned away when too many already wait.
 export function flow_tap(
   flow: Flow,
   direction: Direction,
@@ -322,7 +281,6 @@ export function flow_expire(flow: Flow, direction: Direction, local: Local): Res
   return run.result()
 }
 
-// The step on top is the agent's: ask the board to take it back.
 export function flow_ask(flow: Flow, direction: Direction, local: Local): Result {
   assert(flow.phase.kind === 'idle', 'a step is taken only when nothing is asked')
 
@@ -343,7 +301,6 @@ export function flow_end(flow: Flow, message: string, local: Local): Result {
   return run.result()
 }
 
-// The board answered the one request in flight.
 export function flow_answered(flow: Flow, answer: RevertAnswer, local: Local): Result {
   const run = new Run(flow, local)
   const phase = flow.phase
@@ -359,8 +316,6 @@ export function flow_answered(flow: Flow, answer: RevertAnswer, local: Local): R
 
   const { flight } = phase
 
-  // With its own marker seen, the revision was taken back as asked, by this tap or by the same
-  // tap on another page, whatever the answer says.
   if (answer.kind === 'reverted' || phase.taken) {
     const sequence = answer.kind === 'reverted' ? answer.sequence : flow.timeline.seen
 
@@ -394,8 +349,6 @@ function arrival_event(
   return marker.reverts === null ? 'arrival_edit' : 'arrival_revert'
 }
 
-// A marker arrived from the board through the room. `trail` is read only when revisions
-// before this one were missed.
 export function flow_marker(
   flow: Flow,
   marker: NativeMarker,
@@ -419,7 +372,6 @@ export function flow_marker(
 
   if (own && run.flow.phase.kind === 'asking') run.flow = taken(run.flow)
 
-  // Said now, while it happens: a disabled Undo with strokes left explains nothing.
   if (arrival.interruption !== null) run.notice(interruption_notices[arrival.interruption])
 
   run.set({ ink: ink_arrived(run.flow.ink, marker, next, local) })
@@ -439,8 +391,6 @@ function taken(flow: Flow): Flow {
   return { ...flow, phase: { ...flow.phase, taken: true } }
 }
 
-// A marker can arrive between pen-down and pen-up. Only a new revision that is the very next
-// one is placed under a stroke still open; anything else forgets the stroke.
 function ink_arrived(ink: Ink | null, marker: NativeMarker, next: boolean, local: Local) {
   const open = marker.reverts === null && next ? local.open_ink() : null
 
@@ -451,8 +401,6 @@ function ink_arrived(ink: Ink | null, marker: NativeMarker, next: boolean, local
   return { ...open, sequence: marker.sequence }
 }
 
-// The person changed the scene. `ink_continues`: the change extends, from the same bytes, the
-// open stroke a revision arrived under, so that revision moves below the stroke as one step.
 export function flow_edited(flow: Flow, ink_continues: boolean, local: Local): Result {
   const run = new Run(flow, local)
   const ink = flow.ink
@@ -470,7 +418,6 @@ export function flow_edited(flow: Flow, ink_continues: boolean, local: Local): R
   if (phase.kind === 'asking' || phase.kind === 'confirming') {
     run.flow = { ...run.flow, phase: { ...phase, flight: { ...phase.flight, edited: true } } }
   } else {
-    // What was undone can no longer be redone, as in tldraw itself.
     run.set({ timeline: timeline_edited(run.flow.timeline) })
   }
 
@@ -488,15 +435,12 @@ function ink_rebased(timeline: NativeTimeline, ink: Ink): NativeTimeline {
   return { ...timeline, undos }
 }
 
-// The marker of an answered revert never came through the room. A timer that fires after its
-// request is over changes nothing.
 export function flow_timed_out(flow: Flow, local: Local): Result {
   if (flow.phase.kind !== 'confirming') return { flow, effects: [] }
 
   return flow_end(flow, unsynced_notice, local)
 }
 
-// The next waiting tap, once nothing is asked of the board. `step`: the holder runs it now.
 export function flow_dequeue(
   flow: Flow,
   local: Local,

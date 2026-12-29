@@ -1,6 +1,3 @@
-// A script that runs beside the page and is told and tells by messages: here a function with
-// names of its own, made from the text the page gives, or from a file of the build.
-
 import type { Job } from '../outside/clock'
 import { probes } from '../yink/pack'
 import type { PageWindow } from './dom'
@@ -14,7 +11,6 @@ const names = [
   'document', 'fetch', 'WebSocket', 'process', 'require', 'Bun', 'Date', 'performance',
 ]
 
-// Timers of something that runs beside the page. They end with it.
 export type BesideTimers = {
   set(run: () => void, ms: number, repeats: boolean): number
   clear(id: number): void
@@ -49,7 +45,6 @@ export function beside_timers(page: Page): BesideTimers {
   } }
 }
 
-// Whether something that is told holds what no browser hands on to another script.
 function not_told(data: unknown, depth = 0): boolean {
   if (typeof data === 'function' || typeof data === 'symbol') return true
   if (typeof data !== 'object' || data === null || depth > 20) return false
@@ -57,7 +52,6 @@ function not_told(data: unknown, depth = 0): boolean {
   return plain && Object.values(data).some((one) => not_told(one, depth + 1))
 }
 
-// A picture held in memory is handed over whole: a copy of it is not needed to tell of it.
 function copied(data: unknown): unknown {
   try {
     return structuredClone(data)
@@ -67,15 +61,12 @@ function copied(data: unknown): unknown {
   }
 }
 
-// Work without end cannot be done here. Where a script begins such, written like this, it does
-// nothing from then on, and takes and tells nothing.
 const endless = 'for (;;) {}'
 const without_end = (close: () => void) => () => {
   close()
   throw new Error('It works without end.')
 }
 
-// The text of a worker: made by the page, or of a file of the build, which is fetched.
 async function worker_text(page: Page, url: string, made: Blob | undefined): Promise<string> {
   if (made !== undefined) return made.text()
   const name = /([^/]+)\.ts$/.exec(url)?.[1] ?? ''
@@ -88,14 +79,12 @@ async function worker_text(page: Page, url: string, made: Blob | undefined): Pro
 type Kind = 'message' | 'error'
 type Own = Record<string, unknown> & { onmessage: Heard | null }
 
-// Runs the text with the names it finds there: its own, and those any script has.
 function program_run(text: string, own: Own, window: PageWindow): void {
   Object.assign(own, {
     Blob, OffscreenCanvas: window.OffscreenCanvas, createImageBitmap: window.createImageBitmap,
     Date: window.Date, performance: window.performance, self: own, globalThis: own,
     endless: without_end(own.close as () => void),
   })
-  // What it sets by a bare name is its own `onmessage`.
   const bare = text.replace(/^\s*onmessage\s*=/gm, 'self.onmessage =')
     .replaceAll(endless, 'endless()')
   const given: Record<string, unknown> = { ...own, ...probes() }
@@ -126,7 +115,6 @@ export function worker_class(page: Page, window: PageWindow, blobs: ReadonlyMap<
         () => page.enter(() => this.wrong('The worker did not load.')))
     }
 
-    // What it throws is told to it, or to whoever made it.
     private guarded(run: () => void): void {
       try {
         run()
@@ -180,7 +168,6 @@ export function worker_class(page: Page, window: PageWindow, blobs: ReadonlyMap<
   }
 }
 
-// The letters a page draws with: each is there as soon as it is asked for.
 export function fonts_make(window: PageWindow) {
   const faces = new Set<unknown>()
   class FontFace {

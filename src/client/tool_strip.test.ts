@@ -1,6 +1,3 @@
-// The strip's one rule, and when the chat gives up the canvas to a keyboard. The browser
-// journeys press the real buttons; these name every case of the rules underneath.
-
 import { expect, test } from 'bun:test'
 import { chat_cramped, chat_split_height_min_px } from './chat_pane'
 import { lasso_tool } from './lasso'
@@ -27,7 +24,6 @@ test('pen, eraser, and lasso are one choice; pressing the one held puts it down'
     expect(tool_after_press(current, pressed)).toBe(next)
   }
 
-  // A tool the strip never offers, such as a hand left by a gesture, is let go of too.
   expect(tool_after_press('hand', 'draw')).toBe('draw')
 })
 

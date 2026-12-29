@@ -1,6 +1,3 @@
-// Somebody talks to an agent that hears: one in a terminal, whose program for recordings turns
-// them into words (`agents/hearing.ts`).
-
 import '../../agents/commands'
 import { sessions_of } from '../../agents/by_hand'
 import { pick } from '../../outside/chance'
@@ -17,7 +14,6 @@ import { recording_sent } from './talk'
 
 const opens_ms_max = 30_000
 
-// The board of an agent that hears. Where there is none, the person starts one first.
 async function board_heard(world: World, prng: Prng): Promise<string | null> {
   if (!world.serving() || world.mac.asleep_until_ms > world.clock.elapsed_ms()) return null
   const boards = (await boards_list(world.stage)).sessions.map(({ id }) => id)

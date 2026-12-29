@@ -1,6 +1,3 @@
-// Yink's page, packed from its real source into one text, with the same changes to its libraries
-// that the real build makes: they are taken from `vite.config.ts`, so there is one list of them.
-
 import { build, transform, type Plugin } from 'esbuild'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,10 +16,7 @@ type BuildPlugin = {
 }
 type BuildChanges = { changes: BuildPlugin[]; define: Record<string, string> }
 
-// The build's own changes to pinned libraries: each names one file, and fails when it reads
-// otherwise than expected or was not seen.
 async function build_changes(): Promise<BuildChanges> {
-  // It reads files of Yink by their names from the root.
   const from = process.cwd()
   process.chdir(root)
   const { default: config } = await import('../../../vite.config').finally(() =>
@@ -41,12 +35,9 @@ function failed(words: string): never {
   throw new Error(words)
 }
 
-// The name of the part of the page that React was at, for whoever reads of its error.
 const part_named = '(function(f){while(f&&typeof f.type!=="function")f=f.return;' +
   'return" in "+(f?f.type.name:"?")})(b)'
 
-// Each time React runs a part of the page, the page is told: one that never rests is stopped. When
-// React itself gives up on one, it says which.
 function renders_counted(code: string): string {
   const start = 'function Nh(a,b,c,d,e,f){'
   const endless = 'zk=null,Error(p(185))'
@@ -65,9 +56,7 @@ function page_plugin(
   return {
     name: 'yink-page',
     setup(packing) {
-      // The build's changes name files of Yink from its root.
       packing.onResolve({ filter: /^\/src\// }, ({ path: at }) => ({ path: root + at }))
-      // The build gives a file of a library its own address, and the page fetches it there.
       packing.onLoad({ filter: /\/node_modules\/.*\.(svg|png|woff2?|ttf|json)$/ },
         ({ path: file }) => file.endsWith('.json') && !file.includes('/@tldraw/assets/') ? null
           : { contents: `/assets/${path.basename(file)}`, loader: 'text' })
@@ -84,7 +73,6 @@ function page_plugin(
           code ??= fs.readFileSync(file, 'utf8')
           code = (transform as Transform).call({ error: failed }, code, file)?.code ?? code
         }
-        // A frame's own copy of React is as it comes.
         const counts = code !== null && file.endsWith('/react-dom.production.min.js')
         if (counts) code = renders_counted(code!)
         return code === null ? null : { contents: code, loader: 'js' }
@@ -97,24 +85,19 @@ function page_plugin(
   }
 }
 
-// A part the page fetches later is asked for over the network, as the real build has it.
 const later = /Promise\.resolve\(\)\.then\(\(\) => \((init_(\w+)\(\))/g
 
 export type PageTexts = {
   readonly page: string
-  // The browser it is drawn in.
   readonly dom: string
   readonly styles: string
-  // The scripts the page fetches later, by the name each has here.
   readonly parts: readonly string[]
-  // What runs beside the page from a file of its own, by the name of the file.
   readonly workers: Readonly<Record<string, string>>
 }
 
 export type PagePack = {
   readonly pack: Pack
   readonly dom: DomModule
-  // What the page's text is given by name.
   readonly names: readonly string[]
   readonly parts: readonly string[]
   readonly styles: Styles
@@ -126,8 +109,6 @@ export const page_pack = ({ page, dom, styles, parts, workers }: PageTexts): Pag
   styles: styles_read(styles), workers: new Map(Object.entries(workers)),
 })
 
-// The scripts beside the page that the build gives a file of their own: those the page starts by
-// the name of their source.
 async function workers_make(
   sources: ReadonlySet<string>, define: Record<string, string>, plugin: Plugin,
 ): Promise<Record<string, string>> {
@@ -143,8 +124,6 @@ async function workers_make(
   return workers
 }
 
-// The program of a live component's frame, which the build puts into the compiler as a text. It is
-// packed here once more, as the build does, for what is changed in its source to be in it.
 async function frame_program(plugin: Plugin): Promise<string> {
   const packed = await build({
     entryPoints: [path.join(root, 'src/client/live_runtime.ts')], absWorkingDir: root,
@@ -172,7 +151,6 @@ export async function page_texts(
     jsx: 'automatic',
     write: false,
     logLevel: 'silent',
-    // Nothing is written: this only names what comes out.
     outdir: '/page',
     define: {
       ...Object.fromEntries(names_live.map((name) => [name, `window.${name}`])),
@@ -183,7 +161,6 @@ export async function page_texts(
   })
   const parts: string[] = []
   const file = (end: string) => packed.outputFiles.find((one) => one.path.endsWith(end))!.text
-  // Written flat, as older browsers need it: one rule stands in no other.
   const flat = await transform(file('.css'), { loader: 'css', target: 'safari15' })
   const text = file('.js').replace(later, (_whole, call: string, name: string) => {
     parts.push(name)

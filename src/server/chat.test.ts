@@ -1,8 +1,3 @@
-// A board's chat at the routes a pad, the Mac stage and a host use: words alone or with the
-// sketch, the host's view of each request, the agent's answer, and who may read any of it:
-// anyone with the board's address, and no further.
-// Method: drive `whiteboard_route` on a simulated registry, as the network edge would.
-
 import { expect, test } from 'bun:test'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -59,7 +54,6 @@ async function linked(owner = 'chat-owner') {
       true,
     )
 
-  // A page that opened the board's link from another machine: no credential, nothing local.
   const pad = (action: string, data?: object, token: string | null = null) => {
     const address = `${action}${action.includes('?') ? '&' : '?'}session=${session}`
     return whiteboard_route(request(address, token, data), registry, session, key, false)
@@ -99,7 +93,6 @@ test('standalone text changes only its board chat, not scene, history or deliver
   expect(await (await say()).json()).toEqual(receipt)
   expect((await host(`say?session=${session}`, { ...body, message: 'Changed' })).status).toBe(409)
   expect(disk.read('events.state')).toEqual(journal)
-  // The gauges of the board's agents, when another test serves them, are not what is checked.
   const { gauges: _, ...since } = await (await pad(`chat?since=${chat.changes_count}`)).json()
   expect(since).toEqual({
     protocol,
@@ -159,8 +152,6 @@ test('say checks current board authority again after the body read', async () =>
     expect((await host(`say?session=${session}`, invalid)).status).toBe(400)
   }
 
-  // No timers: host_route has checked the old token and yielded to body_read. Transfer the
-  // board before that read resumes. Even reacquiring the same owner name cannot reuse its token.
   const pending = send(true, token, session, headers)
 
   for (const incoming of ['replacement', owner]) {
@@ -180,7 +171,6 @@ test('words alone queue without naming a sketch, and need words', async () => {
   const words = { kind: 'sketch_notify', request_id: request_id(1), include_sketch: false }
   const text = 'Say the gateway times out instead'
 
-  // Refused without mutation: no words, blank words, a sketch named, a flag that is no flag.
   for (const body of [
     words,
     { ...words, text: '  \n ' },
@@ -196,7 +186,6 @@ test('words alone queue without naming a sketch, and need words', async () => {
   expect(receipt).toMatchObject({ ...words, text, state: 'queued' })
   expect(receipt.sketch_hash).toBe(board.document_state().hash)
 
-  // The host is handed exactly what it has always had, and whether the sketch went.
   const [polled] = (await poll()).events
   expect(polled).toEqual(receipt)
   expect(Object.keys(polled).sort()).toEqual([
@@ -225,12 +214,10 @@ test('a retry is the same request, never a second one, and never a different one
   const first = await (await pad('event/v2', words)).json()
   expect(await (await pad('event/v2', words)).json()).toEqual(first)
 
-  // The same key with the sketch added, or other words, is a conflict and changes nothing.
   const with_sketch = { ...words, include_sketch: true, sketch_hash }
   expect((await pad('event/v2', with_sketch)).status).toBe(409)
   expect((await pad('event/v2', { ...words, text: 'Hello' })).status).toBe(409)
 
-  // With the sketch, a retry must name the same sketch; absent means the sketch, as before.
   const sketch = {
     kind: 'sketch_notify',
     request_id: request_id(3),
@@ -245,7 +232,6 @@ test('a retry is the same request, never a second one, and never a different one
   expect((await poll()).events).toHaveLength(2)
   expect(board.events.latest()).toMatchObject({ shapes_count: 0, revision_sent: 0 })
 
-  // Words alone are the same words whatever the sketch has become since.
   const journal = BoardEvents.open(new SimulatedDisk())
   const request = { request_id: request_id(4), text: 'Again', include_sketch: false }
   const queued = journal.queue('sketch_notify', '1'.repeat(16), 1, '0'.repeat(36), request)
@@ -262,14 +248,12 @@ test('the list of boards says where an agent is at work, while it is there', asy
   expect((await poll()).events).toMatchObject([{ id }])
   const leave = registry.subscribe(session, () => {})!
 
-  // Sent and taken is not yet work.
   expect(await working()).toEqual([])
   expect((await ack('received')).status).toBe(200)
   expect(await working()).toEqual([])
   expect((await ack('working', 'Building')).status).toBe(200)
   expect(await working()).toEqual([session])
 
-  // An agent that went away in the middle of it is not at work, and one that came back is.
   leave()
   expect(await working()).toEqual([])
   const leave_again = registry.subscribe(session, () => {})!
@@ -289,12 +273,10 @@ test('the list of boards says where an agent is there, at work or not, while it 
   const ack = (event: string, state: string, message?: string) =>
     host('ack', { event, state, message })
 
-  // No listener, no agent there, though one has joined the board.
   expect(await listed()).toEqual({ listening: [], working: [] })
   const leave = registry.subscribe(session, () => {})!
   expect(await listed()).toEqual({ listening: [session], working: [] })
 
-  // At work it is there; its work done, it waits there.
   const words = { kind: 'sketch_notify', request_id: request_id(7), include_sketch: false }
   const { id } = await (await pad('event/v2', { ...words, text: 'Build it' })).json()
   expect((await poll()).events).toMatchObject([{ id }])
@@ -304,14 +286,11 @@ test('the list of boards says where an agent is there, at work or not, while it 
   expect((await ack(id, 'updated', 'Built')).status).toBe(200)
   expect(await listed()).toEqual({ listening: [session], working: [] })
 
-  // Gone, it is not there.
   leave()
   expect(await listed()).toEqual({ listening: [], working: [] })
   registry.close()
 })
 
-// Home draws an agent as its board's chat does, by its place among the board's agents: the list
-// of boards names them in the chat's order, whether they are there or not.
 test('the list of boards names each board’s agents as its chat does', async () => {
   const { pad, registry, session } = await linked()
   const named = async () => (await sessions_list_response(registry).json()).named
@@ -337,7 +316,6 @@ test('a status line is short; the answer is the final acknowledgement and is kep
   expect((await ack('working', 'x'.repeat(281))).status).toBe(400)
   expect((await ack('working', 'Reading the sketch')).status).toBe(200)
 
-  // Refused answers change nothing: too long, controls, nothing but blanks.
   for (const message of ['🌱'.repeat(4097), 'a\x00b', '   ']) {
     expect((await ack('updated', message)).status).toBe(400)
   }
@@ -347,15 +325,12 @@ test('a status line is short; the answer is the final acknowledgement and is kep
   expect(await (await ack('updated', answer)).json()).toMatchObject({ state: 'updated' })
   expect(board.events.latest()).toMatchObject({ message: answer, answer_seq: 1 })
 
-  // Repeating the end changes nothing, and the host never sees the answer again.
   expect((await ack('updated', 'Something else')).status).toBe(200)
   expect(board.events.latest()).toMatchObject({ message: answer, answer_seq: 1 })
   expect((await poll()).events).toEqual([])
   registry.close()
 })
 
-// Each new status line is a step of the request: kept in order with its time, the newest
-// fifty, through the answer and a restart, and read by the page with the rest of the chat.
 test('what an agent says it is doing is kept as the steps of its request', async () => {
   const { pad, host, poll, board, registry } = await linked()
   const words = { kind: 'sketch_notify', request_id: request_id(7), include_sketch: false }
@@ -401,7 +376,6 @@ test('any page with the link reads the chat, every word and receipt', async () =
 
   await host('ack', { event: id, state: 'updated', message: 'Two minutes.' })
 
-  // Not a page from elsewhere, nor one that does not name this board in its address.
   const foreign = request(`chat?session=${session}`, null, undefined, {
     origin: 'http://elsewhere',
   })
@@ -411,7 +385,6 @@ test('any page with the link reads the chat, every word and receipt', async () =
   const other = request('chat?session=abcdabcdabcdabcd', null)
   expect((await whiteboard_route(other, registry, session, key, false)).status).toBe(403)
 
-  // A bearer of any kind changes nothing: the host's own token reads what a stranger reads.
   const chat = await (await pad('chat')).json()
   expect(await (await pad('chat', undefined, token)).json()).toEqual(chat)
   const same_origin = { origin: 'http://mac.local' }
@@ -434,7 +407,6 @@ test('any page with the link reads the chat, every word and receipt', async () =
   ])
   expect(chat.items[1].answered_at_ms).toBeGreaterThanOrEqual(chat.items[1].created_at_ms)
 
-  // Nothing changed since: the answer is the count alone.
   const quiet = await (await pad(`chat?since=${chat.changes_count}`)).json()
   expect(quiet).toEqual({ ...chat, items: null })
   expect((await pad('chat?since=x')).status).toBe(400)
@@ -449,7 +421,6 @@ test('a visitor gains no host control, and retired pairing routes hand out nothi
   const scene = board.native.scene_read()
   const edit = { request_id: 'visitor_edit', base_sequence: 1, adds: [], updates: [], deletes: [] }
 
-  // Neither a stranger nor this board's own page, from this Mac or not, with the owner named.
   for (const local of [false, true]) {
     const as_visitor = (action: string, data?: object) => {
       const address = `${action}${action.includes('?') ? '&' : '?'}session=${session}`
@@ -478,7 +449,6 @@ test('a visitor gains no host control, and retired pairing routes hand out nothi
     }
   }
 
-  // Nothing moved: the queue, the scene, the owner and the event's state are as they were.
   expect(await poll()).toEqual(before)
   expect(board.native.scene_read()).toEqual(scene)
   expect(registry.owner(session)).toBe('chat-owner')
@@ -525,7 +495,6 @@ test('a protocol 3 journal opens unchanged, and answers after it are counted fro
     ...(message === undefined ? {} : { message }),
   })
 
-  // An earlier board kept any short line, even one a new answer could not be.
   const saved = [
     old(1, 'updated', ''),
     old(2, 'failed', retired_message),
@@ -549,8 +518,6 @@ test('a protocol 3 journal opens unchanged, and answers after it are counted fro
   expect(reopened.chat().events.slice(0, 2)).toEqual(saved.slice(0, 2) as never)
 })
 
-// A reader that has seen everything may ask to be held: it is answered the moment the chat
-// changes, at once if it was behind, and let go without a trace when it stops waiting.
 test('a held chat question is answered when the chat changes, and then forgotten', async () => {
   const { session, pad, registry } = await linked()
   const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
@@ -561,13 +528,11 @@ test('a held chat question is answered when the chat changes, and then forgotten
   const first = await read('wait=1')
   expect(first.items).toEqual([])
 
-  // Behind, or with a malformed mark: answered at once.
   await said(1, 'One')
   const behind = await read(`since=${first.changes_count}&wait=1`)
   expect(behind.items.map((item: { text: string }) => item.text)).toEqual(['One'])
   expect((await pad('chat?since=x&wait=1')).status).toBe(400)
 
-  // Up to date: held until the next change, then given it.
   let settled = false
   const held = read(`since=${behind.changes_count}&wait=1`).then((chat) => {
     settled = true
@@ -579,8 +544,6 @@ test('a held chat question is answered when the chat changes, and then forgotten
   const news = await held
   expect(news.items.map((item: { text: string }) => item.text)).toEqual(['One', 'Two'])
 
-  // Readers that go are forgotten: more of them than a board holds at once can come and go,
-  // and the board still holds the next one.
   for (let reader = 0; reader < 40; reader++) {
     const gone = new AbortController()
     const address = `chat?since=${news.changes_count}&wait=1&session=${session}`
@@ -599,15 +562,12 @@ test('a held chat question is answered when the chat changes, and then forgotten
   expect(settled).toBe(true)
 })
 
-// Who is connected is part of what a reader is shown, though the conversation has not changed:
-// a held reader is let go the moment an agent comes, and again when it goes, however it goes.
 test('a held reader is told by name when an agent connects and when it goes', async () => {
   const { session, pad, registry } = await linked()
   const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
   const first = await read('wait=1')
   expect(first.listening).toEqual([])
 
-  // Held, and answered well before the wait runs out: only the coming or going let it go.
   const told = async (change: () => void) => {
     let settled = false
     const held = read(`since=${first.changes_count}&wait=1`).then((chat) => {
@@ -628,7 +588,6 @@ test('a held reader is told by name when an agent connects and when it goes', as
     'Agent',
   ])
 
-  // A second agent is named too, and the first going leaves only the second.
   const joined = registry.change_members(key, session, 'Second')
 
   if (typeof joined === 'string' || !joined.member) throw Error('the second agent did not join')
@@ -636,7 +595,6 @@ test('a held reader is told by name when an agent connects and when it goes', as
   const second = joined.member.id
   await told(() => registry.subscribe(session, () => {}, second))
   expect((await read('wait=1')).listening).toEqual(['Agent', 'Second'])
-  // Sleeping changes neither membership nor the chat. The held reader and Home both see it.
   const sleep = (on: boolean) => registry.listener_sleep(session, 'initial', on)
   const names = ['Agent', 'Second']
   const sleeping = await told(() => sleep(true))
@@ -650,15 +608,12 @@ test('a held reader is told by name when an agent connects and when it goes', as
   expect(after.sleeping).toBeUndefined()
   expect(registry.sleeping(session, 'initial')).toBe(false)
 
-  // One whose place on the board is taken away is gone with it.
   const revision = registry.membership_revision(key, session)
   const revoke = () => void registry.change_members(key, session, null, second, revision)
   expect((await told(revoke)).listening).toEqual([])
   registry.close()
 })
 
-// A CLI member has a place in the chat even when it never opens a listener. Neither
-// the conversation number nor the listening names change when it comes or goes.
 test('a held chat sees a member join, change identity and leave without listening', async () => {
   const { session, pad, registry } = await linked()
   const read = async (after: string) => (await (await pad('chat?' + after)).json()) as any
@@ -684,7 +639,6 @@ test('a held chat sees a member join, change identity and leave without listenin
     expect(joined.crew).toEqual(['Agent', 'Second'])
     const second = joined.members[1].id
     const sent = listening_key(['initial', second])
-    // Same names, different agent, between the answer and the next read.
     registry.change_members(key, session, 'Second', second, revision())
     const changed = await told(null, '&roster=' + sent)
     const next = changed.members[1].id
@@ -699,9 +653,6 @@ test('a held chat sees a member join, change identity and leave without listenin
   }
 })
 
-// An agent can come or go after a reader's answer and before its next question. A reader sends
-// the key of whom it shows connected, and is answered at once when others are; when the same
-// are, it is held as before. A malformed key is refused.
 test('a held question from a reader behind on who is connected is answered at once', async () => {
   const { session, pad, registry } = await linked()
   const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
@@ -709,12 +660,10 @@ test('a held question from a reader behind on who is connected is answered at on
   const held = (names: string[]) => `since=${changes_count}&wait=1&here=${listening_key(names)}`
   const leave = registry.subscribe(session, () => {})!
 
-  // Behind: shown nobody, while Agent listens.
   const began_ms = performance.now()
   expect((await read(held([]))).listening).toEqual(['Agent'])
   expect(performance.now() - began_ms).toBeLessThan(chat_wait_ms / 4)
 
-  // Up to date: held until Agent goes.
   let settled = false
   const waiting = read(held(['Agent'])).then((chat) => {
     settled = true
@@ -755,7 +704,6 @@ test('a stopped request ends at once with its steps, and its agent is told', asy
   expect((await ack('working', 'Running bun test')).status).toBe(200)
   const before = await (await pad('chat')).json()
 
-  // Refused without change: no id, an id that is no id, more than an id, an unknown request.
   const journal = env.disk_board(session).read('events.state')
 
   for (const body of [{}, { id: 'x' }, { id, also: 1 }]) expect((await stop(body)).status).toBe(400)
@@ -763,20 +711,17 @@ test('a stopped request ends at once with its steps, and its agent is told', asy
   expect((await stop({ id: request_id(9).replace('7aaa', '0000') })).status).toBe(404)
   expect(env.disk_board(session).read('events.state')).toEqual(journal)
 
-  // Stopped, it has ended with its step kept, and it is no answer: the count stays.
   expect(await (await stop({ id })).json()).toEqual({ status: 'success', code: 'stopped', id })
   const [item] = (await (await pad('chat')).json()).items
   expect(item).toMatchObject({ id, state: 'failed', stopped: true, reply: 'Stopped.' })
   expect(item.steps.map((step: { text: string }) => step.text)).toEqual(['Running bun test'])
   expect((await (await pad('chat')).json()).answers_count).toBe(before.answers_count)
 
-  // The agent's next word about it is refused, so it knows; stopping again is refused too.
   expect((await ack('working', 'Still running')).status).toBe(409)
   expect((await ack('updated', 'All green')).status).toBe(409)
   expect((await stop({ id })).status).toBe(409)
   expect(board.events.latest()).toMatchObject({ state: 'failed', stopped: true })
 
-  // It is kept as it is when the journal is read again.
   registry.close()
   const reopened = BoardEvents.open(env.disk_board(session))
   expect(reopened.latest()).toMatchObject({ id, stopped: true, message: 'Stopped.' })
@@ -821,7 +766,6 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   const question = {
     key: question_key,
     text: 'wants to run',
-    // As long as a page shows, each character four bytes in UTF-8 (#157).
     detail: '𝄞'.repeat(12_000),
     shell: true,
     folder: 'yink',
@@ -838,7 +782,6 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
       mac,
     )
 
-  // Only on a request in hand, and only a question the page can show.
   expect((await ask(question)).status).toBe(404)
   await poll()
   await host('ack', { event: id, state: 'received' })
@@ -847,18 +790,15 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   expect((await ask({ ...question, detail: 'x'.repeat(12_001) })).status).toBe(400)
   expect((await ask({ ...question, detail: 'echo hi \u202e; rm -rf ~' })).status).toBe(400)
 
-  // The board alone says how many answers came before it, for the list of boards' tally.
   expect((await ask({ ...question, after: 3 })).status).toBe(400)
   expect((await ask(question)).status).toBe(200)
   const [shown] = (await (await pad('chat')).json()).items
   expect(shown.question).toEqual({ ...question, after: 0 })
 
-  // Only the person's own devices allow it: a page elsewhere may not.
   const elsewhere = await choose(1, question_key, false)
   expect(elsewhere.status).toBe(403)
   expect((await elsewhere.json()).code).toBe('unpaired')
 
-  // Chosen once: the same choice again is the same, another is refused, as is a wrong key.
   expect((await choose(1, '0190a0b0-0000-4000-8000-000000000009')).status).toBe(404)
   expect((await choose(2)).status).toBe(409)
   expect((await choose(1)).status).toBe(200)
@@ -867,7 +807,6 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   const [chosen] = (await (await pad('chat')).json()).items
   expect(chosen.question.chosen).toBe(1)
 
-  // The answer ends the request, and its question goes with the work.
   await host('ack', { event: id, state: 'updated', message: 'Cleaned.' })
   const [answered] = (await (await pad('chat')).json()).items
   expect(answered).not.toHaveProperty('question')
@@ -875,8 +814,6 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   registry.close()
 })
 
-// An agent shut down leaves its answers to check: the Issues board's last answer stayed on Home's
-// To check however often it was ticked, as every tick on a board with no agent was refused.
 test('an answer is ticked after the board’s last agent has gone', async () => {
   const { pad, host, poll, board, registry, session, env } = await linked()
   const words = { kind: 'sketch_notify', request_id: request_id(4), include_sketch: false }
@@ -889,7 +826,6 @@ test('an answer is ticked after the board’s last agent has gone', async () => 
   registry.change_members(key, session, null, 'initial', revision)
   expect(registry.members(session)).toEqual([])
 
-  // Sending still needs an agent; ticking what was answered does not.
   expect((await pad('event/v2', { ...words, request_id: request_id(5), text: 'More' })).status)
     .toBe(403)
   expect((await pad('event/check', { id, checked: true })).status).toBe(200)
@@ -908,7 +844,6 @@ test('an answer’s title is kept apart from its words; its tick is shared, undo
   expect((await poll()).events).toMatchObject([{ id }])
   expect((await ack('received')).status).toBe(200)
 
-  // Not yet answered, it cannot be ticked.
   expect((await check({ id, checked: true })).status).toBe(409)
 
   const answer = 'Title: Green header\n\nThe header is green now.'
@@ -920,10 +855,8 @@ test('an answer’s title is kept apart from its words; its tick is shared, undo
   const [item] = (await (await pad('chat')).json()).items
   expect(item.reply).toBe('The header is green now.')
 
-  // The host's retry of the same answer is the same answer.
   expect((await ack('updated', answer)).status).toBe(200)
 
-  // Refused without change: no tick, a tick that is no tick, more fields, an unknown request.
   const journal = env.disk_board(session).read('events.state')
 
   for (const body of [{ id }, { id, checked: 'yes' }, { id, checked: true, also: 1 }]) {
@@ -945,15 +878,12 @@ test('an answer’s title is kept apart from its words; its tick is shared, undo
   expect(board.events.latest()).not.toHaveProperty('checked_at_ms')
   expect((await check({ id, checked: true })).status).toBe(200)
 
-  // Kept as it is when the journal is read again.
   registry.close()
   const reopened = BoardEvents.open(env.disk_board(session))
   const kept = { id, title: 'Green header', checked_at_ms: env.time.now_ms() }
   expect(reopened.latest()).toMatchObject(kept)
 })
 
-// An agent that tells the person things while it works: each is kept with when, and an answer
-// that repeats them, as a bridge that keeps all its agent wrote gives it, keeps only what is new.
 test('what an agent says while it works is kept apart from its answer, with when', () => {
   const disk = new SimulatedDisk()
   const working = (n: number) => ({
@@ -975,7 +905,6 @@ test('what an agent says while it works is kept apart from its answer, with when
   const said = (id: string, words: string, now_ms: number) =>
     events.ack(id, 'working', undefined, at(now_ms), undefined, undefined, undefined, words)
 
-  // Told with its title, as the first of an answer is: the title waits for the answer.
   said(saved[0]!.id, 'Title: Names fixed\n\nTests pass. Merging once green.', 10)
   said(saved[0]!.id, 'Merged.', 20)
   const joined = 'Title: Names fixed\n\nTests pass. Merging once green.\n\nMerged.\n\nGate passed.'
@@ -988,20 +917,17 @@ test('what an agent says while it works is kept apart from its answer, with when
     ],
   })
 
-  // An answer that does not repeat what was said is the answer whole.
   said(saved[1]!.id, 'Looking.', 11)
   expect(events.ack(saved[1]!.id, 'updated', 'Found it.', at(31))).toMatchObject({
     message: 'Found it.',
     said: [{ at_ms: 11, text: 'Looking.' }],
   })
 
-  // An answer that is only what was said: the last said is the answer.
   said(saved[2]!.id, 'Done.', 12)
   const only = events.ack(saved[2]!.id, 'updated', 'Done.', at(32))
   expect(only).toMatchObject({ message: 'Done.' })
   expect((only as { said?: unknown }).said).toBeUndefined()
 
-  // Said with an answer, or before the request is at work, it is refused.
   expect(said(saved[0]!.id, 'Late.', 40)).toBe('transition')
   const reopened = BoardEvents.open(disk)
   expect(chat_item(reopened.chat().events[0]!).said).toHaveLength(2)

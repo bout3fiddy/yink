@@ -1,7 +1,3 @@
-// A line of two channels, both ends' own stream machines on it: found by a review, a full line
-// was dropped whole when an opening on one channel was heard before the end, on the other, that
-// had made room for it.
-
 import { expect, test } from 'bun:test'
 import { Lanes, type Lane } from '../shared/line_lanes'
 import { streams_max } from '../shared/relay_frames'
@@ -19,7 +15,6 @@ function line() {
       if (a.kind === 'line') wire[page_lanes.sent(a.bytes, true)].push(a.bytes)
     }
   }
-  // What one channel holds arrives, in its order: why the computer left the line, if it did.
   const arrive = (lane: Lane): string[] => {
     const left: string[] = []
     for (const bytes of wire[lane].splice(0)) {
@@ -70,8 +65,6 @@ test('a full line: a request given up, a connection opened in its place, heard f
 })
 
 test('however far out of step, the computer never hears more than twice what a page opens', () => {
-  // Every stream the first channel carries ended and replaced by connections on the second,
-  // and the second heard whole before the first says a word of it.
   const { page, computer, send, arrive } = line()
   const ids: number[] = []
   for (let i = 0; i < streams_max; i++) {
@@ -94,13 +87,11 @@ test('a page that opens more than its own bound is still cut off', () => {
   const page = new VisitorCore()
   let left: string[] = []
   for (let round = 0; round < 3 && left.length === 0; round++) {
-    // A page that does not keep to its bound: each round a new one's worth, none ended.
     const hostile = round === 0 ? page : new VisitorCore()
     for (let i = 0; i < streams_max && left.length === 0; i++) {
       const opened = hostile.live(`/sync?${round}`, [])!
       for (const a of opened.actions) {
         if (a.kind !== 'line') continue
-        // Each round's ids made its own, as a page that counts on would.
         const bytes = a.bytes.slice()
         new DataView(bytes.buffer).setUint32(1, round * 1000 + i + 1)
         left = computer.from_handshake(bytes).flatMap((b) => (b.kind === 'leave' ? [b.reason] : []))

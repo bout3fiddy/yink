@@ -1,6 +1,3 @@
-// The page comes to the front, on this device only. One this device has never looked at shows
-// its whole drawing.
-
 import type { Editor, TLPageId } from 'tldraw'
 import { assert } from '../shared/assert'
 import { camera_fit } from './surface_fit'

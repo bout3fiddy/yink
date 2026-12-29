@@ -1,9 +1,3 @@
-// Domain-agnostic client store for live SQLite canvas feeds:
-// - Generic per-viewer local state (Record<string, string>) in tldraw atoms
-// - One change stream per feed referenced on the current page (feed_stream.ts)
-// - Microtask-batched read-only SQL queries + localStorage offline cache
-// - Generic camera navigation router + back stack over Yink's camera_glide
-
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
 import { atom, Box, react, useValue, Vec, type Editor, type TLShape } from 'tldraw'
 import {
@@ -40,8 +34,6 @@ type ActiveQuery = {
   readonly params: Readonly<Record<string, SqlValue>>
 }
 
-// Which state of a feed an answer is of. The count starts again with the computer's program, so
-// alone it could name two states.
 type FeedMark = {
   readonly epoch: string
   readonly rev: number
@@ -57,7 +49,6 @@ const mark_same = (a: FeedMark | undefined, b: FeedMark | undefined) =>
 
 const cache_prefix = feed_cache_prefix
 
-// A browser gives an address about five million characters, and drafts and marks come first.
 const caches_chars_max = 1024 * 1024
 
 const retry_ms_first = 2_000
@@ -114,7 +105,6 @@ function write_cache(session: string, results: ReadonlyMap<string, FeedQueryResu
     if (text.length + others > caches_chars_max) feeds_drop(() => localStorage, key)
     localStorage.setItem(key, text)
   } catch {
-    // Ignore storage quota limits.
   }
 }
 
@@ -126,8 +116,6 @@ function stable_key(feed: string, sql: string, params: Readonly<Record<string, S
   return `${feed}::${sql}::${sorted}`
 }
 
-// Extracts only the `:param` names referenced in `sql` so a query re-runs ONLY when a param it
-// actually uses changes (and never when an unrelated state key changes!).
 export function sql_param_names(sql: string): readonly string[] {
   const found = new Set<string>()
   let i = 0
@@ -180,7 +168,6 @@ export class DataFeedStore {
   private stop_editor_watch: (() => void) | null = null
   private readonly streams = new Map<string, () => void>()
   private readonly mounted = new Map<string, { q: ActiveQuery; count: number }>()
-  // The newest state heard of each feed, and the one each query's answer is of.
   private readonly newest = new Map<string, FeedMark>()
   private readonly fetched = new Map<string, FeedMark>()
   private readonly failed = atom<ReadonlyMap<string, FeedQueryResult>>(
@@ -391,13 +378,10 @@ export class DataFeedStore {
     return feed_follow(name, (ping) => {
       if (this.disposed) return
       this.newest.set(name, mark_of(ping))
-      // Also when nothing changed: what could not be asked while the way was lost is asked now.
       this.schedule_flush(name)
     })
   }
 
-  // Whether a query's answer is of the newest state heard of its feed and is not a failure that
-  // may clear by itself.
   private current(feed: string, key: string): boolean {
     const fetched = this.fetched.get(key)
     const result = this.results.get().get(key)
@@ -537,8 +521,6 @@ export class DataFeedStore {
           if (key) found.set(key, { result, mark })
         }
       }
-      // Another batch may have answered since this one was asked: add to what is there now, but
-      // for what it answered of a newer state.
       const next_results = new Map(this.results.get())
       const newest = this.newest.get(feed)
       for (const [key, { result, mark }] of found) {
@@ -554,7 +536,6 @@ export class DataFeedStore {
       write_cache(this.session, next_results)
       this.request_answered(feed)
     } catch {
-      // Offline: keep cached query results visible.
       this.failed_request(feed)
     }
   }
@@ -604,7 +585,6 @@ export function FeedProblem(props: { result: FeedQueryResult | null | undefined 
   ) : null
 }
 
-// React hook for any widget/bound shape to subscribe to one read-only SQLite query.
 export function use_feed_query(
   store: DataFeedStore | null,
   feed: string | null,

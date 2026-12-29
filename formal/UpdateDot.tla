@@ -1,8 +1,5 @@
 ----------------------------- MODULE UpdateDot -----------------------------
 EXTENDS Naturals, FiniteSets
-\* The list can outlive a board. Each turn either hides the dot, keeps a
-\* completed answer for this Mac or replaces the pending read. Two views on
-\* Home need one answer. A cancelled read can still call back on a later visit.
 CONSTANTS KeepOld, BothAsk, AcceptLate
 VARIABLES visit, views, pending, late, settled, stale
 vars == <<visit, views, pending, late, settled, stale>>

@@ -1,13 +1,3 @@
-// The listener's ear for talk while sketching (`shared/take.ts`). While a person talks and
-// draws, the board holds each phrase's sound as it comes. With the agent's own transcriber,
-// the listener asks the board for something to hear, runs the transcriber on it, and tells
-// the board the words: the phrase so far, about once a second, and then the whole of it. The
-// person reads the words on their canvas as they speak. Nothing here calls a model but the
-// program the agent named.
-//
-// A request that is a take then reaches the agent with its phrases written into the line, so
-// the agent wakes to what was said and the shapes drawn with it.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -20,8 +10,6 @@ import { api_request } from './board_client'
 import { staged_open, type Hearer } from './listen_ear'
 import { binding_headers } from './whiteboard_scope'
 
-// The board holds a question for a few seconds; a board that cannot be asked is asked again
-// after this long, and one that does not know of takes, seldom.
 const retry_ms = 1000
 const ask_timeout_ms = 20_000
 const unknown_retry_ms = 30_000
@@ -51,7 +39,6 @@ const rested = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', done, { once: true })
   })
 
-// Something to hear, nothing yet, or a board that could not be asked (after how long to ask).
 async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
   let reply: Response
 
@@ -84,9 +71,6 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
   return { take, phrase, pieces, whole, type, bytes } satisfies Heard
 }
 
-// Runs the transcriber on one phrase's sound, in a private file named for the phrase. The name
-// says whether it is the whole of it, so a transcriber may be quick while the person speaks
-// and take its time over the words that are kept.
 async function heard_words(sound: Heard, session: string, hearer: Hearer): Promise<string> {
   assert(sound.bytes.length > 0, 'there is sound to hear')
   const directory = staged_open(`board-take-${session}`)
@@ -101,7 +85,6 @@ async function heard_words(sound: Heard, session: string, hearer: Hearer): Promi
   }
 }
 
-// Hears takes for as long as the listener is connected. It ends when `signal` does.
 export async function takes_hear(
   binding: Binding,
   port: number,
@@ -122,10 +105,6 @@ export async function takes_hear(
       continue
     }
 
-    // Whatever the transcriber made of it is told, even nothing: the board then offers the
-    // phrase again only when there is more of it. Words for the sound so far never settle a
-    // phrase, though another listener was given it whole meanwhile. A local failure to stage
-    // or hear it is no word at all: the phrase stays to be offered again.
     let words: string
 
     try {
@@ -144,13 +123,8 @@ export async function takes_hear(
   }
 }
 
-// A take as a line carries it: its phrases, and when some had to be left out, how many and
-// the command that reads them all.
 type Carried = { id: string; phrases: unknown[]; phrases_omitted?: number; read_with?: string }
 
-// The line with its takes written in, inside one frame. Where they do not all fit, phrases
-// are left out from the end of the longest take until they do, and each take cut short says
-// how many are missing and how to read them. The request itself always goes out.
 export function takes_fitted(request: object, takes: readonly Carried[], bytes_max: number) {
   assert(takes.length >= 1, 'there is a take to write in')
   const carried = takes.map((take) => ({ ...take, phrases: [...take.phrases] }))
@@ -159,7 +133,6 @@ export function takes_fitted(request: object, takes: readonly Carried[], bytes_m
     return `${JSON.stringify({ ...request, take: carried[0], ...several })}\n`
   }
 
-  // A line that names several carries the first twice: once as `take`, for readers of that.
   while (Buffer.byteLength(line()) > bytes_max) {
     const longest = carried.reduce((most, take) =>
       take.phrases.length > most.phrases.length ? take : most,
@@ -176,8 +149,6 @@ export function takes_fitted(request: object, takes: readonly Carried[], bytes_m
   return line()
 }
 
-// A request line with its takes written in, when its words name any the board still keeps.
-// Any other line is returned as it came.
 export async function take_inlined(
   line: string,
   binding: Binding,
@@ -194,7 +165,6 @@ export async function take_inlined(
 
     if (read.kind !== 'answer' || read.status !== 200 || read.body.id !== id) continue
 
-    // The shapes are saved with whiteboard-take: a line stays small enough to read at a glance.
     const { shapes: _shapes, ...take } = read.body
     takes.push(take as Carried)
   }

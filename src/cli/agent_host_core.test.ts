@@ -1,6 +1,3 @@
-// The host between a board and Claude Code, driven with Claude's own lines as it prints them
-// over stream-json with --replay-user-messages: a message is echoed when a turn takes it in.
-
 import { expect, test } from 'bun:test'
 import { tasks_line } from '../shared/agent_helpers'
 import type { Who } from '../shared/board_news'
@@ -121,8 +118,6 @@ test('a request is taken, worked in steps and answered, each by its own id', () 
   expect(core.holding()).toEqual([])
 })
 
-// A receipt lost on the way leaves the request queued, and a reconnect sends it again: only the
-// receipt goes again, as nothing else can move a queued request, and the work is not run twice.
 test('a queued request sent again is received again, not worked again', () => {
   const { core, written, acks } = host()
   const request = { id: id(1), state: 'queued', text: 'Run the tests' }
@@ -131,8 +126,6 @@ test('a queued request sent again is received again, not worked again', () => {
   expect(acks(core.request({ ...request, state: 'received' }))).toEqual([])
 })
 
-// A bridge tells what its agent wrote to the person mid-turn; Claude's own words between steps
-// are private, and stay off the board.
 test('what an agent tells the person mid-turn goes to its request as said, apart', () => {
   const { core, written } = host()
   const [message] = written(core.request({ id: id(1), state: 'queued', text: 'Fix it' }))
@@ -204,7 +197,6 @@ test('another agent asking mid-turn waits for its own turn; the person keeps the
   ])
   expect(core.holding()).toEqual([])
 
-  // A held request the person stops is never handed over.
   const [again] = written(core.request({ id: id(4), state: 'queued', text: 'A' }))
   core.claude(replay(again.uuid))
   core.request({ id: id(5), state: 'queued', text: 'B', ...thistle })
@@ -213,7 +205,6 @@ test('another agent asking mid-turn waits for its own turn; the person keeps the
   expect(core.busy()).toBe(false)
 })
 
-// Turns' Isolated: a guest the person let in is another sender, and waits for its own turn.
 test('a guest mid-turn waits for its own turn; the person keeps theirs', () => {
   const { core, written } = host()
   const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Tidy the board' }))
@@ -227,8 +218,6 @@ test('a guest mid-turn waits for its own turn; the person keeps theirs', () => {
   expect(core.in_hand()).toEqual([id(2)])
 })
 
-// Turns' OneAnswer: an answer lost on the way leaves the request working on the board, which
-// sends it again. The answer goes again, and the work is not run twice.
 test('a request sent again after its answer went unheard is answered again, not run again', () => {
   const { core, written } = host()
   const request = { id: id(1), state: 'queued', text: 'Run the tests' }
@@ -238,14 +227,12 @@ test('a request sent again after its answer went unheard is answered again, not 
   expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
   expect(core.busy()).toBe(false)
 
-  // Refused or failed on the board, it is not taken: sent again, it is answered again.
   const ack = answer as Extract<HostAction, { kind: 'ack' }>
   core.heard(ack, 500)
   expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
   core.heard(ack, 409)
   expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
 
-  // Its receipt lost too, it is queued still: the receipt goes before the answer.
   expect(core.request(request)).toEqual([{ kind: 'ack', id: id(1), state: 'received' }, answer!])
 })
 
@@ -258,7 +245,6 @@ const step_begun = (step: string, parent_tool_use_id: string | null = null) => (
   message: { content: [{ type: 'tool_use', id: step, name: 'Read', input: { file_path: step } }] },
 })
 
-// Turns' Pausing: another agent's work waits for the person, never the other way round.
 test('the person’s message pauses an agent’s work between steps; it goes on after', () => {
   const { core, written, acks } = host()
   const thistle = { asked_by: 'Thistle' }
@@ -266,7 +252,6 @@ test('the person’s message pauses an agent’s work between steps; it goes on 
   core.claude(replay(asked.uuid))
   core.request({ id: id(2), state: 'queued', text: 'Ready?', asked_by: 'Sorrel' })
 
-  // Two steps at once, one with a helper's own inside it: none is cut short.
   core.claude(step_begun('a'))
   core.claude(step_begun('b'))
   core.claude(step_begun('inner', 'b'))
@@ -279,7 +264,6 @@ test('the person’s message pauses an agent’s work between steps; it goes on 
   expect(interrupt.request.subtype).toBe('interrupt')
   expect(more).toEqual([])
 
-  // A second message of the person's while it is pausing goes with the first, and asks no more.
   expect(written(core.request({ id: id(4), state: 'queued', text: 'Status?' }))).toEqual([])
   const paused = core.claude(result('', 'error_during_execution'))
   expect(acks(paused)).toEqual([
@@ -292,7 +276,6 @@ test('the person’s message pauses an agent’s work between steps; it goes on 
   ])
   for (const line of theirs) core.claude(replay(line.uuid))
 
-  // Thistle's goes on next, before Sorrel's, told that it had begun, and is answered once.
   const [again, none] = written(core.claude(result('Hi.')))
   expect(none).toBeUndefined()
   expect(again.message.content[0].text).toContain('Split?')
@@ -339,7 +322,6 @@ test('stopped while pausing, neither the work nor the person’s message comes b
   expect(core.claude(result('Hi.'))).toHaveLength(1)
   expect(core.busy()).toBe(false)
 
-  // The person takes their own message back: the paused work goes on at once.
   const [more] = written(core.request({ id: id(3), state: 'queued', text: 'More?', ...thistle }))
   core.claude(replay(more.uuid))
   core.request({ id: id(4), state: 'queued', text: 'Wait' })
@@ -348,7 +330,6 @@ test('stopped while pausing, neither the work nor the person’s message comes b
   expect(back.message.content[0].text).toContain('More?')
 })
 
-// An interrupt ends the agent's helpers, but not the commands it left running.
 test('work is not paused while a helper of the agent’s is at work', () => {
   const { core, written } = host()
   const thistle = { asked_by: 'Thistle' }
@@ -363,14 +344,12 @@ test('work is not paused while a helper of the agent’s is at work', () => {
   expect(written(core.claude(left))[0].request.subtype).toBe('interrupt')
 })
 
-// agy stops only by ending, so its turn on another agent's question is left to end.
 test('an agent that cannot be paused has the person wait for its turn, says why, and next', () => {
   const { core, written } = host(false)
   const thistle = { asked_by: 'Thistle', asked_from: 'f53bef65e9000013' }
   const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
   core.claude(replay(asked.uuid))
 
-  // Another agent's question waits for the turn saying nothing; the person's says whose.
   const sorrel = { asked_by: 'Sorrel' }
   expect(core.request({ id: id(2), state: 'queued', text: 'Ready?', ...sorrel })).toEqual([
     { kind: 'ack', id: id(2), state: 'received' },
@@ -379,7 +358,6 @@ test('an agent that cannot be paused has the person wait for its turn, says why,
     { kind: 'ack', id: id(3), state: 'received', message: 'Answering Thistle first.' },
   ])
 
-  // At the turn's end the person's message is handed over before Sorrel's, which came first.
   const [next] = written(core.claude(result('Yes, split it.')))
   expect(next.message.content[0].text).toContain('Hello?')
   expect(core.claude(replay(next.uuid))).toEqual([
@@ -395,8 +373,6 @@ test('no agent carries on a turn: each request waits for its own, after the pers
   const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Which?', ...birch }))
   core.claude(replay(asked.uuid))
 
-  // Birch asks again before the person does: written into the turn, a question Claude had not
-  // taken by its end would run a turn of its own ahead of the person's. It waits instead.
   expect(core.request({ id: id(2), state: 'queued', text: 'And?', ...birch })).toEqual([
     { kind: 'ack', id: id(2), state: 'received' },
   ])
@@ -405,7 +381,6 @@ test('no agent carries on a turn: each request waits for its own, after the pers
   ])
   core.request({ id: id(4), state: 'queued', text: 'Hello?' })
 
-  // The person's comes next; then Birch's, one turn each.
   const [person] = written(core.claude(result('That one.')))
   expect(person.message.content[0].text).toContain('Hello?')
   core.claude(replay(person.uuid))
@@ -427,7 +402,6 @@ test('a drawing given back is the person’s work, in a turn of its own, its ans
   expect(core.holding()).toEqual([])
   expect(core.in_hand()).toEqual([])
 
-  // Taken, worked in steps and answered: nothing goes to the board but the words, said.
   expect(core.claude(replay(own.uuid))).toEqual([])
   const step = tool('Bash', { command: 'yink whiteboard-edit', description: 'Draw' })
   expect(core.claude(step)).toEqual([])
@@ -436,7 +410,6 @@ test('a drawing given back is the person’s work, in a turn of its own, its ans
   ])
   expect(core.busy()).toBe(false)
 
-  // The person's message steers it, and the answer goes under theirs alone.
   const [again] = written(core.own(back))
   core.claude(replay(again.uuid))
   const [steer] = written(core.request({ id: id(1), state: 'queued', text: 'Make it blue' }))
@@ -448,7 +421,6 @@ test('a drawing given back is the person’s work, in a turn of its own, its ans
     },
   ])
 
-  // While another agent's question is in hand it waits, and goes before another agent's.
   const thistle = { asked_by: 'Thistle' }
   const [asked] = written(core.request({ id: id(2), state: 'queued', text: 'Split?', ...thistle }))
   core.claude(replay(asked.uuid))
@@ -554,25 +526,18 @@ test('a listener that stops is started again unless the agent was ended on the b
     reason,
     ran_ms,
   })
-  // Ended on the board, its board gone, or the boards' data deleted: the agent's work is over.
   expect(relisten_after(gone(1, 'binding_rejected'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'invalid_binding'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'generation_changed'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'board_gone'), 0)).toBeNull()
-  // A long outage can end a listener many times without ending the host's work.
   expect(relisten_after(gone(1, 'daemon_gone'), 0)).toBe(relisten_ms_first)
   expect(relisten_after(gone(1, 'daemon_gone'), relisten_ms_first)).toBe(2 * relisten_ms_first)
 
-  // A frame its code could not read, a board upgraded under it, a crash: listen again. So for
-  // a listener stopped by a signal, which exits 0: all eleven agents on this Mac were ended when
-  // their listeners were sent SIGTERM while clearing a cache under their transcribers.
   expect(relisten_after(gone(1, 'invalid_frame'), 0)).toBe(relisten_ms_first)
   expect(relisten_after(gone(1, 'upgrade_required'), 0)).toBe(relisten_ms_first)
   expect(relisten_after(gone(null, ''), 0)).toBe(relisten_ms_first)
   expect(relisten_after(gone(0, ''), 0)).toBe(relisten_ms_first)
 
-  // One that keeps stopping is started less and less often, and never less than once a minute;
-  // one that ran a good while starts the count again.
   let waited = 0
 
   for (let stops = 0; stops < 12; stops++) waited = relisten_after(gone(1, 'retry', 10), waited)!
@@ -612,7 +577,6 @@ test("the board is told after a request's words, and names on other boards befor
     told.push(JSON.parse((write as { line: string }).line).message.content[0].text)
   }
 
-  // The words stay the second paragraph, as a program reading the request expects them.
   expect(told[0]!.split('\n\n')[1]).toBe('words 1')
   expect(told[0]!.endsWith('\n\nThe board now: two pages.')).toBe(true)
   expect(told[1]).not.toContain('The board now')
@@ -655,7 +619,6 @@ test('Claude mid-turn text beside a tool is said, and heartbeats update the acti
     { kind: 'ack', id: id(1), state: 'working', message: 'Check CI' },
   ])
 
-  // Bridges that already set `line` on tool_use emit their own `said`, so don't duplicate.
   const bridged = core.claude({
     type: 'assistant',
     message: {
@@ -667,7 +630,6 @@ test('Claude mid-turn text beside a tool is said, and heartbeats update the acti
   })
   expect(bridged).toEqual([{ kind: 'ack', id: id(1), state: 'working', message: 'Running tests' }])
 
-  // Periodic heartbeats report live child work and deduplicate identical lines.
   expect(core.heartbeat('Waiting on gate, 3 min')).toEqual([
     { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 3 min' },
   ])
@@ -676,7 +638,6 @@ test('Claude mid-turn text beside a tool is said, and heartbeats update the acti
     { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 4 min' },
   ])
 
-  // Ending the turn drops both step and progress deduplication state so maps stay bounded.
   expect(core.claude(result('CI passed.'))).toMatchObject([{ kind: 'ack', id: id(1) }])
   const state = core as unknown as { said: Map<string, string>; spoken: Map<string, string> }
   expect(state.said.size).toBe(0)
@@ -684,7 +645,6 @@ test('Claude mid-turn text beside a tool is said, and heartbeats update the acti
 })
 
 test('a program stopped from outside comes back, and one that cannot stay up is let go', () => {
-  // On 2026-12-23 one agent's pkill ended five others that had worked for hours.
   expect(returns_after(0, 5 * 3600_000)).toBe(1)
   expect(returns_after(returns_max, return_ms_short)).toBe(1)
 
@@ -938,8 +898,6 @@ test('a stop older than the turn saves the work in hand from the interrupt', () 
   expect(core.holding()).toEqual([])
   expect(core.busy()).toBe(false)
 
-  // The board delivers the stop late: after the turn it was made in has ended, the
-  // stopped message is still echoed into the next turn, and the work in hand is saved.
   const [later] = written(core.request({ id: id(4), state: 'queued', text: 'Later' }))
   core.claude(replay(later.uuid))
   const [fifth] = written(core.request({ id: id(5), state: 'queued', text: 'Five' }))

@@ -1,7 +1,3 @@
-// The microphone held still records sound alone: it ends as the finger lifts and waits to be sent,
-// even where messages otherwise go by themselves, and the agent is told it is not speech. With
-// the flag off, a held press is the tap it always was. Flicked left: voice_flick.e2e.ts.
-
 import { expect, test } from './journey'
 import { chat_open, read_event } from './whiteboard_board'
 import { finger_hold } from './finger'
@@ -43,11 +39,9 @@ test('held, the microphone records sound alone and waits for Send', async ({
     await finger_hold(ipad, record, 2500)
     await expect(ipad.locator('.chat__mine')).toHaveCount(0)
 
-    // The lift ended it: the microphone is shut and the sound waits above the field.
     await expect(take).toBeVisible()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
 
-    // Nothing of the recorder is left over the field, nor over Send.
     await expect(ipad.locator('.chat__voice')).toHaveCount(0)
     await expect(ipad.locator('.chat__pill')).toHaveCSS('opacity', '0')
     await say(ipad, false)

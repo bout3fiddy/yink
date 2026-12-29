@@ -1,13 +1,9 @@
-// The hash must ignore everything that is not the drawing (record order, key order) and
-// notice everything that is.
-
 import { expect, test } from 'bun:test'
 import { document_hash, shapes_count, type DocumentRecord } from './document_hash'
 import { page_hashes } from './page_shots'
 
 const page = { id: 'page:page', typeName: 'page', name: 'Page 1' }
 const shape = { id: 'shape:a', typeName: 'shape', x: 1, y: 2, props: { w: 3, colour: 'black' } }
-// Test records carry fields beyond the two every record has.
 const hash = (records: object[]) => document_hash(records as DocumentRecord[])
 
 test('record order does not change the hash', () => {

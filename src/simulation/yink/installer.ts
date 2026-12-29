@@ -1,8 +1,3 @@
-// What the install line (site/install) does to a computer that has Yink: it fetches a release,
-// stops the board, points `current` to the new one, starts the board and waits for its answer, and
-// puts the one before back when anything of that fails. It is a program like any other: it is
-// slow, it may be stopped at any moment, and the disk may refuse it.
-
 import type fs from 'node:fs'
 import path from 'node:path'
 import { Gone, type Program } from '../outside/program'
@@ -11,11 +6,8 @@ import {
   port, release_files, runtime_file, settings_of, version_in, type Packs,
 } from './install'
 
-// The system's own keeper of the board, launchd.
 export type Service = {
-  // Stops the board and lets it be.
   stop(): void
-  // Runs it now, and again whenever it ends badly.
   start(): void
   running(): boolean
 }
@@ -25,7 +17,6 @@ export const downloads = 'https://github.com/bout3fiddy/yink/releases'
 const placing = '.staging'
 const install_site = 'yink.app/install'
 const up_seconds_max = 60
-// Told to stop, a program has as long before launchd ends it.
 const stop_seconds_max = 20
 
 export function installer_stand(packs: Packs, service: Service): Stand {
@@ -33,7 +24,6 @@ export function installer_stand(packs: Packs, service: Service): Stand {
     live: (program) => {
       const { argv } = program.options
       const script = argv[1] === '-c' ? argv[2]! : program.computer.files.text(argv[1] ?? '')
-      // The shell says that what it was given is no script.
       if (script !== null && /^\s*(<|x+$)/.test(script)) return program.exit(2)
       if (script === null || !(script === install_script || script.includes(install_site))) {
         throw program.not_simulated(`a script for /bin/sh: ${script?.slice(0, 80)}`)
@@ -50,10 +40,7 @@ export function installer_stand(packs: Packs, service: Service): Stand {
 class Installer {
   private readonly files: typeof fs
   private readonly home: string
-  // What is put back when the rest fails, once the board was stopped: where `current` led to, or
-  // null when there was none.
   private restored: { readonly link: string | null } | null = null
-  // The release it places, which says whose it is until all is done.
   private stage: string | null = null
 
   constructor(
@@ -62,7 +49,6 @@ class Installer {
     private readonly service: Service,
   ) {
     this.files = program.fs.api as unknown as typeof fs
-    // An older release names its own folder.
     const { YINK_HOME = '' } = program.options.env
     this.home = YINK_HOME.replace(/\/releases\/[^/]+$/, '')
   }
@@ -81,7 +67,6 @@ class Installer {
     }
   }
 
-  // Whoever clears away from now on may take what it placed, but for the one in use.
   private placed_all(): void {
     if (this.stage === null) return
     this.files.rmSync(`${this.home}/${this.stage}/${placing}`, { force: true })
@@ -126,7 +111,6 @@ class Installer {
     this.say('Yink is ready.')
   }
 
-  // One that lay there may have lost some of its files.
   private whole(stage: string): void {
     const parts = [['lib/yink.mjs', 'command'], ['dist/index.html', 'page']] as const
     for (const [file, name] of parts) {
@@ -143,7 +127,6 @@ class Installer {
     }
   }
 
-  // A release that lies in the folder itself is copied to one of its own.
   private flat_kept(): string {
     const number = version_in(this.program.computer, this.home)
     if (number === null) throw new Error('There is no Yink to update.')
@@ -158,9 +141,6 @@ class Installer {
     return (await answer.text()).trim()
   }
 
-  // Unpacks a release beside those there are. The real one does not ask for its files to be on the
-  // disk before it goes on, so after a power cut within half a minute Yink may not start again.
-  // That is known, and would end many runs here, so this one asks.
   private placed(number: string): string {
     const stage = this.files.mkdtempSync(`${this.home}/releases/${number}.`)
     for (const [name, contents, mode] of release_files(this.packs, number)) {
@@ -186,7 +166,6 @@ class Installer {
     for (const name of ['dist', 'tools', 'package.json']) {
       this.files.rmSync(`${this.home}/${name}`, { recursive: true, force: true })
     }
-    // Another update may have switched since, or may still be placing its own.
     const live = this.link()
     for (const name of this.files.readdirSync(`${this.home}/releases`)) {
       const one = `releases/${name}`
@@ -209,7 +188,6 @@ class Installer {
     await this.command('stop').catch(() => {})
   }
 
-  // What a command of the release that is there now says.
   private command(...args: string[]): Promise<string> {
     const { computer, options: { env } } = this.program
     const entry = `${this.home}/${this.link() === null ? '' : 'current/'}lib/yink.mjs`

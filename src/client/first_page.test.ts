@@ -17,7 +17,6 @@ for (const role of ['stage', 'draw', 'guest'] as const) {
         const page = (id: typeof first, index: string) =>
           PageRecordType.create({ id, index: index as IndexKey, name: 'Page' })
         store.put([page(last, 'a2'), page(first, 'a1')])
-        // The pinned sync client runs this hook on every initial connection.
         ;(store as unknown as { ensureStoreIsUsable(): void }).ensureStoreIsUsable()
         const current = () => store.get(TLINSTANCE_ID)!.currentPageId
         expect(current()).toBe(first)
@@ -31,7 +30,6 @@ for (const role of ['stage', 'draw', 'guest'] as const) {
         expect(current()).toBe(opening)
         expect(store.getStoreSnapshot('document')).toEqual(before)
 
-        // Reconnecting this store cannot turn back from a manual choice.
         const other = opening === first ? last : first
         store.update(TLINSTANCE_ID, (instance) => ({ ...instance, currentPageId: other }))
         prepare_page(store, role, 'test', storage)

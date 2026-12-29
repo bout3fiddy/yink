@@ -1,11 +1,5 @@
 ------------------------------- MODULE Turns -------------------------------
 EXTENDS Naturals, FiniteSets
-\* Two messages from the person. A distinct sender, an agent asking or a guest
-\* the person let in, must wait: it never steers the person's turn. A steering
-\* message sent before a result can be echoed after it in a different turn.
-\* An answer the board did not hear has the message sent again: it is not run again.
-\* The person never waits for the other sender's work to end: once no step of it
-\* is in hand it is paused, and it goes on after the person's turn.
 CONSTANTS JoinOnSend, StopWaiting, ForgetStop, ForgetAnswered, GuestSteers,
           CutStep, WaitForWork, DropPaused
 VARIABLES phase, group, stopped, interrupt, count, result, unrelated, step, pausing
@@ -24,7 +18,6 @@ Send(i) ==
     /\ phase' = [phase EXCEPT ![i] = "sent"]
     /\ group' = [group EXCEPT ![i] = IF JoinOnSend THEN Head ELSE 0]
     /\ UNCHANGED <<stopped,interrupt,count,result,unrelated,step,pausing>>
-\* The person's message comes while the other sender's work is in hand.
 Wait(i) ==
     /\ phase[i] = "held" /\ Theirs /\ ~GuestSteers
     /\ phase' = [phase EXCEPT ![i] = "waiting"]
@@ -40,7 +33,6 @@ Stop(i) ==
     /\ phase' = [phase EXCEPT ![i] = IF @ \in {"held","waiting"} THEN "done" ELSE @]
     /\ interrupt' = (interrupt \/ i \in InHand \/ (StopWaiting /\ phase[i] = "sent"))
     /\ UNCHANGED <<group,count,result,unrelated,step,pausing>>
-\* The work that was paused is handed over again as soon as nothing of the person's is in hand.
 Finish ==
     /\ InHand # {} /\ phase' = [i \in Ids |-> IF i \in InHand THEN "done" ELSE phase[i]]
     /\ interrupt' = FALSE /\ count' = count + (IF interrupt THEN 0 ELSE 1)
@@ -50,7 +42,6 @@ Finish ==
 Resend(i) == /\ ForgetAnswered /\ phase[i] = "done" /\ i \in result /\ ~Theirs
              /\ phase' = [phase EXCEPT ![i] = "sent"] /\ group' = [group EXCEPT ![i] = 0]
              /\ UNCHANGED <<stopped,interrupt,count,result,unrelated,step,pausing>>
-\* Another sender's message waits for the person's turn to end.
 Other == /\ unrelated = "held" /\ (GuestSteers \/ (InHand = {} /\ At("sent") = {}))
          /\ unrelated' = "sent"
          /\ UNCHANGED <<person,step,pausing>>
@@ -62,7 +53,6 @@ StepBegin == /\ unrelated = "running" /\ ~step /\ ~pausing /\ step' = TRUE
 StepEnd == /\ step /\ step' = FALSE
            /\ pausing' = (pausing \/ (At("waiting") # {} /\ ~WaitForWork))
            /\ UNCHANGED <<person,unrelated>>
-\* What waited is handed over together when the other sender's turn ends, either way.
 Handed == phase' = [i \in Ids |-> IF phase[i] = "waiting" THEN "sent" ELSE phase[i]]
 Paused == /\ pausing /\ pausing' = FALSE /\ step' = FALSE /\ Handed
           /\ unrelated' = IF DropPaused THEN "done"
@@ -75,7 +65,6 @@ Ack == \E i \in Ids: Echo(i)
 Next == Finish \/ Other \/ OtherEcho \/ StepBegin \/ StepEnd \/ Paused \/ Release \/ Ack
         \/ (\E i \in Ids: Send(i) \/ Wait(i) \/ Stop(i) \/ Resend(i))
         \/ (At("done") = Ids /\ UNCHANGED vars)
-\* A step ends and a pause is heard. That the other sender's work ends is not assumed.
 Spec == Init /\ [][Next]_vars /\ WF_vars(Ack) /\ WF_vars(Finish)
         /\ WF_vars(OtherEcho) /\ WF_vars(StepEnd) /\ WF_vars(Paused)
 EchoOnly == /\ \A i \in At("sent") : group[i] = 0

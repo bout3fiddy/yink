@@ -1,18 +1,10 @@
-// A video on the canvas: one the board keeps (`chat_video.ts`), shown by a video shape that
-// names it as asset:<sha256>. A page fetches it from the board's own address, a part at a time
-// as a browser plays a video, and only while the canvas shows it. As with a picture, nothing
-// on a canvas plays bytes from anywhere else, and the board refuses any record that would.
-
 import { assert } from './assert'
 import { board_id_pattern, board_query } from './board_session'
 import { video_bytes_max, video_hash_pattern, type VideoKept } from './chat_video'
 
-// Where a page fetches a video the canvas shows, and where the board's agent asks it shown.
 export const path_canvas_video = '/api/video'
 export const canvas_video_route = 'video/show'
 
-// The containers a canvas plays: those whose picture size the board can read, as every phone,
-// iPad and Mac writes them. A WebM is for an agent to see, not for the canvas.
 export const canvas_video_types = ['video/mp4', 'video/quicktime'] as const
 
 export const canvas_video_edge_max = 16384
@@ -23,7 +15,6 @@ export const canvas_video_asset_id = (hash: string) => `asset:${hash}`
 
 type VideoNamed = { typeName?: unknown; type?: unknown; props?: unknown }
 
-// The video a video shape names, by hash; null when it names none.
 export function canvas_video_hash(record: VideoNamed): string | null {
   assert(typeof record === 'object' && record !== null, 'a shape is a record')
   if (record.type !== 'video') return null
@@ -71,9 +62,6 @@ export function canvas_video_asset(session: string, video: CanvasVideo) {
   }
 }
 
-// Whether an asset record a page or an agent offers is the board's own for a video it keeps.
-// Its size is the one field the file does not fix for the board without reading it again: it
-// says only how large the video first shows, so any proper size is taken as it is.
 export function canvas_video_asset_proper(
   record: unknown,
   session: string,
@@ -110,9 +98,6 @@ export function canvas_video_asset_proper(
   )
 }
 
-// Why a video shape may not be on this board, or null. `shown` says whether the canvas holds
-// the board's own record of the video it names. `partial` is an update, which keeps the video
-// it had when it names none.
 export function canvas_video_shape_problem(
   shape: { props?: unknown; id?: unknown },
   shown: (hash: string) => boolean,
@@ -136,10 +121,6 @@ export function canvas_video_shape_problem(
   return null
 }
 
-// The size of the picture in an MP4 or QuickTime file, from the header of its first track
-// that has one, turned as the file says to show it; or null. `read` gives the bytes from an
-// offset, as many as it has up to the length asked. Only box headers and the movie box are
-// read, never the media.
 export async function mp4_picture_size(
   read: (from: number, length: number) => Promise<Uint8Array>,
   bytes: number,
@@ -172,7 +153,6 @@ const mp4_movie_bytes_max = 64 * 1024 * 1024
 
 type Box = { type: string; size: number; head: number }
 
-// The box at `at`: its type, its whole size and the size of its header, within `room`.
 function box_read(data: Uint8Array, at: number, room: number): Box | null {
   assert(Number.isInteger(at) && at >= 0, 'a box is read from a place in its bytes')
   assert(room >= 0, 'a box is read within what is left')
@@ -200,7 +180,6 @@ function box_read(data: Uint8Array, at: number, room: number): Box | null {
   return { type, size, head }
 }
 
-// The first track header in the movie box with a picture to it.
 function movie_size(movie: Uint8Array, from: number, to: number) {
   assert(from >= 0 && from <= to && to <= movie.length, 'a movie is read within its box')
 
@@ -257,7 +236,6 @@ function header_size(movie: Uint8Array, from: number, box: Box) {
 
   if (!edge_valid(width) || !edge_valid(height)) return null
 
-  // A phone held upright films on its side and says so here: a quarter turn swaps the sides.
   const turned = view.getInt32(matrix_at) === 0 && view.getInt32(matrix_at + 4) !== 0
   assert(edge_valid(width) && edge_valid(height), 'a picture has proper sides')
   return turned ? { width: height, height: width } : { width, height }

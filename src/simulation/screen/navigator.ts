@@ -1,5 +1,3 @@
-// What a page asks of the browser and the device it runs on.
-
 import { container_make } from './container'
 import type { PageWindow } from './dom'
 import type { Page } from './page'

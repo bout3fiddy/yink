@@ -1,8 +1,5 @@
 ------------------------------- MODULE Gate -------------------------------
 EXTENDS Naturals
-\* Two independent journey files stand for any two parts of the Linux suite.
-\* A verified main base is required to narrow a push. An identical commit can
-\* have both a green branch run and a red main run.
 CONSTANTS TrustMissing, DropSecond, SkipUI, AcceptBranch, IgnoreFailure, TrustLocal,
           AbortOnNotice, ForgetNotice
 VARIABLES source, changes, verified, selected, remaining, failed, green, released, noticed
@@ -28,8 +25,6 @@ Schedule == /\ selected = {}
             /\ selected' = Plan /\ remaining' = Plan
             /\ UNCHANGED <<source, changes, verified, failed, green, released, noticed>>
 
-\* A test fails while its job is running. Publishing the location cannot
-\* consume any of the selected work or replace the final process result.
 Notice == /\ remaining \cap Journeys # {} /\ ~noticed
           /\ noticed' = TRUE /\ failed' = TRUE
           /\ remaining' = IF AbortOnNotice THEN {} ELSE remaining

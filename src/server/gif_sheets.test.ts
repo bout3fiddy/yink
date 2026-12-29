@@ -1,6 +1,3 @@
-// The picture an agent is given of a GIF: one frame of it, drawn the same each time, and kept a
-// while under its name.
-
 import { expect, test } from 'bun:test'
 import { crop_bytes_max } from '../shared/chat_crop'
 import { gif_made } from '../shared/gif_fixture'
@@ -24,7 +21,6 @@ test('a GIF is drawn as one frame under its heading, and always as the same pict
   expect(sheet.name).toBe(picture_name(sheet.png))
   const session = 'a'.repeat(16)
   const { width, height, png } = sheet
-  // It goes the way of any picture a page sends.
   expect(crop_decode({ session, width, height, png }, session)).not.toBeNull()
 
   const pixels = png_decode(Buffer.from(png, 'base64'))!
@@ -33,7 +29,6 @@ test('a GIF is drawn as one frame under its heading, and always as the same pict
   for (const [x, y] of corners) {
     expect(colour_at(pixels, frame.x + x, frame.y + y)).toEqual([0, 0, 255])
   }
-  // What it is stands over it, in dark on white.
   const dark = Array.from({ length: frame.y * width }, (_, at) => pixels.rgba[4 * at]!)
     .filter((value) => value < 60)
   expect(dark.length).toBeGreaterThan(300)
@@ -76,7 +71,6 @@ test('one GIF is made once for all who wait, and again when it was not', async (
   }
   const chosen = sheets.giphy('cat1', make)
   const sent = sheets.giphy('cat1', make)
-  // The device that chose it went away in the middle: the message still goes.
   first.resolve(null)
   expect(await chosen).toBeNull()
   expect(await sent).toMatchObject({ png: 'second' })

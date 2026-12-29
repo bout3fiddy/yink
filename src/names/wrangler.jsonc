@@ -1,6 +1,3 @@
-// names.yink.app: computer identity and handshake registry (worker.ts), a Worker of its
-// own beside the landing page's. Holds only its KV namespace; no DNS token or secrets.
-// Deploy: wrangler deploy -c src/names/wrangler.jsonc
 {
   "name": "tldraw-sync-names",
   "main": "worker.ts",

@@ -1,7 +1,3 @@
-// A registry of board sessions on simulated disks, for tests and simulations: one disk for the
-// data directory, one more for each board opened, and ids from a counter so that every run
-// makes the same ids in the same order.
-
 import { assert } from '../shared/assert'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import type { Time } from '../shared/time'
@@ -14,7 +10,6 @@ export type SimulatedRegistryEnvironment = RegistryEnvironment & {
   readonly disks: Map<string, SimulatedDisk>
 }
 
-// Disks survive a restart: open the registry again on the same environment.
 export function registry_environment_simulated(
   time: Time,
   disk: SimulatedDisk = new SimulatedDisk(),

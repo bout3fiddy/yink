@@ -1,4 +1,3 @@
-// Shared process harness for CLI integration tests against temporary storage.
 import { expect } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -17,7 +16,6 @@ export async function cli(directory: string, ...args: string[]) {
   return cli_from(process.cwd(), directory, ...args)
 }
 
-// The command run from a folder, as an agent runs it, with paths given from there.
 export async function cli_from(cwd: string, directory: string, ...args: string[]) {
   const child = Bun.spawn([process.execPath, entry, ...args], {
     cwd,
@@ -25,7 +23,6 @@ export async function cli_from(cwd: string, directory: string, ...args: string[]
       ...process.env,
       BOARD_DATA_DIR: directory,
       TMPDIR: directory,
-      // No agents of this computer's: a workflow's run must not start a real one here.
       XDG_CONFIG_HOME: directory,
       PATH: `${directory}:${process.env.PATH}`,
     },
@@ -55,8 +52,6 @@ export function cli_harness() {
 
   const daemon = async () => {
     const dir = directory_create()
-    // Keep the address free of outgoing connections across a real stop and
-    // restart. A later link can otherwise start a different board on another port.
     const port = await disposable_port()
     const run = async (...args: string[]) => (await cli(dir, ...args, '--json')).json
     expect((await run('status')).exit_code).toBe(2)

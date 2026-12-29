@@ -1,7 +1,5 @@
 ----------------------------- MODULE WorkspaceStore -----------------------------
 EXTENDS Naturals
-\* A deleted board shared by the registry, Follow, and Home. Each file has
-\* its own rename point. Warming the caches is optional, even on first boot.
 CONSTANTS SkipCold, PublishFirst, ForgetPending, DropUserWork
 VARIABLES registry, disk, cache, ack, warm, kept
 vars == <<registry, disk, cache, ack, warm, kept>>

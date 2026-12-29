@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
 
-// Blur, the keyboard and leaving the page can all finish the same field. Only the first
-// decision counts. A page keeps its last draft even when the dialog is put away mid-word.
 export function use_name_finish(
   decide: (save: boolean, entered: boolean) => void,
   on_leave: 'keep' | 'discard' = 'discard',

@@ -87,8 +87,6 @@ describe('the board folder', () => {
   })
 })
 
-// An agent kept to its folder can still put a link in the folder's place, and its next start would
-// make the linked folder its own (#190).
 test("a link in the place of a board's folder is never followed", () => {
   const home = temporary()
   const outside = temporary()
@@ -102,7 +100,6 @@ test("a link in the place of a board's folder is never followed", () => {
   expect(fs.readdirSync(outside)).toEqual([])
 })
 
-// The same inside the folder, while the host goes on writing there (#202).
 test('a link inside the folder never takes what the host writes out of it', () => {
   const home = temporary()
   const outside = temporary()
@@ -111,7 +108,6 @@ test('a link inside the folder never takes what the host writes out of it', () =
   const brief = path.join(folder, 'brief.md')
   const write = () => note_write(folder, 'Plan', 'What the plan is.')
 
-  // In the place of pages/: refused, until the next start makes the folder again.
   fs.rmSync(pages, { recursive: true })
   fs.symlinkSync(outside, pages)
   expect(write).toThrow('is a link')
@@ -119,7 +115,6 @@ test('a link inside the folder never takes what the host writes out of it', () =
   write()
   expect(note_read(folder, 'Plan')).toBe('What the plan is.')
 
-  // Under the name a file has while it is written, and in the place of one not there yet.
   fs.symlinkSync(path.join(outside, 'brief'), `${brief}.${process.pid}.tmp`)
   board_write(folder, brief, 'The board now.')
   expect(fs.readFileSync(brief, 'utf8')).toBe('The board now.')
@@ -127,7 +122,6 @@ test('a link inside the folder never takes what the host writes out of it', () =
   fs.symlinkSync(path.join(outside, 'claude'), path.join(folder, 'CLAUDE.md'))
   expect(() => folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')).toThrow('EEXIST')
 
-  // In the folder's own place, after the agent has started.
   fs.renameSync(folder, `${folder} away`)
   fs.mkdirSync(path.join(outside, 'pages'))
   fs.symlinkSync(outside, folder)
@@ -136,7 +130,6 @@ test('a link inside the folder never takes what the host writes out of it', () =
   expect(fs.readdirSync(outside, { recursive: true })).toEqual(['pages'])
 })
 
-// An agent quick enough to swap the folder after it is checked changes nothing either (#207).
 test.each(['', 'pages'])('a link put at "%s" as a note is written is not followed', (at) => {
   const home = temporary()
   const outside = temporary()

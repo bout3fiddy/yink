@@ -1,7 +1,3 @@
-// Pictures of a drawing, or of a part of it, for an agent that wants to see it. Yink asks a page
-// that is open on the computer itself, and such a page makes them. Nothing here paints: a page
-// gives a picture of its own for each request, by which it is known again.
-
 import { document_hash } from '../../../shared/document_hash'
 import {
   area_valid, render_margin_units, render_scale, render_settle_ms_max, render_shapes_listed_max,
@@ -33,12 +29,9 @@ function made_of(world: World): Picture[] {
   return made
 }
 
-// The page's side (`src/client/stage_render.ts`).
-
 const number_of = (value: unknown, otherwise: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : otherwise
 
-// The page a shape is on, and about where it is drawn there.
 function placed(records: ReadonlyMap<string, RecordLike>, shape: RecordLike) {
   let [x, y] = [number_of(shape.x, 0), number_of(shape.y, 0)]
   let at = shape
@@ -104,8 +97,6 @@ async function picture_make(world: World, pen: Pen, asked: RenderRequest) {
   return { bytes, answer }
 }
 
-// A page on the computer itself is asked, over its live connection, and answers with a request of
-// its own.
 export function pictures_made_by(world: World, pen: Pen): void {
   const { browser } = pen
   pen.window.page.board_render_heard = (board: string, data: unknown) => {
@@ -125,11 +116,8 @@ export function pictures_made_by(world: World, pen: Pen): void {
   }
 }
 
-// The agent's side.
-
 type Asking = { readonly args: string[]; readonly right: boolean }
 
-// What it asks to see: some shapes it read of, or a part of a page.
 function asking_some(world: World, prng: Prng, pen: Pen | null): Asking {
   const records = [...pen?.records().values() ?? []]
   const shapes = records.filter((one) => one.typeName === 'shape')
@@ -139,7 +127,6 @@ function asking_some(world: World, prng: Prng, pen: Pen | null): Asking {
     const area = [prng.between(-400, 400), prng.between(-400, 400), prng.between(1, 3000),
       prng.between(1, 3000)].join(',')
     const page = pages.length > 0 && prng.chance(0.5) ? ['--page', pick(prng, pages)] : []
-    // Nothing need be there.
     return { args: [`--area=${area}`, ...page], right: false }
   }
   const from = prng.below(shapes.length)
@@ -151,7 +138,6 @@ function asking_some(world: World, prng: Prng, pen: Pen | null): Asking {
   return { args: ['--shapes', ids.join(',')], right }
 }
 
-// The picture it was given is one a page of this board made.
 function picture_judged(world: World, agent: Agent, out: string): void {
   const said = printed_json(out)
   const data = (said?.data ?? said) as { path?: unknown } | null
@@ -160,7 +146,6 @@ function picture_judged(world: World, agent: Agent, out: string): void {
   const bytes = node == null ? null : Buffer.from(node.bytes())
   const made = made_of(world).filter(({ board }) => board === agent.board)
   if (bytes !== null && made.some((one) => bytes.equals(one.bytes))) return
-  // Nobody but a page of its own gives the board one.
   const text = bytes?.toString('base64') ?? ' '
   if (world.asked.some(({ path, body }) => path.startsWith('/api/render?') &&
     path.includes(agent.board) && body !== null && Buffer.from(body).includes(text))) return
@@ -191,15 +176,12 @@ const looked: Step = {
     world.note(`an agent looks at ${board}: ${child.printed.out.slice(0, 120)}`)
     const { code } = child.ending!
     if (code === 0) picture_judged(world, agent, child.printed.out)
-    // The page may have been closed, or what it asked for erased, while it was asked.
     if (!world.calm || !right || !here?.settled || !well() || agent.ended_ms !== null) return
     world.works('look at a drawing, as an agent', { ok: code === 0, status: code ?? 0,
       text: `${args.join(' ').slice(0, 300)}\n${child.printed.out.slice(0, 600)}` })
   },
 }
 
-// A page Yink opens on the computer by itself, because it needs one there. It closes itself when
-// nothing was asked of it for a while (`src/client/stage_lent.ts`).
 export function pages_opened(world: World): void {
   const lend = async (board: string) => {
     const pen = await pen_open(world, world.stage, board)

@@ -1,9 +1,3 @@
-// Whether this page has the board, as its people should be told. A connection that drops and
-// is back within a moment (a tab brought forward again, a Wi-Fi roam) was never lost to the
-// person: nothing they did failed, and a notice shown for it only flashes. So the page says
-// it is offline once the connection has stayed down for a moment, and says it is online
-// again at once.
-
 import { useEffect, useState } from 'react'
 
 export const offline_settle_ms = 1200

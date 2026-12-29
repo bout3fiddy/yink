@@ -1,7 +1,5 @@
 ----------------------------- MODULE Contacts -----------------------------
 EXTENDS Naturals
-\* Touch-only device, then a Pencil is remembered. Explore contacts
-\* interrupted by pinch, blur or release over a different control.
 CONSTANTS InkOnPinch, Sticky, ForgetPen
 VARIABLES pencil, tool, owner, focus, strokes, everPen
 vars == <<pencil,tool,owner,focus,strokes,everPen>>

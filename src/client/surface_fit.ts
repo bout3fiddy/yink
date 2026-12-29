@@ -1,24 +1,13 @@
-// Bringing something into view on the one canvas, in one glide (`view_glide.ts`). Only a
-// person's explicit action moves the draw page's camera: a new revision never does.
-
 import { Box, Vec, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { camera_glide } from './view_glide'
 
-// Total space kept clear around what is brought into view, across both sides of an axis: room
-// for the instruments at the edges.
 export const fit_inset_px = 160
 
-// Something small is not blown up past its own size, unless it is to fill the screen.
 const fit_zoom_max = 1
 
-// tldraw's own furthest zoom. A board can hold shapes far further apart than a screen shows
-// at that zoom, so a fit may go further out, never further than the fit itself needs.
 const zoom_floor_tldraw = 0.05
 
-// tldraw reads the canvas's size up to 200 ms after it changes, as when the chat closes or the
-// window turns. A fit planned for the old size, then carried out at the new one, scales the
-// box by the change in width and cuts it. So the size is read now, before anything is planned.
 export function camera_fit(editor: Editor, box: Box, filled = false): void {
   if (![box.x, box.y, box.w, box.h].every(Number.isFinite)) return
   assert(box.w >= 0 && box.h >= 0, 'a box has a size')
@@ -34,8 +23,6 @@ export function camera_fit(editor: Editor, box: Box, filled = false): void {
 
   if (zoom_needed < steps[0]!) editor.setCameraOptions({ zoomSteps: [zoom_needed, ...steps] })
 
-  // The camera tldraw's own fit would give, centred on the box: within the zoom steps, which
-  // now reach as far out as the fit needs, and no nearer than the box's own size unless filled.
   const zooms = editor.getCameraOptions().zoomSteps
   const base = editor.getBaseZoom()
   const zoom = Math.min(

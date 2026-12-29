@@ -1,12 +1,8 @@
-// Numbered markers over the canvas, such as an agent's pinned notes: where each sits. Pure.
-
 import { assert } from '../shared/assert'
 
 export type Point = { readonly x: number; readonly y: number }
 export type Size = { readonly w: number; readonly h: number }
 
-// Walks from wanted along dir (+1 down, -1 up) by step until a non-overlapping whole slot
-// inside [0, max_y] is found, or null if none fits.
 function slot_find(
   column: readonly number[],
   wanted: number,
@@ -29,10 +25,6 @@ function slot_find(
   return null
 }
 
-// Where markers sit, given the corner each belongs at, in the order given. A marker is kept
-// whole inside the pane, and one that would lie on an earlier marker steps down past it (or
-// up when no room remains below), so every marker can be read and pressed. Null for a corner
-// too far outside the pane to show, or when no whole slot remains in its column.
 export function markers_place(
   corners: readonly (Point | null)[],
   marker_px: number,
@@ -69,7 +61,6 @@ export function markers_place(
       if (other !== null && Math.abs(other.x - x) < marker_px) column.push(other.y)
     }
 
-    // Prefer a gapped slot below then above; if none fits, accept a tight non-overlapping slot.
     const y =
       slot_find(column, wanted, max_y, marker_px, step, 1) ??
       slot_find(column, wanted, max_y, marker_px, step, -1) ??

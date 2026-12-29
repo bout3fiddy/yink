@@ -1,7 +1,3 @@
-// A film in a page: brought by the browser's own network, never by the way the page has made to its
-// computer, and played by the clock. It has no pictures to show, only their size and its length.
-// The classes are shared by all windows, so this is done once.
-
 import { film_read, type Film } from '../pen/files'
 import type { DomModule } from './dom'
 import type { Page } from './page'
@@ -12,10 +8,8 @@ type Playing = {
   film: Film | null
   wrong: { code: number; message: string } | null
   at_s: number
-  // When it went on from `at_s`, while it plays.
   since_ms: number | null
   ended: boolean
-  // Its last word of how far it is, so that one that was stopped says nothing more.
   turn: number
   waits: ((ok: boolean) => void)[]
   frames: Map<number, (now: number, info: { mediaTime: number }) => void>
@@ -49,7 +43,6 @@ function tell(element: Any, ...names: string[]): void {
   })
 }
 
-// From the beginning, as when it gets another address or is told to load again.
 function load(element: Any): void {
   const page = page_of(element)
   const src = element.getAttribute('src') ?? ''
@@ -72,7 +65,6 @@ function load(element: Any): void {
   })
 }
 
-// Goes on until its end, and says every quarter of a second how far it is.
 function go_on(element: Any, turn: number): void {
   const page = page_of(element)
   const playing = of(element)
@@ -98,7 +90,6 @@ async function play(element: Any): Promise<void> {
   const page = page_of(element)
   const playing = of(element)
   if (page === null || playing.since_ms !== null) return
-  // With sound, only once somebody pressed something there.
   if (!page.touched && !element.muted && !element.hasAttribute('muted')) {
     throw refused('NotAllowedError', 'The request is not allowed by the user agent.')
   }

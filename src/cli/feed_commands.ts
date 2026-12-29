@@ -1,10 +1,3 @@
-// Read-only SQLite data feed commands for agents and external CLIs:
-//   yink feed-list
-//   yink feed-schema --feed <name> [--sample <n>]
-//   yink feed-query --feed <name> (--sql <select> | --file <path>) [--params <json>]
-//   yink feed-query --edit <edit.json> [--scene <scene.json>] [--sample <n>] [--params <json>]
-//   yink feed-path --feed <name>
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { feed_dir_ensure } from '../runtime/feed_fs'
@@ -216,7 +209,6 @@ export function feed_list(): Outcome {
         tables: list_tables_brief(full),
       })
     } catch {
-      // Skip unreadable file.
     }
   }
 

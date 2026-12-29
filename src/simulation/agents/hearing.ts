@@ -1,8 +1,3 @@
-// The person's own program that turns recordings into words, as `yink whiteboard-listen
-// --transcriber` starts it: with one recording as its argument, or with one after another on its
-// input. It is quick or slow, hears nothing, prints what is no words, or ends in the middle. What
-// it was given and what it printed is kept, to be compared with what the board tells.
-
 import { createHash } from 'node:crypto'
 import { pick, pick_weighted } from '../outside/chance'
 import type { Program } from '../outside/program'
@@ -13,11 +8,9 @@ import { lines_read } from './wire'
 export const transcriber_file = '/usr/local/bin/hears'
 
 export type Hearing = {
-  // The recording: the name of its file, and what was in it.
   readonly file: string
   readonly sound: string
   readonly program: Program
-  // What it printed for it, once it did.
   words: string | null
   at_ms: number
 }
@@ -37,7 +30,6 @@ const ways: readonly (readonly [Way, number])[] = [
   ['well', 80], ['slow', 6], ['nothing', 5], ['odd', 4], ['ends', 3], ['hangs', 2],
 ]
 
-// Within what is printed there may be anything; a line's end comes after it.
 const odd_words: readonly ((words: string) => Buffer)[] = [
   (words) => Buffer.from(`${words}\0\x07\x1b[1m!`),
   (words) => Buffer.concat([Buffer.from(words), Buffer.from([0xff, 0xc3])]),
@@ -46,14 +38,12 @@ const odd_words: readonly ((words: string) => Buffer)[] = [
   (words) => Buffer.from(`${words} ${'and so on '.repeat(9000)}`),
 ]
 
-// What a recording of a page holds is the words that were said into it.
 function said_in(world: World, bytes: Uint8Array, random: Prng): string {
   const marks = world.marks.in(Buffer.from(bytes).toString('latin1'))
   const words = marks.length === 0 ? ['draw a box and'] : marks.map(({ word }) => word)
   return `${words.join(' ')} ${random.below(1000)}`
 }
 
-// Null when it is gone, as whoever wrote it down has ended meanwhile.
 function recording(world: World, program: Program, file: string): Uint8Array | null {
   try {
     const { node } = world.mac.files.find(file, program.uid, 'look')

@@ -1,19 +1,10 @@
-// Copies of a board's pictures at the widths pages draw them (`shared/board_picture.ts`),
-// made on a thread of their own. A board of screenshots asks for dozens at once as it opens,
-// and each takes tens of milliseconds to make: on the board's own thread that would hold up
-// every stroke while they were made. A copy is kept once made, up to a bound in bytes, and a
-// copy asked for again while it is being made waits for the same one.
-
 import { Worker } from 'node:worker_threads'
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
 
-// Kept copies, newest use last; the oldest go first past this many bytes.
 export const copies_kept_bytes_max = 48 * 1024 * 1024
-// Copies being made or waiting to be. Past this, a page is told to ask again.
 export const copies_making_max = 256
 
-// The copy, or why there is none: the picture cannot be read, or too many are being made.
 export type Copy = Uint8Array | 'unreadable' | 'busy'
 
 export type PictureJob = {
@@ -38,7 +29,6 @@ export class PictureCopies {
 
   constructor(private readonly binary?: string) {}
 
-  // A cached copy and a job in flight both take precedence over the queue limit.
   private lookup(key: string) {
     assert(this.making.size <= copies_making_max, 'the pending queue stays bounded')
     const kept = this.kept.get(key)
@@ -114,9 +104,6 @@ export class PictureCopies {
     assert(this.kept_bytes <= copies_kept_bytes_max, 'kept copies are bounded in bytes')
   }
 
-  // The thread, started when first needed. It keeps the process alive only while a copy is
-  // waited for. When it fails, every copy it was making fails with it, and the next copy
-  // starts a new one.
   private thread_ready(): Worker {
     if (this.thread !== null) return this.thread
 

@@ -1,5 +1,3 @@
-//! Pipe frames use a one-byte kind and four big-endian length bytes. Both endpoints
-//! select the data unit at startup. Browser messages always use the original parts.
 use super::state::{Event, Lane};
 use bytes::{Bytes, BytesMut};
 use std::io::{self, ErrorKind, Read, Write};
@@ -141,7 +139,6 @@ impl Line {
     }
 }
 
-// One channel send at a time. A failure drops the suffix without sending it.
 pub struct Parts {
     mark: bool,
     body: Bytes,

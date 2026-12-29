@@ -1,10 +1,6 @@
-// A canvas nobody sees: it takes every stroke, and answers what must be answered. Its picture is
-// a plain image of its size.
-
 import { png_of } from '../agents/picture'
 import type { PageWindow } from './dom'
 
-// The smallest PNG there is: one clear dot.
 const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAC' +
   'hwGA60e6kgAAAABJRU5E' +
   'rkJggg=='
@@ -12,11 +8,9 @@ export const dot_bytes = Uint8Array.from(Buffer.from(dot, 'base64'))
 
 const nothing = () => {}
 
-// What a browser holds in one canvas at most, and what is not worth making here.
 const side_max = 4096
 type Sized = { readonly width: number; readonly height: number }
 
-// Made once for each size. The bytes are only read.
 const plain = new Map<string, Uint8Array>()
 function picture_of({ width, height }: Sized): Uint8Array | null {
   const [w, h] = [Math.floor(width), Math.floor(height)]
@@ -64,13 +58,10 @@ export function canvas_fill_in(
     if (!contexts.has(this)) contexts.set(this, context_make(this))
     return contexts.get(this)
   }
-  // One for each page: Yink's page puts its own way of making a file in it
-  // (src/client/hidden_frames.ts), and other pages would have that too.
   class HTMLCanvasElement extends window.HTMLCanvasElement {}
   Object.assign(window, { HTMLCanvasElement })
   Object.assign(HTMLCanvasElement.prototype, {
     getContext,
-    // A canvas of no size has no picture.
     toBlob(this: Sized, done: (made: Blob | null) => void, type = 'image/png') {
       const bytes = picture_of(this)
       later(() => done(bytes === null ? null : blob(bytes, type)))
@@ -81,7 +72,6 @@ export function canvas_fill_in(
         : `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`
     },
   })
-  // As Safari's: there, with a two-dimensional context.
   const OffscreenCanvas = class OffscreenCanvas {
     constructor(public width: number, public height: number) {}
     getContext(kind: string) {

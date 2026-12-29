@@ -1,7 +1,3 @@
-// The `/api/starts` route, behind the flag `starts`: GET reads how the agents started from an
-// offer do, held with `?since=<version>` until that changes; POST is the person's press. Only
-// the person's own devices come here: an agent offers, and never starts one itself.
-
 import { assert, AssertionError } from '../shared/assert'
 import { start_ask_valid, starts_body_bytes_max } from '../shared/starts'
 import type { BoardRegistry } from './board_registry'

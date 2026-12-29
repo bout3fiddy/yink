@@ -1,7 +1,3 @@
-// The chat as it is read. Goal: each request is shown once, with its answer under it; what this
-// device alone holds is shown until the board shows it; only answers are news. Method: build
-// the thread from board items and local requests as a page would, at each step.
-
 import { expect, test } from "bun:test";
 import type { AskedItem, ChatItem } from "../shared/board_chat";
 import type { Send } from "./chat_delivery";
@@ -26,7 +22,6 @@ const item = (n: number, change: Partial<ChatItem> = {}): ChatItem => ({
   ...change,
 });
 
-// The count on the Chat button, as a page with one mark for the whole board works it out.
 const unread_count = (
   items: readonly ChatItem[] | null,
   seq: number | null,
@@ -62,13 +57,11 @@ test("an unsent request shows once, and gives way to the board once the board ha
     detail: "No confirmation.",
   });
 
-  // The board turns out to hold it: it is shown as the board's, once, and never as local.
   const held = thread_entries(
     [item(1), item(2, { state: "received" })],
     [local(2, "sending")],
     0,
   );
-  // An agent has taken it, so the place its answer will take is already under it.
   const place = `${item(2).id}:answer`;
   expect(held.map((entry) => entry.key)).toEqual([
     item(1).id,
@@ -83,7 +76,6 @@ test("an unsent request shows once, and gives way to the board once the board ha
     unread: false,
   });
 
-  // Confirmed but not yet served: shown with its receipt, and not as this device's alone.
   const confirmed = thread_entries([item(1)], [local(2, "queued")], 0);
   expect(confirmed[1]).toMatchObject({ state: "queued", local: false });
 });
@@ -117,7 +109,6 @@ test("an answer is shown under its own request, and only new answers are unread"
     failed: false,
   });
 
-  // Work in hand has its place under its request: what the agent is doing, and no words yet.
   expect(entries[3]).toMatchObject({ writing: true, at_work: true, text: "" });
   expect(entries[3]).toMatchObject({
     status: "Reading the sketch",
@@ -134,7 +125,6 @@ test("an answer is shown under its own request, and only new answers are unread"
   expect(unread_count(items, null)).toBe(0);
   expect(unread_count(null, 0)).toBe(0);
 
-  // Moving from queued to working is the agent's business, not news.
   expect(unread_count([item(4, { state: "working" })], 0)).toBe(0);
   expect(thread_working(items)).toMatchObject({
     id: item(2).id,
@@ -142,8 +132,6 @@ test("an answer is shown under its own request, and only new answers are unread"
   });
 });
 
-// Regression: two requests received, the earlier then worked on. The foot showed the later
-// one's bare receipt and hid what the agent said it was doing.
 test("the foot shows work in hand over a later request only received", () => {
   const working = item(1, { state: "working", status: "Reading the sketch" });
   const received = item(2, { state: "received" });
@@ -199,8 +187,6 @@ test("a retired request shows the board’s line under it, and no answer", () =>
   });
 });
 
-// A member's answer is placed by its number among the answers, and one still being written
-// has none: it must stay under its request, not rise to the top of the thread.
 test("an answer being written by a member stays under its request", () => {
   const claim = { id: "m-aaaaaaaaaaaaaaaa-1", label: "claude-main" };
   const items = [
@@ -227,8 +213,6 @@ test("an answer being written by a member stays under its request", () => {
   });
 });
 
-// A recording is being heard from when an agent takes it until it says what it heard or
-// begins the work. The words then stay with the message, whatever becomes of the request.
 test("a recording is heard once, and its words stay under it", () => {
   const said = { voiced: 3.4, text: null };
   const [taken] = thread_entries(
@@ -262,9 +246,6 @@ test("a recording is heard once, and its words stay under it", () => {
   });
 });
 
-// One agent asking another is shown in the asker's conversation and copied into the asked
-// agent's, after the request it
-// was answering and before its answer to it, and is never news: the asker's answer is.
 test("what one agent asked another sits in both agents’ lanes, never news", () => {
   const code = { id: "m-aaaaaaaaaaaaaaaa-1", label: "Code" };
   const builder = { id: "m-aaaaaaaaaaaaaaaa-2", label: "Builder" };
@@ -311,7 +292,6 @@ test("what one agent asked another sits in both agents’ lanes, never news", ()
   ).toHaveLength(1);
   expect(unread_total(entries, reads)).toBe(1);
 
-  // Still waiting: no answer and no time for one.
   const waiting = {
     ...asked,
     state: "received" as const,
@@ -327,8 +307,6 @@ test("what one agent asked another sits in both agents’ lanes, never news", ()
   expect(open[2]).toMatchObject({ type: "asked", lane: "Builder" });
 });
 
-// Asked by an agent of another board, the question is in the conversation of the
-// agent asked here: the asker has none on this board.
 test("a question from another board sits in the asked agent’s lane, naming that board", () => {
   const builder = { id: "m-aaaaaaaaaaaaaaaa-2", label: "Builder" };
   const agents = [{ id: "m-aaaaaaaaaaaaaaaa-1", label: "Code" }, builder];

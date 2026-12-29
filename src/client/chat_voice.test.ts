@@ -623,7 +623,6 @@ test('saving sound alone in one chat leaves no Stop recording in another', async
     expect(voice!.phase).toBe('idle')
     expect(voice!.raw).toBe(false)
   } finally {
-    // A save left unfinished would hold the page for every test after this one.
     await act(async () => { saving.reject(new VoiceError('Not kept.')); await Bun.sleep(0) })
     await act(async () => { voice?.discard(); root.unmount() })
     for (const [key, prior] of saved) prior

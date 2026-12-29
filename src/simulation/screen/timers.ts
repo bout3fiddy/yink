@@ -1,5 +1,3 @@
-// A page's timers, which stop when the system stops the page and go on when it does.
-
 import type { Clock, Job } from '../outside/clock'
 import type { Program } from '../outside/program'
 
@@ -12,7 +10,6 @@ type Timer = {
 }
 
 const ms_max = 2 ** 31 - 1
-// How often timers run in a page that has long been out of sight.
 export const slow_ms = 60_000
 const lasting_ms = 10 * 60_000
 
@@ -27,7 +24,6 @@ export class Timers {
   set(run: Timer['run'], wait: unknown, repeats: boolean, args: unknown[]): number {
     this.program.check()
     const asked = Number(wait)
-    // A wait longer than a browser can count is over at once.
     const ms = asked >= 1 && asked <= ms_max ? Math.trunc(asked) : 1
     const id = ++this.count
     const due_ms = this.clock.elapsed_ms() + ms
@@ -60,20 +56,16 @@ export class Timers {
     this.all.delete(Number(id))
   }
 
-  // How many stay: those that repeat, or run once but much later. The others are gone by themselves
-  // soon, such as the end of the time given to each request.
   lasting(): number {
     const late_ms = this.clock.elapsed_ms() + lasting_ms
     return [...this.all.values()]
       .filter(({ every_ms, due_ms }) => every_ms !== null || due_ms > late_ms).length
   }
 
-  // How many run again and again.
   repeating(): number {
     return [...this.all.values()].filter(({ every_ms }) => every_ms !== null).length
   }
 
-  // The timers that wait now, most frequent first, by the text of what they run.
   told(): string {
     const counts = new Map<string, number>()
     for (const { run, every_ms } of this.all.values()) {

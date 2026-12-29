@@ -1,6 +1,3 @@
-// The person's list of what is to be done: written, changed, ticked, moved between projects and
-// deleted on several devices at once, while agents add to it.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import type { Json } from '../../world/effects'
@@ -33,7 +30,6 @@ export const todos_row: Row = {
     ({ id, place: '', text: `${title} ${note}` })),
 }
 
-// Those the person wrote or took up. What an agent only suggests goes by itself after a week.
 const taken = new WeakMap<World, Set<unknown>>()
 const taken_of = (world: World): Set<unknown> => {
   const all = taken.get(world) ?? new Set()
@@ -41,7 +37,6 @@ const taken_of = (world: World): Set<unknown> => {
   return all
 }
 
-// Which one a key stands for. Another added with it may write that one, also when nobody hears so.
 const keyed = new WeakMap<World, Map<unknown, unknown>>()
 const keyed_of = (world: World): Map<unknown, unknown> => {
   const all = keyed.get(world) ?? new Map()
@@ -49,7 +44,6 @@ const keyed_of = (world: World): Map<unknown, unknown> => {
   return all
 }
 
-// As Yink keeps words of several lines, and a day.
 const note_kept = (note: unknown) => typeof note !== 'string' ? null
   : note.replace(/\r\n?/g, '\n').trim() || null
 const day_kept = (day: unknown) => day === '' ? null : day
@@ -79,7 +73,6 @@ function sets(world: World, { by, json }: Asked): Left[] {
   })
 }
 
-// One added with the key of one that is there is that one, with what was left out kept.
 function makes(world: World, asked: Asked, answer: Json): Left[] {
   const { action, title, note, due_date, key } = asked.json
   const item = answer.item as Todo | undefined

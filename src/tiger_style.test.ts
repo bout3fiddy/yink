@@ -1,7 +1,3 @@
-// The mechanical parts of TigerStyle, enforced: a limit on line length, a limit on function
-// length, snake_case file names, and a floor on assertion density where the invariants live.
-// What cannot be checked by a machine (naming, comments that say why) is left to review.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,8 +5,6 @@ import ts from 'typescript'
 import { files_checked, line_columns_max, lines_long } from './dev/format'
 
 const function_lines_max = 70
-// TigerStyle asks for two assertions per function on average. The server and shared code hold
-// the system's invariants, so that is where the density is measured.
 const assertions_per_function_min = 2
 
 const root = path.resolve(import.meta.dir)
@@ -22,7 +16,6 @@ function source_parse(file: string): ts.SourceFile {
   return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
 }
 
-// Visits every node without recursion: an explicit stack, bounded by the size of the file.
 function nodes_visit(source: ts.SourceFile, visit: (node: ts.Node) => void): void {
   const pending: ts.Node[] = [source]
   while (pending.length > 0) {
@@ -64,21 +57,42 @@ test(`no function is longer than ${function_lines_max} lines`, () => {
   expect(long).toEqual([])
 })
 
+function comments_count(source: ts.SourceFile): number {
+  const found = new Set<number>()
+  const pending: ts.Node[] = [source]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.kind === ts.SyntaxKind.JsxText || ts.isJSDoc(node)) continue
+    const children = node.getChildren(source)
+    pending.push(...children)
+    if (children.length > 0) continue
+    for (const range of [
+      ...(ts.getLeadingCommentRanges(source.text, node.pos) ?? []),
+      ...(ts.getTrailingCommentRanges(source.text, node.end) ?? []),
+    ]) found.add(range.pos)
+  }
+  return found.size
+}
+
+test('the code has no comments', () => {
+  const commented = files.filter((file) =>
+    !file.endsWith('.css') && comments_count(source_parse(file)) > 0)
+  const styled = files.filter((file) => file.endsWith('.css') &&
+    fs.readFileSync(path.join(root, file), 'utf8').includes('/*'))
+  expect([...commented, ...styled]).toEqual([])
+})
+
 test('file names are snake_case', () => {
   const misnamed = files.filter((file) => !/^[a-z0-9_/]+(\.test)?\.(ts|tsx|css)$/.test(file))
   expect(misnamed).toEqual([])
 })
 
-// `bun test` ends without the process's own exit event, so what waits for it is never done: a board
-// a test had paused outlived it, and on a Mac took GitHub's runner with it.
 test('no unit test leaves its clean-up to the end of the process', () => {
   const late = files.filter((file) => file.endsWith('.test.ts') &&
     /process\.(on|once)\('(exit|beforeExit)'/.test(fs.readFileSync(path.join(root, file), 'utf8')))
   expect(late).toEqual([])
 })
 
-// The sync-core tests deliberately exercise overlapping updates. Server writes must
-// decide and commit in one turn, without the wait inside the library's updater.
 test('production server code never calls updateStore', () => {
   const calls: string[] = []
   for (const file of files) {
@@ -122,18 +136,12 @@ test('the server and shared code average two assertions per function', () => {
 type RawPortKind = 'clock' | 'timer' | 'file'
 type PortCounts = Partial<Record<RawPortKind | 'file_use', number>>
 
-// The declared ports: only each port's own capability is allowed raw inside it.
 const port_files: Record<string, readonly RawPortKind[]> = {
   'shared/time.ts': ['clock', 'timer'],
   'server/storage.ts': ['file'],
   'server/approval_journal.ts': ['file'],
 }
 
-// Existing raw clock, timer and file calls outside the ports. This list may only shrink:
-// adding a new raw call or leaving a removed exception listed both fail the gate.
-// The clock-sensitive lease, expiry and ordering paths (http_guest_gate.ts, and clock calls
-// in http.ts, http_agents.ts and server_run.ts) are intentionally omitted so they move onto
-// the passed-in Time port.
 const port_exceptions: Record<string, PortCounts> = {
   'relay/app_publish.ts': { file: 1, file_use: 2 },
   'server/agent_models.ts': { file: 1, file_use: 1 },
@@ -255,8 +263,6 @@ function raw_port_kind(node: ts.Node): RawPortKind | null {
   return null
 }
 
-// Also count calls through an existing import. A new read in an exception file must fail
-// even when it needs no new import.
 function file_bindings(source: ts.SourceFile) {
   const names = new Set<string>()
   for (const node of source.statements) {
@@ -364,14 +370,12 @@ test('raw port gate catches new calls, rejects stale exceptions, and allows port
   expect(raw_port_calls(calls)).toEqual({ file: 1, file_use: 3 })
   const waits = parse('timers.ts', 'AbortSignal.timeout(1); Bun.sleep(1)')
   expect(raw_port_calls(waits)).toEqual({ timer: 2 })
-  // A port file may only use its own capability: raw file I/O in shared/time.ts is rejected.
   const leaked_port = port_findings_collect(
     ['shared/time.ts'],
     (name) => parse(name, 'import fs from "node:fs"; export const x = fs'),
     port_files,
   )
   expect(leaked_port).toEqual({ 'shared/time.ts': { file: 1 } })
-  // Shrinking rule: a listed exception that no longer exists fails equality with found.
   expect(found).not.toEqual({ ...found, 'server/stale.ts': { clock: 1 } })
 })
 

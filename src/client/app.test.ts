@@ -28,24 +28,20 @@ test('an unanswered change of a board is kept and drawn again at the next visit'
   const client = { speculativeChanges: pending }
   sync.tlsync = client
 
-  // The computer has not answered the change: the page is held and, left so, it is kept.
   const leave = hold.strokes_hold!('board:a')
   expect(page_hold.page_held()).toBe(true)
 
-  // Answered: the page goes at once and the board keeps nothing of what arrived.
   client.speculativeChanges = { added: {}, updated: {}, removed: {} }
   expect(page_hold.page_held()).toBe(false)
   leave()
   expect(hold.strokes_held!('board:a')).toEqual([])
 
-  // Left while an existing stroke moved: the newer half of the update is kept with a new one.
   client.speculativeChanges = pending
   const departure = hold.strokes_hold!('board:b')
   departure()
   const records = hold.strokes_held!('board:b')
   expect(records.map((one) => one.id)).toEqual(['shape:added', 'shape:moved'])
 
-  // Drawn again, the board keeps nothing of it more.
   hold.strokes_dropped!('board:b')
   expect(hold.strokes_held!('board:b')).toEqual([])
   sync.tlsync = undefined

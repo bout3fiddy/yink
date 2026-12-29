@@ -1,13 +1,3 @@
-// The listener's spool. Some agent runtimes wake only when a child process exits, so the
-// thing they wait on has to end with every request, while the listener must not: it holds the
-// board's socket and a transcriber whose speech model is loaded. The two are given different
-// lives. A listener that stays writes each request into a private directory as a file, and
-// whiteboard-next is the child that exits: it hands over the oldest request, once.
-//
-// The board still holds every request and its state. The spool records only which requests
-// have been handed to the agent, so a request the board replays is not handed over twice.
-// The waiter reads files alone and needs no socket, so it runs where the network is closed.
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,8 +6,6 @@ import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
 import { file_forced, folder_forced } from './context_files'
 
-// Requests remembered as handed over. Past it the oldest is forgotten, and a replay of one
-// that old and still unfinished is handed over again: delivery is at least once.
 export const spool_taken_max = 1024
 const beat_ms = 1000
 export const spool_stale_ms = 5000
@@ -76,7 +64,6 @@ function file_create(directory: string, file: string, text: string, at_ms: numbe
   }
 }
 
-// Whether a listener is writing here: it touches one file every second while it lives.
 export function spool_listening(directory: string, up_now_ms: number): boolean {
   assert(path.isAbsolute(directory), 'the spool is named whole')
 
@@ -88,8 +75,6 @@ export function spool_listening(directory: string, up_now_ms: number): boolean {
   }
 }
 
-// Take the spool for one listener, and say so until the returned function is called.
-// Null when another listener is writing here.
 export function spool_open(directory: string): (() => void) | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
 
@@ -119,7 +104,6 @@ export function spool_open(directory: string): (() => void) | null {
   }
 }
 
-// Keep one request for the waiter, unless it was handed over already or is waiting now.
 export function spool_put(directory: string, line: string): void {
   const { id, created_at_ms } = JSON.parse(line) as { id: string; created_at_ms: number }
   assert(id_pattern.test(id), 'a delivered request has a checked id')
@@ -128,12 +112,10 @@ export function spool_put(directory: string, line: string): void {
 
   if (fs.existsSync(kept)) return
 
-  // Oldest first by name. A link either makes the whole file appear or changes nothing.
   const name = `${String(created_at_ms).padStart(16, '0')}-${id}.json`
   const file = path.join(ready_of(directory), name)
   file_create(directory, file, line, uptime_ms())
 
-  // A waiter may have taken it between the look above and the link.
   if (fs.existsSync(kept)) fs.rmSync(file, { force: true })
 
   taken_prune(directory)
@@ -215,8 +197,6 @@ function reclaim_lock_acquire(directory: string, lock: string, up_now_ms: number
   return false
 }
 
-// Reclaim a claim whose waiter died or timed out, gated by a per-token lock so two waiters never
-// unlink a newly acquired replacement claim.
 function claim_reclaim(directory: string, id: string, claim: string, up_now_ms: number): boolean {
   const held = claim_inspect(claim)
   if (held === null) return true
@@ -296,9 +276,6 @@ function taken_record(directory: string, kept: string, line: string): void {
 
 export type Taken = { line: string; done: () => void; release: () => void }
 
-// Claim the oldest waiting request. An exclusive file in claims/ is the in-flight claim (reclaimed
-// if its waiter dies); taken/ records only completed hand-overs so a dead waiter never hides a
-// request from future waiters or board replays.
 export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
   fs.mkdirSync(claims_of(directory), { recursive: true, mode: 0o700 })
@@ -337,7 +314,6 @@ export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | 
       throw error
     }
 
-    // A repeated callback must never release the next waiter's claim.
     let phase: 'claimed' | 'handed' | 'released' = 'claimed'
     const finish = (end: 'handed' | 'released') => {
       if (phase !== 'claimed') return
@@ -354,9 +330,6 @@ export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | 
   return null
 }
 
-// One watch on the spool for the whole wait. A watch opened for each turn of the wait is never
-// wholly let go by the runtime, and a waiter left overnight fills the machine's table of open
-// files. Watching is only for speed: where it is not to be had, the short wait finds the file.
 type Watch = { changed: (signal: AbortSignal) => Promise<void>; close: () => void }
 
 function spool_watch(directory: string): Watch {
@@ -370,7 +343,6 @@ function spool_watch(directory: string): Watch {
     watcher = null
   }
 
-  // Until something is written to the spool, the wait runs out, or the waiter is told to stop.
   const changed = (signal: AbortSignal) =>
     new Promise<void>((resolve) => {
       assert(wake === null, 'one wait at a time')
@@ -449,7 +421,6 @@ async function next_wait(directory: string, signal: AbortSignal, watch: Watch) {
       return fail('output_failed')
     }
 
-    // What was waiting is handed over first, even after its listener has gone.
     if (!spool_listening(directory, uptime_ms())) return fail('listener_stopped')
 
     await watch.changed(signal)

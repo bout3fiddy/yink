@@ -1,7 +1,3 @@
-// The small program a release of Yink brings for its own side of a meeting (`native/rtc`): one
-// meeting for each, asked and answered over its input and output in the same frames, and ending at
-// whatever the real one ends at.
-
 import { parts_cut, part_bytes_max, PartsJoiner } from '../../shared/line_parts'
 import type { Lane, Meetings, Peer } from '../outside/meetings'
 import type { Network } from '../outside/network'
@@ -11,7 +7,6 @@ import type { Stand } from '../outside/programs'
 const says = 'yink-rtc-1\n'
 const frame_bytes_max = 5 + 64 * 1024
 const gather_ms_max = 2000
-// How many parts may come by the second channel before the first is open.
 const early_parts_max = 32
 const labels = ['board', 'live']
 
@@ -28,7 +23,6 @@ export function rtc_stand(network: Network): Stand {
 
 class RtcProgram {
   private readonly args: readonly string[]
-  // Whether it joins and cuts the parts of a frame itself.
   private readonly whole: boolean
   private phase: 'new' | 'gathering' | 'active' | 'done' = 'new'
   private bytes: Buffer = Buffer.alloc(0)
@@ -51,7 +45,6 @@ class RtcProgram {
       return program.finish({ code: 0, signal: null, error: null })
     }
     if (mode !== '--network' || program.computer.host.reach === 'down') return this.failed()
-    // Killed, it tells the page nothing.
     program.closing(() => {
       if (this.peer !== null) this.meetings.close(this.peer, false)
     })
@@ -89,7 +82,6 @@ class RtcProgram {
     this.program.output(1, Buffer.concat([head, data]))
   }
 
-  // One frame after another, and none while it finds out where it is.
   private read(): void {
     while (this.phase !== 'gathering' && this.phase !== 'done' && this.bytes.length >= 5) {
       const kind = this.bytes[0]!
@@ -145,7 +137,6 @@ class RtcProgram {
       this.say(0, Buffer.from(meetings.words(peer, 'active')))
       this.read()
     }
-    // An address of its own as seen from outside is enough to answer with.
     peer.on_place = (line) => {
       if (line === null || (line.includes(' typ srflx ') && !line.includes(':: '))) answered()
     }

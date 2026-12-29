@@ -1,8 +1,3 @@
-// The pages that draw a board. They bring the canvas, most of the app by far, so each is fetched
-// apart from Home, which would otherwise wait for it: at once when the address names a board, and
-// once Home is up to date otherwise, so that a board pressed there opens as it did.
-// src/client/home_first.test.ts holds Home to it.
-
 import { useEffect, useState, type ComponentProps, type ComponentType } from 'react'
 import { Button } from './button'
 import { canvas_css } from './canvas_css'
@@ -75,7 +70,6 @@ function late_part<P extends object>(load: () => Promise<ComponentType<P>>): Lat
   return Object.assign(Shown, { fetch, here })
 }
 
-// A page already fetched is drawn in the same turn, with no empty frame before it.
 function late<P extends object>(load: () => Promise<ComponentType<P>>): Late<P> {
   return late_part(() => Promise.all([load(), canvas_css()]).then(([page]) => page))
 }
@@ -85,8 +79,6 @@ type Guest = typeof import('./guest_page')
 type Project = typeof import('./project_page')
 type Sheets = typeof import('./page_sheets')
 
-// The canvas by itself, ahead of a page that stands on it: two shorter holds of the screen, with a
-// frame between them, in place of a long one.
 const canvas_first = () => import('tldraw').then(() => undefined)
 
 export const DrawPage = late<ComponentProps<Draw['DrawPage']>>(() =>
@@ -111,8 +103,6 @@ const Sheets = late<ComponentProps<Sheets['PageSheets']>>(() =>
   canvas_first().then(() => import('./page_sheets')).then((all) => all.PageSheets),
 )
 
-// Home's sheets, shut as Home opens: they are put there once fetched, or at once for a press that
-// opens one sooner.
 export function PageSheets(props: ComponentProps<Sheets['PageSheets']>) {
   const [ready, ready_set] = useState(false)
   useEffect(() => {
@@ -131,10 +121,6 @@ export function canvas_fetch(): void {
   void DrawPage.fetch()
 }
 
-// What a press on Home can open next, the canvas before what stands on it. Running a script holds
-// the screen, the canvas's a twentieth of a second on a Mac and a whole one on a slow machine, so
-// each has a turn of its own, and waits while a hand is at work: a press that needs one sooner
-// fetches it itself.
 const next_steps = [
   () => canvas_first().catch(() => undefined),
   () => Sheets.fetch(),

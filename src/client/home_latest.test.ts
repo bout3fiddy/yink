@@ -35,8 +35,6 @@ const answer = (board: string, who: string, seq: number, at_ms: number): LatestE
   at_ms,
 })
 
-// The person was told nothing when an agent finished: it showed as idle. An idle agent with an
-// answer this device has not opened is finished, with that answer, until it is opened.
 test('an idle agent with an answer not yet opened is finished, until it is opened', () => {
   const agents = [
     agent(board_a, 'Sorrel', 'asks', 10),
@@ -63,7 +61,6 @@ test('an idle agent with an answer not yet opened is finished, until it is opene
   expect(shown.working.map((one) => one.name)).toEqual(['Bramble'])
   expect(shown.idle.map((one) => one.name)).toEqual(['Pip'])
 
-  // Opened, Ratchet's newest answer leaves its older one: that one is still not opened.
   opened.add(9)
   const later = agents_shown(agents, entries, list, (entry) => !opened.has(entry.seq))
   expect(later.finished.map(({ agent, answer }) => [agent.name, answer.seq])).toEqual([
@@ -71,7 +68,6 @@ test('an idle agent with an answer not yet opened is finished, until it is opene
     ['Ratchet', 6],
   ])
 
-  // All opened, the finished are idle again.
   for (const seq of [6, 8]) opened.add(seq)
   const read = agents_shown(agents, entries, list, (entry) => !opened.has(entry.seq))
   expect(read.finished).toEqual([])
@@ -88,7 +84,6 @@ test('an answer is its own board’s agent’s, and boards not listed are not sh
   expect(shown.idle.map((one) => one.name)).toEqual(['Wren'])
 })
 
-// A request nobody claimed was taken by the board's first agent, as what it is doing is read.
 test('an answer that names nobody is the first agent’s', () => {
   const first = { ...agent(board_a, 'Agent', 'idle'), id: 'initial' }
   const agents = [first, agent(board_a, 'Wren', 'idle')]

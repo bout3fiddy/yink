@@ -1,10 +1,3 @@
-// An agent's helpers at work. A helper the agent started in the background goes on after the
-// agent has answered, so the request it came from has ended: without this, Home shows the agent
-// idle while its helpers work. Nothing here is guessed from the agent's words: each program says
-// when a helper starts and ends (Claude Code's `background_tasks_changed`, Codex's
-// `subAgentActivity`, Antigravity's subagent steps), its bridge says it as Claude's list of the
-// tasks running, the host reads that list, and tells the board how many there are.
-
 import { assert } from './assert'
 import { latest_text, latest_text_unplain_pattern } from './board_latest'
 import type { AgentNow } from './board_agents_now'
@@ -14,16 +7,12 @@ const helper_text_length_max = 200
 const helper_text_hidden =
   /[\s\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]+/gu
 
-// One helper at work, as the agent's program names it.
 export type Helper = {
   readonly id: string
   readonly text: string
   readonly since_ms: number
 }
 
-// What the host tells the board: how many helpers work, the newest's words, since when the
-// first began; and whether the agent goes on with their work in a turn of its own, which no
-// request of the board's holds.
 export type HelpersReport = {
   readonly helpers: number
   readonly text: string
@@ -33,12 +22,8 @@ export type HelpersReport = {
 
 export const helpers_none: HelpersReport = { helpers: 0, text: '', since_ms: 0, own_turn: false }
 
-// Claude's tasks of agents: a shell left running in the background is not a helper, and may
-// run for as long as the agent listens.
 const helper_task = (type: unknown) => typeof type === 'string' && /agent|workflow/u.test(type)
 
-// The helpers in Claude Code's list of the background tasks running, which it prints whole each
-// time one starts or ends.
 export function helpers_of_tasks(tasks: unknown, now_ms: number): Helper[] {
   assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'helpers are read at a time')
 
@@ -60,7 +45,6 @@ export function helpers_of_tasks(tasks: unknown, now_ms: number): Helper[] {
   return helpers
 }
 
-// The list as Claude Code prints it, for a bridge to say its own program's helpers in.
 export function tasks_line(helpers: readonly Helper[]): Record<string, unknown> {
   assert(helpers.length <= helpers_max, 'the helpers are bounded')
   assert(new Set(helpers.map((one) => one.id)).size === helpers.length, 'each helper once')
@@ -73,7 +57,6 @@ export function tasks_line(helpers: readonly Helper[]): Record<string, unknown> 
   return { type: 'system', subtype: 'background_tasks_changed', tasks }
 }
 
-// The report of the helpers at work, and of the agent's own turn when one began at `own_ms`.
 export function helpers_report(helpers: readonly Helper[], own_ms: number | null): HelpersReport {
   assert(own_ms === null || (Number.isSafeInteger(own_ms) && own_ms >= 0), 'a turn began')
   const own_turn = own_ms !== null
@@ -112,12 +95,9 @@ export function helpers_valid(value: unknown): value is HelpersReport {
   )
 }
 
-// Whether the agent is at work beyond any request: a helper of its working, or itself going on
-// with what one brought back.
 export const helpers_at_work = (report: HelpersReport | null): report is HelpersReport =>
   report !== null && (report.helpers > 0 || report.own_turn)
 
-// What Home says of the agent, in its own voice.
 export function helpers_words(report: HelpersReport): string {
   assert(helpers_at_work(report), 'only an agent with work in hand is told of')
   const about = report.text === '' ? '' : `: ${report.text}`
@@ -132,7 +112,6 @@ export function helpers_words(report: HelpersReport): string {
   return words
 }
 
-// Whether two reports describe the same activity: a retry does not advance the step.
 export function helpers_same(a: HelpersReport | null | undefined, b: HelpersReport): boolean {
   assert(helpers_valid(b), 'a report to compare is valid')
   assert(a == null || helpers_valid(a), 'an earlier report is valid')
@@ -145,8 +124,6 @@ export function helpers_same(a: HelpersReport | null | undefined, b: HelpersRepo
   )
 }
 
-// An agent as Home shows it: one idle by its requests is at work while its helpers are. One
-// that asks the person, or works on a request, says so already.
 export function agent_with_helpers(
   agent: AgentNow,
   report: HelpersReport | null,

@@ -101,8 +101,6 @@ test(
       { mode: 0o755 },
     )
     const due = time.now_ms() + 120_000
-    // Registered before the supervisor's timer, as a child closing right at its silence limit
-    // while the event loop has not yet run any of the due callbacks.
     time.timeout_set(() => fs.writeFileSync(go, 'go'), 120_000)
 
     const run = note_run(['sh', script], folder, 'Mechanics', page('Plan', ['a', 'b', 'c']), owner)

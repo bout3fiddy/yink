@@ -1,9 +1,3 @@
-// A page gets the board back by itself, whichever way the network fails it: nobody has to
-// reload. An attempt can hang, as one begun while an iPad's Wi-Fi dozes; a connection can open
-// and never be answered; and one held open can die without a word while the iPad sleeps, the
-// drawing's and the chat's alike.
-// Method: the pad reaches the board through a relay that can fail in each of these ways.
-
 import { expect, test, type Browser, type Page } from './journey'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -14,12 +8,9 @@ import { held_watch } from './held_watch'
 import { sync_gate } from './sync_gate'
 import { action_ms, chat_open, ipad_portrait, navigation_ms } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 async function relay(port: number) {
-  // `silent`: a new connection is taken and nothing is said on it. `unanswered`: so many of the
-  // next live connections open, and then nothing the board says on them arrives.
   const state = { silent: false, held: 0, unanswered: 0, unheard: 0 }
   const open = new Set<net.Socket>()
   const dead = new WeakSet<net.Socket>()
@@ -34,7 +25,6 @@ async function relay(port: number) {
     const far = net.connect(port, '127.0.0.1')
     let opened_only = false
 
-    // The board closes a page it has not heard from. One that is cut off never learns of it.
     const ended = () => void (dead.has(near) || near.destroy())
     far.on('error', ended)
     far.on('close', ended)
@@ -63,14 +53,10 @@ async function relay(port: number) {
   return {
     state,
     origin: `http://127.0.0.1:${address.port}`,
-    // Every connection in hand is cut, as a network is when it drops.
     cut: () => open.forEach((socket) => socket.destroy()),
 
-    // Every connection in hand stays open and carries nothing more, as when an iPad slept.
     deaden: () => open.forEach((socket) => dead.add(socket)),
 
-    // The same, but the other side is there and knows nothing of them: it says so to whoever
-    // sends something. A page that only waits for an answer is never told.
     forget: () => open.forEach((socket) => void (dead.add(socket), forgotten.add(socket))),
     close: () => {
       open.forEach((socket) => socket.destroy())
@@ -107,14 +93,11 @@ test('a reconnect that hangs is made again by the page, with no reload', async (
       const notice = pad.locator('.chat__notice')
       await expect(notice).toHaveCount(0)
 
-      // The network drops, and what comes back takes each new connection and says nothing.
       way.state.silent = true
       way.cut()
       await expect(notice).toContainText('Lost the computer')
       await expect.poll(() => way.state.held).toBeGreaterThan(0)
 
-      // The board can be reached again. The attempt in hand still hangs: only a new one gets
-      // through, and the page makes it.
       way.state.silent = false
       await expect(notice).toHaveCount(0, { timeout: 15_000 })
       expect(loads).toBe(1)
@@ -144,23 +127,19 @@ test('a connection that opens and is never answered is made again, with what was
       await chat_open(pad)
       const notice = pad.locator('.chat__notice')
 
-      // The network drops and is back at once, but the answer to the page's return is lost.
       way.state.unanswered = 1
       way.cut()
       await expect.poll(() => way.state.unheard).toBe(1)
 
-      // What is drawn now, and what the Mac puts on the board now, has no way across.
       const editor = await canvas_editor(pad)
       await editor.evaluate((editor) => {
         editor.createShape({ type: 'geo', x: 40, y: 40, meta: { drawn: 'while dead' } })
       })
       expect(bound('show', '--file', file)).toMatchObject({ code: 'block_shown' })
 
-      // This is what a person cannot tell from a working board: it says nothing is wrong.
       await expect(notice).toHaveCount(0)
       await expect(pad.locator('.board-block' + canvas_only)).toHaveCount(0)
 
-      // The page lets that connection go by itself: both are on both sides, once.
       await expect(pad.locator('.board-block' + canvas_only)).toHaveCount(1, { timeout: 20_000 })
       const held = async () => {
         const drawing = await (await fetch(`${origin}/api/drawing.json?session=${session}`)).text()
@@ -196,7 +175,6 @@ test('a connection that died while the page was out of sight is made again on re
       way.deaden()
       expect(bound('show', '--file', file)).toMatchObject({ code: 'block_shown' })
 
-      // Back in sight, the page finds out at once, not at the library's next slow look.
       await sight_set(pad, true)
       await expect(pad.locator('.board-block' + canvas_only)).toHaveCount(1, { timeout: 8_000 })
       expect(loads).toBe(1)
@@ -342,7 +320,6 @@ test('a lost push answer keeps offline edits and undos once on reconnect', async
       const local = async () => summary_of(await page_shapes(pad))
       const editor = await canvas_editor(pad)
       try {
-        // Drop the Mac's commit answers while the page draws, extends, and makes an earlier edit.
         gate.drop_answers()
         await editor.evaluate(
           (editor, { id, segments }) => {
@@ -381,7 +358,6 @@ test('a lost push answer keeps offline edits and undos once on reconnect', async
         ])
         await expect.poll(() => gate.state.acks_dropped).toBe(3)
 
-        // Offline: undo the earlier edit and extend the drawing.
         await gate.offline()
         await pad.getByRole('button', { name: 'Undo', exact: true }).click()
         await expect.poll(local).toEqual([{ id: stroke_id, x: 80, points: points_b }])
@@ -453,8 +429,6 @@ test(
         await expect.poll(() => gate.state.acks_passed).toBe(1)
         await expect.poll(on_second).toEqual([{ id: contested_id, x: 50 }])
 
-        // Drop commit answers while page 1 draws, extends, creates a shape it will leave alone
-        // offline, and creates an earlier edit it will undo offline.
         gate.drop_answers()
         await editor1.evaluate(
           (editor, { id, segments }) => {
@@ -496,7 +470,6 @@ test(
           { id: undo_id, x: 260 },
         ])
 
-        // Offline on page 1: undo `undo_id`, extend `stroke_id`, and move `contested_id`.
         await gate.offline()
         await first.pad.getByRole('button', { name: 'Undo', exact: true }).click()
         await expect.poll(on_first).toEqual([
@@ -514,8 +487,6 @@ test(
           { stroke: stroke_id, contested: contested_id, segments: seg_c },
         )
 
-        // Meanwhile page 2 edits `committed_id` (untouched offline), adds `peer_id`, and moves
-        // `contested_id` (which page 1's unsent offline edit also moved).
         await editor2.evaluate(
           (editor, { committed, contested, peer }) => {
             editor.run(() => {

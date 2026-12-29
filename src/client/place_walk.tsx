@@ -1,10 +1,3 @@
-// Going round an answer's places. Once a reader presses a place an answer links on its words,
-// a line rests over the message field: the place they are at, on pale moss as where you are
-// in a list of places is, its number as on its pin, and steps to the place before and the
-// next, so the places are walked without scrolling. Pressing the place's words brings the
-// thread back to their line. The places pressed stay seen while the walk lasts; it ends when
-// the conversation moves on. What a screen walks is its own: nothing is written to the board.
-
 import { useContext, useEffect, useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { place_key, type ShapeComment } from '../shared/shape_comments'
@@ -15,7 +8,6 @@ import { PlaceGo, place_of, type Go } from './place_context'
 import './place_walk.css'
 
 export type Walk = {
-  // The answer's places, and which it is at.
   readonly places: readonly ShapeComment[]
   readonly at: number
   readonly seen: ReadonlySet<string>
@@ -31,7 +23,6 @@ function walk_set(next: Walk | null) {
   for (const listener of heard) listener()
 }
 
-// The reader is at this place of the answer: seen now, beside those seen before in it.
 export function walk_to(places: readonly ShapeComment[], at: number) {
   assert(at >= 0 && at < places.length, 'a walk is at one of its places')
   const same = walk !== null && answer_of(walk.places) === answer_of(places)
@@ -53,7 +44,6 @@ export function use_walk(): Walk | null {
   return useSyncExternalStore(listen, () => walk, () => null)
 }
 
-// How a place reads in its answer: gone to now, seen, or waiting to be looked at.
 export function place_state(
   current: Walk | null,
   places: readonly ShapeComment[],
@@ -66,7 +56,6 @@ export function place_state(
   return current.seen.has(key) ? 'seen' : 'waiting'
 }
 
-// The thread brought back to a place's words, wherever the reader has scrolled.
 function line_show(key: string) {
   const words = [...document.querySelectorAll<HTMLElement>('[data-place-key]')].find(
     (element) => element.dataset.placeKey === key,
@@ -75,8 +64,6 @@ function line_show(key: string) {
   words?.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
 }
 
-// `turn` names where the conversation is: a walk lasts until it moves on. The line folds open
-// over the field as the walk begins, and shut as it ends.
 export function PlaceWalk({ turn }: { turn: string }) {
   const current = use_walk()
   const go = useContext(PlaceGo)

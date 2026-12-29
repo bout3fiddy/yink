@@ -1,7 +1,3 @@
-// A script that moves the view goes to a place as a comment in the chat does: the view glides
-// there, pulling back to travel, and a line of a block of code is scrolled into sight and washed
-// along. A whole place a script walks to fills the screen, as a slide would, and is not washed.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,7 +7,6 @@ import { board_pad } from './whiteboard_board'
 
 
 test.use({ contextOptions: { reducedMotion: 'no-preference' } })
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const source = (count: number) =>
@@ -29,7 +24,6 @@ board.on('tap', ({ id }) => {
 })
 `
 
-// The seeded shapes fill the screen at once, as a person would have them.
 async function near(page: Page, scene: Json) {
   const ids = ['Button', 'Target', 'Extra', 'Script'].map((name) => by_text(scene, name).id)
   await (await canvas_editor(page)).evaluate((editor, ids) => {
@@ -38,7 +32,6 @@ async function near(page: Page, scene: Json) {
   }, ids)
 }
 
-// Every zoom the camera passes through until it is read, and whether a shape is in full view.
 async function zooms_watch(page: Page) {
   await (await canvas_editor(page)).evaluate((editor) => {
     const zooms: number[] = []
@@ -75,7 +68,6 @@ test('a script glides the view to a place, and to a line of a block of code', as
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
 
-    // A whole place is gone to and not washed, and something small fills the screen.
     await tap_shape(ipad, scene, 'Target')
     await expect.poll(() => whole(ipad, by_text(scene, 'Extra').id)).toBe(true)
     await camera_rested(ipad)
@@ -83,7 +75,6 @@ test('a script glides the view to a place, and to a line of a block of code', as
     const editor = await canvas_editor(ipad)
     expect(await editor.evaluate((editor) => editor.getCamera().z)).toBeGreaterThan(1.5)
 
-    // A line far off: the view pulls back to travel, then comes to the block scrolled to it.
     await near(ipad, scene)
     await camera_rested(ipad)
     const zooms = await zooms_watch(ipad)

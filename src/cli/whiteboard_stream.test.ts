@@ -1,5 +1,3 @@
-// An answer piped in, when what is piped is more than an answer holds.
-
 import { expect, test } from 'bun:test'
 import { reply_size_bytes_max, type Binding } from '../shared/whiteboard'
 import { failure } from './output'
@@ -7,7 +5,6 @@ import { answer_stream } from './whiteboard_stream'
 
 const binding: Binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
 const event = '01234567-89ab-7cde-8000-000000000000'
-// No board listens there: an answer that is sent is refused here.
 const next = { action: 'ask_human', message: 'Start the board.' } as const
 const refused = failure('not_running', 'The board is not answering.', next)
 
@@ -112,8 +109,6 @@ test('a streamed answer survives one storage refusal of its receipt', async () =
 
 import net from 'node:net'
 
-// The board saves an answer before it answers it, so a reply cut short or lost after that
-// refuses nothing, and what the board holds is read before the answer is repeated.
 test('an answer saved while its reply was cut or lost asks what to check', async () => {
   const fresh = () => {
     const events = BoardEvents.open(new SimulatedDisk())
@@ -141,7 +136,6 @@ test('an answer saved while its reply was cut or lost asks what to check', async
       if (result === 'transition') {
         return Response.json({ code: 'invalid_transition' }, { status: 409 })
       }
-      // The board holds the answer already; only its reply comes back cut short.
       if (body.state === 'updated') return new Response('{"session":', { status: 200 })
       return Response.json({ session: binding.session, event: result.id, state: result.state })
     },

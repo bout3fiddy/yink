@@ -1,15 +1,11 @@
-// What an answer of the board says, held against what the run knows by itself, whatever was asked.
-
 import qrcode from 'qrcode-generator'
 import type { Program } from '../outside/program'
 import type { World } from './world'
 
-// Nothing in Yink has so little room that it is full after fewer.
 const few = 3
 const small_body_max = 4000
 const levels = ['L', 'M', 'Q', 'H'] as const
 
-// A code to be read with a camera, row by row, and the address beside it that it is made of.
 const with_code = /"url":"([^"\\]+)","modules":(\["[01"\],[]+\])/
 
 function codes_of(url: string): string[] {
@@ -23,11 +19,8 @@ function codes_of(url: string): string[] {
   })
 }
 
-// Who asks to be told of the next change is answered when there is one, or after a while. So often
-// in a row at once with the same, they were not. One who called the last one off never read it.
 const waits = /[?&]wait=1\b/
 const at_once_ms = 1000
-// Who asks again only after longer than this had a reason to: the board began anew, say.
 const in_a_row_ms = 10_000
 const at_once_max = 6
 const goes_on = /^(page|yink)\b/
@@ -44,7 +37,6 @@ class Waits {
   constructor(private readonly world: World) {}
 
   asked(about: object, { url, method, signal }: Request): void {
-    // What is sent waits for what comes of itself.
     if (method !== 'GET' || !waits.test(url)) return
     this.asks.set(about, { ms: this.world.clock.elapsed_ms(), signal })
   }
@@ -72,9 +64,7 @@ export function answers_watch(world: World): void {
   const { network } = world
   const { on_sent, on_request } = network
   const waiting = new Waits(world)
-  // How often each address was asked for something and did it.
   const done = new Map<string, number>()
-  // Several addresses may fill one place: what it holds is in its name, and in theirs.
   const filled = (address: string, full: string) => {
     const holds = full.replace(/s?_full$/, '')
     return [...done].reduce((all, [one, count]) =>
@@ -97,7 +87,6 @@ export function answers_watch(world: World): void {
     }
     const text = typeof bytes === 'string' ? bytes : Buffer.from(bytes).toString('utf8')
     const { name, pid } = to.owner as Program
-    // What a step asks by itself goes on from no answer, also by the way through the board.
     if (about.status === 200 && goes_on.test(name)) waiting.answered(about, String(pid), text)
     const [, full] = about.status < 400 ? [] : /"code":"(\w+_full)"/.exec(text) ?? []
     if (full !== undefined && small.has(about) && filled(address, full) < few) {

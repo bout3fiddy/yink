@@ -1,5 +1,3 @@
-// Stretches of time side by side: what was going on, from when to when.
-
 import { assert } from '../shared/assert'
 import type { SqlRow } from '../shared/data_feed'
 import { cell_num, cell_text, domain_of, rows_packed, scale_to, ticks_of } from './data_plot_layout'

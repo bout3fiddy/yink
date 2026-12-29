@@ -1,11 +1,3 @@
-// Requests.tla, at BoardEvents' existing boundary. queue, stream_send, ack and
-// takes_heard stay synchronous. Publish only after one board.sqlite transaction.
-// SimulatedDisk.on_write observes a completed commit, even if it replaced two names.
-// Disk.read still returns the complete envelope. A successful commit need not read it.
-//
-// The board file keeps events(id, position, entry) in position order. Removing a
-// request must not rewrite its neighbours. Count real row changes and WAL bytes here,
-// excluding the 1.13.0 mirrors, which still have to contain the entire journal.
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -31,7 +23,6 @@ const incoming = events_count_max
 const rotate = (journal: BoardEvents) =>
   journal.queue('sketch_notify', hash, 1000, id(incoming), request(incoming))
 
-// Seed in one write. The oldest request is still open, so the second one goes.
 function full(disk: Disk) {
   const events = Array.from({ length: events_count_max }, (_, n): BoardEvent => ({
     id: id(n), kind: 'sketch_notify', sketch_hash: hash, created_at_ms: n, ...request(n),
@@ -107,8 +98,6 @@ test('a refused rotation with a busy old journal leaves the ask in only one plac
     disk.board_active!(true)
     const journal = full(disk)
 
-    // The 1.13 path after a first guest approval: events.state is the legacy SQLite
-    // mirror of the same bytes that board.sqlite has already imported.
     const envelope = disk.read('events.state')!
     disk.board_active!(false)
     const events_state = path.join(root, 'events.state')
@@ -229,8 +218,6 @@ test('exposure, ACK and take words write bounded bytes beside a waiting recordin
     expect(saved.voice_audio(id(incoming))?.bytes.equals(sound)).toBe(true)
     expect(fs.readFileSync(path.join(root, 'events.state')).equals(read('events.state')!))
       .toBe(true)
-    // Allow index, stamp and metadata pages as well as the small event. The unchanged
-    // recording alone would cost 256 KiB. Count no reads by the independent openings.
     expect(Math.min(...sizes)).toBeGreaterThan(0)
     expect(Math.max(...sizes)).toBeLessThanOrEqual(96 * 1024)
     expect(read_bytes).toBe(0)

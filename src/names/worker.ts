@@ -1,7 +1,3 @@
-// names.tldraw-sync.com: computer identity and handshake address registry. A computer claims an
-// identity and secret, then asks for its handshake server address under tldraw-sync.com (reached
-// by the wildcard record, with no per-computer DNS or certificate). Deploy with
-// names/wrangler.jsonc.
 import { assert } from '../shared/assert'
 
 export type Kv = {
@@ -15,7 +11,6 @@ type Entry = { secret_sha256: string; created_ms: number }
 
 const label_alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
 const label_length = 12
-// 26 characters of 32: 130 bits, never guessed. Longer than a name, so never one.
 const handshake_length = 26
 const secret_pattern = /^[0-9a-f]{64}$/
 const label_pattern = /^[a-z2-9]{12}$/
@@ -46,8 +41,6 @@ export async function names_handle(request: Request, env: Env, now_ms: number) {
   const owned = await owner(env, body as Record<string, unknown>)
   if (owned === null) return answer(403, { error: 'not_yours' })
 
-  // The path, the answer's door field, the error words and the door: and door_of: keys keep their
-  // names: installed builds call them and the phone book's KV holds them.
   if (url.pathname === '/door') return handshake(env, owned, (body as any).secret)
 
   return answer(404, { error: 'no_such_door' })
@@ -75,8 +68,6 @@ async function claim(request: Request, env: Env, now_ms: number): Promise<Respon
   return answer(503, { error: 'no_free_name' })
 }
 
-// Who is claiming, as far as the limit counts: one IPv4 address, or a whole IPv6 /64, as anyone
-// given one /64 may send from any of its addresses.
 export function claimant(ip: string): string {
   if (!ip.includes(':')) return ip
 
@@ -90,7 +81,6 @@ export function claimant(ip: string): string {
   return `${network}::/64`
 }
 
-// The host a request may change: the one whose secret it carries.
 async function owner(env: Env, body: Record<string, unknown>): Promise<string | null> {
   const { name, secret } = body
   if (typeof name !== 'string' || typeof secret !== 'string') return null
@@ -106,11 +96,6 @@ async function owner(env: Env, body: Record<string, unknown>): Promise<string | 
   return entry.secret_sha256 === (await sha256_hex(secret)) ? name : null
 }
 
-// The computer's handshake server (src/relay/worker.ts): an address of its own that no DNS record
-// or certificate lists, reached by the wildcard record. It is asked for with the name's secret and
-// kept with that secret's digest, which the handshake server checks when the computer calls it.
-// The same name always gets the same handshake server, so a computer that lost its note of it
-// finds it again.
 async function handshake(env: Env, name: string, secret: string): Promise<Response> {
   assert(secret_pattern.test(secret), "a handshake server is asked for with the name's secret")
   const label = name.slice(0, -(env.ZONE_NAME.length + 1))
@@ -121,8 +106,6 @@ async function handshake(env: Env, name: string, secret: string): Promise<Respon
   }
 
   const secret_sha256 = await sha256_hex(secret)
-  // Derive the label from the identity and secret so concurrent or retried lookups without a
-  // cached door_of entry converge on the same handshake server.
   for (let tries = 0; tries < 4; tries++) {
     const handshake_label = await stable_label(
       `door:${tries}\n${name}\n${secret}`,

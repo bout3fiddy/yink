@@ -1,13 +1,3 @@
-// A take in the chat. While it is being recorded with the chat open, the chat writes along: a
-// card above the field gains a row for each phrase as it is said, with the strokes drawn for
-// it, or a voice where nothing was, and the phrase being said in green. Stopped, it waits there
-// as a draft: each phrase beside a small picture of exactly the strokes drawn with it. A few
-// takes wait there together, in the order they were made, each with a cross that throws that
-// one away. One is open, the newest unless another is pressed, and the rest are a row each.
-// Send takes them all with any line typed under them, as one message. Sent, they read the same
-// in the thread, on every screen of the board: the message names its takes (`shared/take.ts`)
-// and each card is read from the board.
-
 import './talk.css'
 import {
   useContext,
@@ -49,8 +39,6 @@ const view_timeout_ms = 15_000
 const view_retry_ms = 1000
 const absent_tries_max = 5
 
-// A phrase's strokes, fitted to a small tile. Where there are none to show, nothing having been
-// drawn or the strokes being gone, the tile says that it was spoken.
 function TalkThumb({ phrase, editor }: { phrase: Phrase; editor: Editor | null }) {
   const paths = useValue(
     'talk thumb',
@@ -88,7 +76,6 @@ function TalkThumb({ phrase, editor }: { phrase: Phrase; editor: Editor | null }
   )
 }
 
-// What a phrase says in the card: its words, the listener's guess so far, or why it has none.
 function phrase_said(phrase: Phrase): { words: string; quiet: boolean } {
   if (phrase.text !== undefined) return { words: phrase.text, quiet: false }
 
@@ -99,7 +86,6 @@ function phrase_said(phrase: Phrase): { words: string; quiet: boolean } {
   return { words: phrase.state === 'unheard' ? 'Not heard' : 'Listening', quiet: true }
 }
 
-// Which of the takes beside it a take is, where there are several.
 type TakePlace = { readonly index: number; readonly count: number }
 
 type CardProps = {
@@ -109,17 +95,14 @@ type CardProps = {
   onDiscard?: () => void
   note?: string
 
-  // Given for the take being recorded: the number of the phrase being said.
   now?: number
 
-  // Given for a folded take: opens it.
   unfold?: () => void
 }
 
 const place_words = ({ index, count }: TakePlace) =>
   count === 1 ? '' : ` ${index + 1} of ${count}`
 
-// A take folded to a row: the first phrase that was drawn with, and the first that has words.
 function TalkFold({ phrases, editor, name, unfold, place }: FoldProps) {
   const drawn = phrases.find((phrase) => phrase.ids.length > 0) ?? phrases[0]
   const said = phrases.find((phrase) => phrase.text !== undefined) ?? phrases[0]
@@ -149,7 +132,6 @@ type FoldProps = Pick<CardProps, 'phrases' | 'editor' | 'unfold' | 'place'> & { 
 function TalkPhrases({ phrases, editor, now }: Pick<CardProps, 'phrases' | 'editor' | 'now'>) {
   const [all, all_set] = useState(false)
 
-  // The take being recorded shows every phrase: the draft scrolls to the newest.
   const shown = all || now !== undefined ? phrases : phrases.slice(0, shown_first)
 
   if (shown.length === 0) return null
@@ -213,16 +195,11 @@ function TalkCard(props: CardProps) {
 
 export type TalkDrafted = ReturnType<typeof use_talk_draft>
 
-// Sending needs every held take still on the board: one it no longer keeps is named, never
-// left out without a word.
 async function takes_lost(session: string, held: readonly TalkHeld[]): Promise<number[]> {
   const views = await Promise.all(held.map(({ id }) => take_view(session, id, -1)))
   return views.flatMap((view, index) => (view === null ? [index + 1] : []))
 }
 
-// The takes held for this message, and sending them: a line for each, then any words typed,
-// with all else the field holds, a recording and pictures among them, as one message. Sent,
-// the field is cleared and the board keeps the takes; refused, all of it is still held.
 type Submission =
   | { phase: 'held' | 'checking' | 'sending' }
   | { phase: 'refused'; message: string }
@@ -275,8 +252,6 @@ export function use_talk_draft(props: ChatProps) {
     !!composer.pending ||
     offer.phase === 'checking' ||
     offer.phase === 'sending'
-  // The take being recorded is ended by the same press, and goes with the rest: they are
-  // read as they are sent.
   const send = async () => {
     if (take === null || blocked) return
 
@@ -332,8 +307,6 @@ function HeldCard({ take, held, place, unfold }: HeldProps) {
   )
 }
 
-// The take being recorded, as it is said: every phrase so far, the one being said with what is
-// drawn for it now, even before it has words.
 function live_phrases(take: TalkTake): Phrase[] {
   const said = take.said.get()
   const phrases = talk_phrases(said, take.view_now())
@@ -359,7 +332,6 @@ function LiveCard({ take, place, well }: LiveProps) {
   const now = useValue('talk now n', () => take.said.get().length + 1, [take])
   const count = phrases.length
 
-  // The newest phrase is in sight as it is added.
   useEffect(() => {
     well.current?.scrollTo({ top: well.current.scrollHeight })
   }, [count, well])
@@ -372,7 +344,6 @@ export function TalkDraft({ talk }: { talk: TalkDrafted }) {
   const [pressed, pressed_set] = useState<string | null>(null)
   const newest = held?.at(-1)?.id ?? null
 
-  // A take just stopped is the open one, and in sight.
   useEffect(() => {
     pressed_set(null)
     well.current?.scrollTo({ top: well.current.scrollHeight })
@@ -382,10 +353,7 @@ export function TalkDraft({ talk }: { talk: TalkDrafted }) {
   const waiting = held ?? []
   const count = waiting.length + (live ? 1 : 0)
 
-  // While a take is being recorded it is the open one, unless a waiting one is pressed.
   const open = waiting.some((one) => one.id === pressed) ? pressed : live ? null : newest
-  // The takes fold open over the field as the first is held, and shut as the last goes; the
-  // well glides between, as a take is added or another unfolds.
   return (
     <Fold open={shown}>
       <Grow stands>
@@ -445,9 +413,6 @@ async function read_view(
   }
 }
 
-// The take a sent message names, read from the board for as long as the card is shown: again
-// as its words come, and again once it has stopped so that the board letting it go is seen.
-// Null until read; false when the board no longer keeps it.
 function use_take_view(session: string | null, id: string): TakeView | false | null {
   const [view, view_set] = useState<TakeView | false | null>(null)
   useEffect(() => {
@@ -522,7 +487,6 @@ function SlipCard({ id, place }: { id: string; place: TakePlace }) {
   )
 }
 
-// Sent takes in the thread: a card for each, then the line typed under them.
 export function TalkSlip({ text }: { text: string }) {
   const ids = takes_named(text)
   assert(ids.length > 0, 'only a message that names a take is shown as one')

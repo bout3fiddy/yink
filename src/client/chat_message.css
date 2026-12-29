@@ -1,12 +1,3 @@
-/*
-  The words of a chat message. An agent's answer is set in the agent's face (type.css) on a 31em
-  measure, a person's words in the interface face, and code in the system's own monospace;
-  nothing is fetched. Sizes are the roles of type.css, in rem, so the reader's own text size
-  scales them. Paths,
-  files, keys and names from code are brick monospace without a chip on the card, and light
-  on the person's green slip.
-*/
-
 .chat,
 .chat-text,
 .chat-code,
@@ -31,7 +22,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The lead opens a longer answer with its conclusion. */
 .chat-text__paragraph[data-lead='true'] {
   font: var(--text-agent);
   letter-spacing: -0.005em;
@@ -57,7 +47,6 @@
   border-top: var(--stroke-hair) solid var(--rule);
 }
 
-/* Markers hang in a gutter: wrapped lines align with the words, never the number. */
 .chat-text__list {
   display: flex;
   flex-direction: column;
@@ -107,11 +96,9 @@
 .chat-text__code {
   font: var(--text-code-inline);
   font-weight: inherit;
-  /* A right-to-left mark inside a name cannot reorder the words around it. */
   unicode-bidi: isolate;
 }
 
-/* Code reads as code at a glance: on a well of its own, its corners turned. */
 .chat-text__code {
   padding: 2px 6px;
   border-radius: var(--corner-2xs);
@@ -132,11 +119,6 @@
   unicode-bidi: isolate;
 }
 
-/* An address shown as its place keeps to one line no wider than the words around it: its start
-   gives way, cut with an ellipsis, and its end stays. Too long for what is left of a line, it
-   starts the next. Its underline runs under the whole of it, the ellipsis too, so it reads as
-   one link: where a link's own underline lies, 3px under the words' baseline, which is 0.24em
-   below the middle of its line. */
 .chat-text__link[data-address='true'] {
   --underline: color-mix(in srgb, currentColor 45%, transparent);
   display: inline-flex;
@@ -153,7 +135,6 @@
   text-overflow: ellipsis;
 }
 
-/* In a column narrower than the end alone, the end is cut too. */
 .chat-text__link-end {
   flex: none;
   max-width: 100%;
@@ -166,10 +147,6 @@
   outline-offset: 2px;
 }
 
-/* Code: a bone well that scrolls sideways by itself, never the chat. A line longer than the
-   well is cut hard, 16px inside its left and clear of the copy at its right: the well keeps its
-   whole shape, and nothing is painted over its edge or under the copy. The scroller keeps the
-   well's height, so its bar runs along the foot. */
 .chat-code {
   --code-line: 1.375rem;
   --code-pad: 14px;
@@ -197,7 +174,6 @@
   touch-action: pan-x pan-y;
 }
 
-/* With the keys, the ring is round the whole well. */
 .chat-code__scroll:focus-visible {
   outline: none;
 }
@@ -211,10 +187,6 @@
   font: inherit;
 }
 
-/* The copy: a small round stone in the well's top right, level with the first line, in the
-   room the code keeps clear for it, so it covers none of the code however far it scrolls. Its
-   touch reaches past the stone to a full target. */
-/* Copy is a 44 icon on the code's first line, on a white stone that covers the code under it. */
 .chat-code__copy {
   position: absolute;
   top: calc(var(--code-pad) + var(--code-line) / 2 - var(--control) / 2);
@@ -277,8 +249,6 @@
   }
 }
 
-/* A table in an answer. No box, fill or stripe: the column names in lead over a firm line, a
-   rule between rows. It scrolls sideways by itself, cut hard at the edge, never the chat. */
 .chat-table {
   min-width: 0;
   overflow-x: auto;
@@ -326,14 +296,11 @@
   white-space: pre;
 }
 
-/* Narrow enough that three columns of prose still fit a phone. */
 .chat-table div[data-short='false'] {
   min-width: 6em;
   white-space: pre-wrap;
 }
 
-/* A name from code breaks anywhere rather than widen its column. An address is cut in its
-   middle: a column has no width of its own to measure it against, so it is given one. */
 .chat-table code {
   overflow-wrap: anywhere;
 }
@@ -353,7 +320,6 @@
   }
 }
 
-/* Comments pinned to shapes, as sent: the canvas's own numbered squares, each with its words. */
 .chat__comments {
   display: grid;
   gap: 8px;
@@ -393,8 +359,6 @@
   white-space: nowrap;
 }
 
-/* A comment that is also a place: the whole row is pressed, and the view goes to its shapes.
-   Soft and rounded, with the mark of going there at its end. */
 .chat__comments li[data-place='true'] {
   display: block;
 }
@@ -447,10 +411,6 @@
   }
 }
 
-/* A place reached with the keys hops: its words jump, tilting one way and then the other, and
-   settle a little raised and askew on a pale sprout swipe that stays level beneath them, in
-   place of the ring. Hopping, the words hold one line, underlined as their place says. Where
-   the reader asks for stillness the words stand in their settled place at once. */
 :where(:root:not([data-pressed])) .chat-text__place[data-place]:focus-visible {
   outline: 0;
 }
@@ -514,7 +474,6 @@
   }
 }
 
-/* A place's number after its words, as on its pin: the number's own type, never underlined. */
 .chat-text__place-n {
   display: inline-block;
   margin-inline-start: 0.2em;

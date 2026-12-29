@@ -1,9 +1,3 @@
-// Home: where the pen opens, on no board. Two sentences on how things stand, then what waits on
-// the person across every board and who is at work, as lines (home_lines.tsx). Any line opens
-// its ask's sheet; an answer swipes to be checked. Boards and projects open from the list.
-// Beside the list of boards on a wide screen; on a narrow one the list opens over it from the
-// button at its top left, where a board keeps its own.
-
 import { useContext, useEffect, useMemo, useRef } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { BoardSession } from '../shared/board_session'
@@ -40,8 +34,6 @@ type Props = {
   onGo: (to: Place) => void
 }
 
-// Home and a project's Overview differ only in which boards they cover and whether
-// opening them counts as a visit to Home.
 export function HomeOverview(props: {
   scope: 'home' | 'project'
   latest: ReturnType<typeof use_latest>
@@ -79,8 +71,6 @@ export function HomeOverview(props: {
       onCheck={props.onCheck}
       onVisit={(visit) => page_visit_open(visit.board, visit.page, props.onChoose)}
       onAgent={(agent) => {
-        // Working on an ask, its panel opens, as a line that waits does; else the board, on the
-        // page the agent last worked on, with its chat open.
         const ask = agent_ask(agent, asks)
         return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
       }}
@@ -156,7 +146,6 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   )
 }
 
-// How long Home takes to show its data, told once each time it is opened (telemetry.ts).
 function use_home_timed(shown: boolean): void {
   const opened_ms = useRef(performance.now())
   useEffect(() => {

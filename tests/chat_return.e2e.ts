@@ -1,17 +1,8 @@
-// On a keyboard drawn on the screen, as a phone's, Return begins a new line and a message goes
-// by Send, as in any app for messages. On 2026-12-10 the person's phone sent a message on
-// Return, half written, and then again once the board read a keyboard by what lay below the
-// part of the page in sight: the iPhone moves that part up the page, over its keyboard. A
-// keyboard of the device's own still sends with Return.
-
 import { expect, test, type Page } from './journey'
 import { chat_open, field, field_holds, mine, send_ready } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
-// A keyboard drawn over the foot of the page, `px` tall, as the browser tells the page of one:
-// the part of the page in sight grows shorter, and the window keeps its size. `moved`: the
-// part in sight is moved up the page to keep the field above the keyboard, as the iPhone does.
 async function keyboard_shown(page: Page, px: number, moved = false) {
   await page.evaluate(
     ({ px, moved }) => {
@@ -50,7 +41,6 @@ test('Return on a keyboard drawn on the screen is a new line, and Send sends', a
       'First line\nsecond line',
     ])
 
-    // A bar of shortcuts over the foot is no keyboard on the screen: Return sends.
     await keyboard_shown(ipad, 60)
     await box.fill('Sent with Return')
     await box.press('Enter')

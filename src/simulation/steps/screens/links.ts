@@ -1,6 +1,3 @@
-// A link leads where it says, whether it is opened in its own page or in a tab beside it, which
-// leaves the first page as it was. The way back brings back what was there before.
-
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { Hand } from '../../screen/hand'
@@ -9,7 +6,6 @@ import type { World } from '../../world/world'
 import { answer_ms_max, differs, rest, text_now, Try, unmarked } from './conventions'
 import { loaded, until } from './pages'
 
-// Whether a page is at the place an address names. It may say in other words what it shows of it.
 function is_at(url: string | undefined, to: string): boolean {
   if (url === undefined) return false
   const [is, wanted] = [new URL(url), new URL(to)]
@@ -19,11 +15,9 @@ function is_at(url: string | undefined, to: string): boolean {
 }
 const same_place = (one: string, other: string) => is_at(one, other) && is_at(other, one)
 
-// What Home says that waits for the person: whoever goes to a board has seen what waited there.
 const waits_for = ({ window }: Page): string => (window.document as unknown as Document)
   .querySelector('[aria-label="Waiting for you"]')?.textContent ?? ''
 
-// Those within Yink, to another place than the page is at.
 function links_of(page: Page, hand: Hand): HTMLAnchorElement[] {
   const all = hand.pressables().filter((one) => one.matches('a[href]:not([download])') &&
     one.closest('.tl-canvas') === null) as HTMLAnchorElement[]
@@ -60,7 +54,6 @@ export async function link_check(world: World, prng: Prng, page: Page): Promise<
     return it.find('no way back', `After ${it.label} the way back does not lead back.`,
       `from: ${from}\nis at: ${at() ?? tab.unloaded}`)
   }
-  // One that was loaded anew is another page, and nothing of it lived on.
   if (it.gone || tab.page !== page) return
   await until(world, () => it.gone || text_now(page) === before, answer_ms_max)
   if (!it.gone && waits_for(page) !== waited) return
@@ -68,7 +61,6 @@ export async function link_check(world: World, prng: Prng, page: Page): Promise<
   if (!it.gone && text_now(page) !== before) await differs(it, before, text_now(page))
 }
 
-// With the key for it held, as people do who want both.
 async function opened_apart(
   world: World, page: Page, hand: Hand, link: HTMLAnchorElement, to: string,
 ): Promise<void> {

@@ -1,6 +1,3 @@
-// The pages of the drawings that somebody turned to last on a device stand first on its Home, and
-// in that order. What counts is when they turned to them in truth, whatever the clock said.
-
 import type { Device } from '../../screen/device'
 import type { Page } from '../../screen/page'
 import type { World } from '../../world/world'
@@ -13,11 +10,8 @@ const known = new WeakMap<Device, Map<string, Visit>>()
 const spoilt = new WeakMap<Device, number>()
 let count = 0
 
-// Of what was visited before this the order may be lost.
 export const visits_spoilt = (device: Device): void => void spoilt.set(device, count)
 
-// A page keeps the visits to each board newest first (src/client/page_visits.ts). It writes them
-// again to tidy them, too: then nobody turned to anything.
 export function visit_noted(device: Device, name: string, text: string): void {
   const board = kept_name.exec(name)?.[1]
   if (board === undefined) return
@@ -35,7 +29,6 @@ export function visits_check(world: World, page: Page): void {
   const { document } = page.window as unknown as Window
   const shown = [...document.querySelectorAll('.lines__recent-list .lines__recent-name')]
     .map((one) => one.textContent ?? '')
-  // Of two with one name nobody can tell which it is.
   const orders = shown.flatMap((name) => {
     const those = visits.filter((one) => one.name.trim() === name.trim())
     const once = those.length === 1 && shown.indexOf(name) === shown.lastIndexOf(name)

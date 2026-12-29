@@ -1,41 +1,26 @@
-// Codex, on the person's own ChatGPT plan through `codex app-server`, spoken to as the host
-// speaks to Claude Code. The host writes Claude's stream-json lines and reads Claude's; the
-// bridge turns each into Codex's JSON-RPC and back, with no process of its own, so the same
-// HostCore and DeskCore drive either. A message sent while Codex works goes into the turn in
-// hand as steering (turn/start does that by itself), Stop is turn/interrupt, and a question
-// before acting is Codex's approval request, answered on the board.
-
 import { helpers_max, tasks_line, type Helper } from '../shared/agent_helpers'
 import { assert } from '../shared/assert'
 import { carried_message, events_count_max } from '../shared/whiteboard'
 
-// How the thread works: where, whether it asks first, and what it is told of the board.
 export type CodexThread = {
   readonly cwd: string
   readonly approval: 'never' | 'on-request' | 'untrusted'
   readonly sandbox: 'danger-full-access' | 'workspace-write' | 'read-only'
-  // Who answers Codex's requests to act: the person on the board, or Codex's own reviewer, which
-  // lets the safe ones through and asks the person only of the rest.
   readonly reviewer?: 'auto_review'
   readonly instructions: string
   readonly model?: string
   readonly effort?: string
 
-  // Kept in no history, as the drawer's is.
   readonly ephemeral?: boolean
 
-  // Existing thread id to resume after hibernation instead of starting a new thread.
   readonly resume?: string
 }
 
 export type Bridged = {
-  // What the host reads, as Claude Code would have printed it.
   readonly host: Record<string, unknown>[]
 
-  // What goes back to Codex.
   readonly codex: string[]
 
-  // Why Codex cannot work at all, when it cannot.
   readonly failed?: string
 }
 
@@ -45,8 +30,6 @@ type Call = 'initialize' | 'thread' | 'interrupt' | { uuid: string }
 const object_of = (value: unknown): Message | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Message) : null
 
-// A saved thread is evidence only for the requests in a completed turn. Match the first
-// line the host wrote, never a request quoted in a prompt, a tool result or an answer.
 export function codex_answers(resume: string, value: unknown): ReadonlyMap<string, string> {
   const thread = value as { id?: unknown; turns?: unknown } | null
   const answers = new Map<string, string>()
@@ -64,7 +47,6 @@ export function codex_answers(resume: string, value: unknown): ReadonlyMap<strin
         const header = /^[^\n]+ says on the board \(request ([a-f0-9-]{36})\):\n\n/u
         const id = header.exec(block.text)?.[1]
         if (id === undefined) continue
-        // A later attempt supersedes an earlier one even when it did not finish.
         answers.delete(id)
         ids.push(id)
       } else if (item?.type === 'agentMessage' && item.phase === 'final_answer') {
@@ -84,25 +66,20 @@ const unanswerable = { code: -32601, message: 'The board cannot answer this.' }
 export class CodexBridge {
   private next_id = 1
   private readonly calls = new Map<number, Call>()
-  // A message sent before the thread opens waits, in order. Only a turn the
-  // engine announced can be interrupted, even if a start call is already outstanding.
   private state:
     | { phase: 'starting'; held: { uuid: string; text: string }[] }
     | { phase: 'idle'; thread: string }
     | { phase: 'running' | 'interrupting'; thread: string; turn: string }
     = { phase: 'starting', held: [] }
 
-  // The turn's answer so far: its latest words that are not commentary on the way.
   private words = ''
   private readonly asks = new Map<string, number | string>()
   private readonly files = new Map<string, string>()
 
-  // Codex's helpers at work, by their threads: each says when it starts and when it ends.
   private readonly helpers = new Map<string, Helper>()
 
   constructor(private readonly thread: CodexThread) {}
 
-  // The active Codex thread id once started or resumed, to save before hibernation.
   session_id(): string | null {
     if (this.state.phase === 'starting') return null
 
@@ -110,7 +87,6 @@ export class CodexBridge {
     return this.state.thread
   }
 
-  // The handshake, written as soon as Codex starts.
   open(): string[] {
     assert(this.next_id === 1, 'the handshake comes first')
     const { cwd, approval, sandbox, reviewer, instructions, model, ephemeral, resume } = this.thread
@@ -130,7 +106,6 @@ export class CodexBridge {
     return [init, JSON.stringify({ method: 'initialized' }), start]
   }
 
-  // A line the host wrote for Claude, as Codex takes it.
   host(line: string): string[] {
     const message = JSON.parse(line) as Message
 
@@ -143,7 +118,6 @@ export class CodexBridge {
     return []
   }
 
-  // A line Codex printed: what the host reads of it, and anything said back.
   codex(message: Message): Bridged {
     const { id, method } = message
     const params = object_of(message.params) ?? {}
@@ -162,7 +136,6 @@ export class CodexBridge {
     return JSON.stringify({ id, method, params })
   }
 
-  // A message goes into the turn in hand when there is one, and starts a turn when there is not.
   private said(uuid: string, text: string): string[] {
     if (this.state.phase === 'starting') {
       this.state.held.push({ uuid, text })
@@ -179,7 +152,6 @@ export class CodexBridge {
     return [this.call({ uuid }, 'turn/start', turn)]
   }
 
-  // Stop ends the turn in hand. With none, the turn has ended already and its end is on its way.
   private interrupt(): string[] {
     if (!('turn' in this.state)) return []
 
@@ -197,12 +169,10 @@ export class CodexBridge {
     this.asks.delete(String(response.request_id))
     const behavior = object_of(response.response)?.behavior
 
-    // Declined, Codex carries on and says what it could not do, as Claude does; offered or not.
     const decision = behavior === 'allow' ? 'accept' : 'decline'
     return [JSON.stringify({ id, result: { decision } })]
   }
 
-  // Codex's answer to one of the bridge's own calls.
   private returned(message: Message): Bridged {
     const call = this.calls.get(Number(message.id))
     this.calls.delete(Number(message.id))
@@ -212,7 +182,6 @@ export class CodexBridge {
     if (call === 'thread') {
       const started = object_of(message.result)
       const thread = object_of(started?.thread)
-      // The model it works with, as Claude's stream says it when it starts.
       const model = typeof started?.model === 'string' ? started.model : undefined
       const said = model === undefined ? [] : [{ type: 'system', subtype: 'init', model }]
       return typeof thread?.id === 'string' && thread.id !== ''
@@ -220,7 +189,6 @@ export class CodexBridge {
         : { host: [], codex: [], failed: `Codex could not start: ${why}` }
     }
 
-    // A message Codex would not take is answered with why, as a turn that failed.
     if (typeof call === 'object' && message.error !== undefined) {
       const failed = 'turn' in this.state
         ? [{ type: 'refused', uuid: call.uuid, result: why, is_error: true }]
@@ -231,7 +199,6 @@ export class CodexBridge {
     return { host: [], codex: [] }
   }
 
-  // A helper started, or ended its work: the host is told the helpers at work, as Claude's list.
   private helper_seen(item: Message): Message[] {
     const thread = item.agentThreadId
     if (typeof thread !== 'string' || thread === '') return []
@@ -297,7 +264,6 @@ export class CodexBridge {
       return []
     }
 
-    // Commentary on the way is Codex telling the person how it goes: a message of its own.
     if (method === 'item/completed' && item.type === 'agentMessage') {
       const text = typeof item.text === 'string' ? item.text.trim() : ''
       return text === '' ? [] : [{ type: 'said', text }]
@@ -331,8 +297,6 @@ export class CodexBridge {
     return result(status === 'completed' ? 'success' : String(status), words, status === 'failed')
   }
 
-  // Codex asks before it acts. What it asks is put to the person as Claude's question would be;
-  // anything else the board cannot answer, so Codex carries on without.
   private asked(id: number | string, method: string, params: Message): Bridged {
     const key = `codex-${id}`
     const tool =
@@ -350,8 +314,6 @@ export class CodexBridge {
   }
 }
 
-// A command done says what it printed, as Claude's tool result does, for failure reporting. Any
-// other step says only that it ended, so the host knows when none is in hand.
 function step_ended(item: Message): Message[] {
   if (step_of(item) === null) return []
 
@@ -362,9 +324,6 @@ function step_ended(item: Message): Message[] {
   return [{ type: 'user', message: { content: [{ ...came, is_error: failed }] } }]
 }
 
-// Codex leaves the commands of a turn it stops running (0.167): each in a session of its own,
-// a child of Codex. Of the processes ps lists (pid, ppid, etime), these are the children Codex
-// began since the turn started; what it started before, such as its MCP servers, stays.
 export function commands_begun(
   listed: string,
   codex: number,
@@ -379,7 +338,6 @@ export function commands_begun(
 
     if (Number(ppid) !== codex || etime === undefined) continue
 
-    // ps says the age to the second, so this may take a child begun up to a second before.
     if (now_ms - age_ms(etime) >= since_ms) begun.push(Number(pid))
   }
 
@@ -387,14 +345,12 @@ export function commands_begun(
   return begun
 }
 
-// How long a process has run, from ps's [[dd-]hh:]mm:ss.
 export function age_ms(etime: string): number {
   const [days, clock] = etime.includes('-') ? etime.split('-') : ['0', etime]
   const [seconds = 0, minutes = 0, hours = 0] = clock!.split(':').map(Number).reverse()
   return (((Number(days) * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000
 }
 
-// Whether a line to Codex stops the turn in hand.
 export function interrupting(line: string): boolean {
   return (JSON.parse(line) as Message).method === 'turn/interrupt'
 }
@@ -417,7 +373,6 @@ function user_text(message: Message): string {
     .join('\n\n')
 }
 
-// What Codex is doing, named as Claude's tools are, so the board says it the same way.
 export function step_of(item: Message): { name: string; input: Message } | null {
   const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
@@ -453,13 +408,11 @@ export function step_of(item: Message): { name: string; input: Message } | null 
   }
 }
 
-// Codex runs each command through the person's shell; the board shows the command itself.
 export function shell_unwrapped(command: string): string {
   const wrapped = /^(?:\S*\/)?(?:ba|z)?sh -l?c '([\s\S]*)'$/u.exec(command)
   return wrapped === null ? command : wrapped[1]!.replaceAll(`'\\''`, `'`)
 }
 
-// How full the thread's context is, as Claude's stream would say it.
 function context_used(usage: unknown): Message[] {
   if (typeof usage !== 'object' || usage === null) return []
 
@@ -471,8 +424,6 @@ function context_used(usage: unknown): Message[] {
   return [{ type: 'context_used', tokens, window }]
 }
 
-// The plan's windows, as Claude's stream says them: how much of each is used, and when it is
-// whole again, in seconds.
 function plan_used(limits: unknown): Message[] {
   if (typeof limits !== 'object' || limits === null) return []
 

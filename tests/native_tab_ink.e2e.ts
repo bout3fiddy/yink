@@ -1,5 +1,3 @@
-// New Pencil ink belongs to the view where the pen touched down. Exercise the real room and
-// two independently chosen views; neither a sync push nor a redo is a new pen stroke.
 import { devices, expect, test, type Locator, type Page } from './journey'
 import { record_plain } from '../src/shared/ink_points'
 import { spawnSync } from 'node:child_process'
@@ -23,7 +21,6 @@ import {
   stroke,
 } from './whiteboard_board'
 
-// The four handwriting cases alone take over a minute, each on its own board.
 test.describe.configure({ mode: 'parallel' })
 
 type Shape = { id: string; meta: Record<string, unknown>; props: { isComplete?: boolean } }
@@ -44,12 +41,10 @@ async function records(url: string): Promise<Shape[]> {
   return (await response.json()) as Shape[]
 }
 
-// A hidden stroke isn't necessarily gone from the store.
 async function stored(page: Page, id: string) {
   const editor = await canvas_editor(page)
 
   try {
-    // As an agent reads it: a stroke's samples as a list of points.
     const kept = await editor.evaluate((e, id) => e.store.get(id as TLShapeId) ?? null, id)
     return record_plain(kept)
   } finally {
@@ -76,7 +71,6 @@ const conditions = (season: string) => [
   { control: 'labels', values: ['off'] },
 ]
 
-// Exercise the storage boundary without special-casing production controls or the room fixture.
 test('the creation hook keeps every active condition', () => {
   const input = { type: 'draw', meta: { origin: 'test' } } as const
   type NewShape = Parameters<Editor['createShape']>[0]
@@ -132,8 +126,6 @@ async function open_drawing(page: Page, url: string) {
   await page.goto(url)
   await fit_drawing(page)
   await expect(painted(page, 'shape:scene-house')).toBeVisible()
-  // A pen put down while the canvas is still gliding into place stops it there, short of the
-  // drawing. A person waits the moment it takes; so does this.
   const editor = await canvas_editor(page)
 
   try {
@@ -152,7 +144,6 @@ for (const mode of ['active tab', 'no tabs', 'missed pen-up', 'looped ink pixels
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'handwriting-'))
     const root = path.join(parent, 'board')
 
-    // Also exercise the pinned SDK's iOS branch, which does not unpack coalesced pen moves.
     const page = await browser.newPage({ ...devices['iPad (gen 7)'], viewport: ipad_portrait })
     await page.addInitScript(pencil_owned)
 
@@ -199,7 +190,6 @@ test('one finger tap removes one stroke, not the selection or the view', async (
     const previous = [...before, first]
     await stroke(page, { x: 320, y: 640 }, { x: 24, y: 16 })
 
-    // No auto-wait for enablement, sync, or animation frames between pen-up and finger-down.
     await tap()
     const sorted = (list: Shape[]) => list.slice().sort((a, b) => a.id.localeCompare(b.id))
     await expect.poll(async () => sorted(await records(scene))).toEqual(sorted(previous))
@@ -210,7 +200,6 @@ test('one finger tap removes one stroke, not the selection or the view', async (
     expect(geometry).toBeTruthy()
     await expect(outline(peer)).toHaveAttribute('d', geometry!)
 
-    // Select the second stroke, hide it (releases the selection), then return to its tab.
     await button('Pen').tap()
     await stroke(page, { x: 344, y: 656 }, { x: 0, y: 0 })
     await choose(page, radio(page, 'WINTER'))
@@ -275,7 +264,6 @@ test('Pencil ink stays in its creation view through switches, sync, redo and rel
     await expect(painted(peer, winter.id)).toBeVisible()
     await expect(painted(peer, summer.id)).toHaveCount(0)
 
-    // One other control changing is enough to hide winter ink, not the shared house.
     const labels = ipad.getByRole('switch', { name: 'Labels' })
     await choose(ipad, labels)
     await expect(painted(ipad, 'shape:scene-note')).toBeVisible()

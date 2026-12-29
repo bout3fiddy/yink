@@ -25,7 +25,6 @@ test('only the answer that names the version asked about says nothing changed', 
   expect(news_same(news_encode(version, '{"sessions":[]}'), version)).toBe(false)
 })
 
-// What a computer from before versions sends, and what no computer does.
 for (const text of [
   '', 'null', '[]', '{}', '{"sessions":[]}', '{"sessions":[],"version":"0123456789abcdef"}',
   '{"version":7,"workflows":[]}', '{"version":"0123456789ABCDEF","a":1}', ' {"version":"0"}',

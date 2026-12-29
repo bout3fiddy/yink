@@ -1,7 +1,3 @@
-// The latest route: what the boards have answered lately and which were touched last, what each
-// agent is doing and what the person asked of each board (board_asks.ts), for the screen a
-// person starts from. It reads what the registry sums up of each board (board_summary.ts).
-
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
 import { board_about } from '../shared/board_about'
@@ -39,8 +35,6 @@ export async function latest_route(
 
   if (request.method !== 'GET') return json_error(405, 'wrong_method', 'Use GET to read this.')
 
-  // A claim of an agent binding that admitted no grant is refused, as on the other routes, and
-  // never read as an unbound owner; a binding admitted reads Home for its board alone.
   const agent = bound_agent(request, registry)
   if (agent_header_claimed(request, machine_key) && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
@@ -51,12 +45,8 @@ export async function latest_route(
   return news_get(request, registry.news, read)
 }
 
-// A request reads at most this many closed boards not read since the start: reading one whole
-// takes a moment, and the screen asks again in a few seconds.
 export const latest_opens_max = 2
 
-// When each list last opened closed boards. A held read looks again at every change, and opens
-// boards no oftener than a page that asked every few seconds did.
 const opened_ms = new WeakMap<BoardRegistry, number>()
 
 function opens_now(registry: BoardRegistry, held: boolean): number {
@@ -70,17 +60,8 @@ function opens_now(registry: BoardRegistry, held: boolean): number {
   return latest_opens_max
 }
 
-// Boards that did not open when tried, a damaged one: not tried again at every request, which
-// would keep the boards after it from ever being read. Bounded by the boards ever listed since
-// the start, which a restart forgets.
 const unopened = new Set<string>()
 
-// Each board is told of as the registry sums it up (board_summary.ts): an open one as it is now,
-// a closed one as it was when it closed, which is as it is now. After a restart no board has
-// been read, and the screen a person starts from would say nothing had been done. So each
-// request reads a few of them, opening each and closing it again, and the screen, which asks
-// again and again, has them all within seconds. One that does not open is placed by when it was
-// made.
 export function latest_response(
   registry: BoardRegistry,
   opens_max = latest_opens_max,
@@ -127,8 +108,6 @@ export function latest_response(
   assert(latest.boards.length === seen.length, 'every listed board has its place')
   assert(opens <= opens_max, 'a request opens few boards')
   assert(asks.every((ask) => registry.find(ask.board) !== null), 'asks are of listed boards')
-  // An agent asleep with no process (agents_asleep.ts) is still on its board, and told of; one
-  // whose helpers work after its request ended is at work.
   const shown = agents
     .filter((agent) => registry.present(agent.board, agent.id))
     .map((agent) =>
@@ -142,8 +121,6 @@ export function latest_response(
   return json_no_store({ ...latest, ...work })
 }
 
-// Where each of the last two weeks' days begins, and the next day, by this computer's clock,
-// which is the person's own.
 export function day_starts(now_ms: number): number[] {
   assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'days are counted from now')
   const today = new Date(now_ms)

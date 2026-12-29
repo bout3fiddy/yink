@@ -1,6 +1,3 @@
-// Another request comes in the middle of one. Two things asked at the same time end as they would
-// have, had one come after the other: what is left, what is told, and both answers.
-
 import { assert } from '../../../shared/assert'
 import { pick, shuffled } from '../../outside/chance'
 import type { Prng } from '../../prng'
@@ -20,20 +17,16 @@ import { made_count, pairs_of, put_away, ready, who_asked, type Pair, type Ready
 const rule = 'two things at once end as one after the other'
 const pairs_max = 12
 const own_chance = 0.8
-// So many things are made anew one after the other, each about the last.
 export const deep_max = 2
 const moments_max = 4
 const moments_apart_max = 2
 const jobs_max = 60
-// So many moments after its answer are tried as well: some work goes on behind it.
 const after_answer = 3
 const door_ms_max = 5000
 const between_ms = 300
-// No longer than two at once are apart: some things are refused while another has just begun.
 const next_ms = 1
 const rest_ms = 2000
 const rests_max = 20
-// So many times in a row the same is told.
 const same_times = 3
 
 const nobody: Answered = { status: 0, text: 'nobody is there to ask' }
@@ -46,7 +39,6 @@ export async function asks(world: World, prng: Prng, bytes: Recorded): Promise<A
   return answer
 }
 
-// A request that waits at the door until it is let in.
 type Held = { readonly answer: Promise<Answered>; readonly lets_in: () => void
   readonly path: string }
 
@@ -60,7 +52,6 @@ export async function held(world: World, prng: Prng, bytes: Recorded, gap_ms: nu
     if (request.method !== bytes.method || pathname + search !== bytes.path) return false
     network.at_door = null
     found = lets_in
-    // Its body comes in two parts, as over a slow line: much is looked at before the second.
     if (gap_ms !== null) {
       network.body_ways.set(request, { pieces: 2, gap_ms, sized: true, stops: null })
     }
@@ -75,14 +66,11 @@ export async function held(world: World, prng: Prng, bytes: Recorded, gap_ms: nu
   return found === null ? null : { answer, lets_in: found, path: bytes.path } as Held
 }
 
-// Lets one in, and does something else when the server has done so many jobs since. How many it
-// had done when it had answered.
 export async function in_the_middle(
   world: World, one: Held, at: number, does: () => void,
 ): Promise<{ answer: Answered; jobs: number; sent: number }> {
   const { clock, network, server } = world
   const { on_sent } = network
-  // The job in which the server answered.
   let sent = Infinity
   network.on_sent = (to, about, bytes) => {
     if (about.method !== 'GET' && about.url.endsWith(one.path)) sent = Math.min(sent, jobs + 1)
@@ -106,25 +94,17 @@ export async function in_the_middle(
   return { answer, jobs: answered, sent }
 }
 
-// Two requests, and how far back all that they are about is made anew for each try.
 type Test = { readonly world: World; readonly prng: Prng; readonly pair: Pair
   readonly deep: number
-  // Whether what bears a plain name is called otherwise, as there may be one only of each.
   readonly renamed: boolean
-  // Whether what is left is read after each try, as the next one takes its place.
   readonly apart: boolean
-  // Between the two parts of the first one's body, the same each time.
   readonly gap_ms: number
-  // How many things had been made before it.
   readonly made_from: number
-  // Where something of them is told, once that is known: the rest is not read any more.
   readonly about: readonly string[] | null }
 type Order = 'A, then B' | 'B, then A' | number
 type Tried = Ready & { readonly order: Order; readonly answers: readonly Answered[]
   readonly jobs: number; seen: Seen | null
-  // Whether one had been answered when the other came: this is one after the other as well.
   readonly after: boolean
-  // Where something of it is told.
   at: readonly string[] }
 
 async function tried(
@@ -158,10 +138,8 @@ async function tried(
   return { ...result([answer, await other.answer], jobs), after: order >= sent }
 }
 
-// A code may be one for a guest, which is another each time.
 const plain_code = ({ status, text }: Answered): string =>
   `${status} ${/"code":"([a-z]+(?:_[a-z]+)*)"/.exec(text)?.[1] ?? ''}`
-// Of two that are the same in all, nobody can say which of them was answered how.
 const twins = ({ a, b }: Ready): boolean => a.by === b.by && a.method === b.method &&
   a.path === b.path && Buffer.from(a.body ?? '').equals(Buffer.from(b.body ?? ''))
 function ended(one: Tried): string[] {
@@ -171,7 +149,6 @@ function ended(one: Tried): string[] {
     ...left_of(seen!, words)]
 }
 
-// What stands in one and not in the other, as often as it does.
 export function differ(one: readonly string[], other: readonly string[]): string[] {
   const left = [...other]
   return one.filter((line) => {
@@ -183,7 +160,6 @@ export function differ(one: readonly string[], other: readonly string[]): string
 export const alike = (one: readonly string[], other: readonly string[]) =>
   one.length === other.length && differ(one, other).length === 0
 
-// How much a step may do in all, in jobs of the clock: looked at between two tries.
 const jobs_most = 10_000
 const jobs_until = new WeakMap<World, number>()
 export const work_begins = (world: World): void =>
@@ -200,7 +176,6 @@ async function read_at(world: World, addresses: readonly string[]): Promise<View
   return view
 }
 
-// Where it is told what is under way, as was seen when all was read last.
 const busy_at = new WeakMap<World, readonly string[]>()
 async function all_told(world: World): Promise<View> {
   const view = await told(world)
@@ -209,14 +184,11 @@ async function all_told(world: World): Promise<View> {
   return view
 }
 
-// How much is under way.
 export async function open_count(world: World): Promise<number> {
   if (!busy_at.has(world)) await all_told(world)
   return places_open(await read_at(world, busy_at.get(world)!)).length
 }
 
-// Until nothing more is done. What was asked as somebody who is not there any more stays in hand
-// for good: it is enough that the same is told for a while. Then all that is told, or a part.
 export async function rests(world: World, about: readonly string[] | null = null) {
   let [before, times]: [View | null, number] = [null, 0]
   if (!busy_at.has(world)) await all_told(world)
@@ -236,7 +208,6 @@ export async function rests(world: World, about: readonly string[] | null = null
   return null
 }
 
-// Refused as there are as many as there may be.
 const at_limit = /^429|\b\w*(full|limit|too_many)\b/
 const limited = (all: readonly Tried[] | string): boolean => typeof all === 'string'
   ? at_limit.test(all.replace(/^not made: \S+ \S+ /, ''))
@@ -244,12 +215,9 @@ const limited = (all: readonly Tried[] | string): boolean => typeof all === 'str
 
 const full = new WeakSet<World>()
 
-// The same, and once more with room for it when a limit is met: what is only in memory goes as
-// the board starts again, and the rest is taken away.
 async function all_tried(test: Test, orders: readonly Order[]): Promise<Tried[] | string> {
   const { world, prng, made_from } = test
   const all = await each_tried(test, orders)
-  // Where a limit was met before and nothing could be done about it, it is met again.
   if (!limited(all) || full.has(world)) return all
   const count = await put_away(world, prng, made_from)
   await started_again(world, 'SIGTERM')
@@ -260,7 +228,6 @@ async function all_tried(test: Test, orders: readonly Order[]): Promise<Tried[] 
   return again
 }
 
-// Each on a thing of its own, all at once; or one after the other, where there is no such thing.
 async function each_tried(
   test: Test, orders: readonly Order[],
 ): Promise<Tried[] | string> {
@@ -287,17 +254,14 @@ const orders_both = ['A, then B', 'B, then A'] as const
 function moments(prng: Prng, jobs: number, most: number): number[] {
   const last = Math.min(jobs + after_answer, jobs_max)
   const every = Array.from({ length: last }, (_, at) => at + 1)
-  // The first are those at which most has been looked at and nothing done.
   return [...every.slice(0, 2), ...shuffled(prng, every.slice(2))].slice(0, most)
 }
 
-// Of one of its own, one of the two may be refused in either order: at once it must be as well.
 const worth_it = (all: readonly Tried[], { thing }: Pair): boolean => {
   const taken = [0, 1].filter((which) => all.some(({ answers }) => granted(answers[which]!)))
   return taken.length > (thing === null ? 1 : 0)
 }
 
-// Why nothing can be learnt of two requests. Null where something can.
 function not_worth(all: readonly Tried[] | string, pair: Pair): string | null {
   if (typeof all === 'string') return all
   return worth_it(all, pair) ? null
@@ -310,7 +274,6 @@ const addresses_of = (view: View, { words }: Tried): string[] => [...view].filte
   return [...words.keys()].some((word) => text.includes(word))
 }).map(([address]) => address)
 
-// Null when they were tried, or why they were not.
 async function pair_tried(
   world: World, prng: Prng, name: string, pair: Pair,
 ): Promise<string | null> {
@@ -337,11 +300,9 @@ async function pair_tried(
   return null
 }
 
-// Told to come again, as another is looked after just then: whoever asked does.
 const told_busy = ({ answers }: Tried): boolean =>
   answers.some((one) => plain_code(one).startsWith('429'))
 
-// Whether something can be said of it: not when it ends otherwise each time.
 async function moments_tried(
   test: Test, name: string, first: readonly Tried[],
 ): Promise<boolean> {
@@ -356,8 +317,6 @@ async function moments_tried(
   world.note(`in the middle: ${name}: ${all.length} moments of ${first[0]!.jobs}, ${
     wrong.length} otherwise`)
   if (wrong.length === 0) return true
-  // Once more, in another order, as one try may leave something for the next: what is not the same
-  // each time says nothing.
   const { order } = wrong[0]!
   const again = await all_tried(test, [order, 'B, then A', 'A, then B', order])
   if (typeof again === 'string') return true
@@ -386,7 +345,6 @@ function told_wrong(world: World, name: string, one: Tried, right: readonly stri
       `at once:\n  ${now.join('\n  ')}`].join('\n').slice(0, 9000))
 }
 
-// Which pairs a run has tried: the others come first.
 const done_of = new WeakMap<World, Set<string>>()
 
 const has_own = ([, [one]]: [string, Pair[]]): boolean => one!.thing !== null

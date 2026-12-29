@@ -1,7 +1,3 @@
-// The to-do commands: list open and suggested items, suggest a human-only follow-up behind the
-// server's anti-flood gates, or add a to-do directly (by the person, or by an agent when
-// explicitly asked in a verified human turn).
-
 import { board_query } from '../shared/board_session'
 import { generation_headers } from '../shared/generation'
 import {
@@ -137,8 +133,6 @@ function validate_common(options: Options, command: string): string | Outcome {
   return title
 }
 
-// The person reads an agent's to-do days later, without the chat it came from: the title alone
-// does not say what to do, so an agent's to-do always carries its steps.
 function note_missing(options: Options, command: string): Outcome | null {
   if (todo_note_clean(options.note) !== null) return null
   return failure(

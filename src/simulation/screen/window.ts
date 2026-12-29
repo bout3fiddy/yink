@@ -1,7 +1,3 @@
-// The window a page finds itself in: happy-dom's, with everything that reaches the outside taken
-// from the run instead: time, frames, chance, network, storage, address, sound. What happy-dom has
-// not, or does otherwise than Safari, is filled in here and beside this file.
-
 import { assert } from '../../shared/assert'
 import { prng_named } from '../outside/chance'
 import { generation_header } from '../../shared/generation'
@@ -31,7 +27,6 @@ const agents = {
 
 type Run = (...args: unknown[]) => void
 
-// What one question weighs among all a page does without a pause.
 const asking_turns = 100
 
 export function window_make(page: Page, html: string): PageWindow {
@@ -44,11 +39,9 @@ export function window_make(page: Page, html: string): PageWindow {
     settings: {
       navigator: { userAgent: agents[device.browser.kind], maxTouchPoints: touch },
       device: { prefersReducedMotion: device.still ? 'reduce' : 'no-preference' },
-      // The styles are read by `styles.ts`, and are there for the page.
       handleDisabledFileLoadingAsSuccess: true,
     },
   }) as unknown as PageWindow
-  // The page is not given its window until this returns, and its parts look for it there.
   ;(page as { window: PageWindow }).window = window
   const given = { ...outside_time(page), ...outside_net(page), ...outside_place(page) }
   for (const [name, value] of Object.entries(given)) put(window, name, value)
@@ -101,7 +94,6 @@ function outside_time(page: Page): Record<string, unknown> {
     clearInterval: (id: unknown) => timers.clear(id),
     requestAnimationFrame: (run: (at_ms: number) => void) => page.frame_ask(run),
     cancelAnimationFrame: (id: number) => page.frame_forget(id),
-    // Safari has neither.
     requestIdleCallback: undefined, cancelIdleCallback: undefined,
     queueMicrotask: globals.queueMicrotask,
     Date: globals.Date,
@@ -115,7 +107,6 @@ function outside_time(page: Page): Record<string, unknown> {
       takeRecords() { return [] }
     },
     MessageChannel: channel_class(program),
-    // No stylesheet here has any.
     CSSImportRule: class CSSImportRule {}, FileReader: reader_class(page),
     console: console_make(page),
     reportError: (error: unknown) => page.failed(error, 'error'),
@@ -205,22 +196,17 @@ function outside_net(page: Page): Record<string, unknown> {
   }
 }
 
-// Every browser has it. A page at an address on the internet meets its computer by it.
 function peer_given(page: Page): unknown {
   const { meetings } = page.world.network
   if (meetings === null) return peer_alone_class()
   return peer_class(meetings, page.program, (run) => page.enter(run), (peer) => page.met(peer))
 }
 
-// The page puts its own way to the computer in front of the browser's (src/client/roads.ts). What
-// it asks and connects by it is counted as what goes the plain way is.
 function road_watch(page: Page, window: PageWindow): void {
   const { origin } = new URL(page.entry.url)
   type Fetch = typeof globalThis.fetch
   let fetch = window.fetch as unknown as Fetch
   let sockets = window.WebSocket as unknown as typeof WebSocket
-  // More than one part of the page puts its own in front of the one before: each question is
-  // counted where it begins.
   const watched = (road: Fetch): Fetch => {
     const own = (...[input, init = {}]: Parameters<Fetch>) =>
       fetch === own ? asked(road, input, init) : road(input, init)
@@ -266,7 +252,6 @@ function road_watch(page: Page, window: PageWindow): void {
   })
 }
 
-// For a script that is given the name's value, where a browser throws at the name itself.
 function kept_or_refused({ window }: Page): unknown {
   try {
     return window.localStorage
@@ -281,8 +266,6 @@ function data_answer(url: string): Response {
   return new Response(bytes, { headers: { 'content-type': type } })
 }
 
-// One request of a page: with the browser's cookies and the headers no page can leave out, and as
-// Safari says it when none was answered.
 async function page_fetch(
   page: Page,
   to: string | Request,
@@ -325,8 +308,6 @@ async function page_fetch(
   }
 }
 
-// The site's own program is asked first, where one stands beside the page. Null when there is none,
-// or it leaves the request to the browser.
 async function worker_asked(
   page: Page, request: Request, destination: Destination, nameless: boolean,
 ): Promise<Response | null> {
@@ -336,13 +317,11 @@ async function worker_asked(
   const client = nameless ? '' : String(page.number)
   const answered = await site_worker.answer(request, { mode, destination, client })
     .then((answer) => ({ answer }), (error: unknown) => ({ error }))
-  // The page hears of it in a turn of its own, once it may do anything.
   await new Promise<void>((done) => page.enter(done))
   if ('error' in answered) throw answered.error
   return answered.answer
 }
 
-// What the browser brings for an element of the page.
 export async function plain_fetch(
   page: Page, src: string, destination: Destination = '', headers = {}, nameless = false,
 ): Promise<Response> {
@@ -353,7 +332,6 @@ export async function plain_fetch(
   return page_fetch(page, url, { headers }, destination, nameless)
 }
 
-// The older way to ask, which tells how far a body has gone.
 function request_class(page: Page, fetch: (url: string, init: RequestInit) => Promise<Response>) {
   return class PageRequest extends EventTarget {
     readonly upload = Object.assign(new EventTarget(), {
@@ -432,7 +410,6 @@ function document_make(page: Page, window: PageWindow): void {
   })
 }
 
-// Runs what the page's own text says to run, in its order, and tells when it is there.
 function page_start(page: Page, window: PageWindow): void {
   const { document } = window
   const { pack, device, world } = page
@@ -445,7 +422,6 @@ function page_start(page: Page, window: PageWindow): void {
     await script_fetch(page, `${page.app}?part=${name}`)
     await read_first(page)
   }
-  // A script that fails as it starts fails for good, and whoever asked for it is told.
   const part_run = (run: () => unknown) => {
     try {
       return run()
@@ -454,8 +430,6 @@ function page_start(page: Page, window: PageWindow): void {
       throw error
     }
   }
-  // The page puts its own in the place of these (src/client/hidden_frames.ts), and means those
-  // from then on by the plain names too.
   const timed = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
     'requestAnimationFrame', 'cancelAnimationFrame']
   const timing = Object.fromEntries(timed.map((name) =>
@@ -466,7 +440,6 @@ function page_start(page: Page, window: PageWindow): void {
     [name, window[name]])), ...timing, ...absent, globalThis: window, global: undefined,
     __yink_env: env, __yink_part: part, __yink_part_run: part_run,
     __yink_turn: () => page.turn(1) }
-  // A page without it says why this device sees no board, and changes when it is loaded again.
   page.unstarted = document.querySelector('script[src]') === null
   page.program.enter(() => {
     for (const script of [...document.querySelectorAll('script')]) {
@@ -477,7 +450,6 @@ function page_start(page: Page, window: PageWindow): void {
         run(...all.map((name) => name === 'localStorage' ? kept_or_refused(page) : window[name]))
         continue
       }
-      // What those put there is a picture, until the page's own program draws in its place.
       page.taps.watch(document.querySelector('#root > *') as unknown as Element | null)
       page.app = src
       void script_fetch(page, src).then(() => world.clock.after(0, page.program, () => {
@@ -494,8 +466,6 @@ function page_start(page: Page, window: PageWindow): void {
   })
 }
 
-// The page's own program is several megabytes, which a device takes a while to read, a phone up to
-// seconds. What the page shows by then can be pressed already.
 async function read_first(page: Page): Promise<void> {
   if (page.read) return
   page.read = true
@@ -505,7 +475,6 @@ async function read_first(page: Page): Promise<void> {
     void page.world.clock.after(prng.between(1, most_ms), page.program, done))
 }
 
-// A script of the page, asked for once by each browser, which keeps it.
 export async function script_fetch(page: Page, src: string): Promise<void> {
   const { scripts } = page.device
   if (scripts.has(src)) return

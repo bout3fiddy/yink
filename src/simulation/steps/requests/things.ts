@@ -1,6 +1,3 @@
-// Which request made each thing that has a name, so that another of the same kind can be made and
-// asked about: what can be done once with a thing needs a new one each time it is tried.
-
 import { Program } from '../../outside/program'
 import type { Sent } from '../../outside/network'
 import type { Prng } from '../../prng'
@@ -10,24 +7,19 @@ import { anew, granted } from './anew'
 import { is_told, names_in } from './names'
 import { address_of, asker, clears, page_asks, said, type Asker } from './other_ways'
 
-// Under which name in the answer the thing stood, null when whoever asked had named it.
 type Made = { readonly asked: Recorded; readonly name: string | null }
 type Known = { readonly made: Map<string, Made>
   readonly asked: WeakMap<Sent, { readonly whole: Recorded; readonly at_ms: number }>
   readonly answers: WeakMap<Recorded, string>
-  // All that was granted about each thing, in this order, and what is a board.
   readonly about: Map<string, Recorded[]>; readonly boards: Set<string>
-  // The latest requests of each kind that were granted.
   readonly latest: Map<string, Recorded[]> }
 const known_of = new WeakMap<World, Known>()
 
 const answered_max = 200_000
 const latest_max = 8
-// So many requests about a thing are made anew, to bring it to where it was.
 const about_max = 12
 const told_as = /"(\w+)":\s*"([\w:-]{8,64})"/g
 const named = /[\w:-]{8,64}/g
-// Whatever ends the program itself.
 const ends_all = /\/api\/(quit|stop|update|restart|uninstall)\b/
 
 export function things_begin(world: World): void {
@@ -54,7 +46,6 @@ export function things_begin(world: World): void {
       }
     }, () => {})
   }
-  // A name that nobody had said when it was asked is that of what was made by it.
   network.on_sent = (to, about, bytes) => {
     const { whole: asked, at_ms } = known.asked.get(about) ?? { whole: undefined, at_ms: 0 }
     if (asked !== undefined && about.status! < 300 && bytes.length < answered_max) {
@@ -70,14 +61,12 @@ export function things_begin(world: World): void {
   }
 }
 
-// The very page that asked, while it is there: another device of theirs may have no right.
 export function who_asked(world: World, prng: Prng, one: Recorded): Asker | null {
   const same_one = world.browsers.find(({ program }) => program.pid === one.pid && !program.gone)
   return one.headers.authorization === undefined && same_one !== undefined
     ? page_asks(same_one) : asker(world, prng, one)
 }
 
-// Those that were granted: what is refused by itself says nothing of two.
 function keep({ latest, about, boards, made }: Known, asked: Recorded): void {
   if (ends_all.test(asked.path)) return
   const board = /[?&]session=([\w-]+)/.exec(asked.path)?.[1]
@@ -91,13 +80,11 @@ function keep({ latest, about, boards, made }: Known, asked: Recorded): void {
   const kind = `${kind_of(asked)} by ${asked.by.kind} ${form_of(asked)}`
   const all = latest.get(kind) ?? []
   latest.set(kind, all)
-  // The first of them are as people and agents ask. Later ones were tried with odd things in them.
   if (all.length >= latest_max) all.splice(latest_max >> 1, 1)
   all.push(asked)
 }
 
 const is_id = /[0-9a-f-]{12,}|^\w+:.*/g
-// One address takes requests of many forms: each has other names in it, or things of another type.
 function form_of({ body }: Recorded): string {
   const names = places(json_of(body) ?? {}).map(({ holder, name }) => {
     const value = holder[name]
@@ -108,7 +95,6 @@ function form_of({ body }: Recorded): string {
   return [...new Set(names)].sort().join()
 }
 
-// Those that were granted, by address, by the sort of asker and by form.
 export const granted_lately = (world: World): readonly (readonly Recorded[])[] =>
   [...known_of.get(world)!.latest.values()]
 
@@ -117,7 +103,6 @@ const same = (one: Recorded, other: Recorded): boolean => one.path === other.pat
 const text_of = ({ path, body }: Recorded): string =>
   `${path} ${Buffer.from(body ?? '').toString('latin1')}`
 
-// What a request does: one address may do several things.
 export function kind_of(one: Recorded): string {
   const { action, kind } = json_of(one.body) ?? {}
   const word = [action, kind].find((value) => typeof value === 'string')
@@ -126,11 +111,9 @@ export function kind_of(one: Recorded): string {
 
 export type Pair = {
   readonly a: Recorded; readonly b: Recorded
-  // What both are about, and what made it. Null when that is only the board, or nothing.
   readonly thing: string | null; readonly maker: Made | null
 }
 
-// Two kinds of request about one thing, one pair for each two kinds there are.
 export function pairs_of(world: World): Map<string, Pair[]> {
   const { made, latest, boards } = known_of.get(world)!
   const about = new Map<string, Map<string, Recorded>>()
@@ -148,10 +131,8 @@ export function pairs_of(world: World): Map<string, Pair[]> {
     for (const [kind, a] of kinds) for (const [other, b] of kinds) {
       const last = clears.test(kind) || clears.test(other)
       const own = maker !== null && (!boards.has(thing) || last)
-      // Nothing that others still need is taken away.
       if (!own && (last || kind === other)) continue
       if (kind === other && same(a, maker!.asked)) continue
-      // Whoever does not know its name yet cannot ask about it.
       if (own && maker.name !== null && (same(a, maker.asked) || same(b, maker.asked))) continue
       const add = (name: string, one: Pair) => {
         const all = found.get(name) ?? []
@@ -169,7 +150,6 @@ export function pairs_of(world: World): Map<string, Pair[]> {
   return found
 }
 
-// The same kind of request about a thing, saying what others of the kind said of theirs.
 function others_say({ latest, made }: Known, a: Recorded, thing: string): Recorded[] {
   const [kind, form, maker] = [kind_of(a), form_of(a), made.get(thing)!]
   return [...latest.values()].flat().flatMap((one) => {
@@ -186,13 +166,11 @@ function others_say({ latest, made }: Known, a: Recorded, thing: string): Record
   })
 }
 
-// What takes one thing away and leaves the rest, in Yink's words for it.
 const takes_away = /delete|forget|remove|kick|deny|revoke|cancel/
 const put_away_max = 40
 
 export const made_count = (world: World): number => known_of.get(world)!.made.size
 
-// What was made since a moment is taken away, as somebody took away another of its kind before.
 export async function put_away(world: World, prng: Prng, from: number): Promise<number> {
   const { made, latest } = known_of.get(world)!
   const ways = [...latest.values()].flat().filter((one) => takes_away.test(kind_of(one)))
@@ -217,10 +195,8 @@ export async function put_away(world: World, prng: Prng, from: number): Promise<
 }
 
 export type Ready = { readonly a: Recorded; readonly b: Recorded
-  // Each word and name of its own, and what it is called in every try.
   readonly words: ReadonlyMap<string, string> }
 
-// Every text in what was sent or answered, by where it stands.
 function texts_in(value: unknown, at = '', found = new Map<string, string>()): Map<string, string> {
   if (typeof value === 'string') found.set(at, value)
   else if (typeof value === 'object' && value !== null) {
@@ -229,10 +205,8 @@ function texts_in(value: unknown, at = '', found = new Map<string, string>()): M
   return found
 }
 
-// Making things anew for one try: what each is called now that was called otherwise before.
 class Making {
   readonly words = new Map<string, string>()
-  // How what makes a thing was refused, in a few words.
   refused = ''
   private readonly now = new Map<string, string>()
   private readonly known: Known
@@ -241,7 +215,6 @@ class Making {
     this.known = known_of.get(world)!
   }
 
-  // The same request about the new things, with new words and a name of its own.
   next(one: Recorded, called: string): Recorded {
     const { world, prng, known: { made }, words } = this
     const fresh = anew(world, prng, one, (name) => {
@@ -273,7 +246,6 @@ class Making {
       body: body === null ? null : Buffer.from(body, 'latin1') }
   }
 
-  // The same of all that was said as one thing was made, and another of its kind.
   learn_of(first: Recorded, second: Recorded): void {
     const { answers } = this.known
     this.learn(...[first, second].map(({ body }) =>
@@ -285,7 +257,6 @@ class Making {
     this.now.set(was, is)
   }
 
-  // What was called one way in the first of two is called another way in the second.
   learn(first: string, second: string): void {
     const [was, is] = [first, second].map((text) => texts_in(json_of(Buffer.from(text))))
     for (const [at, value] of was!) {
@@ -294,7 +265,6 @@ class Making {
     }
   }
 
-  // Asks the same about the new things, and learns from the answer what these are called.
   private async again(one: Recorded): Promise<boolean> {
     const { world, prng, known } = this
     let making = this.next(one, 'M')
@@ -304,7 +274,6 @@ class Making {
       return false
     }
     let answer = await by.asks(making)
-    // There may be one thing only of each name.
     if (answer.status === 409) {
       making = named_otherwise(prng, making)
       answer = await by.asks(making)
@@ -319,9 +288,6 @@ class Making {
     return true
   }
 
-  // Another thing of the same kind, by what made this one, brought to where it was before the two
-  // came. Where what made it was itself about something that can be used once, `deep` says how far
-  // back all of it is made anew.
   async thing(name: string, deep: number, before: readonly Recorded[]): Promise<string | null> {
     const { known: { made, about }, now } = this
     const maker = made.get(name)
@@ -335,7 +301,6 @@ class Making {
     return now.get(name)!
   }
 
-  // All that a request is about, and the right it is asked with, unless that stays as it is.
   async all_in(
     one: Recorded, deep: number, before: readonly Recorded[], right_stays = false,
   ): Promise<void> {
@@ -361,7 +326,6 @@ function named_otherwise(prng: Prng, one: Recorded): Recorded {
   return { ...one, body: Buffer.from(body) }
 }
 
-// The two requests, made anew about a thing that nobody else asks about.
 export async function ready(
   world: World, prng: Prng, { a, b, thing, maker }: Pair, deep: number, renamed = false,
 ): Promise<Ready | string> {
@@ -371,11 +335,9 @@ export async function ready(
     ? named_otherwise(prng, making.next(one, called)) : making.next(one, called)
   const both = (): Ready => ({ a: next(a, 'A'), b: next(b, 'B'), words })
   if (thing === null || maker === null) {
-    // The right of somebody who is gone, and what they had in hand.
     if (deep > 0) for (const one of [a, b]) await making.all_in(one, deep - 1, [a, b])
     return both()
   }
-  // One of the two may make it.
   for (const [one, other, called] of [[a, b, 'AB'], [b, a, 'BA']] as const) {
     if (!same(one, maker.asked)) continue
     if (deep > 0) await making.all_in(one, deep - 1, [a, b])
@@ -392,8 +354,6 @@ export async function ready(
   return both()
 }
 
-// One request made anew about things that nobody else asks about: some can be granted once only
-// for each thing. `deep` says how far back all of it is made anew.
 export async function about_new(
   world: World, prng: Prng, asked: Recorded, deep: number,
 ): Promise<Recorded> {

@@ -1,12 +1,3 @@
-// Every command ends in exactly one outcome, printed one of three ways:
-//
-//   default   a sentence for a person
-//   --quiet   one bare value on stdout, for piping
-//   --json    one JSON object on stdout, for agents
-//
-// A failure always carries the next action, so whoever reads it, person or agent, knows what
-// to do without guessing.
-
 import { assert } from '../shared/assert'
 
 export const exit_codes = {
@@ -15,7 +6,6 @@ export const exit_codes = {
   not_running: 2,
   board_empty: 3,
   not_ready: 4,
-  // A cleanup was made from a sketch or a cleaned revision that has since changed.
   conflict: 5,
 } as const
 
@@ -42,7 +32,6 @@ export type Outcome =
       next_action: NextAction
       exit_code: Exclude<ExitCode, 0>
 
-      // What a failure found, printed with --json beside the fixed fields; none by default.
       data?: Record<string, unknown>
     }
 
@@ -73,11 +62,9 @@ export function failure(
     : { kind: 'failure', code, message, next_action, exit_code, data }
 }
 
-// Prints the outcome and returns the exit code for it.
 export function outcome_print(outcome: Outcome, mode: OutputMode): ExitCode {
   if (outcome.kind === 'success') {
     if (mode === 'json') {
-      // A command's own fields never stand in for its status and code: a reader waits on those.
       const { status: _status, code: _code, ...data } = outcome.data
       line_write({ status: 'success', code: outcome.code, ...data })
     } else if (mode === 'quiet') {
@@ -112,8 +99,6 @@ function next_action_text(next_action: NextAction): string {
   return `run ${next_action.command}`
 }
 
-// Settled when what was printed has left. main waits for it before it exits: a pipe takes 64 KB
-// at a time, and the rest of a longer answer was lost.
 export let printed: Promise<void> = Promise.resolve()
 
 function stream_write(stream: NodeJS.WriteStream, text: string): void {

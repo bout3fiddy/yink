@@ -1,10 +1,3 @@
-// A disposable native-scene room for the browser journey in `tests/native_scene.e2e.ts`. It is
-// not the product server: one pinned `TLSocketRoom` in memory, the stock editor page bundled
-// from `client.tsx`, an agent endpoint that writes through the room's authoritative
-// `updateStore`, and a read endpoint that reports the room's own per-record clocks.
-//
-// Run: bun tests/fixtures/native-scene/server.ts <port>
-
 import { TLSocketRoom, type WebSocketMinimal } from '@tldraw/sync-core'
 import {
   createTLSchema,
@@ -20,8 +13,6 @@ type Role = 'ipad' | 'mac'
 type SocketData = { session_id: string; role: Role }
 type AgentRequest = { put?: TLRecord[]; delete?: string[] }
 
-// Two pages and a reload of each is all the journey opens; an agent request is a handful of
-// records. Anything larger is a broken test, refused rather than served.
 const sessions_count_max = 8
 const request_size_bytes_max = 64 * 1024
 const agent_records_count_max = 32
@@ -65,8 +56,6 @@ const room = new TLSocketRoom<TLRecord>({
 })
 const sessions = new Set<string>()
 
-// Server writes are serialized: `updateStore` snapshots the room when it starts, so two
-// overlapping calls would each overwrite the other's records.
 let agent_tail: Promise<unknown> = Promise.resolve()
 
 function agent_write(request: AgentRequest): Promise<number> {
@@ -158,7 +147,6 @@ const server = Bun.serve<SocketData, never>({
         sessionId: socket.data.session_id,
         socket: socket as unknown as WebSocketMinimal,
 
-        // The Mac stage is refused at the server, not merely hidden behind a read-only UI.
         isReadonly: socket.data.role === 'mac',
       })
     },

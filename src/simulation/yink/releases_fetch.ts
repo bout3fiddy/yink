@@ -1,7 +1,3 @@
-// Fetches the earlier releases the runs meet, for a copy of the repository that has no history.
-//
-//   bun src/simulation/yink/releases_fetch.ts
-
 import { execFileSync } from 'node:child_process'
 import { assert } from '../../shared/assert'
 import { releases_wanted } from './releases'

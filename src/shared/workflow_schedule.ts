@@ -1,10 +1,3 @@
-// When a scheduled workflow is due: on some days of the week, at one or more times of day, on
-// this computer's clock, within an optional window of a first and a last day. Switched off, it
-// keeps all of that for when it is switched on again. The next due time is kept with the
-// workflow, and moved past now in the same write that decides its run (formal/Schedule.tla):
-// a due time runs at most once, and a host that was off across several runs once when it
-// starts.
-
 import { assert } from './assert'
 
 export const day_ms = 24 * 60 * 60_000
@@ -13,19 +6,14 @@ export const schedule_times_max = 12
 
 assert(day_ms === minutes_in_day * 60_000, 'a day is its minutes')
 
-// Sunday is 0, as Date counts.
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
-// A day as the person names it, on this computer's calendar: "2027-01-31".
 export type ScheduleDate = string
 
-// A schedule that runs until its agent says the work is done: when it said so and why, both
-// null while it has not (formal/Schedule.tla, Say).
 export type ScheduleDone = { readonly at_ms: number | null; readonly why: string | null }
 
 export const schedule_done_open: ScheduleDone = { at_ms: null, why: null }
 
-// The times of a day it runs at: the first, and any others after it, in order.
 export type ScheduleTimes = { readonly minute: number; readonly also?: readonly number[] }
 
 export type Schedule = ScheduleTimes & {
@@ -33,15 +21,12 @@ export type Schedule = ScheduleTimes & {
   readonly due_ms: number
   readonly on: boolean
 
-  // The window: nothing runs before the first day nor after the last. Either may be left open.
   readonly from: ScheduleDate | null
   readonly until: ScheduleDate | null
 
-  // Ends when its agent says it is done, in place of a last day. Left out, it does not.
   readonly done?: ScheduleDone
 }
 
-// How far this computer's clock is ahead of UTC at a moment, in minutes: east is positive.
 export type ZoneOffset = (at_ms: number) => number
 
 export const zone_local: ZoneOffset = (at_ms) => -new Date(at_ms).getTimezoneOffset()
@@ -57,7 +42,6 @@ export function schedule_minute_valid(minute: unknown): minute is number {
   return Number.isInteger(minute) && (minute as number) >= 0 && (minute as number) < minutes_in_day
 }
 
-// Its times of day, in order, each once.
 export function schedule_minutes_valid(minutes: unknown): minutes is readonly number[] {
   if (!Array.isArray(minutes) || minutes.length === 0) return false
 
@@ -81,7 +65,6 @@ export function schedule_times(minutes: readonly number[]): ScheduleTimes {
   return { minute, ...(also.length > 0 && { also }) }
 }
 
-// The first due time strictly after `after_ms`. Within eight days there is always one.
 export function schedule_after(
   days: readonly Weekday[],
   minutes: readonly number[],
@@ -97,7 +80,6 @@ export function schedule_after(
     const local_day = local_midnight + ahead * day_ms
     const weekday = new Date(local_day).getUTCDay() as Weekday
     if (!days.includes(weekday)) continue
-    // In a day the clock changes, two times can fall on one moment: they are one due time.
     const due = minutes.map((minute) => local_due_ms(local_day, minute, zone))
     const due_ms = Math.min(...due.filter((at_ms) => at_ms > after_ms))
 
@@ -126,8 +108,6 @@ function time_said(minute: number): string {
   return at === 0 ? `${twelve} ${half}` : `${twelve}:${String(at).padStart(2, '0')} ${half}`
 }
 
-// As the When sheet and the lists say it: "Daily 9 am", "Fridays 6 pm", "Mon, Thu 8:30 am",
-// "Daily 9 am, 3 pm".
 export function schedule_said(days: readonly Weekday[], minutes: readonly number[]): string {
   assert(schedule_days_valid(days), 'a schedule said names its days')
   assert(schedule_minutes_valid(minutes), 'a schedule said names its times')
@@ -150,7 +130,6 @@ const days_named: Record<string, readonly Weekday[]> = {
   weekends: [0, 6],
 }
 
-// Days as typed: "daily", "weekdays", "weekends", or short names such as "mon,thu".
 export function schedule_days_read(text: string): Weekday[] | null {
   const said = text.trim().toLowerCase()
   const named = Object.hasOwn(days_named, said) ? days_named[said] : undefined
@@ -170,7 +149,6 @@ export function schedule_days_read(text: string): Weekday[] | null {
   return schedule_days_valid(sorted) ? sorted : null
 }
 
-// A time of day as typed on a 24 hour clock, "09:00" or "18:30", as minutes past midnight.
 export function schedule_minute_read(text: string): number | null {
   const match = /^([01]?\d|2[0-3]):([0-5]\d)$/u.exec(text.trim())
 
@@ -182,7 +160,6 @@ export function schedule_minute_read(text: string): number | null {
   return minute
 }
 
-// Times of day as typed, "09:00" or "09:40,15:00,21:00", in any order.
 export function schedule_minutes_read(text: string): number[] | null {
   const minutes = text.split(',').map(schedule_minute_read)
   const read = minutes.filter((minute) => minute !== null)
@@ -210,7 +187,6 @@ export function schedule_date_valid(value: unknown): value is ScheduleDate {
   )
 }
 
-// Earliest minute in [lo, hi] whose local clock has reached `target`.
 function gap_end_ms(lo: number, hi: number, target: number, zone: ZoneOffset): number {
   assert(hi >= lo && hi + zone(hi) * 60_000 >= target, 'a bracket reaches the target time')
   let low = lo
@@ -225,8 +201,6 @@ function gap_end_ms(lo: number, hi: number, target: number, zone: ZoneOffset): n
   return at_ms
 }
 
-// The first moment of a calendar day on this computer's clock, refining the zone offset once so
-// eastern zones and midnight transitions resolve to exact local midnight.
 function day_start_ms(local: number, zone: ZoneOffset): number {
   assert(Number.isSafeInteger(local), 'a day is a moment')
   const first = local - zone(local) * 60_000
@@ -256,8 +230,6 @@ function day_start_ms(local: number, zone: ZoneOffset): number {
   return start_ms
 }
 
-// A time of day as a moment on this clock. A local time the zone skips, such as a midnight or
-// 2 am it springs over, runs at the first moment on or after it.
 function local_due_ms(local: number, minute: number, zone: ZoneOffset): number {
   assert(Number.isSafeInteger(local), 'a day is a moment')
   assert(schedule_minute_valid(minute), 'a due time names a minute of the day')
@@ -271,7 +243,6 @@ function local_due_ms(local: number, minute: number, zone: ZoneOffset): number {
   const t2 = local_due - zone(t1) * 60_000
   if (t2 >= start_ms && t2 + zone(t2) * 60_000 === local_due) return t2
 
-  // `local_due` fell in a spring-forward gap bracketed by `t2` and `t1`: find its first minute.
   let lo = Math.max(start_ms, Math.min(t1, t2))
   let hi = Math.max(start_ms, t1, t2)
   if (lo + zone(lo) * 60_000 >= local_due) lo = start_ms
@@ -281,7 +252,6 @@ function local_due_ms(local: number, minute: number, zone: ZoneOffset): number {
   return due_ms
 }
 
-// The first moment of a day on this computer's clock.
 export function schedule_day_start_ms(date: ScheduleDate, zone: ZoneOffset): number {
   assert(schedule_date_valid(date), 'a day is named as year, month and day')
   const start_ms = day_start_ms(Date.parse(`${date}T00:00:00Z`), zone)
@@ -289,8 +259,6 @@ export function schedule_day_start_ms(date: ScheduleDate, zone: ZoneOffset): num
   return start_ms
 }
 
-// The first moment after a day, which is not always 24 hours away when the clock changes, and
-// equals the day's own start when a dateline change skips the entire calendar day.
 function schedule_day_end_ms(date: ScheduleDate, zone: ZoneOffset): number {
   assert(schedule_date_valid(date), 'a last day is named as year, month and day')
   const end_ms = day_start_ms(Date.parse(`${date}T00:00:00Z`) + day_ms, zone)
@@ -298,8 +266,6 @@ function schedule_day_end_ms(date: ScheduleDate, zone: ZoneOffset): number {
   return end_ms
 }
 
-// The window's ends as moments: from the first moment of `from` to the first moment after
-// `until`. An open end is no bound; a skipped day yields an empty window (`start_ms === end_ms`).
 function window_of(schedule: Schedule, zone: ZoneOffset) {
   assert(
     schedule.from === null || schedule.until === null || schedule.from <= schedule.until,
@@ -311,7 +277,6 @@ function window_of(schedule: Schedule, zone: ZoneOffset) {
   return { start_ms, end_ms }
 }
 
-// Its agent has said the work is done.
 export function schedule_done(schedule: Schedule): boolean {
   const done = schedule.done
   assert(done === undefined || schedule.until === null, 'until done, there is no last day')
@@ -319,8 +284,6 @@ export function schedule_done(schedule: Schedule): boolean {
   return done !== undefined && done.at_ms !== null
 }
 
-// Whether a due time runs, found at `now_ms` (formal/Schedule.tla, Within): the due time is in
-// the window, the window has not closed, and its agent has not said it is done.
 export function schedule_within(
   schedule: Schedule,
   due_ms: number,
@@ -334,7 +297,6 @@ export function schedule_within(
   return start_ms <= due_ms && due_ms < end_ms && now_ms < end_ms
 }
 
-// Past its last day, or done: the schedule shows as ended, and only Play runs the workflow.
 export function schedule_ended(schedule: Schedule, now_ms: number, zone: ZoneOffset): boolean {
   assert(Number.isSafeInteger(now_ms), 'the clock reads a time')
   assert(schedule.until === null || schedule_date_valid(schedule.until), 'a last day is a day')

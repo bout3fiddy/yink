@@ -1,7 +1,3 @@
-// One sealed store for every board's pictures and videos and the host's kept voice notes:
-// whole bytes staged to a temporary file, published once under blobs/<sha256>, linked from a
-// committed SQLite row, and mirrored to the 1.13.0 paths by hard link. Unreferenced blobs go.
-
 import path from 'node:path'
 import { file_blob } from '../runtime/runtime'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
@@ -91,7 +87,6 @@ async function dir_ensure_async(directory: string, message: string): Promise<voi
 
 function table_has_columns(db: Sqlite, table: 'media' | 'notes', required: readonly string[]) {
   assert(table === 'media' || table === 'notes', 'only known blob tables are inspected')
-  // table_xinfo includes the generated columns used by the voice notes table.
   const rows = db.prepare(`PRAGMA table_xinfo(${table})`).all()
   const cols = new Set(rows.map((row) => String(row.name)))
   assert(cols.size === rows.length, 'table columns are distinct')
@@ -268,7 +263,6 @@ export function blob_hold(target: string): void {
   active_blobs.set(target, holds + 1)
 }
 
-// A caller holds a published blob against a sweep until a row names it, or its cleanup runs.
 export function blob_release(target: string): void {
   assert(path.isAbsolute(target), 'a released blob is an absolute file')
   const holds = active_blobs.get(target)

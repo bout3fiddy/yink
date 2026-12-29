@@ -1,8 +1,3 @@
-// How a GIF from Giphy was found, for the agent it is sent to: the words looked for, and what
-// Giphy calls it. They come with the message, and wait here under the picture sent in the GIF's
-// place. Nothing is written down: words lost to a restart leave the picture, which says itself
-// what it is.
-
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { pictures_count_max } from '../shared/chat_crop'
@@ -16,7 +11,6 @@ const kept_max = 64
 type LooseWord = { readonly seq: number; readonly from: GifFrom }
 
 export class GifWords {
-  // By the board, then by the sha256 of the picture, the newest last.
   private readonly kept = new Map<string, Map<string, GifFrom>>()
   private readonly loose = new Map<string, LooseWord[]>()
   private readonly claimed = new Map<string, Map<string, number>>()
@@ -121,7 +115,6 @@ export class GifWords {
     return free.from
   }
 
-  // What is known of the GIFs a request carries, or undefined when nothing is.
   told(event: Pick<BoardEvent, 'crop' | 'crops'>): readonly GifTold[] | undefined {
     const pictures = event_pictures(event)
     const session = pictures[0]?.session

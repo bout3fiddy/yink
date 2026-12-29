@@ -1,6 +1,3 @@
-// A room view and the record hash: the hash is independent of key order, and a malformed
-// snapshot is reported instead of indexed.
-
 import { expect, test } from 'bun:test'
 import {
   record_canonical,

@@ -1,30 +1,21 @@
-// The words the handshake server and a Mac say to each other over the one connection the Mac keeps
-// open to it. Each frame is one binary WebSocket message: a type, the stream it belongs to, and
-// what it carries. A stream is one visitor's request, or one visitor's live connection, opened by
-// the handshake server. Everything read here is untrusted until it parses: a frame that does not is
-// refused whole, and the side that sent it is cut off.
-
 import { assert } from './assert'
 import { generation_valid } from './generation'
 
 export const frame = {
-  request: 1, // handshake server → Mac: method, path and headers of a visitor's request
-  body: 2, // both ways: a piece of a body
-  end: 3, // both ways: the body is complete
-  abort: 4, // both ways: the stream is over, unfinished
-  ws_open: 5, // handshake server → Mac: a visitor opens a live connection
-  ws_data: 6, // both ways: a piece of one live message
-  ws_close: 7, // both ways: a live connection closes
-  credit: 8, // both ways: room for this many more body pieces
-  response: 9, // Mac → handshake server: status and headers of the answer
-  ws_accept: 10, // Mac → handshake server: the live connection is open
-  keys: 11, // Mac → handshake server: which devices and pairing codes may come in
-  // Mac → handshake server: which build of the app this Mac runs, which the handshake server
-  // serves for it
+  request: 1,
+  body: 2,
+  end: 3,
+  abort: 4,
+  ws_open: 5,
+  ws_data: 6,
+  ws_close: 7,
+  credit: 8,
+  response: 9,
+  ws_accept: 10,
+  keys: 11,
   app: 12,
 } as const
 
-// Bounds, the same on both sides. A body piece fits one WebSocket message with room to spare.
 export const piece_bytes_max = 64 * 1024
 export const head_bytes_max = 16 * 1024
 export const headers_count_max = 64
@@ -32,8 +23,6 @@ export const path_chars_max = 8 * 1024
 export const streams_max = 64
 export const window_pieces = 8
 export const live_message_bytes_max = 16 * 1024 * 1024
-// Our largest message takes 257 pieces. Allow smaller cuts, but bound the arrays held
-// for one message even when each piece carries just one byte.
 export const live_message_pieces_max = 512
 export const devices_listed_max = 32
 export const codes_listed_max = 4
@@ -54,14 +43,11 @@ export type Frame =
   | { type: typeof frame.response; id: number; status: number; headers: Header[] }
   | { type: typeof frame.ws_accept; id: number; protocol: string | null }
   | { type: typeof frame.keys; id: 0; devices: string[]; codes: [string, number][] }
-  // `direct`: this Mac meets its devices itself, so the handshake server carries nothing of its
-  // board.
   | { type: typeof frame.app; id: 0; app: string; generation: string | null; direct?: boolean }
 
 export const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 const digest_pattern = /^[0-9a-f]{64}$/
 
-// The frames that belong to no stream: what the Mac says of itself.
 const unstreamed = (type: number) => type === frame.keys || type === frame.app
 const header_name_pattern = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/
 
@@ -125,9 +111,6 @@ function json_bytes(value: unknown): Uint8Array {
   return bytes
 }
 
-// Whether a visitor's request can cross as one frame the Mac takes: the handshake server asks
-// before it lets one in, by the very rules the Mac reads it with, so no visitor can make the Mac
-// leave.
 export function request_head_fits(method: string, path: string, headers: Header[]): boolean {
   assert(methods.some((m) => m === method), 'the handshake server lets in only methods it knows')
   if (path_read(path) === null || headers_read(headers) === null) return false
@@ -136,7 +119,6 @@ export function request_head_fits(method: string, path: string, headers: Header[
   return bytes.length <= head_bytes_max
 }
 
-// A frame from the other side, or why it is refused. Nothing in a refused frame is used.
 export function frame_decode(data: unknown): Frame | { refused: string } {
   if (!(data instanceof Uint8Array) && !(data instanceof ArrayBuffer)) {
     return { refused: 'a frame is binary' }
@@ -148,8 +130,6 @@ export function frame_decode(data: unknown): Frame | { refused: string } {
 
   const type = bytes[0]!
   const id = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1)
-  // Buffer.slice keeps the entire input alive and aliases it. Use Uint8Array.slice for
-  // the pieces we keep, even when the carrier hands us a Buffer.
   const payload = new Uint8Array(bytes.buffer, bytes.byteOffset + 5, bytes.length - 5)
   assert(payload.length === bytes.length - 5, 'the payload is all after the head')
   assert(id >= 0 && id <= stream_id_max, 'a stream id fits four bytes')
@@ -188,8 +168,6 @@ export type Live = {
   part_bytes: number
 }
 
-// All three receivers assemble a message by the same rules. A character can cross a
-// piece boundary, so decode text only after the final piece.
 export function live_message_take(
   stream: Live,
   f: Extract<Frame, { type: typeof frame.ws_data }>,
@@ -233,7 +211,6 @@ export function live_message_take(
   }
 }
 
-// A frame whose payload is a head: JSON, every field checked.
 function head_decode(type: number, id: number, payload: Uint8Array): Frame | { refused: string } {
   assert(payload.length <= frame_bytes_max, 'a head is within a frame')
   assert(type !== frame.body && type !== frame.ws_data, 'pieces are no heads')
@@ -309,8 +286,6 @@ function json_read(payload: Uint8Array): Record<string, unknown> | null {
   }
 }
 
-// A path as a browser sends it: absolute, no fragment, nothing that could leave the origin or
-// split a line. The Mac's own routes refuse what is not theirs.
 function path_read(value: unknown): string | null {
   if (typeof value !== 'string' || value.length < 1 || value.length > path_chars_max) return null
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('#')) return null
@@ -344,7 +319,6 @@ function header_value_ok(text: string): boolean {
   return text.length <= 8192 && !/[\u0000-\u0008\u000a-\u001f\u007f]/.test(text)
 }
 
-// A close reason as a WebSocket carries it: at most 123 bytes of UTF-8, cut on a character.
 export function reason_cut(reason: string): string {
   assert(typeof reason === 'string', 'a reason is text')
   let cut = reason.slice(0, 123)
@@ -354,7 +328,6 @@ export function reason_cut(reason: string): string {
   return cut
 }
 
-// The close codes a page or a server may send: never those that only describe a lost line.
 export function close_code_ok(code: number): boolean {
   assert(typeof code === 'number', 'a close code is a number')
   if (!Number.isInteger(code)) return false
@@ -384,9 +357,6 @@ function keys_read(value: Record<string, unknown>): Frame | null {
   return { type: frame.keys, id: 0, devices: devices as string[], codes: until }
 }
 
-// What crosses the handshake server with a request or an answer. Headers about the connection
-// itself, the handshake server's own, and those naming where a visitor came from stay behind: the
-// Mac sees a request as a browser sent it, no more. Cookies cross only as the one the board sets.
 const hop = new Set([
   'connection',
   'keep-alive',
@@ -410,9 +380,6 @@ const hop = new Set([
 
 export const device_cookie = '__Host-tldraw-sync-device'
 
-// The length of a body, from the Mac's connection to its own listener (relay_client.ts): Bun
-// sends a body it streams in chunks, without its length. Never a visitor's: the x-relay- names
-// stay behind at the handshake server and on the Mac.
 export const relay_length_header = 'x-relay-length'
 
 export function headers_crossing(headers: Iterable<readonly [string, string]>): Header[] {
@@ -437,7 +404,6 @@ export function headers_crossing(headers: Iterable<readonly [string, string]>): 
   return kept
 }
 
-// One cookie's value from a Cookie header, if it is there once and is a device token.
 export function cookie_read(header: string | null, name: string): string | null {
   assert(/^[A-Za-z_-]+$/.test(name), 'a cookie is read by a plain name')
   if (header === null || header.length > 16 * 1024) return null

@@ -1,7 +1,3 @@
-// What a program gets for each of the runtime's modules it asks for by name. Those that reach the
-// outside are simulated; those that only compute are the real ones. One that is neither fails, so
-// a new way out of Yink is noticed at once.
-
 import async_hooks from 'node:async_hooks'
 import buffer from 'node:buffer'
 import crypto from 'node:crypto'
@@ -28,7 +24,6 @@ const plain: Record<string, unknown> = {
   'stream/promises': stream_promises, string_decoder, url, util, vm, zlib,
 }
 
-// Bytes in front of a private key's own thirty-two, in the form the runtime reads keys in.
 const key_heads: Record<string, string> = {
   ed25519: '302e020100300506032b657004220420', x25519: '302e020100300506032b656e04220420',
 }
@@ -45,7 +40,6 @@ function crypto_module(program: Program) {
     new Uint8Array(view.buffer, view.byteOffset, view.byteLength).set(bytes)
     return view
   }
-  // A key pair drawn from the run's own chance, so a run repeated meets the same keys.
   const pair = (kind: string, options: { namedCurve?: string } = {}) => {
     const head = key_heads[kind]
     if (head !== undefined) {
@@ -104,7 +98,6 @@ function crypto_module(program: Program) {
   return { ...module, default: module }
 }
 
-// The one more place a computer has in a network laid over the others (`tailnet.ts`).
 const tunnel = (address: string | null) => address !== null && {
   utun4: [{
     address, netmask: '255.255.255.255', family: 'IPv4', mac: '00:00:00:00:00:00',
@@ -180,8 +173,6 @@ function timers_module(program: Program) {
   return { ...module, default: module }
 }
 
-// A part of the program that runs beside it (`node:worker_threads`): a copy of its own, told and
-// answering by messages, that ends when the program does.
 export type ThreadStart = (program: Program, script: string, port: unknown) => void
 
 function threads_module(program: Program, thread: ThreadStart | null, port: unknown) {
@@ -231,7 +222,6 @@ function threads_module(program: Program, thread: ThreadStart | null, port: unkn
   return { ...module, default: module }
 }
 
-// A name that is not whole starts at the program's own folder.
 function path_module(program: Program) {
   const resolve = (...parts: string[]) => path.resolve(program.cwd, ...parts)
   const relative = (from: string, to: string) => path.relative(resolve(from), resolve(to))
@@ -268,14 +258,11 @@ export function require_make(
     if (name === 'bun:sqlite' && runtime === 'bun') return database_module(program)
     if (name === 'sqlite' && runtime === 'node') return database_node_module(program)
     if (name === 'bun:ffi') {
-      // Only the one question Yink asks of the system: who started this program.
       return { dlopen: () => ({
         symbols: { getppid: () => program.parent?.pid ?? 1 }, close: () => {},
       }) }
     }
-    // Loaded by libraries for what no test of ours reaches yet: said when it is.
     if (['tls', 'dns', 'dns/promises'].includes(name)) return unsimulated(program, name)
-    // Small native helpers a package looks for and does without.
     const none = Object.assign(new Error(`Cannot find module '${name}'`), {
       code: 'MODULE_NOT_FOUND',
     })

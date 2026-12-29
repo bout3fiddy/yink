@@ -1,6 +1,3 @@
-// Revisions and their replay keys live beside the room. Keep the checksum of the
-// settled envelope here too. The stamp names the last copy made for 1.13.0, which
-// can lag behind these rows if the computer stops just after COMMIT.
 import type { Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import type { BoardMember } from '../shared/board_member'
@@ -34,7 +31,6 @@ export function entry_json(entry: RevisionEntry): EntryJson {
   ])
   assert(changes.length === entry.changes.length, 'every change is encoded')
   assert(changes.length <= scene_operations_max, 'encoded changes are bounded')
-  // The rows kept across a restart and the next mirror must use the same key order.
   const { sequence, author, request_id, request_hash, reverts, reverted_by, write_clock } = entry
   return { sequence, author, request_id, request_hash, reverts, reverted_by, write_clock, changes }
 }
@@ -58,8 +54,6 @@ export const revision_schema = `
   );
 `
 
-// A normal write appends one entry, marks its Undo target and drops at most the
-// oldest entry. Import replaces all rows, even if an old build rewound the head.
 export function revision_rows_write(
   db: Sqlite, journal: RevisionJournal, header: string, previous?: RevisionJournal,
 ): void {
@@ -123,7 +117,6 @@ export function revision_rows_read(db: Sqlite): Uint8Array {
   const journal = {
     format: journal_format, version: journal_version, ...head, entries, pending: null,
   }
-  // Return the stored checksum so the reader can detect a missing or altered row.
   assert(entries.length <= revisions_retained_max, 'the logical journal is bounded')
   return new TextEncoder().encode(header + '\n' + JSON.stringify(journal))
 }

@@ -1,7 +1,3 @@
-// Live plots and stones on the board, by finger. The board takes every finger press, to pan, and
-// once kept the taps too, so nothing on a dashboard answered. A tap is given back to the mark
-// under it; a drag from the same place still moves the paper.
-
 import { expect, test } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,7 +6,6 @@ import { camera_rested, canvas_editor } from './canvas_editor'
 import { finger_draw, finger_tap, pencil_owned } from './finger'
 import { board_linked } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const shape = (id: string, x: number, w: number, h: number, meta: object) => ({
@@ -83,13 +78,11 @@ test('a finger reads a plot, follows its word and presses a stone, and still pan
       const box = (await ipad.locator(selector).last().boundingBox())!
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
     }
-    // The first row is drawn last, on top.
     const dot = await middle('.dp-dot')
     await finger_tap(ipad, dot)
     await expect(ipad.locator('.dp-read')).toContainText('simulator.ts')
     await finger_tap(ipad, await middle('.dp-read button'))
     await expect(ipad.getByRole('heading', { name: 'Picked simulator.ts' })).toBeVisible()
-    // Its word followed, the card is done with.
     await expect(ipad.locator('.dp-read')).toHaveCount(0)
 
     await finger_tap(ipad, await middle('.dw-stone'))

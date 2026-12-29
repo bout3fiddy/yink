@@ -62,7 +62,6 @@ test('a recording sent again after a restart is kept once', async () => {
   expect(lines).toHaveLength(1)
 })
 
-// Notes that could not be read once are not taken for none: the line is not written twice.
 test('a recording sent again after a restart is kept once, though a read failed', async () => {
   const directory = folder()
   const sha = 'e'.repeat(64)
@@ -86,7 +85,6 @@ test('a recording sent again after a restart is kept once, though a read failed'
   expect(fs.readFileSync(notes, 'utf8').trim().split('\n')).toHaveLength(1)
 })
 
-// A recording whose write failed is not one kept: sent again, it is kept then.
 test('a recording sent again after its write failed is kept', async () => {
   const directory = folder()
   const first = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
@@ -115,7 +113,6 @@ test('a recording sent again after its write failed is kept', async () => {
   expect(lines.map((line) => line.sha256)).toEqual(['a'.repeat(64), 'b'.repeat(64)])
 })
 
-// A page that lost its answer sends again while the first write is in flight (#112).
 test('a recording sent again mid-write is kept when that write fails', async () => {
   const directory = folder()
   const sha = 'b'.repeat(64)
@@ -145,7 +142,6 @@ test('a recording sent again mid-write is kept when that write fails', async () 
   expect(lines.map((line) => line.sha256)).toEqual([sha])
 })
 
-// Sent twice more mid-write, a recording has a try for each, though the first two fail (#119).
 test('a recording sent again twice mid-write is kept when two writes fail', async () => {
   const directory = folder()
   const sha = 'c'.repeat(64)
@@ -175,7 +171,6 @@ test('a recording sent again twice mid-write is kept when two writes fail', asyn
   expect(lines.map((line) => line.sha256)).toEqual([sha])
 })
 
-// The file can be written and its line not, as when notes.jsonl cannot be appended to.
 test('a recording sent again after a restart gets the line its first write lost', async () => {
   const directory = folder()
   const sha = 'f'.repeat(64)
@@ -197,7 +192,6 @@ test('a recording sent again after a restart gets the line its first write lost'
   expect(fs.existsSync(path.join(day, lines[0].file))).toBe(true)
 })
 
-// Files whose lines were lost count in the day already: sent again, they are not counted twice.
 test('recordings sent again after a restart are counted once against the day', async () => {
   const directory = folder()
   const day = path.join(directory, telemetry_day(now))
@@ -226,7 +220,6 @@ test('a recording sent again after a restart mends the line an append cut short'
   expect(first.keep(note('a'.repeat(64)))).toBe(true)
   expect(first.keep(note('f'.repeat(64)))).toBe(true)
   await first.settled()
-  // The second line stopped partway, just after it named its file.
   const written = fs.readFileSync(notes, 'utf8')
   fs.writeFileSync(notes, written.slice(0, written.lastIndexOf('"type"')))
 
@@ -237,7 +230,6 @@ test('a recording sent again after a restart mends the line an append cut short'
   expect(lines.map((line) => line.sha256)).toEqual(['a'.repeat(64), 'f'.repeat(64)])
 })
 
-// The part of a line that goes is no longer counted in the day: what fits the day is kept.
 test('the part of a line mended away is not counted against the day', async () => {
   const directory = folder()
   const day = path.join(directory, telemetry_day(now))
@@ -253,14 +245,12 @@ test('the part of a line mended away is not counted against the day', async () =
   await keep.settled()
   const sizes = fs.readdirSync(day).map((name) => fs.statSync(path.join(day, name)).size)
   const used = sizes.reduce((sum, size) => sum + size, 0)
-  // Its line is under 400 bytes: this fits the day, with half the part's bytes to spare.
   expect(keep.keep(note('b'.repeat(64), voice_day_bytes_max - used - 2400))).toBe(true)
   await keep.settled()
   const lines = fs.readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   expect(lines.map((line) => line.sha256)).toEqual(['a'.repeat(64), 'b'.repeat(64)])
 })
 
-// Mended before the day is asked: a recording that fits only once the part goes is kept.
 test('a recording that fits once the part of a line goes is kept', async () => {
   const directory = folder()
   const day = path.join(directory, telemetry_day(now))
@@ -278,7 +268,6 @@ test('a recording that fits once the part of a line goes is kept', async () => {
   expect(lines.map((line) => line.sha256)).toEqual(['b'.repeat(64)])
 })
 
-// Nor when the day is full after a restart: a recording that does not fit reads nothing more.
 test('recordings that do not fit a full day read the kept notes once', async () => {
   const directory = folder()
   const day = path.join(directory, telemetry_day(now))
@@ -302,8 +291,6 @@ test('recordings that do not fit a full day read the kept notes once', async () 
   }
 })
 
-// Notes that could not be read are not taken for whole: the next line is not written onto a
-// part of one.
 test('notes that could not be read are mended at the next recording', async () => {
   const directory = folder()
   const day = path.join(directory, telemetry_day(now))
@@ -333,7 +320,6 @@ test('notes that could not be read are mended at the next recording', async () =
   expect(lines.map((line) => line.sha256)).toEqual(['b'.repeat(64)])
 })
 
-// The day counts a recording's line too: one whose audio fits and line does not is not kept.
 test('a recording fits the day with its line, or is not kept', async () => {
   const directory = folder()
   const day = path.join(directory, telemetry_day(now))
@@ -349,7 +335,6 @@ test('a recording fits the day with its line, or is not kept', async () => {
   expect(fs.readdirSync(day)).toEqual(['filler.webm'])
 })
 
-// Each recording costs the same, however many are kept already: the notes are read once.
 test('many recordings read the kept notes once', async () => {
   const directory = folder()
   const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
@@ -449,7 +434,6 @@ test('a day that fits beside a full today stays, whatever today holds already', 
   const directory = folder()
   const today = telemetry_day(now)
   const days = [3, 2, 1].map((n) => telemetry_day(now - n * day_ms))
-  // Three days of 100 MB and today with 100 MB before a restart: 428 MB at most with today full.
   for (const day of [...days, today]) {
     fs.mkdirSync(path.join(directory, day))
     const file = path.join(directory, day, 'big.webm')
@@ -466,7 +450,6 @@ test('over its bytes, the oldest days go first', async () => {
   const today = telemetry_day(now)
   const days = [3, 2, 1].map((n) => telemetry_day(now - n * day_ms))
   for (const day of [...days, today]) fs.mkdirSync(path.join(directory, day))
-  // Three days of 200 MB each in sparse files: with today's room, only the newest fits.
   for (const day of days) {
     const file = path.join(directory, day, 'big.webm')
     fs.writeFileSync(file, '')
@@ -478,7 +461,6 @@ test('over its bytes, the oldest days go first', async () => {
 })
 
 test('a recording sent again while many others wait is still passed by', async () => {
-  // Refuse each write at once. Asking the disk 4,097 times took a busy Mac over five seconds.
   const refused = spyOn(blob_files, 'mkdir_async').mockRejectedValue(new Error('no disk'))
   const keep = new VoiceKeep({
     directory: '/dev/null/voice',
@@ -593,7 +575,6 @@ test('reopening keeps today’s replayed note when pruning its older copy', asyn
     expect(initial.keep(old)).toBe(true)
     await initial.settled()
 
-    // While stopped, 1.13.0 writes a complete replay into today's folder.
     const today = path.join(directory, telemetry_day(today_ms))
     fs.mkdirSync(today, { recursive: true })
     fs.writeFileSync(path.join(today, `new-delivery-${sha256}.webm`), audio)

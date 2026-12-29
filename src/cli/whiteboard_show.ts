@@ -1,8 +1,3 @@
-// Show a range of a file on the board as a block of real text, by rule and with no model: read
-// the file, take the lines, and add one text shape under what the scene holds, through the
-// same guarded edit as any other. What may be shown is decided here, before the board is
-// asked anything: a regular file of text, within bounds, whose name is not a secret's.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -37,14 +32,11 @@ import { binding_headers } from './whiteboard_scope'
 
 const show_help = 'yink whiteboard-show --help'
 
-// The whole file is read to count its lines, so the file itself is bounded too.
 export const show_file_bytes_max = 4 * 1024 * 1024
 
 const secret_folders = ['.ssh', '.aws', '.gnupg']
 const secret_names = /^(\.env.*|.*\.(binding|key|pem)|id_(rsa|dsa|ecdsa|ed25519).*)$/i
 
-// Whether a path is named as a secret is: an environment file, a binding, a key, or anything
-// in a folder of credentials.
 export function secret_named(file: string): boolean {
   const parts = file.split(/[\\/]+/).filter((part) => part !== '')
   const base = parts.at(-1) ?? ''
@@ -54,7 +46,6 @@ export function secret_named(file: string): boolean {
   )
 }
 
-// `12-40` or `12`: the first and last line, counted from 1. Null when it is neither.
 export function lines_range(flag: string): { from: number; to: number } | null {
   const match = /^(\d{1,8})(?:-(\d{1,8}))?$/.exec(flag.trim())
 
@@ -66,8 +57,6 @@ export function lines_range(flag: string): { from: number; to: number } | null {
   return from >= 1 && to >= from ? { from, to } : null
 }
 
-// How many lines the window of a block of `lines_count` shows, or null for all of them, or the
-// rule the flag broke. Unasked, a range longer than the default window is seen through it.
 export function show_rows(flag: string | undefined, lines_count: number): number | null | string {
   const asked = flag === undefined ? block_rows_default : /^\d{1,3}$/.test(flag) ? Number(flag) : -1
   assert(lines_count >= 1, 'a block has a line')
@@ -81,8 +70,6 @@ export function show_rows(flag: string | undefined, lines_count: number): number
   return window_rows(asked, lines_count)
 }
 
-// What the block's head calls the file: its path from the folder the command runs in, or its
-// bare name when it lies outside, so no home folder is written on a shared board.
 export function show_label(file: string, cwd: string): string {
   const relative = path.relative(cwd, path.resolve(cwd, file))
   const inside = relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
@@ -94,7 +81,6 @@ export function show_label(file: string, cwd: string): string {
 
 type Source = { lines: readonly string[]; block: Block }
 
-// The lines to show and what they are, or the rule that refuses them. Nothing is sent.
 export function show_source(options: Options, cwd: string): Source | string {
   const { file, lines: lines_flag, language: language_flag, rows } = options
   const range = lines_flag === undefined ? null : lines_range(lines_flag)
@@ -202,8 +188,6 @@ export async function show_block(port: number, binding: Binding, options: Option
     return invalid_reply()
   }
 
-  // The scene read here is the base of the edit: had the board moved on since, the edit is
-  // refused as stale and nothing is written.
   const found = block_place(records, source.block.first + source.lines.length - 1, options.page)
   const place = { ...found, x: at.x ?? found.x, y: at.y ?? found.y }
   const shape = block_shape(source.lines, source.block, place)

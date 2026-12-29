@@ -1,8 +1,3 @@
-// Small copies of the pictures this device sent, kept on this device beside the board's chat
-// so a sent message can show what went with it. The board keeps a picture only until its
-// request ends, and never serves one to a page: another device shows the word instead. A video
-// sent is remembered by one frame of it, kept apart under its request's id.
-
 import { useCallback, useRef, useState } from 'react'
 import { bytes_base64, picture_resizer } from './picture_attach'
 import { assert } from '../shared/assert'
@@ -14,11 +9,9 @@ import {
 } from '../shared/chat_crop'
 import { request_id_pattern } from '../shared/whiteboard'
 
-// Drawn at half this on a dense screen. `preview_valid` allows a hundred pixels a side.
 export const thumb_edge_max = 96
 const thumb_edges = [thumb_edge_max, 64, 48] as const
 
-// The newest messages with pictures are remembered, within what a device's storage spares.
 export const thumbs_requests_max = 16
 export const thumbs_length_max = 512 * 1024
 assert(
@@ -26,13 +19,11 @@ assert(
   'the newest message is always remembered whole',
 )
 
-// By request id, oldest first.
 export type Thumbs = Readonly<Record<string, readonly string[]>>
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 export const thumbs_key = (session: string) => `tldraw-sync.thumbs.${session}`
 
-// Where the frame of a request's video is kept, beside its pictures.
 export const film_key = (request_id: string) => `${request_id}:video`
 const thumb_key_valid = (key: string, urls: readonly unknown[]) =>
   request_id_pattern.test(key) ||
@@ -41,7 +32,6 @@ const thumb_key_valid = (key: string, urls: readonly unknown[]) =>
 const thumbs_length = (thumbs: Thumbs) =>
   Object.values(thumbs).reduce((total, urls) => total + urls.join('').length, 0)
 
-// Only what this page could have written is shown: anything else is dropped, not guessed at.
 export function thumbs_read(raw: string | null): Thumbs {
   if (raw === null || raw.length > 2 * thumbs_length_max) return {}
 
@@ -66,7 +56,6 @@ export function thumbs_read(raw: string | null): Thumbs {
   return thumbs_bounded(Object.fromEntries(kept))
 }
 
-// The oldest are let go first, until the rest fit in count and in length.
 export function thumbs_bounded(thumbs: Thumbs): Thumbs {
   const entries = Object.entries(thumbs).slice(-thumbs_requests_max)
 
@@ -107,7 +96,6 @@ async function thumb_of(picture: CropDraft): Promise<string | null> {
   return null
 }
 
-// All of a message's pictures, small, or nothing: a message never shows some of them.
 export async function thumbs_make(pictures: readonly CropDraft[]): Promise<string[] | null> {
   assert(pictures.length > 0 && pictures.length <= pictures_count_max, 'a message’s pictures')
 
@@ -119,8 +107,6 @@ export async function thumbs_make(pictures: readonly CropDraft[]): Promise<strin
   }
 }
 
-// This board's thumbnails on this device. Losing one loses nothing but the look of a row,
-// so nothing here refuses: a device that cannot keep them shows the word.
 export function use_thumbs(session: string, storage: () => Store) {
   const [thumbs, thumbs_set] = useState<Thumbs>(() => thumbs_stored(storage, session))
   const current = useRef(thumbs)
@@ -132,12 +118,10 @@ export function use_thumbs(session: string, storage: () => Store) {
       try {
         storage().setItem(thumbs_key(session), JSON.stringify(next))
       } catch {
-        // Kept for this visit only.
       }
     },
     [session, storage],
   )
-  // A video's frame is already small: it was drawn so (`chat_film.ts`).
   const keep = useCallback(
     async (request_id: string, pictures: readonly CropDraft[], frame?: string) => {
       if (frame !== undefined && preview_valid(frame)) {

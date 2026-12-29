@@ -1,5 +1,3 @@
-// Resume.tla, from the listener's grant to the row Home reads. Only time, storage and
-// the child processes are simulated. No listener socket or external program is needed.
 import { expect, test } from 'bun:test'
 import { transcriber_timeout_ms } from '../cli/listen_ear'
 import { work_words } from '../client/home_summary'
@@ -168,8 +166,6 @@ test('a changed helper list advances the step and preserves the oldest start', a
   }
 })
 
-// One logical worker, one grant per physical attempt. The adapter starts the process,
-// returns its stop and reports its actual exit separately. Only real work calls step.
 type Run = {
   readonly grant: Grant
   step(): boolean
@@ -188,7 +184,6 @@ type WorkerOpen = (
   start: (run: Run) => () => void,
 ) => Worker | null
 
-// Load at the boundary so the existing Home and grant paths run independently.
 async function supervisor(): Promise<WorkerOpen> {
   const path = './supervisor'
   return (await import(path)).worker_open

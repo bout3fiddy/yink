@@ -1,5 +1,3 @@
-// Home, the rail and canvas marks read the board list. Inside a chat the held read gives
-// the same information immediately, even when nobody sent a message.
 import { createContext, useContext } from 'react'
 import { agents_shown_max } from '../shared/addressed'
 import type { AgentPresence } from '../shared/board_chat'
@@ -46,9 +44,6 @@ export function all_sleeping(here?: AgentPresence): boolean {
 export const BoardAgents = createContext<BoardPresence>({})
 export const Here = createContext<AgentPresence | undefined>(undefined)
 
-// The names each board's agents are drawn by, in the order they joined, as the board list tells
-// them: where boards meet, an agent's colour and creature are the ones its board's chat gives
-// it. A board with one agent is not named, as one alone takes the first place.
 export type BoardsNamed = Readonly<Record<string, readonly string[]>>
 
 export function named_read(value: unknown, boards: Set<string>): BoardsNamed {
@@ -64,7 +59,6 @@ export function named_read(value: unknown, boards: Set<string>): BoardsNamed {
 
 export const Named = createContext<BoardsNamed>({})
 
-// A board's agents, for the colour and creature of one of them; none for no board.
 export function use_named(board: string | null): readonly string[] {
   const named = useContext(Named)
   return board === null ? [] : (named[board] ?? [])

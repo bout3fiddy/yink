@@ -1,12 +1,3 @@
-// Home tracks what the person asked, as they asked for it on 2026-12-10: the Latest list was
-// too busy and too wordy, and they wanted to see what is going on and what needs them. Home's
-// lines say it: each agent at work, and each answer or question waiting for the person, named by
-// the agent's title; checked, an answer is done, for every device. Each project has a page of
-// its own, opened from the list of boards, with its boards in lanes. Any line opens to how it
-// went.
-//
-// Run: bun run build && npx playwright test tests/home_work.e2e.ts
-
 import path from 'node:path'
 import { expect, test, type Locator, type Page } from './journey'
 import { spawn } from 'node:child_process'
@@ -29,7 +20,6 @@ import { layout_faults, settled } from './layout_faults'
 test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 test.use({ trace: 'off' })
 
-// An agent's staying listener, there until it is stopped: Home tells only of agents that are.
 function listener(root: string, binding: string) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
   const child = spawn(process.env.BUN ?? 'bun', args, {
@@ -43,8 +33,6 @@ function listener(root: string, binding: string) {
   }
 }
 
-// Taken once whatever moves has come to rest, as a sheet sliding in; what moves for as long as
-// an agent works never rests.
 async function shot(page: Page, name: string) {
   await settled(page)
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
@@ -66,8 +54,6 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
     expect(told('--state', 'working', '--message', 'Running `bun tides.ts`')).toBe('success')
 
-    // At work tells which agents are at work and on what, as the person asked: an agent that
-    // is not there is not at work, whatever it said last.
     await ipad.goto(`${origin}/`)
     const home = ipad.getByRole('main', { name: 'Home' })
     const weather = home.locator('.lines__weather')
@@ -89,24 +75,18 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     await expect(home.getByRole('region', { name: 'Latest' })).toHaveCount(0)
     await expect(home.getByRole('tab')).toHaveText(['Overview', /^To do/, /^Workflows/])
     await shot(ipad, '1-now-working')
-    // The agent's disc holds its status at its corner, whole, not cut off by the line's edge.
     await expect(card.locator('.home__disc')).toHaveAttribute('data-agent-status', 'awake')
     expect(await layout_faults(ipad)).toEqual([])
 
-    // The two sentences come first, then what waits, then who is at work, as the design has it.
     const top = async (place: Locator) => (await place.boundingBox())!.y
     expect(await top(weather)).toBeLessThan(await top(waiting))
     expect(await top(waiting)).toBeLessThan(await top(at_work))
 
-    // Opened, the agent's line shows its ask, then the work as the chat's tray shows it, the
-    // same row the chat runs: what it is doing, its steps behind the caret, and Stop.
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
     const tray = sheet.getByRole('region', { name: 'At work' })
     await expect(tray.getByRole('status')).toHaveAccessibleName('Running bun tides.ts')
     await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
-    // The agent wears the chat's disc on Home too: its line's disc is the creature and colour
-    // the chat's tray draws for it, not a letter on a colour of Home's own.
     const look = (disc: Locator) =>
       disc.evaluate((one) => [getComputedStyle(one).backgroundColor, one.innerHTML])
     expect(await look(card.locator('.home__disc'))).toEqual(
@@ -114,15 +94,11 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     )
     await expect(sheet).not.toContainText('Then you asked')
     await shot(ipad, '2-ask-working-line')
-    // The row opens downwards here, so its caret points down while shut and up once open: the
-    // chat's tray opens up from the composer and points the other way.
     const caret = tray.getByRole('button', { name: /1 message/ }).locator('svg')
     const turn = () => caret.evaluate((svg) => getComputedStyle(svg).transform)
     expect(await turn()).toBe('none')
     await tray.getByRole('button', { name: 'Show 1 message' }).click()
     expect(await turn()).not.toBe('none')
-    // What opens stays in sight: on a short screen the steps opened under the panel's edge and
-    // the person scrolled for them. The panel follows them into view, as the list of boards does.
     await ipad.setViewportSize({ width: ipad_landscape.width, height: 460 })
     await tray.getByRole('button', { name: 'Show 2 steps' }).click()
     await expect(tray).toContainText('Reading the tides')
@@ -136,8 +112,6 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     await sheet.getByRole('button', { name: 'Close' }).click()
     await expect(sheet).toHaveCount(0)
 
-    // Answered, it waits for the person, by the title the agent gave it, saying who answered and
-    // where; the answer is read without its title line.
     expect(told('--state', 'updated', '--message', 'Title: Tide table\n\nDrawn the table.')).toBe(
       'success',
     )
@@ -155,8 +129,6 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     await expect(answered.getByRole('button', { name: /^Show 2 steps/ })).toBeVisible()
     await shot(ipad, '4-ask-to-check')
 
-    // Ticked checked, the sheet goes down, as the person asked, and it is done for every
-    // device: Home read again says so.
     await answered.getByRole('button', { name: 'Checked' }).click()
     await expect(answered).toHaveCount(0)
     await expect(nothing).toBeVisible()
@@ -165,9 +137,6 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     await expect(titled).toHaveCount(0)
     await shot(ipad, '5-done')
 
-    // The project's name in the list of boards opens its page, as Home lays it out: nothing to
-    // check, nobody at work, then its board a line, with its latest ask, today's bar of two
-    // weeks and one done. Its caret only folds it.
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const seen = () => ipad.evaluate(() => localStorage.getItem('yink.home.seen'))
     const last_home = await seen()
@@ -191,7 +160,6 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
     await page.getByRole('button', { name: 'Home' }).click()
     await expect(home).toBeVisible()
 
-    // On a phone the lines stand as they do on the iPad, one part under the other.
     await ipad.setViewportSize({ width: 393, height: 852 })
     await expect(waiting).toBeVisible()
     await expect(at_work).toBeVisible()
@@ -201,7 +169,6 @@ test('an ask is tracked from At work to Waiting for you, checked, in its project
   })
 })
 
-// Reading on Home clears the board's mark even when the person replies instead of ticking.
 test('reading and replying on Home keeps the board list and chat in sync', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, bound, origin }) => {
     await ipad.setViewportSize(ipad_landscape)
@@ -239,7 +206,6 @@ test('reading and replying on Home keeps the board list and chat in sync', async
     await expect(nothing).toBeVisible()
     await expect(rail).toHaveCount(0)
 
-    // The next answer still waits, on both screens.
     expect(bound('ack', '--event', next.id, '--state', 'updated', '--message', 'Added.').status)
       .toBe('success')
     await expect(rail).toHaveAttribute('data-answers', '1')
@@ -247,10 +213,6 @@ test('reading and replying on Home keeps the board list and chat in sync', async
   })
 })
 
-// Nothing is wider than its place, as the person found on the iPad on 2026-12-10: cards wider
-// than their column ran over the next and off the screen, and the page panned sideways; the
-// sheet's body scrolled sideways; the panel squeezed the page. Long titles, many waiting, those
-// opened folded and opened again, an ask opened at the side: on an iPad either way and a phone.
 async function overflows(page: Page): Promise<string[]> {
   const wide = await page.evaluate(() => {
     const wide: string[] = []
@@ -269,7 +231,6 @@ async function overflows(page: Page): Promise<string[]> {
 
     if (body !== null && body.scrollWidth > body.clientWidth) wide.push('the sheet pans sideways')
 
-    // The page lies behind the panel at its full width: the panel takes none of it.
     const room = document.querySelector('.shell__board')
 
     if (main !== null && room !== null) {
@@ -291,13 +252,10 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     expect(cli('session-move', '--session', session, '--project', made.project.id).status).toBe(
       'success',
     )
-    // A board with nothing this week, to fold under the busy one.
     const breakwater = cli('session-create', '--name', 'Breakwater', '--project', made.project.id)
     expect(breakwater.status).toBe('success')
     await ipad.setViewportSize(ipad_landscape)
 
-    // One still at work on the initial agent, and six answered by distinct agents so each gets
-    // its own line waiting for the person, each the latest of its agent.
     await chat_send(ipad, 'Measure the harbour wall, part 0')
     const [first] = bound('poll').events as { id: string }[]
     expect(bound('ack', '--event', first!.id, '--state', 'received').status).toBe('success')
@@ -328,7 +286,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
       asked.push({ file: who.file, id: event.id })
     }
 
-    // Answered while the person is on Home, not in the chat where they would be read.
     await ipad.goto(`${origin}/`)
     const waiting = ipad.getByRole('region', { name: 'Waiting for you' })
     await expect(waiting).toBeVisible({ timeout: navigation_ms })
@@ -359,7 +316,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
       await expect.poll(() => overflows(ipad)).toEqual([])
     }
 
-    // Opened at the side, it lies over the page, which keeps its width; nothing scrolls sideways.
     await ipad.setViewportSize(ipad_landscape)
     await card(6).click()
     const sheet = ipad.getByRole('group', { name: /part 6 of it/ })
@@ -367,8 +323,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     await expect.poll(() => overflows(ipad)).toEqual([])
     await shot(ipad, 'beside')
 
-    // Turned to another ask while it stands open, it keeps the one it had until the other's
-    // request is read, and only then turns: it is never empty between the two.
     const reading = Promise.withResolvers<void>()
     let read = false
     await ipad.route('**/api/whiteboard/chat?**', async (route) => {
@@ -388,8 +342,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     }
     await expect(fifth).toContainText('Measured.')
 
-    // The answers opened here fold into one line naming whose they are, which opens them again;
-    // its caret points the way the list goes: along while shut, down once open.
     const opened = waiting.getByRole('button', { name: /^2 you have opened: / })
     await expect(opened).toHaveText('2 you have opened: Moss and Fern')
     await expect(card(6)).toBeHidden()
@@ -401,7 +353,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     await card(6).click()
     await expect(sheet).toContainText('Measured.')
 
-    // Upright, beside the list of boards, little of the page is left in sight: it is dimmed.
     await ipad.setViewportSize(ipad_portrait)
     await expect.poll(() => overflows(ipad)).toEqual([])
     await shot(ipad, 'over')
@@ -410,7 +361,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
 
     await ipad.goto(`${origin}/?at=project-${made.project.id}`)
     const harbour = ipad.getByRole('main', { name: 'Harbour' })
-    // A project shares Home's lines, including its fold of answers already opened.
     await expect(harbour.locator('.lines__weather')).toContainText('Six answers wait for you.')
     await expect(harbour.getByRole('region', { name: 'At work' })).toBeVisible()
     await expect(opened).toBeVisible()
@@ -430,7 +380,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
       await shot(ipad, `project-${size.width}`)
     }
 
-    // The same folded answers open their sheet on a phone.
     await opened.click()
     await card(6).click()
     await expect(sheet).toContainText('Measured.')
@@ -439,10 +388,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     await expect(lines).toHaveCount(1)
     await expect(lines.locator('.work__line-latest')).toBeHidden()
 
-    // Opened, a quiet board is a busy board's line, quieter: as tall, its name in the same
-    // column, its two weeks and none done, no chevron. On the iPhone they came as project rows,
-    // half again as tall, each with a chevron, their names at the margin while the busy ones
-    // stood after their discs; then as bare names, which looked empty (2026-12-16).
     await harbour.getByRole('button', { name: '1 quiet board' }).click()
     const quiet = harbour.locator('.work__quiet').getByRole('link', { name: 'Breakwater' })
     await expect(quiet).toBeVisible()
@@ -461,13 +406,8 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     await expect.poll(() => overflows(ipad)).toEqual([])
     await shot(ipad, 'project-quiet')
 
-    // On a phone it rises as the chat does: square, the page above it not dimmed. Its X stands
-    // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
-    // the chat came, and the X went up from under the finger (2026-12-10).
     await ipad.goto(`${origin}/`)
     await waiting.getByRole('button', { name: /you have opened/ }).click()
-    // Hold the real response until the first measurement. A timer could expire
-    // during the slide and let us compare two measurements of the loaded sheet.
     const chat_read = '**/api/whiteboard/chat?**'
     const hold = Promise.withResolvers<void>()
     let requested = false
@@ -500,9 +440,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     expect(looks).toEqual({ corner: '0px', tint: 'none' })
     await shot(ipad, 'phone-sheet')
 
-    // Turned sideways it stands at the side, and back upright at the foot: each width has its own
-    // way in, but the sheet is in already, and does not come in again from either. Read as the
-    // width takes hold, when a way in played again would be running.
     const ways = () =>
       sheet.evaluate((node) => {
         const { animationName: names, animationDuration: times } = getComputedStyle(node)
@@ -523,7 +460,6 @@ test('long asks fit their lines, and an ask opened at the side lies over the pag
     await turned({ width: 852, height: 393 }, 'from-right')
     await turned({ width: 393, height: 852 }, 'from-foot')
 
-    // Opened in chat, the chat opens right over Home with the answer, without leaving Home.
     await ipad.evaluate(() => localStorage.setItem('tldraw-sync.view.draw', 'sketch'))
     await sheet.getByRole('button', { name: 'Open in chat' }).click()
     await expect(ipad).toHaveURL(`${origin}/`)

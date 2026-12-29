@@ -26,14 +26,12 @@ test('keyboard_open detects shifted iOS keyboards and preserves zoomed keyboard_
   try {
     expect(keyboard_open()).toBe(false)
 
-    // Shifted upward to the keyboard's top edge (offsetTop + height === innerHeight) or beyond.
     view.height = 544
     view.offsetTop = 300
     expect(keyboard_open()).toBe(true)
     view.offsetTop = 305
     expect(keyboard_open()).toBe(true)
 
-    // Zoomed while open still detects keyboard_open and (on coarse pointers) keyboard_drawn.
     coarse = true
     view.width = 391
     view.height = 844
@@ -47,7 +45,6 @@ test('keyboard_open detects shifted iOS keyboards and preserves zoomed keyboard_
     expect(keyboard_open()).toBe(true)
     expect(keyboard_drawn()).toBe(true)
 
-    // Closed with leftover offsetTop is clear.
     view.width = 391
     view.height = 844
     view.offsetTop = 64

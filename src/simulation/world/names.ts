@@ -1,6 +1,3 @@
-// What things are called, wherever the board tells of it. A name shows something to whoever reads
-// it, and holds nothing that turns or hides the words around it: else one thing passes for another.
-
 import { hides_words, is_broken, is_unseen, turns_words } from './classes'
 import { by_program } from './words'
 import type { World } from './world'
@@ -10,17 +7,13 @@ const inner = (value: unknown): value is Record<string, unknown> =>
 
 const is_name = /(^|_)(name|label|title|question)$/
 const depth_max = 8
-// What stands on a board is whatever people and agents put there.
 const of_others = /^\/api\/(drawing\.json|whiteboard\/(native\/scene|take\/read))/
 
-// Written as they are, or as numbers.
 const maybe_hidden = new RegExp('[\\p{Bidi_Control}\\ufff9-\\ufffb\\x7f-\\x9f' +
   '\\u{e0000}-\\u{e007f}]|\\\\u(d[89a-f]|0[016]|20[026]|fff)', 'iu')
 
-// What was wrong with its own request holds what it wrote itself.
 const its_own = /^(reason|message|error|detail)$/
 
-// An agent does what it reads, and the person sees what it was told: both read the same words.
 export function handed_look(world: World, address: string, bytes: string | Uint8Array): void {
   const text = typeof bytes === 'string' ? bytes : Buffer.from(bytes).toString()
   if (!maybe_hidden.test(text)) return

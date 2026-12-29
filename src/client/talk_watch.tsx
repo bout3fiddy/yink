@@ -1,9 +1,3 @@
-// The take being recorded on another screen of the board, as the board has it: the Mac shows
-// the iPad's words by their drawings, the strokes of the phrase being said, and the words said
-// with nothing drawn, as the iPad does (`talk_board.tsx`). It only watches: nothing here
-// pauses, stops or aims a take. The phrase being said and its shapes are known as its sound
-// reaches the board, a second at a time, and its words as soon as the iPad has them.
-
 import { useEffect } from 'react'
 import { atom, computed, useEditor, useValue } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -19,10 +13,8 @@ import { TalkThreads } from './talk_threads'
 const retry_ms = 1000
 const now_timeout_ms = 15_000
 
-// The voice is heard on the other screen: here the bars of the words being said stand still.
 const watched_level = 0.55
 
-// The phrases said so far, and the shapes of the one being said. A stopped take shows nothing.
 export function watched_of(view: TakeView | null): { said: Said[]; pending: string[] } {
   if (view === null || view.stopped) return { said: [], pending: [] }
 
@@ -46,16 +38,12 @@ export class TakeWatch implements TakeShown {
   readonly pending = computed('watched pending', () => this.shown.get().pending)
   readonly clock = atom('watched clock', { seconds: 0, level: watched_level })
 
-  // The page the take is on: its words are shown only over that page.
   readonly page = computed('watched page', () => this.view.get()?.page ?? null)
 
   constructor(readonly session: string) {}
 
   view_now = (): TakeView | null => this.view.get()
 
-  // Reads the board's take being recorded until the returned stop is called. Stopping gives up
-  // the question the board is holding too: a board left quickly kept one held for each visit,
-  // and they took the browser's connections from every other request.
   start(): () => void {
     const run = new AbortController()
     void this.watch(run.signal)
@@ -84,8 +72,6 @@ export class TakeWatch implements TakeShown {
   }
 }
 
-// The board's take being recorded, held by the board until it differs from `rev`. Null when the
-// board cannot be asked, or the watch has stopped.
 async function take_now(session: string, rev: number, run: AbortSignal): Promise<TakeNow | null> {
   const query = `${board_query(session)}&rev=${rev}&wait=1`
 
@@ -103,7 +89,6 @@ async function take_now(session: string, rev: number, run: AbortSignal): Promise
   }
 }
 
-// Over the canvas of a screen that watches, while the take is on the page it shows.
 export function TakeWatched({ watch }: { watch: TakeWatch }) {
   const editor = useEditor()
   const here = useValue(

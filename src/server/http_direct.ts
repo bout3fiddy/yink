@@ -1,8 +1,3 @@
-// The two requests a meeting takes (direct.ts), as the handshake server's own listener answers
-// them: a paired device's page asks to be met, and may then say more of where it is and ask what
-// this computer has found. Asked anywhere but through the handshake server there is no one to meet:
-// on this computer itself (or over plain HTTP on the local network) nothing is in the way.
-
 import { assert } from '../shared/assert'
 import { DirectPeers, direct_more_path, direct_path, type DirectDeps } from './direct'
 import { time_real } from '../shared/time'
@@ -14,7 +9,6 @@ const body_bytes_max = 64 * 1024
 
 let peers: DirectPeers | null = null
 
-// Every line of every device, for this process: tests give their own.
 export function direct_peers(deps: Partial<DirectDeps> = {}): DirectPeers {
   assert(peers === null || Object.keys(deps).length === 0, 'the lines are made once')
   peers ??= new DirectPeers({

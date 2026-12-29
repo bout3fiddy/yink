@@ -1,8 +1,3 @@
-// An agent's offer to start another on the board a piece of work belongs on (shared/starts.ts):
-// what it is, where, at which model, and the task it would be given, word for word. Start is the
-// person's press. From then on the same place says who took it, how it goes and what came of it,
-// on every device, and leads to that board.
-
 import { useContext, useState } from 'react'
 import { board_draw_path } from '../shared/board_session'
 import { start_ask_valid, type StartAsk, type StartShown } from '../shared/starts'
@@ -15,7 +10,6 @@ import type { PartProps } from './visual_catalog'
 
 type Props = PartProps<'Start'> & { part: string }
 
-// The model as it is said: "Opus, high".
 export function start_model_words({ agent, model, effort }: Partial<StartAsk>): string {
   const name = model ?? agent ?? ''
   const said = /^[a-z]+$/u.test(name) ? name[0]!.toUpperCase() + name.slice(1) : name

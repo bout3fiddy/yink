@@ -1,6 +1,3 @@
-// What can become of an agent, its programs or its board within a piece of work, at any moment of
-// it: a program ends in some way, the vendor's answers badly, or the person does one more thing.
-
 import type { How } from '../../agents/ai'
 import { ledger_of } from '../../agents/ledger'
 import { pick } from '../../outside/chance'
@@ -11,16 +8,13 @@ import { agent_joins } from './by_hand'
 import { chat_read, whiteboard } from './life'
 import { asked } from './turn_ends'
 
-// One piece of work on a board, and what the person did besides.
 export type Work = {
   readonly world: World
   readonly prng: Prng
   readonly board: string
-  // The requests that are to end, the runs of workflows, and a command in a terminal.
   readonly requests: string[]
   readonly runs: string[]
   command: Program | null
-  // What the person asked for and was told is done.
   readonly stopped: Set<string>
   readonly left: Set<string>
 }
@@ -126,9 +120,7 @@ export const events: ReadonlyMap<string, Event> = new Map<string, Event>([
   ['another agent joins', ({ world, prng, board }) => agent_joins(world, prng, board)],
 ])
 
-// Whether an event has anything to happen to in this piece of work.
 export function fits(name: string, { command: child, runs }: Work): boolean {
-  // A command given in a terminal has to do with no agent's program.
   if (name.startsWith('the command')) return child !== null
   if (child !== null && /^(its|the (turn|plan|vendor)) /.test(name)) return false
   return name !== 'the person stops the run' || runs.length > 0

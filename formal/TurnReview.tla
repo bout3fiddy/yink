@@ -1,7 +1,5 @@
 ---------------------------- MODULE TurnReview ----------------------------
 EXTENDS Naturals
-\* Two turns on one board. Request 1 is carried by either 2 or 3. Either
-\* answer can come first. The clock guesses 2 if both are available.
 CONSTANTS GuessTime, ForgetGroup
 VARIABLES answer, live, past, checked, peer, shown
 vars == <<answer,live,past,checked,peer,shown>>

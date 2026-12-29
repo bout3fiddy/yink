@@ -1,7 +1,5 @@
 ------------------------------ MODULE Previews ------------------------------
 EXTENDS Naturals
-\* One board and page. Two content hashes, an unshareable view, an old
-\* upload, an optional file that can be lost, and an owner who can leave.
 CONSTANTS TrustDisk, TrustStart
 VARIABLES page, disk, live, pending, owner, served
 vars == <<page, disk, live, pending, owner, served>>

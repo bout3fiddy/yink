@@ -1,7 +1,3 @@
-// Whether a newer release is out for this Mac, and the press that updates it (server
-// http_update.ts). While it updates the board stops and starts again on the new version; the
-// page asks until the board answers with that version, then loads it.
-
 import { createContext, useCallback, useRef, useState } from 'react'
 import { use_visit, use_visible_visit } from './visit'
 import { page_write, reply_unused } from './page_generation'
@@ -22,10 +18,8 @@ export type Update = {
 const path_update = '/api/update'
 const request_timeout_ms = 15_000
 
-// While the board restarts it does not answer for some seconds: asked again this often.
 const updating_ask_ms = 2_000
 
-// A started update whose board never answers ends in failure after this long.
 const updating_ms_max = 10 * 60_000
 const updating_asks_max = updating_ms_max / updating_ask_ms
 
@@ -57,7 +51,6 @@ export async function update_read(fresh: boolean, gone: AbortSignal): Promise<Up
   }
 }
 
-// The answer's own words when the Mac refuses; null when the update has started.
 async function update_start(): Promise<string | null> {
   try {
     const signal = AbortSignal.timeout(request_timeout_ms)
@@ -86,7 +79,6 @@ export function release_newer(version: string, than: string): boolean {
   return false
 }
 
-// A newer release that this Mac can take: something waits on the person.
 export function update_waits(update: Update | null): boolean {
   if (update === null || update.latest === null || update.refused !== null) return false
 
@@ -148,8 +140,6 @@ function use_update_read(
   return failed
 }
 
-// What Settings shows of updating, and the press that starts it. Once updating, it asks until
-// the board answers on another version, then loads the page anew, the new version's.
 export function use_update() {
   const [update, update_set] = useState<Update | null>(null)
   const [refusal, refusal_set] = useState<string | null>(null)
@@ -211,8 +201,6 @@ export function use_update() {
   return { update, refusal, start, check_failed, retry }
 }
 
-// Home and the list show the same dot. A completed answer belongs to this Mac
-// while either stays visible. A pending read belongs only to its current visit.
 export const UpdateWaiting = createContext(false)
 
 export function use_update_waiting(shown: boolean): boolean {

@@ -1,5 +1,3 @@
-// The words of the live widgets: clocks, and code told apart by its own words.
-
 import { assert } from '../shared/assert'
 
 export function clock_text(ms: number): string {
@@ -30,8 +28,6 @@ const pattern = new RegExp(
   'g',
 )
 
-// One line at a time and by eye alone: a string that runs over lines is told apart only where
-// it opens. The words are never changed.
 export function code_pieces(line: string): CodePiece[] {
   const pieces: CodePiece[] = []
   let last = 0
@@ -59,7 +55,6 @@ export function code_pieces(line: string): CodePiece[] {
   return pieces
 }
 
-// Each stretch of code between headings starts at the left edge, its own inner steps kept.
 export function dedented(rows: readonly { readonly text: string; readonly head: boolean }[]) {
   const texts = rows.map((row) => row.text.replaceAll('\t', '  '))
   let from = 0

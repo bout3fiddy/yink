@@ -1,5 +1,3 @@
-// VoiceKeep.tla. Exercise the real Disk and VoiceKeep interfaces. Observe the rows from
-// another connection, so a staged file or an uncommitted row cannot count as success.
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -50,7 +48,6 @@ function entry(n: VoiceNote) {
 }
 
 function keeper(at = now) {
-  // The host supplies its data root. A standalone keeper still defaults to its own directory.
   const deps = {
     directory: voice(), blob_root: root, now_ms: () => at, log: (line: string) => errors.push(line),
   }
@@ -221,8 +218,6 @@ test('legacy files acquire one row each and share the store with new uploads', a
   expect(rows()).toEqual(expected)
 })
 
-// 1.13.0 never opens the index. It finishes a new file by rename, even when
-// renewing a video that this build shared with another board by hard link.
 function old_put(board: string, folder: 'pictures' | 'videos', bytes: Buffer, at = now) {
   const dir = path.join(board, folder)
   fs.mkdirSync(dir, { recursive: true })
@@ -364,7 +359,6 @@ test('1.13.0 appends a voice note and cuts the next line, leaving one exact fit'
   fs.writeFileSync(path.join(today(), entry(part).file), part.audio)
   fs.appendFileSync(notes(), entry(part).line.slice(0, -2))
 
-  // No redelivery of the append until the restored keeper has accounted for it.
   await offer(keeper(), fits, extra)
   check_notes(...kept)
   await offer(keeper(), second, first, extra)
@@ -629,7 +623,6 @@ test('earlier unversioned blob indexes migrate and newer layouts are refused unt
   expect(BoardPictures.open(disk).put(png)).toEqual(details)
   const file = path.join(root, 'blobs.sqlite')
 
-  // Simulate commit b26c080a: user_version = 0 with legacy media_imported table.
   const db = sqlite_open(file)
   try {
     db.exec(`
@@ -654,7 +647,6 @@ test('earlier unversioned blob indexes migrate and newer layouts are refused unt
     check.close()
   }
 
-  // A newer blob index version is refused without modifying the database file.
   const newer_dir = path.join(root, 'newer-blobs')
   fs.mkdirSync(newer_dir)
   const newer_file = path.join(newer_dir, 'blobs.sqlite')
@@ -684,7 +676,6 @@ test('opening a board cannot collect a voice note while it is being saved', asyn
   try {
     expect(store.keep(first)).toBe(true)
     await started.promise
-    // The sealed blob link exists before the notes row commits; opening a board sweeps blobs.
     disk_open(root)
     finish.resolve()
     await store.settled()

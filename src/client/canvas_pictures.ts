@@ -1,9 +1,3 @@
-// A picture the person pastes, drops or chooses lands on the canvas: a screenshot, a photo, a
-// drawing as SVG. The browser decodes what it was given and the page draws it again as a
-// PNG, smaller if need be, so only pixels leave the device. The board keeps that file and
-// tells its name, and the canvas then holds an image shape that names it. Nothing is placed
-// unless the board has the file.
-
 import { createShapeId, defaultHandleExternalTextContent, type Editor, type TLAsset } from 'tldraw'
 import { assert } from '../shared/assert'
 import {
@@ -20,7 +14,6 @@ import {
   bytes_base64, native_png, picture_measure, PictureError, picture_resizer,
 } from './picture_attach'
 
-// What a pad can hold decoded and draw again without strain.
 const edge_max = 4096
 const pixels_max = 12_000_000
 const attempts_max = 6
@@ -30,7 +23,6 @@ const unreadable = () => new PictureError('Cannot read this picture. Choose anot
 
 type Size = { width: number; height: number }
 
-// The size to draw a picture at: its own, or the largest within the limits, times `shrink`.
 export function picture_drawn_size(width: number, height: number, shrink = 1): Size | null {
   assert(shrink > 0 && shrink <= 1, 'a picture is only ever made smaller')
 
@@ -61,7 +53,6 @@ async function decoded(file: Blob): Promise<HTMLImageElement> {
   return image
 }
 
-// The picture as a PNG the board will keep.
 export async function picture_png(file: Blob): Promise<Uint8Array> {
   const source = await picture_measure(file)
   let original: Promise<HTMLImageElement> | undefined
@@ -87,7 +78,6 @@ export async function picture_png(file: Blob): Promise<Uint8Array> {
   throw new PictureError('This picture has too much detail for the board. Choose a simpler one.')
 }
 
-// Hand the board a PNG to keep for a page. It answers with the picture's name and size.
 export async function picture_keep(
   session: string,
   png: Uint8Array,
@@ -123,7 +113,6 @@ export async function picture_keep(
 
 type Point = { x: number; y: number }
 
-// Show a kept picture, centred on `at` or on what is in view, no larger than most of the view.
 export function picture_place(editor: Editor, session: string, picture: Picture, at?: Point) {
   const asset = picture_asset(session, picture) as unknown as TLAsset
   const view = editor.getViewportPageBounds()
@@ -143,7 +132,6 @@ export function picture_place(editor: Editor, session: string, picture: Picture,
   return id
 }
 
-// The whole way, for one file. Says what went wrong in words for the person; places nothing then.
 export async function picture_add(
   editor: Editor,
   session: string,
@@ -165,9 +153,6 @@ export async function picture_add(
   }
 }
 
-// The first picture on the clipboard, put in the middle of the view; words copied are left be.
-// Asked for in the press itself, so the iPad offers its own Paste to tap, as it does for every
-// web page. Turned away there, nothing is said: that was the person's answer.
 export async function picture_paste(
   editor: Editor,
   session: string,
@@ -196,8 +181,6 @@ export async function picture_paste(
   notice_show('There is no picture to paste. Copy one first.')
 }
 
-// What is pasted or dropped on the canvas: pictures go through the board's own store, and a
-// pasted address is its words. Nothing the board does not keep is ever shown.
 export function canvas_pictures_install(
   editor: Editor,
   session: string,

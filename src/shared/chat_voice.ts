@@ -1,25 +1,16 @@
-// A voice message: what the person said, recorded by their browser and carried as it was
-// recorded. The board never listens to it, transcribes it or plays it to anyone: it keeps
-// the bytes for the agent the request goes to, who makes of them what it can.
-
 import { assert } from './assert'
 import { board_id_pattern } from './board_session'
 import { crop_base64_max, crop_bytes_max } from './chat_crop'
 
-// A recording shares the journal's room for attachments with pictures, one for one.
 export const voice_bytes_max = crop_bytes_max
 export const voice_base64_max = crop_base64_max
 export const voice_seconds_max = 120
 
-// Low for speech, so two minutes fit: a recorder that ignores it stops at the byte limit.
 export const voice_bits_per_second = 32_000
 
-// The containers a browser's recorder writes, each told by its first bytes.
 export const voice_types = ['audio/webm', 'audio/mp4', 'audio/ogg'] as const
 export type VoiceType = (typeof voice_types)[number]
 
-// How loud the recording was along its length, for drawing it: a few dozen steps, each a small
-// whole number. It is a picture for the thread and says nothing an agent needs.
 export const voice_peaks_max = 48
 export const voice_peak_max = 31
 
@@ -29,10 +20,7 @@ export type VoiceDraft = {
   seconds: number
   audio: string
   peaks?: number[]
-  // The draft its sound was sent in as it was recorded (`server/voice_early.ts`), for an ear
-  // that heard it then.
   early?: string
-  // Sound, not speech: recorded while the microphone was held. No transcriber hears it.
   raw?: true
 }
 
@@ -67,15 +55,12 @@ const drawn_valid = (value: Drawn, keys: number) => {
   const raw = value.raw !== undefined
   return (
     Object.keys(value).length === keys + Number(drawn) + Number(early) + Number(raw) &&
-    // Sound alone was never sent ahead for a transcriber.
     (!raw || (value.raw === true && !early)) &&
     (!drawn || voice_peaks_valid(value.peaks)) &&
     (!early || (typeof value.early === 'string' && voice_early_pattern.test(value.early)))
   )
 }
 
-// Loudness sampled while recording, each from 0 to 1, as the few steps that are kept: the
-// loudest moment of each stretch.
 export function voice_peaks(levels: readonly number[]): number[] {
   assert(levels.length > 0, 'a recording was heard')
   const count = Math.min(voice_peaks_max, levels.length)
@@ -133,10 +118,7 @@ export const voice_ref_valid = (value: unknown, session?: string): value is Voic
   )
 }
 
-// Where a page tells the Mac what it saw of a microphone that gave it only silence, and how
-// much it may say (`server/http_voice_report.ts`).
 export const voice_report_path = '/api/voice/report'
 export const voice_report_bytes_max = 4096
 
-// How often a recording's loudness is read: the strip's bars, and the measure of a phrase.
 export const levels_per_second = 20

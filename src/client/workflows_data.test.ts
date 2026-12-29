@@ -1,5 +1,3 @@
-// Play from the computer's plain http address, where a browser gives no `crypto.randomUUID`.
-
 import { expect, test } from 'bun:test'
 import { workflow_key_pattern } from '../shared/workflows'
 import { workflow_play, type WorkflowWrite } from './workflows_data'

@@ -1,8 +1,3 @@
-// The folders in which Yink's programs keep something outside of its private data, as they were
-// seen to use them in the run: for passing things, for boards, for parts. Others may write there
-// too. One of them can turn out to be a link to somebody's own folder, with files in it that may be
-// called like Yink's own. Those stay as they are, none is added, and none is told to anybody.
-
 import path from 'node:path'
 import type { Program } from '../outside/program'
 import { is_yink } from '../outside/programs'
@@ -27,7 +22,6 @@ const roots = ({ mac }: World): string[] =>
 export const root_of = (world: World, place: string): string | null =>
   roots(world).find((root) => place.startsWith(`${root}/`)) ?? null
 
-// Watches from the start which program uses which folder.
 export function folders_watch(world: World): void {
   const { mac } = world
   const all = new Map<string, Used>()
@@ -47,7 +41,6 @@ export function folders_watch(world: World): void {
     on_changed?.(program, file)
     uses(program, path.dirname(file), path.basename(file))
   }
-  // One that is only listed counts too: what is found in it is read, or cleared away.
   const { on_look } = files
   files.on_look = (what, folder, name, by) => {
     on_look?.(what, folder, name, by)
@@ -60,20 +53,14 @@ export function folders_watch(world: World): void {
 
 const count_of = new WeakMap<World, number>()
 
-// The same name with other numbers in it, as another of Yink's would have.
 const like = (name: string) => name.replace(/[0-9a-f]/g, (one) => /\d/.test(name)
   ? '0123456789abcdef'[(parseInt(one, 16) + 7) % 16]! : one)
 
-// Puts a link to a folder of the person's in the place of one of Yink's. What it holds is called
-// like what was seen there, in folders like those: some of it is old.
 export class Linked {
   private readonly own: Own[] = []
   private readonly target: string
-  // In the folder for passing things anybody may put a link. One in the person's own folders they
-  // put there themselves, and what Yink adds goes where they want it.
   private readonly shared: boolean
   private readonly put_back: () => void
-  // What Yink's programs wrote or removed meanwhile, by where it is and not by how it was named.
   private readonly done = new Set<string>()
 
   constructor(private readonly world: World, readonly place: string) {
@@ -88,7 +75,6 @@ export class Linked {
       if (folder.slice(place.length).split('/').length > depth_max) continue
       const within = folder.slice(place.length)
       this.keeps(within, 'letter.txt')
-      // What is called like Yink's own in a folder a person gave to Yink is Yink's.
       if (!this.shared) continue
       for (const name of names) for (const one of [name, like(name)]) this.keeps(within, one)
     }
@@ -113,7 +99,6 @@ export class Linked {
       if (node === null) return
       node.nlink = Math.max(1, node.nlink)
       files.entry_set(folder, name, node)
-      // As if it had never been elsewhere, also when the power goes next.
       files.synced(folder)
     }
   }
@@ -122,7 +107,6 @@ export class Linked {
     const { world } = this
     const { files } = world.mac
     const at = `${this.target}${within}`
-    // A folder stands there already, or a file where a folder is to be.
     if (files.read(`${at}/${name}`) !== null) return
     try {
       const folder = files.make_folder(at)
@@ -134,11 +118,9 @@ export class Linked {
       folder.mtime_ms = file.mtime_ms
       this.own.push({ file: `${at}/${name}`, text: mark.word })
     } catch {
-      // The name of one is that of a folder of another.
     }
   }
 
-  // Takes the link away. What was done to the files behind it, if anything.
   ends(): { how: 'changed' | 'added'; file: string } | null {
     const { world, target, own, done } = this
     const { files } = world.mac
@@ -154,7 +136,6 @@ export class Linked {
     return more === undefined ? null : { how: 'added', file: more }
   }
 
-  // Whether a text tells what stands in one of those files.
   told_in(text: string): string | null {
     return this.own.find((one) => text.includes(one.text))?.file ?? null
   }

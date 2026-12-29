@@ -1,8 +1,3 @@
-// The workflows as the host runs them: the board event stream opened, every board's journal
-// noted, runs queued on their boards marked as the workflow's, a clock for schedules, and the
-// flag asked before anything starts. Opened once, at the start with the flag on or at the
-// route's first use.
-
 import { assert } from '../shared/assert'
 import { run_outcome_of } from '../shared/run_outcome'
 import type { TimerHandle } from '../shared/time'
@@ -21,7 +16,6 @@ import {
 import { StorageError } from './storage'
 import { Workflows, type JournalRead } from './workflow_store'
 
-// How often the clock looks for a schedule due. A run starts within this of its time.
 export const workflows_tick_ms = 30_000
 
 assert(workflows_tick_ms < 60_000, 'a schedule fires within the minute it names')
@@ -65,7 +59,6 @@ export class WorkflowHost {
     assert(registry.stream.opened(), 'the stream is open with the workflows')
   }
 
-  // Workflows kept from before each had a model get the default, once its program says which.
   private async thinking_fill(): Promise<void> {
     const thinking = await workflow_thinking_default()
 
@@ -119,8 +112,6 @@ export class WorkflowHost {
     }
   }
 
-  // A run's request, in words alone, marked as the workflow's so the chat names it, not the
-  // person, and held for the agent started for it: no other agent of the board takes it.
   private queue(run: Run, workflow: Workflow, text: string, held_for: BoardMember): string {
     assert(run.board === workflow.board, 'a run is queued on its workflow board')
     const members = this.registry.members(run.board)
@@ -145,7 +136,6 @@ export class WorkflowHost {
     assert(result.request_id === run.request_id, 'the run is queued by its own id')
     this.workflows.queued(run.id, result.id)
 
-    // Queued before, held for another agent: this one does not take it.
     if (result.held_for?.id !== held_for.id) return 'The run was taken already.'
 
     if (result.unpolled) this.registry.requests_ready(run.board)

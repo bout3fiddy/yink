@@ -1,4 +1,3 @@
-// CLI board, assignment, project, media, protocol 4 and workflow integration tests.
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,7 +17,6 @@ async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner:
   const session = String(linked.session)
   const base = `${board.origin}/api/whiteboard`
 
-  // A page with the board's link: it reads and sends without any credential.
   const headers = { 'content-type': 'application/json' }
   const chat = async (id = session) => fetch(`${base}/chat?session=${id}`, { headers })
   const send = async (digit = '1') =>
@@ -43,7 +41,6 @@ async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner:
   ).toBe('acknowledged')
   expect((await send()).status).toBe(200)
 
-  // Rechecking an existing binding must not deliver a message to a nonexistent listener.
   expect((await link()).code).toBe('linked')
   const history = (await (await chat()).json()).items
   return { session, file, owner, chat, hash, send, history }
@@ -140,7 +137,6 @@ test('a dead listener needs exact human confirmation, never replay of exposed wo
   })))
   expect(JSON.stringify(initial)).not.toContain('old history')
 
-  // Even a repeat poll with no state transition means the listener may have come back.
   expect((await poll(old.file)).events).toHaveLength(3)
   expect((await attach(initial.revision, initial.recovery)).code).toBe('assignment_changed')
   const stale = await inspect()
@@ -207,7 +203,6 @@ test('a project files boards without changing them, and survives a restart', asy
   expect((await run('session-move', ...unknown)).code).toBe('unknown_project')
   expect((await run('project-create')).code).toBe('usage_error')
 
-  // The boards are the boards they were: same ids, names and addresses.
   const sessions = (await run('session-list')).sessions
   expect(sessions.map((s: Json) => [s.id, s.name])).toEqual([
     ['default', null],
@@ -325,9 +320,6 @@ test('explicit relink distinguishes a deleted board from a rejected host key', a
   expect((await bound('poll', '--protocol', protocol)).code).toBe('not_running')
 }, 30_000)
 
-// An agent names its binding and files from the folder it works in. What it is told back is
-// enough for the next step: the reason a file failed, the field a record lacks, the hashes an
-// edit wrote and every record a delete would leave behind.
 test('paths are read from the folder a command runs in; edits say what to do next', async () => {
   const { dir, file, session } = await host_link()
   const run = async (...args: string[]) => (await cli_from(dir, dir, ...args, '--json')).json
@@ -364,7 +356,6 @@ test('paths are read from the folder a command runs in; edits say what to do nex
   const [group, box] = drawn.minted.map((pair: Json) => pair.id)
   expect(Object.keys(drawn.hashes).sort()).toEqual([group, box].sort())
 
-  // The map and area commands load the geometry code in separate, fresh processes.
   const found = await run('whiteboard-map', '--binding', relative, '--find', 'hi')
   expect(found).toMatchObject({ code: 'map_found', found: [{ id: box }] })
   const { page, area } = found.found[0]
@@ -423,7 +414,6 @@ test('whiteboard-video saves a delivered video whole, and never one unlike its h
   expect((await bound('video', '--event', event.id, '--out', out)).exit_code).toBe(1)
   expect(fs.readFileSync(out).equals(bytes)).toBe(true)
 
-  // The board's copy no longer matches its hash: nothing is saved.
   const [stored] = [...new Bun.Glob(`**/videos/${video.sha256}`).scanSync({ cwd: dir })]
   const file = path.join(dir, stored!)
   const changed = Buffer.from(bytes)
@@ -434,7 +424,6 @@ test('whiteboard-video saves a delivered video whole, and never one unlike its h
   expect(refused).toMatchObject({ code: 'video_unavailable', exit_code: 1 })
   expect(fs.existsSync(other)).toBe(false)
 
-  // Answered, the video goes from the board.
   expect((await bound('ack', '--event', event.id, '--state', 'received')).code).toBe('acknowledged')
   const answer = ['--message', 'The hinge wobbles.']
   expect((await bound('ack', '--event', event.id, '--state', 'updated', ...answer)).state).toBe(
@@ -512,7 +501,6 @@ test('protocol 4 host links, polls, answers and reopens its private native room'
 
 type Run = (...args: string[]) => Promise<any>
 
-// Until it is done: the board's agent says so, and why; switched on again, it begins anew.
 async function done_checked(run: Run, list: () => Promise<string>, file: string, id: string) {
   const ends = ['workflow-done', '--binding', file, '--id', id]
   expect((await run(...ends, '--why', 'All sorted.')).code).toBe('invalid')
@@ -577,16 +565,12 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
 
   await done_checked(run, async () => (await cli(dir, 'workflow-list')).stdout, file, id)
 
-  // A model is one the board's agents offer; a level needs a model, and there is no none.
   const bads = [['--thinking', 'loud'], ['--thinking', 'high'], ['--model', '--x']]
   for (const bad of [...bads, ['--model', 'none']]) {
     expect((await run('workflow-change', '--id', id, ...bad)).code).toBe('usage_error')
   }
   expect((await cli(dir, 'workflow-list')).stdout).not.toContain(' at ')
 
-  // The person plays it; the agent's play with the same key is the same run, and its own key
-  // is a run named as the agent's. No agent is set up here: no board agent takes it in
-  // their place, and it fails at once, saying why.
   const played = await run('workflow-play', '--id', id, '--key', 'once')
   expect(played.run.by).toEqual({ kind: 'person' })
   const failed = { outcome: 'failed', output: expect.stringContaining('No agent is set up') }

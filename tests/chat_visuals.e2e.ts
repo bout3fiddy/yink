@@ -1,8 +1,3 @@
-// An agent composes a visual in its answer (`chat_visuals`, on by default). Switched off it is the code it was sent as; on, it is drawn from Yink's parts at
-// every size, a choice in it changes only this screen, and one that does not read stays code.
-//
-// Run: bun run build && npx playwright test tests/chat_visuals.e2e.ts --project chromium
-
 import { expect, test, type Page } from './journey'
 import { board_pad, chat_open, chat_send, ipad_landscape, messages, navigation_ms } from './whiteboard_board'
 import { layout_faults } from './layout_faults'
@@ -163,7 +158,6 @@ test('an agent composes a visual in its answer', async ({ browser }) => {
     await ipad.setViewportSize(ipad_landscape)
     await chat_open(ipad)
 
-    // Switched off, it is the code it was sent as.
     expect(cli('feature-off', '--name', 'chat_visuals')).toMatchObject({ code: 'feature_off' })
     await ipad.reload()
     await chat_open(ipad)
@@ -179,7 +173,6 @@ test('an agent composes a visual in its answer', async ({ browser }) => {
     expect(await layout_faults(ipad)).toEqual([])
     await shot(ipad, '1-share')
 
-    // A choice turns what is shown, and tells the agent nothing.
     await ipad.getByRole('radio', { name: 'Speed' }).click()
     await expect(seen.getByText('How long a turn took')).toBeVisible()
     await expect(seen.getByText('Who took the turns')).toHaveCount(0)
@@ -214,7 +207,6 @@ test('an agent composes a visual in its answer', async ({ browser }) => {
   })
 })
 
-// One that was lost stood in the chat as the browser's mark for a broken picture.
 test('a picture the board no longer has says what it showed', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, bound }) => {
     const props = { hash: 'a'.repeat(64), alt: 'The dial, turned to nine' }
@@ -228,7 +220,6 @@ test('a picture the board no longer has says what it showed', async ({ browser }
   })
 })
 
-// A long address keeps to one line. Side by side, or in a narrow column, it ran off the screen.
 test('a long address stays inside every part of a visual', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, bound }) => {
     await ipad.setViewportSize(phone)

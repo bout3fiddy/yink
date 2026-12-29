@@ -1,7 +1,3 @@
-// The focus ring is for a person who is not pressing the page. By touch alone no control is ever
-// ringed, not even one the page focuses itself after a text field had the keyboard, and no
-// floating stone or field has a line drawn round it.
-
 import { expect, test, type Page } from './journey'
 import {
   attach_shapes,
@@ -14,7 +10,6 @@ import {
 } from './whiteboard_board'
 import { strip_open } from './top_strip'
 
-// Every element on show with a ring or a hairline round it, by its class.
 function ringed(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const own = '.strip, .title, .chat, .chat *, .chat-toggle *, .rail, .rail *'
@@ -38,8 +33,6 @@ test('touch never draws a focus ring; Tab does', async ({ browser }) => {
     await expect(field(ipad)).toBeFocused()
     expect(await ringed(ipad)).toEqual([])
 
-    // The page gives the focus back to the attachment control. The browser counts that as focus
-    // from the keyboard, since a text field had it before.
     await attach_shapes(ipad)
     expect(await ringed(ipad)).toEqual([])
     await field(ipad).press('a')
@@ -52,18 +45,14 @@ test('touch never draws a focus ring; Tab does', async ({ browser }) => {
     expect(await ringed(ipad)).toEqual([])
     await ipad.keyboard.press('Escape')
 
-    // The list gives the focus back a frame after it closes.
     await expect(ipad.getByRole('button', { name: 'Boards', exact: true })).toBeFocused()
 
-    // By keys, what has the focus is ringed, until a finger is used again.
     await field(ipad).focus()
     await ipad.keyboard.press('Shift+Tab')
     await expect.poll(() => ringed(ipad)).toHaveLength(1)
     await field(ipad).tap()
     expect(await ringed(ipad)).toEqual([])
 
-    // Before any press the browser decides, for focus moved with no key the page can hear.
-    // The button takes the focus only once the board has loaded and it is enabled.
     await ipad.reload()
     await expect(selection_button(ipad)).toBeEnabled()
     await selection_button(ipad).focus()

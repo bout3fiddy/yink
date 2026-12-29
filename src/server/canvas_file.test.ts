@@ -29,7 +29,6 @@ test('closing a board after a deletion leaves no prune timer or late error', () 
     expect(board['room'].getCurrentSnapshot().tombstones?.[shape.id]).toBeDefined()
     board.close()
     console.error = (...args) => { errors.push(args) }
-    // sync-core throttles pruning for one second after deleting a record.
     const fired = time.run_next_elapsed(2_000)
     expect(errors).toEqual([])
     expect(fired).toBe(false)
@@ -67,8 +66,6 @@ test('only the page push commits at NORMAL, with FULL restored before its answer
       type: 'connect', connectRequestId: 'pen', lastServerClock: 0,
       protocolVersion: 8, schema: createTLSchema().serialize(),
     }))
-    // Cross the checkpoint threshold before the pen arrives. The copy must restart
-    // the WAL and write its first frame, so the next push need not sync the header.
     const wal_bytes = () => fs.statSync(path.join(directory, board_file_name + '-wal')).size
     const fill = 4 * 1024 * 1024
     db.exec(`CREATE TABLE filler AS SELECT zeroblob(${fill}) AS bytes`)
@@ -209,8 +206,6 @@ test('the timed copy matches sync-core byte for byte with Unicode and deletions'
   }
 })
 
-// A deferred foreign key lets every statement succeed and fails COMMIT itself.
-// The next push on the same connection proves the failed transaction was rolled back.
 test('SQLite refusing COMMIT drops only the writer and leaves the next push usable', async () => {
   const disk = new SimulatedDisk()
   Board.initialize_native(disk, '0000000000000001', '0000000000000002')

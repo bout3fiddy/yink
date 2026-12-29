@@ -63,8 +63,6 @@ fn exact_framing_and_output_failure() {
     }
 }
 
-// Independent area oracle. Intersect the input and output rectangles explicitly
-// rather than tracking partial rows. Includes ties, transparent and opaque pixels.
 fn expected(job: &Job, raw: &[u8], x: usize, y: usize) -> [u8; 4] {
     fn overlap(old: usize, new: usize, from: usize, to: usize) -> usize {
         ((old + 1) * to)

@@ -1,29 +1,18 @@
-// The pictures and video a message took, kept whole on the device that sent them, so a press
-// on one in the thread opens it. The board lets a picture go when its request ends and a video
-// when it is answered, and never serves either to a page: this device's copy is the only one.
-// Kept in the browser's IndexedDB, the newest first, within a count and a size; a device that
-// cannot keep them shows the small copies (`picture_thumbs.ts`) and opens nothing.
-
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
 import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
 import { gif_held } from './gif_held'
 import { request_id_pattern } from '../shared/whiteboard'
 
-// A phone's video is up to 512 MiB (`video_bytes_max`): the newest is always kept whole.
 export const media_bytes_max = 1024 * 1024 * 1024
 export const media_requests_max = 24
 
 const database_name = 'tldraw-sync-media'
 const store_name = 'media'
 
-// A picture as the message sent it, with its size, so its tile is shaped before it loads.
-// Of a GIF it is the first frame, and the GIF is kept beside it.
 export type KeptPicture = { blob: Blob; width: number; height: number; gif?: KeptGif }
-// One from Giphy is known by its id, and played from there.
 type KeptGif = { blob: Blob; seconds: number } | { giphy: string }
 
-// A video, and a frame of it drawn large enough for its tile.
 export type KeptFilm = { blob: Blob; poster: KeptPicture | null }
 
 export type Kept = {
@@ -41,7 +30,6 @@ export const media_key = (session: string, request_id: string) => {
   return `${session}/${request_id}`
 }
 
-// Which kept messages go to make room for one more: the oldest, until the rest and it fit.
 export function media_evicted(kept: readonly Sized[], incoming: Sized): string[] {
   assert(incoming.bytes <= media_bytes_max, 'the newest message is always kept whole')
   const others = kept.filter((one) => one.key !== incoming.key)
@@ -62,7 +50,6 @@ export function media_evicted(kept: readonly Sized[], incoming: Sized): string[]
   return gone
 }
 
-// What was kept this visit, as it was kept: shown at once, and still shown if the store fails.
 const fresh = new Map<string, Kept>()
 const fresh_max = 8
 const listeners = new Map<string, Set<() => void>>()
@@ -142,8 +129,6 @@ function picture_bytes({ blob, gif }: KeptPicture): number {
   return gif === undefined || 'giphy' in gif ? blob.size : blob.size + gif.blob.size
 }
 
-// Keeps a sent message's pictures and video. Nothing here refuses: what cannot be kept is
-// only not opened later.
 export async function media_keep(
   session: string,
   request_id: string,
@@ -179,7 +164,6 @@ export async function media_keep(
   try {
     await stored_put(kept)
   } catch {
-    // Kept for this visit only.
   }
 }
 
@@ -199,7 +183,6 @@ export async function media_forget(session: string, request_id: string): Promise
       db.close()
     }
   } catch {
-    // Nothing was kept.
   }
 }
 
@@ -223,8 +206,6 @@ async function media_read(key: string): Promise<Kept | null> {
   }
 }
 
-// A message's kept media as addresses the page can show, while it is on screen: null while it
-// is read, and `gone` where this device has none.
 export type ShownPicture = { url: string; width: number; height: number; gif?: ShownGif }
 export type ShownGif = { url: string; seconds: number } | { giphy: string }
 export type Shown = {
@@ -241,7 +222,6 @@ export function use_media(session: string, request_id: string | null): Shown | '
   useEffect(() => {
     if (key === null) return shown_set('gone')
 
-    // Null retires every outstanding read for this message.
     let generation: number | null = 0
     let urls: string[] = []
     const url = (blob: Blob) => {

@@ -1,6 +1,3 @@
-// Workflows as pure state: a play's key is one run whoever plays it, the reader ends a run from
-// its request's end once, and a change keeps what it leaves out.
-
 import { expect, test } from 'bun:test'
 import type { StreamEntry } from './board_stream'
 import type { RunOutcome, RunOutcomeKind } from './run_outcome'
@@ -82,7 +79,6 @@ test('the reader ends a run once from its request end, and moves its cursor with
     expect(consumed.cursor).toBe(7)
     expect(consumed.runs[0]).toMatchObject({ phase: 'ended', outcome: outcome(kind) })
 
-    // The same end read again, as by a reader whose cursor was lost, changes no outcome.
     const again = stream_consume({ ...consumed, cursor: 6 }, ended(7, rid(1), 'failed'))
     expect(again.runs[0]!.outcome).toEqual(outcome(kind))
     expect(again.runs.length).toBe(1)
@@ -175,7 +171,6 @@ test('a model of its own is whole or none, is kept by a change, and cleared by n
     expect(workflow_thinking_valid(bad)).toBe(false)
   }
 
-  // A state written before workflows had a model reads as it was.
   const before = added(workflows_empty(), 1)
   expect(workflows_state_valid(JSON.parse(JSON.stringify(before)))).toBe(true)
 
@@ -197,23 +192,19 @@ test('a workflow fallback must be a different model than its primary', () => {
   expect(base.ok).toBe(true)
   if (!base.ok) return
 
-  // Same agent + same model is refused, even with a different thinking level.
   const same = workflow_change(base.state, wid(1), {
     fallback: { ...astra, effort: 'low' },
   })
   expect(same.ok).toBe(false)
 
-  // Different model on the same provider is accepted.
   const same_provider = workflow_change(base.state, wid(1), { fallback: mini })
   expect(same_provider.ok && same_provider.workflow?.fallback).toEqual(mini)
   if (!same_provider.ok) return
 
-  // Different provider is accepted.
   const other_provider = workflow_change(same_provider.state, wid(1), { fallback: opus })
   expect(other_provider.ok && other_provider.workflow?.fallback).toEqual(opus)
   if (!other_provider.ok) return
 
-  // Changing primary to match the kept fallback clears fallback so they stay distinct.
   const collided = workflow_change(other_provider.state, wid(1), { thinking: opus })
   expect(collided.ok && collided.workflow?.thinking).toEqual(opus)
   expect(collided.ok && collided.workflow?.fallback).toBeNull()
@@ -237,7 +228,6 @@ test('the agent of a run ends a workflow that runs until it is done, once', () =
   expect(again.ok && again.state).toBe(done.state)
   expect(workflow_done(done.state, wid(9), 'Gone.', 9)).toMatchObject({ code: 'not_found' })
 
-  // Its times are in order, each once, and no more than a day holds.
   const timed = (also: number[]) => ({
     ...made.state,
     workflows: [{ ...made.state.workflows[0]!, schedule: { ...settings, also } }],
@@ -247,7 +237,6 @@ test('the agent of a run ends a workflow that runs until it is done, once', () =
     expect(workflows_state_valid(timed(bad))).toBe(false)
   }
 
-  // One with another end is not its agent's to end, and it has one end at a time.
   const never = workflow_change(made.state, wid(1), { schedule: settings })
   if (!never.ok) throw new Error(never.code)
   expect(workflow_done(never.state, wid(1), 'Done.', 9)).toMatchObject({ code: 'invalid' })

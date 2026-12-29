@@ -1,10 +1,3 @@
-// A place on the canvas that words in the chat are about, and going there. A comment pinned
-// to shapes names its place (`shared/shape_comments.ts`): the shapes, and for a block of text
-// perhaps a line of its file. Pressing the comment in the chat brings this screen's view to
-// that place and lays a wash of moss there that fades: under a whole thing, soft at its edges,
-// or along the one line. Nothing is written to the board: where a screen looks, and how far a
-// block's window is scrolled, are that screen's own.
-
 import './place_go.css'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -22,16 +15,11 @@ import { motion_ms } from './motion'
 import type { Go, Place } from './place_context'
 import { in_front, shapes_page } from './page_in_front'
 
-// Lines kept in sight above the one a place names, so it is read in its setting.
 const lines_before = 2
-// The band along a line stops short of the card's sides; the patch under a whole thing is a
-// little larger than it. Both are the screen's pixels: a wash is as soft at any zoom.
 const band_inset_px = 8
 const patch_pad_px = 14
 
-// Where the view goes, and where the wash lies: along a line, or under the whole place.
 type Found = { readonly view: Box; readonly band: Box | null }
-// A wash is of the canvas it was laid on: another board, opened before it has faded, has none.
 type Wash = {
   readonly editor: Editor
   readonly box: Box
@@ -51,9 +39,6 @@ function shapes_shown(editor: Editor, ids: readonly string[]): TLShape[] {
   })
 }
 
-// Where a line of a block is on the page. A block seen through a window is scrolled to the
-// line, and its card is what the view comes to; a block shown whole gives the lines around
-// the one named. Either way the band is the line itself, from side to side of the card.
 function line_find(editor: Editor, shape: TLShape, line: number): Found | null {
   const block = block_read(shape.meta)
   const card = block_card_box(editor, shape)
@@ -104,13 +89,10 @@ function place_find(editor: Editor, place: Place): Found | null {
   return boxes.length === 0 ? null : { view: Box.Common(boxes), band: null }
 }
 
-// The page's box of a place, or null when this screen shows none of it.
 export function place_box(editor: Editor, place: Place): Box | null {
   return place_find(editor, place)?.view ?? null
 }
 
-// Whether a place can be gone to: its shapes on this page, or all on one other page, which going
-// turns to. A place on another page is no less there: the chat names places on every page.
 export function place_reachable(editor: Editor, place: Place): boolean {
   const page = shapes_page(editor, place.ids)
 
@@ -119,14 +101,9 @@ export function place_reachable(editor: Editor, place: Place): boolean {
   return place_box(editor, place) !== null
 }
 
-// How a place is gone to: from a note in the chat, or as a script walks a drawing. A walk
-// fills the screen with the place, as a slide would, and leaves a whole place unwashed: the
-// person chose where to go, and only a line still needs showing.
 export type Going = 'note' | 'walk'
 
-// Brings the view to a place and washes it. Says whether there was anything to go to.
 export function place_go(editor: Editor, place: Place, going: Going = 'note'): boolean {
-  // A place on another page of the board brings that page to the front first.
   const page = shapes_page(editor, place.ids)
 
   if (page !== null && page !== editor.getCurrentPageId()) editor.setCurrentPage(page)
@@ -145,8 +122,6 @@ export function place_go(editor: Editor, place: Place, going: Going = 'note'): b
   return true
 }
 
-// A chat sheet pulled up covers the canvas as soon as it is, though the canvas is hidden only once
-// the sheet has risen over it (`styles.css`).
 function canvas_covered(editor: Editor): boolean {
   const surface = editor.getContainer().closest<HTMLElement>('.surface')
   assert(surface !== null, 'the canvas lies in its surface')
@@ -156,8 +131,6 @@ function canvas_covered(editor: Editor): boolean {
   return getComputedStyle(surface).visibility === 'hidden'
 }
 
-// A phone's chat pulled up the whole screen is asked to rest halfway (`chat_sheet.tsx`), the
-// canvas in sight above it, so the place and the words about it are seen together.
 const lowered_wait_ms = 1200
 
 function sheet_full(editor: Editor): HTMLElement | null {
@@ -165,9 +138,6 @@ function sheet_full(editor: Editor): HTMLElement | null {
   return board?.dataset.sheet === 'full' ? board : null
 }
 
-// Runs `then` as the lowered sheet comes to rest, the canvas given its room: the sheet glides
-// down at the board's time for a change of place from when it is asked to. Not at all when the
-// canvas never has its room in time.
 function after_lowered(editor: Editor, board: HTMLElement, then: () => void) {
   const asked = performance.now()
   const look = () => {
@@ -181,9 +151,6 @@ function after_lowered(editor: Editor, board: HTMLElement, then: () => void) {
   look()
 }
 
-// Runs `then` with a phone's chat out of the canvas's way, as a board is about to open for a
-// place in it, so the place is measured in the room it is seen in. At once where no chat
-// covers the canvas.
 export function chat_lowered(then: () => void): void {
   const epoch = ++place_epoch
   const board = document.querySelector<HTMLElement>(".board[data-sheet='full']")
@@ -208,9 +175,6 @@ function place_go_turned(session: string, editor: Editor, place: Place): boolean
   return went
 }
 
-// How a page goes to a place from its chat. A phone's chat lowers to halfway first; where the
-// chat still covers the canvas it closes, and the view moves once the canvas has its room
-// back. `before` runs ahead of every move: the stage uses it to stop following the board.
 export function use_place_go(
   session: string,
   editor: Editor | null,
@@ -278,9 +242,6 @@ export function use_place_go(
   )
 }
 
-// The wash on the place just gone to. It fades by itself and takes no press. Along a line it
-// lies over the card and darkens only what is light, as a highlighter does; under a whole
-// thing it lies on the canvas's own ground, behind the squares and every shape.
 export function PlaceWash() {
   const editor = useEditor()
   const shown = useValue(

@@ -1,7 +1,3 @@
-// A page's sound goes to the models on this computer that say when it asks for something
-// (tools/auto_send.py), and their answer comes back on the same request. Nothing is kept, and
-// nothing leaves the computer. The first to ask finds them away, and they are started.
-
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import type { Time } from '../shared/time'
@@ -31,11 +27,9 @@ function voice_kill(pid: number | undefined): void {
   try {
     process.kill(-pid, 'SIGTERM')
   } catch {
-    // Gone already.
   }
 }
 
-// They run on Apple silicon only. Elsewhere, and while they load, the page goes by the quiet alone.
 function worker_start(time: Time): void {
   assert(start_again_ms > worker_timeout_ms, 'one start is given time before another')
   const able = process.platform === 'darwin' && process.arch === 'arm64'
@@ -43,7 +37,6 @@ function worker_start(time: Time): void {
   if (!able || process.env.AUTO_SEND_PORT === '0') return
 
   if (worker !== null) {
-    // A worker that rested after an earlier answer is re-armed now that a request missed it.
     if (worker.step_ms === null) current_run?.step()
     return
   }
@@ -72,10 +65,6 @@ function worker_start(time: Time): void {
   worker = opened
 }
 
-// What a page's ear sends (client/auto_ear.ts) and the models read (tools/auto_send.py): the one
-// page its sound belongs to, whether its message was taken, and the sound itself. Refused here,
-// where the body is known to be the caller's own mistake, rather than sent on to fail as if the
-// models were away or starting.
 const sound_base64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 
 const sound_form = (value: unknown): boolean => {

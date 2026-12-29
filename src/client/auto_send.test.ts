@@ -95,7 +95,6 @@ test('a stroke drawn while an automatic message is in flight is sent next', asyn
 
 const went_aside = async () => ({ kind: 'sent' }) as const
 
-// Stopped by hand, a take is held, and the chat is not opened for it: it goes by itself (#117).
 test('a take stopped by hand goes by itself, once', async () => {
   const id = crypto.randomUUID()
   let phase = 'running'
@@ -133,7 +132,6 @@ test('a take stopped by hand goes by itself, once', async () => {
   }
 })
 
-// Said in the linger while the chat is busy, a follow-up is kept for the next message (#120).
 test('a follow-up said in the linger is not thrown away while the chat is busy', () => {
   let now = 0
   let judge: (() => void) | undefined
@@ -169,7 +167,6 @@ test('a follow-up said in the linger is not thrown away while the chat is busy',
   }
 })
 
-// A recording begun again after a message, slow to come while the last is put away (#121).
 function restarted(gap_ms: number, at: number[]) {
   let now = 0
   let judge: (() => void) | undefined
@@ -212,7 +209,6 @@ test('a microphone opened long after a message that never began again is theirs'
   expect(restarted(12_000, [5000, 11_500, 13_000, 20_000])).toEqual([])
 })
 
-// Takes stopped by hand while others wait or go are each seen, and go in turn (#126, #127).
 function stopping() {
   let phase = 'running'
   const held: { id: string }[] = []
@@ -264,7 +260,6 @@ test('takes stopped by hand while the chat is busy each go by themselves, in tur
   }
 })
 
-// The lasso stops a take and starts the next in one turn: no idle phase is seen between (#134).
 test('a take stopped as the next begins goes by itself', async () => {
   const { auto, asides, chat, tick, begin, end } = stopping()
   try {
@@ -296,7 +291,6 @@ test('a take stopped by hand goes by itself when an earlier one went as it ran',
   }
 })
 
-// A take may begin and be stopped between two looks: none sees it run (#140).
 test('a take begun and stopped between two looks goes by itself', async () => {
   const { auto, asides, chat, tick, begin, end } = stopping()
   try {
@@ -312,7 +306,6 @@ test('a take begun and stopped between two looks goes by itself', async () => {
   }
 })
 
-// Paused, the words heard so far stay in view; closed, they go with it (#136).
 test('a closed recording leaves no words for the next to show', () => {
   const auto = new AutoSend('default', null, {
     ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
@@ -327,7 +320,6 @@ test('a closed recording leaves no words for the next to show', () => {
   expect(queue_words()).toBe('')
 })
 
-// The chat's recording and a take beside it: one is heard, so one records, and nothing is lost.
 function beside() {
   let now = 0
   let judge: (() => void) | undefined
@@ -382,7 +374,6 @@ test('a recording gives way to a take begun before it went, and goes first', asy
     record()
     state.heard = speaking
     await tick()
-    // The take is heard in its place, and has said nothing yet.
     take.start()
     state.heard = null
     await tick()
@@ -893,13 +884,11 @@ test('an auto-sent take leaves the next one recording for its tool', async () =>
     auto.dispose()
     take.dispose()
     scope.close()
-    // Refused now, the microphone is as unasked for the next file's tests.
     await voice.microphone_taken(time).catch(() => undefined)
     restore()
   }
 })
 
-// A page out of sight sends nothing: what it holds to send goes once it is seen again.
 test('a page out of sight sends nothing, and when seen again it goes', async () => {
   let hidden = false
   const page = new EventTarget()
@@ -969,8 +958,6 @@ test('a page out of sight sends nothing, and when seen again it goes', async () 
   }
 })
 
-// A drawing no message can hold: its records pass 12 KiB and no picture of it can be made.
-// It leaves the queue at once, so no look tries it again, and the strokes after it can go.
 test('a drawing too large to name or picture leaves the queue for later strokes', async () => {
   const { Box } = await import('tldraw')
   const later = createShapeId('later')

@@ -1,5 +1,3 @@
-// Geometry and pressure aren't z-order inputs. Compile the visible tree into the same slots as
-// Editor.getRenderingShapes in 4.2.3, then supply fresh records without rewalking that tree.
 import { computed, type Editor, type TLPage, type TLRenderingShape, type TLShape } from 'tldraw'
 import { assert } from '../shared/assert'
 import { shape_batches } from './shape_batches'
@@ -28,7 +26,6 @@ function paint_inputs(editor: Editor) {
     (shape: TLShape) => {
       const util = editor.getShapeUtil(shape)
 
-      // Of the pinned default shape utils, only a frame opens a child background range.
       return { util, opacity: shape.opacity, layer: shape.type === 'frame' }
     },
     {
@@ -48,8 +45,6 @@ function slots(editor: Editor, { children, styles }: ReturnType<typeof paint_inp
   let index = 2 * span
   let background = span
 
-  // One visit per visible page record. This app only returns hidden or inherit, so descendants
-  // of a hidden parent cannot override it. No recursive calls, even for a deep shared group.
   while (stack.length) {
     const parent = stack[stack.length - 1]!
     const id = parent.ids[parent.next++]
@@ -67,7 +62,6 @@ function slots(editor: Editor, { children, styles }: ReturnType<typeof paint_inp
     const opacity = parent.opacity * style.opacity * (fade ? 0.32 : 1)
     result.push({ id, util: style.util, index: index++, backgroundIndex: background++, opacity })
 
-    // A frame with children reserves a foreground range even when all children are hidden.
     if (!editor.getSortedChildIdsForParent(id).length) continue
 
     const restore = style.layer ? background : null
@@ -86,7 +80,6 @@ function slots(editor: Editor, { children, styles }: ReturnType<typeof paint_inp
     })
   }
 
-  // Stable DOM identity order, independent of CSS paint order.
   return result.sort((a, b) => (a.id < b.id ? -1 : 1))
 }
 

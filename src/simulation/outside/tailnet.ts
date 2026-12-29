@@ -1,7 +1,3 @@
-// A private network of a person's own devices, laid over all others by Tailscale: a computer in it
-// has one more address, at which the others find it from anywhere. Its program says how it stands.
-// It may also stand before a server of the computer, under a name with https.
-
 import type { Computer } from './computer'
 import type { ClientSocket, Host, Network, ServerSocket } from './network'
 import { pick } from './chance'
@@ -10,7 +6,6 @@ import type { Answer } from './programs'
 import type { Program } from './program'
 
 export type TailnetState = 'Running' | 'Stopped' | 'NeedsLogin' | 'Starting'
-// Whether it stands before the board, for the devices in it alone or for the whole internet.
 export type Front = 'none' | 'private' | 'internet'
 export const tail_name = 'ada-mac.tail1234.ts.net'
 
@@ -19,8 +14,6 @@ const files = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale',
 const daemon = '/opt/homebrew/bin/tailscaled'
 
 export class Tailnet {
-  // What goes wrong with it: how it stands, and whether its program says something else than it
-  // should, or nothing.
   state: TailnetState = 'Running'
   odd = false
   private readonly places: Host[] = []
@@ -31,7 +24,6 @@ export class Tailnet {
     private readonly prng: Prng,
     readonly front: Front,
     private readonly port: number,
-    // Whether all trouble is over.
     private readonly well: () => boolean,
   ) {
     network.overlay = (host) => this.address(host)
@@ -53,7 +45,6 @@ export class Tailnet {
     if (!this.places.includes(host)) this.places.push(host)
   }
 
-  // Null for one that is not in it, or for all while the computer itself is not.
   address(host: Host): string | null {
     const at = this.places.indexOf(host)
     return at < 0 || this.stands !== 'Running' ? null : `100.101.1.${at + 1}`
@@ -89,7 +80,6 @@ export class Tailnet {
     }
   }
 
-  // It hands on what it is asked, and says for whom.
   private stands_before(program: Program): void {
     const { network } = this
     type Data = { inner: ClientSocket; early: (string | Uint8Array)[] }

@@ -1,7 +1,3 @@
-// When the file of a picture was not there, and who removed it, by Yink's own source. The board
-// takes no change to a shape while the file of the picture it shows is missing, and a picture that
-// is missing is told of with this.
-
 import type { World } from '../../world/world'
 
 type Gone = { readonly from_ms: number; until_ms: number; readonly words: string }

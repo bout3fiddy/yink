@@ -1,33 +1,8 @@
-// A stand-in for Claude Code over stream-json, for the host's journeys: it speaks the same
-// lines the real one does (replay, tool use, a question before acting, interrupt, result) and
-// decides what to do from the words it is sent. Reads --model and --effort.
-//
-//   "Choose a name"  -> names itself Pip; Ash, when it carries on Pip's chat and has read it
-//   "slow:"          -> takes a step that lasts until it is interrupted
-//   "fail:"          -> takes two steps, then fails, saying the words after "fail:"
-//   "ask:"           -> asks before running a command, then runs it or not
-//   "offer: {…}"   -> answers with those words as a visual
-//   "Which model?"   -> answers with the model it was started with, or "default"
-//   "What were you told?" -> whether it was told the board and given the primer
-//   "Your drawer gave back" -> the host's own message: draws it and answers "Drew it myself."
-//   anything else    -> reads a file, then answers with the words
-//
-//   "cut:"           -> takes a step that lasts until the program is killed; told that it was,
-//                       it goes on and answers with the words and the session it is in
-//   "dies:"          -> ends at once, each time it is started
-//   "busy:"          -> accepts steering before the turn ends
-//   "helper:"        -> starts a helper and answers, then resumes when that helper ends
-//
-// As a drawer it answers "Drew: " and the words, or hands up one with "handup:".
-// The old desk always swallows the message, so a regression cannot pass by forwarding it.
-
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-// Keep a synthetic task in flight until the test has observed the state that depends
-// on it. The original task lengths are upper bounds. No application clocks change.
 async function observed(step: string, limit_ms: number) {
   const root = process.env.BOARD_DATA_DIR
   if (!root) throw Error('Missing disposable board')
@@ -46,8 +21,6 @@ if (process.argv.includes('--version')) {
 }
 
 const say = (line: object) => process.stdout.write(`${JSON.stringify(line)}\n`)
-// Each call says how much context it was sent, and each turn how much of the plan is left and
-// the model's window: Opus with 620,000 of a million, and 41% of the plan left at noon tomorrow.
 const usage = { input_tokens: 20_000, cache_read_input_tokens: 600_000 }
 const result = (text: string, subtype = 'success') => {
   const resetsAt = Math.floor(Date.now() / 1000) + 86_400
@@ -122,8 +95,6 @@ for await (const line of createInterface({ input: process.stdin })) {
   const text: string = message.message.content[0].text
   told_board ||= text.includes('The board now, from')
 
-  // A request's words are its second paragraph; what the host tells of the board comes after.
-  // A workflow's run says which workflow first, and its recipe is the paragraph after.
   const parts = text.split('\n\n')
   const workflow = parts[1]?.startsWith('Run the workflow ') === true
   const words = (workflow ? parts[2] : parts[1]) ?? ''

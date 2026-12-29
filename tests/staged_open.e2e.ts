@@ -1,8 +1,3 @@
-// A board with many views opens on the one it shows, and the others follow it in. The dense
-// sheet holds 342 scenes of eight shapes; its view at rest shows half of each. Opening it
-// writes nothing to the board, the other views are all there the moment one is chosen, and a
-// stroke drawn while they are still arriving lies above every one of them.
-
 import { expect, test, type Page } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -50,8 +45,6 @@ async function winter(page: Page) {
 const surface = (page: Page) => page.getByRole('region', { name: 'Canvas' })
 const snow = (page: Page) => page.locator('[data-shape-id^="shape:scene-snow"]')
 
-// Holds the turns the page gives to arriving batches until released, so a journey can act
-// while views are still on their way. A batch's turn is a zero timeout set from a frame.
 function batches_held() {
   const frame = window.requestAnimationFrame.bind(window)
   const timeout = window.setTimeout.bind(window)
@@ -96,7 +89,6 @@ test('a dense board opens on its view, takes the rest in, and writes nothing', a
     await page.goto(`${origin}/s/${session}`)
     await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
 
-    // The board is drawn on its view at rest, and says the rest is still arriving.
     await expect(page.locator('[data-shape-id^="shape:scene-house"]')).toHaveCount(scenes)
     await expect(surface(page)).toHaveAttribute('aria-busy', 'true')
     await expect.poll(() => held(page)).toBeGreaterThan(0)
@@ -134,7 +126,6 @@ test('a stroke drawn while the rest arrives lies above every shape of every view
       .at(-1)
     expect(drawn[0]!.index).toBe(top!)
 
-    // Everything else is as it was: the page drew one stroke and changed nothing besides.
     const rest = after.filter((shape) => shape.type !== 'draw')
     expect(JSON.stringify(rest)).toBe(JSON.stringify(before))
     await winter(page)

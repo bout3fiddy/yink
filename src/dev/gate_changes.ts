@@ -1,5 +1,3 @@
-// Read unquoted paths. A missing merge base, truncated output or an unfamiliar
-// record is never an empty set of changes that might excuse a check.
 import { command, push_filter } from './gate_github'
 import {
   gate_report, main_mac_branch_run, missing_mac, missing_main, type GateRun, type Result,
@@ -27,8 +25,6 @@ function git_output(args: string[]) {
   return result.ok ? result.out : null
 }
 
-// A local plan supplies the new files from its one index read (possibly none).
-// Without it compare only the exact commit being tested against its pinned base.
 export function branch_changes(base: string, untracked?: string[]): Change[] | null {
   const args = ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', base]
   if (untracked === undefined) args.push('HEAD')
@@ -130,7 +126,6 @@ export function main_passed(sha: string): boolean {
   return branch !== null && verified_branch_linux(sha, branch)
 }
 
-// The tag workflow reads the result itself and passes no token to this process.
 if (import.meta.main) {
   const sha = process.argv[2] ?? ''
   if (!/^[a-f0-9]{40}$/.test(sha) || !verified_main(sha, await Bun.stdin.json())) {

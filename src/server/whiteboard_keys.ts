@@ -4,8 +4,6 @@ import { board_id_pattern } from '../shared/board_session'
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import { StorageError, type Disk } from './storage'
 
-// Only the local CLI reads the machine key. A host credential survives a daemon restart and
-// cannot be transferred to another board or owner. Browsers are issued no credential.
 export function machine_key(disk: Disk): string {
   let bytes = disk.read('whiteboard.key')
 

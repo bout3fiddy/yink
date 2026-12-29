@@ -1,10 +1,3 @@
-// A sheet that rises from the foot of the chat, as wide as the chat, over a flat tint, for one
-// choice made there: on a phone held upright, which agent to start; anywhere, which agent
-// carries an earlier chat on. A tap on the tint, Escape, or the sheet pulled down by its head
-// puts it away, and it slides back down as it goes. It rises in the nearest positioned box
-// round it, the chat. A panel that shows one sheet after another in one place turns from one to
-// the next: the sheet stands, and only what it holds changes.
-
 import {
   useEffect,
   useLayoutEffect,
@@ -20,43 +13,30 @@ import { Presence, rise_in } from './motion'
 import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
 import './bottom_sheet.css'
 
-// A finger that moves less than this is pressing the head, not pulling it.
 const press_slop_px = 10
 
-// A finger still this long before it lifts has stopped: it flings nothing.
 const rest_ms = 50
 
 type Props = {
   open: boolean
 
-  // The sheet's heading, which names it, and the line under it, if it needs one; above it,
-  // whose it is.
   title: string
   line: ReactNode
   lead?: ReactNode
   close: () => void
   children: ReactNode
 
-  // What stays at the sheet's foot however far its body is scrolled: its buttons.
   foot?: ReactNode
 
-  // Whether a finger on its head pulls it down: not when it stands at the side, the whole height.
   pull?: boolean
 
-  // What a tap on the tint does, where it is not simply put away: put away unless something
-  // typed on it would be lost.
   away?: () => void
 
-  // What the sheet is, in the app's own words, never its title, which may be the person's: the
-  // name tap telemetry gives it (telemetry.ts).
   name: string
 
-  // Shown in the place of another sheet of the same panel, which stood there until now: it does
-  // not rise again, and what it holds comes in as the chat's does turning to another chat.
   turned?: boolean
 }
 
-// How a panel stands the sheets it shows one after another in one place.
 export type SheetPlace = Pick<Props, 'open' | 'close' | 'pull' | 'away' | 'turned'>
 
 export function BottomSheet(props: Props) {
@@ -65,7 +45,6 @@ export function BottomSheet(props: Props) {
   use_escape(open, close)
   const sheet = use_turned_in(turned)
   const pulling = use_pull_down(close, pull, sheet)
-  // Scrolled, the body runs on under the head: a line says where it is cut.
   const [scrolled, scrolled_set] = useState(false)
 
   return (
@@ -104,8 +83,6 @@ export function BottomSheet(props: Props) {
   )
 }
 
-// Turned to, the sheet's head, body and foot come in from a little below, as a chat's messages
-// do turning to another chat, once, as it is first drawn.
 function use_turned_in(turned: boolean) {
   const sheet = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -114,14 +91,10 @@ function use_turned_in(turned: boolean) {
     for (const part of sheet.current.children) {
       if (part instanceof HTMLElement) rise_in(part)
     }
-    // Only as it is first drawn: a sheet turned to stays turned to until it is put away.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return sheet
 }
 
-// Escape puts the sheet away, and only it, wherever the focus is: the chat stays open. A menu or
-// dialog over the sheet, such as Delete's question, takes Escape first.
 function use_escape(open: boolean, close: () => void) {
   const closing = useRef(close)
   closing.current = close
@@ -150,16 +123,13 @@ const sheet_of = (head: HTMLElement) => {
   return sheet
 }
 
-// A pointer the browser no longer tracks cannot be held; the pull goes on without.
 function hold(head: HTMLElement, id: number) {
   try {
     head.setPointerCapture(id)
   } catch {
-    // Nothing to hold.
   }
 }
 
-// How far a finger has drawn the sheet down, past the slop that a press is allowed.
 const down_px = (event: PointerEvent, press: Press) => event.clientY - press.y - press_slop_px
 
 function reset_pull(
@@ -195,8 +165,6 @@ function use_pull_release(
   }, [press, sheet])
 }
 
-// A finger on the head draws the sheet down after it; let go far or fast enough, the sheet is
-// put away, and else it goes back up.
 function use_pull_down(
   close: () => void,
   enabled: boolean,
@@ -243,7 +211,6 @@ function use_pull_down(
 
       const still = event.timeStamp - at.pull.at_ms > rest_ms
 
-      // Put away, it slides on down from where the finger left it.
       if (pull_away(down_px(event, at), still ? 0 : at.pull.speed)) return close()
 
       pull_show(sheet_of(event.currentTarget), null)

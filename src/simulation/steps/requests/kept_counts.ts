@@ -1,6 +1,3 @@
-// How much Yink keeps on the disk of each kind of thing: the files in each folder, the things in
-// each list, the rows of each table, and what it counts itself. Not what they say.
-
 import { database_rows } from '../../outside/database'
 import type { FileNode } from '../../outside/files'
 import { place_key } from '../../world/moves'
@@ -11,7 +8,6 @@ export type Counts = ReadonlyMap<string, number>
 const is_log = /\.log(\.\d+)?$|telemetry|^feeds\//
 const depth_max = 6
 const text_bytes_max = 2_000_000
-// Any moment of a run, as Yink writes it down.
 const is_date = (value: number) => value > 1e12 && value < 1e13
 
 function walk(found: Map<string, number>, at: string, value: unknown, depth: number): void {
@@ -26,12 +22,10 @@ function read(text: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
-    // Something else, or a list to which one line is added for each thing.
     return null
   }
 }
 
-// None where the file is damaged, as the run does to some.
 export function rows_kept(node: FileNode, file: string): ReturnType<typeof database_rows> {
   try {
     return database_rows(node, file)
@@ -65,7 +59,6 @@ export function kept_counts(world: World): Counts {
   return found
 }
 
-// All that is kept: each row of a table, line of a file and name of a file, with its place.
 export function kept_texts(world: World): [string, string][] {
   const found: [string, string][] = []
   const { mac: { files }, place } = world
@@ -76,7 +69,6 @@ export function kept_texts(world: World): [string, string][] {
     const name = file.slice(place.data.length + 1)
     if (is_log.test(name)) continue
     look(`files in ${name.replace(/[^/]*$/, '')}`, name)
-    // Pictures and sound say no words.
     if (/\.(png|jpe?g|webm|m4a|ogg|mp4|pdf)$|(^|\/)blobs\//.test(name)) continue
     if (node.database !== null || name.endsWith('.sqlite')) {
       for (const [table, rows] of Object.entries(rows_kept(node, file))) {
@@ -89,8 +81,6 @@ export function kept_texts(world: World): [string, string][] {
   return found
 }
 
-// Where on the disk a request can be found again, by the words and names of its own: in how many
-// rows of each table, lines of each file, and names of files.
 export function kept_places(world: World, words: readonly string[]): Counts {
   const found = new Map<string, number>()
   for (const [key, text] of kept_texts(world)) {

@@ -1,6 +1,3 @@
-// The agent hands its drawer one job at a time. A job that needs more than drawing
-// is handed back. Only the agent holds the original board request.
-
 import { assert } from '../shared/assert'
 import { answer_text, step_text, user_line } from './agent_host_core'
 
@@ -13,7 +10,6 @@ export type DrawerAction =
   | { kind: 'handed_up'; id: string; why: string }
   | { kind: 'ask'; key: string; tool: string; input: Record<string, unknown> }
 
-// More drawings than these waiting are handed up at once, not queued without end.
 export const drawer_jobs_max = 8
 export const drawer_full = 'The drawer has too many drawings waiting.'
 export const drawer_gone = 'The drawer stopped.'
@@ -43,7 +39,6 @@ export class DrawerCore {
     return this.drawing.phase === 'idle' ? this.next() : []
   }
 
-  // Each line the drawer's program prints, parsed.
   claude(message: Record<string, unknown>): DrawerAction[] {
     if (message.type === 'assistant') return this.stepped(message)
 
@@ -54,7 +49,6 @@ export class DrawerCore {
     return []
   }
 
-  // The person answered a question the drawer asked before acting.
   answer(key: string, allow: boolean): DrawerAction[] {
     const ask = this.asks.get(key)
 
@@ -72,7 +66,6 @@ export class DrawerCore {
     return [{ kind: 'write', line }]
   }
 
-  // The drawer has gone: everything it held is handed up.
   gone(): DrawerAction[] {
     const held = this.holding()
     this.drawing = { phase: 'idle' }
@@ -154,12 +147,8 @@ export class DrawerCore {
   }
 }
 
-// At most this many spare drawers run at once beside the kept one.
 export const spares_max = 2
 
-// Which drawer takes a delegated drawing: the kept one when it is free; a spare of its
-// own, started for it and ended with it, while the kept one is busy and there is room; else
-// the kept one's queue. With no kept drawer there is none to take it.
 export function lane_pick(kept_idle: boolean | null, spares_count: number): 'kept' | 'spare' {
   assert(Number.isInteger(spares_count) && spares_count >= 0, 'spares are counted')
   assert(spares_count <= spares_max, 'spares are bounded')

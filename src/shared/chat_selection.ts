@@ -3,7 +3,6 @@ import { board_id_pattern } from './board_session'
 import { document_hash_pattern } from './constants'
 import { document_hash, type DocumentRecord } from './document_hash'
 
-// Leave room for a full note and the delivery envelope in one existing 32 KiB stream frame.
 export const selection_count_max = 16
 export const selection_bytes_max = 12 * 1024
 const encoder = new TextEncoder()
@@ -39,7 +38,6 @@ export function selection_equal(a?: Selection, b?: Selection): boolean {
   )
 }
 
-// Size each record before retaining the next. Do not chase parents, bindings, or assets.
 export function selection_read(
   ids: readonly string[],
   read: (id: string) => DocumentRecord | void,
@@ -77,7 +75,6 @@ export function selection_read(
   return records
 }
 
-// Applied to recovered journals and both delivery transports. A partial selection is not a send.
 export function selection_delivery_valid(
   selection: Selection | undefined,
   shapes: unknown,
@@ -100,7 +97,6 @@ export function selection_delivery_valid(
     return typeof records !== 'string' && document_hash(records) === selection.hash
   } catch (error) {
 
-    // Deeply nested JSON from a damaged peer may exceed the serializer's stack.
     if (error instanceof RangeError) return false
 
     throw error

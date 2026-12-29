@@ -11,8 +11,6 @@ import {
   yes_capability,
 } from './whiteboard_directives'
 
-// What an agent is taught to compose is what the chat can draw: every part, and an example that
-// the chat's own reader takes.
 test('the visuals told of are the ones the chat reads', () => {
   const told = visual_instructions(false).join('\n')
   expect(visual_read(visual_example)).toMatchObject({ ok: true })
@@ -35,7 +33,6 @@ test('the visuals told of are the ones the chat reads', () => {
   expect(offered.length).toBeLessThanOrEqual(start_chars_max)
 })
 
-// An agent no host started reads the directives in place of the primer.
 test('an agent that joins by itself is told of visuals while they are on', () => {
   const names = (visuals: boolean, builds = false) => {
     const { data } = directives('/tmp/b', { thumbs: true, visuals, builds })
@@ -46,7 +43,6 @@ test('an agent that joins by itself is told of visuals while they are on', () =>
   expect(names(true)).toContain(yes_capability)
   expect(names(true)).not.toContain(build_capability)
 
-  // One that builds its visuals asks in them, and is told of no second way.
   expect(names(true, true)).toContain(build_capability)
   expect(names(true, true)).not.toContain(visual_capability)
   expect(names(true, true)).not.toContain(yes_capability)

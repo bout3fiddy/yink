@@ -1,5 +1,3 @@
-// A Markdown table's lines as cells of words. Pure and bounded, like the rest of the markup.
-
 import { assert } from '../shared/assert'
 
 export type Align = 'left' | 'center' | 'right' | null
@@ -10,13 +8,11 @@ export type TableCells = {
   readonly align: readonly Align[]
 }
 
-// More columns than this are not read as a table: the lines stay as written.
 export const table_columns_max = 24
 
 const break_pattern = /^<br ?\/?>/i
 const rule_pattern = /^ *\|(?: *:?-+:? *\|)+ *(?::?-+:? *)?$/
 
-// A table opens with a row that starts with a bar, over the rule of dashes under its head.
 export function table_starts(lines: readonly string[], start: number): boolean {
   const head = lines[start] ?? ''
   const rule = lines[start + 1] ?? ''
@@ -32,7 +28,6 @@ export function table_end(lines: readonly string[], start: number): number {
   return index
 }
 
-// Every row is as wide as the widest: a short row is filled out, and no cell is dropped.
 export function table_cells(lines: readonly string[]): TableCells | null {
   assert(lines.length >= 2, 'a table has a head and a rule')
   const [head = [], rule = [], ...rows] = lines.map(row_cells)
@@ -56,13 +51,11 @@ function align_of(mark: string): Align {
   return left ? 'left' : null
 }
 
-// The cells between a row's bars. A bar written `\|`, or inside `code`, is part of its cell.
 export function row_cells(line: string): string[] {
   const text = line.trim().replace(/^\|/, '')
   const cells: string[] = []
   let cell = ''
   let index = 0
-  // The run of backticks that would close the code a bar stands in, or none outside code.
   let code = ''
 
   while (index < text.length) {
@@ -82,7 +75,6 @@ export function row_cells(line: string): string[] {
       cell += run
       index = end
     } else if (char === '<' && code === '' && break_pattern.test(text.slice(index, index + 6))) {
-      // `<br>` is how a cell is given a second line.
       cell += '\n'
       index = text.indexOf('>', index) + 1
     } else if (char === '|' && code === '') {
@@ -95,7 +87,6 @@ export function row_cells(line: string): string[] {
     }
   }
 
-  // What follows the last bar is a cell only if it holds words: the closing bar adds none.
   if (cell.trim() !== '') cells.push(cell.trim())
 
   return cells

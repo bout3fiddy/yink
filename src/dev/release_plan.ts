@@ -1,6 +1,3 @@
-// What a release is to be, worked out without git or GitHub so that it is tested: its number
-// from the last one, and its notes from what was committed since.
-
 export type Step = 'patch' | 'minor' | 'major'
 
 const version_pattern = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/
@@ -13,7 +10,6 @@ function version_parts(version: string): [number, number, number] | null {
   return [Number(found[1]), Number(found[2]), Number(found[3])]
 }
 
-// The next number: a step from the current one, or a number given, which must be newer.
 export function version_next(current: string, asked: string): string | null {
   const now = version_parts(current)
   if (now === null) return null
@@ -28,8 +24,6 @@ export function version_next(current: string, asked: string): string | null {
   return asked
 }
 
-// A commit here says what it does in its first sentence, and why in the paragraph after.
-// The notes are those first sentences, newest first.
 export function release_notes(subjects: string[]): string {
   const lines: string[] = []
   for (const subject of subjects.slice(0, notes_count_max)) {
@@ -46,14 +40,10 @@ export function release_notes(subjects: string[]): string {
 
 const day_ms = 24 * 60 * 60 * 1000
 
-// One release a day, so that an install is not offered a new one every hour: whether the last
-// was too lately made for another. A fix that cannot wait is released all the same, as urgent.
 export function release_too_soon(last_ms: number | null, now_ms: number): boolean {
   return last_ms !== null && now_ms - last_ms < day_ms
 }
 
-// Whether a release still needs a commit of its own at the head of main: for a new number, and
-// for one taken up again once main has moved past its commit.
 export function release_commit_wanted(bump: boolean, subject: string, version: string): boolean {
   return bump || subject.trim() !== `Release ${version}.`
 }

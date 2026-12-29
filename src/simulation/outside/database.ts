@@ -1,7 +1,3 @@
-// SQLite over the simulated disk. The database itself is the real SQLite, held in memory; what is
-// simulated is where its file is, who else has it open, and what a crash leaves of it. A program
-// sees the two files SQLite keeps beside a database in WAL mode, and finds them after a crash.
-
 import { Database } from 'bun:sqlite'
 import path from 'node:path'
 import { assert } from '../../shared/assert'
@@ -15,7 +11,6 @@ const own_pragmas = new Set([
   'journal_mode', 'synchronous', 'data_version', 'query_only', 'busy_timeout', 'wal_checkpoint',
   'wal_autocheckpoint',
 ])
-// A page of the file SQLite writes ahead to, for each change it holds.
 const wal_header_bytes = 32
 const wal_frame_bytes = 4120
 const wal_frames_max = 1000
@@ -24,21 +19,15 @@ function sqlite_error(code: string, errno: number, message: string): Error {
   return Object.assign(new Error(message), { name: 'SQLiteError', code, errno, byteOffset: -1 })
 }
 
-// The file as it was at a moment, and when the last change in it was made.
 type State = { readonly at_ms: number; readonly changed_ms: number; readonly bytes: Uint8Array }
-// How far apart those are that a power cut may leave: each is a copy.
 const states_apart_ms = 20_000
 
-// One database file, whoever has it open.
 export class SharedDatabase {
   readonly db: Database
   opens = 0
   commits = 0
   wal = false
-  // Until when a program changes all of it at once. Nobody else reads or writes it meanwhile.
   locked_until_ms = 0
-  // What a power cut may leave: the state before the first change not yet forced to the disk, and
-  // later ones. The system writes each by itself once its last change is old enough.
   private states: State[] = []
   private changed_ms = Number.NEGATIVE_INFINITY
   private read_at: { commits: number; bytes: Uint8Array } | null = null
@@ -47,7 +36,6 @@ export class SharedDatabase {
     this.db = first.length === 0 ? new Database(':memory:') : Database.deserialize(first)
   }
 
-  // The file as it is: the one that was opened, to the byte, until something is written.
   bytes(): Uint8Array {
     if (this.commits === 0) return this.first
     if (this.read_at?.commits !== this.commits) {
@@ -70,7 +58,6 @@ export class SharedDatabase {
     return this.bytes().length
   }
 
-  // Somebody writes the file itself: it is a plain file from here on.
   detach(): void {
     const bytes = this.bytes().slice()
     this.node.database = null
@@ -78,7 +65,6 @@ export class SharedDatabase {
     if (this.opens === 0) this.db.close()
   }
 
-  // Called before a change.
   unsynced_soon(now_ms: number): void {
     const { changed_ms, states } = this
     this.changed_ms = now_ms
@@ -114,11 +100,9 @@ type Statement = {
   finalize(): void
 }
 
-// `closing` is told how to let go when the program stops.
 type Given = { files: Files; caller: Caller; closing: (close: () => void) => void }
 type Options = number | Record<string, unknown>
 
-// One database as a program has it open.
 class OpenDatabase {
   readonly shared: SharedDatabase
   private readonly files: Files
@@ -127,7 +111,6 @@ class OpenDatabase {
   private readonly place: { folder: FileNode; name: string; node: FileNode } | null = null
   private readonly readonly: boolean
   private query_only = false
-  // How long it waits for a program that has the file to itself.
   private patience_ms = 0
   private full_sync = true
   private in_change = false
@@ -174,7 +157,6 @@ class OpenDatabase {
     return { folder: at.folder, name: at.name, node }
   }
 
-  // SQLite's two files beside a database in WAL mode, there while anyone has it open.
   private beside_open(): void {
     if (this.place === null) return
     for (const suffix of ['-wal', '-shm']) {
@@ -208,7 +190,6 @@ class OpenDatabase {
     }
   }
 
-  // Another program has the file to itself: this one waits, and then gives up.
   private turn_wait(): void {
     const { locked_until_ms } = this.shared
     if (this.place === null || locked_until_ms === 0) return
@@ -216,13 +197,11 @@ class OpenDatabase {
     throw sqlite_error('SQLITE_BUSY', 5, 'database is locked')
   }
 
-  // A disk that fails ends the transaction, and undoes all of it: SQLite does so by itself.
   private undone(): void {
     if (this.in_change && this.shared.db.inTransaction) this.shared.db.run('ROLLBACK')
     this.in_change = false
   }
 
-  // Makes one change to the file, whole or not at all.
   private commit<T>(make: () => T): T {
     if (this.place !== null) {
       if (!this.full_sync) this.shared.unsynced_soon(this.files.date_ms())
@@ -284,7 +263,6 @@ class OpenDatabase {
     return { [name === 'busy_timeout' ? 'timeout' : name]: Number(value ?? 0) }
   }
 
-  // One statement, with what is simulated of it done here and the rest by SQLite.
   private run_one<T>(sql: string, make: () => T): T {
     this.usable()
     if (!this.in_change) this.turn_wait()
@@ -355,8 +333,6 @@ class OpenDatabase {
       get: (...params) => call(() => (real.get(...(params as [])) ?? null) as Row | null),
       run: (...params) => call(() => real.run(...(params as []))),
       values: (...params) => call(() => real.values(...(params as [])) as unknown[][]),
-      // Read at once: a program that changes the table meanwhile reads what was there. A question
-      // may have no end of answers, of which whoever asks takes the first.
       iterate: (...params) => call(() => {
         const rows: Row[] = []
         for (const row of real.iterate(...(params as []))) {
@@ -396,8 +372,6 @@ class OpenDatabase {
     this.let_go(false)
   }
 
-  // The program closed it, or stopped with it open: then nothing half done is left, but the
-  // files beside it are.
   private let_go(crashed: boolean): void {
     if (this.state === 'closed') return
     this.state = 'closed'
@@ -414,7 +388,6 @@ class OpenDatabase {
   }
 }
 
-// What `bun:sqlite` gives a program.
 export function database_class(
   files: Files, caller: Caller, closing: (close: () => void) => void,
 ) {
@@ -424,9 +397,6 @@ export function database_class(
     }
   }
 }
-
-// What `node:sqlite` gives a program. Rows and errors look otherwise than Bun's, and a number too
-// large to be held exactly is an error.
 
 function node_told<T>(make: () => T): T {
   try {
@@ -511,7 +481,6 @@ export function database_node_class(
   }
 }
 
-// For looking at what a computer holds: every row of every table, by name.
 export function database_rows(node: FileNode, file: string): Record<string, Row[]> {
   const shared = node.database ?? new SharedDatabase(node, node.bytes())
   const tables = shared.db

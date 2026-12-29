@@ -1,6 +1,3 @@
-// Message files follow the same secret-file rules as whiteboard-show: secret names, credential
-// folders, symlinks to them, and the binding file itself are refused before any board request.
-
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -126,7 +123,6 @@ test('message-file refuses secret files, symlinks to secrets, and the binding fi
     expect(draw).toMatchObject({ kind: 'failure', code: 'usage_error' })
     expect(board.requests).toEqual([])
 
-    // A regular non-secret message file and a symlink to it still work as before.
     const ok = write('reply.md', 'Hello board\n')
     const ok_link = path.join(base, 'reply-link.md')
     fs.symlinkSync(ok, ok_link)

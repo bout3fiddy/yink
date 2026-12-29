@@ -1,7 +1,3 @@
-// The foot of the screen: the home bar's strip already keeps things off the edge, so a panel's
-// own margin at its foot stands in for it, never on top of it: max(margin, inset), not their sum.
-// Added together, every sheet, list and button at the foot sat 20 points too high on an iPad.
-
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'

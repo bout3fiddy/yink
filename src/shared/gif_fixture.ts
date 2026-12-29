@@ -1,6 +1,3 @@
-// A small GIF made for a test: each frame one flat colour (1 red, 2 green, 3 blue), with codes
-// never longer than they start, so that it needs no compressor.
-
 import { assert } from './assert'
 
 export type FrameMade = {
@@ -29,7 +26,6 @@ function codes(fill: number, count: number): number[] {
     }
   }
 
-  // The table is cleared before its codes would grow past three bits.
   for (let at = 0; at < count; at++) {
     if (at % 2 === 0) put(4)
     put(fill)

@@ -7,7 +7,6 @@
   --body: #4A463E;
   --muted: #6A655B;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
-  /* every section starts at the same left edge */
   --pad: 64px;
   --gap: 140px;
 }
@@ -38,7 +37,6 @@ a { color: inherit }
 
 .wrap { max-width: 1440px; margin-inline: auto; padding-inline: var(--pad) }
 
-/* nav: one pill in the middle: the name, the links, a hello on X circled by hand, and the way to get it */
 .top { display: flex; justify-content: center; padding: 24px var(--pad) 0 }
 .nav { display: flex; align-items: center; gap: 44px; padding: 7px 7px 7px 18px; border: 1px solid #E6E1D6; border-radius: 999px; background: var(--card) }
 .nav__links { display: flex; align-items: center; gap: 30px }
@@ -57,14 +55,11 @@ a { color: inherit }
 .nav__circle { position: absolute; left: -4px; top: -3px; width: calc(100% + 8px); height: calc(100% + 6px); overflow: visible; pointer-events: none }
 .nav__circle path { fill: none; stroke: var(--green); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; letter-spacing: -.03em; line-height: 24px; text-decoration: none; white-space: nowrap }
-/* the logo: the quill sways about its nib, as the leaf did about its stem */
 .brand__logo { flex: none }
 .brand__logo .logo__quill, .footer__logo .logo__quill { transform-origin: 96px 124px; animation: sway 3.4s ease-in-out infinite }
 
-/* type */
 .bob { display: inline-block; animation: bob 1.5s ease-in-out infinite }
 
-/* hello: a line that names the itch, its words ringed in a hand-drawn box, and one way in */
 .hello { display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: clamp(44px, 8vh, 76px); text-align: center }
 .hello__title { --title: clamp(44px, calc(37px + 3.24vw), 84px); max-width: 9.4em; margin: 0; font-size: var(--title); font-weight: 900; letter-spacing: -.05em; line-height: 1 }
 .word { display: inline-block; white-space: nowrap; transform-origin: 50% 80% }
@@ -86,8 +81,6 @@ a { color: inherit }
 .hello__get .button { padding: 16px 30px; font-size: 17px; box-shadow: none }
 .hello__free { margin: 0; color: var(--muted); font: 500 15px/20px Figtree, system-ui, sans-serif; text-wrap: balance }
 
-/* the stage: the film on the doodles' own whiteboard, with the cast about it. It is laid out as
-   drawn, 1440 wide, and scales with the page: --u is one unit of that drawing. A phone has its own. */
 .stage { --loop: 10s; container-type: inline-size; width: min(100%, 1440px); margin-inline: auto }
 .stage__box { --u: calc(100cqw / 1440); position: relative; height: calc(730 * var(--u)); margin-top: calc(-30 * var(--u)) }
 .stage__box > * { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)) }
@@ -100,7 +93,6 @@ a { color: inherit }
 .cast--friends { --x: 1177; --y: 493.5; --w: 237.5 }
 .stand { pointer-events: none }
 
-/* the board: a short loop of the film plays on it, silent; Play shows the whole film, with its sound */
 .easel video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: calc(8 * var(--u)); background: #F9F8F4 }
 .easel video[hidden] { display: none }
 .easel__film:focus { outline: none }
@@ -131,8 +123,6 @@ a { color: inherit }
 .easel__play:active { transform: scale(.94); transition-duration: 120ms }
 .easel__play:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px }
 
-/* the cast: the fern sketches on the board and talks, the bird sings on its edge, the cat and the
-   person love it; each one answers a tap in its own voice */
 .cast { overflow: visible; pointer-events: none }
 .cast__ground path { vector-effect: non-scaling-stroke; stroke-width: max(1.6px, calc(3 * var(--u))) }
 .cast__who { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; transform-box: fill-box; transform-origin: 50% 100% }
@@ -197,19 +187,15 @@ a { color: inherit }
 @keyframes cast-heart { 0%, 63% { opacity: 0; transform: translateY(6px) scale(.3) } 67% { opacity: 1; transform: scale(1.2) } 70% { transform: scale(1) } 84% { opacity: 1; transform: translateY(-22px) } 90%, 100% { opacity: 0; transform: translateY(-30px) scale(.9) } }
 @keyframes cast-poke { 30% { transform: translateY(-14px) scale(1.04, .96) } 62% { transform: translateY(0) scale(.97, 1.04) } }
 
-/* bye */
 .bye { display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; padding-top: calc(var(--gap) + 20px); padding-bottom: 100px }
 .bye__turn { margin: 0; color: var(--green); font: 700 40px/48px Caveat, cursive; rotate: -3deg }
 .bye__title { margin: 0; font-size: clamp(64px, 7.4vw, 112px); font-weight: 900; letter-spacing: -.055em; line-height: .95 }
 .bye__title .ch { display: inline-block }
 .bye__title .whole { white-space: nowrap }
-/* the two take a row each where one row would run past the edge, and widen the whole page: it
-   did on screens 641 to 779 wide, an iPad mini upright among them */
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding-top: 14px }
 .command { white-space: normal }
 .bye__how { max-width: 36em; margin: 0; color: var(--muted); font: 500 18px/1.4 Figtree, system-ui, sans-serif; text-wrap: balance }
 
-/* say hi: the handle on X circled by hand, with the bird from the opening sitting on the circle */
 .hi { display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 60px; padding-bottom: 130px; text-align: center }
 .hi__title { margin: 0; font-size: clamp(56px, 5.3vw, 76px); font-weight: 900; letter-spacing: -.05em; line-height: 1 }
 .hi__line { max-width: 34em; margin: 0; color: var(--muted); font: 500 clamp(17px, calc(14.5px + .5vw), 21px)/1.45 Figtree, system-ui, sans-serif; text-wrap: balance }
@@ -222,11 +208,6 @@ a { color: inherit }
 .hi__circle path { fill: none; stroke: var(--green); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
 .hi__bird { position: absolute; right: 52px; top: -41px; width: 78px; height: 46px; overflow: visible; transform-origin: 50% 100% }
 .hi__notes { position: absolute; right: -4px; top: -78px; color: var(--green); font: 700 27px/30px Figtree, system-ui, sans-serif; letter-spacing: 0 }
-/* not on X: the address, underlined by the trail of a paper plane that loops once and climbs away;
-   a press sends it off and back, copies the address and opens mail. Sizes are in em, so the plane
-   and its trail grow and shrink with the address. The loop and the plane hang past the address's
-   right edge, in a margin kept for them; in a font wider than the page's own the address breaks
-   after its @ before it pushes them off the screen. */
 .hi__or { margin: 34px 0 0; color: var(--green); font: 700 clamp(22px, 7vw, 32px)/1.2 Caveat, cursive; rotate: -2deg }
 .hi__mail { position: relative; display: inline-block; max-width: calc(100% - 2.8em); margin: 18px 2.8em 0 0; padding: 0 .1em .5em; color: var(--ink); font-size: clamp(17px, 5.4vw, 30px); font-weight: 800; letter-spacing: -.03em; line-height: 1.2; text-decoration: none; transition: transform 420ms var(--spring) }
 .hi__mail:hover { transform: rotate(-1deg) }
@@ -241,7 +222,6 @@ a { color: inherit }
 .hi__copied:empty { display: none }
 .hi__copied.show { animation: copied 1400ms var(--spring) both }
 
-/* buttons */
 .button {
   position: relative;
   display: inline-flex;
@@ -266,7 +246,6 @@ a { color: inherit }
 .copied { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 700 24px/1 Caveat, cursive; color: var(--green); pointer-events: none }
 .copied.show { animation: copied 1400ms var(--spring) both }
 
-/* footer: the name, signed with a leaf and a squiggle */
 .footer { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding-bottom: 80px }
 .footer__mark { position: relative; display: inline-flex; align-items: center; gap: 14px; padding: 10px 18px 24px 0; text-decoration: none; color: var(--ink) }
 .footer__mark:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px; border-radius: 20px }
@@ -283,7 +262,6 @@ a { color: inherit }
 .footer__credit a { color: var(--body); text-decoration-color: var(--leaf); text-underline-offset: 3px }
 .footer__credit a:hover { color: var(--green) }
 
-/* sound switch */
 .mute {
   position: fixed;
   right: 22px;
@@ -306,7 +284,6 @@ a { color: inherit }
 .mute[aria-pressed="true"] .mute__cross { display: none }
 .mute[aria-pressed="false"] .mute__waves { display: none }
 
-/* things come in as they reach the screen: a springy rise, lines drawn, words written */
 .js .in-a { animation: rise 900ms var(--spring) var(--d, 0ms) backwards }
 .js .ring path { animation: draw 620ms cubic-bezier(.6, .05, .3, 1) 600ms backwards }
 .js .ring path + path { animation-delay: 1120ms }
@@ -348,7 +325,6 @@ a { color: inherit }
   :root { --pad: 28px; --gap: 110px }
 }
 
-/* under 860 wide the whole pill no longer fits: the hello is the X alone, the button says Get it */
 @media (max-width: 860px) {
   .nav__wide { display: none }
   .nav__narrow { display: inline }
@@ -396,7 +372,6 @@ a { color: inherit }
   .cast--friends { --x: 309; --y: 256.6; --w: 79.8 }
 }
 
-/* a phone under 360 wide keeps the name, the hello and the button in the pill; Docs is in the footer */
 @media (max-width: 359px) {
   .nav__links { display: none }
   .nav__end { margin-left: auto }

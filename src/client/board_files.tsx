@@ -1,8 +1,3 @@
-// The files shared on the board: its PDFs and videos, never the pictures pasted or drawn in.
-// They live with the board's pages: the count at the head of the pages box is a switch, its
-// pages or its files (`board_pages_view.tsx`). The files lie grouped by page, each a likeness,
-// a name, a size and Download; pressing a name goes to the file on the board.
-
 import './board_files.css'
 import { useValue, type Editor, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -14,7 +9,6 @@ import { Button } from './button'
 type BoardFile = { readonly id: TLShapeId; readonly file: Download }
 export type PageFiles = { readonly page: string; readonly files: readonly BoardFile[] }
 
-// A file shared on the board: a PDF or a video. A picture is drawing, not a file.
 export const shared_file = (shape: TLShape | undefined) =>
   shape !== undefined && (shape.type === 'video' || pdf_hash(shape) !== null)
 
@@ -44,7 +38,6 @@ function files_of(editor: Editor, session: string): PageFiles[] {
   return pages
 }
 
-// The board's files by page, or none where there is no board to fetch them from.
 export function use_file_pages(editor: Editor, session: string | null): PageFiles[] {
   return useValue('board files', () => (session === null ? [] : files_of(editor, session)), [
     editor,

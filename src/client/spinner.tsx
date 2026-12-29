@@ -1,4 +1,3 @@
-// Under way, for as long as it takes: a quarter of a ring going round a faint one.
 export function Spinner() {
   const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 2 }
   return (

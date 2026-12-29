@@ -1,28 +1,3 @@
-// Talk while sketching, on the page that does it (`shared/take.ts`). One microphone is held
-// for the whole take; a recorder is started afresh for every phrase, so each phrase is a
-// recording of its own that can be heard from its first second. A phrase ends at the
-// speaker's pause or at its limit, and its sound leaves for the board a second at a time,
-// from the moment something is said: quiet before the first word is never sent.
-//
-// The shapes made or changed on the take's page while a phrase is the one being said are that
-// phrase's, and a stroke is its phrase's that it began in. Words said long before the hand
-// comes in are not what it draws (`lead_parted`): they are a phrase of their own, keeping only
-// a drawing tapped before, and what is drawn begins the next. Paused, nothing is recorded and
-// nothing drawn is tied. The take ends on Stop, when the page is left or hidden, when the
-// recorder fails, or when the board cannot be reached: what was said until then is kept, and
-// waits in the chat to be sent. A few stopped takes wait there together, and another may be
-// recorded while they do. The lasso records takes too, and what it circles stands for what is
-// drawn (`lasso.ts`).
-//
-// A drawing tapped while the take runs is given what is said from then on (`aim`): its shapes
-// are each phrase's from the phrase's start, as if drawn again, until another drawing or the
-// paper is tapped, or something new is drawn. A phrase is not ended sooner for them, nor is a
-// take that stops with nothing said since given them as a phrase of its own.
-//
-// A press shows at once. The microphone is asked for as the press comes down (`prime`), and
-// the take is starting from the press until sound is being recorded: its clock stands at
-// nothing, what is drawn meanwhile is the first phrase's, and Stop lets it go.
-
 import { atom, computed, type Editor, type Signal, type TLRecord, type TLShape } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -65,7 +40,6 @@ import {
 export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
 export type TalkMode = 'sketch' | 'lasso'
 
-// What was drawn for a phrase, as it is sent: its shapes in order, and when each was drawn.
 type Drawn = {
   readonly ids: readonly string[]
   readonly drawn_ms: readonly DrawnMs[]
@@ -74,11 +48,8 @@ type Drawn = {
 
 type Mark = PickResult & { readonly points: readonly StrokePoint[] }
 
-// A phrase as this page knows it before the board says more: its number, times and shapes.
 export type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms'> & Drawn
 
-// What a screen shows of a take while it runs: the page recording it, or a screen watching the
-// board's take (`talk_watch.tsx`), which cannot aim it.
 export type TakeShown = {
   readonly phase: Signal<TalkPhase>
   readonly mode?: Signal<TalkMode>
@@ -89,7 +60,6 @@ export type TakeShown = {
   view_now(): TakeView | null
 }
 
-// A stopped take, waiting in the chat to be sent or thrown away.
 export type TalkHeld = {
   readonly id: string
   readonly length_ms: number
@@ -98,8 +68,6 @@ export type TalkHeld = {
   readonly board_ready: Promise<boolean>
 }
 
-// The shapes made or changed on the take's page since its last phrase, from the press on, and
-// when each was first and last touched.
 type Gather = {
   readonly lasso: Mark[]
   readonly page: string
@@ -107,7 +75,6 @@ type Gather = {
   readonly unlisten: () => void
   readonly elapsed_ms: () => number
 
-  // When the hand last drew.
   drew_ms: number
 }
 
@@ -120,12 +87,9 @@ type Segment = {
   readonly n: number
   readonly start_ms: number
 
-  // Where in the loudness this recorder began, and when on the elapsed clock.
   readonly from: number
   readonly began_ms: number
 
-  // Where in this recorder's loudness the hand first drew for its phrase, and what the phrase
-  // had before then: only what was tapped and carried into it.
   hand_at: number | null
   before: readonly string[]
   slices: Blob[]
@@ -141,12 +105,10 @@ type Run = {
   readonly page: string
   stream: MediaStream
 
-  // Whether its microphone is making way for another.
   turning: boolean
   readonly format: string
   readonly levels: readonly number[]
 
-  // Whether the microphone gives nothing, and whether the person has been told.
   readonly dead: () => boolean
   dead_said: boolean
   readonly pause_mic: () => void
@@ -160,10 +122,8 @@ type Run = {
   readonly shapes: Map<string, DrawnMs>
   board_has: boolean
 
-  // Those of `shapes` that are there only because their drawing was tapped.
   readonly carried: Set<string>
   segment: Segment | null
-  // Stop events may arrive out of order after rapid pauses or cuts.
   readonly closing: Segment[]
   spoken_ms: number
   live_since_ms: number | null
@@ -186,11 +146,8 @@ const view_retry_ms = 1000
 const view_timeout_ms = 15_000
 const view_absent_max = 5
 
-// How long without a loudness reading before the page takes it that it has no meter, and
-// cuts by the clock alone.
 const meterless_ms = 2000
 
-// Include both ends. Uniform samples bound the cost of long trails on each recorder piece.
 function stroke_of(mark: Mark, ids: readonly string[]): LassoStroke {
   const hits = mark.ids.map((id) => ids.indexOf(id))
   assert(hits.every((index) => index >= 0), 'a stroke can only refer to a shared shape')
@@ -266,16 +223,12 @@ export class TalkTake implements TakeShown {
   readonly mode = atom<TalkMode>('talk mode', 'sketch')
   readonly clock = atom('talk clock', { seconds: 0, level: 0 })
 
-  // The take being recorded: its phrases so far and the shapes of the one being said.
   readonly now = computed('talk now', () => this.run?.id ?? null)
   readonly said = atom<readonly Said[]>('talk said', [])
   readonly pending = atom<readonly string[]>('talk pending', [])
 
-  // The shapes of the drawing last tapped, given what is said until it is let go.
   private readonly aimed = atom<readonly string[]>('talk aimed', [])
 
-  // The stopped takes waiting to be sent, oldest first, and the board's word on every take
-  // this page shows.
   readonly held = atom<readonly TalkHeld[]>('talk held', [])
   readonly views = atom<Readonly<Record<string, TakeView>>>('talk views', {})
   readonly trouble = atom('talk trouble', '')
@@ -286,12 +239,9 @@ export class TalkTake implements TakeShown {
   private chat_showing = false
   readonly live_chat = atom<string | null>('talk live chat', null)
 
-  // Only this page knows of a take until it is sent or thrown away.
   readonly unsent = () => this.phase.get() !== 'idle' || this.held.get().length > 0
 
-  // A stopped take goes by itself (`auto_send.ts`), so it does not open the chat to wait there.
   sends_itself = false
-  // The takes read from the board as their words come, each with the way to give up its read.
   private readonly watching = new Map<string, AbortController>()
   private readonly runs = new Map<string, Run>()
   private readonly discarded = new WeakSet<Run>()
@@ -381,13 +331,10 @@ export class TalkTake implements TakeShown {
     return Math.min(take_seconds_max * 1000, Math.round(run.spoken_ms + live))
   }
 
-  // Whether a press would start a take: none is running, and there is room to hold another.
   startable(): boolean {
     return this.phase.get() === 'idle' && this.held.get().length < takes_held_max
   }
 
-  // The press is coming down on a control that starts a take: the microphone is asked for
-  // now. `unprime` when that press is cancelled or leaves the control.
   prime = (): void => {
     if (this.startable() && this.ability === 'ready') this.scope_now().primed.onPointerDown()
   }
@@ -396,8 +343,6 @@ export class TalkTake implements TakeShown {
     if (this.phase.get() === 'idle') (this.bound ?? this.owned)?.primed.onPointerCancel()
   }
 
-  // Begins a take with the press: it is starting at once, and running when the microphone
-  // has opened. Takes already waiting in the chat stay there.
   start(editor: Editor, mode: TalkMode = 'sketch'): void {
     if (this.phase.get() !== 'idle') return
 
@@ -436,7 +381,6 @@ export class TalkTake implements TakeShown {
           if (this.opening === gather) this.unopen()
           return
         }
-        // Stopped, or the page left, before the microphone opened: it is closed again.
         if (this.opening !== gather) return held_release(held)
 
         try {
@@ -457,7 +401,6 @@ export class TalkTake implements TakeShown {
     )
   }
 
-  // Folds a take that never began back to nothing.
   private unopen(): void {
     const gather = this.opening
     assert(gather !== null && this.run === null, 'only a take still starting is folded back')
@@ -468,9 +411,6 @@ export class TalkTake implements TakeShown {
     this.capture.set({ phase: 'idle' })
   }
 
-  // Notes the shapes made or changed on the page from the press on, while the take is
-  // starting or running: paused, what is drawn is tied to nothing. The lasso's takes gather
-  // marks only from completed strokes (`lasso`): it draws nothing.
   private gather(editor: Editor, mode: TalkMode, elapsed_ms: () => number): Gather {
     const page = editor.getCurrentPageId()
     const shapes = new Map<string, DrawnMs>()
@@ -489,13 +429,11 @@ export class TalkTake implements TakeShown {
 
         if (!mine || (phase !== 'starting' && phase !== 'running')) return
 
-        // A stroke still under way when its phrase ended goes on being that phrase's.
         const changed = Object.values(changes.updated).filter(
           ([from, to]) => shapes.has(to.id) || !stroke_open(from),
         )
         const touched = [...Object.values(changes.added), ...changed.map(([, to]) => to)]
 
-        // What is drawn while the microphone opens is drawn as the take's clock starts.
         const ms = run === null ? 0 : this.said_ms(run)
 
         for (const { id } of touched.filter(on_page)) {
@@ -508,8 +446,6 @@ export class TalkTake implements TakeShown {
           run?.carried.delete(record.id)
         }
 
-        // Something new drawn takes the words back from the drawing tapped. The phrase being
-        // said keeps it, beside what is new.
         if (Object.values(changes.added).some(on_page) || this.aimed.get().some(gone)) {
           this.aimed.set([])
           run?.carried.clear()
@@ -591,8 +527,6 @@ export class TalkTake implements TakeShown {
     }
   }
 
-  // A microphone that gives nothing makes way for another: what was being said is a phrase as it
-  // stands, and the take goes on with the next.
   private microphone_away(run: Run): void {
     if (run.segment !== null) this.segment_end(run, this.ended_phrase(run, run.segment))
 
@@ -655,7 +589,6 @@ export class TalkTake implements TakeShown {
     this.carry(run)
   }
 
-  // The drawing tapped is the coming phrase's too, from its start.
   private carry(run: Run): void {
     const ms = this.said_ms(run)
 
@@ -669,8 +602,6 @@ export class TalkTake implements TakeShown {
     this.pending.set(drawn_of(run.shapes).ids)
   }
 
-  // Keep the lasso strokes separately from the set used to highlight shapes. A tap on
-  // paper clears both for the current phrase. A loop on paper has a path and no hits.
   lasso(mark: Mark | null): boolean {
     const run = this.run
     const gather = run?.gather ?? this.opening
@@ -695,9 +626,6 @@ export class TalkTake implements TakeShown {
     return true
   }
 
-  // A drawing tapped while the take runs: what is said from now on is its, and the phrase being
-  // said lets go of the one tapped before. None lets go. Also records an aim made while the
-  // microphone is still opening, so the first phrase starts with it.
   aim = (ids: readonly string[]): void => {
     const capped = ids.slice(0, phrase_ids_max)
     const run = this.run
@@ -721,8 +649,6 @@ export class TalkTake implements TakeShown {
     this.pending.set(drawn_of(run.shapes).ids)
   }
 
-  // The loudness this recorder has heard. A page with no meter is taken to hear speech
-  // throughout, so its phrases are cut at their limit.
   private heard(run: Run, segment: Segment): readonly number[] {
     const age_ms = run.elapsed_ms() - segment.began_ms
 
@@ -751,7 +677,6 @@ export class TalkTake implements TakeShown {
 
     const levels = this.heard(run, segment)
     const rested_s = (run.elapsed_ms() - run.gather.drew_ms) / 1000
-    // A lasso points at existing ink. It never splits earlier words from their targets.
     const mark = run.gather.lasso.length ? 'path'
       : run.mode === 'sketch' && run.shapes.size > run.carried.size ? 'drawn'
       : run.carried.size ? 'target' : 'clear'
@@ -770,7 +695,6 @@ export class TalkTake implements TakeShown {
     const cut = phrase_cut(levels, levels_per_second, active_stroke ? 0 : hand_rest)
 
     if (cut === 'go') {
-      // The first word sends what the recorder holds, without waiting for its next second.
       const spoken = phrase_spoken(levels, levels_per_second)
 
       if (!segment.spoken && spoken) this.flush(run, segment)
@@ -782,9 +706,6 @@ export class TalkTake implements TakeShown {
     this.segment_start(run)
   }
 
-  // Ends the recorder in hand. What it heard is a phrase, or was only quiet and is let go.
-  // Parted from what the hand has begun, the phrase keeps only `before` of what is drawn, and
-  // the rest goes on to the next.
   private segment_end(run: Run, phrase: boolean, before: readonly string[] | null = null): void {
     const segment = run.segment
     assert(segment !== null, 'a recorder is in hand')
@@ -820,16 +741,11 @@ export class TalkTake implements TakeShown {
 
     if (segment.recorder.state !== 'inactive') return segment.recorder.stop()
 
-    // A recorder that has already ended will say nothing more: what it gave is all of it.
     if (segment.stage.phase === 'closing') segment.stage.phase = 'stopped'
     this.flush(run, segment)
   }
 
-  // Sends what a recorder holds, once something has been said: each second as its own piece,
-  // and the last of a closed phrase marked so. A phrase's pieces all go before the next's.
   private flush(run: Run, source: Segment): void {
-    // Only the oldest recorder may advance. A younger one may already
-    // have delivered both its last blob and stop before the oldest did.
     if (source !== (run.closing[0] ?? run.segment)) return
     for (;;) {
       const segment = run.closing[0] ?? run.segment
@@ -879,8 +795,6 @@ export class TalkTake implements TakeShown {
     this.trouble.set('The computer is not keeping up. The take ended with what it has.')
   }
 
-  // One piece at a time, in order. A piece the board refuses, or cannot be given after a few
-  // tries, ends the take with what the board has.
   private enqueue(run: Run, build: () => Promise<Piece | { take: string; length_ms: number }>) {
     if (run.upload.phase === 'failed' || this.discarded.has(run)) return
 
@@ -909,8 +823,6 @@ export class TalkTake implements TakeShown {
     })
   }
 
-  // A recorder ended by hand heard a phrase if its sound has begun to go to the board, or
-  // if something was said.
   private ended_phrase(run: Run, segment: Segment): boolean {
     return segment.sent > 0 || phrase_spoken(this.heard(run, segment), levels_per_second)
   }
@@ -920,7 +832,6 @@ export class TalkTake implements TakeShown {
 
     if (run === null || this.phase.get() !== 'running') return
 
-    // What was being said is a phrase as it stands: nothing is recorded while paused.
     if (run.segment !== null) this.segment_end(run, this.ended_phrase(run, run.segment))
     run.spoken_ms = this.said_ms(run)
     run.live_since_ms = null
@@ -950,8 +861,6 @@ export class TalkTake implements TakeShown {
     if (document.visibilityState === 'hidden') this.stop()
   }
 
-  // Ends the take, keeping what was said. Shapes drawn since the last phrase with nothing
-  // said are a phrase of their own, without words.
   stop = (): void => {
     const run = this.run
 
@@ -979,8 +888,6 @@ export class TalkTake implements TakeShown {
     run.live_since_ms = null
     const start_ms = run.window_start_ms
     const drawn = drawn_of(run.shapes, run.gather.lasso)
-    // A take that has said its last allowed phrase ends with what it holds: drawings begun
-    // after the limit have no phrase slot left.
     const tail =
       run.n <= take_phrases_max && (drawn.ids.length || drawn.lasso)
         ? { n: run.n, start_ms, end_ms: length_ms, ...drawn }
@@ -1012,8 +919,6 @@ export class TalkTake implements TakeShown {
     this.watch_shown()
   }
 
-  // Tells the board the take has ended, after the last words have gone: a phrase whose final
-  // second is still coming out of its recorder goes first.
   private finish(run: Run): void {
     if (run.upload.phase !== 'closing' || run.closing.length !== 0) return
     const { tail, length_ms } = run.upload
@@ -1028,7 +933,6 @@ export class TalkTake implements TakeShown {
     this.enqueue(run, async () => ({ take: run.id, length_ms }))
   }
 
-  // Throws one held take away: the board lets go of it and of any sound still waiting.
   discard = (id: string): void => {
     if (!this.held.get().some((held) => held.id === id)) return
 
@@ -1042,7 +946,6 @@ export class TalkTake implements TakeShown {
     void take_post(this.session, { take: id, discard: true }, this.time_now())
   }
 
-  // Held takes have gone to the agent: the board keeps them, and this page lets them go.
   sent = (ids: readonly string[]): void => this.forget(ids)
 
   private forget(ids: readonly string[]): void {
@@ -1058,7 +961,6 @@ export class TalkTake implements TakeShown {
     )
   }
 
-  // The take being recorded, as the board has it so far.
   view_now(): TakeView | null {
     const id = this.now.get()
     return id === null ? null : (this.views.get()[id] ?? null)
@@ -1072,8 +974,6 @@ export class TalkTake implements TakeShown {
     this.owned = null
   }
 
-  // Reads a take from the board as its words come, for as long as this page shows it: the
-  // one being recorded, and each one held.
   private async watch(id: string): Promise<void> {
     const gone = new AbortController()
     this.watching.set(id, gone)
@@ -1104,15 +1004,12 @@ export class TalkTake implements TakeShown {
     }
   }
 
-  // No longer read: the read the board is holding is given up with it.
   private unwatch(id: string): void {
     this.watching.get(id)?.abort()
     this.watching.delete(id)
   }
 }
 
-// Gives the board one piece, or the word to stop. Null once the board has it; otherwise why
-// the take cannot go on.
 async function take_post(session: string, body: object, time: Time): Promise<string | null> {
   const action = 'audio' in body ? 'take/piece' : 'take/stop'
   const url = `${whiteboard_path}${action}?${board_query(session)}`
@@ -1146,8 +1043,6 @@ async function take_post(session: string, body: object, time: Time): Promise<str
   return 'Lost the computer. The take ended with what it had heard.'
 }
 
-// The take as the board has it, held by the board until it differs from `rev`. Null when
-// the board cannot be asked or does not have the take yet.
 export async function take_view(
   session: string,
   id: string,
@@ -1188,7 +1083,6 @@ async function take_read(
   }
 }
 
-// A take as it is shown: each phrase said, with what the board knows of it.
 export function talk_phrases(said: readonly Said[], view: TakeView | null): Phrase[] {
   const known = view?.phrases ?? []
   assert(said.every((phrase, index) => phrase.n === index + 1), 'phrases are numbered in order')

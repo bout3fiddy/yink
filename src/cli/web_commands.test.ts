@@ -1,5 +1,3 @@
-// Unit tests for sandboxed Blood Browser web research commands across macOS and Linux.
-
 import { start_instructions, visual_instructions } from './visual_lesson'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'

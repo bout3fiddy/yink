@@ -1,8 +1,3 @@
-// The person's asks a board keeps past its last 64 requests (`events.state` holds only those),
-// so Home counts a whole week and draws two (board_asks.ts). An ask is kept here when the board
-// lets its request go, as one line: its name, who had it, where and when. Its words, steps and
-// answer go with the request.
-
 import { assert } from '../shared/assert'
 import {
   ask_kept,
@@ -25,7 +20,6 @@ import {
 
 const file = 'asks.state'
 
-// What was saved, checked whole. Never there before the first ask ended.
 export function asks_kept_read(disk: Disk): readonly AskKept[] {
   const bytes = disk.read(file)
 
@@ -96,8 +90,6 @@ function ask_kept_saved(value: unknown): unknown {
   return cleaned
 }
 
-// The asks kept with one more the board has let go of, in place of any it kept of it before:
-// the newest `asks_kept_max`, newest first.
 export function asks_kept_add(kept: readonly AskKept[], event: BoardEvent): readonly AskKept[] {
   assert(kept.length <= asks_kept_max, 'a board keeps a bounded history')
   if (event.agent_sent === true || event.guest_name !== undefined) return kept

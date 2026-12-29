@@ -16,8 +16,6 @@ test('a workflow is listed with its fallback after its model', () => {
   expect(models_said({ thinking: null, fallback: opus })).toBeNull()
 })
 
-// A pipe holds a bounded buffer: a longer answer was cut there when the command exited after
-// printing, in any output mode (#179).
 for (const mode of ['json', 'human', 'quiet'] as const) {
   test(`${mode} output longer than a pipe holds arrives whole`, async () => {
     const output = path.join(import.meta.dir, 'output.ts')
@@ -35,8 +33,6 @@ for (const mode of ['json', 'human', 'quiet'] as const) {
   })
 }
 
-// `yink install` prints progress directly, so main's drain before process.exit must wait for it
-// too when stdout is piped (#185).
 test('a piped install drains its progress and pairing instructions before exiting', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-drain-'))
   try {

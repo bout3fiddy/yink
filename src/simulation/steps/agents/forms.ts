@@ -1,8 +1,3 @@
-// An agent asks something at the end of its answer, in one of the forms agents write it. The person
-// opens it from Home and presses what it may be answered with. That reaches the same agent, with
-// the question as it was asked and the words that were pressed, and it is answered from then on for
-// everything that tells of it: the list of what waits, and the page opened anew.
-
 import type { Asked, Form } from '../../agents/forms'
 import { form_some } from '../../agents/forms'
 import { ledger_of } from '../../agents/ledger'
@@ -28,7 +23,6 @@ type Asks = { asks?: { board: string; id: string; state: string; yes?: { text: s
 const plain = (text: string): string =>
   text.replace(/[*`_~\\]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
 
-// The words in which the page shows something, and those it is called by for who cannot see.
 const words_of = (one: Element): string =>
   `${one.textContent ?? ''} ${[one, ...one.querySelectorAll('[aria-label]')]
     .map((part) => part.getAttribute('aria-label') ?? '').join(' ')}`
@@ -38,7 +32,6 @@ const with_word = (hand: Hand, selector: string, word: string): Element | null =
     hand.look().drawn(one) && words_of(one).includes(word)) ?? null
 
 async function home_open(world: World, device: Device, word: string): Promise<Hand | null> {
-  // It may have closed its last page meanwhile.
   const tab = device.shown
   if (tab === null) return null
   tab.open('/')
@@ -47,7 +40,6 @@ async function home_open(world: World, device: Device, word: string): Promise<Ha
   if (page === null || page.program.gone) return null
   const hand = new Hand(world, page)
   const rows = hand.pressables().filter((one) => one.closest('.lines') !== null)
-  // Where several things are asked it says so many, and not which.
   const row = rows.find((one) => words_of(one).includes(word)) ??
     rows.find((one) => / asks \d+ things on /.test(words_of(one)))
   if (row === undefined) return hand
@@ -56,7 +48,6 @@ async function home_open(world: World, device: Device, word: string): Promise<Ha
   return hand
 }
 
-// A page that is busy takes no press: then it is pressed once more.
 async function touched(hand: Hand, target: Element): Promise<boolean> {
   for (let tries = 0; tries < 3; tries += 1) {
     if (await hand.press(target, 'touch')) return true
@@ -65,7 +56,6 @@ async function touched(hand: Hand, target: Element): Promise<boolean> {
   return false
 }
 
-// Presses one of what a question may be answered with. What was pressed, or null.
 async function pressed(prng: Prng, hand: Hand, asked: Asked): Promise<string | null> {
   const line = with_word(hand, line_of, asked.word)
   if (line === null) return null
@@ -86,7 +76,6 @@ function finds(world: World, form: Form, key: string, words: string, detail: str
     `${JSON.stringify(form.text('…'))}\n${detail}`)
 }
 
-// Everything that is asked can be answered with what the agent offered.
 function shown_check(world: World, form: Form, hand: Hand): void {
   if (!form.told) return
   for (const asked of form.questions) {
@@ -106,7 +95,6 @@ function shown_check(world: World, form: Form, hand: Hand): void {
   }
 }
 
-// What is left to be answered, by the list of what waits and by the page opened anew.
 async function answered_check(
   world: World, device: Device, form: Form, said: ReadonlyMap<Asked, string>,
 ): Promise<void> {
@@ -161,8 +149,6 @@ async function form_tried(
   const send = hand.pressables().find((one) =>
     one.getAttribute('aria-label') === 'Send answers' && one.closest('.yes') !== null)
   if (send !== undefined && !(await touched(hand, send))) return
-  // Several are sent together. A page goes where the person goes on another screen of theirs, and
-  // what was pressed on it until then is not sent.
   if (send === undefined && form.questions.length > 1 && hand.page.entry.url !== place) {
     return world.note(`${said.size} answers are not sent: the page went to ${hand.page.entry.url}`)
   }
@@ -196,7 +182,6 @@ async function forms_tried(world: World, prng: Prng): Promise<void> {
   await awake(world)
   const some = () => devices(world).filter(({ browser, shown }) =>
     browser.person === world.you && shown !== null)
-  // A run without pages stays without.
   if (some().length === 0 && screens_of(world).devices.size > 0) await page_open(world, prng)
   const own = some()
   if (own.length === 0) return

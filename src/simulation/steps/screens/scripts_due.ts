@@ -1,5 +1,3 @@
-// What a drawing comes to by the edits of a program that were made, and where it is otherwise.
-
 import { script_read } from '../../../shared/board_script'
 import { sketch_read } from '../../../shared/living_sketch'
 import type { RecordLike } from '../../pen/ledger'
@@ -12,7 +10,6 @@ type Props = Readonly<Record<string, unknown>>
 const props_of = (record: RecordLike) => (record.props ?? {}) as Props
 const placed = ['x', 'y', 'rotation', 'opacity'] as const
 
-// The words of a shape, line by line.
 const words_of = (props: Props): string => {
   const { content = [] } = (props.richText ?? {}) as {
     content?: { content?: { text?: string }[] }[] }
@@ -43,7 +40,6 @@ export function edit_reckoned(all: Map<string, RecordLike>, edit: Edit): void {
   }
 }
 
-// A shape a program may never change, by itself or by what it is in.
 export function kept_from(all: Shapes, record: RecordLike): string | null {
   for (let at: RecordLike | undefined = record; at !== undefined;
     at = all.get(String(at.parentId))) {
@@ -54,7 +50,6 @@ export function kept_from(all: Shapes, record: RecordLike): string | null {
   return null
 }
 
-// Where on the page it stands, in whatever it is.
 function place_on(all: Shapes, record: RecordLike): string {
   let [x, y, turn] = [0, 0, 0]
   for (let at: RecordLike | undefined = record; at?.typeName === 'shape';
@@ -66,13 +61,11 @@ function place_on(all: Shapes, record: RecordLike): string {
   return [x, y].map((one) => Math.round(one * 10) / 10 + 0).join(' ')
 }
 
-// What tldraw reckons anew by itself, from the words and the size of a shape.
 const reckoned = new Set(['growY', 'fontSizeAdjustment', 'said', 'richText'])
 
 function shape_apart(due_all: Shapes, now_all: Shapes, due: RecordLike, now: RecordLike) {
   const wrong: string[] = []
   const moved = now.parentId !== due.parentId
-  // Alone in a group it is let go of, and stands where it stood.
   if (moved && (now_all.has(String(due.parentId)) ||
     place_on(due_all, due) !== place_on(now_all, now))) wrong.push('parentId')
   if (!moved) wrong.push(...placed.filter((name) => due[name] !== now[name] &&
@@ -81,11 +74,9 @@ function shape_apart(due_all: Shapes, now_all: Shapes, due: RecordLike, now: Rec
     if (!Bun.deepEquals(due[name], now[name])) wrong.push(name)
   }
   const [is, was] = [props_of(now), props_of(due)]
-  // A text takes the room of its words, and what has words is large enough for them.
   const grown = (name: string) => 'said' in was && Number(is[name]) >= Number(was[name])
   const sized = (name: string) => name === 'w' && now.type === 'text' && is.autoSize === true ||
     ['w', 'h'].includes(name) && now.type === 'geo' && grown(name)
-  // An arrow goes along with what it is tied to.
   if (now.type !== 'arrow') {
     wrong.push(...Object.keys(is).filter((name) => !reckoned.has(name) &&
       !sized(name) && !Bun.deepEquals(is[name], was[name])))
@@ -95,7 +86,6 @@ function shape_apart(due_all: Shapes, now_all: Shapes, due: RecordLike, now: Rec
   return wrong
 }
 
-// Those the edits left as they were, with all they are in.
 export function untouched(before: Shapes, due: Shapes): Set<string> {
   const same = (record: RecordLike | undefined): boolean => record?.typeName !== 'shape' ||
     before.get(record.id) === due.get(record.id) && same(before.get(String(record.parentId)))
@@ -128,7 +118,6 @@ export function shapes_apart(
     }
     if (is === undefined) {
       const rest = [...due.values()].filter(({ parentId }) => parentId === id).length
-      // A group of one or of nothing is no group.
       if (was.type !== 'group' || rest > 1) say('a shape is gone', null, id)
       continue
     }

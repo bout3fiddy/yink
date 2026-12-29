@@ -1,6 +1,3 @@
-// The summaries Home keeps of closed boards: read back as written, and none at all from a file
-// damaged, of the wrong kind, or holding a summary of another board.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'

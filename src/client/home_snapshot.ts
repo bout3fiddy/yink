@@ -1,19 +1,10 @@
-// Home as it last looked on this device, kept as its markup. The page puts it up before any of the
-// app's script has run (index.html), so the first picture on the screen is Home. The
-// app then draws the same Home from the same kept answers (kept.ts) in its place, and
-// brings it up to date. The markup is our own, which React escaped, and it stays on this
-// device.
-
 import { place_named } from './home_place'
 import { kept_json, kept_listen, kept_read, kept_write } from './kept'
 
 export const snapshot_name = 'home'
 const soon_ms = 600
-// Upright and on its side.
 const looks_max = 2
 
-// `width` and `styles`: a Home drawn for another width, or by a build with other styles, is
-// not the one this page would draw.
 export type Look = { readonly width: number; readonly styles: string; readonly html: string }
 
 export function looks_parse(text: string): Look[] | null {
@@ -33,13 +24,11 @@ export function looks_with(looks: readonly Look[], look: Look): Look[] {
   return [look, ...looks.filter((one) => one.width !== look.width)].slice(0, looks_max)
 }
 
-// The stylesheets of the build, as index.html reads them: their names hold their digests.
 export function styles_named(page: Document): string {
   const links = page.querySelectorAll<HTMLLinkElement>('link[data-app]')
   return [...links].map((link) => link.getAttribute('href')).join(' ')
 }
 
-// Home with nothing open over it, as it opens.
 function home_plain(root: HTMLElement): boolean {
   if (window.location.pathname !== '/') return false
   if (place_named(window.location.search) !== 'home') return false
@@ -61,7 +50,6 @@ function snapshot_take(): void {
   kept_write(snapshot_name, JSON.stringify(looks_with(looks, look)))
 }
 
-// Keeps Home a moment after it last changed, and as the page is left. Returns how to stop.
 export function home_snapshot_install(): () => void {
   const root = document.getElementById('root')
   if (root === null) return () => undefined

@@ -1,8 +1,3 @@
-// The pictures and the video a message took, shown above its words as what they are: tiles
-// of their own, shaped to them, not a chip in the slip. On the device that sent them a press
-// opens one, whole, over everything: a video plays, pictures are swiped through. Elsewhere,
-// and where this device no longer has them, the tile shows what it can and opens nothing.
-
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DOMAttributes, MouseEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -20,13 +15,11 @@ import { film_key, type Thumbs } from './picture_thumbs'
 import './chat_media.css'
 import { Button } from './button'
 
-// The largest a tile stands in the thread, and the largest a small copy is drawn.
 const tile_width_px = 264
 const tile_height_px = 300
 const small_width_px = 120
 const tile_edge_min_px = 96
 
-// Shown together, at most four; the last says how many more there are.
 const tiles_shown_max = 4
 
 type Seen = { url: string; width: number; height: number; gif?: ShownGif }
@@ -43,7 +36,6 @@ export function MediaSent({ mine, thumbs, session }: MediaProps) {
 type MediaProps = { mine: Mine; thumbs: Thumbs; session: string }
 type SentProps = { mine: Mine; thumbs: Thumbs; kept: Shown | 'gone' | null }
 
-// A small copy's size, read from its header.
 function small_seen(url: string | undefined): Seen | null {
   const prefix = 'data:image/png;base64,'
 
@@ -53,7 +45,6 @@ function small_seen(url: string | undefined): Seen | null {
   return size && { url, width: size.width_px, height: size.height_px }
 }
 
-// One picture or frame, fitted inside the tile's bounds; a sliver is cut to a usable shape.
 function fitted(seen: Pick<Seen, 'width' | 'height'> | null, width_max: number) {
   const { width, height } = seen ?? { width: 16, height: 9 }
   const scale = Math.min(width_max / width, tile_height_px / height)
@@ -75,7 +66,6 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
     whole ? kept.pictures[index]! : small?.length === count ? small_seen(small[index]) : null,
   )
 
-  // Nothing to show: the word alone, once this device is sure it has nothing.
   if (seen.some((one) => one === null)) return kept === null ? null : <MediaWord words={words} />
 
   const width_max = whole || kept === null ? tile_width_px : small_width_px
@@ -106,8 +96,6 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
   )
 }
 
-// A GIF in its tile. One from Giphy plays at once from the small copy it was chosen by, and
-// from the sharp one as soon as that is here.
 function GifSeen({ gif, still }: { gif: ShownGif; still: string }) {
   const giphy = 'giphy' in gif ? gif.giphy : null
   const [sharp, sharp_set] = useState(false)
@@ -168,7 +156,6 @@ function FilmSent({ mine, thumbs, kept }: SentProps) {
   const length = mine.filmed_seconds === undefined ? null : film_length(mine.filmed_seconds)
   const words = length === null ? 'Video' : `Video, ${length}`
 
-  // Nothing kept and no frame: the word, as on a device that did not send it.
   if (film === null && frame === null) return kept === null ? null : <MediaWord words={words} />
 
   const box = fitted(frame, film !== null || kept === null ? tile_width_px : small_width_px)
@@ -208,7 +195,6 @@ function FilmSent({ mine, thumbs, kept }: SentProps) {
   )
 }
 
-// Where this device has none of it: what it was, in a word.
 function MediaWord({ words }: { words: string }) {
   return (
     <div className="media media--word">
@@ -224,17 +210,11 @@ type ViewerProps = {
   label: string
   close: () => void
 
-  // What the canvas puts on it, so that a press in it is the viewer's alone.
   events?: DOMAttributes<HTMLDialogElement>
 
-  // What it shows, given what closes it, as a video's end may.
   children: (close: () => void) => ReactNode
 }
 
-// The pictures or the video, whole, over the board and the chat until it is closed: by its
-// button, Escape, or a press beside it. The chat's and the canvas's open this one. It comes up
-// out of the dark over everything as it opens and goes back into it as it closes (`.viewer`),
-// what plays in it stopping as it starts to go; only then is it put away (`use_dialog`).
 export function Viewer({ label, close, events, children }: ViewerProps) {
   const { dialog, leave } = use_dialog(close, false)
   const go = () => {
@@ -263,8 +243,6 @@ export function Viewer({ label, close, events, children }: ViewerProps) {
   )
 }
 
-// Pictures lie side by side, a page each, and a swipe goes to the next: the pressed one first,
-// once the viewer is open around them and they have their width.
 function Strip({ pictures, start }: { pictures: readonly Seen[]; start: number }) {
   const strip = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -297,7 +275,6 @@ function Strip({ pictures, start }: { pictures: readonly Seen[]; start: number }
 type PlayedProps = { gif: ShownGif; still: string; width: number; height: number }
 type Size = { width: number; height: number }
 
-// The GIF playing. One from Giphy comes whole once it is opened, and its still stands meanwhile.
 function GifPlayed({ gif, still, width, height }: PlayedProps) {
   const whole = 'giphy' in gif ? gif_file(gif.giphy, 'whole') : null
   const [come, come_set] = useState<Size | null>(null)
@@ -320,7 +297,6 @@ function GifPlayed({ gif, still, width, height }: PlayedProps) {
   return <img {...shown} />
 }
 
-// The video plays at once, where the browser lets it: else its own play button starts it.
 function FilmPlayed({ video, poster }: { video: string; poster: string | null }) {
   const played = useRef<HTMLVideoElement>(null)
   useEffect(() => {

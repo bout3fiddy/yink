@@ -1,5 +1,3 @@
-# Only what the board runs goes into the image: never boards, the code it was built from, or
-# the parts made on this computer.
 *
 !lib/
 !dist/

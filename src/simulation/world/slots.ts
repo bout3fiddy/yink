@@ -1,7 +1,3 @@
-// Places that hold one value at a time, such as a board's name. After any mix of changes, some lost
-// on the way, some answered late and some at once, a place holds what one of the last of them set
-// and never what a refused or an older one did.
-
 import { alike } from './views'
 import type { World } from './world'
 
@@ -12,26 +8,21 @@ type Write = {
   outcome: 'waiting' | 'done' | 'refused' | 'unknown'
 }
 
-// How a place is read, from what the person's own page is told. Undefined when it is gone.
 export type SlotRead = (world: World, name: string) => Promise<unknown>
 
 type Slot = { readonly name: string; readonly read: SlotRead; readonly writes: Write[] }
 
 const writes_max = 200
-// Set by a change of which it is not known what it leaves.
 export const unsure = Symbol('unsure')
 
 export class Slots {
   private readonly all = new Map<string, Slot>()
   private readonly ended = new Set<string>()
-  // Something else stands for a while where some of it is kept.
   away = false
-  // How often it was so.
   away_count = 0
 
   constructor(private readonly world: World) {}
 
-  // Notes a change that is asked for. What is given back is told how it was answered.
   write(
     name: string,
     read: SlotRead,
@@ -53,15 +44,11 @@ export class Slots {
     }
   }
 
-  // The place itself is gone, or may be, so nothing more is asked of it.
   end(name: string): void {
     this.all.delete(name)
     this.ended.add(name)
   }
 
-  // What a place may have held at some moment since then, and what it surely did not hold any more.
-  // Null for a place of which the run surely set nothing, or whose last change was taken back by
-  // what happened to all that is kept.
   since(name: string, since_ms: number): { may: unknown[]; not: unknown[] } | null {
     const writes = this.all.get(name)?.writes ?? []
     const done = writes.filter(({ outcome }) => outcome === 'done')
@@ -73,7 +60,6 @@ export class Slots {
     return { may: values(false), not: values(true) }
   }
 
-  // What each may hold now: what was set and not surely replaced since. Refused values never.
   private possible(slot: Slot): Write[] {
     const real = slot.writes.filter((write) => write.outcome !== 'refused')
     return real.filter((write) => !real.some((later) =>
@@ -90,11 +76,7 @@ export class Slots {
       const right = ({ value }: Write) =>
         value === unsure || alike(value, held) || Bun.deepEquals(value, held)
       if (possible.some(right)) continue
-      // A change whose fate is not known may not have been made at all, and then what was there
-      // before the run knew of the place is right too.
       if (slot.writes.every(({ outcome }) => outcome !== 'done')) continue
-      // An earlier release knows less of what is sent today, and keeps less of it. What it holds
-      // may stay, as may what a later one kept before it.
       const from_ms = Math.max(...possible.map((write) => write.from_ms))
       if (from_ms < this.world.older_until_ms) {
         const told = { value: held, from_ms, until_ms: this.world.clock.elapsed_ms() }
@@ -109,7 +91,6 @@ export class Slots {
         `${slot.name} holds ${JSON.stringify(held)}, may hold ${
           JSON.stringify(possible.map(({ value }) => value))}\nall changes: ${
           JSON.stringify(slot.writes)}`)
-      // Told once: from now on it holds what it was found to hold.
       const now_ms = this.world.clock.elapsed_ms()
       slot.writes.splice(0, slot.writes.length,
         { value: held, from_ms: now_ms, until_ms: now_ms, outcome: 'done' })

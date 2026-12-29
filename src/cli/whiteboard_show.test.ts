@@ -1,7 +1,3 @@
-// The rules of whiteboard-show, decided before the board is asked anything. Goal: a file is
-// shown only when it is a regular file of text within bounds whose name is not a secret's,
-// and a refusal says which rule.
-
 import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -132,7 +128,6 @@ test('what may not be shown is refused with its rule, before anything is read', 
   expect(source(written('long.txt', 'x\n'.repeat(2001)))).toContain('2000 lines')
   expect(source(written('wide.txt', 'x'.repeat(256 * 1024)))).toContain('bytes')
 
-  // A file too long for one record is refused with the lines that fit, to show it in parts.
   const wide = `${'const total = count + 1 // a line of code'.repeat(5)}\n`
   const big = written('big.ts', wide.repeat(1500))
   const told = String(source(big))
@@ -142,11 +137,9 @@ test('what may not be shown is refused with its rule, before anything is read', 
   expect(Number(fit)).toBeGreaterThan(900)
   expect(source(big, { lines: `${Number(fit) + 1}-1500` })).toMatchObject({ block: { rows: 24 } })
 
-  // A thousand lines of ordinary code are one block.
   const thousand = written('thousand.ts', wide.slice(-42).repeat(1000))
   expect(source(thousand)).toMatchObject({ block: { first: 1, rows: 24 } })
 
-  // A harmless name that leads to a secret is that secret.
   const link = path.join(root, 'settings.txt')
   fs.symlinkSync(path.join(root, '.env.local'), link)
   expect(source(link)).toContain('named as a secret')

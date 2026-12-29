@@ -1,9 +1,3 @@
-// How each board file's download stands, shared by every place that offers it: its card on the
-// canvas, the answer that pins it and the list of the board's files. Pressing Download in one
-// shows the same progress in all of them. A download is fetched whole (`download.ts`), then
-// handed to the browser; a slow one can outlast the browser's leave from the first press, and
-// then waits for one more press, Save.
-
 import { atom, useValue } from 'tldraw'
 import { assert } from '../shared/assert'
 import { download_cancel, download_press, type Download, type Transfer } from './download'
@@ -15,7 +9,6 @@ export type FileState =
 const idle: Transfer = { kind: 'idle' }
 const states = atom<ReadonlyMap<string, Transfer>>('file downloads', new Map())
 
-// A file shown as done goes back to offering Download after a while, so it can be taken again.
 const done_shown_ms = 6000
 
 function state_set(src: string, state: Transfer) {
@@ -42,7 +35,6 @@ export function use_file_state(file: Download | null): FileState {
   return { kind: 'failed', message }
 }
 
-// Download pressed: starts the file, or, when it is fetched and waiting, saves it.
 export async function file_download(file: Download): Promise<void> {
   assert(file.bytes > 0 && file.name.length > 0, 'a file to download has a name and a size')
   const state = states.get().get(file.src) ?? idle

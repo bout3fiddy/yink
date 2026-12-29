@@ -1,8 +1,6 @@
 import type { Check, held_questions, limits, requests } from '../guards'
 import type { frame } from '../../src/shared/relay_frames'
 
-// Serialized into each document. Keep only the first crossing of each limit, even on a
-// long journey. Reporting only crossings also keeps them across a reload or page.close().
 export function guard_page(
   meter: typeof requests,
   questions: typeof held_questions,
@@ -42,9 +40,6 @@ export function guard_page(
     }
     const at = new URL(href).searchParams.get('at')
     if (old.pathname !== location.pathname || old.searchParams.get('at') !== at) {
-      // Playwright may be busy running a CLI command when the board turns.
-      // Timestamp this alongside the browser's HTTP events. Never log the
-      // full address, which can carry a pairing code.
       const path = location.pathname + '?at=' + encodeURIComponent(at ?? '')
       console.debug(prefix + 'turn ' + (performance.timeOrigin + now()) + ' ' + path)
       arm()
@@ -62,14 +57,10 @@ export function guard_page(
     if (total > cap) report('bytes', total + ' opening bytes, limit ' + cap)
   }
 
-  // A page turn doesn't change the board URL. The app keeps the new page for next time,
-  // whether it was chosen here, followed or restored by Undo.
   const keep = Storage.prototype.setItem
   Storage.prototype.setItem = function (key, value) {
     keep.call(this, key, value)
     if (typeof key === 'string' && key.startsWith('tldraw-sync.page.')) {
-      // The editor installs its listener after restoring the opening page.
-      // Its very first save can already be a turn followed from another screen.
       const next = key + '/' + value
       if (page !== next && (page || !opening || document.querySelector(mounted))) {
         begin()
@@ -79,8 +70,6 @@ export function guard_page(
     }
   }
 
-  // The canvas placeholder appears before sync. Only input on the mounted editor
-  // ends an open. Don't charge an hour of edits or playing a movie to that open.
   const mounted = 'button[aria-label="Pen"], [aria-controls="stage-pair"]'
   let active_to = -1
   let previous = -1
@@ -88,8 +77,6 @@ export function guard_page(
   let inputs_seen = 0
   let input_at = -1
   let pending = false
-  // A delayed frame can mean either a stall on the page or a browser
-  // withholding paint. Sample only during the existing interaction window.
   let timer: ReturnType<typeof setInterval> | undefined
   let pulse = 0
   let timer_gap = 0
@@ -101,14 +88,12 @@ export function guard_page(
   const down = new Set<number>()
   function interact(event: Event) {
     inputs_seen++
-    // No contents, attributes, typed characters or device addresses.
     last = event.type + ' ' + ((event.target as Element | null)?.tagName ?? '')
     if (event instanceof PointerEvent) {
       if (event.type === 'pointerdown') down.add(event.pointerId)
       else down.delete(event.pointerId)
     }
     visit()
-    // A picture fading from over the live board is put away: the board is open under it.
     const standing = document.querySelector(':not([data-leaving]) > .stage-preview')
     if (opening && document.querySelector(mounted) && !standing) {
       opening = false
@@ -118,8 +103,6 @@ export function guard_page(
   function arm(stamp?: number) {
     const at = now()
     active_to = at + 2500
-    // Include a press queued behind a blocked main thread, even if it is
-    // the first thing the person did in this document.
     const start = stamp !== undefined && stamp > 0 && stamp <= at ? stamp : at
     if (stamp !== undefined) input_at = start
     if (previous < 0 || start < previous) previous = start
@@ -173,8 +156,6 @@ export function guard_page(
     }).observe({ type: 'longtask' })
   }
 
-  // API bodies, not the app bundle, icons or fonts. The paired page's worker serves
-  // media already counted below. Read the browser's counters without fetching bodies.
   new PerformanceObserver((list) => {
     if (paired) return
     for (const entry of list.getEntries() as PerformanceResourceTiming[]) {
@@ -222,9 +203,6 @@ export function guard_page(
     direct.sample(now())
     held.sample(now())
   })
-  // Loading a new document is measured separately (shell_ms in board_speed).
-  // Frame gaps belong to interactions, including a followed board or page
-  // turn with no local input. Don't run a frame loop on an idle login page.
 
   if (typeof RTCPeerConnection === 'undefined') return
   const create = RTCPeerConnection.prototype.createDataChannel
@@ -262,8 +240,6 @@ export function guard_page(
     return channel
   }
 
-  // Each line part starts with a continuation flag. Only the first part has a frame
-  // header. Read only the method and path, never join or copy a picture or sync payload.
   const continued = { sent: false, heard: false }
   function observe(part: Uint8Array, sent: boolean) {
     if (part.length < 2) return

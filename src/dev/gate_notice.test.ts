@@ -41,7 +41,6 @@ test('only the first unexpected outcome names the next step', () => {
     process.env.YINK_FIRST_FAILURE = file
     process.env.GITHUB_STEP_SUMMARY = summary
     for (const outcome of ['skipped', 'expected']) report(outcome, 'tests/skip.e2e.ts')
-    // A first failure has a try left. The second try passes, and is listed.
     report('unexpected', 'tests/retry.e2e.ts', 1)
     expect(existsSync(summary)).toBe(false)
     report('flaky', 'tests/retry.e2e.ts')

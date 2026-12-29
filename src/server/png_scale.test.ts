@@ -1,6 +1,3 @@
-// Narrower copies of a board's pictures: every PNG a board keeps is read as a browser reads
-// it, a copy is the area average of what it covers, and it keeps the original's colours.
-
 import { expect, test } from 'bun:test'
 import { crc32, deflateSync } from 'node:zlib'
 import { png_write, screen_quarters, type PngSpec } from '../../tests/picture_file'
@@ -8,7 +5,6 @@ import { picture_bytes_max } from '../shared/board_picture'
 import { picture_native, picture_reply } from './picture_native'
 import { png_decode, png_encode, png_scale, pixels_average, type Pixels } from './png_scale'
 
-// Odd sides, so that every Adam7 pass is cut short and rows end inside a byte.
 const width = 9
 const height = 7
 const value = (x: number, y: number, i: number, depth: number) =>
@@ -26,7 +22,6 @@ const cases: Case[] = [
   ...[8, 16].flatMap((depth) => [4, 6].map((colour) => ({ colour: colour as 4 | 6, depth }))),
 ]
 
-// A picture of the case, and the RGBA a browser shows for each of its pixels.
 function picture(item: Case, interlaced: boolean): { png: Buffer; shown: number[] } {
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[item.colour]
   const samples = (x: number, y: number) =>
@@ -86,7 +81,6 @@ const pixels_of = (width: number, height: number, rgba: number[]): Pixels => ({
 })
 
 test('a copy is the average of what each pixel covers, a clear one lending no colour', () => {
-  // Halves: two pixels to one, and rows two to one.
   const quarters = pixels_of(2, 2, [
     ...[255, 0, 0, 255],
     ...[0, 0, 255, 255],
@@ -95,11 +89,9 @@ test('a copy is the average of what each pixel covers, a clear one lending no co
   ])
   expect([...pixels_average(quarters, 1, 1).rgba]).toEqual([128, 128, 128, 255])
 
-  // Three greys to two: each new pixel covers one old one whole and half of the middle one.
   const greys = pixels_of(3, 1, [0, 0, 0, 255, 90, 90, 90, 255, 180, 180, 180, 255])
   expect([...pixels_average(greys, 2, 1).rgba]).toEqual([30, 30, 30, 255, 150, 150, 150, 255])
 
-  // Red beside clear blue is half-covered red, never purple.
   const half = pixels_of(2, 1, [255, 0, 0, 255, 0, 0, 255, 0])
   expect([...pixels_average(half, 1, 1).rgba]).toEqual([255, 0, 0, 128])
   expect([...pixels_average(pixels_of(1, 1, [9, 9, 9, 0]), 1, 1).rgba]).toEqual([0, 0, 0, 0])
@@ -121,7 +113,6 @@ test('a copy has the width asked for, the picture’s shape, and its colour chun
   const see_through = png_write({ width: 300, height: 200, depth: 8, colour: 6, samples: clear })
   expect(png_scale(see_through, 128)![25]).toBe(6)
 
-  // A picture no wider than the copy is never copied.
   expect(png_scale(opaque, 300)).toBeNull()
   expect(png_scale(opaque, 512)).toBeNull()
 })
@@ -166,7 +157,6 @@ test('a picture whose pixels cannot be read gives no copy', () => {
   const good = png_write({ width: 100, height: 100, depth: 8, colour: 2, samples })
   expect(png_scale(good, 64)).not.toBeNull()
 
-  // Pixel data that is not a zlib stream, with a checksum that is right for it.
   const at = good.indexOf('IDAT') - 4
   const length = good.readUInt32BE(at)
   const garbage = Buffer.from(good)
@@ -174,7 +164,6 @@ test('a picture whose pixels cannot be read gives no copy', () => {
   garbage.writeUInt32BE(crc32(garbage.subarray(at + 4, at + 8 + length)), at + 8 + length)
   expect(png_scale(garbage, 64)).toBeNull()
 
-  // Too few rows for the header, and a palette index past the palette's end.
   const short = png_write({ width: 100, height: 99, depth: 8, colour: 2, samples })
   const tall = Buffer.from(short)
   tall.writeUInt32BE(100, 20)

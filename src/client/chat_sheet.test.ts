@@ -38,10 +38,8 @@ test('a finger drawn up more than sideways raises the sheet, told by its first m
 })
 
 test('a canvas that loses height at its foot keeps its middle', () => {
-  // Page y 350 is the middle of a 700 px canvas at camera y 0, zoom 1.
   const y = camera_y_kept(0, 700, 378, 1)
   expect((350 + y) * 1).toBe(378 / 2)
-  // At zoom 2 the camera moves half as far on the page.
   const z = 2
   const y2 = camera_y_kept(-100, 700, 378, z)
   const middle = (700 / 2) / z - -100

@@ -1,12 +1,3 @@
-// One workflow opened from the Workflows tab, on the sheet an ask and a to-do open on: its
-// board, its name, how its last run failed when it did, Edit (and Investigate after a failure)
-// before its recipe in the agent's words, however long, then when it runs and which model runs
-// it, and its recent runs, each saying who started it and which agent ran it, and opening to
-// that agent's work as an ask's sheet shows it: live, with Stop, while it runs, and its steps
-// folded over its answer after. Delete and Run at its foot. When, Model, Edit and Investigate
-// open on the same panel, which turns to them in place, each with its way back
-// (workflow_when.tsx, workflow_model.tsx, workflow_chat.tsx); opened again, it is where it was.
-
 import { useRef, useState, type MutableRefObject } from 'react'
 import { assert } from '../shared/assert'
 import type { AgentNow } from '../shared/board_agents_now'
@@ -50,15 +41,12 @@ type Props = {
   state: WorkflowState | null
   boards: readonly BoardSession[]
 
-  // The agents at work now: a running run's agent is said as Home says it.
   agents: readonly AgentNow[]
   onClose: () => void
   onChooseBoard: (board: string) => void
 
-  // Told by the chat whether it holds words the person typed, so a tap outside keeps them.
   typed: MutableRefObject<() => boolean>
 
-  // Turned to from another kind of sheet of the page's panel, which stood just there.
   turned?: boolean
 }
 
@@ -67,19 +55,11 @@ type Mode =
 
 const detail: Mode = { kind: 'detail' }
 
-// The chat each workflow's panel showed last, while the page is open: a chat is gone on with,
-// where a choice made (When, Model) is done once the panel is put away.
 const shown_last = new Map<string, Mode>()
 
 const mode_kept = (id: string | null): Mode =>
   id === null ? detail : (shown_last.get(id) ?? detail)
 
-// What the panel shows of the workflow open on it. Put away, it keeps what it showed as it goes;
-// opened again, it shows the chat it showed, Edit or Investigate, and else its detail, as does
-// another workflow. `turned` says the panel turned to what it shows from another of its pages,
-// or from another workflow's, standing: that is drawn in its place, not brought in again. The
-// id is kept with the mode, so a render React discards never marks a workflow shown while
-// another's page is still mounted.
 function use_mode(id: string | null) {
   const [at, at_set] = useState(() => ({ id, mode: mode_kept(id), turned: false }))
   let now = at
@@ -112,7 +92,6 @@ export function WorkflowSheet(props: Props) {
   const board = boards.find((each) => each.id === one.board)
   const where = board === undefined ? 'A board' : board_label(board)
   const back = () => turn(detail)
-  // The shade over the page puts it away, but not over words typed in its chat.
   const away = () => {
     if (!props.typed.current()) onClose()
   }
@@ -233,8 +212,6 @@ type FootProps = {
   ask: () => void
 }
 
-// Delete on the left; Run on the right, not while a run is open: its Stop is with its work, as
-// in the chat. After a failure Investigate is the one to take, and Run a plain word.
 function DetailFoot({ one, open, failed, save, ask }: FootProps) {
   return (
     <div className="sheet-foot">
@@ -252,8 +229,6 @@ function DetailFoot({ one, open, failed, save, ask }: FootProps) {
   )
 }
 
-// That its last run failed, and when: why, in its own words, is its run's title under Recent
-// runs, opened.
 function Failure({ words }: { words: string }) {
   return (
     <div className="workflow-sheet__failure">
@@ -264,9 +239,6 @@ function Failure({ words }: { words: string }) {
 
 type RunsProps = { runs: readonly Run[]; now_ms: number; agents: readonly AgentNow[] }
 
-// The runs kept, newest first, each opening to its agent's work. One that is running is open
-// from the start, or one started while the sheet is open, and else the newest where it failed:
-// its work is what there is to see.
 function RecentRuns({ runs, now_ms, agents }: RunsProps) {
   const running = run_open(runs)?.id ?? null
   const newest = runs[0]
@@ -274,7 +246,6 @@ function RecentRuns({ runs, now_ms, agents }: RunsProps) {
   const [open_id, open_set] = useState<string | null>(running ?? failed)
   const seen = useRef(running)
 
-  // A run started while the sheet is open opens as it starts.
   if (seen.current !== running) {
     seen.current = running
 
@@ -317,9 +288,6 @@ type RunProps = {
   onToggle: () => void
 }
 
-// A run: how it ended, or the dot of work going on; its title, when it started, who started it
-// and which agent ran it; and the caret that turns as it opens, in its place. How long it took
-// is said once, by its steps.
 function RunRow({ run, now_ms, open, onToggle }: RunProps) {
   const outcome = run.outcome
   const kind = outcome?.outcome ?? 'running'
@@ -386,17 +354,12 @@ function run_mark(kind: string) {
   return kind === 'running' ? <span className="work__dot" /> : null
 }
 
-// A run opened: while it runs, its request as the board's chat has it, in the chat's own tray:
-// what the agent is doing, its steps, and Stop. Once ended, its steps folded to a count over its
-// answer, as the chat shows an answer: all of them from the board's chat where an agent there
-// lets it be read, else those the computer kept. Nothing is said while the request is looked for.
 function RunLog({ run }: { run: Run }) {
   const live = run.phase === 'started' && run.outcome === null
   const readable = use_linked_known(run.board) === true
   const asked = { board: run.board, id: run.request_id, by: 'request' as const, state: null }
   const loaded = use_board_item(live || readable ? asked : null)
   const item = loaded?.item ?? null
-  // Opened while it runs and not yet read, the log is empty: its tray glides in as it lands.
   return (
     <Grow>
       <div className="workflow-sheet__log" aria-label="Work log" role="group">
@@ -418,8 +381,6 @@ function RunLog({ run }: { run: Run }) {
   )
 }
 
-// A run that ended: its steps, ticked only where it was done, and its answer, from its request
-// where the board's chat has it, else what the computer kept.
 function RunEnded({ run, item }: { run: Run; item: ChatItem | null }) {
   const outcome = run.outcome
   assert(outcome !== null, 'a run shown ended has its outcome')
@@ -427,7 +388,6 @@ function RunEnded({ run, item }: { run: Run; item: ChatItem | null }) {
   const steps = told.length >= outcome.steps.length ? told : outcome.steps
   const said = (item?.reply ?? outcome.output).trim()
   const done = outcome.outcome === 'done'
-  // An answer that is only the run's title, full stop or not, is said once, as the title.
   const repeats = said === '' || [said, said.replace(/\.$/u, '')].includes(run_title(run))
   return (
     <div className="ask-sheet__answer">

@@ -1,6 +1,3 @@
-// What becomes of a program that Yink starts: it cannot be started, it ends at once or half way,
-// or it stands still and never answers. Its number may be given to a program of the person's.
-
 import { pick } from '../outside/chance'
 import type { Program } from '../outside/program'
 import { is_yink } from '../outside/programs'
@@ -11,10 +8,8 @@ import type { World } from './world'
 const fates = ['is refused', 'ends at once', 'ends half way', 'stands still'] as const
 type Kind = typeof fates[number]
 const half_way_ms_max = 20_000
-// One that stands still is ended by somebody after so long.
 const patience_ms = 20 * 60_000
 
-// Whether Yink started it, or one that Yink started did.
 export function of_yink(program: Program): boolean {
   for (let at: Program | null = program; at !== null; at = at.options.parent) {
     if (is_yink(at)) return true
@@ -50,13 +45,11 @@ export class Fate {
     }
   }
 
-  // All trouble ends once, and one that stands still with it.
   private readonly ends = (): void => {
     if (this.program?.stands_still) this.program.signal('SIGKILL')
   }
 
   private readonly started = (program: Program): void => {
-    // Those that an AI program starts for itself are not Yink's.
     if (program.options.parent === null || !is_yink(program.options.parent)) return
     if (this.met || this.left-- > 0) return
     this.met = true
@@ -82,7 +75,6 @@ export class Fate {
     this.world.note(`${other.name} has the number ${other.pid} now`)
   }
 
-  // Until it is over with that program. Whether anything met this fate at all.
   async over(): Promise<boolean> {
     const { world, program } = this
     world.starting.delete(this.started)
@@ -95,7 +87,6 @@ export class Fate {
   }
 }
 
-// Yink ends its own programs, and never one that only has the number of one of them now.
 export function signals_watch(world: World): void {
   world.mac.on_signal = (by, to, signal) => {
     if (signal === '0' || !is_yink(by) || of_yink(to)) return

@@ -1,6 +1,3 @@
-// The envelope is what stands between a damaged file and a silently wrong board, so most of
-// these tests feed it damage.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'

@@ -1,5 +1,3 @@
-// Where recordings become words is asked once, only where hearing here is slow; a service's key
-// is kept only when the service takes it, and the file it goes in is the person's alone.
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'

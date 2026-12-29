@@ -9,7 +9,6 @@ import { FollowStore } from './follow_store'
 import { disk_open, envelope_decode, envelope_encode, StorageError } from './storage'
 import { TodoStore } from './todo_store'
 
-// A place an earlier release could keep, since retired, costs the place and nothing more.
 test('a saved place since retired keeps every read mark and draft', () => {
   const disk = new SimulatedDisk()
   const before = new FollowStore(disk)
@@ -66,7 +65,6 @@ test('oversized damaged follow and to-do files start fresh while non-files still
     expect(todos.add(item, 20).ok).toBe(true)
     expect(new TodoStore(disk).read(20).items.map((one) => one.id)).toEqual([item.id])
 
-    // A non-regular entry in place of follow.state still fails loudly instead of masking EISDIR.
     fs.rmSync(path.join(directory, 'follow.state'))
     fs.mkdirSync(path.join(directory, 'follow.state'))
     expect(() => new FollowStore(disk).read()).toThrow(StorageError)

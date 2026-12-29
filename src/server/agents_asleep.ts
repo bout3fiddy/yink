@@ -1,7 +1,3 @@
-// The board's side of agents asleep with no process (agent_sleep.ts). It knows them by their
-// records, keeps them on the board as sleeping, starts the host of one when a request comes that
-// it would take, and retires one long asleep, as its host would have done awake.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { addressed_to } from '../shared/addressed'
@@ -29,12 +25,8 @@ import type { BoardRegistry } from './board_registry'
 import { idle_verdict } from './http_idle'
 import { blob_files, file_remove } from './storage'
 
-// A host takes some seconds to start and take its record; one not there by then is woken again.
 export const wake_wait_ms = 60_000
 
-// A host that ends while its listener is not connected (the board just restarted, or was too
-// busy to answer) leaves its record after the startup sweep, with no listener event to report
-// it. Look for such records often, so an answer it owes is delivered without a restart.
 const records_sweep_ms = 1000
 
 export type Wake = (session: string, agent: string, file: string) => void
@@ -49,16 +41,12 @@ type Asleep = {
 }
 
 export class AgentsAsleep {
-  // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
   private deferred_ready: Set<string> | null = null
   private readonly journal_retry = new Set<string>()
   private full_since_ms: number | null = null
   private full_total_ms = 0
   private overflowed = false
-  // The wall and elapsed readings this instance began with: a record's wall date reaches
-  // elapsed time only through this anchor, so a restart or a clock corrected forward across
-  // a sleep can never make a sleeper look older to the idle policy than elapsed time says.
   private readonly anchor_wall_ms: number
   private readonly anchor_elapsed_ms: number
   private timer: TimerHandle | null = null
@@ -77,8 +65,6 @@ export class AgentsAsleep {
     this.anchor_elapsed_ms = time.elapsed_ms()
   }
 
-  // At start: each record whose member is still on its board sleeps there; any other goes, and
-  // any board with durably unpolled requests wakes its waiting sleepers.
   open(): void {
     this.full_since_ms = this.registry.listener_full() ? this.time.elapsed_ms() : null
     this.registry.agents_watch({
@@ -174,10 +160,6 @@ export class AgentsAsleep {
       if (record_exists(file)) this.write_sleep_record(file, record)
     }
 
-    // A wall date reaches elapsed time only through a wall/elapsed pair around it: the anchor
-    // this instance began with, or this read itself. A clock corrected across either end
-    // skews one pair, so the record keeps the age the other still carries — older than the
-    // anchor or this read can show, and never older than now: no correction adds idle.
     const elapsed_ms = this.time.elapsed_ms()
     const at_anchor = this.anchor_elapsed_ms + record.last_active_ms - this.anchor_wall_ms
     const at_read = elapsed_ms - (this.time.now_ms() - record.last_active_ms)
@@ -189,7 +171,6 @@ export class AgentsAsleep {
     this.registry.asleep_set(record.session, record.member, true)
   }
 
-  // A sleeping agent reconnected: free its service budget slot and admit any waiting sleeper.
   private awake(session: string, member: string): void {
     assert(this.registry.listening(session, member), 'one awake is listening')
     const id = `${session}:${member}`
@@ -201,8 +182,6 @@ export class AgentsAsleep {
     for (const refilled of this.refill()) this.dispatch_ready(refilled)
   }
 
-  // A sleeper the cap refused still has its record on disk. Once capacity opens, admit waiting
-  // records back into the budget and return their sessions so any pending work dispatches.
   private refill(): Set<string> {
     const refilled = new Set<string>()
     if (!this.overflowed || this.asleep.size >= asleep_max) return refilled
@@ -235,7 +214,6 @@ export class AgentsAsleep {
     return refilled
   }
 
-  // A listener gone: its host, going to sleep, left its record before it closed.
   private left(session: string, member: string): void {
     assert(!this.registry.listening(session, member), 'one that left is not listening')
     const records = sleepers(this.directory, session, member)
@@ -248,8 +226,6 @@ export class AgentsAsleep {
       if (this.member(session, member, record.owner) !== null) this.keep(file, record)
     }
 
-    // A request exposed to this listener in its sleep/close window (or waiting for a free
-    // listener) must wake its sleeper as soon as the socket closes.
     this.dispatch_ready(session)
   }
 
@@ -266,8 +242,6 @@ export class AgentsAsleep {
     }
     if (this.registry.find(session) === null) this.journal_retry.delete(session)
 
-    // Also clear any stale sleep record on disk not held in memory (such as rejected at
-    // asleep_max or written late by a displaced initial owner after handoff).
     sleepers_sweep(
       this.directory,
       (file, record) => {
@@ -288,8 +262,6 @@ export class AgentsAsleep {
     for (const target of targets) this.dispatch_ready(target)
   }
 
-  // Defer nested ready() calls while a retire sweep or another dispatch runs so removals never
-  // re-enter ready() or mutate an in-progress sweep snapshot.
   private dispatch_ready(session: string): void {
     assert(board_id_pattern.test(session), 'ready dispatch names a valid board')
     if (this.registry.find(session) === null) return
@@ -310,8 +282,6 @@ export class AgentsAsleep {
     assert(this.deferred_ready === null, 'ready dispatch leaves no dangling queue')
   }
 
-  // Requests no listener took: wake each one asleep that a request names or was asked of, and
-  // for the rest, when no agent listening is free for them, the one asleep last at work.
   private ready(session: string): void {
     this.refill()
     const here = [...this.asleep.values()].filter(({ record }) => record.session === session)
@@ -388,8 +358,6 @@ export class AgentsAsleep {
     assert(this.asleep.get(id) === asleep, 'only a current sleep record is woken')
     assert(at === undefined || at <= now, 'a wake is in the past')
 
-    // One awake again keeps its place on the board by listening; its record went with its host.
-    // One taken by a host that did not stay has nothing left to wake it by.
     const awake = this.registry.listening(record.session, record.member)
 
     if (!awake && at !== undefined && now - at < wake_wait_ms) return true
@@ -400,8 +368,6 @@ export class AgentsAsleep {
     }
 
     if (!record_exists(file)) {
-      // A restart can scan a record right before its already-starting host claims it; grant the
-      // normal startup window before treating the host as lost.
       if (at === undefined) {
         asleep.wake = {
           phase: 'scheduled',
@@ -428,7 +394,6 @@ export class AgentsAsleep {
     return true
   }
 
-  // Elapsed milliseconds during which the 64-listener table had a free slot.
   private open_elapsed_ms(elapsed: number): number {
     assert(
       this.full_since_ms === null || this.full_since_ms <= elapsed,
@@ -457,8 +422,6 @@ export class AgentsAsleep {
     this.journal_retry.delete(session)
   }
 
-  // A claimed record cannot connect while all 64 listener slots are full, and retires once it
-  // has accrued wake_wait_ms of open-capacity time without connecting (immune to later churn).
   private wake_expired(asleep: Asleep, elapsed: number): boolean {
     const { file, wake } = asleep
     assert(wake.phase === 'sleeping' || wake.at_ms <= elapsed, 'a wake is in the past')
@@ -487,8 +450,6 @@ export class AgentsAsleep {
 
     if (wake.phase === 'scheduled' && !this.wake_expired(asleep, elapsed)) return false
 
-    // A restart can scan a record right before its already-starting host claims it; grant the
-    // normal startup window before retiring or forgetting it.
     if (wake.phase === 'sleeping' && !record_exists(file)) {
       asleep.wake = {
         phase: 'scheduled',
@@ -499,8 +460,6 @@ export class AgentsAsleep {
       return false
     }
 
-    // A claimed record with no listener past wake_wait_ms is a lost host, not an idle agent to
-    // keep: retire it regardless of board_open, unread, kept-floor, or idle-time policy.
     const lost = wake.phase === 'scheduled' && !record_exists(file)
     if (!lost && this.journal_retry.has(session)) return false
     if (!lost) {
@@ -522,8 +481,6 @@ export class AgentsAsleep {
       if (decision !== 'retire') return false
     }
 
-    // Its record and binding go with the member (removed, above). A record whose removal fails
-    // is left where it lies for a later sweep: the member itself has gone either way.
     const revision = this.registry.membership_revision(this.key, session)
     const result = this.registry.change_members(this.key, session, null, member, revision)
     if (typeof result !== 'string' && record_exists(file)) {
@@ -532,7 +489,6 @@ export class AgentsAsleep {
     return typeof result !== 'string'
   }
 
-  // Private files of hosts whose member left, or whose board is gone, go with the member.
   private sweep_bindings(session?: string): void {
     bindings_sweep(
       this.directory,
@@ -546,8 +502,6 @@ export class AgentsAsleep {
     )
   }
 
-  // A host that ended with its listener disconnected left its record after the startup sweep:
-  // admit it now, and wake it for what it owes, so no answer waits for another restart.
   private records_sweep(): void {
     assert(this.records_timer !== null, 'the record sweep runs once opened')
     const late = new Set<string>()
@@ -577,9 +531,7 @@ export class AgentsAsleep {
     }
   }
 
-  // As a host awake retires itself when long idle and not among the kept: so for one asleep.
   retire(): void {
-    // Drop any sleep record whose member left before or after its removal scan.
     const readable = sleepers_sweep(
       this.directory,
       (file, record) => {
@@ -592,8 +544,6 @@ export class AgentsAsleep {
     if (!readable) return
     this.sweep_bindings()
 
-    // Retry boards whose last journal read failed before idle retirement so a recovered durable
-    // request wakes its sleeper rather than letting the tick retire it.
     for (const session of [...this.journal_retry]) {
       if (this.registry.find(session) === null) {
         this.journal_retry.delete(session)

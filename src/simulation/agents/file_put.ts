@@ -2,7 +2,6 @@ import path from 'node:path'
 import type { World } from '../world/world'
 import type { Given } from './commands'
 
-// The folder of a board now: it is called after the board, and renamed with it.
 export function board_folder({ mac: { files, home } }: World, board: string): string | null {
   const place = `${home}/tldraw-sync/boards`
   const names = [...files.find(place, 0, 'look').node?.entries?.keys() ?? []]
@@ -10,8 +9,6 @@ export function board_folder({ mac: { files, home } }: World, board: string): st
   return name === undefined ? null : `${place}/${name}`
 }
 
-// Puts a file where a command is to find it, as any editor would. A program whose folder was
-// renamed is still in it.
 export function file_put(given: Given, name: string, contents: string | Uint8Array): string {
   const { world, board, cwd } = given
   const { files } = world.mac

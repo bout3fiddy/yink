@@ -1,8 +1,3 @@
-// A home router a test holds: it speaks whichever of the three ways it is told to
-// (port_words.ts), keeps the ways it gave as a real one does, and can be made silent, deaf to
-// its own answers, moved behind another router, or made to give other ports. What asks it is
-// port_map.ts, by the deps a real router would be asked with.
-
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
 import type { PortMapDeps } from './port_map'
@@ -14,28 +9,18 @@ export class Router {
   readonly gateway = '192.168.1.1'
   readonly local = '192.168.1.20'
   address = '8.8.4.4'
-  // Hears nothing and answers nothing.
   silent = false
-  // Does what it is asked, and its answer is lost on the way back.
   unheard = false
-  // Added to the port asked for: a router that gives another port than was asked.
   shift = 0
-  // The lifetime it gives, whatever is asked.
   lifetime_s: number | null = null
-  // Its ways in, by its port outside: the computer's port each leads to, and for PCP the word
-  // it was asked with, without which it is neither renewed nor given back.
   readonly ways = new Map<number, { internal: number; nonce: string; client?: string }>()
   readonly asked: string[] = []
   now_ms = 1_000_000
-  // What else comes as from the router's address before its own answer does.
   readonly junk: Uint8Array[] = []
   readonly strangers: string[] = []
   kept: string | null = null
-  // Where the computer finds itself now, when that is no longer beside this router.
   moved: { gateway: string; local: string; mac?: string } | null = null
-  // The route cannot be told just now.
   lost = false
-  // Will not say what a port of its leads to, with the status its fault comes with (0: it says).
   untold = 0
   mac = '0a:1b:2c:3d:4e:5f'
   private nonce_next = 1
@@ -74,8 +59,6 @@ export class Router {
     }
   }
 
-  // A way asked for, renewed (the same port, by the same word), or given back (no lifetime).
-  // Null: refused, as a way asked of by another word than it was made with.
   private give(internal: number, external: number, life_s: number, nonce: string) {
     assert(internal > 0 && internal <= 0xffff, 'a way leads to a port')
     assert(life_s >= 0 && external >= 0, 'a lifetime and a port are not negative')
@@ -126,7 +109,6 @@ export class Router {
     this.asked.push(`pcp ${view.getUint16(40)} ${view.getUint32(4)}`)
     const given = this.give(view.getUint16(40), view.getUint16(42), view.getUint32(4), nonce)
     const out = new DataView(answer.buffer)
-    // NOT_AUTHORIZED, as RFC 6887 has it for a way asked of by another word.
     if (given === null) answer[3] = 2
     out.setUint32(4, given?.life ?? 0)
     out.setUint16(42, given?.port ?? 0)
@@ -182,12 +164,10 @@ export class Router {
     }
     if (body.includes('DeletePortMapping')) {
       this.asked.push(`upnp ${external} 0`)
-      // As UPnP does: giving back what is not there is refused.
       if (this.ways.delete(external)) return new Response('<x/>')
       return new Response('<errorCode>714</errorCode>', { status: 500 })
     }
     this.asked.push(`upnp ${field('NewInternalPort')} ${field('NewLeaseDuration')}`)
-    // As UPnP does: the port asked for, or a refusal.
     const others = this.ways.get(external)?.nonce === 'another'
     if (this.shift !== 0 || others || field('NewInternalClient') !== this.local) {
       return new Response('<errorCode>718</errorCode>', { status: 500 })

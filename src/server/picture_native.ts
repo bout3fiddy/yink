@@ -1,5 +1,3 @@
-// One short-lived child inside the copy worker. Neither a blocked child nor its failure
-// blocks the board's thread. Unsupported jobs or an unavailable helper use the TS scaler.
 import { spawnSync } from 'node:child_process'
 import { isAbsolute } from 'node:path'
 import { crc32 } from 'node:zlib'
@@ -15,7 +13,6 @@ export type Scale = (
   pixels: Uint8Array,
 ) => Copy | null
 
-// Check every bit in YPG1. Buffer's ASCII decoder would mask the high bit.
 const header_bytes = 13
 export function picture_reply(reply: Buffer): Copy | null {
   if (reply.length <= header_bytes || reply.readUInt32BE(0) !== 0x59504731) return null
@@ -34,7 +31,6 @@ export function picture_reply(reply: Buffer): Copy | null {
   return { channels, data }
 }
 
-// A warm 51k-pixel copy already beats the process launch. See native/png/bench.ts.
 export const native_pixels_min = 256 * 1024
 
 export function picture_native(binary: string, pixels_min = native_pixels_min): Scale {

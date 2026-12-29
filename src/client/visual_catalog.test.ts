@@ -1,6 +1,3 @@
-// What an agent writes as a visual is read whole or not at all. Goal: every way to loop, grow,
-// run or reach outside the parts is refused before json-render sees it.
-
 import { place_named } from '../shared/shape_comments'
 import { expect, test } from 'bun:test'
 import { visual_parts_max, visual_read } from './visual_catalog'
@@ -35,7 +32,6 @@ test('what is not a visual is refused', () => {
   expect(one({ type: 'Number', props: { label: 'x', value: 1e300 } }).ok).toBe(false)
 })
 
-// A prop no part has is left aside: nothing reads it, and the rest of the visual stands.
 test('a prop that means nothing is left aside', () => {
   expect(one({ type: 'Words', props: { text: 'x', onClick: 'y' } }).ok).toBe(true)
 })
@@ -103,7 +99,6 @@ test('what is set starts as it is shown, and a Send knows what it waits for', ()
   if (!read.ok) throw new Error(read.problem)
   expect([...read.optional]).toEqual(['/note'])
   expect(read.labels.get('/n')).toBe('How many')
-  // Two that answer one question show it once.
   expect([...read.heads]).toEqual(['d'])
 })
 
@@ -157,6 +152,5 @@ test('one being written shows its whole parts, and nothing of what is cut off', 
   }
   const seen = Array.from({ length: text.length + 1 }, (_, at) => keys(at))
   expect(seen.filter((one, at) => one !== seen[at - 1])).toEqual([null, 'a', 'ab', 'abc'])
-  // Whole and refused, it is refused however it was sent.
   expect(visual_read(text.slice(0, -4), { builds: true }).ok).toBe(false)
 })

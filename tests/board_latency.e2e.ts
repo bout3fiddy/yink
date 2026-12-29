@@ -1,6 +1,3 @@
-// bun run build && BOARD_LATENCY=1 bunx playwright test tests/board_latency.e2e.ts
-// Both revisions must make a real connection, show the requested drawing and load every
-// thumbnail. Apply the absolute budgets to the candidate and to ordinary journeys.
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from './journey'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
@@ -28,22 +25,12 @@ import { strip_open } from './top_strip'
 
 test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 test.describe.configure({ mode: 'serial' })
-// The job measures the same cases on the same machine. Main can still have the very
-// stalls the candidate fixes, so its timings are observations for the comparison.
 const benchmark = process.env.BOARD_LATENCY === '1'
 const baseline = benchmark && process.env.BOARD_LATENCY_BASELINE === '1'
-// Both checkouts run this test, each against its own server. Older main still
-// needs /draw to reach the same Home and board links for the comparison.
 const suffix = baseline && existsSync('src/client/stage_page.tsx') ? '/draw' : ''
-// The CI comparison selects its own cases for both revisions. Keep real boards on demand.
 const real_benchmark = benchmark && process.env.BOARD_LATENCY_BASELINE === undefined
-// The loopback handshake uses a test certificate, including for its worker.
 test.use({ trace: 'off', launchOptions: { args: ['--ignore-certificate-errors'] } })
 
-// A dense stage missed frames for 1.0 to 1.4 s while it drew its image, as it opened or
-// followed a phone to it, and the list of pages held a phone's frames for 0.2 to 0.25 s while
-// it drew the pictures. Each is now under 0.2 s. The time a following desktop takes to turn is
-// also held up by its open requests (talk_watch.tsx), so it is observed, not bounded, here.
 const stage_gap_ms_max = 600
 const picker_gap_ms_max = 150
 
@@ -51,7 +38,6 @@ type Board = { id: string; name: string; pages: number; labels: number }
 type Host = { boards: Board[]; local: string; handshake: string; code: string }
 type Screen = 'paired' | 'local' | 'stage'
 
-// The boards shaped like a person's own (fixtures/latency_real.ts) are made only when asked for.
 const real_names = ['atlas', 'ledger']
 
 async function with_host(run: (host: Host) => Promise<void>, real = false) {
@@ -77,7 +63,6 @@ function target(board: Board) {
   )
 }
 
-// Only the Mac's stage keeps the list of page pictures; a pen lists pages on the board's home.
 async function pages(page: Page, count: number, bounded = true) {
   if (!bounded) await page.evaluate(shot_probe)
   await strip_open(page)
@@ -92,7 +77,6 @@ async function pages(page: Page, count: number, bounded = true) {
   return sample
 }
 
-// Real boards are observed, not bounded, and watched for longer after the drawing.
 type Way = { after_ms?: number; from_home?: boolean; bounded?: boolean; require_upload?: boolean }
 
 async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
@@ -100,7 +84,6 @@ async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
   const stage = screen === 'stage'
   const href = '/s/' + board.id + (stage ? '' : suffix)
   const link = page.locator('.rail__link[href="' + href + '"]')
-  // From a board the list of boards opens from the strip; from Home, from Home's own button.
   if (from_home) await page.locator('.home__boards').tap()
   else {
     await strip_open(page)
@@ -124,7 +107,6 @@ async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
   return { ...sample, ...pictures }
 }
 
-// A screen of its own, opened at its role's home, with the probes in place.
 async function screen_open(browser: Browser, host: Host, screen: Screen) {
   const stage = screen === 'stage'
   const context = await browser.newContext({
@@ -182,7 +164,6 @@ async function measure(browser: Browser, host: Host, screen: Screen) {
   }
 }
 
-// Home, from a board, to what it shows.
 async function home(page: Page) {
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
@@ -192,8 +173,6 @@ async function home(page: Page) {
   return page.evaluate(() => window.boardLatency.home!)
 }
 
-// The stage's list of pages twice, then again after another board: a new canvas, whose
-// list finds the pictures this one drew.
 async function pickers(
   page: Page, screen: Screen, record: (sample: object) => void, [atlas, ledger]: Board[],
 ) {
@@ -211,8 +190,6 @@ async function pickers(
   record({ picker: 'after another board', board: atlas!.name, ...sample })
 }
 
-// Boards shaped like a person's own: switching between two in the list, Home and back from it,
-// and the list of pages. Each sample stays a while past the drawing for what follows it.
 async function measure_real(browser: Browser, host: Host, screen: Screen) {
   const [atlas, ledger] = real_names.map((name) => host.boards.find((one) => one.name === name)!)
   const { page, record, close } = await screen_open(browser, host, screen)
@@ -238,8 +215,6 @@ async function measure_real(browser: Browser, host: Host, screen: Screen) {
   }
 }
 
-// Wait for the stage to finish so the native comparison never competes
-// with a second export using the same editor.
 async function pictures_ready(stage: Page, board: Board) {
   const count = () => stage.evaluate(async (id) => {
     const response = await fetch('/api/page-shots?session=' + id)
@@ -249,8 +224,6 @@ async function pictures_ready(stage: Page, board: Board) {
   await expect.poll(count, { timeout: 60_000 }).toBe(board.pages)
 }
 
-// A small, uncached read separates time waiting for a browser connection from time
-// waiting for the host. Count requests still open when this read starts.
 async function status_probe() {
   const url = new URL('/api/status?server=1&probe=' + performance.now(), location.href).href
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20_000) })
@@ -276,15 +249,12 @@ async function stage_open(context: BrowserContext, local: string, board: Board):
   return { page, asked }
 }
 
-// Follow belongs to the window. Chat and recording must be new for each visit, even
-// when returning to the first board with an old request for it still outstanding.
 async function subscribed(asked: Held[], board: Board, start = 0) {
   const paths = () => asked.flatMap(({ path, text }, index) => {
     if (text !== null) return []
     const { pathname, searchParams } = new URL(path, 'http://localhost')
     if (pathname === '/api/follow') return [pathname]
     if (index < start || searchParams.get('session') !== board.id) return []
-    // The first recording read (rev=-1) is answered immediately.
     return searchParams.get('rev') === '-1' ? [] : [pathname]
   })
   const watches = ['/api/follow', '/api/whiteboard/chat', '/api/whiteboard/take/now']
@@ -328,8 +298,6 @@ async function presentation(context: BrowserContext, { local, boards }: Host, sc
   }
 }
 
-// Both contexts run on this machine. Add each document's time origin before comparing
-// the phone's pointer down to the first drawing frame on the following desktop.
 function followed_visit(
   stage: Page, phone: Page, board: Board, until: 'upload' | 'switch', label: string,
 ) {
@@ -339,14 +307,11 @@ function followed_visit(
 }
 
 async function follow_sample(stage: Page, phone: Page, board: Board, until: 'upload' | 'switch') {
-  // The small fixture watches a new drawing through its upload. Real boards
-  // switch again during export, including a return to a board with a preview.
   const upload = until === 'upload'
   await stage.evaluate((session) => {
     const state = window.boardLatency
     state.frame_gap_ms = 0
     delete state.frame_gap_start
-    // Reuse the same socket probe. This screen gets no tap of its own.
     if (!session) return
     state.visit = {
       start: performance.now(), session, connections: 0,
@@ -357,7 +322,6 @@ async function follow_sample(stage: Page, phone: Page, board: Board, until: 'upl
     stage.waitForFunction(
       (selector) => {
         const box = document.querySelector(selector)?.getBoundingClientRect()
-        // The board's picture fading from over the live board stands there no longer.
         const standing = document.querySelector(':not([data-leaving]) > .stage-preview')
         if (box?.width && box.height && !standing) {
           return performance.timeOrigin + performance.now()
@@ -416,7 +380,6 @@ async function follow(
     await expect(phone.locator('html')).toHaveAttribute('data-board-line', 'open')
     await phone.evaluate(sync_probe)
     if (cpu_slowdown) {
-      // Only the two synthetic pages. The eight labels are the control for the dense board.
       for (const screen of [page, phone]) {
         const session = await screen.context().newCDPSession(screen)
         await session.send('Emulation.setCPUThrottlingRate', { rate: cpu_slowdown })
@@ -439,7 +402,6 @@ async function follow(
 }
 
 if (benchmark) {
-  // A fresh host per sample keeps one screen's warm previews out of another's first visit.
   for (const screen of ['paired', 'local', 'stage'] as const) {
     test('board latency on ' + screen, async ({ browser }) => {
       await with_host((host) => measure(browser, host, screen))
@@ -454,8 +416,6 @@ if (benchmark) {
     await with_host((host) => follow(browser, page, host))
   })
 } else {
-  // Two sets of held questions used to fill all six HTTP connections. Keep this small
-  // regression in both regular shards. A status read took 5.5 seconds before the fix.
   const two_windows_status_ms_max = 2000
   test('two presentation windows leave other requests a connection', async ({ context }) => {
     await with_host(async ({ boards, local }) => {
@@ -482,8 +442,6 @@ if (real_benchmark) {
     })
   }
 
-  // Leave while the previous stage is making its preview. Time the visible drawing on both
-  // screens and follow the old export through the switch, including the return to a warm board.
   test('a desktop follows a phone between real boards', async ({ browser }) => {
     await with_host(async (host) => {
       const stage = await screen_open(browser, host, 'stage')

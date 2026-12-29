@@ -1,6 +1,3 @@
-// Workflows as the person has them from the board's page: added, changed, given times to run at,
-// played, stopped and taken away. What runs is checked in checks.ts.
-
 import { ledger_of, workflow_noted, workflow_played } from '../../agents/ledger'
 import { untroubled } from '../../agents/untroubled'
 import { pick } from '../../outside/chance'
@@ -32,8 +29,6 @@ export async function flows_read(browser: Browser): Promise<Flows | null> {
   return ok && Array.isArray(json?.workflows) ? json as unknown as Flows : null
 }
 
-// Most often in some minutes, so that it runs while the run goes on. The times of a day are in
-// order, as the page gives them.
 function times(world: World, prng: Prng) {
   const now = new Date(world.mac.date_ms() + prng.between(1, 90) * 60_000)
   const soon = now.getHours() * 60 + now.getMinutes()
@@ -61,14 +56,11 @@ async function added(world: World, prng: Prng, browser: Browser): Promise<Flow |
 
 async function flow_some(world: World, prng: Prng, browser: Browser): Promise<Flow | null> {
   const { workflows } = await flows_read(browser) ?? { workflows: [] }
-  // A list holds so many.
   const full = workflows.length > 20
   if (full || (workflows.length > 0 && prng.chance(0.8))) return pick(prng, workflows)
   return added(world, prng, browser)
 }
 
-// Waits for the end of a run. Its request is made once an agent is there, which may ask before it
-// does something.
 export async function run_rests(
   world: World, prng: Prng, browser: Browser, run: Run,
 ): Promise<Run> {
@@ -88,7 +80,6 @@ const played: Step = {
     const flow = await flow_some(world, prng, browser)
     if (flow === null) return
     const key = `play-${prng.below(1e9)}`
-    // Tapped twice, or sent again as no answer came.
     const taps = world.calm || prng.chance(0.7) ? 1 : 2
     const answers = await Promise.all(Array.from({ length: taps }, () =>
       browser.ask(route, { json: { action: 'play', id: flow.id, key } })))

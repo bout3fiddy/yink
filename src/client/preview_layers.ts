@@ -1,26 +1,16 @@
-// WebKit defers painting a whole SVG until the first canvas read. For a page of long
-// notes this blocked the next tap for over a second. Draw flat pages in bounded layers
-// in the same order, sharing one canvas. A frame, hierarchy or other custom rendering
-// may depend on siblings or draw a separate background. Leave those to the SDK.
 import { PngHelpers, tlenv, type Box, type Editor, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
 import { time_real, type Time } from '../shared/time'
 import { preview_turn } from './after_paint'
 import { image_edge_pixels_max } from '../shared/constants'
 
-// A mixed 520-shape thumbnail held WebKit for half a second on its
-// first readback, independently of the size of the output bitmap.
 const dense_shapes = 180
 const shapes_per_layer = 96
-// Count text beyond a short label, including text on boxes and arrows.
 const long_text = 48_000
 const layers_max = 64
 const batch_max = 4
 const plain = new Set(['geo', 'text', 'arrow', 'line', 'draw', 'image'])
 
-// Formatting every label just to ask its length took 190 ms across eight
-// pages. Count stored text runs, with a bound on both work and stack space.
-// An unusually complex label takes the same path as a long note.
 const nodes_max = 2048
 const short_label = 512
 
@@ -61,9 +51,6 @@ export function preview_layers(editor: Editor, ids: TLShapeId[]): number {
   return Math.min(layers_max, Math.ceil(ids.length / shapes_per_layer))
 }
 
-// Read the SDK's finished SVG once, before React unmounts it. Keep its exact
-// stacking order, viewport, shared styles and font definitions in every layer.
-// Only the first layer paints the background.
 function* layers_of(svg: SVGSVGElement, limit: number) {
   const all = Array.from(svg.children)
   const shared = all.filter((el) => el.localName === 'defs' || el.localName === 'style')
@@ -99,11 +86,7 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
   const image = await editor.getSvgElement(ids, preview)
   options.signal?.throwIfAborted()
   if (!image) throw new Error('Empty image')
-  // The SDK unmounts the source on the next turn. Keep a single snapshot,
-  // then serialize only the four layers about to be drawn.
   const layers = layers_of(image.svg.cloneNode(true) as SVGSVGElement, limit)
-  // The uploader and list both discard a result on any intervening document
-  // change, even an edit followed by Undo.
   const canvas = document.createElement('canvas')
   const width = Math.floor(image.width * options.pixelRatio)
   const height = Math.floor(image.height * options.pixelRatio)
@@ -117,7 +100,6 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
     for await (const part of preview_parts(layers, options.signal)) {
       options.signal?.throwIfAborted()
       context.drawImage(part, 0, 0, canvas.width, canvas.height)
-      // Flush before yielding. Otherwise the PNG read pays for every layer at once.
       context.getImageData(0, 0, 1, 1)
       await new Promise<void>((done) => preview_turn(done))
     }
@@ -132,8 +114,6 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
   }
 }
 
-// Keep at most four layers prepared, including the one being painted.
-// Refill one slot at a time so WebKit loads fonts while prior layers draw.
 export async function* preview_parts(
   layers: Iterable<string>,
   signal?: AbortSignal,
@@ -189,8 +169,6 @@ function layer_make() {
   return { reader: new FileReader(), image: new Image() }
 }
 
-// One lifetime for all the layers, including their conversion, image loads
-// and WebKit's shared font wait. A single failure frees the other images too.
 const layer_wait_ms_max = 20_000
 const fonts_ms = 250
 

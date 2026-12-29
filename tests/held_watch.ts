@@ -1,10 +1,5 @@
-// The questions a page keeps with its board, held until what they read changes: on its one held
-// connection (src/shared/held.ts), or as plain requests where it has none. When each was asked,
-// and what each was answered with, whichever way it went.
-
 import type { Page, Request } from '@playwright/test'
 
-// null while waiting, undefined when cancelled, otherwise the answer (possibly empty).
 export type Held = {
   readonly path: string
   readonly asked_ms: number

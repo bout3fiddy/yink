@@ -1,4 +1,3 @@
-// Author a synthetic study board through the real bound CLI. No imported or live board data.
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -59,8 +58,6 @@ function card(template: Json, label: string, slot: number, view: Json): Json {
   }
 }
 
-// The six original Open USD pages have distinct page values; each TIPs page advances to
-// the next via an authored tap. Other topics have their own content and canvas buttons.
 function seed(board: Linked, cli: ReturnType<typeof host>) {
   marker_write(board.root, board.bound, 'Study', -160)
   const scene = cli.read()

@@ -1,4 +1,3 @@
-// The icons an agent may name in a visual, by what they show (visual_icon.tsx draws them).
 export const visual_icon_names = [
   'agent', 'board', 'check', 'computer', 'copy', 'cross', 'delete', 'download', 'home', 'lock',
   'microphone', 'offline', 'page', 'pause', 'pen', 'people', 'phone', 'pin', 'play', 'plus',

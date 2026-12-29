@@ -1,7 +1,3 @@
-// Programs for shapes that call all a program may call, with what is meant for it and with all
-// else, one after another. What each edit asks for is known here too, so that a drawing can be
-// reckoned from those that were made.
-
 import {
   script_edit_changes_max, script_edits_per_second, script_ids_max, script_poses_max,
   script_text_length_max, script_tone_at_max, script_tone_for_max, script_waves,
@@ -10,21 +6,17 @@ import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { values_odd } from '../../world/classes'
 
-// A call as it is written, and what it asks the drawing to become when it is an edit.
 export type Call = { readonly code: string; readonly edit?: Edit }
 export type Change = Readonly<Record<string, unknown>> & { readonly id: string }
 export type Edit = {
   readonly update: readonly Change[]
   readonly remove: readonly string[]
-  // The words of what it adds.
   readonly added: readonly string[]
 }
 
-// What only a program has at hand. A text cannot hold them, so they are written out.
 class Written {
   constructor(readonly code: string) {}
 
-  // What it is, when that is known here.
   get value(): unknown {
     try {
       return new Function(`return (${this.code})`)()
@@ -67,7 +59,6 @@ export function mixed<T>(prng: Prng, all: readonly T[]): T[] {
 
 type Given = { readonly prng: Prng; readonly ids: readonly string[]; readonly own: string }
 
-// One of all there is, whatever it is given for.
 export const odd_some = (prng: Prng): unknown =>
   prng.chance(0.4) ? pick(prng, only_written) : pick(prng, values_odd(prng)).value
 
@@ -84,7 +75,6 @@ const pose_fields = { id, x: place, y: place, rotation: turn, opacity: part,
 const tone_fields = { hz: ({ prng }: Given) => prng.between(20, 2000), at: part, for: part,
   gain: part, wave: ({ prng }: Given) => pick(prng, script_waves) }
 
-// Each thing a program may call but an edit: the fields it takes, and how they are handed over.
 type Verb = readonly [Readonly<Record<string, Field>>, (value: Record<string, unknown>) => string]
 const verbs: Readonly<Record<string, Verb>> = {
   hide: [{ ids: ids_some }, ({ ids }) => `board.hide(${written(ids)})`],
@@ -115,8 +105,6 @@ const limits = (given: Given): readonly string[] => [
   ...around(script_tone_for_max).map((length) => `board.tone({ hz: 99, for: ${length} })`),
 ]
 
-// Every one of them as it is meant, and each of its fields with something else. Then messages that
-// none of them makes.
 export function calls_all(given: Given): Call[] {
   const { prng } = given
   const calls: string[] = []
@@ -141,7 +129,6 @@ export function calls_all(given: Given): Call[] {
   return mixed(prng, calls).map((code) => ({ code }))
 }
 
-// `kept`: one that a program may not change.
 export type Target = {
   readonly id: string; readonly props: Readonly<Record<string, unknown>>; readonly kept: boolean
 }
@@ -168,8 +155,6 @@ function change_some(prng: Prng, target: Target): Change {
     'isLocked', '__proto__', 'constructor'])]: odd_some(prng) }
 }
 
-// An edit of any of the shapes there. Each adds something with words of its own, so that it can be
-// told afterwards whether it was made.
 export function edit_some(prng: Prng, targets: readonly Target[], words: string): Call {
   const free = targets.filter(({ kept }) => !kept)
   const some = mixed(prng, prng.chance(0.75) ? free : targets).slice(0, prng.below(4))
@@ -187,8 +172,6 @@ export function edit_some(prng: Prng, targets: readonly Target[], words: string)
   return { code, edit: { update, remove, added } }
 }
 
-// Each in its turn, edits as often as they are taken, and at the end the program says which edits
-// it was told were made. It tells it in the drawing: it has no other way.
 export const edit_ms = Math.ceil(1000 / script_edits_per_second) + 10
 export const call_ms = 4
 export const told_words = 'made:'

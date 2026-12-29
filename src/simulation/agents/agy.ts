@@ -1,6 +1,3 @@
-// Antigravity's `agy` as Yink runs it: events in lines each way, one turn for each message, and
-// stopped only by the interrupt a terminal sends, which ends it.
-
 import { pick } from '../outside/chance'
 import type { Program } from '../outside/program'
 import type { World } from '../world/world'
@@ -14,7 +11,6 @@ import { Conversations, lines_read, Printer, signals_heard, type Entry } from '.
 const models = 'Fetching models…\ngemini-pro-high\tGemini Pro (High)\n' +
   'gemini-pro-low\tGemini Pro (Low)\ngemini-flash\tGemini Flash\nclaude-opus\tClaude Opus\n'
 
-// Asked one thing, it answers and ends. Whether it was such a question.
 function asked_once(world: World, program: Program): boolean {
   const args = program.options.argv.slice(1)
   const { random } = program
@@ -88,7 +84,6 @@ function tongue_of(program: Program, printer: Printer, conversation_id: string):
       '{"event":"step_update"}', '{"event":"step_update","step_update":{"step_type":"plan"}}']),
     ends: (end, text) => {
       if (end === 'answered') {
-        // Written as it comes, in a few pieces.
         const at = program.random.below(text.length + 1)
         for (const piece of [text.slice(0, at), text.slice(at)]) if (piece !== '') wrote(piece)
       }
@@ -146,10 +141,8 @@ export function agy_live(world: World, program: Program): void {
   }
 }
 
-// It is told of its place in the first message of a conversation only, and remembers.
 const agy_places = new WeakMap<World, Map<string, string>>()
 
-// What the person said: after the instructions that come with the first message.
 function said_of(text: string): string {
   const at = text.search(/(?:^|\n\n)[^\n]+ (?:says on the board \(request |hands you this to draw)/)
   const naming = text.lastIndexOf('You are joining ')

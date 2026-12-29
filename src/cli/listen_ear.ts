@@ -1,12 +1,3 @@
-// The listener's ear. A request that carries a recording is, on its own, three steps for the
-// agent it wakes: mark it received, save the sound, turn it into words. Each is a turn of a
-// model that has not yet heard the question. Given the agent's own transcriber, the listener
-// takes those steps itself, before it writes the line, and the agent wakes once, to words.
-//
-// The board transcribes nothing and calls no model: the transcriber is a program the agent
-// names on its own command line, run on the agent's machine and told the recording's path,
-// and what it prints is the transcript. Nothing from the board chooses it.
-
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -29,7 +20,6 @@ import { voice_fetch } from './whiteboard_voice'
 import { voice_early_pattern } from '../shared/chat_voice'
 import { binding_headers } from './whiteboard_scope'
 
-// A long recording on a cold transcriber. Past it the line goes out without words.
 export const transcriber_timeout_ms = 60_000
 const told_tries_max = 6
 const told_rest_ms = 500
@@ -42,7 +32,6 @@ const extensions: Record<string, string> = {
 
 export type Ear = (line: string) => Promise<string>
 
-// Whether the named program can be run: a file this user may execute.
 export function transcriber_usable(file: string): boolean {
   assert(typeof file === 'string', 'a transcriber is named by its path')
 
@@ -54,7 +43,6 @@ export function transcriber_usable(file: string): boolean {
   }
 }
 
-// Turns the recording in a file into words, or null when nothing usable was heard.
 export type Hearer = (file: string) => Promise<string | null>
 
 const words_of = (printed: string) => {
@@ -62,39 +50,27 @@ const words_of = (printed: string) => {
   return words !== '' && request_text_valid(words) ? words : null
 }
 
-// Each recording is staged in a folder of its own, to be taken away once the words are. A
-// listener killed while one is staged never comes back to take it away, and a person's voice
-// rests in the temporary folder until the computer tidies it one day.
 const staged_prefixes = ['board-ear-', 'board-early-', 'board-take-']
-// The process that staged the folder, in every name since this sweep: it is still being heard.
 const staged_pid = /-([1-9]\d{0,7})-[A-Za-z0-9]{6}$/
-// Folders named before that say nothing of who staged them; sound is heard within the hour.
 const staged_young_ms = 60 * 60_000
 const staged_wall_base_ms = Date.now() - performance.now()
 const staged_wall_ms = () =>
   Math.min(Date.now(), Math.floor(staged_wall_base_ms + performance.now()))
 
-// Whether a recording in the folder is still being heard: by the process its name holds, or,
-// of a folder named before it held one, for as long as a recording could still take to be heard.
 function staged_held(directory: string, name: string): boolean {
   const found = staged_pid.exec(name)
   if (found !== null) return process_alive(Number(found[1]))
 
   const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
-  // Taken away already, or left by a listener from before the name held its process's number.
   return stat !== undefined && staged_wall_ms() - stat.mtimeMs < staged_young_ms
 }
 
-// Another user of this computer owns their folders as much as this one owns these: a real
-// folder this user writes to is taken away, and a link to elsewhere is never followed.
 function staged_own(directory: string): boolean {
   const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
   const uid = process.getuid?.()
   return stat !== undefined && stat.isDirectory() && (uid === undefined || stat.uid === uid)
 }
 
-// Takes away the recordings an ended listener left staged, before this listener stages one of
-// its own. It never holds up the listener over a folder it cannot take away.
 export function staged_sweep(): void {
   let names: string[]
 
@@ -113,13 +89,10 @@ export function staged_sweep(): void {
         fs.rmSync(directory, { recursive: true, force: true })
       }
     } catch {
-      // Another listener is in it or the file system refuses: a later sweep takes it.
     }
   }
 }
 
-// The folder one recording is staged in, named with this process's id so a later sweep can
-// tell sound still being heard from what a killed listener left behind.
 export function staged_open(prefix: string): string {
   staged_sweep()
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-${process.pid}-`))
@@ -149,7 +122,6 @@ function owner_grant(owner: EarOwner, id: string): { grant: Grant; close: () => 
   }
 }
 
-// A transcriber run afresh for each recording, with the recording's path as its argument.
 export function hearer_each(program: string, owner: EarOwner): Hearer {
   assert(path.isAbsolute(program), 'the transcriber is named whole')
   return (file) => transcribed(program, file, owner)
@@ -267,8 +239,6 @@ function staying_open(
   if (worker_ref === null) first.done(null)
 }
 
-// A transcriber that stays: started on first recording and shed after a quiet stretch, so idle
-// agents keep no relay processes alive while an active conversation still reuses one process.
 export function hearer_staying(
   program: string,
   owner: EarOwner,
@@ -387,7 +357,6 @@ export function ear_open(
   return async (line) => {
     const request = JSON.parse(line) as { id: string; state: string; voice?: Said }
 
-    // Sound recorded as sound is not speech: the agent is given it as it is.
     if (!request.voice || request.voice.raw === true) return line
 
     const receipt = request.state === 'queued'
@@ -411,7 +380,6 @@ export function ear_open(
 
       if (transcript === null) return `${JSON.stringify({ ...request, state })}\n`
 
-      // The words are kept with the request: the person reads them under their recording.
       const kept = await told(request.id, state, transcript)
       if (kept.kind === 'conflict' && state === 'received') {
         const working = await told(request.id, 'working', transcript)
@@ -431,21 +399,14 @@ export function ear_open(
 
 type Said = { type: string; early?: unknown; raw?: unknown }
 
-// A recording heard as it was made is named for its draft, so the ear finds what it heard of
-// it then and hears only the rest.
 function said_name(voice: Said | undefined): string {
   const early = voice?.early
   return typeof early === 'string' && voice_early_pattern.test(early) ? `voice-${early}` : 'said'
 }
 
-// The board holds a question for a few seconds; one that cannot be asked is asked again
-// after this long, and one that does not know of early sound, seldom.
 const early_retry_ms = 1000
 const early_unknown_ms = 30_000
 
-// Hands the ear each voice message as it is recorded, grown since it last heard it, for as
-// long as the listener is connected. What the ear makes of it is not used here: it keeps it,
-// and the message, once sent, is heard in a moment. It ends when `signal` does.
 export async function voice_early_hear(
   binding: Binding,
   port: number,

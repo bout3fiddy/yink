@@ -1,6 +1,3 @@
-// The chat's edge drawn slowly over a long thread read from its middle, with a drawing behind
-// it: the line read stays where it was on every frame (thread_resize.ts). Given FINCH_OUT, the
-// drag is filmed there too.
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from './journey'
@@ -31,7 +28,6 @@ test('the line read holds still while the chat edge is drawn', async ({
     const size = { width: 1180, height: 820 }
     await ipad.setViewportSize(size)
 
-    // A drawing that fills the canvas, so what the edge uncovers can be seen being drawn.
     const scene = bound('scene')
     const adds = []
     for (let row = 0; row < 6; row += 1) {
@@ -66,7 +62,6 @@ test('the line read holds still while the chat edge is drawn', async ({
     await chat_open(page)
     if (out) await page.waitForTimeout(1500)
 
-    // Read from the middle: the second answer's list at the top of the thread.
     const thread = page.locator('.chat__scroll')
     await thread.evaluate((element) => {
       const target = [...element.querySelectorAll('.chat-text li')].find((li) =>
@@ -77,7 +72,6 @@ test('the line read holds still while the chat edge is drawn', async ({
     })
     if (out) await page.waitForTimeout(1200)
 
-    // Where the line read is, each frame, from the top of the thread.
     await page.evaluate(() => {
       const element = document.querySelector<HTMLElement>('.chat__scroll')!
       const target = [...element.querySelectorAll('.chat-text li')].find((li) =>

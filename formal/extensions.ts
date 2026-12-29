@@ -4,8 +4,6 @@ import {
   switched_parse, type Feature,
 } from '../src/shared/features'
 
-// Exhaust every explicit on/off combination and every registered entry point.
-// A feature is on only when it and all it is built on are switched on.
 const stands_on = {} as Record<Feature, Feature[]>
 for (const name of feature_names) {
   const chain: Feature[] = [name]

@@ -1,6 +1,3 @@
-// What the canvas's live widgets share: a row's cells, what a row does when pressed, and the two
-// ways a press reaches a widget.
-
 import {
   useEffect, useRef,
   type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject,
@@ -9,7 +6,6 @@ import { getPointerInfo, setPointerCapture, useEditor, type Editor } from 'tldra
 import type { SqlRow, SqlValue } from '../shared/data_feed'
 import type { DataFeedStore } from './data_feed'
 
-// A control that takes the whole press: the board under it does not pan.
 export function keep_click(editor: Editor) {
   const handle = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === 'pen') return
@@ -49,9 +45,6 @@ export function row_act(store: DataFeedStore, row: SqlRow): void {
   else if (patch) store.patch(patch)
 }
 
-// A large mark leaves drags to the board, so a finger can still pan from it, and hears only the
-// taps the board gives back (`finger_board.ts`). Where the board does not take the press, as with
-// a tool held, the press comes here itself and is told from a drag by how far it went.
 export const board_tap = 'yink-board-tap'
 export type BoardTap = { readonly x: number; readonly y: number }
 

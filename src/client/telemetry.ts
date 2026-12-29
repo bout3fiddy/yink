@@ -1,13 +1,3 @@
-// What the person presses, and where, told to their own Mac alone (shared/telemetry.ts) so an
-// agent can find where the app is in their way. On for everyone, by the person's word
-// (2026-12-16), and never behind a flag. A record names a control by what the code calls it: its
-// accessible name before any colon, or a short word of a kind that only ever holds the app's
-// own words. Nothing typed, said, drawn or written in a message is read: a field is named by its
-// label alone, never its value, and the canvas is no control.
-//
-// Records wait in a bounded buffer, the oldest going first, and go every few seconds while the
-// page is in sight, in batches the Mac bounds again. A page refused by the Mac stops telling it.
-
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
 import {
@@ -26,7 +16,6 @@ import { page_write, reply_unused } from './page_generation'
 export const telemetry_buffer_records_max = 500
 const send_every_ms = 5000
 
-// Under the time a journey counts a request as holding a connection (tests/guards.ts).
 const send_wait_ms = 500
 const rest_ms_max = 120_000
 const screen_look_ms = 2000
@@ -35,7 +24,6 @@ const name_words_max = 6
 
 export { device_kind }
 
-// What a control says of itself, read from the page, so naming it can be checked apart from one.
 export type ControlFacts = {
   readonly tap: string | null
   readonly aria: string | null
@@ -48,7 +36,6 @@ export type ControlFacts = {
   readonly classes: string
 }
 
-// The kinds of button whose words are always the app's own: a name or a title is never one.
 const kinds_worded = new Set([
   'main', 'firm', 'action', 'quiet', 'danger', 'pill', 'pill-quiet', 'stop', 'stop-edged',
   'play-edged', 'day', 'date', 'word',
@@ -105,8 +92,6 @@ const known_names = new Set([
   'Workflows', 'Yes', 'Yes to all', 'Your name',
 ])
 
-// A name as kept: before any colon, which is where a label goes on to quote the person's words
-// ("Done: <title>"), its numbers as #, and a few words at most.
 export function control_name(said: string): string {
   const before = said.split(/:\s/)[0] ?? ''
   const short = before.replace(/\d+/g, '#').split(/\s+/).filter(Boolean).slice(0, name_words_max)
@@ -127,7 +112,6 @@ export function control_named(facts: ControlFacts): { name: string; kind: string
   return { name: control_name(said), kind: telemetry_word(kind), comp: telemetry_word(comp) }
 }
 
-// The records waiting to go, the oldest dropped past the cap and counted.
 export class TelemetryBuffer {
   records: TelemetryRecord[] = []
   dropped = 0
@@ -141,7 +125,6 @@ export class TelemetryBuffer {
     this.trim()
   }
 
-  // The next batch, the oldest first, within a batch's records and bytes; taken out of the buffer.
   take(): { records: TelemetryRecord[]; dropped: number; body: string } | null {
     if (this.records.length === 0 && this.dropped === 0) return null
 
@@ -162,23 +145,19 @@ export class TelemetryBuffer {
     return { records, dropped: this.dropped, body }
   }
 
-  // A batch the Mac took: its count of dropped records is told.
   sent(dropped: number): void {
     this.dropped = Math.max(0, this.dropped - dropped)
   }
 
-  // A batch that did not go waits again, ahead of what came since, within the cap.
   returned(records: readonly TelemetryRecord[]): void {
     this.records = [...records, ...this.records]
     this.trim()
   }
 
-  // What waits, as kept in the browser while the page is out of sight.
   kept(): string {
     return JSON.stringify({ records: this.records, dropped: this.dropped })
   }
 
-  // What an earlier page kept: its records, those of the right shape, and its count of dropped.
   restored(text: string, now_ms: number): void {
     let value: unknown
 
@@ -226,7 +205,6 @@ const control_selector = [
 function facts_of(control: Element): ControlFacts {
   const typed = control.matches('input:not([type=checkbox]):not([type=radio]), textarea') ||
     (control instanceof HTMLElement && control.isContentEditable)
-  // Only a control's own text, and none of a field's: what is typed is never read.
   const text = typed ? '' : (control.textContent ?? '').trim().slice(0, 200)
   return {
     tap: control.getAttribute('data-tap'),
@@ -243,7 +221,6 @@ function facts_of(control: Element): ControlFacts {
 
 type Where = { scr: string; sheet: string | null; board: string | null }
 
-// Where the page is: the address says the place and the board, the page its tab and its sheet.
 export function where_now(page: Document, at: Location): Where {
   const parsed = board_page_parse(at.pathname)
   const board = parsed?.id ?? null
@@ -325,8 +302,6 @@ function screen_look(told: Telling, away = false): void {
   record(told, { ev: 'screen', from, ms })
 }
 
-// A batch never holds one of the page's few connections for long: one the Mac does not answer
-// at once is given up, and taken again later, waiting longer each time it is not.
 async function send(told: Telling): Promise<void> {
   if (told.sending || told.refused || performance.now() < told.rest_until_ms) return
 
@@ -360,16 +335,12 @@ async function send(told: Telling): Promise<void> {
   }
 }
 
-// A touch tap whose browser click never came, completed by touch_wake.ts: marked so the
-// telemetry record notes it without double-counting.
 const recovered_controls = new WeakMap<Element, string>()
 
 export function telemetry_tap_mark(control: Element, from = 'recovered'): void {
   recovered_controls.set(control, from)
 }
 
-// This device's storage is full: what it refused, and what takes the most of it, by the app's own
-// names for them.
 export function telemetry_storage(name: string, most: string, chars: number): boolean {
   if (telling === null) return false
 
@@ -378,7 +349,6 @@ export function telemetry_storage(name: string, most: string, chars: number): bo
   return true
 }
 
-// Records a touch tap that did not become a click (e.g. cancelled, inert, or hit-test drift).
 export function telemetry_tap_miss(from: string, element: Element | null): void {
   if (telling === null || element === null) return
 
@@ -445,10 +415,6 @@ export function telemetry_install(page: Document): void {
   }, send_every_ms)
 }
 
-// A page out of sight sends nothing: a request it starts then may hold one of the few
-// connections a board has while it is away, or be cut off as the phone puts it to sleep. What
-// waits is kept in this browser instead, under this page's own name, and the next page to open
-// sends it; this one takes its own back as it is seen again.
 const kept_prefix = 'yink.telemetry.'
 
 function kept_write(told: Telling, hidden: boolean): void {
@@ -457,7 +423,6 @@ function kept_write(told: Telling, hidden: boolean): void {
     if (!hidden) localStorage.removeItem(key)
     else localStorage.setItem(key, told.buffer.kept())
   } catch {
-    // Storage that is full or forbidden keeps nothing: the records wait in the page alone.
   }
 }
 
@@ -471,12 +436,9 @@ function kept_read(buffer: TelemetryBuffer): void {
       if (text !== null) buffer.restored(text, Date.now())
     }
   } catch {
-    // Storage that cannot be read has nothing for this page.
   }
 }
 
-// How long Home took to show its data: cold boot from 0 only when the tab opened on Home;
-// in-app navigations from a board or project measure from when Home mounted (`opened_ms`).
 export function home_load_timing(
   started_on_home: boolean,
   home_told: boolean,
@@ -487,8 +449,6 @@ export function home_load_timing(
   return { name: first ? 'first' : 'again', ms: first ? now_ms : Math.max(0, now_ms - opened_ms) }
 }
 
-// Home has shown its data: when this tab opened directly on Home, the first time counts from
-// page boot; otherwise (in-app navigation from a board or project) it counts from `opened_ms`.
 export function telemetry_home_shown(opened_ms: number): void {
   const told = telling
 

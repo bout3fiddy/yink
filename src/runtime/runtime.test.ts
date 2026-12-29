@@ -1,6 +1,3 @@
-// What Node runs in place of Bun must give what Bun gives: the same checksum on every saved
-// board, the same type for every file of the page, the same agents from agents.toml.
-
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'

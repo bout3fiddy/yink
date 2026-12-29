@@ -1,6 +1,3 @@
-// Some people have their devices in a private network of their own, Tailscale. The code to pair a
-// device with then leads there, where that is sure to lead to the board and to nobody else.
-
 import { header_board_stage } from '../../../shared/whiteboard'
 import { pick, prng_fork, prng_named } from '../../outside/chance'
 import { Meetings } from '../../outside/meetings'
@@ -17,7 +14,6 @@ import { boards_list } from '../boards'
 
 const tailnets = new WeakMap<World, Tailnet>()
 const away_ms_max = 30 * 60_000
-// What Yink learnt of it a moment ago it may still say.
 const learnt_ms = 4000
 
 const tailnet_changes: Step = {
@@ -41,7 +37,6 @@ function again(world: World): void {
   world.network.changed()
 }
 
-// Another person's device that was let into the private network, as in a company's.
 const others = new WeakMap<World, Browser>()
 const other_looks: Step = {
   name: 'somebody else in the private network looks', weight: 1,
@@ -71,7 +66,6 @@ const other_looks: Step = {
   },
 }
 
-// The code on the screen of the computer leads to this board, by a way that is there.
 const leads_here: Check = async (world) => {
   const tailnet = tailnets.get(world)
   if (tailnet === undefined || !world.serving()) return
@@ -83,7 +77,6 @@ const leads_here: Check = async (world) => {
   if (typeof json?.url !== 'string') return
   const at = new URL(json.url)
   const { host } = world.mac
-  // On the internet it is anybody's to try.
   const open_to_all = at.hostname === tail_name && tailnet.front === 'internet'
   const known = [host.address, tailnet.address(host), ...host.names]
   if (!open_to_all && (known.includes(at.hostname) || world.roads !== null)) return
@@ -94,17 +87,14 @@ const leads_here: Check = async (world) => {
 export const tailnet_kit: Kit = {
   share: 0.25,
   setup: (world) => {
-    // A board with an address on the internet offers that one first.
     if (world.roads !== null) return
     const prng = prng_named(world.seed, 'tailnet')
     const front = pick<Front>(prng, ['none', 'none', 'private', 'internet'])
     const tailnet = new Tailnet(world.network, world.mac, prng, front, port, () => world.quiet)
     tailnets.set(world, tailnet)
-    // A page at an https address meets its computer straight away, here too.
     const meetings = front === 'none' ? null : new Meetings(world.network, prng_fork(prng, 'met'))
     meetings?.routers.set('home', { address: '81.2.69.142', six: null, ports: 'kept',
       ways: new Map() })
-    // The person's own devices are all in it.
     world.on_device = (browser) => {
       if (browser.person === world.you) tailnet.join(browser.computer.host)
       if (meetings === null) return

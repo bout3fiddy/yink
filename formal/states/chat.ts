@@ -1,6 +1,4 @@
-// Chat, drafts and review. See README.md for the event and state conventions.
 export const chat = {
-  // Shared first chat read
   C01: {
     source: 'src/client/chat_delivery.ts',
     initial: 'empty',
@@ -11,7 +9,6 @@ export const chat = {
       retired: { read: 'shared' },
     },
   },
-  // Chat refresh loop
   C02: {
     source: 'src/client/chat_state.ts',
     initial: 'empty',
@@ -23,7 +20,6 @@ export const chat = {
       ended: {},
     },
   },
-  // Conversation selection after joining
   C03: {
     source: 'src/client/chat_state.ts',
     initial: 'unset',
@@ -33,7 +29,6 @@ export const chat = {
       waiting: { same_roster: 'waiting', added: 'selected', timeout: 'selected' },
     },
   },
-  // Agent picker and start feedback
   C04: {
     source: 'src/client/chat_agents.tsx',
     initial: 'closed',
@@ -44,7 +39,6 @@ export const chat = {
       joining: { listed: 'closed', refused: 'choosing' },
     },
   },
-  // Composer lifetime
   C05: {
     source: 'src/client/composer_slots.ts',
     initial: 'absent',
@@ -56,7 +50,6 @@ export const chat = {
       unreadable: { edit: 'unreadable', unwatch: 'absent' },
     },
   },
-  // Draft storage pressure
   C06: {
     source: 'src/client/chat_delivery.ts',
     initial: 'dirty',
@@ -69,7 +62,6 @@ export const chat = {
       removed: {},
     },
   },
-  // Board draft migration
   C07: {
     source: 'src/client/composer_slots.ts',
     initial: 'original',
@@ -81,7 +73,6 @@ export const chat = {
       duplicate: {},
     },
   },
-  // Addressed text and remote replacement
   C08: {
     source: 'src/client/chat_state.ts',
     initial: 'initial',
@@ -92,7 +83,6 @@ export const chat = {
       moved: { focus: 'eligible' },
     },
   },
-  // Outgoing submission
   C09: {
     source: 'src/client/chat_state.ts',
     initial: 'editing',
@@ -104,7 +94,6 @@ export const chat = {
       pending: { retry: 'locked', discard: 'editing' },
     },
   },
-  // Receipt and recovery
   C10: {
     source: 'src/client/chat_delivery.ts',
     initial: 'ready',
@@ -122,7 +111,6 @@ export const chat = {
       discarded: {},
     },
   },
-  // Send outside the field
   C11: {
     source: 'src/client/chat_state.ts',
     initial: 'draft',
@@ -134,7 +122,6 @@ export const chat = {
       refused: {},
     },
   },
-  // Message row continuity
   C12: {
     source: 'src/client/chat_thread.ts',
     initial: 'placeholder',
@@ -145,7 +132,6 @@ export const chat = {
       thread: { return: 'thread' },
     },
   },
-  // Read progress and unread counts
   C13: {
     source: 'src/client/chat_state.ts',
     initial: 'unread',
@@ -156,7 +142,6 @@ export const chat = {
       synced: { answer: 'unread' },
     },
   },
-  // Scroll and newest answer
   C14: {
     source: 'src/client/chat_pane.tsx',
     initial: 'following',
@@ -169,7 +154,6 @@ export const chat = {
       fresh: { bottom: 'following', swap: 'fresh' },
     },
   },
-  // Attachment acquisition
   C15: {
     source: 'src/client/chat_attachment.tsx',
     initial: 'closed',
@@ -182,7 +166,6 @@ export const chat = {
       attached: {},
     },
   },
-  // Chat film upload
   C16: {
     source: 'src/client/chat_film.ts',
     initial: 'idle',
@@ -200,7 +183,6 @@ export const chat = {
       attached: {},
     },
   },
-  // Answer sheet
   C17: {
     source: 'src/client/ask_sheet.tsx',
     initial: 'closed',
@@ -212,7 +194,6 @@ export const chat = {
       retargeting: { found: 'waiting', close: 'closed' },
     },
   },
-  // Optimistic review
   C18: {
     source: 'src/client/home_asks.ts',
     initial: 'server',
@@ -223,7 +204,6 @@ export const chat = {
       attention: { answer: 'server' },
     },
   },
-  // Canvas answer annotations
   C19: {
     source: 'src/client/agent_marks.ts',
     initial: 'visible',
@@ -233,7 +213,6 @@ export const chat = {
       hidden: { new_answer: 'visible' },
     },
   },
-  // Work status and Stop feedback
   C20: {
     source: 'src/client/chat_work.tsx',
     initial: 'active',
@@ -244,7 +223,6 @@ export const chat = {
       gone: {},
     },
   },
-  // Copying code from an answer
   C21: {
     source: 'src/client/chat_message.tsx',
     initial: 'ready',

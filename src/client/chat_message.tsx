@@ -1,9 +1,3 @@
-// The words of a chat message, set for reading. An agent's answer is read as light Markdown:
-// a lead, paragraphs, headings, lists with hanging markers, quotes, links and code. A
-// person's own message stays exactly as typed. In both, paths, file names, keys and names
-// from code are set in brick monospace, with places to break that add nothing to the copy.
-// Everything is rendered as React text: no message can become markup, run code, or fetch.
-
 import { answer_pinned } from '../shared/agent_marks'
 import { answer_yes, yes_repeats, type YesAsk } from '../shared/answer_yes'
 import {
@@ -46,17 +40,12 @@ const VisualBlock = lazy(() =>
   import('./visual_block').then((visual) => ({ default: visual.VisualBlock })),
 )
 
-// An answer that pins comments to shapes reads as its words, then the comments as the
-// numbered list they are on the canvas. One that links its places in its sentences reads as
-// its words alone, each place pressed where it is said. The questions it ends with stand after
-// it as `YesRows` gives them for this very answer, and elsewhere as a list to read.
 export function AnswerText({ text }: { text: string }) {
   const given = useContext(YesRows)
   const yes = useMemo(() => answer_yes(text), [text])
   const pinned = useMemo(() => answer_pinned(text), [text])
   const rows = yes !== null && given?.text === text ? given.rows : null
   const words = pinned?.lead ?? yes?.lead ?? text
-  // With nothing to press, a question asked in a sentence is read where it was said.
   const said = yes === null || rows !== null || yes_repeats(yes, text)
   const read = said ? words : `${words}\n\n${asks_listed(yes.asks)}`
   const blocks = useMemo(() => (read.trim() === '' ? [] : markup_blocks(read)), [read])
@@ -77,7 +66,6 @@ export function AnswerText({ text }: { text: string }) {
   )
 }
 
-// An answer's questions as they are pressed, given by the chat or sheet that can send them.
 export type YesRowsGiven = { readonly text: string; readonly rows: ReactNode }
 export const YesRows = createContext<YesRowsGiven | null>(null)
 
@@ -95,7 +83,6 @@ export function SlipText({ text }: { text: string }) {
 
   if (comments !== null) return <SlipComments comments={comments} />
 
-  // What was said while sketching reads as its phrases, each beside its strokes.
   if (take_named(text) !== null) return <TalkSlip text={text} />
 
   return (
@@ -107,9 +94,6 @@ export function SlipText({ text }: { text: string }) {
   )
 }
 
-// Comments pinned to shapes read as the numbered list they were on the canvas. The shapes'
-// ids are for the agent; the reader sees how many each comment is about, when more than one.
-// On a page with a canvas each comment is also its place: a press brings the view there.
 function SlipComments({ comments }: { comments: readonly ShapeComment[] }) {
   return (
     <ol className="chat__comments">
@@ -191,7 +175,6 @@ function BlockView({ block }: { block: Block }) {
   }
 }
 
-// A visual the agent composed. Switched off, or not one that reads, it is the code it was sent as.
 function Visual({ text }: { text: string }) {
   const features = use_features()
   const on = features?.chat_visuals === true
@@ -207,11 +190,8 @@ function Visual({ text }: { text: string }) {
   )
 }
 
-// A cell of few words keeps to one line; a longer one wraps, never to a sliver.
 const short_length_max = 16
 
-// A table in an answer: lines, not boxes. Wider than the thread, it swipes sideways by itself,
-// and then takes the keyboard focus, as code does.
 function TableBlock({ block }: { block: Extract<Block, { kind: 'table' }> }) {
   const { head, rows, align } = block
   assert(head.length === align.length, 'each column is aligned or not')
@@ -243,7 +223,6 @@ function TableBlock({ block }: { block: Extract<Block, { kind: 'table' }> }) {
   )
 }
 
-// The gutter is as wide as the widest marker, so wrapped lines align with the words.
 function ListView({ ordered, items }: { ordered: boolean; items: readonly ListItem[] }) {
   assert(items.length >= 1, 'a list has an item')
   const marker_length_max = Math.max(...items.map((item) => item.marker.length))
@@ -264,9 +243,6 @@ function ListView({ ordered, items }: { ordered: boolean; items: readonly ListIt
   )
 }
 
-// Code keeps its shape: it scrolls sideways in its own sheet, never the chat. Scrollable, it
-// takes the keyboard focus. A line cut at the well's inner edge says there is more. In the
-// well, at its top right beside the first line, one press copies the whole of it.
 function CodeBlock({ language, text }: { language: string | null; text: string }) {
   const tokens = useMemo(() => code_tokens(text, language), [text, language])
   const scroller = use_sideways_scroll<HTMLPreElement>()
@@ -290,15 +266,12 @@ function CodeBlock({ language, text }: { language: string | null; text: string }
   )
 }
 
-// Copies the code exactly as sent. It ticks while copied; where the clipboard refuses, the
-// code is selected instead, for the iPad's own Copy.
 function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement | null> }) {
   const [phase, change] = useState<'ready' | 'pending' | 'tick' | 'selected'>('ready')
   const copied = phase === 'tick'
   useEffect(() => {
     if (!copied) return
 
-    // The tick stays as long as any mark stays to be seen.
     const timer = window.setTimeout(() => change('ready'), motion_ms('linger'))
     return () => window.clearTimeout(timer)
   }, [copied])

@@ -1,9 +1,3 @@
-// The person's to-do list, across every project and inside each one, with an anti-flood gate
-// between agents and the list. A person's own items (added from Home, a project, or explicitly
-// asked of an agent in a turn) land in `open` and are counted on the tab; unasked agent ideas
-// land in `suggested`, capped at 1 per turn, 2 per board, and 6 across Home, deduplicated by
-// topic key, muted for 30 days when skipped, and cleared automatically after 7 days.
-
 import { time_real } from './time'
 import { assert } from './assert'
 import { member_label_valid } from './board_member'
@@ -27,12 +21,10 @@ export const todos_added_events_max = 1024
 export const todos_state_bytes_max = 512 * 1024
 export const todos_body_bytes_max = 8 * 1024
 
-// Format marks, default-ignorables, and blank glyphs alone carry no visible task title.
 const title_invisible_pattern =
   /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 const title_visible_pattern = /[\p{L}\p{N}\p{P}\p{S}]/u
 
-// Anti-flood bounds enforced by the server on every agent suggestion or turn-scoped add.
 export const todo_suggest_per_turn_max = 1
 export const todo_add_per_turn_max = 2
 export const todo_suggest_per_board_max = 2
@@ -378,7 +370,6 @@ function suggested_event_record(
   return next
 }
 
-// A topic belongs to its project, or to the individual board when it is loose.
 function same_scope(one: TodoItem, next: Pick<TodoItem, 'project' | 'board'>): boolean {
   assert(one.key !== null, 'only a named topic can repeat')
   return one.project === next.project && (one.project !== null || one.board === next.board)
@@ -387,8 +378,6 @@ function same_scope(one: TodoItem, next: Pick<TodoItem, 'project' | 'board'>): b
 const skip_scope_key = (project: string | null, board: string | null, key: string): string =>
   `${project ?? board ?? 'global'}:${key}`
 
-// Drops expired suggestions and expired skipped-key cool-offs. Pure; advances version only if
-// anything actually dropped.
 export function todos_prune_expired(
   state: TodoState,
   now_ms: number,
@@ -424,8 +413,6 @@ export function todos_prune_expired(
   return { state: next, changed: true }
 }
 
-// Removes old completed items when the list hits its bound so fresh work is never blocked by
-// ancient history.
 type Room =
   | { kind: 'full' }
   | { kind: 'ready' | 'reclaimed'; items: readonly TodoItem[] }
@@ -759,7 +746,6 @@ function suggest_slot_base(
   return state.items
 }
 
-// Agent suggestion: enforces all five anti-flood gates on the server.
 export function todos_suggest(
   current: TodoState,
   input: TodoSuggestInput,
@@ -1071,7 +1057,6 @@ export function todos_prune_board(
   return { state: next, changed: true }
 }
 
-// Open items ordered by urgency: earliest due date first, undated last, newest first on ties.
 export function todos_sort_open(items: readonly TodoItem[]): TodoItem[] {
   assert(Array.isArray(items), 'sort reads a list of items')
   const sorted = [...items].sort((a, b) => {

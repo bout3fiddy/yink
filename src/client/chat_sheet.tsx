@@ -1,12 +1,3 @@
-// On a narrow screen, as a phone's held upright, the chat is a sheet from the bottom, the long
-// side, as it comes from the right of a wide screen (`styles.css`). It opens pulled up, the whole
-// screen, and rests there or halfway, the canvas in sight above it. Its grip along the top follows
-// a finger up or down. Let go, the sheet goes to the nearer rest, or the way it was flung; pulled
-// far or fast enough below halfway, the chat is put away, as a pull on the wide chat's edge does
-// (`pull.ts`). Pressed, the grip takes the sheet to its other rest. Resting halfway, the sheet
-// also rises after a finger drawn up anywhere on it, as a sheet on the phone itself does: the
-// messages scroll once it is up, and a finger drawn down scrolls them at once.
-
 import {
   useEffect,
   useLayoutEffect,
@@ -18,26 +9,18 @@ import {
 import { assert } from '../shared/assert'
 import { pull_away, pull_fast_px_per_ms, pull_move, pull_start, type Pull } from './pull'
 
-// Narrow, and tall enough for a sheet, as `styles.css` has it.
 export const sheet_query = '(max-width: 720px) and (min-height: 481px)'
 
-// Where the sheet's top rests halfway, as a share of the board's height: `top: 46%` in
-// `styles.css`.
 export const sheet_half_top = 0.46
 
 export type SheetRest = 'half' | 'full'
 
-// Sent to the board to bring the sheet to its half rest, as a place pressed in it does.
 export const sheet_lower_event = 'yink-sheet-lower'
 
-// A finger that moves less than this is pressing the grip, not pulling it.
 const press_slop_px = 10
 
-// A finger still this long before it lifts has stopped: it flings nothing.
 const rest_ms = 50
 
-// Where a sheet goes, let go with its top `top` px down a board `height` px tall, at `speed`
-// px/ms (downward positive): to a rest, or away.
 export function sheet_after(top: number, height: number, speed: number): SheetRest | 'away' {
   assert(height > 0, 'a board has a height')
   assert(Number.isFinite(top) && Number.isFinite(speed), 'a pull is measured')
@@ -78,13 +61,11 @@ const board_of = (node: HTMLElement) => {
   return found
 }
 
-// The sheet back where its rest puts it, gliding there from wherever the finger left it.
 function settle(drawer: HTMLElement) {
   drawer.removeAttribute('data-pulling')
   drawer.style.removeProperty('top')
 }
 
-// A finger down at `y`: where the sheet and the finger were, to follow it from there.
 function drag_begin(drawer: HTMLElement, id: number, y: number, at_ms: number): Drag {
   const board = board_of(drawer).getBoundingClientRect()
   assert(board.height > 0, 'the board the sheet is on has a height')
@@ -98,11 +79,9 @@ function drag_begin(drawer: HTMLElement, id: number, y: number, at_ms: number): 
   }
 }
 
-// Where the sheet's top is under a finger at `y`, on the board.
 const drag_top = (drag: Drag, y: number) =>
   Math.max(0, Math.min(drag.height, drag.top + y - drag.y))
 
-// The sheet under a finger at `y`, following it.
 function drag_follow(drawer: HTMLElement, drag: Drag, y: number, at_ms: number) {
   drag.phase = 'dragging'
   drag.pull = pull_move(drag.pull, y, at_ms)
@@ -110,8 +89,6 @@ function drag_follow(drawer: HTMLElement, drag: Drag, y: number, at_ms: number) 
   drawer.style.top = `${drag_top(drag, y)}px`
 }
 
-// The finger lifted at `y`: where the sheet goes. Put away, it slides off downward from where
-// the finger left it; else it glides to its rest.
 function drag_end(drawer: HTMLElement, drag: Drag, y: number, at_ms: number) {
   assert(drag.phase === 'dragging', 'a sheet is let go once it has followed a finger')
   const still = at_ms - drag.pull.at_ms > rest_ms
@@ -122,16 +99,13 @@ function drag_end(drawer: HTMLElement, drag: Drag, y: number, at_ms: number) {
   return after
 }
 
-// A pointer the browser no longer tracks cannot be held; the drag goes on without.
 function hold(node: HTMLElement, id: number) {
   try {
     node.setPointerCapture(id)
   } catch {
-    // Nothing to hold.
   }
 }
 
-// Where a key on the grip takes the sheet, or null for a key that is not the grip's.
 function key_after(key: string, rest: SheetRest): SheetRest | 'away' | null {
   if (key === 'ArrowUp' || key === 'Home') return 'full'
 
@@ -144,7 +118,6 @@ function key_after(key: string, rest: SheetRest): SheetRest | 'away' | null {
   return null
 }
 
-// A finger on the grip: the sheet follows it, and goes to a rest or away when it lifts.
 function use_grip_drag(
   rest: SheetRest,
   go: Go,
@@ -173,7 +146,6 @@ function use_grip_drag(
     go(drag_end(drawer, start, event.clientY, event.timeStamp))
   }
 
-  // A finger whose lift never arrives is still gone: its press ends and the sheet settles.
   function reset(grip: HTMLDivElement | null) {
     if (drag.current === null || grip === null) return
     drag.current = null
@@ -206,9 +178,6 @@ function use_grip_drag(
   }
 }
 
-// Whether a finger `dx`, `dy` px from where it came down on the sheet raises it: drawn up more
-// than sideways. Null while it has not moved, to be told by its first move. Told at once, as
-// the browser starts to scroll under a finger whose first move it is not told to keep.
 export function sheet_raised_by(dx: number, dy: number): boolean | null {
   assert(Number.isFinite(dx) && Number.isFinite(dy), 'a finger is measured')
 
@@ -217,9 +186,6 @@ export function sheet_raised_by(dx: number, dy: number): boolean | null {
   return dy < 0 && -dy > Math.abs(dx)
 }
 
-// What a finger on the sheet's body leaves alone: the grip, which has its own; a sheet risen
-// over the chat, which has its own pull and scroll; and words being typed, which scroll and are
-// chosen under a finger.
 function body_owns(target: EventTarget | null) {
   if (!(target instanceof Element)) return false
 
@@ -231,8 +197,6 @@ function body_owns(target: EventTarget | null) {
 
 type BodyPress = { id: number; x: number; y: number; at_ms: number; drag: Drag | null }
 
-// What the body's finger reads as the sheet is used: where it rests, whether the grip has a
-// finger already, and what to do with the sheet once it is let go.
 type Sheet = {
   rest: () => SheetRest
   grip_held: () => boolean
@@ -240,10 +204,6 @@ type Sheet = {
   go: () => Go
 }
 
-// A finger on the body of a sheet resting halfway, anywhere but where `body_owns` says: drawn
-// up first, the sheet follows it from then as it follows the grip, and the browser is kept from
-// scrolling the messages under it. Drawn down or sideways first, it is the browser's. A raise
-// ends in no click on what it started on.
 class BodyFinger {
   private press: BodyPress | null = null
   private raised = false
@@ -292,14 +252,12 @@ class BodyFinger {
     this.end()
   }
 
-  // A capture the browser takes back ends only the finger it held, not another on the sheet.
   lost(event: globalThis.PointerEvent) {
     if (event.buttons !== 0 || this.press?.id !== event.pointerId) return
 
     this.end()
   }
 
-  // The browser scrolls under a finger whose first move it is not told to keep.
   touch_move(event: TouchEvent) {
     const touch = event.changedTouches[0]
 
@@ -316,7 +274,6 @@ class BodyFinger {
     event.stopPropagation()
   }
 
-  // No finger: a sheet it held settles at its rest.
   end() {
     const drag = this.press?.drag ?? null
     this.press = null
@@ -324,7 +281,6 @@ class BodyFinger {
     if (drag !== null) settle(this.drawer)
   }
 
-  // The drag of finger `id` at `x`, `y`, once its first move says it raises the sheet, or null.
   private decide(id: number, x: number, y: number): Drag | null {
     const press = this.press
 
@@ -347,7 +303,6 @@ class BodyFinger {
   }
 }
 
-// Listens for a finger on the body of the sheet `drawer`. Returns how to stop listening.
 function body_listen(drawer: HTMLElement, sheet: Sheet): () => void {
   const finger = new BodyFinger(drawer, sheet)
   const heard: [string, (event: never) => void, AddEventListenerOptions?][] = [
@@ -364,8 +319,6 @@ function body_listen(drawer: HTMLElement, sheet: Sheet): () => void {
     drawer.addEventListener(type, listener as EventListener, options)
   }
 
-  // A page losing focus, hidden or left takes a finger's lift with it, and a capture the browser
-  // takes back: no finger is held then, and the sheet settles wherever its rest puts it.
   const reset = () => {
     finger.end()
     sheet.grip_reset()
@@ -394,7 +347,6 @@ export function SheetEdge({ rest, rest_set, controls, close }: Props) {
   const go: Go = (after) => (after === 'away' ? close() : rest_set(after))
   const { dragging, reset, handlers } = use_grip_drag(rest, go, grip)
 
-  // What the body's listener reads as the sheet is used, the listener itself staying put.
   const now = useRef({ rest, dragging, reset, go })
   now.current = { rest, dragging, reset, go }
   useEffect(() => {
@@ -407,7 +359,6 @@ export function SheetEdge({ rest, rest_set, controls, close }: Props) {
     })
   }, [])
 
-  // A place pressed in the chat lowers the sheet halfway, the place in sight above it.
   useEffect(() => {
     assert(grip.current !== null, 'the grip is on screen')
     const board = board_of(grip.current)
@@ -416,7 +367,6 @@ export function SheetEdge({ rest, rest_set, controls, close }: Props) {
     return () => board.removeEventListener(sheet_lower_event, lower)
   }, [])
 
-  // The board says where the sheet rests, for the canvas above it to give up only that much.
   useLayoutEffect(() => {
     assert(grip.current !== null, 'the grip is on screen')
     const board = board_of(grip.current)

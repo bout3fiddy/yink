@@ -39,7 +39,6 @@ test('a screen change keeps all browser, benchmark and simulation jobs', () => {
 test('every local input of a non-browser integration stays on the full path', () => {
   const entryPoints = [
     'src/simulation/main.ts', 'src/simulation/gate.ts', 'src/simulation/simulation.test.ts',
-    // What the simulation packs besides the page, which it runs after every change of a screen.
     'src/cli/main.ts', 'src/server/picture_copy_thread.ts', 'src/relay/worker.ts',
     'src/names/worker.ts', 'src/relay/handshake_e2e.test.ts', 'src/dev/test_preload.ts',
   ]
@@ -133,12 +132,10 @@ test('main reuses verified Linux branch runs only for exact commit and base', ()
   expect(main_plan(sha, base, () => true, () => branch_full, () => false)).toEqual({
     scope: 'mac-only', branch_run: '42', reason: 'Linux jobs passed in branch run 42',
   })
-  // Different base, non-ancestor, or missing branch run fails closed to full.
   expect(main_plan(sha, '3'.repeat(40), () => true, () => branch_full, () => true).scope)
     .toBe('full')
   expect(main_plan(sha, base, () => false, () => branch_full, () => true).scope).toBe('full')
   expect(main_plan(sha, base, () => true, () => null, () => true).scope).toBe('full')
-  // A narrowed branch run additionally requires the previous main commit to be verified.
   const branch_unit = {
     ...branch_full,
     jobs: [
@@ -270,7 +267,6 @@ test('run_pool bounds concurrency and preserves order across chunks', async () =
 test('unit groups side by side draw ports from separate sets', () => {
   const groups = unit_groups([...quick_files, 'src/a.test.ts'])
   const lanes = groups.map((_, n) => unit_command(['./a.test.ts'], n).env.TEST_PARALLEL_INDEX)
-  // Sixteen sets: see board_port.
   expect(groups.length).toBeLessThanOrEqual(16)
   expect(new Set(lanes).size).toBe(groups.length)
 })

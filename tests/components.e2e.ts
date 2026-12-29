@@ -1,5 +1,3 @@
-// Small, isolated checks at the browser boundary. The full journeys in faults.e2e.ts
-// separately exercise the wire, recording, and a real restart.
 import { expect, test, type Locator, type Page } from './journey'
 import { titles } from './fixtures/component_data'
 import { component_bundle, mount } from './fixtures/component_mount'
@@ -11,7 +9,6 @@ test.beforeAll(async () => { files = await component_bundle() })
 test.afterAll(async () => { await files?.close() })
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]) })
 
-// A locator tap would scroll a clipped control into view. Test where it actually stands.
 async function target(button: Locator) {
   await expect(button).toBeEnabled()
   await expect(button).toBeInViewport({ ratio: 1 })
@@ -45,17 +42,14 @@ test('Home opens the pressed line when another moves under the finger', async ({
     const one = document.elementFromPoint(event.clientX, event.clientY)!
     one.dispatchEvent(new PointerEvent('pointerdown', event))
   }, down)
-  // An update from elsewhere removes the first line without moving the finger.
   await page.evaluate((title) => {
     (window as unknown as { checked_elsewhere: (title: string) => void }).checked_elsewhere(title)
   }, titles[0])
   await expect(line(page, titles[0])).toHaveCount(0)
-  // The lines move up to their places, and the next comes to rest under the finger.
   await settled(page)
   const below = page.getByRole('button', { name: /^Measure the tide/ })
   expect(await below.evaluate((one, p) => one.contains(document.elementFromPoint(p.x, p.y)),
     point)).toBe(true)
-  // WebKit can deliver the click to the element at lift, even if it wasn't at the press.
   await page.evaluate((event) => {
     const next = document.elementFromPoint(event.clientX, event.clientY)!
     next.dispatchEvent(new PointerEvent('pointerup', event))
@@ -64,8 +58,6 @@ test('Home opens the pressed line when another moves under the finger', async ({
   await expect(panel(page)).toBeVisible()
   await panel(page).getByRole('button', { name: 'Close' }).tap()
   await expect(panel(page)).toHaveCount(0)
-  // Read, the answers fold into the line of those opened. A plain tap after opens what it lands
-  // on, not the line pressed before.
   const opened = page.getByRole('button', { name: /you have opened/ })
   await press(page, opened)
   await expect(opened).toHaveAttribute('aria-expanded', 'true')
@@ -75,14 +67,12 @@ test('Home opens the pressed line when another moves under the finger', async ({
   await expect(page.getByRole('group', { name: titles[2], exact: true })).toBeVisible()
 })
 
-// Pulled past half and held still: what it lifts with is no flick, so the line springs home.
 test('Home keeps a line pulled halfway and held still before it lifts', async ({ page }) => {
   await mount(page, files, 'home')
   const { x, y } = await target(card(page))
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + 60, y)
-  // Past flick_rest_ms (80 ms): the lift is a stopped hand, not a flick.
   await page.waitForTimeout(200)
   await page.mouse.up()
   await expect
@@ -122,10 +112,7 @@ test('ending an agent keeps the newest answer clear of the carry bar', async ({ 
   await page.locator('.chat__switch').press('Shift+F10')
   const end = page.getByRole('button', { name: 'End Pip' })
   await expect(end).toBeVisible()
-  // On a phone the question rises from the foot: it is pressed once it stands.
   await settled(page)
-  // Read the layout at the instant React removes the composer. The intermediate
-  // space can clamp scrollTop, without a resize once the replacement goes in.
   const positions = await page.locator('.chat__composer').evaluateHandle((one) => {
     const thread = document.querySelector('.chat__scroll')!
     const top = { before: thread.scrollTop, during: -1 }

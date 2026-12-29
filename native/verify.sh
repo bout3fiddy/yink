@@ -1,5 +1,4 @@
 #!/bin/sh
-# On demand. One entry point for the cross-language checks that do not belong on every push.
 set -eu
 cd "$(dirname "$0")/.."
 : "${TLA_JAR:?Set TLA_JAR to an absolute path to tla2tools.jar}"

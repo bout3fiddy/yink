@@ -78,7 +78,6 @@ test.describe('global chats dropdown across projects', () => {
         await pad.reload()
         await chat_open(pad)
 
-        // Open global Chats dropdown and see Alder (awake) and Cedar (sleeping) across projects.
         await pad.locator('[aria-controls="chat-rooms"]').click()
         const rooms = pad.locator('.chat__rooms')
         await expect(rooms).toBeVisible()
@@ -90,13 +89,11 @@ test.describe('global chats dropdown across projects', () => {
           rooms.locator('.chat__room').filter({ hasText: 'Cedar' }).locator('.chat__disc'),
         ).toHaveAttribute('data-agent-status', 'sleeping')
 
-        // Filter across projects and switch to Alder without leaving Board UX/UI Design.
         await rooms.getByRole('searchbox', { name: 'Find a chat or board' }).fill('arch')
         await rooms.locator('.chat__room').filter({ hasText: 'Alder' }).click()
         await expect(pad).toHaveURL(new RegExp(`/s/${ux}$`))
         await expect(pad.locator('.chat__origin-link')).toContainText('Architecture in Symbiote')
 
-        // Send a message while still viewing Board UX/UI Design: host receives viewing_board silently.
         await pad.getByRole('textbox', { name: 'Message to agent' }).fill('Compare with this sketch.')
         await pad.getByRole('button', { name: 'Send', exact: true }).click()
         await expect
@@ -108,7 +105,6 @@ test.describe('global chats dropdown across projects', () => {
           })
           .toEqual({ b: ux, n: 'Board UX/UI Design' })
 
-        // Tapping the board origin link jumps the canvas straight to Architecture in Symbiote.
         await pad.locator('.chat__origin-link').click()
         await expect(pad).toHaveURL(new RegExp(`/s/${arch_sym}$`))
         await expect(pad.locator('.chat__origin-link')).toHaveCount(0)
@@ -121,7 +117,6 @@ test.describe('global chats dropdown across projects', () => {
     })
   })
 
-  // The list of boards stands beside the chat on Home. It went on marking an answer read there.
   test('an answer read in the chat beside Home is read in the list of boards', async ({
     browser,
   }) => {
@@ -162,7 +157,6 @@ test.describe('global chats dropdown across projects', () => {
           await expect(origin.filter({ hasText: 'Elsewhere' })).toHaveCount(there ? 1 : 0)
         }
 
-        // Read once, so what comes next is news here.
         await turn(row, true)
         await turn(here, false)
         const key = '01a2a8e0-1702-7b5b-b579-085405f9c182'
@@ -215,7 +209,6 @@ test.describe('global chats dropdown across projects', () => {
             await expect(rooms).toHaveCount(0)
           }
 
-          // Read once, so what comes next is news here.
           await turn(true)
           await turn(false)
 
@@ -234,7 +227,6 @@ test.describe('global chats dropdown across projects', () => {
           const wide = await width()
           expect(Number(wide)).not.toBe(440)
 
-          // Every change to the page, watched for a drawer gone, or a chat with nothing to say.
           await pad.evaluate(() => {
             const drawer = document.querySelector('.drawer')
             const seen: string[] = []

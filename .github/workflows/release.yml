@@ -1,19 +1,3 @@
-# Pack the page (dist/), the CLI, picture worker and native helpers (lib/), and ear (tools/).
-# Source checkouts can use the same release binaries. No Rust toolchain on an installed board.
-#
-# Every push to main publishes its app as a pack (src/relay/app_publish.ts) in the release "app",
-# which no install takes: a handshake server (src/relay/handshake_app.ts) serves a Mac's pages from the pack of the
-# build that Mac runs, and only from one of ours. Packs of main a month old are let go of, unless
-# a numbered release holds them (src/relay/app_forget.ts). No run waits on another, so none is
-# skipped: each publishes only its own pack.
-#
-# A numbered release is made by a tag of its version, v<package.json version>, on a commit of main:
-# it holds yink.tar.gz and its app's pack, and is the latest, which
-# https://yink.app/install downloads. To release: bump "version" in package.json on main,
-# then `git tag v<version> && git push origin v<version>`.
-#
-# The token that writes releases reaches only the steps that publish: the build, its packages and
-# its tests run without it, and the actions are pinned to the commits that were read.
 name: Release
 
 on:
@@ -22,14 +6,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# It writes releases, and reads the gate's runs to refuse a commit the gate did not pass.
 permissions:
   contents: write
   actions: read
 
 jobs:
-  # No native work on app-only publishes. Dispatch on a branch exercises the package
-  # without publishing. Compile from locked sources, without a shared compiler cache.
   native:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     permissions:
@@ -43,11 +24,11 @@ jobs:
             target: linux-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - run: sh native/build.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-${{ matrix.target }}
           path: lib/native/${{ matrix.target }}/yink-*
@@ -61,20 +42,19 @@ jobs:
         (needs.native.result == 'skipped' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.3.5
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
       - run: bun run build --logLevel warn
       - run: bun run build:cli
-      # The oldest Node an install takes serves a board live, and Bun opens what it saved.
       - run: bun test src/runtime/node.test.ts
       - name: Include this run's binaries
         if: needs.native.result == 'success'
@@ -102,7 +82,6 @@ jobs:
       - name: Pack the app
         id: app
         run: bun src/relay/app_publish.ts dist out >>"$GITHUB_OUTPUT"
-      # Only main and numbered releases publish: a run on any other branch builds and tests.
       - name: Publish the app for handshake servers
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
@@ -128,18 +107,14 @@ jobs:
             { echo "The tag $GITHUB_REF_NAME is not v$version, package.json's."; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
             { echo "The tag $GITHUB_REF_NAME is not on main."; exit 1; }
-          # Only what the whole gate passed is released (.github/workflows/gate.yml).
           run=$(gh run list --workflow gate.yml --commit "$GITHUB_SHA" --branch main --event push \
             --limit 1 --json databaseId --jq '.[0].databaseId')
           [[ "$run" =~ ^[0-9]+$ ]] || { echo "No main push gate for $GITHUB_SHA"; exit 1; }
           gh run view "$run" --json headSha,headBranch,event,status,conclusion,jobs |
             env -u GH_TOKEN bun src/dev/gate_changes.ts "$GITHUB_SHA"
-          # The notes are the tag's own words, which `bun run release` writes. A checkout
-          # keeps a tag's commit and not its words, so the tag is asked for again.
           git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag --list --format='%(contents)' "$GITHUB_REF_NAME" >out/notes.md
           [ -s out/notes.md ] || echo 'What https://yink.app/install installs.' >out/notes.md
-          # The installer shipped before the rename, and a return to a release, ask for the old name.
           cp yink.tar.gz tldraw-sync.tar.gz
           gh release create "$GITHUB_REF_NAME" yink.tar.gz tldraw-sync.tar.gz \
             "out/app-${{ steps.app.outputs.id }}.pack" --title "Yink $version" --latest \

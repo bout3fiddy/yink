@@ -1,6 +1,3 @@
-// The real server on a real port, with a real sync client. This covers what the simulator
-// cannot: the HTTP edge, where every input is untrusted.
-
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -33,7 +30,6 @@ beforeAll(async () => {
   fs.mkdirSync(path.join(directory, 'assets'))
   fs.writeFileSync(path.join(directory, 'assets', 'app.js'), 'export {}')
 
-  // As the build leaves it: a script with its two compressed copies beside it.
   const script = Buffer.from(packed_script)
   fs.writeFileSync(path.join(directory, 'assets', 'packed.js'), script)
   fs.writeFileSync(path.join(directory, 'assets', 'packed.js.br'), zlib.brotliCompressSync(script))
@@ -98,7 +94,6 @@ test('a built script is sent compressed to a browser that reads it, plain to oth
   expect(sizes.plain).toBe(plain_bytes)
   expect(sizes.br! < sizes.gzip! && sizes.gzip! < plain_bytes / 10).toBe(true)
 
-  // What the board serves is what it held when it started: a build made since changes nothing.
   for (const name of ['packed.js', 'packed.js.br', 'packed.js.gz']) {
     fs.rmSync(path.join(directory, 'assets', name))
   }
@@ -108,7 +103,6 @@ test('a built script is sent compressed to a browser that reads it, plain to oth
   expect(kept.status).toBe(200)
   expect(await kept.text()).toBe(packed_script)
 
-  // A file with no compressed copy is sent as it is, whatever the browser reads.
   const bare = await fetch(`${origin}/assets/app.js`, { headers: { 'accept-encoding': 'br' } })
   expect(bare.headers.get('content-encoding')).toBeNull()
   expect(await bare.text()).toBe('export {}')
@@ -131,16 +125,13 @@ test('a drawn shape reaches the board, and the image follows the document', asyn
   const shapes = (await (await fetch(`${origin}/api/drawing.json`)).json()) as Array<{ id: string }>
   expect(shapes.map((shape) => shape.id)).toEqual(['shape:test'])
 
-  // No stage is connected, so nothing can render the new shape: the fetch fails at once.
   const stale = await fetch(`${origin}/api/drawing.png`)
   expect(stale.status).toBe(503)
   expect(await stale.text()).toContain('presentation page is not open')
 
-  // An image of some other document is stored but never served.
   expect((await put('0000000000000000', png)).status).toBe(204)
   expect((await fetch(`${origin}/api/drawing.png`)).status).toBe(503)
 
-  // An image of this document is served byte for byte.
   expect((await put(board.document_state().hash, png)).status).toBe(204)
   const fresh = await fetch(`${origin}/api/drawing.png`)
   expect(fresh.status).toBe(200)
@@ -685,7 +676,6 @@ test('an agent bound to one board may not write a picture on another board', asy
     })
     expect(stored.status).toBe(403)
 
-    // A page of the person's own machine keeps writing the same board.
     const local = await fetch(image, { method: 'PUT', body: png as Uint8Array<ArrayBuffer> })
     expect(local.status).toBe(204)
   } finally {

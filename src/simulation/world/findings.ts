@@ -1,5 +1,3 @@
-// What a run found wrong. Two findings with one key are the same one seen twice.
-
 export type Finding = {
   readonly check: string
   readonly key: string
@@ -7,7 +5,6 @@ export type Finding = {
   detail: string
   readonly at_ms: number
   readonly step: number
-  // What it comes of, when that was found and told before (known.ts).
   known: string | null
 }
 
@@ -17,7 +14,6 @@ const detail_chars_max = 4000
 export class Findings {
   readonly list: Finding[] = []
 
-  // What is kept of it, or null when it was found before.
   add(finding: Finding): Finding | null {
     if (this.list.some((one) => one.key === finding.key)) return null
     if (this.list.length >= findings_max) return null
@@ -27,7 +23,6 @@ export class Findings {
   }
 }
 
-// What of a message tells one kind of failure from another: no numbers, ids or marks.
 export function key_of(text: string): string {
   return text.split('\n')[0]!.replace(/zq[0-9a-z]{8}/g, '…').replace(/[0-9a-f]{12,}/g, '…')
     .replace(/\d+/g, '#').slice(0, 160)

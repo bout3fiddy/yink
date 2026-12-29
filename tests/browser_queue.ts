@@ -1,13 +1,7 @@
-// One browser run at a time on a computer. Agents share it, and two runs at once starve each
-// other: journeys time out that would have passed, and get run again to find out. A run waits
-// here for the one before it, and says whom it waits for. GitHub's machines each hold one run,
-// so there is no queue there.
-
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// One place for every run on the computer, whatever temporary directory each agent was given.
 const queue_root = fs.existsSync('/tmp') ? '/tmp' : os.tmpdir()
 const queue_path = path.join(queue_root, 'tldraw-sync-browser-queue')
 const owner_path = path.join(queue_path, 'owner')
@@ -17,15 +11,11 @@ const wait_ms_max = 45 * 60_000
 
 type Owner = { pid: number; cwd: string }
 
-// Playwright removes the output directory *before* global setup takes the
-// queue. A second run here could delete a live trace while waiting its turn.
 export function browser_output(cwd: string, pid: number, owner: Owner | null) {
   if (owner?.cwd === cwd && owner.pid !== pid) return 'test-results/queued-' + pid
   return 'test-results'
 }
 
-// The config runs again in the workers, after this process has taken the queue.
-// Keep the original choice. CI has one run per machine.
 export function journey_output() {
   if (process.env.CI) return 'test-results'
   if (process.env.TEST_WORKER_INDEX === undefined) {
@@ -56,7 +46,6 @@ function process_lives(pid: number): boolean {
   }
 }
 
-// Making a directory either happens or fails, whoever else tries at the same moment.
 function queue_take(): boolean {
   try {
     fs.mkdirSync(queue_path)
@@ -68,8 +57,6 @@ function queue_take(): boolean {
   return true
 }
 
-// A run that died without leaving is let go of: its process is gone, or it never wrote who it
-// was and the directory has stood longer than a write takes.
 function queue_free_if_left(): void {
   const owner = owner_read()
   if (owner !== null) {
@@ -80,7 +67,6 @@ function queue_free_if_left(): void {
     const age_ms = Date.now() - fs.statSync(queue_path).mtimeMs
     if (age_ms > 10_000) fs.rmSync(queue_path, { recursive: true, force: true })
   } catch {
-    // Gone already: the next take decides.
   }
 }
 

@@ -29,7 +29,6 @@ test('only bounded display values survive the frame boundary', () => {
   }
 })
 
-// Capture a worker reply even after terminate, just as a queued task might arrive.
 function with_frame(check: (page: ReturnType<typeof page_make>) => void) {
   const prior = ['window', 'Worker'].map((key) => ({
     key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key),

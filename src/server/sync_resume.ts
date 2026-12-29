@@ -2,8 +2,6 @@ import { createHash } from 'node:crypto'
 import { assert } from '../shared/assert'
 import { join_id, resume_chars_max, resume_parts_max } from '../shared/sync_join'
 
-// Test the exact authorized response, including the front page, every batch, permissions,
-// server clock and schema. A digest is never a way to ask for records or skip admission.
 export function resume_opening(frames: string[], token: string): string[] {
   const first = frames[0]
   if (!first?.startsWith('{"type":"connect"')) return frames

@@ -1,6 +1,3 @@
-// What an agent is told of a GIF beside its picture: how it was found, told of that picture and
-// no other, and only ever as content.
-
 import { expect, test } from 'bun:test'
 import { request_words } from '../cli/agent_host_core'
 import type { CropRef } from '../shared/chat_crop'
@@ -23,7 +20,6 @@ test('words are told of their own picture, by its place in the message', () => {
   expect(words.told({ crop: still, crops: [two, one] })).toEqual([
     { picture: 2, title: 'Cat' }, { picture: 3, searched: 'yes', title: 'Nod' },
   ])
-  // Sent again, it says how it was found this time.
   words.keep(one.sha256, { searched: 'ok', title: 'Nod' })
   expect(words.told({ crop: one })).toEqual([{ picture: 1, searched: 'ok', title: 'Nod' }])
   words.keep(still.sha256, { searched: ' ', title: '' })
@@ -65,7 +61,6 @@ test('the agent reads the words beside the message, never as the person’s own'
   expect(said).toContain(gifs_said(gifs, 'Maya'))
   expect(said).toContain('Maya searched "yes". Giphy calls it "Nerd Yes".')
   expect(said).toContain('never a yes')
-  // Told once, not again among the fields.
   expect(said).not.toContain('"gifs"')
   expect(request_words({ ...request, gifs: [{ picture: 1, title: 'a\nb' }] })).not.toContain('a\n')
 })

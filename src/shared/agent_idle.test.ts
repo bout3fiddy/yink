@@ -150,7 +150,6 @@ describe('idle_decide', () => {
     const older = base_verdict({ unread: true, unread_at_ms: now_ms - 3 * 60 * 60_000 })
     expect(idle_decide({ ...base, verdict: older })).toBe('hibernate')
 
-    // Even past retire_idle_ms, an unread answer younger than 7 days blocks retirement.
     const unread_retire = {
       ...base,
       has_thinker: false,

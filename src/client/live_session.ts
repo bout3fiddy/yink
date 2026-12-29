@@ -1,5 +1,3 @@
-// The board keeps only the source and optional example data. The document, its form
-// values, and the decision to play it belong to one device and one revision.
 import { atom, type Editor, type TLGeoShape, type TLShapeId } from 'tldraw'
 import { scene_record_bytes_max } from '../shared/constants'
 import { shape_is_guest } from '../shared/multiplayer'
@@ -17,7 +15,6 @@ const bytes = new TextEncoder()
 export function source_fits(source: string) {
   if (source.length > live_source_bytes_max) return false
   if (bytes.encode(source).length > live_source_bytes_max) return false
-  // Leave room for escaped control characters, metadata and local data in a scene record.
   return bytes.encode(JSON.stringify(source)).length <= scene_record_bytes_max - 24 * 1024
 }
 
@@ -76,7 +73,6 @@ export class LiveSession {
     this.state.set({ runs: new Map(), focus: null })
   }
 
-  // Runs end at the edit itself. Waiting for render could miss a quick delete and Undo.
   listen(editor: Editor) {
     const effects = editor.sideEffects
     const page = effects.registerAfterChangeHandler('instance', (a, b) => {
@@ -113,7 +109,6 @@ export function same_file(file: Source, other: unknown) {
     JSON.stringify(now.data) === JSON.stringify(file.data)
 }
 
-// Check the revision again after a file picker, text input or a deferred callback.
 export function current_file(editor: Editor, id: TLShapeId, file: Source): TLGeoShape | null {
   const shape = editor.getShape(id)
   if (shape?.type !== 'geo' || shape_is_guest(shape) || editor.isShapeOrAncestorLocked(shape)) {

@@ -1,11 +1,3 @@
-// The stage's code for a Mac whose name is nearly as long as a name may be: 62 letters, a
-// hosted Mac's. Its code has 41 squares a side where a short name's has 37, each 3.5 pixels of the
-// screen, and the journeys' reader (scan, whiteboard_board.ts) lost about half of them: every
-// journey that opens its board from the stage's code failed there now and then on such a Mac.
-// The codes here are fixed, and without the fix the reader loses some of them on any computer.
-//
-// Run: bun run build && npx playwright test tests/pairing_long_name.e2e.ts
-
 import { expect, test } from './journey'
 import { pairing_device, pairing_option } from '../src/server/pairing'
 import { board_linked, scan } from './whiteboard_board'

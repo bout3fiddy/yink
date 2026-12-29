@@ -1,12 +1,3 @@
-// The list of boards, down the left edge, like the conversations of a chat app: a new board at
-// the top, then every board, the one on screen marked. It stays out of the way of the canvas.
-// Closed, it is one small button in the corner; open, it lies over the board until a board is
-// chosen, the canvas is touched or it is pulled away to the left, and it slides away as it
-// came. On a wide screen it can be pinned open beside the board.
-//
-// Every board is a real link, so a board opens in a tab or window of its own with the usual
-// modifier click, and two boards can be watched side by side.
-
 import {
   useCallback,
   useContext,
@@ -91,18 +82,13 @@ type ShellProps = {
   sessions: SessionsState
   active: string | null
 
-  // The name of the board on screen, shown beside the button for the list, after the name of
-  // its project when it is in one.
   title: string | null
   project: BoardProject | null
 
-  // The project the list stands in, or null at the top. See `use_stand`.
   stand: string | null
   onStand: (id: string | null) => void
   onChoose: (id: string) => void
 
-  // What fills the screen: a board, or the pen's Home, Settings or a project's page, and going
-  // to one of those.
   screen: Screen
   onScreen: (to: HomePlace) => void
   children: ReactNode
@@ -111,14 +97,8 @@ type ShellProps = {
 const rail_id = 'board-rail'
 const wide_query = '(min-width: 1200px)'
 
-// Home and Settings are pages of words, not a canvas: the list stands beside them on an iPad
-// held either way, until it is folded away; a button at the page's top left brings it back.
-// A phone opens it over Home, from that same button.
 const roomy_query = '(min-width: 760px)'
 
-// Where the list is: beside the board or page, lying over it, or put away. Home and Settings
-// have no canvas to give way to: the list stands beside them on a wide screen, unless `folded`.
-// On a narrow one it lies over Home when Home's button opens it, as over a board.
 function use_rail_place(
   screen: Screen,
   { pinned, folded }: { pinned: boolean; folded: boolean },
@@ -129,10 +109,8 @@ function use_rail_place(
   const roomy = use_media(roomy_query)
   const apart = screen !== 'board'
   const narrow = apart && !roomy
-  // A list with no board yet is how the first is made, so it cannot stay folded.
   const docked = apart ? roomy && (empty || !folded) : wide && pinned
 
-  // With no board yet, the list stands open to make the first, but over a page of its own.
   const mode = docked ? 'docked' : open ? 'open' : 'closed'
   const layout = empty && !narrow ? 'standing' : mode
   const shown = layout !== 'closed'
@@ -140,9 +118,6 @@ function use_rail_place(
   return { wide, apart, narrow, docked, mode, shown, over }
 }
 
-// The list lying over a page is put away when the screen goes elsewhere. A phone with no board
-// yet opens it over the page, to make the first:
-// nothing else on Home can be done. Closed, it stays so.
 function use_rail_open(screen: Screen, none: boolean, open_set: (open: boolean) => void) {
   useEffect(() => open_set(false), [screen, open_set])
   useEffect(() => {
@@ -150,9 +125,6 @@ function use_rail_open(screen: Screen, none: boolean, open_set: (open: boolean) 
   }, [none, open_set])
 }
 
-// The list beside Home, a project's page or Settings, folded away or brought back by hand and
-// kept so on this device, apart from whether it is pinned beside a board. The page glides to
-// its new room only then (`by_hand`): turned to from a board, it stands where it will stay.
 function use_rail_fold(role: Role, screen: Screen) {
   const [folded, folded_set] = use_stored_flag(`tldraw-sync.rail-folded.${role}`)
   const [hand, hand_set] = useState<Screen | null>(null)
@@ -164,8 +136,6 @@ function use_rail_fold(role: Role, screen: Screen) {
   return { folded, fold, by_hand: hand === screen }
 }
 
-// Where the list is and what moves it: opened, put away, pinned. Beside a page, opening it and
-// putting it away fold it; elsewhere it lies over the screen, and put away, it is unpinned.
 function use_shell_rail(role: Role, screen: Screen, empty: boolean) {
   const [pinned, pinned_set] = use_stored_flag(`tldraw-sync.rail.${role}`)
   const [open, open_set] = useState(false)
@@ -193,7 +163,6 @@ export function SessionShell(props: ShellProps) {
   const [menu, menu_set] = useState<readonly BoardMenuItem[]>([])
   const [slot, slot_set] = useState<HTMLElement | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-  // Only the computer can say there is none: a list this device kept may be from before the first.
   const empty = sessions.answered && sessions.list?.length === 0
   const list = use_shell_rail(role, screen, empty)
   const { apart, narrow, docked, shown, over, open_set, onOpen, folding } = list
@@ -258,15 +227,12 @@ export function SessionShell(props: ShellProps) {
   return <UpdateWaiting.Provider value={waits}>{shell}</UpdateWaiting.Provider>
 }
 
-// The shade under a list that lies over the page: a press on it puts the list away.
 function RailScrim({ onClose, leaving }: { onClose: () => void; leaving: object }) {
   return <div className="rail-scrim" onPointerDown={onClose} {...leaving} />
 }
 
 type KnownProps = { sessions: SessionsState; active: string | null; children: ReactNode }
 
-// What every page knows of the boards' agents from the list: who is there on each board and
-// on the one on screen, and the names each board's agents are drawn by.
 function AgentsKnown({ sessions, active, children }: KnownProps) {
   return (
     <BoardAgents.Provider value={sessions.presence}>
@@ -279,8 +245,6 @@ function AgentsKnown({ sessions, active, children }: KnownProps) {
   )
 }
 
-// What the shell does when the list is closed by hand, and when a board or a place is chosen
-// from it: in the drawer, choosing hands the screen straight back.
 function use_shell_moves(
   { onChoose, onScreen, onStand }: Pick<ShellProps, 'onChoose' | 'onScreen' | 'onStand'>,
   open_set: (open: boolean) => void,
@@ -320,8 +284,6 @@ function use_shell_moves(
     [onScreen, open_set, fold],
   )
 
-  // A place the pen's row goes to: a project's page stands the list in it, as its name in the
-  // list does.
   const place = useCallback(
     (to: HomePlace) => {
       const within = place_project(to)
@@ -349,8 +311,6 @@ type HeadlineProps = {
 
 type HeadRowProps = HeadlineProps & { shown: boolean; slot: (node: HTMLElement | null) => void }
 
-// The top left: the headline while the list of boards is not shown, and the slot beside it for
-// a control of the drawing on show, which folds with the pen's row.
 function HeadRow({ shown, slot, ...head }: HeadRowProps) {
   return (
     <div className="headline" data-folded={strip_folds_here(head.role) && !head.strip.open}>
@@ -360,8 +320,6 @@ function HeadRow({ shown, slot, ...head }: HeadRowProps) {
   )
 }
 
-// The button for the list, and the name of the board on screen. The pen's folds into Menu, and
-// opens with Home and its project's page beside the list: see top_strip.ts.
 function Headline(props: HeadlineProps) {
   const { role, waiting, toggle, title, project, strip, onOpen, onPlace } = props
   if (strip_folds_here(role)) {
@@ -400,7 +358,6 @@ function Headline(props: HeadlineProps) {
   )
 }
 
-// The board's name, after the name of its project when it is in one.
 function Title({ name, project }: { name: string; project: string | null }) {
   return (
     <h1 className="title__name">
@@ -411,7 +368,6 @@ function Title({ name, project }: { name: string; project: string | null }) {
 }
 
 type RailProps = {
-  // The list itself, and what it carries while it leaves.
   node: RefObject<HTMLElement>
   leaving: object
   places: boolean
@@ -425,11 +381,8 @@ type RailProps = {
   wide: boolean
   screen: Screen
 
-  // Lying over the board or page, rather than beside it or standing alone: put away by a
-  // press beside it, Escape, or a pull to the left.
   over: boolean
 
-  // Brought back by hand beside a page: the button that did it is gone, so the list has focus.
   unfolded: boolean
   menu: readonly BoardMenuItem[]
   onMenu: () => void
@@ -448,10 +401,8 @@ function Rail(props: RailProps) {
   const apart = screen !== 'board'
   use_rail_focus(rail, props.shown && (!docked || empty || props.unfolded), empty)
 
-  // What the list carries while it leaves, and while it lies over the page to be put away.
   const carried = { ...props.leaving, ...use_rail_away(rail, over, props.onClose) }
 
-  // A board or project held above the list, to go up a level from where it stands.
   const [rising, rising_set] = useState(false)
 
   return (
@@ -508,8 +459,6 @@ function Rail(props: RailProps) {
 
 type Fixed = 'home' | 'settings'
 
-// The place under the boards: how this computer is set up, and Update over it when there is one.
-// A dot on Settings says a newer release waits for the Mac.
 type PlacesProps = { screen: Screen; onGo: (to: Fixed) => void }
 
 function PlacesUnder({ screen, onGo }: PlacesProps) {
@@ -529,8 +478,6 @@ const places_said = {
   settings: { name: 'Settings', path: path_settings, icon: icon_settings },
 }
 
-// Home, above the boards, and Settings, under them: each a row as a board's is, and
-// a real link, so any opens in a tab of its own.
 function PlaceRow({ to, here, waits = false, onGo }: PlaceProps) {
   return (
     <a
@@ -557,8 +504,6 @@ function PlaceRow({ to, here, waits = false, onGo }: PlaceProps) {
 
 type EmptyProps = { creating: boolean; onCreate: () => void; onClose: (() => void) | null }
 
-// A list with no board yet: its name, and the press that makes the first. Opened over a page,
-// it closes as any list over a page does.
 function RailEmpty({ creating, onCreate, onClose }: EmptyProps) {
   return (
     <>
@@ -582,9 +527,6 @@ function RailEmpty({ creating, onCreate, onClose }: EmptyProps) {
   )
 }
 
-// Opened as a drawer, the list takes the focus, on the board shown, and Escape gives it back.
-// Lying over the board, the list is put away by Escape, or pulled away to the left with a
-// finger, unless the finger has lifted a board to move it. What the list itself carries for it.
 function use_rail_away(rail: RefObject<HTMLElement>, over: boolean, close: () => void) {
   const closing = useRef(close)
   closing.current = close
@@ -619,8 +561,6 @@ function use_rail_focus(rail: RefObject<HTMLElement>, focus: boolean, empty: boo
 const not_made = (name: string | null) =>
   `${name === null ? 'The board' : `“${name}”`} was not made: the computer did not answer.`
 
-// Making a board, in a project or in none, and making a project where the list stands: what is
-// in hand, and what went wrong with the last one.
 function use_making(
   sessions: SessionsState,
   stand: string | null,
@@ -628,7 +568,6 @@ function use_making(
 ) {
   const [task, change] = useState<Creation>({ kind: 'idle' })
   const [problem, problem_set] = useState<string | null>(null)
-  // How many boards and projects were made here: a field gives way at once to what it named.
   const [made, made_set] = useState(0)
   const naming = task.kind === 'project'
   const board_naming = task.kind === 'board' ? task : null
@@ -654,7 +593,6 @@ function use_making(
     onChoose(id)
   }
 
-  // The field stays, with the name in it, until the project takes its place.
   const name_project = async (name: string | null) => {
     if (!naming || creating) return
     if (name === null) return change({ kind: 'idle' })
@@ -674,7 +612,6 @@ function use_making(
     if (!creating) change({ kind: 'board', phase: 'naming', project })
   }
 
-  // Return on an empty field makes a board. Escape or leaving it empty does not.
   const onBoardNamed = (name: string | null, unnamed: boolean) => {
     if (board_naming === null || creating) return
     if (name === null && !unnamed) return change({ kind: 'idle' })
@@ -695,19 +632,14 @@ type Creation =
   | { kind: 'project'; phase: 'naming' | 'creating' }
   | { kind: 'board'; phase: 'naming' | 'creating'; project: string | null }
 
-// Where a new board's name is typed: the project it will be in, or null for none.
 type BoardNaming = { project: string | null }
 
 type HeaderProps = {
   docked: boolean
 
-  // Whether the list can be kept open beside the board. Beside Home or Settings it stands
-  // until it is closed.
   wide: boolean
   creating: boolean
 
-  // The projects, and the one the list stands in, and whether something held above the list
-  // would go up from it.
   projects: readonly BoardProject[]
   stand: string | null
   rising: boolean
@@ -718,8 +650,6 @@ type HeaderProps = {
   onClose: () => void
 }
 
-// Pinning is offered only where there is room to keep the list beside the board. Standing in
-// a project, the list is named for it, and the arrow before the name goes up one level.
 function RailHeader(props: HeaderProps) {
   const { docked, wide, projects, stand, rising, onStand, onPin, onClose } = props
   const stood = projects.find((one) => one.id === stand) ?? null
@@ -785,8 +715,6 @@ function RailHeader(props: HeaderProps) {
 
 type AddProps = HeaderProps & { trigger: RefObject<HTMLButtonElement>; onDone: () => void }
 
-// What the plus makes: a board, where the list stands, or a project there. One press for the
-// two, so the header holds one button for making and not a row and a button.
 function AddMenu({ creating, trigger, onBoard, onProject, onDone }: AddProps) {
   const menu = useRef<HTMLDivElement>(null)
   use_menu_focus(menu, true)
@@ -840,19 +768,15 @@ type ListProps = {
   menu: readonly BoardMenuItem[]
   creating: boolean
 
-  // Whether a new project is being named: its field stands where the project will.
   naming: boolean
   onNamed: (name: string | null) => void
 
-  // Where a new board is being named, if one is: its field stands where the board will.
   board_naming: BoardNaming | null
   onBoardNamed: (name: string | null, unnamed: boolean) => void
 
-  // How many boards and projects were made here, each taking its field's place at once.
   made: number
   onStand: (id: string | null) => void
 
-  // A project's name touched opens its page, on the pen; the stage has no such pages.
   onProject: ((id: string) => void) | null
   onMenu: () => void
   onChoose: (id: string) => void
@@ -861,16 +785,9 @@ type ListProps = {
   onRising: (rising: boolean) => void
 }
 
-// Each project under its heading, with the projects inside it under theirs, then the boards in
-// none. Standing in a project, the list is only what is in it: its projects, then its boards.
-// A new project is named at the top, where it will stand. While a board or project is held, the
-// list shows it where it would go if let go now. One row's menu is open at most.
 function RailList(props: ListProps) {
   const { sessions, active, stand } = props
 
-  // A heading the person folded or unfolded stays as they left it for this visit. Otherwise
-  // the project holding the board on screen is open, and so is one with nothing in it yet, and
-  // standing in a project, so are the projects directly in it: they are what the person went to.
   const [folds, folds_set] = useState<Readonly<Record<string, boolean>>>({})
   const tally = use_tally(sessions, active)
   const listed: Filing = {
@@ -878,7 +795,6 @@ function RailList(props: ListProps) {
     loose: boards_loose(sessions.projects, sessions.list ?? [], sessions.arranged).map((b) => b.id),
   }
 
-  // Whether a project is open, as the list stands now, whatever is held.
   const opened = (project: BoardProject): boolean => {
     const within = boards_within(listed.projects, project.id)
     const empty = within.length === 0 && projects_in(listed.projects, project.id).length === 0
@@ -932,8 +848,6 @@ function RailList(props: ListProps) {
   )
 }
 
-// Gone into a project or back up, the list stands and its rows rise in, as a chat's words do
-// turning to another chat. Risen a level while a board is held, its rows glide there instead.
 function use_stand_turn(
   stand: string | null,
   dragging: boolean,
@@ -955,9 +869,6 @@ function use_stand_turn(
   )
 }
 
-// A name's field folds open where what it names will stand, and back as it is let go; once
-// that is made, it stands there in the field's place. The two fields can be side by side, so
-// each has its own key: under one, the list lost the project's field and it stayed open.
 function name_fields(props: ListProps) {
   const naming = (
     <Fold key={`project ${props.made}`} open={props.naming}>
@@ -974,8 +885,6 @@ function name_fields(props: ListProps) {
 
 type NamingProps = { onNamed: (name: string | null, unnamed: boolean) => void }
 
-// A new board's name, typed where the board will stand. Return on it empty makes the board
-// unnamed, shown by the name the field offers.
 function BoardNamingField({ onNamed }: NamingProps) {
   return (
     <div className="rail__naming">
@@ -990,7 +899,6 @@ function BoardNamingField({ onNamed }: NamingProps) {
   )
 }
 
-// A new project's name, typed where the project will stand: at the top of the projects.
 function ProjectNaming({ onNamed }: { onNamed: (name: string | null) => void }) {
   return (
     <div className="rail__naming">
@@ -1000,16 +908,12 @@ function ProjectNaming({ onNamed }: { onNamed: (name: string | null) => void }) 
 }
 
 type RowMenu = {
-  // Whether the menu of `held` is open, and opening or closing it. Closing one that is not
-  // open leaves the open one be.
   open(held: Held): boolean
   open_set(held: Held, open: boolean): void
 
-  // Opens the menu of `held`, closing any other, or with null closes it.
   set(held: Held | null): void
 }
 
-// The one row whose menu is open, if any.
 function use_row_menu(): RowMenu {
   const [shown, shown_set] = useState<Held | null>(null)
   const same = (one: Held | null, other: Held) => one?.kind === other.kind && one.id === other.id
@@ -1020,7 +924,6 @@ function use_row_menu(): RowMenu {
   }
 }
 
-// The list's own element, once on the page, and a board or project held in it, if any.
 function use_list_drag(
   props: ListProps,
   listed: Filing,
@@ -1048,7 +951,6 @@ type SectionParts = {
   props: ListProps
   list: readonly BoardSession[]
 
-  // The filing shown, with what is held where it would go, and the filing as it is listed.
   filing: Filing
   listed: Filing
   drag: Drag | null
@@ -1058,12 +960,9 @@ type SectionParts = {
   row(session: BoardSession): ReactNode
   menu: RowMenu
 
-  // A new board's field, where it is named in that project.
   board_field(project: string | null): ReactNode
 }
 
-// A project under its heading, with the projects and boards in it. A held project is shown
-// folded, and the held one in a folded project shows under its name, where it latched.
 function rail_section(parts: SectionParts) {
   const { props, list, filing, listed, drag, opened, fold, tally, row, menu, board_field } = parts
   const { projects } = filing
@@ -1117,8 +1016,6 @@ function rail_section(parts: SectionParts) {
   return section
 }
 
-// Keeps a board or project put in another place by hand: the page shows it there at once, and
-// the next list from the board has the last word.
 async function rail_place(props: ListProps, held: Held, from: Place, to: Place, next: Filing) {
   const kept =
     held.kind === 'board'
@@ -1131,12 +1028,10 @@ async function rail_place(props: ListProps, held: Held, from: Place, to: Place, 
 type RowsProps = {
   boards: readonly BoardSession[]
 
-  // Under a heading of its own, so set in from the rail's edge like a project's boards.
   headed?: boolean
   row(session: BoardSession): ReactNode
 }
 
-// One list of boards: a project's, or the boards in none.
 function BoardRows({ boards, headed, row }: RowsProps) {
   return (
     <ul className="rail__list" data-headed={headed}>
@@ -1145,7 +1040,6 @@ function BoardRows({ boards, headed, row }: RowsProps) {
   )
 }
 
-// What the list says while it has no boards to show: loading, not answered, or none yet.
 function RailStatus({ sessions }: { sessions: SessionsState }) {
   if (sessions.list !== null) return <p className="rail__problem">No boards yet.</p>
 
@@ -1157,9 +1051,6 @@ function RailStatus({ sessions }: { sessions: SessionsState }) {
   )
 }
 
-// What waits on a board, as this device knows it: answers unread and questions waiting. The
-// board on screen has its own count of answers on Chat, kept as they arrive, and none here; a
-// question waits there as anywhere. What another tab reads is read.
 function use_tally(sessions: SessionsState, active: string | null): (id: string) => Tally {
   const [, read_set] = useState(0)
   use_follow_reads_tick()
@@ -1183,7 +1074,6 @@ function use_tally(sessions: SessionsState, active: string | null): (id: string)
   }
 }
 
-// One board's row.
 function rail_row(
   props: ListProps,
   tally: (id: string) => Tally,
@@ -1221,16 +1111,13 @@ type ItemProps = {
   session: BoardSession
   active: boolean
 
-  // Held, to be put in another place.
   held: boolean
   tally: Tally
   working: boolean
 
-  // An agent is there, at work or waiting for words.
   listening: boolean
   sleeping: boolean
 
-  // The board on screen's own actions, and whether the row's menu is open.
   menu: readonly BoardMenuItem[]
   menu_open: boolean
   onMenuOpen: (open: boolean) => void
@@ -1261,8 +1148,6 @@ function RailItem(props: ItemProps) {
     })
   }
 
-  // Renamed, the row stands and only its name turns into the field: its menu folds away as
-  // it does on every other pick, and nothing under it moves.
   return (
     <li className="rail__item" {...(editing ? {} : marks)}>
       <BoardActions
@@ -1302,7 +1187,6 @@ function RailItem(props: ItemProps) {
 
 type LinkProps = ItemProps & { link: RefObject<HTMLAnchorElement> }
 
-// The board's name, as its link. Its menu is its second thing, asked for by hand: see rail_drag.
 function BoardLink(props: LinkProps) {
   const { session, active, tally, working, listening, link, onChoose } = props
   const href = board_draw_path(session.id)
@@ -1316,7 +1200,6 @@ function BoardLink(props: LinkProps) {
       aria-description="Hold for actions"
       aria-keyshortcuts="Shift+F10"
       onClick={(event) => {
-        // A plain click switches here; a modifier click opens the board in its own tab.
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
 
         if (event.altKey) return
@@ -1337,10 +1220,8 @@ function BoardLink(props: LinkProps) {
   )
 }
 
-// The board as it is named now, or the name that could not be kept.
 type Renamed = BoardSession | string | null
 
-// Enter or leaving the field saves; Escape, or a name left empty or unchanged, keeps the old.
 function RenameField({ session, onDone }: { session: BoardSession; onDone: (r: Renamed) => void }) {
   const [draft, draft_set] = useState(session.name ?? '')
   const finish = use_name_finish(async (save) => {
@@ -1382,7 +1263,6 @@ function RenameField({ session, onDone }: { session: BoardSession; onDone: (r: R
   )
 }
 
-// When an unnamed board was made, which is what tells unnamed boards apart.
 function created_text(created_at_ms: number): string {
   const created = new Date(created_at_ms)
   const today = new Date().toDateString() === created.toDateString()
@@ -1393,7 +1273,6 @@ function created_text(created_at_ms: number): string {
   return `${created.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`
 }
 
-// A choice this device remembers, like the view.
 function use_stored_flag(key: string): [boolean, (value: boolean) => void] {
   const [value, value_set] = useState(() => {
     try {
@@ -1409,7 +1288,6 @@ function use_stored_flag(key: string): [boolean, (value: boolean) => void] {
       try {
         window.localStorage.setItem(key, String(next))
       } catch {
-        // Private browsing may refuse storage; the choice still holds for this visit.
       }
     },
     [key],
@@ -1417,14 +1295,12 @@ function use_stored_flag(key: string): [boolean, (value: boolean) => void] {
   return [value, store]
 }
 
-// What waits unread behind the button for the list, over every other board.
 function use_waiting(sessions: SessionsState, active: string | null): number {
   const tally = use_tally(sessions, active)
   const answers = (id: string) => tally(id).marks.filter((kind) => kind === 'answer').length
   return (sessions.list ?? []).reduce((sum, board) => sum + answers(board.id), 0)
 }
 
-// Its count at the button's corner, so the person sees from any page that an answer waits.
 export function BoardsWaiting({ count }: { count: number }) {
   if (count === 0) return null
   return (

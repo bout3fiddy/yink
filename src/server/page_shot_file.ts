@@ -1,6 +1,3 @@
-// One optional file per board, written only on an orderly close. Home and sync
-// never wait for it on open. The board and page names live inside the checksum.
-// A read still goes through PageShots' live hash and PNG checks.
 import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { document_hash_pattern } from '../shared/constants'
@@ -13,8 +10,6 @@ import {
 export type Shot = { readonly hash: string; readonly bytes: Uint8Array }
 export type ShotFile = { disk: Pick<Disk, 'read' | 'write_atomic'>; session: string }
 
-// The board can regenerate its pictures after a damaged file or a full disk.
-// Programming errors and a simulated process crash still interrupt the operation.
 function optional(error: unknown) {
   if (error instanceof AssertionError) throw error
   if (error instanceof StorageError) return
@@ -69,7 +64,6 @@ export function shots_read({ disk, session }: ShotFile): ReadonlyMap<string, Sho
   const prefix = session + '\n'
   if (data.toString('latin1', 0, prefix.length) !== prefix) return empty
   const pictures = new Map<string, Shot>()
-  // A page id is at most 133 bytes, a hash 16, and the size six digits.
   for (let at = prefix.length; at < data.length;) {
     if (pictures.size >= page_shots_count_max) return empty
     const end = data.subarray(at, at + 160).indexOf(10)

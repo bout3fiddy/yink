@@ -1,4 +1,3 @@
-// Reuse the Mac's pairing control in the same corner as chat.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { board_query } from '../shared/board_session'
 import { header_board_stage } from '../shared/whiteboard'
@@ -12,11 +11,6 @@ type Pairing = { url: string; modules: string[] }
 
 const pair_sheet_id = 'stage-pair'
 
-// Opening this board on an iPad: one instrument at the top right, beside Chat. Pressed, it
-// shows the board's draw link as a QR on a sheet under it; pressed again, Close, or Escape puts
-// the sheet away, and it goes back into the button as it came. The QR is the plain link:
-// scanning it grants nothing a typed link does not. The sheet says what to do with the code and
-// never spells the address out.
 export function BoardPair({ session }: { session: string }) {
   const [open, open_set] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -105,7 +99,6 @@ function PairSheet({ session, onClose }: { session: string; onClose: () => void 
   )
 }
 
-// The QR opens Home and pairs the new device.
 function use_pairing(session: string): Pairing | null | undefined {
   const [pairing, pairing_set] = useState<Pairing | null>()
   useEffect(() => {

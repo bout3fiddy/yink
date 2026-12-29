@@ -1,8 +1,3 @@
-// Every field of every kind of request that was seen in the run, with a value of every class, one
-// after another while nothing else goes on. What is taken is looked at once, after all of them:
-// everybody can read it, and what is said in it is told as it was written. What is refused is
-// refused in words, and changes nothing.
-
 import { pick, shuffled } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { told } from '../../world/checks'
@@ -21,15 +16,11 @@ import { about_new, granted_lately, who_asked } from './things'
 const rule = 'a field takes what it can keep'
 const kind_tries_max = 2
 const kinds_max = 24
-// Alone, about things made anew, and about those with all that was done with them.
 const deeps = [null, 0, 1] as const
 const forms_max = 4
 const tries_max = 480
-// While others go on, each change is told to all of them.
 const busy_tries_max = 120
-// How many others are done just before, so that there are requests of many kinds.
 const others_first = 10
-// Lists are not to be filled: others put something there after this.
 const taken_max = 12
 const refused_max = 120
 const after_ms = 1000
@@ -37,12 +28,9 @@ const pause_ms = 250
 const rests_max = 5
 
 export type Kind = Asker & { readonly address: string
-  // Makes it anew, as often as one likes: each is taken.
   readonly anew: () => Promise<Recorded> }
 
-// Who may ask it, and from how far back it has to be made anew, so that it is taken.
 async function kind_taken(world: World, prng: Prng, asked: Recorded): Promise<Kind | null> {
-  // Not each of the person's devices may ask for all that the computer itself may.
   const own = asked.by.kind === 'you' && asked.headers.authorization === undefined
   for (const by of [who_asked(world, prng, asked), own ? page_asks(world.stage) : null]) {
     if (by === null) continue
@@ -58,7 +46,6 @@ async function kind_taken(world: World, prng: Prng, asked: Recorded): Promise<Ki
   return null
 }
 
-// Of each kind one that is taken when it comes anew.
 export async function kinds_taken(
   world: World, prng: Prng, fits: (asked: Recorded) => boolean = () => true,
 ): Promise<Kind[]> {
@@ -91,24 +78,19 @@ const each_max = ({ calm }: World, kinds: readonly Kind[]): number =>
 
 type Asked = { readonly kind: Kind; readonly what: string; readonly next: Recorded }
 
-// The board says that something is wrong with itself, and takes the same request as soon as it is
-// as it should be: then it was the request, and whoever made it is to be told.
 async function blamed_check(
   world: World, { kind, what, next }: Asked, answer: Answered,
 ): Promise<void> {
   if (!granted(await kind.asks(await kind.anew()))) return
   if (said(await kind.asks(next)) !== said(answer)) return
-  // While the disk fails now and then, one is taken and another is not, whatever it says.
   if (world.trouble.disk_full || world.trouble.damaged !== null) return
   world.finding(rule, `blames itself: ${kind.address} ${said(answer)}`,
     `Asked wrongly, ${kind.address} says that the board is not well (${said(answer)}).`,
     `${what}\n${answer.text.slice(0, 500)}\n${Buffer.from(next.body!).toString().slice(0, 900)}`)
 }
 
-// Whether it was taken. What is refused says why, in words.
 async function tried(world: World, { kind, what, next }: Asked): Promise<boolean> {
   const answer = await kind.asks(next)
-  // A program that asks more often than this has something wrong with it.
   await settled(world, pause_ms)
   if (granted(answer)) return true
   if (answer.status >= 500) await blamed_check(world, { kind, what, next }, answer)
@@ -124,16 +106,12 @@ async function tried(world: World, { kind, what, next }: Asked): Promise<boolean
   return false
 }
 
-// Words.
-
 type Written = { readonly mark: Mark; readonly given: string; readonly what: string }
 const word_kept = 'WORDS'
 
-// The request with something in the places of all words in it, or of one of them.
 async function worded(world: World, prng: Prng, kind: Kind, odd: string, one: boolean) {
   const next = await kind.anew()
   const json = json_of(next.body) as Holder
-  // What an altered request says under a name that nobody knows is told nowhere.
   const all = places(json).filter(({ holder, name }) => !name.endsWith('_') &&
     typeof holder[name] === 'string' && world.marks.in(holder[name]).length > 0)
   const some = one && all.length > 1 ? [pick(prng, all)] : all
@@ -167,7 +145,6 @@ async function words_tried(world: World, prng: Prng, kinds: readonly Kind[]): Pr
           taken.push(...given.map((words) => ({ ...words, what: `${kind.address} ${words.name}` })))
           break
         }
-        // Another of its words may be what is not taken.
         if (!more) break
       }
     }
@@ -183,14 +160,11 @@ function strings_in(value: unknown, found: string[] = []): string[] {
   return found
 }
 
-// Without what nobody sees, as whoever cleans a text leaves it.
 const seen_of = (text: string): string =>
   [...text].filter((one) => !is_unseen(one)).join('').replace(/\p{Cs}|\ufffd/gu, '')
 
 const cut = /…$/
 
-// What was taken is told whole somewhere, if it is told at all: whoever only shortens it for a
-// title leaves the whole elsewhere. It may be told line by line.
 function whole_check(world: World, taken: readonly Written[], strings: readonly string[]): void {
   const by_word = new Map<string, string[]>()
   let told_all = ''
@@ -201,7 +175,6 @@ function whole_check(world: World, taken: readonly Written[], strings: readonly 
     const all = by_word.get(word) ?? []
     const whole = seen_of(given)
     if (all.length === 0 || all.some((one) => seen_of(one).includes(whole))) continue
-    // A list that holds only the newest may have let go of the whole. This says that it is cut.
     if (all.every((one) => cut.test(one) && whole.startsWith(seen_of(one.replace(cut, ''))))) {
       continue
     }
@@ -226,13 +199,10 @@ const words_step: Step = {
     for (const kind of kinds) kind.ends()
     world.much_went_on = true
     await settled(world, after_ms)
-    // All that is told is looked at by itself as it is read.
     whole_check(world, taken, strings_in([...(await told(world)).values()]))
     world.note(`signs of every class in ${kinds.length} kinds of request: ${taken.length} taken`)
   },
 }
-
-// Values.
 
 type Turn = { readonly class: string; readonly turn: (place: Place) => void }
 
@@ -279,7 +249,6 @@ async function values_tried(world: World, prng: Prng, kinds: readonly Kind[]): P
   return refused
 }
 
-// Pages and agents go on from what was taken before. Whether nothing is another any more.
 async function at_rest(world: World): Promise<boolean> {
   let before = await told(world)
   for (let count = 0; count < rests_max; count += 1) {
@@ -291,8 +260,6 @@ async function at_rest(world: World): Promise<boolean> {
   return false
 }
 
-// All that was refused once more, in one go: nothing at all is another after it. What is taken now,
-// as things are not as they were, is left out.
 async function refusals_check(world: World, all: readonly Asked[]): Promise<void> {
   let left = [...all]
   for (let count = 0; count < 2; count += 1) {
@@ -317,7 +284,6 @@ const values_step: Step = {
     const kinds = await kinds_taken(world, prng)
     const refused = await values_tried(world, prng, kinds)
     world.much_went_on = true
-    // Otherwise others change things at the same time.
     if (world.calm) await refusals_check(world, shuffled(prng, refused).slice(0, refused_max))
     for (const kind of kinds) kind.ends()
     world.note(`values of every class in ${kinds.length} kinds of request: ${

@@ -1,6 +1,3 @@
-// Shared tab bar, tab state hook, and to-do list used by both Home (all projects) and each
-// Project page (one project and its child boards), keeping both screens consistent.
-
 import { useRef, useState } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
@@ -31,8 +28,6 @@ import './todo_view.css'
 
 export type PageTab = 'overview' | 'todo' | 'workflows'
 
-// The one sheet a page has open: an ask, a to-do or a workflow, or none. Opening one puts away
-// the one before, and so does a change of tab: no sheet ever stands under another.
 export type PageSheet =
   | { readonly kind: 'ask'; readonly ask: Ask }
   | { readonly kind: 'todo'; readonly id: string }
@@ -47,7 +42,6 @@ export type SheetState = {
 export type TodoPageState = {
   readonly enabled: boolean
 
-  // Whether the Workflows tab is there, behind its own flag, and whether any tab is.
   readonly workflows: boolean
   readonly tabs: boolean
   readonly tab: PageTab
@@ -63,7 +57,6 @@ export type TodoPageState = {
 const tab_key = (place: string) => `tldraw-sync.page.tab.${place}`
 const page_tabs: readonly PageTab[] = ['overview', 'todo', 'workflows']
 
-// The tab a page was left on, on this device, so the app opened again lands where it was.
 export function tab_stored(place: string): PageTab {
   try {
     const kept = window.localStorage.getItem(tab_key(place))
@@ -77,12 +70,9 @@ function tab_keep(place: string, tab: PageTab): void {
   try {
     window.localStorage.setItem(tab_key(place), tab)
   } catch {
-    // Without storage the tab lasts as long as the page.
   }
 }
 
-// A page's tabs and its to-dos, the to-do open being the page's one sheet. `place` names the
-// page whose tab is kept: Home, or a project.
 export function use_todo_page(
   enabled: boolean,
   filter: (items: readonly TodoItem[]) => readonly TodoItem[],
@@ -125,8 +115,6 @@ type TabsProps = {
   count: number
   onTab: (tab: PageTab) => void
 
-  // Whether To do is there; and the Workflows tab's count of active workflows, or null when
-  // it is not there.
   todo?: boolean
   workflows?: number | null
 }
@@ -409,8 +397,6 @@ type ViewProps = {
   onOpen: (item: TodoItem) => void
 }
 
-// The Mac out of reach, said where the list would be, with Retry: the to-dos' and the
-// workflows' alike.
 export function LaneOffline({
   title = 'Could not reach your Mac',
   said,
@@ -438,7 +424,6 @@ export function LaneOffline({
   )
 }
 
-// An empty list: a heading, and a line saying how what goes here comes.
 export function LaneEmpty({ title, line }: { title: string; line: string }) {
   return (
     <section className="todo__lane todo__empty" aria-label="Empty">
@@ -492,7 +477,6 @@ function partition_todos(items: readonly TodoItem[]) {
   return { open, suggested, done }
 }
 
-// Where each to-do stands: in its list, and its place there.
 function todos_order(items: readonly TodoItem[]): string {
   const { open, suggested, done } = partition_todos(items)
   return [open, suggested, done].map((some) => some.map((one) => one.id).join(' ')).join(' | ')
@@ -519,7 +503,6 @@ export function TodoView(props: ViewProps) {
   const [done_open, done_open_set] = useState(false)
   const [busy_id, busy_id_set] = useState<string | null>(null)
   const [dismissed, dismissed_set] = useState<ReadonlySet<string>>(new Set())
-  // Ticked, kept or skipped, a to-do goes from its place and the rest glide to theirs.
   const lane = useRef<HTMLDivElement>(null)
   const items = use_relisted(props.items, todos_order(props.items), lane)
 

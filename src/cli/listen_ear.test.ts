@@ -35,7 +35,6 @@ test('hearer_staying starts lazily, reuses while warm, sheds when idle, and rest
     expect(await hear(audio)).toBe('heard 2')
     expect(fs.readFileSync(starts, 'utf8')).toBe('started\n')
 
-    // Quiet longer than idle_ms sheds the child; the next recording starts a fresh one.
     await Bun.sleep(250)
     expect(await hear(audio)).toBe('heard 1')
     expect(fs.readFileSync(starts, 'utf8')).toBe('started\nstarted\n')

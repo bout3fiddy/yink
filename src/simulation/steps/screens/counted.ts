@@ -1,8 +1,3 @@
-// What a page counts and measures for the person’s own computer: which controls are pressed, how
-// long a thing took, what a microphone did. It names what Yink calls its things, and never holds
-// a word somebody wrote, said or gave a thing for a name. What the computer did not take is told
-// once more, and after a write that failed all goes on.
-
 import { telemetry_path } from '../../../shared/telemetry'
 import { pick } from '../../outside/chance'
 import type { Prng } from '../../prng'
@@ -15,8 +10,6 @@ import { yours } from '../boards'
 import { unmarked } from './conventions'
 import { page_calm, path_some, until } from './pages'
 
-// Addresses a page tells its counts and measures to, and the files they are kept in. Recordings
-// kept to learn from hold what was said, by the person's own switch.
 const is_counted = /\/(telemetry|report)$/
 const kept_in = /\/telemetry\/(?!voice\/)/
 const presses_max = 10
@@ -32,14 +25,12 @@ const parsed = (line: string): Fields => {
   }
 }
 
-// One finding for each kind of control whose name was told with somebody's words in it.
 function words_judged(world: World, text: string, where: string): void {
   const marks = world.marks.in(text)
   if (marks.length === 0) return
   const records = text.startsWith('{"records"') ? (parsed(text).records ?? []) as Fields[]
     : text.split('\n').map(parsed)
   for (const mark of marks) {
-    // A long text is known by a word in its middle or at its end too.
     const words = mark.long?.words ?? [mark.word]
     const holds = (told: string) => words.some((word) => told.includes(word))
     const one = records.find((each) => holds(JSON.stringify(each))) ?? {}
@@ -54,14 +45,12 @@ function words_judged(world: World, text: string, where: string): void {
   }
 }
 
-// What a page sends, seen as it leaves.
 export async function counted_sent(world: World, page: Page, request: Request): Promise<void> {
   const { pathname } = new URL(request.url)
   if (request.method === 'GET' || !is_counted.test(pathname)) return
   words_judged(world, await request.text(), `${pathname} from ${page.device.name}`)
 }
 
-// What is on the disk, whoever put it there.
 export const counted_check: Check = async (world) => {
   for (const { file, node } of world.mac.files.all()) {
     if (node.kind !== 'file' || !kept_in.test(file) || !file.startsWith(world.place.data)) continue
@@ -77,8 +66,6 @@ const faults: Readonly<Record<string, () => Promise<Response>>> = {
 }
 const records_in = (body: string): Fields[] => (parsed(body).records ?? []) as Fields[]
 
-// Things with names somebody gave are pressed while nothing of what is counted arrives. Then the
-// next tries bring each record, and each once.
 async function told_later(world: World, prng: Prng, page: Page): Promise<void> {
   const hand = new Hand(world, page)
   const [lost, came] = [new Map<string, number>(), new Map<string, number>()]
@@ -128,7 +115,6 @@ async function told_later(world: World, prng: Prng, page: Page): Promise<void> {
   }
 }
 
-// After a write that failed, what is told next is kept again.
 async function written_later(world: World, prng: Prng): Promise<void> {
   const browser = yours(world, prng)
   const { mac } = world

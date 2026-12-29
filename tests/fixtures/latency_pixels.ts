@@ -1,5 +1,3 @@
-// Check the result outside the timed visits. Ask the same editor to draw the whole
-// page once with the pinned SDK, then compare the uploaded pixels at full resolution.
 import type { Page } from '@playwright/test'
 import type { TLPageId } from 'tldraw'
 import {
@@ -33,8 +31,6 @@ export async function preview_pixels(page: Page, id: string) {
   return pair.evaluate(compare_pixels)
 }
 
-// The first page in the archive holds long paragraphs. Compare its
-// transparent PNG to the unsplit export, after timing all ten uploads.
 export async function thumbnail_pixels(page: Page, address: string) {
   const editor = await canvas_editor(page)
   const pair = await editor.evaluateHandle(async (editor, address) => {
@@ -88,7 +84,6 @@ function compare_pixels({ actual, expected }: { actual: ImageBitmap; expected: I
   return { width, height, ink, different, largest }
 }
 
-// Count pseudo-style reads performed by the SDK, outside timed visits.
 export async function label_pixels(page: Page) {
   const editor = await canvas_editor(page)
   const pair = await editor.evaluateHandle(async (editor) => {

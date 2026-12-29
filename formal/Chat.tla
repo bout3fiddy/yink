@@ -1,7 +1,5 @@
 ----------------------------- MODULE Chat -----------------------------
 EXTENDS Naturals
-\* The initial Send already saved its pending payload locally. A request
-\* either misses the host, commits but loses its reply, or returns a receipt.
 CONSTANTS Rekey, WipeField, EchoBoth, ReadOnPoll, Remount
 VARIABLES local, host, items, count, field, read, checked, visible, row, replies, unread, home
 vars == <<local, host, items, count, field, read, checked, visible, row, replies, unread, home>>

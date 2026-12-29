@@ -1,5 +1,3 @@
-// The two desktop windows receive the same turn. Report each one's socket
-// and first message against the phone's clock, without recording addresses.
 import type { Page } from '@playwright/test'
 import { frame_gap_probe, sync_probe } from './latency_probe'
 
@@ -31,8 +29,6 @@ export function desktop_sample(tap: number) {
   }
 }
 
-// The first nine pages carry long field reports. Only the newest page
-// holds short labels. Stop at its first label so later idle exports are free.
 export function archive_labels() {
   const count = { hidden: 0, shown: 0 }
   const rect = Element.prototype.getBoundingClientRect

@@ -1,6 +1,3 @@
-// What a command tells, against what the board itself holds, and what a page open there shows. It
-// is compared when both are the same before the command and after it.
-
 import { agents_shown_max } from '../../shared/addressed'
 import type { World } from '../world/world'
 import { after } from './claude'
@@ -16,11 +13,9 @@ import { ledger_of } from './ledger'
 type Command = Made & { readonly name: string }
 type Ends = (told: Json) => Promise<void>
 
-// Where the board tells the same, and the list of either that is to be one.
 type Reads = {
   readonly at: (board: string) => string
   readonly list: string
-  // How many of them the board tells of there.
   readonly most?: number
 }
 
@@ -37,13 +32,10 @@ const reads: { readonly [name: string]: Reads } = {
 const drawings = new Set([
   'whiteboard-scene', 'whiteboard-map', 'whiteboard-edit', 'whiteboard-show',
 ])
-// Those that read files themselves, and where these are.
 const files = new Map([['telemetry-summary', '/telemetry/'], ['feed-schema', '/feeds/']])
-// In how many of the runs of a command a page is opened to look, while more goes on.
 const look_chance = 0.3
 const wrongs_max = 6
 
-// The value of an option written as one word with its name.
 const given = (args: readonly string[], name: string): string | undefined =>
   args.find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1)
 
@@ -53,7 +45,6 @@ function board_named(world: World, { args }: Command): string | null {
     ledger_of(world).agents.get(binding ?? '')?.board ?? null
 }
 
-// Begins as the command does. What it gives is called with what the command told.
 export function told_check(world: World, made: Command): Ends {
   const board = board_named(world, made)
   const one = reads[made.name]
@@ -80,11 +71,9 @@ function list_check(
     const { ok, json } = await world.stage.ask(at(board))
     if (!ok || json === null) return null
     const all = (json as Json)[list] as Json[] ?? []
-    // An agent is told of the workflows of its own board.
     return list === 'workflows' && made.args.includes('--binding')
       ? all.filter((one) => one.board === board) : all
   }
-  // Whose board it is about is not known of a private file that is no agent's here.
   const nobody = board === '' && made.args.includes('--binding')
   const first = read()
   return async (told) => {
@@ -93,7 +82,6 @@ function list_check(
     const ids = (all: Json[]) => JSON.stringify(all.map(({ id }) => id))
     let said = (told[list] as Json[] ?? []).slice(0, most)
     if (ids(said) !== ids(before) && !world.calm) {
-      // One more may have come after the command had asked, and before the first look had.
       const { json } = await world.command([...made.args])
       if (json === null || !Bun.deepEquals(before, await read())) return
       said = (json[list] as Json[] ?? []).slice(0, most)
@@ -141,7 +129,6 @@ function drawing_check(world: World, made: Command, board: string): Ends {
   return async (told) => {
     const before = await first
     const edited = ['whiteboard-edit', 'whiteboard-show'].includes(made.name)
-    // What others drew meanwhile cannot be told from what the edit did.
     if (before === undefined || (edited && !world.calm)) return
     const drawing = await drawing_now(world, board)
     if (drawing === null || (!edited && before !== await drawing_mark(world, board))) return
@@ -162,7 +149,6 @@ function look(
     const area = given(args, '--area')
     const page = after(args, '--page') ?? told.page as string | undefined
     const scene = file_text(world, file)
-    // Somebody may have put something else in the place of its folder meanwhile.
     if (scene === null) return world.calm ? wrong(`no scene at ${file}`) : undefined
     return scene_look(drawing, read(scene), { area, page }, wrong)
   }

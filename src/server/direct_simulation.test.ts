@@ -1,14 +1,3 @@
-// A page and its computer on one line of their own, run together in one simulated world: the
-// page's side (shared/relay_visitor.ts), the computer's (relay_client_core.ts), and between them
-// a channel that carries only small parts (shared/line_parts.ts), each part delivered at a time
-// one seed chooses. Requests with bodies of every size, answers of every size, a board that
-// answers before it has read the body, live connections talking both ways, a page that gives a
-// stream up at any moment, a board that fails one, and a line that drops with everything still
-// in the air and comes back. After each step: neither side broke the rules of its frames, each
-// side holds no more than its window allows, and what arrives is exactly what was sent. At the
-// end of each seed every stream has ended one way or another, and nothing is left held.
-// Replay a failure with `SEED=<seed> bun test direct_simulation`.
-
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
 import { PartsJoiner, part_bytes_max, parts_cut, whole_bytes_max } from '../shared/line_parts'
@@ -22,7 +11,6 @@ const seeds =
   seed_fixed === null ? Array.from({ length: seeds_count }, (_, i) => i + 1) : [seed_fixed]
 const steps = Number(process.env.STEPS ?? 3000)
 
-// What the page asked, and what it has heard of it so far.
 type Asked = {
   n: number
   id: number
@@ -38,10 +26,9 @@ type Asked = {
   open: boolean
   said: string[]
   heard: string[]
-  told: string[] // what the board said unasked, as the page heard it
+  told: string[]
 }
 
-// What the board saw of one stream.
 type Served = {
   asked: Asked
   body: Uint8Array[]
@@ -49,15 +36,12 @@ type Served = {
   answer: Uint8Array | null
   at: number
   early: boolean
-  tells: string[] // what the board said unasked, as it said it
+  tells: string[]
   echo: string[]
 }
 
-// Bytes any piece of which shows where it came from: a stream's own, at its own place.
 function bytes_of(n: number, length: number, salt: number): Uint8Array {
   const bytes = new Uint8Array(length)
-  // The low eight bits repeat every 256 bytes. Double the filled prefix,
-  // keeping a separate allocation for every request and every comparison.
   const period = 256
   const first = Math.min(length, period)
   for (let i = 0; i < first; i++) bytes[i] = (i * 31 + n * 7 + salt) & 0xff
@@ -96,8 +80,8 @@ class World {
   to_page: Uint8Array[] = []
   join_computer = new PartsJoiner()
   join_page = new PartsJoiner()
-  readonly asked = new Map<number, Asked>() // the page's streams on this line, by id
-  readonly served = new Map<number, Served>() // the board's, by id
+  readonly asked = new Map<number, Asked>()
+  readonly served = new Map<number, Served>()
   readonly all: Asked[] = []
   tasks: (() => void)[] = []
   readonly stats = { ended: 0, failed: 0, live: 0, drops: 0, messages: 0, refused: 0 }
@@ -105,8 +89,6 @@ class World {
   constructor(seed: number) {
     this.prng = new Prng(seed)
   }
-
-  // The page's side.
 
   page_do(actions: VisitorAction[]): void {
     for (const a of actions) this.page_one(a)
@@ -174,11 +156,9 @@ class World {
     this.asked.delete(v.id)
     if (how === 'ended') this.stats.ended += 1
     else this.stats.failed += 1
-    // Whatever a live connection heard is what was said, in order, and no more.
     expect(v.heard).toEqual(v.said.slice(0, v.heard.length))
   }
 
-  // The next piece of a request's body, of a length the seed chooses.
   page_send(v: Asked): void {
     if (v.done !== 'no' || v.pulls === 0) return
     v.pulls -= 1
@@ -239,15 +219,12 @@ class World {
     const open = [...this.asked.values()].filter((v) => v.open)
     if (open.length === 0) return
     const v = open[this.prng.below(open.length)]!
-    // Text of any length, some of it past one piece, some of it not ASCII.
     const head = `${v.said.length}:${'é'.repeat(this.prng.below(3))}`
     const text = head + 'x'.repeat(this.length_said(new TextEncoder().encode(head).length))
     v.said.push(text)
     this.page_do(this.page.say(v.id, text))
   }
 
-  // The length of a message's tail: short, long, or such that the whole is exactly one piece,
-  // or two, or a byte either side: the edges where cutting goes wrong.
   length_said(head_bytes: number): number {
     const step = piece_bytes_max - 1
     if (this.prng.chance(0.15)) {
@@ -264,8 +241,6 @@ class World {
     this.finish(v, 'given_up')
     this.page_do(actions)
   }
-
-  // The computer's side.
 
   computer_do(actions: ClientAction[]): void {
     for (const a of actions) this.computer_one(a)
@@ -290,7 +265,6 @@ class World {
       case 'fetch_done': {
         const s = this.served.get(a.id)!
         s.body_done = true
-        // The board read exactly what the page sent, whole.
         expect(joined(s.body)).toEqual(s.asked.body)
         if (!s.early) this.tasks.push(() => this.board_answers(a.id))
         return
@@ -305,7 +279,6 @@ class World {
       case 'ws_send': {
         const s = this.served.get(a.id)!
         expect(typeof a.data).toBe('string')
-        // The board answers each message in the order it came, as a server on one socket does.
         s.echo.push(a.data as string)
         this.tasks.push(() => {
           const next = this.served.get(a.id) === s ? s.echo.shift() : undefined
@@ -386,7 +359,6 @@ class World {
     }
   }
 
-  // The board says something unasked on a live connection, or closes one.
   board_speaks(): void {
     const open = [...this.served.entries()].filter(([, s]) => s.asked.live && s.asked.open)
     if (open.length === 0) return
@@ -402,8 +374,6 @@ class World {
     s.tells.push(text)
     this.computer_do(this.computer.ws_message(id, text))
   }
-
-  // The line.
 
   deliver_to_computer(): void {
     const part = this.to_computer.shift()
@@ -423,7 +393,6 @@ class World {
     if (whole instanceof Uint8Array) this.page_do(this.page.from_line(whole))
   }
 
-  // The line drops with whatever is in the air, and another is made: each side starts anew.
   drop(): void {
     this.stats.drops += 1
     this.to_computer = []
@@ -454,14 +423,11 @@ class World {
     if (this.prng.chance(0.1)) this.drop()
   }
 
-  // Neither side holds more than its windows allow: a slow reader slows the sender, however
-  // large the body.
   bounded(): void {
     expect(this.page.streams_open).toBeLessThanOrEqual(streams_max)
     expect(this.computer.streams_open).toBeLessThanOrEqual(streams_max)
     const bodies = this.asked.size * window_pieces * piece_bytes_max
     const in_air = (parts: Uint8Array[]) => parts.reduce((sum, p) => sum + p.length, 0)
-    // Bodies in the air are within their windows; live messages are bounded by what was said.
     const live = [...this.asked.values()].reduce(
       (sum, v) => sum + v.said.reduce((s, t) => s + 2 * t.length + 16, 0) + 100_100 * 64,
       0,
@@ -469,7 +435,6 @@ class World {
     expect(in_air(this.to_computer)).toBeLessThanOrEqual(bodies + live + 64 * 20_000)
   }
 
-  // With the line left alone, everything in the air lands and every stream ends.
   settle(): void {
     for (let i = 0; i < 200_000; i++) {
       if (this.to_computer.length > 0) this.deliver_to_computer()
@@ -495,7 +460,6 @@ test('a page and its computer, on a line of their own, through every seed', () =
 
       world.settle()
 
-      // Each request left has been answered whole; only live connections stay, open.
       for (const v of world.asked.values()) {
         expect(v.live).toBe(true)
         expect(v.open).toBe(true)
@@ -516,7 +480,6 @@ test('a page and its computer, on a line of their own, through every seed', () =
     }
   }
 
-  // The seeds reach every corner: answers whole, failures, live talk, and dropped lines.
   if (seed_fixed === null) {
     expect(totals.ended).toBeGreaterThan(seeds.length * 20)
     expect(totals.failed).toBeGreaterThan(seeds.length)
@@ -539,8 +502,6 @@ test('a lane keeps the bytes of tiny parts even when the caller reuses the input
   expect(joined instanceof Uint8Array && Buffer.compare(joined, whole)).toBe(0)
 })
 
-// A 256-byte block copied to the next position is invisible in the periodic
-// payloads above. Send a distinct body across each side of the part boundary too.
 test('a repeated block cannot stand in for the next bytes of a frame', () => {
   const rng = new Prng(19)
   const joiner = new PartsJoiner()
@@ -571,7 +532,6 @@ test('a frame cut into parts comes back the same, and a bad part is refused', ()
   expect(joiner.take(new Uint8Array([2, 1]))).toEqual({ refused: 'a part head' })
   expect(joiner.take(new Uint8Array(part_bytes_max + 1))).toEqual({ refused: 'a part size' })
 
-  // More parts than any frame has: refused before it is held.
   const endless = new PartsJoiner()
   const part = new Uint8Array(part_bytes_max).fill(1)
   const answers = Array.from({ length: 8 }, () => endless.take(part))

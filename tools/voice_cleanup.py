@@ -462,7 +462,6 @@ def crf_gated_decode(
         return []
     em = emissions.astype(np.float64, copy=False)
 
-    # Viterbi
     prev = start + em[0]
     back = np.zeros((n, 15), dtype=np.int32)
     for t in range(1, n):
@@ -475,7 +474,6 @@ def crf_gated_decode(
     for t in range(n - 1, 0, -1):
         path[t - 1] = int(back[t, path[t]])
 
-    # Forward-backward for exact joint span posteriors
     alpha = np.full((n, 15), NEG_INF, dtype=np.float64)
     alpha[0] = start + em[0]
     for t in range(1, n):
@@ -708,7 +706,7 @@ def _repeated_mask(words: list[str], actions: list[int], start: int, end: int) -
     if first_valid is not None:
         cur = first_valid
         while cur < length and step_end[cur] is not None:
-            nxt, is_rep = step_end[cur]  # type: ignore[misc]
+            nxt, is_rep = step_end[cur]
             if is_rep:
                 for k in range(cur, nxt):
                     mask[k] = True
@@ -919,7 +917,6 @@ def render_clean(
             or "–" in atom.sep
             or "--" in atom.sep
         )
-        # Whisper is a punctuated recognizer, matching Hex's conservative qwen3 policy.
         for edit in range(1, 9):
             allowed = (seam or raw_punct) and edit in (1, 2, 3, 4)
             if not allowed or (nxt is None and edit in (7, 8)):
@@ -1104,7 +1101,6 @@ class CleanupTagger:
             "case_logits",
             "span_logits",
         ]
-        # Warm up once on load so the first voice message is fast.
         self.clean("We can, uh, ship this.")
 
     def _encode_word(self, word: str) -> list[int]:
@@ -1243,8 +1239,6 @@ class Vocabulary:
     prompt_terms: tuple[str, ...] = ()
 
     def whisper_prompt(self) -> str:
-        # Whisper treats initial_prompt as prior transcript text: automatic board names hurt
-        # punctuation and can drop opening words, so only user-configured vocab terms go here.
         if not self.prompt_terms:
             return ""
         parts: list[str] = []
@@ -1309,7 +1303,6 @@ def build_vocabulary(
             for k, v in sounds_like.items()
             if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
         ]
-        # Longest phrase first so multi-word corrections match before single words.
         pairs.sort(key=lambda item: len(item[0]), reverse=True)
         for heard, target in pairs:
             add(target, for_prompt=False)

@@ -4,8 +4,6 @@ import { HttpWork } from '../src/server/http_work'
 import { held_heard_read, held_said_encode } from '../src/shared/held'
 import { compare, type Machine } from './edges'
 
-// The fixture controls the time the underlying read finishes. It may keep
-// running after abort. Each answer carries its ordinal, even on a reused id.
 function held(): Machine {
   const work = new HttpWork()
   const signals: AbortSignal[] = []

@@ -1,9 +1,3 @@
-// Connections that stay open, very many of one kind at once: pages on a board, guests, streams,
-// questions that wait for a change, listeners of agents. Yink keeps so many of each and no more.
-// Whoever comes after that is told so, those inside stay, the person on their own computer always
-// gets in, and where one leaves there is room for one again, as after a restart. How many there
-// are is learned from what the board answers.
-
 import { pick } from '../../outside/chance'
 import type { Owner } from '../../outside/clock'
 import type { ClientSocket } from '../../outside/network'
@@ -23,18 +17,13 @@ import { started_again } from './sent_again'
 const many_min = 8
 const many_max = 80
 const most_max = 300
-// One for which there is no room is let go within a moment of its opening.
 const let_go_ms = 1000
 const opened_ms = 3000
 const together_max = 10
-// Under the rate at which a program that goes on by itself is noticed (`world/rates.ts`).
 const each_ms = 250
-// A device needs a while to find its way to a board that was started again.
 const back_ms_max = 60_000
 
-// A question that waits may be answered at any time: that is no refusal, and leaves its place.
 type State = 'opening' | 'open' | 'answered' | 'full' | 'over'
-// One of them, and in what words it was refused.
 class Waiting {
   state: State = 'opening'
   why = ''
@@ -84,14 +73,12 @@ function asked_open(world: World, browser: Browser, path: string): Waiting {
 
 type Room = {
   readonly what: string
-  // Where a new page of a browser would ask.
   readonly path: string
   readonly live: boolean
 }
 
 const place_of = ({ path }: Room): string => path.split('?')[0]!
 
-// Each page has names of its own for what it opens.
 function path_anew(prng: Prng, path: string): string {
   return path.replace(/((?:sessionId|storeId)=[^&]*)[^&]{8}(?=&|$)/g, (_, start: string) =>
     start + prng.below(36 ** 8).toString(36).padStart(8, '0'))
@@ -101,11 +88,9 @@ const open_one = (world: World, prng: Prng, browser: Browser, { path, live }: Ro
   live ? live_open(world, browser.connect(path_anew(prng, path)) as ClientSocket)
     : asked_open(world, browser, path)
 
-// Of what somebody of that kind has opened in this run, one kind as good as another.
 async function room_some(world: World, prng: Prng, browser: Browser): Promise<Room | null> {
   const waits = ({ headers, path }: Recorded) => headers.upgrade === 'websocket' ||
     /[?&]since=|\/stream$/.test(path)
-  // A browser has few connections to an address without encryption: there it would wait for itself.
   const lines = browser.origin.startsWith('https:')
   const all = world.asked.filter((one) => one.by === browser.person && waits(one) &&
     (lines || one.headers.upgrade === 'websocket') &&
@@ -137,7 +122,6 @@ async function filled(
   return all
 }
 
-// One that is not answered waits, as it asked to.
 const inside = (all: readonly Waiting[]) =>
   all.filter(({ state }) => state === 'open' || state === 'opening')
 
@@ -157,7 +141,6 @@ async function owner_gets_in(world: World, prng: Prng, room: Room, said: string)
       `With very many of ${room.what} open, the person’s own page is answered ${page.status}, ${
         boards.status}.`, said)
   }
-  // They may have pages of their own there, for which there is so much room as well.
   const own = (from: Owner, url: string) =>
     world.person_of(from as Program).kind === 'you' && url.includes(place_of(room))
   if (world.network.sockets_count(own) > 0) return
@@ -179,7 +162,6 @@ const very_many: Step = {
     const browser = guests.length > 0 && prng.chance(0.5) ? pick(prng, guests) : yours(world, prng)
     const room = await room_some(world, prng, browser)
     if (room === null) return
-    // A live connection on which nothing is said is let go after ten seconds: they come at once.
     const most = !room.live && prng.chance(0.2) ? most_max : many_max
     const count = pick(prng, limits.filter((one) => one >= many_min && one <= most)) +
       prng.between(1, 4)
@@ -217,8 +199,6 @@ async function back(world: World, browser: Browser): Promise<boolean> {
   return false
 }
 
-// Where one leaves another comes in; and once all have left, as many as before, also when the
-// board was started again in between.
 async function room_again(
   world: World, prng: Prng, browser: Browser, room: Room, all: readonly Waiting[],
 ): Promise<void> {
@@ -232,7 +212,6 @@ async function room_again(
     await settled(world, 1000)
     const next = open_one(world, prng, browser, room)
     await settled(world, opened_ms)
-    // Another page may have waited for that place, and have it now.
     if (inside([next]).length === 0 && count() < before) {
       world.finding(rule, `one left, and there is no room: ${room.what}`,
         `One of ${room.what} was closed, and still no other is let in.`, `${next.why}\n${words}`)
@@ -248,7 +227,6 @@ async function room_again(
   const again = await filled(world, prng, browser, same, all.length)
   const now = inside(again).length
   const refused = again.filter(({ state }) => state === 'full').length
-  // Pages that waited may have come in before, and hold those places now.
   const others = before > 0 && count() >= before
   await emptied(world, again)
   if (now >= there.length || refused === 0 || others) return

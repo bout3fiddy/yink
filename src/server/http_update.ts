@@ -1,8 +1,3 @@
-// Updating the Mac from Settings: which version runs, whether a newer release is out, and the
-// press that starts `yink update` apart from the board, which it then stops and starts on
-// the new version. What became of an update is kept beside the boards (cli/update.ts), so the
-// board that starts after it can say "Updated", and a failure can be told.
-
 import { time_real } from '../shared/time'
 import { assert } from '../shared/assert'
 import {
@@ -24,11 +19,8 @@ import { json_no_store } from './http_sessions'
 
 export const update_path = '/api/update'
 
-// Background checks (Home and the rail) reuse GitHub's answer for half an hour; Settings asks
-// with ?fresh=1 so a new release appears as soon as Settings opens.
 const latest_fresh_ms = 30 * 60 * 1000
 
-// "Updated" is said for a while after, then This computer shows the version alone.
 const done_shown_ms = 60 * 60 * 1000
 const failed_shown_ms = 24 * 60 * 60 * 1000
 
@@ -65,7 +57,6 @@ function latest_ask(now_ms: number): Promise<void> {
   return pending
 }
 
-// What Settings shows, from the record of the last update and the latest release known.
 export function update_answer(
   record: UpdateRecord | null,
   known: string | null,
@@ -118,7 +109,6 @@ function update_start(to: string, after_ms: number, who: string): Response {
     try {
       update_record_write({ ...record, state: 'failed', words: 'The update did not start.' })
     } catch {
-      // Keep the original launch failure if the record cannot be rewritten.
     }
     throw error
   }

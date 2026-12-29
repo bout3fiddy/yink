@@ -1,7 +1,5 @@
 import { strict as assert } from 'node:assert'
 
-// Each source keeps its own order. At every step, take the next event from
-// each source in turn. Never yield in the middle of a schedule on our own.
 function* interleave<T>(sources: T[][]): Generator<T[]> {
   if (!sources.some(source => source.length)) {
     yield []

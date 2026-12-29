@@ -22,7 +22,7 @@ rules to satisfy.
 - Pass time and disk in, so server logic stays simulable. Test both sides of a limit, and keep each
   failing simulation seed as a regression.
 - Think about latency at design time, and measure where the caller feels it.
-- Name things fully, with units last: `latency_ms_max`. Comments say why.
+- Name things fully, with units last: `latency_ms_max`. Write no code comments.
 - Every dependency has a cost. Prefer the platform; pin what you add.
 
 `src/tiger_style.test.ts` enforces the mechanical part: 100-column lines, snake_case file names,

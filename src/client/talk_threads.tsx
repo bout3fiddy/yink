@@ -1,17 +1,3 @@
-// The words of a take beside what they were said with, while it runs. Each drawing the take's
-// phrases were said with has a thread from its ink to its words: the phrase being said opens
-// there in a card, evergreen as its strokes are, and a phrase said folds to a pill of its first
-// words. Phrases that share a shape share a thread, so a drawing tapped and talked about again
-// gathers what was said of it. A thread hangs above its drawing, or below it where above is off
-// the screen or on other drawings, and grows away from where it is tied.
-//
-// The layer takes no press: the Pencil writes through it. A tap no tool takes, a finger beside
-// the Pencil or the Mac's hand, on a drawing's ink or on its words gives that drawing what is
-// said next (`TalkTake.aim`); a tap on the paper lets go. Near a drawing is not on it: a long
-// stroke's box, or the inside of a ring, is mostly paper, and a finger that points there, or at
-// the words hung from the Chat button, gives nothing to what is under it. A screen watching the
-// take (`talk_watch.tsx`) gives nothing at all.
-
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShape, type VecLike } from 'tldraw'
 import { pencil_quiet_ms } from './block_scroll'
@@ -24,7 +10,6 @@ import { talk_phrases, type TakeShown } from './talk_take'
 export type ThreadPhrase = { readonly n: number; readonly ids: readonly string[] }
 export type Thread = { readonly ids: readonly string[]; readonly ns: readonly number[] }
 
-// Phrases tied by the shapes they share, each thread in the order its first phrase was said.
 export function threads_of(phrases: readonly ThreadPhrase[]): Thread[] {
   const threads: { ids: Set<string>; ns: number[] }[] = []
 
@@ -51,19 +36,14 @@ export function threads_of(phrases: readonly ThreadPhrase[]): Thread[] {
   return threads.map(({ ids, ns }) => ({ ids: [...ids], ns: ns.sort((a, b) => a - b) }))
 }
 
-// How far words stand from their ink; what they keep clear of: the title and the chat's button
-// along the top of the canvas, and its edges; and how far into the words their thread is tied.
 const gap_px = 28
 const top_clear_px = 76
 const edge_px = 12
 const lead_open_px = 28
 const lead_pill_px = 19
 
-// A tap this near a drawing, on the screen, is on it.
 const tap_margin_px = 16
 
-// The most room words take, before they are shown and can be measured: a card as wide as it
-// grows, with a line said before, and a pill of its words at about 7 px a letter.
 const open_w = 360
 const open_h = 100
 const before_h = 28
@@ -72,8 +52,6 @@ const pill_h = 34
 const pill_letter_px = 7.2
 const pill_bare_px = 42
 
-// The words said with nothing drawn take the top right of the screen, under the Chat button,
-// at most this wide and down to here.
 const strip_w = 360
 const strip_bottom_px = 200
 
@@ -82,20 +60,15 @@ type Placed = {
   readonly ids: readonly string[]
   readonly open: boolean
 
-  // Open, the last thing said of the drawing before, and the phrase being said; folded, the
-  // first thing said of it.
   readonly before: string | null
   readonly row: Row | null
 
-  // On the screen: where the thread is tied to the ink, and where it meets the words.
   readonly x: number
   readonly ink_y: number
   readonly words_y: number
   readonly above: boolean
 }
 
-// Pictures and frames are what is drawn on, not drawings: words may cover them, and a tap on one
-// is a tap on the paper.
 const drawing = (shape: TLShape) => shape.type !== 'image' && shape.type !== 'frame'
 
 const words_of = (row: Row | null) => (row === null ? '' : row.firm + row.tail + row.quiet)
@@ -103,8 +76,6 @@ const words_of = (row: Row | null) => (row === null ? '' : row.firm + row.tail +
 type Room = { readonly lead: number; readonly w: number; readonly h: number }
 type Tied = { readonly ids: readonly string[]; readonly top: VecLike; readonly bottom: VecLike }
 
-// Where a thread's words go: above its drawing, unless they would leave the screen or lie on
-// another drawing or other words there and would not below it. They take that room.
 function words_place(
   editor: Editor,
   { ids, top, bottom, room }: Tied & { readonly room: Room },
@@ -130,9 +101,6 @@ function words_place(
   return { above, tie: editor.pageToViewport(above ? top : bottom) }
 }
 
-// Each thread's words where they lie on no other drawing and no other words, nor on the words
-// said with nothing drawn where those are shown: the words being said first, then the rest in
-// the order they were said.
 function threads_read(editor: Editor, take: TakeShown, chat_open: boolean): Placed[] {
   if (take.phase.get() === 'idle') return []
 
@@ -196,13 +164,9 @@ function threads_read(editor: Editor, take: TakeShown, chat_open: boolean): Plac
     })
   }
 
-  // The words being said lie over any others.
   return placed.reverse()
 }
 
-// Words are tied to the ink near their start, and grow away from it; they are moved in only
-// where they would leave the screen. The words being said never shrink back as the guess at
-// them changes: the card is as wide as they have been, until the next phrase.
 function use_kept_in_sight(layer: RefObject<HTMLDivElement | null>, now_n: number) {
   const kept = useRef({ n: 0, w: 0 })
   useLayoutEffect(() => {
@@ -233,8 +197,6 @@ function use_kept_in_sight(layer: RefObject<HTMLDivElement | null>, now_n: numbe
   })
 }
 
-// What a tap at a point on the screen gives the words to: a thread's drawing, by its words or
-// its ink; another drawing; or nothing, the paper.
 function tapped_ids(
   editor: Editor,
   placed: readonly Placed[],
@@ -259,7 +221,6 @@ function tapped_ids(
   return placed.find(({ ids }) => ids.includes(shape.id))?.ids ?? [shape.id]
 }
 
-// The words said with nothing drawn, hung from the Chat button, as the eye finds them.
 function on_strip(at: VecLike): boolean {
   const strip = document.querySelector('.talk-strip')
 
@@ -269,8 +230,6 @@ function on_strip(at: VecLike): boolean {
   return new Box(left, top, width, height).containsPoint(at)
 }
 
-// Taps no tool takes, while a take runs or is paused. The hand that holds the Pencil touches the
-// paper between strokes, and lets go of nothing.
 function aims_listen(
   editor: Editor,
   take: TakeShown,

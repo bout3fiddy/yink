@@ -1,7 +1,3 @@
-/* To-dos on Home and project pages: plain lines on vellum, no boxed cards, tabs with a crisp
-   evergreen rule, and a quiet Suggested tray below. Every button uses <Button kind> from
-   buttons.css, and every font asks for a role from type.css. */
-
 .todo__tabs {
   display: flex;
   align-items: center;
@@ -10,7 +6,6 @@
   border-bottom: var(--stroke-hair) solid var(--rule);
 }
 
-/* The tabs stand on the row's own rule: the chosen one's rule lies on it (styles.css). */
 .todo__tabs > .todo__tab::after {
   bottom: -1px;
 }
@@ -40,7 +35,6 @@
   padding: 8px 0;
 }
 
-/* The check circle sits flush left and keeps its full 44x44 touch target. */
 .todo__tick {
   position: relative;
   flex: none;
@@ -87,7 +81,6 @@
   min-width: 0;
 }
 
-/* The to-do open in its sheet is green (Paper, TodoRow), turning so at the moss's pace. */
 .todo__open {
   transition: color var(--quick) var(--ease);
 }
@@ -176,8 +169,6 @@
   color: var(--lead);
 }
 
-/* Suggested tray: separated by breathing room, plain lines, agent disc on the left instead of
-   a check circle so confirmed work and agent ideas are told apart at a glance. */
 .todo__suggested {
   margin-top: 32px;
 }
@@ -295,7 +286,6 @@
   font: var(--text-small);
 }
 
-/* Detail & New sheet pieces inside .ask-sheet / BottomSheet. */
 .todo-sheet__note {
   margin: 0 0 20px;
   padding-bottom: 20px;
@@ -345,15 +335,11 @@
   gap: 4px 16px;
 }
 
-/* BottomSheet's foot is a flex row; let .sheet-foot span full width so quiet sits left and
-   main sits right. */
 .ask-sheet .bottom-sheet__foot > .sheet-foot {
   flex: 1;
   width: 100%;
 }
 
-/* Narrow view (phone, iPad upright, or beside an open detail panel): due date moves cleanly to
-   line 2 so titles keep full width, and Suggested actions stack on their own 44px row. */
 @container home (max-width: 600px) {
   .todo__sbody {
     flex-direction: column;

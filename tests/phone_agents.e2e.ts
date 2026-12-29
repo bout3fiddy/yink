@@ -1,16 +1,3 @@
-// Agents on a phone held upright. The plus offers the agents set up on the Mac in a sheet that
-// rises from the foot of the chat, as wide as the screen, each agent one row with its words on
-// one line, over a flat tint; the tint, Escape or a pull down puts it away, and the plus stays
-// a plus. On 2026-12-08 the iPad's floating card was squeezed onto the phone instead: Claude's
-// row hung off its right edge and its line stood a word to a line. An agent that has left
-// leaves its chat a bar in the field's own place and height, with two agents to add one press
-// away; the card that stood there before was 170pt tall and hid the last words of the thread.
-// Claude and Codex here are both the stand-in that speaks Claude's stream-json
-// (fake_claude.ts), and the page is opened over loopback, from the Mac itself, so no pairing
-// is asked.
-//
-// Run: bun run build && npx playwright test tests/phone_agents.e2e.ts
-
 import { expect, test, type Locator, type Page } from './journey'
 import { hosts_stop } from './agent_processes'
 import fs from 'node:fs'
@@ -36,7 +23,6 @@ test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation
 
 const joined_ms = 20_000
 
-// An iPhone 15 Pro's page, in its browser, upright.
 const upright = { width: 393, height: 659 }
 
 const box = async (locator: Locator) => (await locator.boundingBox())!
@@ -45,7 +31,6 @@ async function shot(page: Page, name: string) {
   await shot_checked(page, `${name}.png`)
 }
 
-// Once whatever moves in the chat has come to rest.
 async function rested(page: Page) {
   const chat = page.getByRole('complementary', { name: 'Chat' })
   await expect
@@ -57,8 +42,6 @@ async function rested(page: Page) {
     .toBe(true)
 }
 
-// The offer lies along the foot of the screen, as wide as it, and every row and its words fit
-// inside it: the name and what it is on a line each, none cut short.
 async function offer_fits(offer: Locator, viewport = upright) {
   const sheet = await box(offer)
   expect(sheet.x).toBe(0)
@@ -86,8 +69,6 @@ async function offer_fits(offer: Locator, viewport = upright) {
   }
 }
 
-// Nothing of the chat behind shows through the offer. On 2026-12-25 the composer's microphone
-// stood over the last agent's press: here each point over the field is the sheet's own.
 async function offer_covers(page: Page, offer: Locator) {
   const voice = page.locator('.chat__composer .chat__voice[data-holdable]')
   await expect(voice).toHaveCount(1)
@@ -102,7 +83,6 @@ async function offer_covers(page: Page, offer: Locator) {
   expect(covered).toBe(true)
 }
 
-// The last words of the thread are wholly in sight, above the bar in the field's place.
 async function last_in_sight(page: Page, last: Locator, bar: Locator) {
   await rested(page)
   const words = await box(last)
@@ -128,7 +108,6 @@ test('agents are started and carried on from a phone held upright', async ({ bro
 
   try {
     await start_disposable(root)
-    // The microphone that can be flicked stands above what is beside it.
     command(root, 'feature-on', '--name', 'hold_record')
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
@@ -146,7 +125,6 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await expect(last).toBeVisible({ timeout: joined_ms })
     expect(fs.readFileSync(path.join(config, 'agents.toml'), 'utf8')).not.toContain('model =')
 
-    // The plus offers the agents in a sheet from the foot of the chat, and stays a plus.
     const plus = page.getByRole('button', { name: 'Start an agent' })
     const offer = page.getByRole('group', { name: 'Start an agent' })
     const closed = await plus.evaluate((one) => getComputedStyle(one).backgroundColor)
@@ -164,7 +142,6 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await expect(offer.getByRole('button', { name: 'Start Codex' })).toBeInViewport({ ratio: 1 })
     await shot(page, 'start-offer-half')
 
-    // A tap on the tint over the chat puts it away, and so does Escape; the chat stays.
     const sheet = await box(offer)
     await page.touchscreen.tap(upright.width / 2, sheet.y - 24)
     await expect(offer).toHaveCount(0)
@@ -175,7 +152,6 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await expect(offer).toHaveCount(0)
     await expect(page.getByRole('complementary', { name: 'Chat' })).toBeVisible()
 
-    // Pulled down a little by its head it goes back; pulled far, it is put away.
     await plus.click()
     await rested(page)
     const head = await box(offer.locator('.bottom-sheet__head'))
@@ -198,21 +174,14 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await page.mouse.up()
     await expect(offer).toHaveCount(0)
 
-    // Pip ends. Its chat stays, and the bar in the field's place is no taller than the field,
-    // with the last words in sight above it, halfway up and pulled up.
     const well = await box(page.locator('.chat__composer'))
-    // An earlier footer reflow must not silently switch to reading older messages.
     expect(await chat_reflow(page)).toBeLessThan(1)
     await chat_pill(page).focus()
     await page.keyboard.press('Shift+F10')
     const pip = page.getByRole('dialog', { name: 'Pip', exact: true })
-    // The sheet rises from the foot: End is pressed once it stands.
     await settled(page)
     await pip.getByRole('button', { name: 'End Pip' }).click()
     const ending = page.getByRole('dialog', { name: 'End Pip?' })
-    // WebKit can lay out the thread after removing the field but before
-    // inserting the bar. Both are the same height, so a resize observer
-    // need not fire. Read the actual intervening layout without scrolling.
     await page.locator('.chat__composer').evaluate((field) => {
       const foot = field.closest('.chat__foot')!
       const parent = foot.parentElement!
@@ -231,7 +200,6 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     const carry = page.getByRole('group', { name: 'Carry this chat on' })
     await expect(carry).toHaveText('Pip has left this chatAdd an agent', { timeout: joined_ms })
     await expect(field(page)).toHaveCount(0)
-    // The bar rises into the field's place: measured where it comes to stand.
     await settled(page)
     const bar = await box(carry)
     expect(bar.height).toBeLessThanOrEqual(well.height + 0.5)
@@ -243,14 +211,12 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await last_in_sight(page, last, carry)
     await shot(page, 'left-full')
 
-    // The bar is the same on the iPad, in the chat beside the drawing.
     await page.setViewportSize(ipad_portrait)
     await last_in_sight(page, last, carry)
     expect((await box(carry)).height).toBeLessThanOrEqual(well.height + 0.5)
     await shot(page, 'left-ipad')
     await page.setViewportSize(upright)
 
-    // Two agents could carry it on: one press offers both, each saying it reads the chat first.
     const add = carry.getByRole('button', { name: 'Add an agent' })
     await expect(add).toHaveAccessibleDescription('It reads what is here first.')
     await add.click()
@@ -268,8 +234,6 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await expect(last).toBeVisible()
   } finally {
     await context.close()
-    // A listener left reconnecting to this board, once stopped, is ended with it; its host
-    // goes with it.
     hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
@@ -278,7 +242,6 @@ test('agents are started and carried on from a phone held upright', async ({ bro
   }
 })
 
-// A stand-in for Antigravity. It lists multiple families and reports the actual launch arguments.
 function antigravity(root: string) {
   const file = path.join(root, 'agy')
   const variants = [
@@ -341,8 +304,6 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
 
     await expect(model).toHaveAccessibleName('Model: Opus')
     await expect(thinking).toHaveAccessibleName('Thinking: Medium')
-    // The inline "No agent here yet." rows and their Start buttons must fit inside the scroller
-    // on narrow screens without clipping the right edge.
     const scroller = await box(page.locator('.chat__scroll'))
     for (const item of await rows.all()) {
       const start = await box(item.getByRole('button', { name: /^Start / }))
@@ -403,8 +364,6 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     expect(fs.readFileSync(path.join(board, 'folders.txt'), 'utf8')).toBe('')
   } finally {
     await context.close()
-    // A listener left reconnecting to this board, once stopped, is ended with it; its host
-    // goes with it.
     hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
@@ -413,7 +372,6 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
   }
 })
 
-// A real model name pushed Thinking below it, making only the ChatGPT row taller.
 async function full_names(page: Page, offer: Locator) {
   const efforts = ['low', 'medium', 'xhigh', 'persistent']
   const model = (id: string, name: string, levels?: string[]) => ({

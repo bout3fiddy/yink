@@ -1,6 +1,3 @@
-// What a page asks for by itself while nobody does anything, beside one opened anew at the same
-// place. Once a sheet is closed or a place is left, nothing asks for what was shown there.
-
 import { Hand } from '../../screen/hand'
 import type { Page } from '../../screen/page'
 import { settled } from '../../world/run'
@@ -12,10 +9,8 @@ import { has_chat, shown_read } from './shown'
 
 const quiet_ms = 60_000
 const loads_ms_max = 12_000
-// Once may be the end of something. What is asked for again goes on.
 const goes_on = 2
 
-// Of what an address names, only that is kept which is a thing and no version of it.
 const things = ['session', 'board', 'take', 'id', 'agent']
 
 type Asks = Map<string, number>
@@ -30,7 +25,6 @@ function asks_watched(page: Page): Asks {
   return asks
 }
 
-// The large parts of a page that are drawn, and what is unfolded in them.
 const parts = 'nav,aside,main,section,form,[role="tabpanel"],[role="region"]'
 function parts_read(world: World, page: Page): string[] {
   const hand = new Hand(world, page)
@@ -41,7 +35,6 @@ function parts_read(world: World, page: Page): string[] {
     one.getAttribute('aria-expanded') ?? ''}`)
 }
 
-// The older page shows no part that the other does not, and its chat is with the same board.
 function alike(world: World, one: Page, other: Page): boolean {
   if (one.entry.url !== other.entry.url || opened_of(one).length > 0) return false
   const more = parts_read(world, other)
@@ -54,7 +47,6 @@ function alike(world: World, one: Page, other: Page): boolean {
   return was.chat_with === is.chat_with && (!has_chat(was.root) || has_chat(is.root))
 }
 
-// What only the older page goes on asking for. Null when the two cannot be compared.
 export async function asks_beside(world: World, page: Page): Promise<string[] | null> {
   const fresh = await fresh_open(world, page)
   try {

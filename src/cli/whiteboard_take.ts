@@ -1,7 +1,3 @@
-// Save a take a person sent: what they said while they drew, phrase by phrase, with the
-// shapes drawn with each phrase as they are on the board now. The request's line already
-// carries the phrases; this adds the shape records, which the person sent with them.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { board_query } from '../shared/board_session'

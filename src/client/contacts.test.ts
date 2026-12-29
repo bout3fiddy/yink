@@ -1,9 +1,3 @@
-// The page's one list of contacts, driven by seeded streams of pointer events as an iPad
-// delivers them at its worst: lifts that never arrive, cancels, a Pencil and fingers at once,
-// pointer ids reused, the page hidden mid-stroke.
-//
-// Replay one stream with `SEED=<seed> SEEDS=1 bun test contacts`.
-
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
 import {
@@ -26,7 +20,6 @@ function event_random(prng: Prng, now_ms: number, state: ContactsState): Contact
   const roll = prng.below(100)
   const live = state.live[prng.below(Math.max(1, state.live.length))]
 
-  // Ids are few, so they are reused, as a browser reuses them; some name nothing that is down.
   const id = live !== undefined && prng.chance(0.8) ? live.id : prng.below(6)
   const x = prng.below(40)
   const y = prng.below(40)
@@ -68,7 +61,6 @@ function stream(seed: number, seen: Seen): void {
     for (const ending of result.ended) {
       const { contact } = ending
 
-      // Ended exactly once, and only if it began and was still down.
       expect(began.has(contact.serial), at(step)).toBe(true)
       expect(ended.has(contact.serial), at(step)).toBe(false)
       expect(before.live.some((live) => live.serial === contact.serial), at(step)).toBe(true)
@@ -107,7 +99,6 @@ function stream(seed: number, seen: Seen): void {
   seen.drags += dragged.size
 }
 
-// A tap was alone from start to end, never left where it went down, and was brief.
 function tap_check(
   ending: Ending,
   others: Map<number, boolean>,
@@ -136,7 +127,6 @@ function live_check(
   const primaries = new Set<string>()
 
   for (const contact of state.live) {
-    // One contact per pointer, and one first contact per kind of pointer.
     expect(ids.has(contact.id), where).toBe(false)
     ids.add(contact.id)
 
@@ -148,7 +138,6 @@ function live_check(
     expect(began.has(contact.serial) && !ended.has(contact.serial), where).toBe(true)
   }
 
-  // Everything that began is either still down or was reported ended.
   expect(state.live.length + ended.size, where).toBe(began.size)
 }
 
@@ -159,7 +148,6 @@ test('seeded: every contact that begins ends once; a tap is a lone, still, brief
 
   for (let seed = seed_first; seed < seed_first + seeds_count; seed++) stream(seed, seen)
 
-  // The checks mean little if the streams never produced what they are about.
   if (process.env.SEED === undefined) {
     for (const name of Object.keys(seen) as Array<keyof Seen>) {
       expect(seen[name], name).toBeGreaterThan(seeds_count)

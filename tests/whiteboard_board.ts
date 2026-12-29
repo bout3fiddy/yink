@@ -1,6 +1,3 @@
-// Each journey gets a fresh board started through the real command line. Phone and relay
-// journeys bring their own screens. Others open an iPad, with a Mac stage when needed.
-
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -16,22 +13,14 @@ import { editor_canvas } from './canvas_editor'
 import { finger_after_drag, finger_draw, pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
 
-// The protocol a host names when it links and polls, as the command line takes it.
 export const protocol = String(whiteboard_protocol)
 
-// Every wait in these journeys is bounded. A control that cannot be reached, a page that does
-// not load or a window that does not open fails in seconds, under the name of its step, and
-// never holds the browser check until its whole budget is gone.
 export const action_ms = 5_000
 export const navigation_ms = 10_000
 export const step_long_ms = 60_000
 const step_ms = 30_000
 const command_ms = 30_000
 
-// Playwright times what is done to a locator and what is expected of one. It does not time a
-// bare key, a touch, a pointer move, a window size or a script in the page: with no answer
-// from the browser those wait for as long as the test lasts. Each is given a few seconds
-// here, and the error is made at the call, so that it names the line that got no answer.
 export function soon<T>(work: Promise<T>, wait_ms = action_ms): Promise<T> {
   const late = new Error(`No answer from the browser within ${wait_ms}ms.`)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -52,7 +41,6 @@ type Host = {
   session: string
   origin: string
 
-  // The command's own answer to the link, for checks on what it does and does not reveal.
   linked: Record<string, unknown>
 }
 
@@ -62,16 +50,12 @@ export type Linked = Pad & { stage: Page }
 export const ipad_portrait = { width: 820, height: 1180 }
 export const ipad_landscape = { width: 1180, height: 820 }
 
-// A third of an iPad in Split View: the narrowest the draw page is asked to work at.
 export const ipad_narrow = { width: 375, height: 800 }
 
 export function command(root: string, ...args: string[]) {
   return command_at(process.cwd(), root, ...args)
 }
 
-// A temporary data root does not isolate the CLI's preferred port. Pick an ephemeral port
-// before linking, and verify that the actual daemon took it rather than hiding a failed start.
-// Anything on the machine may take the port between the two: then another is picked.
 export async function start_disposable(root: string, cwd = process.cwd()) {
   const start = (port: number) =>
     command_async(cwd, root, 'start', '--no-open', '--port', String(port))
@@ -88,7 +72,6 @@ export async function start_disposable(root: string, cwd = process.cwd()) {
   expect(started.port).toBe(port)
 }
 
-// A caller interested in a line must stop the continuous process, not wait for EOF.
 export async function read_event(root: string, binding: string) {
   const workflow = command(root, 'whiteboard-directives', '--binding', binding)
   expect(workflow.version).toBe(2)
@@ -132,9 +115,6 @@ function command_options(cwd: string, root: string) {
   }
 }
 
-// Keep receiving both browsers' socket frames while timing an answer. A synchronous
-// child blocks their delivery to Playwright until it exits. Run the same command,
-// with the same deadline. Never log the arguments, binding or child output.
 export async function answer_given(root: string, file: string, event: string, text: string) {
   return command_async(process.cwd(), root, 'whiteboard-ack', '--binding', file,
     '--event', event, '--state', 'updated', '--message', text)
@@ -147,7 +127,6 @@ async function command_async(cwd: string, root: string, command: string, ...rest
     const start = Date.now()
     const child = execFile(process.env.BUN ?? 'bun', args, options, (error, stdout) => {
       if (!error) return resolve(stdout)
-      // Losing the port race is a normal JSON result from start.
       if (command === 'start' && typeof error.code === 'number' && stdout) return resolve(stdout)
       const code = error.signal ?? error.code ?? 'unknown'
       reject(new Error(`yink ${command} failed (${code}) after ${Date.now() - start} ms`))
@@ -162,7 +141,6 @@ export function command_at(cwd: string, root: string, ...args: string[]) {
   const options = command_options(cwd, root)
   const result = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args, '--json'], options)
 
-  // Named by its subcommand only: arguments and output may hold an address or a binding.
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code ?? 'unknown'
     throw Error(`yink ${args[0]} failed (${code}) after ${Date.now() - start} ms`)
@@ -176,7 +154,6 @@ export function command_at(cwd: string, root: string, ...args: string[]) {
   return reply
 }
 
-// What a failure says on the spot, with any address taken out and nothing past its first lines.
 function brief(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
   return text
@@ -187,8 +164,6 @@ function brief(error: unknown): string {
     .slice(0, 400)
 }
 
-// One named, time-boxed step. Its name is printed as it starts, so that a check cut short
-// from outside still shows which step it was in.
 export async function step<T>(
   name: string,
   body: () => Promise<T>,
@@ -200,9 +175,6 @@ export async function step<T>(
 
 export type Phase = readonly [name: string, run: () => Promise<void>]
 
-// The phases of one journey on one board. Each starts from the same settled screen and is
-// judged by itself: a failure is printed at once and the next phase still runs, so one run
-// shows everything that is wrong. The journey then fails with the first failure.
 export async function phases(settle: () => Promise<void>, list: readonly Phase[]) {
   const failed: { name: string; error: unknown }[] = []
 
@@ -233,9 +205,6 @@ export async function phases(settle: () => Promise<void>, list: readonly Phase[]
   throw first.error
 }
 
-// The list of boards has one plus in its header, which opens a menu of what it makes where the
-// list stands: a board or a project. Only a list with nothing in it has a plain New board.
-// A new board is named in its field first; Return on it empty makes a Scratch pad.
 export async function rail_new(list: Locator, what: 'New board' | 'New project', name = '') {
   await list.getByRole('button', { name: 'New', exact: true }).click()
   await list.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: what }).click()
@@ -243,32 +212,24 @@ export async function rail_new(list: Locator, what: 'New board' | 'New project',
   if (what === 'New board') await board_name_enter(list, name)
 }
 
-// Types a new board's name in its field, and Return makes the board.
 export async function board_name_enter(list: Locator, name = '') {
   const field = list.getByRole('textbox', { name: 'Board name' })
   await field.fill(name)
   await field.press('Enter')
 }
 
-// The list of boards once nothing in it is moving: its menu opens and folds away by pushing the
-// rows under it, so a row is measured only when the list has come to rest.
 export async function rail_rest(list: Locator) {
   await list.evaluate((rail) =>
     Promise.allSettled(rail.getAnimations({ subtree: true }).map((motion) => motion.finished)),
   )
 }
 
-// Chat opens from the top right. The drawer holds the attachment control, field and Send.
 export const chat_button = (page: Page) => page.getByRole('button', { name: /^Chat/ })
 
-// What stands in the way of chatting, at the head of the chat: not whether an agent is there.
 export const standing_trouble = (page: Page) => page.locator('.chat__standing:not([data-present])')
 export const field = (page: Page) => page.getByRole('textbox', { name: 'Message to agent' })
 
-// The field is a box of plain words, not a form control, so it has no value to read: the
-// words it holds are read as the page reads them (`plain_text.ts`).
 export async function field_holds(box: Locator, words: string) {
-  // A local receipt often arrives just after the click, in the next frame.
   await expect.poll(() => box.evaluate(plain_text_read), {
     intervals: [16, 32, 50, 100, 250],
   }).toBe(words)
@@ -276,7 +237,6 @@ export async function field_holds(box: Locator, words: string) {
 
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
 
-// With nothing to send, Send is quiet, or the microphone has its place.
 export const send_ready = (page: Page) => page.locator('.chat__send:enabled')
 export const selection_button = (page: Page) =>
   page.getByRole('button', {
@@ -289,18 +249,15 @@ export async function attach_shapes(page: Page) {
   await expect(selection_button(page)).toHaveAccessibleName(/^Inspect attachment/)
 }
 
-// Put down the pen and tap the first stroke with the Pencil before opening the drawer.
 export async function select_stroke(ipad: Page) {
   await ipad.getByRole('button', { name: 'Pen', exact: true }).click()
   await stroke(ipad, { x: 300, y: 305 }, { x: 0, y: 0 })
 }
 
-// The chat open, named by the pill at the head of the chat. Touched, it lists the board's chats.
 export const chat_pill = (page: Page) => page.locator('.chat__switch')
 export const pill_name = (page: Page) => page.locator('.chat__switch-name')
 export const chats_list = (page: Page) => page.getByRole('group', { name: 'Chats' })
 
-// One chat in the list, by the agents in it; and the names of them all, in the list's order.
 export const room = (page: Page, name: string) =>
   chats_list(page)
     .locator('.chat__room')
@@ -310,15 +267,12 @@ export const room_names = (page: Page) => chats_list(page).locator('.chat__room-
 export async function chats_open(page: Page) {
   const pill = chat_pill(page)
 
-  // The pill can turn after the drawer arrives. Tap it once it rests. WebKit can
-  // delay a mouse release long enough for the press to open the agent's dialog.
   await panel_arrived(pill)
   if ((await pill.getAttribute('aria-expanded')) !== 'true') await pill.tap()
 
   await expect(chats_list(page)).toBeVisible()
 }
 
-// Turns the chat to another from the list, which is put away as it does.
 export async function chat_choose(page: Page, name: string) {
   await chats_open(page)
   await room(page, name).click()
@@ -326,8 +280,6 @@ export async function chat_choose(page: Page, name: string) {
   await expect(pill_name(page)).toHaveText(name)
 }
 
-// Words for no agent in particular, sent as the page sends them where no lane names one,
-// such as comments pinned to shapes: whichever agent is free takes them.
 export async function loose_send(page: Page, session: string, words: string) {
   const status = await page.evaluate(
     async ({ url, words }) => {
@@ -368,8 +320,6 @@ export const mine = (page: Page, text: string | RegExp) =>
 export const answers = (page: Page, text: string | RegExp) =>
   messages(page).locator('.chat__answer').filter({ hasText: text })
 
-// The controls the board had before its chat and its one canvas. None of them may come back:
-// no note, no bell, and no tabs or layer switch between the sketch and the agent's drawing.
 export const retired_controls = (page: Page) =>
   page
     .getByRole('button', { name: /^(Agent note|Notifications|Replace sketchboard)/ })
@@ -377,8 +327,6 @@ export const retired_controls = (page: Page) =>
     .or(page.getByRole('tablist'))
     .or(page.locator('dialog.notepad, .dock, .inbox, .views, .agent-pane'))
 
-// Home's answers this device has opened, as one read in its board's chat, fold into one line
-// naming whose they are; pressed, it opens them. Opens it, once Home has them.
 export async function home_opened_show(page: Page) {
   const home = page.getByRole('main', { name: 'Home' })
   const opened = home.getByRole('button', { name: /you have opened/ })
@@ -389,9 +337,6 @@ export async function home_opened_show(page: Page) {
   await expect(opened).toHaveAttribute('aria-expanded', 'true')
 }
 
-// A line on Home that waits for the person, by its title. One this device has opened, or read
-// on another screen, as reads follow the person, waits in the fold of those opened: the fold is
-// opened to reach it.
 export async function home_line(page: Page, title: RegExp): Promise<Locator> {
   const home = page.getByRole('main', { name: 'Home' })
   const waiting = home.getByRole('region', { name: 'Waiting for you' })
@@ -405,10 +350,8 @@ export async function home_line(page: Page, title: RegExp): Promise<Locator> {
   return line
 }
 
-// The canvas holds the entire shared drawing.
 export const surface = (page: Page) => page.getByRole('region', { name: 'Canvas' })
 
-// Opens the chat if it is not open, and waits until its field is there.
 export async function chat_open(page: Page) {
   if ((await chat_button(page).getAttribute('aria-expanded')) !== 'true') {
     await chat_button(page).click()
@@ -420,14 +363,10 @@ export async function chat_open(page: Page) {
   await panel_arrived(page.getByRole('complementary', { name: 'Chat' }))
 }
 
-// Both the chat and the reply sheet slide into view. A field in either can
-// already be visible below the screen. Focus there scrolls a moving panel.
 export async function panel_arrived(panel: Locator) {
   await expect
     .poll(() =>
       panel.evaluate(async (element) => {
-        // A cancelled slide can be replaced while we wait. Check the current
-        // panel again before allowing a tap or moving focus.
         await Promise.allSettled(element.getAnimations().map((motion) => motion.finished))
         return element.isConnected &&
           element.getAnimations().every((motion) => motion.playState === 'finished')
@@ -436,14 +375,12 @@ export async function panel_arrived(panel: Locator) {
     .toBe(true)
 }
 
-// Closes the chat if it is open: the canvas has the whole screen again.
 export async function sketch_open(page: Page) {
   if ((await chat_button(page).getAttribute('aria-expanded')) === 'true') {
     await chat_button(page).click()
   }
 
   await expect(chat_button(page)).toHaveAttribute('aria-expanded', 'false')
-  // Catch the end of the slide promptly. Even a hidden drawer must unmount.
   const panel = page.getByRole('complementary', { name: 'Chat', includeHidden: true })
   await expect.poll(() => panel.count(), {
     intervals: [100, 50, 25, 25, 32, 50, 100, 250],
@@ -451,7 +388,6 @@ export async function sketch_open(page: Page) {
   }).toBe(0)
 }
 
-// A phone without a Pencil. Desktop WebKit can tap even when it reports no touch hardware.
 export async function phone_open(browser: Browser, url: string) {
   const context = await browser.newContext({ viewport: { width: 393, height: 659 }, hasTouch: true })
   const page = await context.newPage()
@@ -463,7 +399,6 @@ export async function phone_open(browser: Browser, url: string) {
   return { context, page }
 }
 
-// A dismissed player or game must leave the next touch free for the chat, tools and paper.
 export async function phone_after_play(phone: Page) {
   await chat_button(phone).tap()
   await expect(chat_button(phone)).toHaveAttribute('aria-expanded', 'true')
@@ -483,8 +418,6 @@ export async function phone_after_play(phone: Page) {
   await expect(phone.getByRole('button', { name: 'Boards' })).toBeVisible()
 }
 
-// Writes `words` in the chat and sends them, the sketch with them if asked, and waits until the
-// Mac has them: the field is cleared only by a confirmed send.
 export async function chat_send(page: Page, words: string, with_selection = false) {
   await chat_open(page)
 
@@ -498,7 +431,6 @@ export async function chat_send(page: Page, words: string, with_selection = fals
   await field_holds(field(page), '')
   await expect(attached).toHaveCount(0)
 
-  // The field is empty at once, and free again when the computer has the message.
   await expect(field(page)).toHaveAttribute('aria-readonly', 'false')
 }
 
@@ -515,8 +447,6 @@ export type Mark = {
   height: number
 }
 
-// tldraw's notice in each canvas that is on screen: whether a press at its centre reaches it,
-// how many pieces of this app's chrome overlap it, and where it sits in its own pane.
 export function marks(page: Page): Promise<Mark[]> {
   return page.evaluate(() => {
     const chrome = '.chat, .drawer, .strip, .title, .corner, .key, .notice'
@@ -531,8 +461,6 @@ export function marks(page: Page): Promise<Mark[]> {
       const whole = mark.getBoundingClientRect()
       const frame = pane.getBoundingClientRect()
 
-      // In a narrow canvas tldraw hangs its notice two pixels past the pane's edge, where the
-      // pane clips it. What counts is the part a person can see and press.
       const box = {
         left: Math.max(whole.left, frame.left),
         right: Math.min(whole.right, frame.right),
@@ -556,7 +484,6 @@ export function marks(page: Page): Promise<Mark[]> {
         covered,
         sketch: pane.classList.contains('surface'),
 
-        // Whether the drawing surface of its own canvas reaches under the notice.
         drawn_over: canvas !== null && meets(canvas),
         from_right: round(frame.right - whole.right),
         from_bottom: round(frame.bottom - whole.bottom),
@@ -569,14 +496,9 @@ export function marks(page: Page): Promise<Mark[]> {
   })
 }
 
-// Every notice on screen is whole, reachable and clear of this app's chrome. Where it rests
-// is tldraw's choice: the sketch is tldraw's canvas as it comes, so its notice lies over the
-// drawing surface, in the corner tldraw keeps it in. The branding is tldraw's: these journeys
-// only ever look at it and press it, as a person would.
 export async function expect_marks_clear(page: Page, count: number): Promise<Mark[]> {
   const wrong = (mark: Mark) => !mark.own || mark.covered > 0 || mark.width <= 0 || mark.height <= 0
 
-  // Polled: tldraw chooses the notice's form from a width it measures a moment after a resize.
   await expect
     .poll(async () => {
       const found = await marks(page)
@@ -586,8 +508,6 @@ export async function expect_marks_clear(page: Page, count: number): Promise<Mar
   return marks(page)
 }
 
-// The screen's picture of the code, enlarged: each pixel `times` across and down, blended with
-// its neighbours when `soft`, as a lens does. Nothing is added to what the screen shows.
 function enlarged(data: Buffer, width: number, times: number, soft: boolean): Uint8ClampedArray {
   const height = data.length / 4 / width
   const wide = width * times
@@ -618,11 +538,6 @@ function enlarged(data: Buffer, width: number, times: number, soft: boolean): Ui
   return large
 }
 
-// Reads the code in a picture of the screen, looking more than once as a camera does frame by
-// frame. One look at the screen's own pixels lost codes that were whole: a Mac whose name is
-// nearly as long as a name may be (a hosted one's, 62 letters) shows a code of 41 squares at
-// 3.5 pixels each, and this reader then missed about half of them, though each was read from
-// the same picture enlarged. Which enlargement reads differs from code to code.
 const looks = [
   [1, false],
   [2, true],
@@ -639,7 +554,6 @@ function code_read(data: Buffer, width: number, height: number): string | null {
   for (const [times, soft] of looks) {
     const read = jsQR(enlarged(data, width, times, soft), width * times, height * times)
 
-    // A look that finds the code and cannot make it out gives no words.
     if (read !== null && read.data.length > 0) return read.data
   }
 
@@ -657,7 +571,6 @@ export async function scan(stage: Page) {
   await pair.press('Enter')
   await expect(qr).toBeVisible()
 
-  // Only the code itself is read: in the whole screen WebKit's dotted paper can pass for one.
   const box = (await qr.boundingBox())!
   const clip = {
     x: Math.floor(box.x),
@@ -676,8 +589,6 @@ export async function scan(stage: Page) {
   return new URL(decoded)
 }
 
-// A board opens with nothing held, once it is on screen. Takes up the pen, as a person does
-// before writing.
 export async function pen_take(page: Page) {
   const pen = page.getByRole('navigation', { name: 'Drawing tools' }).getByRole('button', {
     name: 'Pen',
@@ -688,16 +599,13 @@ export async function pen_take(page: Page) {
   await expect(pen).toHaveAttribute('aria-pressed', 'true')
 }
 
-// One pen stroke, clear of the tools on the left.
 export const draw = (ipad: Page) => stroke(ipad, { x: 280, y: 290 }, { x: 20, y: 15 })
 
-// A pen pressed at `from` and moved three steps of `by` before it lifts.
 export async function stroke(
   ipad: Page,
   from: { x: number; y: number },
   by: { x: number; y: number },
 
-  // What happens while the pen is down, before it moves on and lifts.
   during: () => Promise<void> = async () => undefined,
 ) {
   const cdp = await ipad.context().newCDPSession(ipad)
@@ -738,7 +646,6 @@ type Screens = { ipad: Page } & (
   | ({ stage: Page } & Pick<StageOptions, 'pairing' | 'flags'>)
 )
 
-// The command's opener must see the real stage address even in a phone-only journey.
 async function open_link(root: string, file: string, screens?: Screens, owner = 'e2e') {
   const link = () =>
     command(
@@ -784,17 +691,13 @@ async function open_link(root: string, file: string, screens?: Screens, owner = 
   await stage.goto(linked.stage_url)
   const scanned = await scan(stage)
 
-  // The host may be the tailnet address the stage prefers; the address is otherwise the same, and
-  // carries the code that pairs the device that scans it: only loopback is let in unpaired.
   expect(scanned.search).toMatch(/^\?device=[0-9a-f]{32}$/)
-  // The QR leads to the pen's Home, on no board; the journey opens the board itself.
   expect(scanned.href).toBe(`${scanned.origin}/${scanned.search}`)
   expect([scanned.protocol, scanned.port]).toEqual([printed.protocol, printed.port])
   expect(scanned.hash + scanned.username).toBe('')
   await ipad.goto(draw_url)
   await chat_open(ipad)
 
-  // Nothing stands in the way, and no agent is connected yet: a host that polls is not.
   await expect(standing_trouble(ipad)).toHaveCount(0)
   await expect(chat_pill(ipad)).toHaveAccessibleName('Agent, not connected. Chats')
   await expect(chat_button(ipad)).toHaveAccessibleName(/^Chat\W+no agent connected$/)
@@ -803,13 +706,11 @@ async function open_link(root: string, file: string, screens?: Screens, owner = 
   await expect(send_button(ipad)).toBeEnabled()
   await ipad.reload()
 
-  // The words and the open chat outlive the reload.
   await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
   await field_holds(field(ipad), 'Hello')
   await expect(send_button(ipad)).toBeEnabled()
   expect(new URL(ipad.url()).hash.length).toBe(0)
 
-  // Opening the chat raised no keyboard: nothing in it took the focus by itself.
   await expect(field(ipad)).not.toBeFocused()
   await field(ipad).fill('')
   await expect(send_ready(ipad)).toHaveCount(0)
@@ -818,7 +719,6 @@ async function open_link(root: string, file: string, screens?: Screens, owner = 
   return host
 }
 
-// Keep QR, pairing and draft recovery in both engines.
 export function board_from_qr(browser: Browser, journey: (board: Linked) => Promise<void>) {
   return board_linked(browser, journey, { pairing: true })
 }
@@ -907,8 +807,6 @@ function bound_cli(cli: Cli, file: string): Cli {
     )
 }
 
-// One disposable daemon per Playwright worker for tests that keep their own board session
-// and touch no daemon-global settings. Each test still links a fresh session and deletes it.
 export async function shared_board_start() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-shared-')))
   const remaining = worker_daemons(root)
@@ -991,7 +889,6 @@ export async function shared_board_start() {
   return { board, close }
 }
 
-// Release every screen before stopping its daemon, even on a partial open.
 type OpenBoard = (screens?: Screens) => Promise<Host>
 
 async function with_board(run: (open: OpenBoard) => Promise<void>) {
@@ -1003,8 +900,6 @@ async function with_board(run: (open: OpenBoard) => Promise<void>) {
   try {
     const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
     fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
-    // Let Playwright make the fresh pages while the board starts. A failed
-    // context or daemon must still settle before we stop it and remove its root.
     starting = true
     const ready = start_disposable(root)
     const open: OpenBoard = async (screens) => {

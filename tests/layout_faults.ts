@@ -1,17 +1,5 @@
-// What any screen of the app must never do, whatever it shows and at any size: a box that runs
-// into another, or touches it so its edge or shadow lies over the next, or runs past the place
-// that holds it, or makes the page pan sideways. The person found folded cards on Home lying on
-// one another on the iPad on 2026-12-11: a rule for a fold's cards named a wrapper the fold no
-// longer had, so the gap between the cards shown and the cards opened was lost. They asked for
-// a test of the general case, so it is a check of every box on a screen, not of that rule.
-
 import { expect, test, type Page } from "@playwright/test";
 
-// Every fault on the screen now, in words, none when it is laid out right. A box is anything
-// drawn as one: a shadow, a border, or a fill with round corners. Two boxes neither of which
-// holds the other must stand apart, a few pixels at least, unless they lie in one row of
-// controls joined on purpose; what floats (a sheet, a menu, the canvas) is left out, as is
-// what is leaving.
 export async function layout_faults(
   page: Page,
   scope = "main, .bottom-sheet, .chat, .rail",
@@ -41,8 +29,6 @@ export async function layout_faults(
         node.closest("[data-leaving], [data-held], .tl-container") === null
       );
     };
-    // Status marks can be visible even when the words they repeat are
-    // hidden from assistive technology. Keep them in the mark check below.
     const seen = (node: Element) =>
       shown(node) && node.closest('[aria-hidden="true"]') === null;
 
@@ -65,14 +51,10 @@ export async function layout_faults(
       faults.push("the page pans sideways");
 
     for (const root of roots) {
-      // Transforms can change a 1px rectangle by a fraction. The clip
-      // itself must hide assistive controls and words on every screen.
       for (const node of root.querySelectorAll(".visually-hidden")) {
         if (getComputedStyle(node).clipPath !== "inset(50%)")
           faults.push(`${name(node)} is not clipped`);
       }
-      // What overflows a box that lets it show harms nothing; a box that scrolls pans, and one
-      // that clips cuts it off.
       const holds = getComputedStyle(root).overflowX !== "visible";
 
       if (holds && root.scrollWidth > root.clientWidth + 1) {
@@ -99,7 +81,6 @@ export async function layout_faults(
 
       const outer = root.getBoundingClientRect();
 
-      // A row that scrolls sideways holds more than it shows on purpose.
       const scrolls = (box: Element) => {
         for (
           let node = box.parentElement;
@@ -120,8 +101,6 @@ export async function layout_faults(
           faults.push(`${name(box)} runs past ${name(root)}`);
       }
 
-      // What scrolls passes under what stays, as a thread under the chat's head: only boxes
-      // that scroll together are held apart.
       const scroller = (box: Element) => {
         for (
           let node = box.parentElement;
@@ -152,8 +131,6 @@ export async function layout_faults(
 
           if (gap >= apart_px) continue;
 
-          // Controls joined in one row on purpose, a segmented choice, share a parent and
-          // a line; boxes stacked in a list never may.
           const joined =
             a.parentElement === b.parentElement &&
             Math.abs(p.top - q.top) < 0.5 &&
@@ -169,8 +146,6 @@ export async function layout_faults(
       }
     }
 
-    // Words under or over a box keep room from it: the person found "Guests see you as" 4px
-    // under the name field on 2026-12-13. The lines of text are measured, not their elements.
     const text_apart_px = 6;
 
     for (const root of roots) {
@@ -185,7 +160,6 @@ export async function layout_faults(
         }
       };
       gather(root);
-      // What scrolls passes under what stays; only words and boxes that move together count.
       const mover = (node: Element) => {
         for (let up = node.parentElement; up !== null; up = up.parentElement)
           if (up === root || /auto|scroll/.test(getComputedStyle(up).overflowY))
@@ -230,13 +204,6 @@ export async function layout_faults(
       }
     }
 
-    // A mark hung off its holder, as an agent's status at a disc's corner or a count on an icon,
-    // shows whole: the person found the status marks on Home's agent cards cut off by the line
-    // that held them on 2026-12-13. A mark is a part placed absolutely, an element or a ::before
-    // or ::after, that draws something and lies partly outside the box it is placed in. Whatever
-    // clips round that box, the box itself too, must hold the mark whole, unless the box is only
-    // partly in it, as a row scrolled half out of sight. Marks hidden from a screen reader are
-    // still seen, and a touch area drawn as nothing is not a mark.
     const px = (value: string) =>
       /^-?[\d.]+px$/.test(value) ? parseFloat(value) : null;
     const paints = (style: CSSStyleDeclaration) =>
@@ -263,8 +230,6 @@ export async function layout_faults(
         bottom: rect.bottom - parseFloat(style.borderBottomWidth),
       };
     };
-    // Where a box clips: its padding box, out by its clip margin where it clips, and without end
-    // along a side it lets show.
     const clip_edge = (node: Element): Box => {
       const style = getComputedStyle(node);
       const edge = padding(node);
@@ -366,8 +331,6 @@ export async function layout_faults(
         if (clip.overflowX !== "visible" || clip.overflowY !== "visible") {
           const edge = clip_edge(up);
           if (up !== holder && !within(whole, edge)) break;
-          // A mark longer than the box that cuts it is a line drawn to be cut to that box, as the
-          // chat's step track draws its line from stop to stop.
           const long =
             box.right - box.left > edge.right - edge.left ||
             box.bottom - box.top > edge.bottom - edge.top;
@@ -384,17 +347,12 @@ export async function layout_faults(
   }, scope);
 }
 
-// A picture of the screen for the record, once nothing on it lies over or runs past anything
-// else: every journey that pictures a screen checks it so.
 export async function shot_checked(page: Page, file: string) {
   await settled(page);
   expect.soft(await layout_faults(page), file).toEqual([]);
   await page.screenshot({ path: test.info().outputPath(file) });
 }
 
-// Once whatever glides has come to rest, as a fold opening or rows making room; what moves for
-// as long as an agent works never rests, so it is not waited on. What a finger holds is left
-// out of the check: it lies over the rest on purpose.
 export async function settled(page: Page) {
   await page.waitForFunction(
     () =>

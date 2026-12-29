@@ -1,14 +1,3 @@
-// The whole gate, run on GitHub's machines and read from here (.github/workflows/gate.yml).
-//
-//   bun run gate            push this branch, wait for its run, and say what failed
-//   bun run gate <branch>   how the newest run of a branch stands, such as `bun run gate main`
-//
-// It exits 0 when every job passed, 1 when one failed and 2 when the run has not finished.
-// Before a push, catch house rules and quick regressions here. In two days at least 8
-// of 21 red runs failed on a style check alone, six minutes each to learn it (11 December).
-// The computer the agents share runs only the tests of what is being changed; everything
-// else runs there, at once, without slowing it.
-
 import { command, failed_logs_print, git, run_await, run_find, stop } from './gate_github'
 import { check_changes } from './gate_feedback'
 import { gate_report, type GateRun } from './gate_report'
@@ -34,8 +23,6 @@ async function main(): Promise<void> {
     if (branch_to_push() !== branch || git(['rev-parse', 'HEAD']) !== sha) {
       stop('Branch or commit changed during local checks. Run the gate again.')
     }
-    // A branch brought level with main was rewritten, so its push replaces what GitHub holds,
-    // unless someone else pushed there since this checkout last looked. Never main: see above.
     const target = `${sha}:refs/heads/${branch}`
     const pushed = command('git', ['push', '--force-with-lease', 'origin', target])
     if (!pushed.ok) stop(`The push of ${branch} was refused:\n${pushed.out}`)

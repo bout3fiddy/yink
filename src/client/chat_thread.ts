@@ -1,8 +1,3 @@
-// The chat as it is read, worked out from what the board holds and what this device has not
-// yet had confirmed. Pure: no time is read and nothing is stored here, so every rule can be
-// checked without a browser. A request the board holds is shown once, whatever this device
-// remembers of it. An answer is shown under the request it answers.
-
 import { assert } from "../shared/assert";
 import { draft_untitled, status_focus } from "../shared/agent_marks";
 import type { AgentMessage, AskedItem, ChatItem } from "../shared/board_chat";
@@ -17,13 +12,9 @@ import type { Question } from "../shared/whiteboard";
 import type { Send } from "./chat_delivery";
 import { lane_named, lane_of, type Joined } from "./chat_lanes";
 
-// What this device alone knows of a request: it is on its way, or nobody knows whether the
-// board has it. A request the board has confirmed is the board's from then on.
 export type LocalState = "sending" | "unconfirmed";
 export type ReceiptState = EventState | LocalState;
 
-// A request as this device has it: still its own, or confirmed by the board but not yet in the
-// chat the board last served.
 export type Local = {
   readonly send: Send;
   readonly state: ReceiptState;
@@ -35,12 +26,10 @@ export type Mine = {
   readonly type: "mine";
   readonly key: string;
 
-  // The chat it belongs to, by its lane: null when it is for no chat, and is shown in each.
   readonly lane: string | null;
   readonly claim?: string;
   readonly text: string | null;
 
-  // Sent by a workflow's run, not by the person: the chat names the workflow as who asked.
   readonly workflow?: WorkflowMark;
 
   readonly agent_sent?: true;
@@ -49,19 +38,14 @@ export type Mine = {
   readonly include_sketch: boolean;
   readonly cropped?: true;
 
-  // How many pictures went with it, when more than one; and the request they went with, by
-  // which this device finds the small copies it kept of them.
   readonly pictures_count?: number;
   readonly request_id: string | null;
   readonly voiced?: number;
   readonly voiced_peaks?: readonly number[];
 
-  // A video went with it, and how long it is when the sending browser could tell.
   readonly filmed?: true;
   readonly filmed_seconds?: number;
 
-  // What was said in the recording, once the agent has heard it; and whether it is listening
-  // now: it has the recording and has not yet said what it heard or begun the work.
   readonly heard?: string;
   readonly takes_heard?: string;
   readonly hearing?: true;
@@ -72,7 +56,6 @@ export type Mine = {
   readonly state: ReceiptState;
   readonly local: boolean;
 
-  // The board's own line about a request it closed unrun, or why this device is unsure.
   readonly detail: string | null;
 };
 
@@ -82,7 +65,6 @@ export type Answer = {
   readonly key: string;
   readonly lane: string | null;
 
-  // Its place in the board's count of answers, once it is whole.
   readonly seq?: number;
   readonly text: string;
   readonly at_ms: number;
@@ -91,31 +73,19 @@ export type Answer = {
   readonly canvas_page?: string;
   readonly unread: boolean;
 
-  // Still being written: the words so far, in the place the answer will take. Before any
-  // words there may be a line of what the agent is doing, and the agent is either at work or
-  // has only taken the request.
   readonly writing?: true;
   readonly status?: string;
   readonly at_work?: boolean;
 
-  // The request being answered, which the person may stop while it is.
   readonly request?: string;
 
-  // What the agent asks the person before it goes on.
   readonly question?: Question;
 
-  // What the agent said it was doing, in order: read while it works, and after.
   readonly steps?: readonly WorkStep[];
 
-  // What the agent told the person while it worked, before these words, each with when.
   readonly said?: readonly WorkStep[];
 };
 
-// One agent asking another, in the asker's conversation: who asked whom, the words, and the
-// answer once it came, with when each was said. It is never news: the asker's own answer is.
-// An asker with no conversation on this board is visiting: one of another board,
-// which `from` names, or one that came only to ask and has left. Its question is then in the
-// conversation of the agent asked, and begins no chat of its own.
 export type Asked = {
   readonly type: "asked";
   readonly key: string;
@@ -125,7 +95,6 @@ export type Asked = {
   readonly to: string;
   readonly from?: string;
 
-  // The board of the agent asked, when that is another one.
   readonly at?: string;
   readonly visiting: boolean;
   readonly text: string;
@@ -138,9 +107,6 @@ export type Asked = {
 
 export type Entry = Mine | Answer | Asked;
 
-// A request keeps its row while the board gives it an event id. Replacing
-// the row also closes a picture or video opened while it was on its way.
-// Agent actions and the tray still address the event by its own key.
 export function row_key(entry: Entry): string {
   return entry.type === "mine" ? entry.request_id ?? entry.key : entry.key;
 }
@@ -157,17 +123,14 @@ const receipt_labels: Record<ReceiptState, string> = {
 
 export const receipt_label = (state: ReceiptState) => receipt_labels[state];
 
-// Trouble is said in the weight of ink: a request that failed or that nobody can vouch for.
 export const receipt_trouble = (state: ReceiptState) =>
   state === "failed" || state === "unconfirmed";
 
-// A square of ink has ended; an open square is on its way.
 export const receipt_ended = (state: ReceiptState) =>
   state === "updated" || state === "failed";
 
 type Ordered = { order: number; entry: Entry }[];
 
-// Each request the board holds, and its answer under it.
 function request_rows(
   ordered: Ordered,
   items: readonly ChatItem[],
@@ -176,8 +139,6 @@ function request_rows(
   read_seq: number | null,
 ): void {
   for (const item of items) {
-    // An answer normally stays under its request. If a standalone send intervened, leave the
-    // answer after that send. Use journal counters, not clocks that can tie or run backwards.
     const prior = item.prior_answers ?? 0;
     const order = prior * 2 + 1;
     const lane = lane_of(joined, item.claim, item.text);
@@ -189,15 +150,12 @@ function request_rows(
       const split = messages.some(
         (m) => prior < m.answer_seq && m.answer_seq < seq,
       );
-      // An answer still being written has no place among the answers yet: it stays under
-      // its request.
       const placed = item.answer_seq !== null && (split || item.claim);
       ordered.push({ order: placed ? seq * 2 : order, entry: answer });
     }
   }
 }
 
-// What an agent said between its answers.
 function message_rows(
   ordered: Ordered,
   messages: readonly AgentMessage[],
@@ -223,9 +181,7 @@ function message_rows(
   }
 }
 
-// What one agent asked another, in the asker's conversation and in the one asked.
 function asked_rows(ordered: Ordered, asked: readonly AskedItem[], joined: Joined): void {
-  // After the request the asker was answering, and before the asker's answer to it.
   const chats = new Set([
     ...joined.map((who) => who.label),
     ...ordered.map((o) => o.entry.lane),
@@ -233,13 +189,10 @@ function asked_rows(ordered: Ordered, asked: readonly AskedItem[], joined: Joine
   for (const item of asked) {
     const entry = asked_of(item, joined, chats);
 
-    // Asked on another board by an agent that has left this one with no chat here: shown there.
     if (item.at !== undefined && entry.visiting) continue;
 
     ordered.push({ order: item.prior_answers * 2 + 1, entry });
 
-    // The agent asked is told in its own conversation too, the same line copied there, but
-    // only into a chat this view already holds.
     if (!entry.visiting && item.at === undefined) {
       const lane =
         item.to_chat === undefined ? item.to : lane_named(joined, item.to_chat);
@@ -253,8 +206,6 @@ function asked_rows(ordered: Ordered, asked: readonly AskedItem[], joined: Joine
   }
 }
 
-// The chat in reading order: each request the board holds, its answer under it, and last the
-// requests this device holds alone, unless the board already shows them.
 export function thread_entries(
   items: readonly ChatItem[],
   locals: readonly Local[],
@@ -294,8 +245,6 @@ export function thread_entries(
   return entries;
 }
 
-// An asker has a conversation of its own while it is here, or once anything of it is in
-// `chats`, the lanes of the board's other lines.
 function asked_of(
   item: AskedItem,
   joined: Joined,
@@ -303,7 +252,6 @@ function asked_of(
 ): Asked {
   const ended = event_state_terminal(item.state);
   assert(item.reply === null || ended, "an answer comes only at the end");
-  // By the chat each is in, else by its name, as a board that did not say the chat read it.
   const lane = (label: string, chat: string | undefined) =>
     chat === undefined ? label : lane_named(joined, chat);
   const asker = item.from === undefined ? lane(item.by, item.by_chat) : null;
@@ -360,15 +308,12 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
     shapes_count: item.shapes_count,
     at_ms: item.created_at_ms,
 
-    // Stopped, it ended as asked: its mark says done, not trouble.
     state: item.stopped ? "updated" : item.state,
     local: false,
     detail: retired ? item.reply : item.state === "failed" ? item.status : null,
   };
 }
 
-// The agent's words, once the request has ended with some. A request closed by the board
-// itself, because its kind was retired, has the board's line under it and no answer.
 function answer_of(
   item: ChatItem,
   read_seq: number | null,
@@ -399,10 +344,6 @@ function answer_of(
   };
 }
 
-// An answer on its way, from the moment an agent takes the request. It has the key the
-// finished answer will have, so what is on screen stays where it is as the rest arrives: the
-// agent's line of what it is doing, then the words it writes. The shapes a status names are
-// marked on the canvas; here it is read as its words. It is not news until it is whole.
 function answer_begun(item: ChatItem, lane: string | null): Answer {
   assert(
     !event_state_terminal(item.state) && item.state !== "queued",
@@ -464,9 +405,6 @@ function mine_local(local: Local, lane: string | null): Mine {
   };
 }
 
-// The request the agent holds and has not ended, for the line at the foot of the chat: the
-// newest it says it is working on, else the newest it has received. A request merely received
-// later never hides the status of one being worked on.
 export function thread_working(items: readonly ChatItem[]): ChatItem | null {
   let working: ChatItem | null = null;
   let received: ChatItem | null = null;
@@ -489,7 +427,6 @@ export function thread_working(items: readonly ChatItem[]): ChatItem | null {
   return found;
 }
 
-// The time a request was made, read from its UUIDv7 replay key: this device's own clock.
 export function request_time_ms(request_id: string): number {
   const stamp = parseInt(request_id.slice(0, 8) + request_id.slice(9, 13), 16);
   assert(

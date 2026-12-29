@@ -1,5 +1,3 @@
-// Both desktop windows share Chromium's six connections. A phone pairs over the
-// loopback handshake, then visits the same boards over a slower direct line.
 import type { Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -48,8 +46,6 @@ const test = journey.extend<{}, { host: Host }>({
   }, { scope: 'worker' }],
 })
 
-// A test certificate for the handshake, including its service worker. Keep the
-// pairing code out of recordings.
 test.use({
   trace: 'off',
   actionTimeout: 10_000,
@@ -64,7 +60,6 @@ async function pair(phone: Page, host: Host, chromium: boolean) {
   if (chromium) {
     const cdp = await phone.context().newCDPSession(phone)
     await cdp.send('Network.enable')
-    // A global rule also throttles P2P, charging the phone's direct line twice.
     await cdp.send('Network.emulateNetworkConditionsByRule', {
       offline: false,
       matchedNetworkConditions: [{
@@ -82,8 +77,6 @@ async function pair(phone: Page, host: Host, chromium: boolean) {
 
 const slow_media = process.env.BOARD_LATENCY === '1' && process.env.BOARD_SLOW_MEDIA === '1'
 
-// Keep just the paired worker's media reads waiting. The phone must still
-// switch, dismiss the list and send ink, under the usual request limits.
 function delay_media() {
   const count = { picture: 0, video: 0 }
   const load = window.fetch
@@ -109,8 +102,6 @@ async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
   const labels = board.name === 'archive'
     ? await Promise.all([...desktop, phone].map((page) => page.evaluateHandle(archive_labels)))
     : []
-  // Move on as soon as the drawing arrives. The previous board's watches would
-  // otherwise finish before the next switch, hiding a leak.
   await phone.locator(`.rail__link[href="/s/${board.id}"]`).tap()
   const following = desktop.map(async (page) => {
     const visible = await page.waitForFunction((selector) => {
@@ -155,9 +146,6 @@ async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
   }
 }
 
-// Opening the list of pages used to start ten SVG exports, oldest first, continuing even
-// after closing it. The board's home lists them by name; count the expensive operation at
-// its source, including work after dismissal. It should start none.
 async function pages(phone: Page) {
   const editor = await canvas_editor(phone)
   const work = await editor.evaluateHandle((editor) => {
@@ -173,7 +161,6 @@ async function pages(phone: Page) {
   })
   const tree = await board_home_open(phone)
   await expect(tree.locator('.folders__page').first()).toBeVisible()
-  // Still dismiss the home and draw if it did too much work.
   const { started } = await work.jsonValue()
   expect.soft(started, 'exports while the home is open').toBe(0)
   await phone.keyboard.press('Escape')
@@ -181,8 +168,6 @@ async function pages(phone: Page) {
   return work
 }
 
-// Separate ink missing locally, a lost sync and a stroke outside the
-// camera. Collect counts only on failure, never a drawing or an address.
 async function stroke_seen(phone: Page, stage: Page, board: Page) {
   const screens = Object.entries({ phone, stage, board })
   const ink = '.surface .tl-shape[data-shape-type="draw"]'
@@ -260,8 +245,6 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
         expect(video).toBeGreaterThan(0)
         await held.dispose()
       }
-      // Let an export already running at dismissal finish and yield to the list.
-      // Otherwise an export slower than the stroke can conceal an unwanted next one.
       await phone.waitForFunction(
         (work) => work.closed > 0 || !work.active, work, { timeout: 10_000 },
       )
@@ -275,8 +258,6 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
   }
 })
 
-// Long individual notes can cost more to paint than hundreds of short
-// labels. Observe each upload and the worst frame while nobody is drawing.
 if (process.env.BOARD_LATENCY === '1') {
   test('the Mac prepares an illustrated archive at rest', async ({ host, page }) => {
     const archive = host.boards.find((one) => one.name === 'archive')!

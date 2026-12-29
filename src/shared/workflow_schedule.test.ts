@@ -1,5 +1,3 @@
-// When a schedule is next due, on a given clock zone, and how the lists say it.
-
 import { expect, test } from 'bun:test'
 import {
   day_ms,
@@ -16,7 +14,6 @@ import {
   schedule_within,
 } from './workflow_schedule'
 
-// Friday 2026-12-11, 10:00 UTC.
 const friday_10 = Date.UTC(2026, 11, 11, 10, 0)
 
 test('the next due time is the first chosen day and time strictly after now', () => {
@@ -78,12 +75,10 @@ test('a window bounds the days a schedule runs, by this computer clock', () => {
 })
 
 test('a window follows local midnight across DST fall-back and spring-forward days', () => {
-  // America/New_York: 2026-11-01 falls back at 06:00 UTC (-240 -> -300); 2026-03-08 springs ahead
-  // at 07:00 UTC (-300 -> -240).
   const ny_fall = (at_ms: number) => (at_ms < Date.UTC(2026, 10, 1, 6, 0) ? -240 : -300)
   const ny_spring = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 7, 0) ? -300 : -240)
-  const fall_due = Date.UTC(2026, 10, 2, 4, 30) // 2026-11-01 23:30 EST
-  const fall_end = Date.UTC(2026, 10, 2, 5, 0) // 2026-11-02 00:00 EST
+  const fall_due = Date.UTC(2026, 10, 2, 4, 30)
+  const fall_end = Date.UTC(2026, 10, 2, 5, 0)
   const fall_schedule = {
     days: [0] as const,
     minute: 23 * 60 + 30,
@@ -96,7 +91,7 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   expect(schedule_ended(fall_schedule, fall_due, ny_fall)).toBe(false)
   expect(schedule_ended(fall_schedule, fall_end, ny_fall)).toBe(true)
 
-  const spring_next = Date.UTC(2026, 2, 9, 4, 30) // 2026-03-09 00:30 EDT (after 23h last day)
+  const spring_next = Date.UTC(2026, 2, 9, 4, 30)
   const spring_schedule = {
     days: [0, 1] as const,
     minute: 30,
@@ -108,8 +103,6 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   expect(schedule_within(spring_schedule, spring_next, spring_next, ny_spring)).toBe(false)
   expect(schedule_ended(spring_schedule, Date.UTC(2026, 2, 9, 4, 0), ny_spring)).toBe(true)
 
-  // Eastern zone crossing DST before UTC midnight (Auckland +12 -> +13 at 2026-09-26 14:00 UTC)
-  // and midnight spring-forward (Havana -5 -> -4 at 2026-03-08 05:00 UTC), plus year 9999 bound.
   const auckland = (at_ms: number) => (at_ms < Date.UTC(2026, 8, 26, 14, 0) ? 720 : 780)
   expect(schedule_day_start_ms('2026-09-27', auckland)).toBe(Date.UTC(2026, 8, 26, 12, 0))
   const havana = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 5, 0) ? -300 : -240)
@@ -129,7 +122,6 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   }
   expect(schedule_within(havana_schedule, havana_due, havana_due, havana)).toBe(true)
 
-  // Spring-forward skipped 02:30 lands on 03:00 EDT; fall-back 01:30 runs once at first 01:30.
   expect(schedule_after([0], [2 * 60 + 30], Date.UTC(2026, 2, 7, 20, 0), ny_spring)).toBe(
     Date.UTC(2026, 2, 8, 7, 0),
   )
@@ -137,7 +129,6 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   expect(fall_first).toBe(Date.UTC(2026, 10, 1, 5, 30))
   expect(schedule_after([0], [90], fall_first, ny_fall)).toBe(Date.UTC(2026, 10, 8, 6, 30))
 
-  // Eastern midnight fall-back (01:00 -> 00:00 at 22:00 UTC) starts the day at first midnight.
   const beirut = (at_ms: number) => (at_ms < Date.UTC(2026, 9, 24, 22, 0) ? 180 : 120)
   expect(schedule_day_start_ms('2026-10-25', beirut)).toBe(Date.UTC(2026, 9, 24, 21, 0))
   expect(schedule_after([0], [0], Date.UTC(2026, 9, 24, 15, 0), beirut)).toBe(
@@ -148,7 +139,6 @@ test('a window follows local midnight across DST fall-back and spring-forward da
 })
 
 test('a window handles dateline-skipped days, multi-hour jumps and midnight-crossing gaps', () => {
-  // Pacific/Apia skipped 2011-12-30: 23:59 -10 was followed by 2011-12-31 00:00 +14.
   const apia = (at_ms: number) => (at_ms < Date.UTC(2011, 11, 30, 10) ? -600 : 840)
   const next_midnight = Date.UTC(2011, 11, 30, 10)
   expect(schedule_day_start_ms('2011-12-30', apia)).toBe(next_midnight)
@@ -165,7 +155,6 @@ test('a window handles dateline-skipped days, multi-hour jumps and midnight-cros
   expect(schedule_ended(skipped, next_midnight, apia)).toBe(true)
   expect(schedule_within(skipped, next_midnight, next_midnight, apia)).toBe(false)
 
-  // Windows ending or starting on the skipped day resolve without running backward.
   const prev_moment = next_midnight - 60_000
   const ending_on_skip = { ...skipped, from: '2011-12-29', until: '2011-12-30' }
   expect(schedule_within(ending_on_skip, prev_moment, prev_moment, apia)).toBe(true)
@@ -174,9 +163,8 @@ test('a window handles dateline-skipped days, multi-hour jumps and midnight-cros
   expect(schedule_within(starting_on_skip, next_midnight, next_midnight, apia)).toBe(true)
   expect(schedule_ended(starting_on_skip, next_midnight + day_ms, apia)).toBe(true)
 
-  // Antarctica/Casey shifted +08 -> +11 at 00:01 local on 2020-10-04 (a 21-hour calendar day).
   const casey = (at_ms: number) => (at_ms < Date.UTC(2020, 9, 3, 16, 1) ? 480 : 660)
-  const casey_due = Date.UTC(2020, 9, 4, 12, 0) // 2020-10-04 23:00 +11
+  const casey_due = Date.UTC(2020, 9, 4, 12, 0)
   const casey_sched = {
     days: [0] as const,
     minute: 23 * 60,
@@ -188,12 +176,9 @@ test('a window handles dateline-skipped days, multi-hour jumps and midnight-cros
   expect(schedule_within(casey_sched, casey_due, casey_due, casey)).toBe(true)
   expect(schedule_ended(casey_sched, Date.UTC(2020, 9, 4, 13, 0), casey)).toBe(true)
 
-  // A spring-forward jumping across midnight (23:30 -> 00:30) starts the next day at 00:30.
   const across = (at_ms: number) => (at_ms < Date.UTC(2026, 5, 16, 1, 30) ? -120 : -60)
   expect(schedule_day_start_ms('2026-06-16', across)).toBe(Date.UTC(2026, 5, 16, 1, 30))
 
-  // A rollback from 00:30 Monday back to 23:00 Sunday keeps Monday's first midnight and skips
-  // re-firing Monday 00:00 if queried during the repeated Sunday hour.
   const rollback = (at_ms: number) => (at_ms < Date.UTC(2026, 0, 11, 16, 0) ? 510 : 420)
   const first_midnight = Date.UTC(2026, 0, 11, 15, 30)
   expect(schedule_day_start_ms('2026-01-12', rollback)).toBe(first_midnight)
@@ -248,7 +233,6 @@ test('several times a day come due each in turn, and are read and said in order'
   expect(night).toBe(Date.UTC(2026, 11, 11, 21, 0))
   expect(schedule_after([5], times, night, utc)).toBe(Date.UTC(2026, 11, 18, 9, 40))
 
-  // Two times in the hour the clocks skip are one moment, due once.
   const ny = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 7, 0) ? -300 : -240)
   const skipped = schedule_after([0], [130, 150], Date.UTC(2026, 2, 8, 5, 0), ny)
   expect(skipped).toBe(Date.UTC(2026, 2, 8, 7, 0))

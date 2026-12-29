@@ -1,8 +1,3 @@
-// The pictures one board keeps: PNG files named by the sha256 of their bytes, a bounded number
-// of them and a bounded size in all. A picture is on disk before anyone is told its name.
-// Bytes that are not a PNG are refused and nothing changes. A saved picture that no longer
-// matches its name stops the board from opening: its bytes are someone's work, not to guess at.
-
 import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import { assert } from '../shared/assert'
@@ -24,7 +19,6 @@ const png_signature = 0x89504e470d0a1a0an
 const picture_unused_ms_max = 24 * 60 * 60 * 1000
 const png_chunks_max = 4096
 
-// The bit depths each PNG colour type allows.
 const png_depths: Record<number, readonly number[]> = {
   0: [1, 2, 4, 8, 16],
   2: [8, 16],
@@ -33,8 +27,6 @@ const png_depths: Record<number, readonly number[]> = {
   6: [8, 16],
 }
 
-// The size of a PNG whose every chunk is whole and checks out, or null. The pixels are not
-// decoded here: a browser does that, in an image element, where a bad stream shows nothing.
 export function png_measure(
   bytes: Uint8Array,
   bytes_max = picture_bytes_max,
@@ -64,7 +56,6 @@ export function png_measure(
   return { width, height }
 }
 
-// Every chunk is in bounds with its checksum, pixel data is there, and the file ends at IEND.
 function png_chunks_whole(data: Buffer): boolean {
   assert(data.length >= 57, 'the header was read first')
   assert(data.readUInt32BE(8) === 13, 'the first chunk is a whole header')
@@ -108,7 +99,6 @@ export class BoardPictures {
     private deadlines: Map<string, number>,
   ) {}
 
-  // The cache may not outlive an unconfirmed disk change: read what is really there.
   private reload(): void {
     this.stale = true
     const fresh = BoardPictures.open(this.disk, this.time)
@@ -125,7 +115,6 @@ export class BoardPictures {
     assert(bytes_of(this.known) <= pictures_bytes_max, 'pictures are bounded in size')
   }
 
-  // Every saved picture is read and checked against its name before the board opens.
   static open(disk: Disk, time: Time = time_real): BoardPictures {
     const known = new Map<string, Picture>()
     const deadlines = new Map<string, number>()
@@ -171,7 +160,6 @@ export class BoardPictures {
     return new BoardPictures(disk, time, known, deadlines)
   }
 
-  // A repeated picture can be taken even at capacity.
   private vacancy(hash: string, bytes: number): Picture | 'new' | 'full' {
     assert(picture_hash_pattern.test(hash), 'a measured picture is addressed by hash')
     const kept = this.known.get(hash)
@@ -181,7 +169,6 @@ export class BoardPictures {
     return bytes_of(this.known) + bytes > pictures_bytes_max ? 'full' : 'new'
   }
 
-  // Keeping the same bytes twice keeps them once, and says the same name.
   put(
     bytes: Uint8Array,
     modified_ms = 0,
@@ -266,7 +253,6 @@ export class BoardPictures {
     return bytes
   }
 
-  // Drop every picture the canvas no longer names. Returns how many went.
   keep(used: ReadonlySet<string>): number {
     if (this.stale) this.reload()
     const before = this.known.size
@@ -315,7 +301,6 @@ type Named = {
   readonly meta?: unknown
 }
 
-// The pictures that image shapes among these records name.
 export function pictures_named(records: Iterable<Named | null>): Set<string> {
   const named = new Set<string>()
 
@@ -334,7 +319,6 @@ export function pictures_named(records: Iterable<Named | null>): Set<string> {
 
 type Placed = Named & { readonly id?: unknown; readonly parentId?: unknown }
 
-// The pictures that image shapes on one page name, in a frame or a group as much as on it.
 export function pictures_on_page(records: readonly (Placed | null)[], page: string): Set<string> {
   assert(page.startsWith('page:'), 'a page is named by its id')
   const parents = new Map<unknown, unknown>()

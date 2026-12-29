@@ -1,7 +1,3 @@
-// What a person does at a page with their hands: they press what is shown, write where words can be
-// written, draw, scroll and paste. The steps know nothing of what Yink shows, and choose among
-// whatever is there.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import { Hand, type Point, type Pointer } from '../../screen/hand'
 import { Keys } from '../../screen/keys'
@@ -32,7 +28,6 @@ export function pointer_some({ device }: Page, prng: Prng): Pointer {
 const say = (world: World, page: Page, what: string) =>
   world.note(`${page.device.name}, page ${page.number}: ${what}`)
 
-// Notices anything a press can change that a person or the board could notice.
 function changes_watch(page: Page): () => boolean {
   const { window } = page
   let changed = false
@@ -46,14 +41,10 @@ function changes_watch(page: Page): () => boolean {
   return () => changed || count() !== before
 }
 
-// What each run pressed so far by the kind of thing it is, and what was there before the last
-// press on a page.
 const pressed_before = new WeakMap<World, Map<string, number>>()
 const there_before = new WeakMap<Page, WeakSet<Element>>()
 const newer = 4
 
-// People go on with what their last press brought, and try what they have not tried yet. Of many
-// alike, such as the boards in a list, one is as likely as a button that is there once.
 function target_some(world: World, prng: Prng, page: Page, all: readonly Element[]): Element {
   const counts = pressed_before.get(world) ?? new Map<string, number>()
   pressed_before.set(world, counts)
@@ -72,7 +63,6 @@ function target_some(world: World, prng: Prng, page: Page, all: readonly Element
   return all[target]!
 }
 
-// What was opened over the rest of the page last: people mostly go on with it, or close it.
 const front = '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],' +
   '.ask-sheet,.bottom-sheet'
 const front_part = (hand: Hand): string | null =>
@@ -80,7 +70,6 @@ const front_part = (hand: Hand): string | null =>
 
 const moved_over = '.tl-shape,[tabindex="0"]:not(button,a,summary,select,input,[role^="t"])'
 
-// Presses something of the page, or of one part of it, when that has anything to press.
 export const press_some = async (
   world: World, prng: Prng, page: Page, where: string | null = null,
 ): Promise<void> => {
@@ -92,7 +81,6 @@ export const press_some = async (
     .filter((one) => one.closest(part) !== null)
   const all = shapes.length > 0 ? shapes : inside.length > 0 ? inside : hand.pressables()
   if (all.length === 0) return say(world, page, 'nothing can be pressed')
-  // Now and then they land beside what is there to be pressed: on words, a head or a line.
   const beside = world.calm || prng.chance(0.85) ? [] : hand.drawn(part)
   const target = beside.length > 0 ? pick(prng, beside) : target_some(world, prng, page, all)
   if (kind === 'mouse' && !world.calm && prng.chance(0.08)) {
@@ -100,7 +88,6 @@ export const press_some = async (
   }
   const label = label_of(target)
   if (world.calm) return press_calmly(world, page, hand, target, kind)
-  // What takes the keyboard and is no button, link or choice is there to be moved over.
   const surface = beside.length > 0 || target.matches(moved_over)
   const how = pick_weighted(prng, [['tap', surface ? 3 : 12], ['twice', 1.5],
     ['hold', target.hasAttribute('aria-haspopup') ? 5 : 2],
@@ -116,14 +103,12 @@ export const press_some = async (
   }
   if (how === 'carry') return carried_there(prng, hand, target, kind, pick(prng, all))
   const middle = hand.middle(target)
-  // What moves on a screen moves mostly to the side, up or down.
   const line = prng.chance(0.6) ? straight_some(prng, middle)
     : line_some(prng, middle, prng.between(20, 300))
   const fingers = await hand.draw(kind, target, [line])
   for (const finger of fingers ?? []) await (how === 'cancel' ? finger.cancel() : finger.up())
 }
 
-// With a key held, or with the other button of the mouse.
 async function pressed_oddly(
   world: World, prng: Prng, page: Page, hand: Hand, target: Element,
 ): Promise<void> {
@@ -135,7 +120,6 @@ async function pressed_oddly(
   hand.held = {}
 }
 
-// Held until it comes along, then taken to where something else is, with a rest on the way.
 async function carried_there(
   prng: Prng, hand: Hand, target: Element, kind: Pointer, other: Element,
 ): Promise<void> {
@@ -155,7 +139,6 @@ async function carried_there(
   await (prng.chance(0.9) ? finger.up() : finger.cancel())
 }
 
-// Pressed with nothing wrong, a thing does something that can be noticed.
 async function press_calmly(
   world: World, page: Page, hand: Hand, target: Element, kind: Pointer,
 ): Promise<void> {
@@ -166,13 +149,11 @@ async function press_calmly(
   if (!(await hand.press(target, kind))) return
   const well = await until(world, () => page.program.gone || changed(), effect_ms_max)
   await settled(world, 1000)
-  // Something to write in only takes the keyboard.
   if (well || hand.writables().includes(target)) return
   world.finding('the rest keeps working', `pressed in vain: ${label.replace(/zq\w+/g, '…')}`,
     `Nothing at all happens when ${label} is pressed.`, was.slice(0, 1000))
 }
 
-// One person at a time has a device in their hands.
 export const at_page = (
   run: (world: World, prng: Prng, page: Page) => Promise<unknown>, some = page_some,
 ) =>
@@ -181,7 +162,6 @@ export const at_page = (
     if (page === null || page.device.hand) return
     const { device } = page
     device.hand = true
-    // It may go to another board while the hand is on it.
     const noted = () => {
       const board = board_of(page)
       if (board !== null) world.boards_paged.add(board)
@@ -208,8 +188,6 @@ const press: Step = {
   }),
 }
 
-// A mark for words written on a page. Where they will be kept is Yink's to decide: on the board
-// itself they are the board's.
 export function mark_for(world: World, page: Page, field: Element) {
   const { person } = page.device.browser
   const board = board_of(page)
@@ -227,7 +205,6 @@ export async function write_some(
   const everywhere = hand.writables()
   const inside = everywhere.filter((one) => part !== null && one.closest(part) !== null)
   const all = inside.length > 0 ? inside : everywhere
-  // Without a place to write in, they press something that may bring one.
   if (all.length === 0) return press_some(world, prng, page, part)
   const field = pick(prng, all)
   const mark = mark_for(world, page, field)
@@ -244,7 +221,6 @@ export async function write_some(
   if (!world.calm) return
   await settled(world, 1500)
   if (!enters) return
-  // While it is sent it stands there still, and nothing can be written.
   const under_way = () => field.getAttribute('aria-readonly') === 'true' && field.isConnected
   if (await until(world, () => page.program.gone || !under_way(), sent_ms_max)) {
     emptied_check(world, page, field, mark.word)
@@ -253,7 +229,6 @@ export async function write_some(
 
 const sent_ms_max = 20_000
 
-// A message that stands among those sent is no longer there to be sent.
 const for_messages = /^(message|reply)\b/i
 function emptied_check(world: World, page: Page, field: Element, word: string): void {
   const name = field.getAttribute('aria-label') ?? field.getAttribute('placeholder') ?? ''
@@ -274,12 +249,10 @@ const write: Step = {
 
 function written_check(world: World, page: Page, hand: Hand, field: Element, word: string): void {
   if (page.program.gone) return
-  // Shut out while they wrote, a guest has nothing left to write in.
   if (!field.isConnected && hand.writables().length === 0) return
   const active = hand.document.activeElement ?? field
   const there = [field, active].some((one) =>
     `${(one as HTMLInputElement).value ?? ''}${one.textContent ?? ''}`.includes(word))
-  // Fields for a number or a date take nothing else, and short ones keep the beginning.
   const { type = 'text', maxLength = -1 } = field as HTMLInputElement
   if (there || !/^(text|search|textarea|)$/.test(type) || maxLength > 0 && maxLength < 200) return
   world.finding('the rest keeps working', `written in vain: ${label_of(field)}`,
@@ -310,7 +283,6 @@ function straight_some(prng: Prng, { x, y }: Point): Point[] {
   })
 }
 
-// A line that goes round something and ends where it began.
 function round(hand: Hand, element: Element): Point[] {
   const { x, y } = hand.middle(element)
   const { width, height } = element.getBoundingClientRect()
@@ -357,13 +329,11 @@ const all_keys = ['Escape', 'Escape', 'Enter', 'Tab', 'Backspace', 'Delete', 'Ar
   'ArrowLeft', 'ArrowRight', ' ', 'v', 'd', 'e', 't']
 const held_keys = ['z', 'z', 'a', 'k', 'c', 'v', 'x', 'd', 'Enter']
 
-// They go to what has the keyboard.
 export async function keys_some(world: World, prng: Prng, page: Page): Promise<void> {
   const keys = new Keys(new Hand(world, page))
   const count = prng.between(1, 4)
   for (let at = 0; at < count; at += 1) {
     const held = prng.chance(0.35)
-    // Such keys write other letters, or move about in what is written.
     const other = prng.chance(0.08) ? pick(prng, ['ctrlKey', 'altKey'] as const) : null
     const one = pick(prng, held ? held_keys : all_keys)
     say(world, page, `key ${held ? 'command ' : ''}${one}`)
@@ -385,7 +355,6 @@ const paste: Step = {
     const active = hand.document.activeElement ?? hand.document.body
     const mark = mark_for(world, page, hand.canvas() ?? active)
     const picture = prng.chance(0.4) ? hand.picture() : null
-    // Now and then the whole of a long file.
     const file = picture === null && prng.chance(0.15)
     const text = picture !== null ? '' : file
       ? `${mark.word} ${'a line of it\n'.repeat(prng.between(500, 12_000))}`

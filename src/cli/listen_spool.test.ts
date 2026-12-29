@@ -38,7 +38,6 @@ test('a claim left by a waiter process that dies before done is offered again', 
     const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 10, text: 'wake up' })
     spool_put(directory, line)
 
-    // A separate waiter process claims the line and dies before calling done().
     const module_path = path.join(import.meta.dir, 'listen_spool.ts')
     const script =
       `import { spool_take } from ${JSON.stringify(module_path)}; ` +
@@ -49,7 +48,6 @@ test('a claim left by a waiter process that dies before done is offered again', 
     expect(died.stdout.toString()).toBe(line)
     expect(fs.readdirSync(path.join(directory, 'taken'))).toEqual([])
 
-    // Restarting the listener and replaying the request keeps it available for the next waiter.
     close()
     close = spool_open(directory)!
     spool_put(directory, line)
@@ -74,14 +72,11 @@ test('a replay during a live claim does not double-deliver; an expired claim is 
     const live = spool_take(directory)!
     expect(live.line).toBe(line)
 
-    // A board replay or listener restart while a live waiter prints must not steal its claim.
     close()
     close = spool_open(directory)!
     spool_put(directory, line)
     expect(spool_take(directory)).toBeNull()
 
-    // Once the claim ages past spool_claim_stale_ms, another waiter reclaims it safely and the
-    // stale waiter's late release cannot drop the replacement claim.
     const next = spool_take(directory, Date.now() + spool_claim_stale_ms + 1000)!
     expect(next.line).toBe(line)
     live.release()

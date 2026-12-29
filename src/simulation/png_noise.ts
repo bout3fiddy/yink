@@ -1,6 +1,3 @@
-// For tests: a PNG of noise, which does not compress, so it crosses whatever carries it in
-// many pieces each way.
-
 import { deflateSync } from 'node:zlib'
 
 export function png_noise(width: number, height: number): Uint8Array {

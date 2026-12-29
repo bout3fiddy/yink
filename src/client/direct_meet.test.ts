@@ -1,6 +1,3 @@
-// The page's side of a meeting, on a connection the test holds: when the second channel opens,
-// when it does not, and what its closing does to the line.
-
 import { expect, test } from 'bun:test'
 import type { Attempt } from '../shared/line_history'
 import {
@@ -61,7 +58,6 @@ class Peer {
   }
 }
 
-// A meeting whose clock the test moves: `wait` ends only when its time has been passed.
 function meeting(live: boolean, attempt?: Attempt) {
   const peer = new Peer()
   let now_ms = 0
@@ -75,7 +71,6 @@ function meeting(live: boolean, attempt?: Attempt) {
     ...(attempt && { attempt }),
   }
   const pass = async (ms: number) => {
-    // What is about to wait has begun to.
     await settle()
     now_ms += ms
     for (const wait of waits.splice(0)) {
@@ -89,12 +84,10 @@ function meeting(live: boolean, attempt?: Attempt) {
   return { peer, pass, met, ended: () => ended }
 }
 
-// Whatever was waiting on what just happened has gone on: an answer read is several turns.
 const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((turn) => setTimeout(turn, 0))
 }
 
-// A fixed pause before the offer was a quarter of a phone's wait at home (2026-12-24).
 test('a page asks at once, and says where it is a moment later, if it knows', async () => {
   for (const knows of [true, false]) {
     const peer = new Peer()
@@ -161,7 +154,6 @@ test('the second channel is opened after the answer, and the line waits for it',
   peer.channels[1]!.open()
   const line = await met
   if (!('line' in line)) throw new Error('no line')
-  // A live connection it opens goes by the second channel; a ping by the first.
   line.line.socket('https://a.example/sync')
   expect(peer.channels[1]!.sent.length).toBe(1)
   expect(line.line.live_streams).toBe(1)
@@ -170,8 +162,6 @@ test('the second channel is opened after the answer, and the line waits for it',
   line.close()
 })
 
-// The steps counted from the start of the attempt, the whole from a moment later: now and then a
-// line had opened a millisecond before its last step (2026-12-27).
 test('a meeting took as long as its last step', async () => {
   const attempt = { start: -1 } as Attempt
   const { peer, pass, met } = meeting(true, attempt)
@@ -226,7 +216,6 @@ test('the second channel closing ends the line only while it carries a connectio
   idle.peer.channels[1]!.close()
   expect(quiet.line.ended).toBe(false)
   expect(idle.ended()).toBe(0)
-  // What it opens next goes by the first.
   quiet.line.socket('https://a.example/sync')
   expect(idle.peer.channels[0]!.sent.length).toBe(1)
   quiet.close()
@@ -260,7 +249,6 @@ test('the first channel can open before the remote description resolves', async 
   expect(peer.closed).toBe(true)
 })
 
-// Meetings whose clock the test moves, each on a connection of its own.
 function meetings() {
   const peers: Peer[] = []
   let now_ms = 0
@@ -293,7 +281,6 @@ function meetings() {
   return { peers, pass, met, gone, ended: () => ended }
 }
 
-// Found on an iPhone: a meeting begun before its Wi-Fi was up was waited out whole.
 test('a slow meeting has a second beside it, and the first to open is the line', async () => {
   const { peers, pass, met, ended } = meetings()
   await pass(2400)
@@ -304,7 +291,6 @@ test('a slow meeting has a second beside it, and the first to open is the line',
   const line = await met
   if (!('line' in line)) throw new Error('no line')
 
-  // The first opens after all: it is closed, and the line goes on.
   peers[0]!.channels[0]!.open()
   await settle()
   expect(peers[0]!.closed).toBe(true)
@@ -343,9 +329,6 @@ test('a network in the way is told as soon as the first meeting says so', async 
   expect(peers.every((peer) => peer.closed)).toBe(true)
 })
 
-// Found on an iPhone back from another app: what either side learned after the first word was
-// said once, at a moment its Wi-Fi had not yet woken, and the meeting went on without it.
-// A computer not heard for a moment has not let the meeting go: the page asks again.
 test('a waiting meeting asks again after an asking that went unheard', async () => {
   const peer = new Peer()
   const asked: Record<string, unknown>[] = []
@@ -381,7 +364,6 @@ test('a waiting meeting asks again after an asking that went unheard', async () 
   void met
 })
 
-// A place the page finds while an asking is on its way is told at the next asking.
 test('a place found while an asking is out is told at the next', async () => {
   const peer = new Peer()
   const asked: Record<string, unknown>[] = []
@@ -443,7 +425,6 @@ test('a waiting meeting keeps saying where it is, and tells the next what it saw
       if (String(input) === '/api/direct') {
         return Response.json({ id: 'm', answer: { type: 'answer', sdp: 'v=0' }, live: false })
       }
-      // The computer finds one place more on each asking, and says those since `from`.
       theirs += 1
       const found = Array.from({ length: theirs }, (_, at) => ({
         candidate: `candidate:${at} 1 udp 1 192.0.2.${at + 1} 5000 typ host`,
@@ -473,13 +454,11 @@ test('a waiting meeting keeps saying where it is, and tells the next what it saw
   const more = asked.filter((one) => one.path === '/api/direct/more')
   expect(more.length).toBeGreaterThan(3)
   expect(more.length).toBeLessThanOrEqual(more_asks_max)
-  // Each asks only for what it has not heard.
   expect(more.map((one) => one.body.from)).toEqual(more.map((_, at) => at))
   const counts = 'mine hnm=1 sv6=1; theirs 1; pairs 1 fail; sent 9 got 0 heard 0; online 1'
   expect(saw.said).toBe(counts)
   expect(saw.said!.length).toBeLessThanOrEqual(saw_chars_max)
 
-  // The next meeting tells it, once.
   const next = new Peer()
   const connect = () => next as unknown as RTCPeerConnection
   const again = line_meet({ ...deps, connect }, () => undefined)
@@ -505,7 +484,6 @@ test('the way a line went is said by kind, and never by address', async () => {
     r: { type: 'remote-candidate', candidateType: 'host', address: '2001:db8::7' },
   }
   expect(await seen({ ...ends, p: pair })).toEqual({ way: 'ph', trip_ms: 4 })
-  // The pair the browser names is the one it uses, whichever others also answered.
   const other = { ...pair, localCandidateId: 'x' }
   const transport = { type: 'transport', selectedCandidatePairId: 'q' }
   const two = { ...ends, p: other, q: pair, t: transport }

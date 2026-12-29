@@ -1,6 +1,3 @@
-// What each agent is doing now, from the requests a board keeps: who asks, who works and on
-// what, who is idle, who is gone; and the order a screen lists them in.
-
 import { expect, test } from 'bun:test'
 import {
   agent_pace,

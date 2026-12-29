@@ -102,7 +102,6 @@ test('a mask uses the scaled bitmap directly and shares the bounded worker', asy
   reply(1, file)
   expect(await mask).toBe(file)
   expect(time.run_next(time.now_ms() + 10_000)).toBe(false)
-  // A browser that did not resize the original still needs the SDK fallback.
   expect(await picture_alpha(bitmap, 20, 10)).toBeNull()
   expect(closed).toBe(2)
 })

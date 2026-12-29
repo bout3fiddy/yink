@@ -1,5 +1,3 @@
-// Feed the same init script the browser runs with individual frame, resource and channel
-// events. None of these tests needs a browser, a server, a clock tick or a real payload.
 import { expect, test } from 'bun:test'
 import { runInNewContext } from 'node:vm'
 import { frame, frame_encode } from '../src/shared/relay_frames'

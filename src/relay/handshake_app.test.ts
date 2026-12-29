@@ -1,7 +1,3 @@
-// The handshake server's copy of the app: fetched once for the build a Mac names, taken only if its
-// files are the ones the name says, kept, and served as the board serves it, with our key on the
-// page.
-
 import { afterEach, expect, test } from 'bun:test'
 import { app_files, app_id, app_pack_encode } from '../shared/app_pack'
 import { license_ours } from '../shared/canvas_license_key'
@@ -22,8 +18,6 @@ afterEach(() => {
 
 let builds = 0
 
-// A build of its own for each test: the handshake server holds builds by id across every handshake
-// server it runs.
 async function build() {
   builds += 1
   const files = app_files(
@@ -85,8 +79,6 @@ test('a handshake server that held no build reads the copy kept before fetching 
   expect(asked).toEqual([])
 })
 
-// Whoever could publish under the name, the files must be the ones the id names: a pack of other
-// files, a Mac's own or anyone's, is no build of ours.
 test('a pack whose files are not the ones its name says is not taken', async () => {
   const ours = await build()
   const theirs = await build()
@@ -143,8 +135,6 @@ test('the page is the build\'s own, marked as the board marks it, with our key',
   expect(build_unknown).toContain('never published')
 })
 
-// A handshake server that slept reads the build its Mac named from the Mac's connection: only a
-// build plainly named, and only when the connections it has agree.
 test('a handshake server woken from sleep knows the build its Mac named, or knows none', () => {
   const app = { id: 'a'.repeat(64), generation: `n1-${'b'.repeat(32)}` }
   expect(app_said([app])).toEqual(app)
@@ -181,9 +171,6 @@ test('mac_state_said accepts only { app, epoch } and rejects legacy App attachme
   expect(mac_state_said([{ app: undefined, epoch: 0 }])).toBeNull()
 })
 
-// Found in review: a handshake server's Mac could name build after build, and the copy of the
-// handshake server that serves many handshake servers loaded each at once, fetched each it did not
-// know, and let go of the builds other handshake servers were using to hold names of nothing.
 test('a handshake server loads few builds at once, and asks little for names of none', async () => {
   const asked = published({})
   let reading = 0
@@ -234,8 +221,6 @@ test('names of nothing take no place from builds a handshake server is using', a
   expect(read.filter((key) => key === `app:${ours.id}`).length).toBe(reads)
 })
 
-// Found in review: the handshake server checked a pack against its name when it fetched one, and
-// not when it read the copy it had kept.
 test('a kept copy whose files are not the ones its name says is not served', async () => {
   const ours = await build()
   const theirs = await build()

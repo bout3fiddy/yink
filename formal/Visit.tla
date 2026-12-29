@@ -1,7 +1,5 @@
 ----------------------------- MODULE Visit -----------------------------
 EXTENDS Naturals
-\* One subscription. React cleanup and the address change can come in either
-\* order. Work may even leave synchronously while it installs a disposer.
 CONSTANTS WaitForPaint, DoubleClose, StartLate
 VARIABLES phase, rendering, cleanups, calls
 vars == <<phase, rendering, cleanups, calls>>

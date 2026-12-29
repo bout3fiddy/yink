@@ -1,8 +1,3 @@
-// Lets go of the packs of main a month old that no numbered release holds (release.yml): bun
-// src/relay/app_forget.ts, with gh signed in to the repository. A pack is let go of only when
-// every list it is judged by was read whole: a list that fails, or reads as anything but what it
-// should, lets go of nothing, as a numbered release's pack let go of is a build its Macs lose.
-
 import { time_real } from '../shared/time'
 import { assert } from '../shared/assert'
 

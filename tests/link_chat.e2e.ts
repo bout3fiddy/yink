@@ -1,9 +1,3 @@
-// Chat by link alone, in real browsers on disposable boards: every board's ordinary address is
-// enough to read and send, each board keeps its own chat, a restarted Mac picks up where it
-// left off, and a link or browser left over from pairing carries nothing forward.
-//
-// Run: bun run build && npx playwright test tests/link_chat.e2e.ts
-
 import path from 'node:path'
 import { expect, test, type BrowserContext, type Page } from './journey'
 import {
@@ -45,7 +39,6 @@ async function choose(page: Page, id: string) {
   await chat_open(page)
 }
 
-// Ready to send: no standing notice, nothing to scan, and Send waits only for words.
 async function ready(page: Page) {
   await expect(standing_trouble(page)).toHaveCount(0)
   await expect(field(page)).toBeEnabled()
@@ -62,8 +55,6 @@ async function pairing_controls_absent(page: Page) {
   await expect(row.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /pair/i })).toHaveCount(0)
 
-  // Pictures and talk while sketching have their own ways in, and Fit is on the canvas, so the
-  // board's menu holds none of them, as the person asked.
   const gone = /fit drawing|add picture|paste picture|talk while sketching/i
   await expect(page.getByRole('menuitem', { name: gone })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -100,7 +91,6 @@ test('each board link chats on its own board, through a restart and on any host 
     await chat_send(ipad, 'After the Mac restarted')
     expect(b.poll().length).toBe(2)
 
-    // Another name for the same Mac is the same board: a new origin with no stored state.
     const alias = new URL(url)
     alias.hostname = alias.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
     const stranger = await browser.newContext()
@@ -122,9 +112,6 @@ test('each board link chats on its own board, through a restart and on any host 
   })
 })
 
-// A QR printed before this change, or a browser that once paired, still opens the board. The
-// old credential is taken out of the address and out of storage before the page renders, no
-// enrollment is attempted, and the chat works as it does for anyone with the link.
 test('a retired pairing link or stored credential is dropped and grants nothing', async ({
   browser,
 }) => {
@@ -147,7 +134,6 @@ test('a retired pairing link or stored credential is dropped and grants nothing'
         localStorage.setItem('unrelated.setting', 'kept')
       }, session)
 
-      // First as a camera opens it, a new document; then as a hash change on the open page.
       await page.goto('about:blank')
 
       for (const fragment of [`#enroll=${'d'.repeat(64)}`, `#pair=${'e'.repeat(64)}`]) {

@@ -6,10 +6,6 @@ import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 
-// The pinned rich-text library builds its whole schema again for every text it turns into
-// HTML, and tldraw asks for that once to measure each text shape and once to draw it. The
-// schema depends only on the list of extensions, which tldraw keeps as one constant, so keep
-// one schema for each list. The build fails if the pinned source no longer reads as expected.
 const schema_built_each_time = `function generateHTML(doc, extensions) {
 \tconst schema = getSchema(extensions);`
 const schema_kept = `const schemas_kept = /* @__PURE__ */ new WeakMap();
@@ -17,11 +13,6 @@ function generateHTML(doc, extensions) {
 \tlet schema = schemas_kept.get(extensions);
 \tif (schema === void 0) schemas_kept.set(extensions, schema = getSchema(extensions));`
 
-// The pinned editor rewrites one hidden element before every measurement. On a sheet of
-// repeated labels this makes the browser lay out the same words hundreds of times in a row.
-// Mount a short label for one synchronous batch. A view measured in slices
-// can also reuse eight detached labels, always keyed by markup and styles.
-// Read each rectangle and scroll width live for changes to font or layout.
 const label_rewritten = `  measureHtml(html, opts) {
     const { elm } = this;
     const restoreStyles = this.setElementStyles(elm, this.getMeasureStyles(opts));
@@ -63,29 +54,14 @@ const label_kept = `  measurementLabels = new Map();
     try {
       if (!kept) elm.innerHTML = html;`
 
-// The pinned sync client sends a page's changes, and takes in the board's, once a second
-// while no other page shows a cursor in the room, and thirty times a second otherwise. Nobody
-// shows a cursor on this board, and a pen stroke is watched on the Mac as it is drawn, so
-// both go at the screen's pace, as they did before the library drew that distinction.
 const sync_paced = `const SOLO_MODE_FPS = 1;
 const COLLABORATIVE_MODE_FPS = 30;`
 const sync_prompt = `const SOLO_MODE_FPS = 60;
 const COLLABORATIVE_MODE_FPS = 60;`
 
-// The pinned canvas draws a pattern fill from small pictures, one for each doubling of zoom
-// up to its furthest zoom in divided by its furthest zoom out. This board zooms far out to
-// hold a large drawing whole, which asks for pictures tens of thousands of pixels wide; the
-// browser refuses, and every pattern is left a flat tint. A pattern is never drawn larger
-// than the furthest zoom in, so that is as far as the pictures need to go.
 const patterns_by_range = 'return last(steps) / steps[0];'
 const patterns_by_zoom_in = 'return last(steps);'
 
-// The pinned export copies the computed style of every element of each label into its picture.
-// It reads them through the typed object model, which makes an object for each of several
-// hundred properties: a page of 720 labels held the stage's main thread for a second, most of
-// it there. The plain strings the same library reads where that model is missing come in a
-// quarter of the time in Chromium and half in WebKit, and the picture is the same to the
-// pixel. Defaults are read the same way, as each value is compared with its default.
 const styles_typed = `function styleFromElement(element, { defaultStyles, parentStyles }) {
   if (element.computedStyleMap) {
     return styleFromComputedStyleMap(element.computedStyleMap(), { defaultStyles, parentStyles });
@@ -100,16 +76,10 @@ const defaults_typed =
 const defaults_plain =
   'existing = styleFromComputedStyle(getComputedStyle(element), defaultStyleReadOptions);'
 
-// Every key of a style object is also every method and spelling of each property. Its list
-// holds just the properties.
 const style_keys = `  for (const property in style) {`
 const style_listed = `  for (let index = 0; index < style.length; index++) {
     const property = style.item(index);`
 
-// It also reads every label in one task, and goes straight on to fetch what their styles name,
-// with no turn for the page between. Reading now gives the page its turn about every 8 ms, and
-// fetching has a turn of its own, so a picture drawn while the board is in use holds a frame, a
-// stroke or a tap only briefly.
 const reads_at_once = `    for (const el of foreignObjectChildren) {
       styleEmbedder.readRootElementStyles(el);
     }
@@ -130,13 +100,7 @@ const reads_taking_turns = `    const labels = detach ? new PreviewLabels() : nu
     await turn();
     signal?.throwIfAborted();`
 
-// Keep a thumbnail's cancellation signal all the way to the last draw. In WebKit
-// the image waits before painting. Dismissing Pages during that wait used to
-// leave a two-second layout of a page of long notes on the drawing thread.
 const image_file = '/@tldraw/editor/dist-esm/lib/exports/getSvgAsImage.mjs'
-// The SDK preloads a PNG a second time for transparent hit testing. An
-// anonymous CORS request cannot reuse the same-origin image the canvas
-// just decoded in WebKit. The URL of a board picture always starts here.
 const alpha_file = '/tldraw/dist-esm/lib/shapes/image/ImageAlphaCache.mjs'
 const alpha_same_image = () =>
   source_changed('alpha-same-image', alpha_file,
@@ -148,8 +112,6 @@ const alpha_same_image = () =>
       'const MAX_SIZE = 256;',
       'import { picture_alpha } from "/src/client/canvas_blob_worker.ts";\nconst MAX_SIZE = 256;',
     ],
-    // Keep the SDK's cache key, resampling, alpha threshold and crop logic.
-    // Reading pixels from a canvas can stall WebKit even for a 256 px mask.
     [
       '    const canvas = getOffscreenCanvas(w, h);',
       `    if (bitmap) {
@@ -163,8 +125,6 @@ const alpha_same_image = () =>
     const canvas = getOffscreenCanvas(w, h);`,
     ],
   )
-// The SDK caches image exports by asset. A null result must not make
-// every later export omit a picture or let a partial preview reach the board.
 const export_picture = () =>
   source_changed(
     'export-picture',
@@ -189,8 +149,6 @@ const export_picture = () =>
   )
 
 const editor_file = '/@tldraw/editor/dist-esm/lib/editor/Editor.mjs'
-// Let each shape stop its own native media work when its export is
-// cancelled. An editor can still be showing the same video on screen.
 const shape_signal = () =>
   source_changed(
     'shape-signal',
@@ -200,8 +158,6 @@ const shape_signal = () =>
     ['async resolveAssetUrl(assetId, width)', 'signal, async resolveAssetUrl(assetId, width)'],
     ['scale, pixelRatio, editor]', 'scale, pixelRatio, editor, signal]'],
   )
-// An export can be cancelled at any yield. Check at the point of resumption,
-// before building the next tree or serializing it for the browser.
 function resumed(wait: string, signal = 'opts.signal'): Passage {
   return [wait, wait + '\n    ' + signal + '?.throwIfAborted();']
 }
@@ -239,8 +195,6 @@ const image_cancel = () =>
 
 type Passage = readonly [from: string, to: string]
 
-// Replaces passages of one pinned library file. The build fails if the file is not seen, or
-// no longer reads as expected.
 function source_changed(name: string, file: string, ...passages: Passage[]): Plugin {
   let applied = false
   return {
@@ -268,8 +222,6 @@ function source_changed(name: string, file: string, ...passages: Passage[]): Plu
 const tiptap_file = '/@tiptap/core/dist/index.js'
 const text_file = '/@tldraw/editor/dist-esm/lib/editor/managers/TextManager/TextManager.mjs'
 const sync_file = '/@tldraw/sync-core/dist-esm/lib/TLSyncClient.mjs'
-// StageCanvas mounts the editor and its event layer right away. Let it defer
-// just the list of shapes to a transition, using the canvas's existing switch.
 const canvas_file = '/@tldraw/editor/dist-esm/lib/components/default-components/DefaultCanvas.mjs'
 const stage_shapes = () =>
   source_changed('stage-shapes', canvas_file,
@@ -291,9 +243,6 @@ const labels_kept = () =>
   )
 const sync_at_screen_pace = () =>
   source_changed('sync-at-screen-pace', sync_file, [sync_paced, sync_prompt])
-// The first WebKit canvas readback can take over a second even on a
-// completely empty board. Mount the SDK's own tiles at the first fill
-// that needs them. An SVG export already has its own vector definition.
 const pattern_signal = 'import { pattern_needed } from "/src/client/canvas_patterns.ts";'
 const patterns_drawn = () =>
   source_changed(
@@ -328,9 +277,6 @@ function PatternFill({`],
   )
 const turn_import = 'import { background_turn } from "/src/client/after_paint.ts";'
 
-// Writing the collected styles in one turn ran straight into serialization.
-// On a slower CPU those two tasks paused a dense desktop for over 700 ms.
-// Use the same budget as the reads, including the final long write.
 const writes_in_turns = `  async embedStyles(signal) {
     let turned_ms = performance.now();`
 const yield_after_write = `        style.fontKerning = "normal";
@@ -350,16 +296,11 @@ const styles_read_plain = () =>
     ['const NO_STYLES = {};', turn_import + '\nconst NO_STYLES = {};'],
     ['  embedStyles() {', writes_in_turns],
     ['        style.fontKerning = "normal";\n      }', yield_after_write],
-    // The pinned URL matcher begins with a case-insensitive literal "url".
-    // Avoid allocating its iterator and arrays for every other property.
     [
       'const urlMatches = parseCssValueUrls(value);',
       'if (!/url/i.test(value)) continue;\n          const urlMatches = parseCssValueUrls(value);',
     ],
   )
-// The SDK's export deadline resolves even if the pictures are still in
-// line. Until every shape mounts its SVG is empty. Optional styles may be
-// late, but an empty drawing must never be published under a current hash.
 const mounted_shapes = () =>
   source_changed(
     'mounted-shapes',
@@ -375,7 +316,6 @@ const mounted_shapes = () =>
     ['return { jsx: svg,', 'return { mounted: () => mounted, jsx: svg,'],
   )
 
-// The canvas and its pinned exporter yield through the same scheduler.
 const labels_import = 'import { PreviewLabels } from "/src/client/preview_labels.ts";'
 const style_import = 'import { StyleEmbedder } from "./StyleEmbedder.mjs";'
 const styles_read_in_turns = () =>
@@ -383,8 +323,6 @@ const styles_read_in_turns = () =>
     'styles-read-in-turns',
     export_file,
     [style_import, [turn_import, labels_import, style_import].join('\n')],
-    // A dismissed list must stop before reading styles, fetching fonts
-    // or serializing a detached SVG, even if a shape was awaiting a frame.
     resumed('await Promise.resolve();'),
     [
       'await result.exportDelay.resolve();',
@@ -392,9 +330,6 @@ const styles_read_in_turns = () =>
     opts.signal?.throwIfAborted();
     if (!result.mounted()) throw new Error("The drawing has not mounted.");`,
     ],
-    // Measure against the real board first. Once the styles have been read,
-    // a preview can finish detached. A sheet appended to a live SVG would
-    // force another style pass and repaint on the entire stage.
     ['container.removeChild(renderTarget);', 'renderTarget.remove();'],
     [
       'await applyChangesToForeignObjects(svg);',
@@ -417,16 +352,11 @@ const styles_read_in_turns = () =>
     ],
   )
 
-// Text is most of the app, and the iPad fetches it over the tailnet the first time it opens a
-// build. Each script, stylesheet and page is written again beside itself, compressed as small
-// as it goes, for the board to serve to any browser that says it can read it.
 const compressible = /\.(js|css|html|svg|json)$/
 const compress_bytes_min = 1024
 const brotli = promisify(zlib.brotliCompress)
 const gzip = promisify(zlib.gzip)
 
-// Compress at most two files at a time, largest first. Keep both production
-// encodings and their full quality. A failed write must fail the build.
 async function compress(files: { file: string; size: number }[]) {
   const quality = { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 }
   while (files.length > 0) {
@@ -472,11 +402,6 @@ function precompressed(): Plugin {
   }
 }
 
-// The page's first script only waits for the first picture and then fetches the app (main.ts), so
-// the page itself names the app's scripts, for a first visit to fetch them all in one round. It
-// also names every file of the build the app may ask for, which a device keeps together with
-// the page (public/sw.js): a page kept without one could not open a board once the computer runs
-// a newer build.
 const app_module = 'src/client/main_app.tsx'
 function app_named(): Plugin {
   return {
@@ -524,11 +449,8 @@ function app_named(): Plugin {
     },
   }
 }
-// The canvas's stylesheet and the faces of the app's own words, in the letters of English.
 const kept_assets = /^assets\/(?:tldraw-[^/]+\.css|(?:figtree|newsreader|atkinson)[^/]*-latin-[^/]+\.woff2)$/
 
-// A preview gets its own React and the same type and color tokens. Put these
-// only into the compiler worker, fetched on Play. The sandbox imports nothing.
 function live_assets() {
   const runtime = buildSync({
     entryPoints: ['src/client/live_runtime.ts'],
@@ -543,7 +465,6 @@ function live_assets() {
     const text = fs.readFileSync('src/client/' + name + '.css', 'utf8')
     return text.match(/:root\s*\{[^}]+\}/)![0]
   }).join('\n')
-  // The Paper file splits each app font into size, leading and weight.
   const role = /--text-([a-z-]+): (\d+) ([\d.]+rem) \/ ([\d.]+rem)/g
   const paper = Array.from(tokens.matchAll(role), ([, name, weight, size, line]) =>
     `--text-${name}:${size};--weight-${name}:${weight};--leading-${name}:${line};`,
@@ -558,8 +479,6 @@ function live_assets() {
   return { __LIVE_RUNTIME__: JSON.stringify(runtime), __LIVE_STYLE__: JSON.stringify(style) }
 }
 
-// The client is always served as a production build by the board server.
-// There is no dev server: one process, one port.
 export default defineConfig({
   define: live_assets(),
   plugins: [
@@ -586,11 +505,9 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 4096,
 
-    // The board's page, and the page of a board kept as a file, which needs no board server.
     rollupOptions: {
       input: { index: 'index.html', demo: 'demo.html' },
       output: {
-        // React apart from the canvas, which the demo would otherwise bind it to.
         manualChunks: (id) =>
           /node_modules\/(?:react|react-dom|scheduler)\//.test(id) ? 'react' : undefined,
       },

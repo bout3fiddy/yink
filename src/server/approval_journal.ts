@@ -1,6 +1,3 @@
-// The first guest approval upgrades this board's journal. The checksum still
-// covers the complete envelope in order. Each request occupies one row, with
-// its draft and retry keys uniquely indexed inside the same transaction.
 import fs from 'node:fs'
 import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
@@ -20,8 +17,6 @@ const journal_schema = `
   PRAGMA user_version=1;
 `
 
-// Board-file layout splits large attachments and standalone replies into rows of
-// their own so small updates leave unchanged recordings and replies untouched.
 export const journal_board_schema = `
   CREATE TABLE journal (
     id INTEGER PRIMARY KEY CHECK(id = 1),
@@ -87,7 +82,6 @@ export function journal_sqlite(file: string): boolean {
   }
 }
 
-// A database and each of its companions must be regular files with no other links.
 export function journal_file_present(file: string): boolean {
   return journal_file_size(file) !== null
 }
@@ -100,7 +94,6 @@ export function journal_file_size(file: string): number | null {
 }
 
 export function journal_open(file: string, create = false): Sqlite {
-  // A crash can leave a rollback journal. SQLite recovers it on first read.
   for (const suffix of ['-journal', '-wal', '-shm']) {
     journal_file_present(file + suffix)
   }
@@ -253,8 +246,6 @@ const crops_table: TableSpec = {
   table: 'event_crops', key: 'name', value: 'body', limit: crop_entries_max,
 }
 
-// Keep surviving rows at their existing positions so rotation deletes the outgoing
-// row and appends the incoming one without rewriting its neighbours.
 function ordered_rows_sync(
   db: Sqlite,
   spec: TableSpec,
@@ -424,7 +415,6 @@ export function journal_board_clear(db: Sqlite): void {
   assert(!db.prepare('SELECT 1 FROM journal LIMIT 1').get(), 'journal tables are empty')
 }
 
-// Upgrade an early rebuild board.sqlite whose journal table held crops and chat in metadata.
 export function journal_board_migrate_v1(db: Sqlite, limit: number): void {
   assert(limit > 0, 'migration stays within the journal byte budget')
   const has_row = Boolean(db.prepare('SELECT 1 FROM journal WHERE id=1').get())
@@ -438,7 +428,6 @@ export function journal_board_migrate_v1(db: Sqlite, limit: number): void {
   assert(cols.some((col) => col.name === 'chat_retired'), 'migrated journal has chat_retired')
 }
 
-// Write the 1.13.0 SQLite mirror (events.state) after guest approval.
 function journal_rows_write(db: Sqlite, bytes: Uint8Array): boolean {
   const start = bytes.indexOf(10) + 1
   if (!start) return false

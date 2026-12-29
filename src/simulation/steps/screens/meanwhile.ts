@@ -1,9 +1,3 @@
-// Somebody does something that asks the computer, and does something else before the answer is
-// there: presses the same again, goes back, closes, leaves, opens another, throws away, types on,
-// records, looks away, turns the device, or another device changes the same thing. Then the answers
-// come, in whatever order, or are refused or lost. After that the page shows what one opened anew
-// shows, what was chosen last is chosen, what was written is there, and nothing goes on for ever.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import type { Prng } from '../../prng'
 import { Hand } from '../../screen/hand'
@@ -30,40 +24,29 @@ import { left_quiet } from './speech'
 const some_of_each = ['to-do', 'to-do', 'project', 'board', 'workflow']
 const tries_max = 8
 const presses_max = 18
-// After so many the page is laid beside another.
 const looks_every = 4
-// So many presses that ask nothing, and another place is opened.
 const silent_max = 4
 const here_ms_max = 12_000
 const busy_ms_max = 20_000
 const asks_ms_max = 1200
 const after_ms = 600
-// Longer than this, a trail is not walked again.
 const trail_max = 12
 
-// A thing somebody does, by its kind, and what of it can be seen afterwards.
 type Deed = {
   readonly kind: string
   readonly words: string
   readonly act: () => Promise<unknown>
-  // Whether it stands: null when it chooses nothing, or is no more there to be looked at.
   readonly chosen: () => boolean | null
-  // Does the same on another page. False when that cannot be done there.
   readonly again: (there: Meanwhile) => Promise<boolean>
 }
-// Words somebody wrote, before what sends them is pressed or while an answer is awaited.
 type Words = { readonly text: string; readonly field: string }
 type Way = readonly [Deed, number]
 
-// The pairs of kinds this run has tried.
 const tried_by = new WeakMap<World, Set<string>>()
 const tried = (world: World): Set<string> => set_of(tried_by, world)
-// The kinds of links that led where they say in this run.
 const leading_by = new WeakMap<World, Set<string>>()
 const leading = (world: World): Set<string> => set_of(leading_by, world)
 
-// What a control of a kind asked for when it was pressed, and how often each was asked for in this
-// step's way: what is sent decides whose turn it is.
 type Sent = { readonly by: Map<string, readonly string[]>; readonly turns: Map<string, number> }
 const sent_by = new WeakMap<World, Sent>()
 function sent(world: World): Sent {
@@ -97,11 +80,8 @@ const long_fields = 'textarea,[contenteditable]'
 class Meanwhile {
   hand: Hand
   words: Words[] = []
-  // The kinds pressed since anything was asked for.
   private readonly silent: string[] = []
-  // What the last thing done opened.
   opened: { readonly one: Element; readonly name: string }[] = []
-  // What was done since the page was opened. Null once something was changed by it.
   trail: Trail<Meanwhile> | null = null
   readonly log: string[] = []
 
@@ -115,7 +95,6 @@ class Meanwhile {
     return this.page.program.gone || this.page.closed
   }
 
-  // A link may have led to another page, or somebody loaded it again.
   async follow(): Promise<boolean> {
     const tab = this.page.device.shown
     await until(this.world, () => tab?.loading !== true, here_ms_max)
@@ -134,9 +113,7 @@ class Meanwhile {
     return this.hand.pressables().filter((one) => one.closest('.tl-canvas') === null)
   }
 
-  // What is chosen by a press, and how it is seen that it is.
   private chosen(one: Element): Deed['chosen'] {
-    // A press beside an open menu only closes that.
     if (this.hand.document.querySelector('[role="menu"],[role="listbox"]') !== null) {
       return () => null
     }
@@ -149,7 +126,6 @@ class Meanwhile {
     return href?.startsWith('/') ? this.leads(kind_of(one), href) : () => null
   }
 
-  // A control says what it is. What it says soon after the press is what it goes on saying.
   private stays(one: Element, says: string, value: string | null): Deed['chosen'] {
     const { hand } = this
     const [label, role] = [label_of(one), one.getAttribute('role')]
@@ -163,7 +139,6 @@ class Meanwhile {
     }
   }
 
-  // A link leads where it says, unless links of its kind do something else on this page.
   private leads(kind: string, href: string): Deed['chosen'] {
     const { page, world } = this
     const { pathname, search } = new URL(href, page.entry.url)
@@ -195,13 +170,10 @@ class Meanwhile {
   private async touches(one: Element): Promise<void> {
     const { hand, page, prng, world } = this
     await hand.press(one, page.device.touch ? 'touch' : 'mouse')
-    // The system may show the person their files now.
     const file = this.gone ? null : await file_given(prng, page, hand)
     if (file !== null) world.note(`meanwhile chooses ${file}`)
   }
 
-  // One that sends what had the fewest turns in this run. What was never pressed is taken for one
-  // that had a turn, and what sent nothing is left alone.
   first(): Element | null {
     const { by, turns } = sent(this.world)
     const least = new Map<string, number>()
@@ -215,15 +187,12 @@ class Meanwhile {
     const lowest = Math.min(...least.values())
     const kind = pick(this.prng, [...least].filter(([, count]) => count === lowest)
       .map(([name]) => name))
-    // Of many alike, as the boards of a list, one is as good as the other.
     return pick(this.prng, this.pressables.filter((one) => kind_of(one) === kind))
   }
 
-  // What came of a first press.
   asked(kind: string, asks: readonly string[]): void {
     const { by, turns } = sent(this.world)
     by.set(kind, asks)
-    // What asks for nothing itself may open the way to what does.
     if (asks.length === 0) this.silent.push(kind)
     else {
       for (const before of this.silent.splice(0)) {
@@ -233,7 +202,6 @@ class Meanwhile {
     for (const one of asks) turns.set(one, (turns.get(one) ?? 0) + 1)
   }
 
-  // All that can be done now, after a first thing.
   private ways(first: Element, kind: string, listens: boolean): Way[] {
     const { prng, hand, page, made } = this
     const all = this.pressables
@@ -248,7 +216,6 @@ class Meanwhile {
     const mark = rows_of(hand).find(({ box }) => box.contains(first))?.mark
     const its = made.find((one) => one.mark === mark) ?? made[0]
     const field = hand.writables()[0]
-    // Going back within a page leaves a part of it, and otherwise all of it at once.
     const stays = tab.entries[tab.at - 1]?.page === page.entry.page
     return [
       ...(all.includes(first) ? [[this.press(first), 4] as const] : []),
@@ -274,7 +241,6 @@ class Meanwhile {
       [plain('turns the device', async () => {
         const { width, height } = device.size
         device.size_set({ width: height, height: width })
-        // Another page would be opened at the size this one came to later.
       }, async () => false), 1],
       ...(its === undefined ? [] : [[plain('another device changes it', async () => {
         made.splice(made.indexOf(its), 1)
@@ -289,7 +255,6 @@ class Meanwhile {
     return pick_weighted(this.prng, fresh.length > 0 ? fresh : all)
   }
 
-  // Writes where there is a place for it, and gives what can be pressed only since: what sends it.
   async writes(): Promise<Element | null> {
     const { hand, prng } = this
     const fields = hand.writables().filter((one) => one.matches(long_fields))
@@ -302,7 +267,6 @@ class Meanwhile {
     return since.length === 0 ? null : pick(prng, since)
   }
 
-  // Something is written on. It stands in its field, or is kept for it, whatever comes.
   private types(field: Element): Deed {
     const { hand, page, prng } = this
     const words = `mw${prng.below(1e6).toString(36)}`
@@ -313,7 +277,6 @@ class Meanwhile {
         await hand.press(field, page.device.touch ? 'touch' : 'mouse')
         if (hand.document.activeElement !== field) return
         await new Keys(hand).write(words, 'keys', 5)
-        // A search is over with what it searched.
         if (stands(hand, words) && field.matches(long_fields)) {
           this.words.push({ text: words, field: unmarked(field) })
         }
@@ -341,13 +304,11 @@ const stands = (hand: Hand, words: string): boolean =>
   [...hand.document.querySelectorAll('input,textarea')].some((one) =>
     (one as HTMLInputElement).value.includes(words))
 
-// What somebody chose or wrote last stands, once all answers are there.
 async function last_judged(it: Meanwhile, last: Deed, held: HeldBack): Promise<boolean> {
   const { world } = it
   const refused = held.all.some(({ outcome }) => outcome !== 'as it was')
   const right = () => it.gone || last.chosen() !== false
   if (refused) return true
-  // What was opened last is not put away by an answer to what was done before.
   const shut = () => it.gone ? undefined
     : it.opened.find(({ one, name }) => !stays_open(it.page, one, name))
   if (shut() !== undefined) {
@@ -361,7 +322,6 @@ async function last_judged(it: Meanwhile, last: Deed, held: HeldBack): Promise<b
   return false
 }
 
-// What was written is shown, kept in the browser, or taken by the computer.
 async function words_judged(it: Meanwhile, held: HeldBack): Promise<boolean> {
   const { world, hand, page } = it
   const { words } = it
@@ -376,7 +336,6 @@ async function words_judged(it: Meanwhile, held: HeldBack): Promise<boolean> {
   return false
 }
 
-// `beside` lays it beside another page too, which costs more.
 async function judged(
   it: Meanwhile, beside: { deeds: readonly Deed[]; held: HeldBack } | null,
 ): Promise<boolean> {
@@ -400,7 +359,6 @@ async function judged(
   return false
 }
 
-// A recording that goes on and is shown is ended, as the person would.
 async function left_quiet_by_hand({ page }: Meanwhile): Promise<void> {
   const { device } = page
   device.hand = false
@@ -408,7 +366,6 @@ async function left_quiet_by_hand({ page }: Meanwhile): Promise<void> {
   device.hand = true
 }
 
-// Of each thing done: all the same mostly, or some go wrong and others not.
 function outcomes_some(prng: Prng): Outcome[] {
   const some = () =>
     pick_weighted<Outcome>(prng, [['as it was', 7], ['refused', 1.5], ['lost', 1.5]])
@@ -416,8 +373,6 @@ function outcomes_some(prng: Prng): Outcome[] {
   return prng.chance(0.6) ? [all, all, all] : [some(), some(), some()]
 }
 
-// One thing, another before the first is answered, often a third, and then the answers. False when
-// the page is no more what it should be.
 async function pair_tried(
   it: Meanwhile, one: Element, held: HeldBack, looks: boolean,
 ): Promise<boolean> {
@@ -467,7 +422,6 @@ async function pair_tried(
     return right && (prng.chance(0.8) || await still_works(it, one))
   } finally {
     held.end()
-    // Words once written are not written again elsewhere. Another page begins anew.
     if (it.page === page) {
       if (held.changes || !held.made_good || wrote) it.trail = null
       it.trail?.done.push(...deeds.map(({ again }) => again))
@@ -475,8 +429,6 @@ async function pair_tried(
   }
 }
 
-// The same done in peace, on a page opened where this one was, shows the same. Null when it
-// cannot be done there.
 async function peace_judged(
   it: Meanwhile, deeds: readonly Deed[], held: HeldBack,
 ): Promise<boolean | null> {
@@ -497,17 +449,14 @@ async function peace_judged(
 
 const label_in = (words: string): string => /“(.*)”/.exec(words)?.[1] ?? words
 
-// To look away or to turn the device chooses nothing.
 const last_of = (deeds: readonly Deed[]): Deed =>
   [...deeds].reverse().find(({ kind }) => !chooses_nothing.includes(kind))!
 
-// What was pressed first can be pressed again, and something comes of it.
 async function still_works(it: Meanwhile, one: Element): Promise<boolean> {
   const { world, page, hand } = it
   const open = hand.document.querySelector('[role="menu"],[role="listbox"]') !== null
   if (open || !hand.pressables().includes(one)) return true
   const { words, act } = it.press(one)
-  // A place one is at already, and what is chosen already, are left as they are.
   if (one.matches('a,[role="radio"],[role="tab"],[aria-current]')) return true
   if (await does_something({ world, page, hand }, one, act)) return true
   it.find(`does nothing any more: ${words}`, 'It asked the computer when it was pressed, and ' +
@@ -547,7 +496,6 @@ async function pairs_tried(it: Meanwhile): Promise<number> {
   return count
 }
 
-// At the end nobody does anything, and nothing goes on for what is left.
 async function quiet_judged(it: Meanwhile): Promise<void> {
   if (!(await it.follow())) return
   const { world, page } = it
@@ -560,7 +508,6 @@ async function quiet_judged(it: Meanwhile): Promise<void> {
   await still(world, page)
   if (it.gone) return
   await microphone_check(world, page)
-  // One who goes on recording, and sees it, is not done.
   if (it.gone || page.sounding.recorders > 0) return
   const asks = await asks_beside(world, page)
   if (asks === null) return world.note('a quiet minute is not laid beside another')
@@ -585,7 +532,6 @@ const meanwhile: Step = {
     const made = await things_make(world, some_of_each)
     const it = new Meanwhile(world, prng, page, [...made])
     try {
-      // What is wrong already is told elsewhere.
       const [apart] = await unlike({ world, page, gone: it.gone })
       if (apart !== undefined) return world.note(`it is not as one opened anew: ${apart}`)
       it.trail = { place: place_of(page), done: [] }

@@ -1,6 +1,3 @@
-// The person's own key for Giphy, kept beside the voice's: readable by them alone, and read only
-// by the server that asks Giphy with it.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { toml_parse } from '../runtime/runtime'

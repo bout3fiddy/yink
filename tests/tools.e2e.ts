@@ -1,14 +1,3 @@
-// The floating tools and the chat's room, in real browsers on a disposable linked board. The
-// strip holds the pen, the eraser, Undo and Redo, and nothing else: no inks, no Delete. The pen and eraser are one choice, and pressing the one held puts it down,
-// leaving the pointer,
-// with a mouse and with the Pencil. New ink is black; a shape in another colour keeps it.
-// Undo and Redo are offered only when there is a step to take, and choosing the print leaves
-// no step and no dot. The chat lies beside the canvas, and takes the screen only when a
-// keyboard leaves too little room. A short, wide window, as a phone held sideways, still has
-// room beside it.
-//
-// Run: bun run build && npx playwright test tests/tools.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { at_rest, fit_drawing } from './one_canvas'
 import { marker_write } from './native_marker'
@@ -30,11 +19,9 @@ test.use({ trace: 'off' })
 type Json = Record<string, any>
 type Point = { x: number; y: number }
 
-// The design's iPad Pro 11 in landscape; a Mac window of the same size draws the same layout.
 const design_screen = { width: 1194, height: 834 }
 const drawer_width_px = 440
 
-// Long enough for a press that should have written nothing to have reached the Mac.
 const settle_ms = 500
 
 const strip = (page: Page) => page.getByRole('navigation', { name: 'Drawing tools' })
@@ -77,10 +64,6 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
   })
 })
 
-// Four tools in a frame at the left, over the canvas, which keeps the whole screen: no band
-// across the top, no ink wells and no Delete beside them. Under them stand Fit, which the
-// person asked for on the canvas itself, idle while there is nothing drawn to fit, and Paste,
-// which they asked for at the foot of the tools, always there.
 async function strip_only(mac: Page) {
   const labels = await strip(mac)
     .getByRole('button')
@@ -99,14 +82,11 @@ async function strip_only(mac: Page) {
   expect(frame.width).toBeLessThan(80)
   expect(canvas).toEqual({ x: 0, y: 0, ...design_screen })
 
-  // Nothing is held when a board opens: on the person's phone, a finger meant to move the board
-  // drew with the pen held from the start.
   await held(mac, false, false)
   await expect(strip(mac)).toHaveAttribute('data-tool', 'select')
   await offered(mac, false, false)
 }
 
-// A mouse stroke from `from`, eight steps to the right.
 async function mouse_stroke(page: Page, from: Point) {
   await soon(page.mouse.move(from.x, from.y))
   await soon(page.mouse.down())
@@ -118,7 +98,6 @@ async function mouse_stroke(page: Page, from: Point) {
   await soon(page.mouse.up())
 }
 
-// A point under the rectangle, clear of the drawing and tools.
 async function beside_print(page: Page): Promise<Point> {
   const box = (await page.locator('.surface .tl-shape[data-shape-type="geo"]').boundingBox())!
   return { x: box.x + 20, y: box.y + box.height + 120 }
@@ -130,9 +109,6 @@ async function drawing(page: Page, { origin, session }: Linked): Promise<Json[]>
   return (await response.json()) as Json[]
 }
 
-// Each stroke is one step. Undo is offered while there is one; once the last is taken back it
-// is not, and Redo is. A click that chooses the print is no step at all. When every mouse
-// press of the pen was marked, Undo stayed offered with nothing left to undo.
 async function history(board: Linked, mac: Page) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
@@ -155,7 +131,6 @@ async function history(board: Linked, mac: Page) {
   await expect.poll(() => status().document_hash).toBe(before.document_hash)
   await offered(mac, false, true)
 
-  // A stroke that begins on the print is ink, and one step, like any other.
   const box = (await mac.locator('.surface .tl-shape[data-shape-type="geo"]').boundingBox())!
   await mouse_stroke(mac, { x: box.x + 30, y: box.y + box.height / 2 })
   await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
@@ -169,8 +144,6 @@ async function history(board: Linked, mac: Page) {
   await held(mac, true, false)
 }
 
-// The held tool, pressed again, is put down: the pointer writes and erases nothing, and still
-// chooses the print. Pressing the other tool swaps them.
 async function toggles(board: Linked, mac: Page) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
@@ -197,7 +170,6 @@ async function toggles(board: Linked, mac: Page) {
   await held(mac, true, false)
 }
 
-// The native box keeps the agent's green; ink written after selecting it is black.
 async function colours(board: Linked, mac: Page) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
@@ -223,9 +195,6 @@ const drawer_width = async (page: Page) => {
   return Math.round(box!.width)
 }
 
-// Beside the canvas at the design's size, the canvas giving up only the chat's width and its
-// print where it was. A keyboard that leaves too little height gives the chat the screen; the
-// canvas keeps its camera underneath. A window short but wide still shares.
 async function room(mac: Page) {
   const print = '.surface .tl-shape[data-shape-type="geo"]'
   const rested = await at_rest(mac, print)
@@ -271,8 +240,6 @@ async function room(mac: Page) {
   await soon(mac.setViewportSize(design_screen))
 }
 
-// On the iPad, where only the Pencil draws: it writes in black; with the pen put down it points,
-// writing nothing and choosing the print as a finger does.
 async function pencil(board: Linked) {
   const { ipad } = board
   const status = () => board.cli('status', '--session', board.session)

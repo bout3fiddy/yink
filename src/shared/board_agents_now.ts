@@ -1,8 +1,3 @@
-// What each agent is doing now, across every board, for the screen a person starts from: who is
-// asking the person something, who is at work and on what, and who is idle. Only agents that
-// are there are told of: one that went away in the middle of a request is not at work, whatever
-// it said last. What an agent is doing is said in its own latest words, one short line.
-
 import { assert } from './assert'
 import { latest_text, latest_text_length_max, latest_text_unplain_pattern } from './board_latest'
 import {
@@ -18,7 +13,6 @@ import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
 import { page_id_pattern } from './take'
 
-// A screen shows the busy ones and folds the rest: more than this is no list to read.
 export const agents_now_max = 64
 export const agent_states = ['asks', 'working', 'idle'] as const
 export type AgentState = (typeof agent_states)[number]
@@ -30,23 +24,16 @@ export type AgentNow = {
   readonly chat?: string
   readonly state: AgentState
 
-  // The question it asks, or what it says it is doing; none when idle.
   readonly text: string
 
-  // The page it last worked on: where its answer drew, else where it was asked. Its name only
-  // while it works there.
   readonly page: string | null
   readonly page_name: string | null
 
-  // When the request it works on was sent; 0 when idle.
   readonly since_ms: number
 
-  // When it last said what it was doing, a step or the request itself; 0 when idle. An agent
-  // whose last step is long past may be stuck (agent_pace).
   readonly step_ms: number
 }
 
-// A request as the journal keeps it, as far as this reads it.
 export type AgentAsked = {
   readonly state: string
   readonly created_at_ms: number
@@ -80,12 +67,8 @@ const idle = (board: string, member: BoardMember, page: string | null): AgentNow
   step_ms: 0,
 })
 
-// Whose a request is: nobody's until it is read, and the board's first agent's when it was
-// read before requests named who took them.
 const holder = (event: AgentAsked) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
 
-// The page an agent last worked on, of the requests it took: an agent pressed anywhere opens
-// its board there (agent_pages.ts).
 function page_last(events: readonly AgentAsked[], member: string): string | null {
   assert(member.length > 0, 'an agent is named by its id')
   const worked = events.filter((e) => holder(e) === member && (e.canvas_page ?? e.page))
@@ -94,8 +77,6 @@ function page_last(events: readonly AgentAsked[], member: string): string | null
   return page !== null && page_id_pattern.test(page) ? page : null
 }
 
-// The agents of one board that are there (`present`), each with the request it has in hand, if
-// any: the newest it claimed that has not ended.
 function members_read(
   members: readonly BoardMember[],
   events: readonly AgentAsked[],
@@ -146,8 +127,6 @@ export function board_agents_now(
 
 const rank = (agent: AgentNow) => agent_states.indexOf(agent.state)
 
-// Every board's agents together: whoever asks the person first, then those at work, the
-// longest at it first, then the idle; and no more than a screen lists.
 export function agents_now_merge(agents: readonly AgentNow[]): readonly AgentNow[] {
   const ordered = [...agents].sort((a, b) => rank(a) - rank(b) || a.since_ms - b.since_ms)
   const shown = ordered.slice(0, agents_now_max)
@@ -183,7 +162,6 @@ const agent_valid = (value: unknown): value is AgentNow => {
   )
 }
 
-// Read by the page from the network: checked whole before any of it is shown.
 export function agents_now_valid(value: unknown): value is readonly AgentNow[] {
   if (!Array.isArray(value) || value.length > agents_now_max) return false
 
@@ -192,8 +170,6 @@ export function agents_now_valid(value: unknown): value is readonly AgentNow[] {
   return value.every(agent_valid) && new Set(names).size === names.length
 }
 
-// How an agent at work stands by its last step: at work, or quiet so long it may be stuck.
-// Nothing tells a stalled agent from a busy one but time, so time is what is said.
 export const agent_quiet_ms = 15 * 60_000
 export type AgentPace = 'working' | 'quiet'
 

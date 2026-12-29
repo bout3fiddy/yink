@@ -1,21 +1,3 @@
-// Room.tla, at the observable boundary of a board and its routes. Every room input (a socket
-// push, a sweep, or the result of an outside read) is decided in one synchronous step on that
-// step's state; nothing is checked before an await and acted on after it.
-//
-// Interface for the CODE role:
-// - `Board.picture_put(bytes, page)` runs synchronously (no Promise, no `room.updateStore`):
-//   checks the page limit, sweeps unshown pictures via `storage.transaction` when at board
-//   capacity, stores the picture file and writes its asset record via `storage.transaction`.
-// - `Board.video_record_put(video: CanvasVideo)` runs synchronously (no Promise, no
-//   `room.updateStore`): checks the open board, rechecks `videos.kept(video)` and container
-//   playability, and writes the video asset record via `storage.transaction`.
-// - Async `Board.video_show` and `Board.pictures_sweep` (async) are removed. `video_show_route`
-//   in `http_canvas_video.ts` reads the MP4/MOV header outside the board under `body_wait`,
-//   rechecks `body_revoked(request)` and `registry.board_open(session) === board`, and calls
-//   `board.video_record_put({ ...video, ...size })` synchronously.
-// - `picture_put_route` in `http_picture.ts` calls synchronous `lookup.board.picture_put` after
-//   `body_read`.
-
 import { afterEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import type { RoomSnapshot } from '@tldraw/sync-core'
@@ -239,9 +221,6 @@ function json_request(url: string, body: object): Request {
   })
 }
 
-// Seed a board with `pictures_count_max` kept pictures: `pictures_page_max - 1` shown on
-// `page:page`, one more (`hash_63`) kept unshown ready to be placed, and the rest unshown so
-// the next new picture_put must sweep.
 function seed_full_pictures_board() {
   const time = new VirtualTime()
   const env = registry_environment_simulated(time)
@@ -321,7 +300,6 @@ test('a picture put while another lands on the same page never passes the page l
 
   const png_new = picture(pictures_count_max + 5)
   const putting = board.picture_put(png_new, page_id)
-  // Another page lands picture #64 on the same page while the sweep would have awaited.
   const shape_63 = image_shape('shape:pic-63', picture_asset_id(hash_63), page_id)
   owner.push({ 'shape:pic-63': ['put', shape_63] })
   const kept = await putting
@@ -334,8 +312,6 @@ test('a picture put while another lands on the same page never passes the page l
   expect(shown.size).toBeLessThanOrEqual(pictures_page_max)
   for (const hash of shown) expect(board.picture_kept(hash)).toBe(true)
 
-  // Reverse order across an HTTP body read: the 64th picture lands while the body streams in,
-  // so picture_put_route sees the full page synchronously and refuses the 65th.
   const second = seed_full_pictures_board()
   const png_late = picture(pictures_count_max + 9)
   const url = `http://127.0.0.1/api/picture?session=${second.session}`
@@ -365,7 +341,6 @@ function gate_video_blob(disk: ReturnType<ReturnType<typeof open_board>['disk']>
   return { started: started.promise, release: () => release.resolve() }
 }
 
-// Wrap the video blob so `on_last_read` fires right as the final MP4 movie-box read resolves.
 function wrap_last_header_read(
   disk: ReturnType<ReturnType<typeof open_board>['disk']>,
   on_last_read: () => void,
@@ -383,7 +358,6 @@ function wrap_last_header_read(
           async arrayBuffer() {
             const buf = await part.arrayBuffer()
             reads += 1
-            // ftyp header, mdat header, moov header, moov body (4th read).
             if (reads === 4) on_last_read()
             return buf
           },
@@ -398,7 +372,6 @@ function after_microtasks(count: number, run: () => void): void {
   queueMicrotask(() => after_microtasks(count - 1, run))
 }
 
-// Pause on the first MP4 header read (after `videos.blob` has already returned the open blob).
 function gate_header_read(disk: ReturnType<ReturnType<typeof open_board>['disk']>) {
   const real = disk.video_blob.bind(disk)
   const started = Promise.withResolvers<void>()
@@ -462,7 +435,6 @@ test('a video shown after its board closed writes nothing', async () => {
   await verify_close_mid_header('evict', 1)
   await verify_close_mid_header('delete', 2)
 
-  // Eviction at every microtask boundary after the final MP4 header read resolves.
   for (let tick = 0; tick <= 5; tick += 1) {
     const run = open_board(`Video Tick ${tick}`)
     const disk = run.disk()
@@ -571,7 +543,6 @@ test('guest shapes stay within guest_shapes_max across batch pushes, deletes and
   const sam = peer_open(board, 'cap-sam', 'draw', guest_sam)
   const lee = peer_open(board, 'cap-lee', 'draw', guest_lee)
 
-  // A multi-shape batch well below the cap admits every shape in one synchronous push.
   const first_batch: Record<string, unknown> = {}
   for (let i = 0; i < 5; i += 1) {
     first_batch[`shape:g0-${i}`] = ['put', geo_record(`shape:g0-${i}`, `G${i}`, {}, i * 10)]
@@ -579,7 +550,6 @@ test('guest shapes stay within guest_shapes_max across batch pushes, deletes and
   sam.push(first_batch)
   expect(board.shapes().filter(shape_is_guest)).toHaveLength(5)
 
-  // Fill to guest_shapes_max - 2 and push a 5-shape batch: only 2 land, cap is never passed.
   const fill: Record<string, unknown> = {}
   for (let i = 5; i < guest_shapes_max - 2; i += 1) {
     fill[`shape:gf-${i}`] = ['put', geo_record(`shape:gf-${i}`, 'F', { guest: guest_sam })]
@@ -594,7 +564,6 @@ test('guest shapes stay within guest_shapes_max across batch pushes, deletes and
   sam.push(cross)
   expect(board.shapes().filter(shape_is_guest)).toHaveLength(guest_shapes_max)
 
-  // At the cap, deleting 1 guest shape and creating 2 in one batch keeps total at the cap.
   sam.push({
     'shape:g0-0': ['remove'],
     'shape:gr-1': ['put', geo_record('shape:gr-1', 'R1')],
@@ -602,7 +571,6 @@ test('guest shapes stay within guest_shapes_max across batch pushes, deletes and
   })
   expect(board.shapes().filter(shape_is_guest)).toHaveLength(guest_shapes_max)
 
-  // Two guests pushing right below the cap share one cap.
   owner.push({ 'shape:gf-5': ['remove'] })
   expect(board.shapes().filter(shape_is_guest)).toHaveLength(guest_shapes_max - 1)
   sam.push({

@@ -1,13 +1,7 @@
-// Time and order for a whole run. Every timer, reply, message and step waits here, and one is run
-// at a time: all that a program does in answer to it is finished before the next begins. Nothing
-// in a run waits for real time, and the order never depends on the computer it runs on.
-
 import { assert } from '../../shared/assert'
 
-// Whose work a job is. A program that has stopped does no more of it.
 export type Owner = {
   readonly gone: boolean
-  // Runs the work as the program, which answers for what it throws.
   enter(run: () => void): void
 }
 
@@ -21,24 +15,19 @@ export type Job = {
 }
 
 const jobs_max = 200_000
-// Turns of the real event loop given to work that the runtime itself finishes, such as reading a
-// body. Each costs well under a microsecond.
 const settle_turns = 2
 const immediate = globalThis.setImmediate
 
 const turn = () => new Promise<void>((done) => immediate(done))
 
 export class Clock {
-  // Never moves back, and counts only time in which the computers run.
   private now = 0
   private orders = 0
   private readonly heap: Job[] = []
   private holds: { held: (owner: Owner) => boolean; until_ms: number }[] = []
   jobs_count = 0
-  // What is running now, so a failure nobody catches is put down to the right program.
   running: Owner | null = null
 
-  // `started_ms` is the date at which the run begins.
   constructor(readonly started_ms: number) {
     assert(Number.isSafeInteger(started_ms) && started_ms > 0, 'a run begins on a real date')
   }
@@ -66,7 +55,6 @@ export class Clock {
     return job
   }
 
-  // Before all else that is due by now.
   first(owner: Owner | null, run: () => void): void {
     const at_ms = this.awake_ms(owner, this.now)
     this.push({ at_ms, order: 0, run, owner, every_ms: null, state: 'waiting' })
@@ -76,8 +64,6 @@ export class Clock {
     if (job && job.state === 'waiting') job.state = 'cancelled'
   }
 
-  // Holds back the work of some owners until a moment, as when their computer sleeps. Their timers
-  // go on from where they were (`shifts`), or all that came due meanwhile is run on waking.
   hold(held: (owner: Owner) => boolean, until_ms: number, shifts: boolean): void {
     assert(until_ms >= this.now, 'a sleep ends later')
     const asleep_ms = until_ms - this.now
@@ -91,7 +77,6 @@ export class Clock {
     this.holds.push({ held, until_ms })
   }
 
-  // When work asked for now may first run: not while its owner sleeps.
   private awake_ms(owner: Owner | null, at_ms: number): number {
     if (this.holds.length === 0 || owner === null) return at_ms
     if (this.holds.some((hold) => hold.until_ms <= this.now)) {
@@ -102,8 +87,6 @@ export class Clock {
     return at
   }
 
-  // Runs the earliest work due by `until_ms`, and all that follows from it at once. False when
-  // there was none, and the time is then `until_ms`.
   async step(until_ms: number): Promise<boolean> {
     assert(until_ms >= this.now, 'time does not run backwards')
     const job = this.take(until_ms)
@@ -132,14 +115,10 @@ export class Clock {
     return true
   }
 
-  // Told how long the computer really worked at a job, for whoever looks for work that keeps all
-  // else waiting. Nothing else in a run knows it.
   on_ran: ((owner: Owner | null, cpu_ms: number) => void) | null = null
 
-  // Told after each job, and all it set off at once, whose it was: a moment between two of them.
   on_job: ((owner: Owner | null) => void) | null = null
 
-  // Runs work as its owner and waits until all that it set off is finished or waiting.
   async enter(owner: Owner | null, run: () => void): Promise<void> {
     assert(this.running === null, 'one thing is run at a time')
     this.running = owner
@@ -161,7 +140,6 @@ export class Clock {
     while (await this.step(until_ms)) {}
   }
 
-  // Runs until `done` holds, or for at most `most_ms`. Whether it held.
   async run_until(done: () => boolean, most_ms: number): Promise<boolean> {
     const until_ms = this.now + most_ms
     while (!done()) if (!(await this.step(until_ms))) return done()

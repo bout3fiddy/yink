@@ -12,7 +12,6 @@ import {
   names_client,
 } from './own_name'
 
-// The phone book's own code behind the client, with its storage in memory.
 export function phone_book() {
   const kv = new Map<string, string>()
   const env: Env = {

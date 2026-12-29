@@ -1,6 +1,3 @@
-// The library by which Yink meets a device itself where its helper program does not run: as much
-// of it as Yink uses, over the run's own channels between computers.
-
 import type { Lane, Meetings, Peer } from './meetings'
 import type { Program } from './program'
 
@@ -78,7 +75,6 @@ export function meetings_library(meetings: Meetings, program: Program) {
       return { type: 'answer', sdp: meetings.words(this.peer, 'active') }
     }
 
-    // It goes on when it knows where it is, or gives up asking.
     async setLocalDescription({ type }: Words): Promise<void> {
       program.check()
       const { peer } = this

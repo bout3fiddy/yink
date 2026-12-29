@@ -1,7 +1,3 @@
-// Private installation settings and public alias normalization, loaded once before the CLI
-// runs any command. Older services and agents still supply TLDRAW_SYNC_* and can outlive an
-// upgrade. Explicit environment values override saved settings, and YINK_* wins over TLDRAW_SYNC_*.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,8 +22,6 @@ export function setting_key_valid(key: string): boolean {
   return setting_key_pattern.test(key) && !setting_excluded.has(key)
 }
 
-// A flat install, the `current` link, and a versioned directory under `releases/` all share
-// one stable home holding `settings.json` and the default `data/` folder.
 export function install_home(package_root: string): string {
   const resolved = path.resolve(package_root)
   if (path.basename(resolved) === 'current') return path.dirname(resolved)
@@ -38,7 +32,6 @@ export function install_home(package_root: string): string {
     const real_parent = path.dirname(real)
     if (path.basename(real_parent) === 'releases') return path.dirname(real_parent)
   } catch {
-    // Non-existent path keeps its resolved home.
   }
   return resolved
 }
@@ -111,8 +104,6 @@ export function settings_collect(
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined && setting_key_valid(key)) live[key] = value
   }
-  // Explicit environment settings replace any saved value or alias, while YINK_* still wins
-  // over TLDRAW_SYNC_* when both spellings are present in env.
   for (const [key, value] of Object.entries(live)) {
     const alias = alias_of(key)
     if (alias !== null && !Object.hasOwn(live, alias)) delete collected[alias]

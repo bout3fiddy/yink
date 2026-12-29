@@ -1,7 +1,3 @@
-// A board of many pages, whose shapes lie inside many others, very far away, or are very small or
-// large. The list of its pages has each of them in its order, under its own name and number, and
-// a page or a file one goes to from there is what is seen then.
-
 import { pdf_type } from '../../../shared/artifact'
 import { pages_max } from '../../../shared/page_name'
 import { pick, pick_weighted } from '../../outside/chance'
@@ -28,12 +24,9 @@ const mark = /zq[0-9a-z]{8}/
 
 type There = { readonly id: string; readonly file: string; readonly name: string }
 
-// How far from the middle of the drawing, and how large, a thing may be that a person or an agent
-// puts there.
 const far = [0, 0, 300, 20_000, -20_000, 400_000, -400_000]
 const wide = [1, 4, 90, 90, 90, 900, 9000]
 
-// One page: a chain of groups and frames, and in the last of them a file and a shape.
 function page_filled(canvas: Canvas, prng: Prng, page: string, count: number, deep: number) {
   const records: RecordLike[] = []
   let parentId = page
@@ -56,7 +49,6 @@ function page_filled(canvas: Canvas, prng: Prng, page: string, count: number, de
   const file = geo({ meta: { pdf: hash, filename, bytes: 1000 + count, type: pdf_type } },
     pick(prng, wide))
   records.push(file)
-  // A group holds two at least.
   for (const one of records.filter(({ type }) => type === 'group')) {
     records.push(canvas.shape('geo', { ...file.props }, { parentId: one.id, x: 0, y: 0 }))
   }
@@ -74,7 +66,6 @@ async function pages_put(world: World, prng: Prng, pen: Pen): Promise<There[]> {
   const made: There[] = []
   const put: RecordLike[] = []
   let index = String(pages_in(pen).at(-1)?.index ?? 'a1')
-  // One of them is as deep as may be: it takes as much work as all the others.
   const deepest = prng.below(Math.max(1, count))
   for (let at = 0; at < count; at += 1) {
     index = pen.tools.index_above(index)
@@ -99,10 +90,8 @@ export const shown_ids = (hand: Hand): string[] =>
   [...hand.document.querySelectorAll('.tl-shape[data-shape-id]')]
     .map((one) => one.getAttribute('data-shape-id')!)
 
-// At a computer the pages stand in a box of their own, and elsewhere on the board's home.
 const boxed = '.pages li[data-page]'
 const listed = '.board-home__pages .rail__item'
-// Of what lies over the rest, as the box may lie over the home.
 export const items = (hand: Hand) =>
   [...(hand.front() ?? hand.document).querySelectorAll(`${boxed},${listed}`)]
 const opens = ['.pages-pill__button', '.title__board']
@@ -114,7 +103,6 @@ const press = async (it: It, selector: string, named = ''): Promise<boolean> => 
   await it.hand.press(one, it.kind)
   return it.hand.there
 }
-// Its own words, and those said to people who cannot see it, each part by itself.
 const said_of = (one: Element): string => [one, ...one.querySelectorAll('*')].flatMap((part) =>
   [part.getAttribute('aria-label') ?? '', part.childElementCount === 0 ? part.textContent : ''])
   .filter((words) => words !== '').join(' | ')
@@ -122,7 +110,6 @@ const said_of = (one: Element): string => [one, ...one.querySelectorAll('*')].fl
 export async function list_opened(it: It): Promise<boolean> {
   const { world, hand } = it
   if (items(hand).length > 0) return true
-  // On a tablet or a phone the name of the board stands folded away.
   if (await press(it, '.title--strip[data-folded="true"] .title__menu')) await settled(world, 600)
   for (const way of opens) {
     if (!(await press(it, way))) continue
@@ -132,7 +119,6 @@ export async function list_opened(it: It): Promise<boolean> {
   return false
 }
 
-// What a page is called: by the words somebody gave it, or by its number among the pages.
 export function called(pen: Pen, id: string): string {
   const pages = pages_in(pen)
   const at = pages.findIndex((one) => one.id === id)
@@ -141,7 +127,6 @@ export function called(pen: Pen, id: string): string {
 export const calls = (one: Element, name: string): boolean =>
   new RegExp(`\\b${name}\\b`, 'i').test(said_of(one))
 
-// Each page stands in the list under its name.
 function list_judged({ hand, pen, find }: It, made: readonly There[]): void {
   const all = items(hand)
   const ids = all.flatMap((one) => one.getAttribute('data-page') ?? [])
@@ -166,7 +151,6 @@ export const page_whose = (pen: Pen, id: string): string => {
   return at?.id ?? ''
 }
 
-// What is on the page gone to is there, and nothing of another.
 async function front_judged(it: It, there: There): Promise<boolean> {
   const { world, hand, pen, find } = it
   const own = () => shown_ids(hand).includes(there.file)
@@ -192,13 +176,11 @@ const inside = (hand: Hand, id: string): string | null => {
     height <= board.height + 1 ? null : `at ${across}, ${down}, ${width} wide`
 }
 
-// Its file, chosen among the files of the board, is brought into sight whole.
 async function file_gone_to(it: It, there: There): Promise<void> {
   const { world, hand, pen, kind, find } = it
   const name = String((pen.records().get(there.file)?.meta as { filename?: string })?.filename)
   const row = '.board-files__go,.board-home__file'
   if (!(await press(it, row, name))) {
-    // Only where the board shows files at all, and more of them than stand there.
     if (!(await press(it, '.board-home__all button')) &&
       !(await press(it, '.pages__switch-tab', 'file'))) return
     const shown = () => hand.document.querySelectorAll('.board-files__go')
@@ -222,7 +204,6 @@ async function file_gone_to(it: It, there: There): Promise<void> {
 async function gone_to(it: It, prng: Prng, made: readonly There[], there: There): Promise<void> {
   const { world, hand, pen, kind } = it
   const canvas = hand.canvas()
-  // Seen from very near or very far when one goes.
   if (canvas !== null && prng.chance(0.5)) {
     const by = pick(prng, [-300, 300])
     for (let count = 0; count < 12; count += 1) await hand.wheel(canvas, by, true)
@@ -270,7 +251,6 @@ const deep_step: Step = {
   },
 }
 
-// All of it goes again, so that what follows is as quick as before.
 async function pages_away(world: World, hand: Hand, pen: Pen, before: ReadonlySet<string>) {
   if (!pen.there) return
   const remove = [...pen.records().keys()].filter((id) => !before.has(id))

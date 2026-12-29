@@ -1,6 +1,3 @@
-// Work shown as it goes on: a track of steps, the leaf of a file and its code follow the feed
-// with nobody touching the board, and a finger on another lane follows that one instead.
-
 import { expect, test } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,7 +6,6 @@ import { camera_rested } from './canvas_editor'
 import { finger_tap, pencil_owned } from './finger'
 import { board_linked } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const feed = 'work'

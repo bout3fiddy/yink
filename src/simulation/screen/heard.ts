@@ -1,7 +1,3 @@
-// What a page was told by its computer: the last answer from each address it asks, whatever it
-// shows of it. Answers come to a page by a request of their own, or by the one live connection
-// on which it holds the questions that wait for a change (src/shared/held.ts).
-
 import { held_heard_read, held_said_read, path_held } from '../../shared/held'
 import { ClientSocket } from '../outside/network'
 import type { Page } from './page'
@@ -13,7 +9,6 @@ export type Heard = {
   readonly text: string
 }
 
-// Said in place of a list that is as it was told last (src/client/list_poll.ts).
 const as_before = /^\{[^[\]]*"unchanged":true/
 
 function keep(page: Page, count: number, { pathname, searchParams }: URL, text: string): void {
@@ -35,7 +30,6 @@ export function heard_keep(page: Page, url: URL, answer: Response): void {
   void answer.clone().text().then((text) => keep(page, count, url, text), () => {})
 }
 
-// The answer to a change that a page made may hold all of the list as it is since.
 export function change_heard(page: Page, url: URL, answer: Response): void {
   if (answer.status >= 400) page.refused_count += 1
   if (!answer.ok || !/json/.test(answer.headers.get('content-type') ?? '')) return
@@ -47,15 +41,12 @@ export function change_heard(page: Page, url: URL, answer: Response): void {
   }).catch(() => {})
 }
 
-// The network drops it: neither end says goodbye. One that goes another way than the browser's own
-// is left as it is.
 function socket_cut(socket: WebSocket): void {
   if (!(socket instanceof ClientSocket)) return
   if (socket.server_end !== null) socket.server_end.cut()
   else socket.ended(1006, '', true)
 }
 
-// Every live connection of the page. One that holds questions is listened to.
 export function socket_heard(page: Page, at: string, socket: WebSocket): void {
   const { pathname: path } = new URL(at, page.entry.url)
   page.sockets.push({ path, socket })

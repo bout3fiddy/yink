@@ -4,9 +4,6 @@ import { chat_choose, chat_open } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
-// The iPad's keyboard reads a field's hint for what the field is for: an agent named Phone in
-// the hint had it offer the person's own phone numbers over the field. No agent's name and no
-// board's title is in anything the field says of itself.
 test('the message field names no agent, so the keyboard never takes it for a phone field', async ({
   browser,
   shared_board,

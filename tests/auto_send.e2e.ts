@@ -1,6 +1,3 @@
-// What is said or drawn goes by itself, with nothing pressed and nothing new on the screen. The
-// models are away in these boards, so every rest is a patient one. Switched off, Send is pressed.
-
 import type { Page, Route } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -25,10 +22,8 @@ import {
 
 
 const drawn = '"selection"'
-// After a message the microphone listens a while for words that go on from it, then closes.
 const closed_ms = (linger.voice + 1.5) * 1000
 
-// Nothing goes of itself on a board with no agent, so one listens.
 function agent_listening(root: string, binding: string) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
   const agent = spawn(process.env.BUN ?? 'bun', args, {
@@ -42,7 +37,6 @@ function agent_listening(root: string, binding: string) {
   }
 }
 
-// What each message that leaves the page carries.
 function messages_sent(page: Page) {
   const sent: string[] = []
   page.on('request', (request) => {
@@ -55,9 +49,6 @@ function messages_sent(page: Page) {
   return sent
 }
 
-// What the page gives the models that hear when a turn ends: how many pieces held any sound.
-// A page that never gives them sound waits the patient rest on every message (2026-12-17: an
-// iPad gave none, its 16 kHz context refused the 48 kHz microphone).
 function sound_given(page: Page) {
   const given = { pieces: 0, sounded: 0 }
   page.on('request', (request) => {
@@ -91,7 +82,6 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
         expect(ipad.getByTestId('chat-presence')).toHaveAttribute('data-present', 'true')
       await present()
 
-      // Off: drawn and left, nothing goes. The pen is in hand.
       await stroke(ipad, { x: 280, y: 290 }, { x: 20, y: 15 })
       await ipad.waitForTimeout(4500)
       expect(sent).toEqual([])
@@ -103,11 +93,9 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
       const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
       await pen_take(ipad)
 
-      // Only drawn.
       await stroke(ipad, { x: 300, y: 400 }, { x: 30, y: 15 })
       await expect.poll(() => sent).toEqual([drawn])
 
-      // The pen held: it goes, the chat stays put away, and the talking stops as it goes.
       await finger_hold(ipad, rail.getByRole('button', { name: 'Pen', exact: true }), hold_ms + 160)
       await microphone_wake(ipad)
       await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
@@ -116,8 +104,6 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
       await expect(rail.locator('.strip__talk')).toBeHidden({ timeout: closed_ms })
       await expect(ipad.getByRole('button', { name: 'Send', exact: true })).toBeHidden()
 
-      // The chat's microphone: a message goes, and words said soon after go on from it with
-      // nothing pressed. Then nothing is said, and the microphone closes.
       await chat_open(ipad)
       const row = ipad.getByRole('group', { name: 'Recording', exact: true })
       await ipad.getByRole('button', { name: 'Record a voice message' }).click()
@@ -129,7 +115,6 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
       await expect(row).toBeHidden({ timeout: closed_ms })
       expect(sent.slice(2)).toEqual(['"voice"', '"voice"'])
 
-      // Nothing more said, nothing more goes.
       await ipad.waitForTimeout(3000)
       expect(sent).toHaveLength(4)
     } finally {
@@ -138,8 +123,6 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
   })
 })
 
-// Said to the chat, then a take begun before it went: only the take was sent, and the recording
-// was thrown away. Both go, the words said first ahead.
 test('words said to the chat go before a take begun after them', async ({
   browser,
   browserName,
@@ -173,7 +156,6 @@ test('words said to the chat go before a take begun after them', async ({
   })
 })
 
-// The first try of it on an iPad was here, and nothing went: only the board's own page listened.
 test('it goes by itself from the sheet on Home too, and the microphone closes with each message', async ({ browser }) => {
   await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
     await chat_send(ipad, 'Draw the tide table.')
@@ -310,7 +292,6 @@ test('a stroke drawn while an automatic send is in flight goes out next, once', 
       await expect.poll(() => draw_ids(ipad)).toHaveLength(1)
       const [first_id] = await draw_ids(ipad)
 
-      // Hold the first send open while a second stroke is drawn; release it and confirm the next.
       const first = await soon(held, navigation_ms)
       expect(sends).toHaveLength(1)
       expect(sends[0]!.ids).toEqual([first_id])
@@ -325,7 +306,6 @@ test('a stroke drawn while an automatic send is in flight goes out next, once', 
       expect(sends.map((one) => one.ids)).toEqual([[first_id], [second_id]])
       expect(sends[1]!.request_id).not.toBe(sends[0]!.request_id)
 
-      // Nothing more drawn, nothing more goes.
       await ipad.waitForTimeout(hand.paper_least * 1000 + 300)
       expect(sends).toHaveLength(2)
       expect(confirmed).toBe(2)

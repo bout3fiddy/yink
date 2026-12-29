@@ -30,7 +30,6 @@ test('what only resembles questions stays words', () => {
   expect(answer_yes(many(yes_asks_max + 1))).toBeNull()
 })
 
-// Both hid a whole set of questions on 2026-12-23.
 test('small slips in how a block is laid out do not hide its questions', () => {
   const whole = [{ text: 'One?' }, { text: 'Two?', choices: ['A', 'b'.repeat(yes_choice_max)] }]
   const lines = `1. One?\n2. Two? [A | ${'b'.repeat(yes_choice_max)}]`

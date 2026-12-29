@@ -1,8 +1,4 @@
 ----------------------------- MODULE Resume -----------------------------
-\* One host taking over a sleeping agent. One idle interval may pass while
-\* connecting, listening, hearing a recording, or reconnecting. A request
-\* delivered to the host wakes the thinker. Follow one worker of the awake
-\* host, including a helper that outlives the request that started it.
 EXTENDS Naturals
 CONSTANTS CountDial, CountHearing, KeepQuiet, OmitHelperStep, CountRestart,
           KeepWorker, RestartAfterStop, OldProgress
@@ -20,8 +16,6 @@ Frame == /\ stream = "open" /\ stream' = "hearing"
 Give == /\ stream = "hearing" /\ host' = "awake"
         /\ UNCHANGED <<stream, idle, quiet>>
 
-\* Tick represents a whole interval without a change of state. Quiet is
-\* the independent record of whether the current connection had that turn.
 Tick == /\ idle' = (stream = "open" \/ (CountDial /\ stream = "dial")
                     \/ (CountHearing /\ stream = "hearing"))
         /\ quiet' = (stream = "open") /\ UNCHANGED <<stream,host>>
@@ -29,9 +23,6 @@ Rest == /\ idle /\ host' = "asleep" /\ UNCHANGED <<stream,idle,quiet>>
 Listen == /\ host = "waiting" /\ (Open \/ Drop \/ Frame \/ Give \/ Tick \/ Rest)
 Listened == host = "asleep" => (stream = "open" /\ quiet)
 
-\* An owner may stop or lose its grant even while waiting for a child to
-\* exit. Each start issues a fresh worker grant. Zero means none. Two ticks
-\* of silence cost the grant. Five instants allow two consecutive restarts.
 VARIABLES now, kind, wanted, starts, grant, stops, finished, last, armed, front
 worker == <<now, kind, wanted, starts, grant, stops, finished, last, armed, front>>
 vars == <<listener, worker>>
@@ -45,8 +36,6 @@ Start == /\ wanted /\ starts = 0 /\ kind' \in Roles
          /\ starts' = 1 /\ grant' = 1 /\ last' = now /\ armed' = now
          /\ UNCHANGED <<now, wanted, stops, finished, front>>
 
-\* The first step resumes a rested process (idle or waiting for the person).
-\* A delayed line from a previous child has no authority over this one.
 Progress(g, working) ==
     IF g = grant \/ (OldProgress /\ grant # 0) THEN
       /\ last' = IF working THEN now ELSE 0
@@ -68,8 +57,6 @@ End == /\ wanted /\ wanted' = FALSE
        /\ grant' = 0 /\ last' = 0 /\ armed' = 0
        /\ UNCHANGED <<now, kind, starts, finished, front>>
 
-\* A normal exit releases without killing. Only the exit of the silenced
-\* process can start its successor. Starting buys time but is no progress.
 Exit(g) ==
     IF g # starts THEN UNCHANGED worker
     ELSE IF grant # 0 THEN
@@ -81,8 +68,6 @@ Exit(g) ==
       /\ UNCHANGED <<now, kind, wanted, stops, finished, front>>
     ELSE UNCHANGED worker
 
-\* The foreground request can finish or ask a question independently. Home
-\* reads never advance a heartbeat. Voice has no agent row of its own.
 Request == /\ kind = "helper"
            /\ \E s \in {"idle", "working", "asks"} :
                 front' = [state |-> s, at |-> CASE s = "idle" -> 0

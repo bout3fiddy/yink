@@ -1,6 +1,3 @@
-// One helper serves one meeting. Only the first incoming STUN Binding request and first
-// outgoing success reach the parent, as single bytes on a separate pipe. These are socket
-// observations, not proof of a sender's identity. Never retain addresses or packet data.
 use std::{
     future::Future,
     io::{self, IoSliceMut, Write},
@@ -102,7 +99,6 @@ pub fn runtime() -> io::Result<Arc<dyn Runtime>> {
     Ok(Arc::new(Observed(inner, Arc::default())))
 }
 
-// Delegate scheduling, networking and socket capabilities unchanged.
 impl Runtime for Observed {
     fn wrap_udp_socket(&self, socket: UdpSocket) -> io::Result<Arc<dyn AsyncUdpSocket>> {
         Ok(Arc::new(Socket(

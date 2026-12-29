@@ -1,22 +1,3 @@
-// One logical agent operation on the native shared scene as one reversible revision. A native
-// board runs it through `native_scene.ts`: the host edits, and the iPad's Undo and Redo revert.
-//
-// An edit is an intentional agent transaction. It may create shapes and bindings, and it may
-// revise or delete any record, including original human strokes. Authorization to modify comes
-// from the transaction itself; concurrency is a separate check. Every updated or deleted record
-// names the hash of the bytes the agent read, and the whole edit is refused if any of them, or
-// any record its dependency checks read, has changed. Nothing is merged or repaired.
-//
-// The journal keeps the exact records before and after each applied revision, for the last
-// `revisions_retained_max` revisions. Reverting one is a new compensating revision that puts
-// back the exact earlier records under their original ids. It is refused when any touched record
-// is no longer exactly as the journal last left it (room clock and bytes), or when the result
-// would leave a child or binding added since pointing at nothing. Redo is a revert of a revert.
-//
-// The room's storage transaction commits the records, marker and journal rows together.
-// Only import needs evidence of a write left pending by 1.13.0. The document marker
-// survives the restart that clears the tombstones, even for a delete-only revision.
-
 import type { TLSocketRoom } from '@tldraw/sync-core'
 import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
 import { record_schema_problem } from './canvas_records'
@@ -63,7 +44,6 @@ export type RevisionChange = {
   readonly after: SceneRecord | null
 }
 
-// `request_id` and `request_hash` identify an edit request for replay; a revert has neither.
 export type RevisionEntry = {
   readonly author?: BoardMember
   readonly sequence: number
@@ -75,9 +55,6 @@ export type RevisionEntry = {
   readonly changes: readonly RevisionChange[]
 }
 
-// A page reads only `sequence` and `reverts`. The rest names the transaction (its write clock
-// and request) and the room lineage it was written in, so a marker from another journal or
-// another revision is never taken as evidence.
 export type RevisionMarker = {
   readonly sequence: number
   readonly reverts: number | null
@@ -95,8 +72,6 @@ export type RevisionJournal = {
   readonly entries: readonly RevisionEntry[]
 }
 
-// Only the old file can carry an uncommitted entry. Its reserved ids are
-// already included in id_sequence_next, even if the entry never landed.
 export type SavedJournal = RevisionJournal & {
   readonly pending: { readonly entry: RevisionEntry } | null
 }
@@ -123,7 +98,6 @@ export type RevisionConflict = {
   readonly related_id: string | null
 }
 
-// A record a delete would leave pointing at nothing, with the hash a delete of it names.
 export type RevisionMissing = { readonly id: string; readonly base_hash: string }
 
 export type RevisionProblem =
@@ -158,17 +132,12 @@ export type RevisionPlanOutcome =
     }
   | { readonly kind: 'unavailable'; readonly problem: RevisionProblem }
 
-// Eight revisions match the Agent canvas history. Each holds at most one request of records
-// after and the same count before, so a full journal and a pending revision encode within the
-// 32 MiB bound storage already reads for `.state` files.
 export const revision_bytes_max = 2 * 1024 * 1024
 export const revision_conflicts_reported_max = 64
 export const request_id_pattern = /^[A-Za-z0-9_-]{8,64}$/
 const parent_depth_max = 64
 const record_id_length_max = 256
 
-// Records encode as the same JSON their byte count measures; each change adds an id and framing
-// of well under 512 bytes.
 const change_framing_bytes_max = 512
 assert(
   (revisions_retained_max + 1) * (revision_bytes_max + 800 * change_framing_bytes_max) <=
@@ -195,8 +164,6 @@ export function revision_journal_create(options: {
   }
 }
 
-// A different epoch means the room's clock lineage was replaced; a lower clock means it was
-// rolled back. Every recorded clock is then meaningless, so nothing is planned or settled.
 function journal_problem(journal: RevisionJournal, view: RoomView): RevisionProblem | null {
   assert(journal.entries.length <= revisions_retained_max, 'retained revisions are bounded')
   assert(journal.sequence_next >= 1, 'sequences start at one')
@@ -210,8 +177,6 @@ function journal_problem(journal: RevisionJournal, view: RoomView): RevisionProb
   return null
 }
 
-// The request content is plain JSON data; hashing it canonically lets a replay with the same
-// id be told apart from a different request that reuses the id.
 export function request_hash(request: SceneRequest): string {
   const json = { id: 'request', typeName: 'revision_request', ...request }
   const hash = record_hash(json as unknown as SceneRecord)
@@ -221,8 +186,6 @@ export function request_hash(request: SceneRequest): string {
   return hash
 }
 
-// The request is hashed as sent and filled in after: a retry is the same request even if the
-// defaults it was filled from have changed since.
 export function revision_edit_plan(
   journal: RevisionJournal,
   view: RoomView,
@@ -376,9 +339,6 @@ function journal_live_edits(
   return blocked
 }
 
-// The room clock at which the journal last wrote each record the target changed: the target's
-// own write, or a later retained revision's. Eviction is oldest first, so every later revision
-// that touched these records is still retained.
 function journal_marks(journal: RevisionJournal, target: RevisionEntry): Map<string, number> {
   assert(journal.entries.includes(target), 'the target is retained')
 
@@ -388,7 +348,6 @@ function journal_marks(journal: RevisionJournal, target: RevisionEntry): Map<str
   for (const entry of journal.entries) {
     if (entry.sequence < target.sequence) continue
 
-    // Every native revision writes the marker, even one that does not edit controls.
     if (ids.has(TLDOCUMENT_ID)) marks.set(TLDOCUMENT_ID, entry.write_clock)
 
     for (const change of entry.changes) {
@@ -433,7 +392,6 @@ function checking_create(view: RoomView, reads: SceneRequest['reads'] = []): Che
   return checking
 }
 
-// Every record a decision reads becomes a guard, so the write re-checks it at apply time.
 function guard_read(checking: Checking, id: string): SceneRecord | null {
   assert(id.length > 0, 'a guarded record is named')
 
@@ -516,8 +474,6 @@ function references_rewrite(
   for (const field of fields) {
     const reference = record[field]
 
-    // Left out and not filled in: a shape with no page to go on, or an update of a record that
-    // is gone. The checks refuse both.
     if (reference === undefined && field !== 'id') continue
 
     assert(typeof reference === 'string', 'parsed references are strings')
@@ -529,7 +485,6 @@ function references_rewrite(
   return sketch_roles_rewrite(rewritten as SceneRecord, mapping)
 }
 
-// Rewrites shape:new-* placeholders inside meta.sketch.roles only; leaves source untouched.
 function sketch_roles_rewrite(
   record: SceneRecord,
   mapping: ReadonlyMap<string, string>,
@@ -574,7 +529,6 @@ function stamp_check(checking: Checking, record: SceneRecord, held: SceneRecord)
   if (!same) conflict_add(checking, record.id, 'guest_stamp', null)
 }
 
-// Minted ids are new to this journal; one already in the room or its tombstones was forged.
 function add_check(checking: Checking, record: SceneRecord): void {
   assert(record.id.includes(':edit-'), 'adds carry minted ids')
 
@@ -589,7 +543,6 @@ function add_check(checking: Checking, record: SceneRecord): void {
   }
 }
 
-// Any record may be revised, whoever drew it, but only from the exact bytes the agent read.
 function base_check(
   checking: Checking,
   id: string,
@@ -621,9 +574,6 @@ function base_check(
   }
 }
 
-// A record is reverted only while the room holds it exactly as the journal last left it: the
-// same bytes at the journal's write clock, or, for a record it deleted, a tombstone at that
-// clock. Any later human or agent edit, delete, undo or recreation moves that clock.
 function unchanged_since_check(checking: Checking, change: RevisionChange, mark: number): void {
   assert(clock_valid(mark), 'marks are room clocks')
   assert(change.before !== null || change.after !== null, 'a change changes something')
@@ -641,7 +591,6 @@ function unchanged_since_check(checking: Checking, change: RevisionChange, mark:
     return
   }
 
-  // A page may have replaced the field with malformed metadata since this revision.
   if (state === null) return conflict_add(checking, change.id, 'changed_since', null)
 
   assert(document !== undefined, 'a readable guarded state has a room document')
@@ -653,10 +602,6 @@ function unchanged_since_check(checking: Checking, change: RevisionChange, mark:
   }
 }
 
-// The scene after the write must hold together: every put shape's parent and every put
-// binding's endpoints exist, nothing kept still points at a deleted record, and the board has
-// no more pages than its editor makes. The room itself checks none of these (see
-// native_scene_semantics.test.ts).
 function integrity_check(checking: Checking): void {
   assert(checking.final.size <= scene_operations_max, 'the final state is bounded')
 
@@ -711,8 +656,6 @@ function shape_page_and_lock(
   return null
 }
 
-// Validate every living sketch put in this edit against the resulting scene: every named role
-// must exist as a non-guest shape on the caption's page, and unlocked when the sketch is writable.
 function sketches_check(checking: Checking): void {
   assert(checking.final.size <= scene_operations_max, 'final records are bounded')
   for (const record of checking.final.values()) {
@@ -760,8 +703,6 @@ function pages_check(checking: Checking): void {
   if (pages > pages_max) conflict_add(checking, added[0]!.id, 'pages_full', null)
 }
 
-// Validate puts against the final controls. When controls change, unchanged shapes on every
-// page also matter. The room clock guards this scan, including shapes that did not exist yet.
 function views_check(checking: Checking): void {
   const replacing = checking.final.has(TLDOCUMENT_ID)
   const mark_of = (record: SceneRecord | null) =>
@@ -804,15 +745,12 @@ function views_check(checking: Checking): void {
   }
 }
 
-// Walks planned parents; an existing unchanged shape or a page ends the walk, since the room
-// already holds that chain and `dependents_check` catches a deleted link in it.
 function parent_check(checking: Checking, record: SceneRecord): void {
   assert(record.typeName === 'shape', 'only shapes have parents')
 
   const visited = new Set([record.id])
   let parent: unknown = record['parentId']
 
-  // Left out where the scene has no single page to put it on.
   if (parent === undefined) return conflict_add(checking, record.id, 'parent_required', null)
 
   for (let depth = 0; depth <= parent_depth_max; depth += 1) {
@@ -834,7 +772,6 @@ function parent_check(checking: Checking, record: SceneRecord): void {
       return
     }
 
-    // A page added or renamed in this edit ends the walk, as one in the room does.
     if (planned.typeName === 'page') return
 
     if (planned.typeName !== 'shape') {
@@ -869,8 +806,6 @@ function endpoints_check(checking: Checking, binding: SceneRecord): void {
   }
 }
 
-// One pass over the room finds every child and binding of a deleted record. A dependent the
-// write also changes is checked as a put; an unchanged one would be left dangling.
 function dependents_check(checking: Checking): void {
   const deleted = new Set<string>()
 
@@ -901,7 +836,6 @@ function dependents_check(checking: Checking): void {
   if (kept) missing_find(checking, deleted)
 }
 
-// What a record points at: a shape its parent, a binding its two shapes.
 const record_pointers = (state: SceneRecord): string[] => {
   const references =
     state.typeName === 'shape'
@@ -912,8 +846,6 @@ const record_pointers = (state: SceneRecord): string[] => {
   return references.filter((reference) => typeof reference === 'string')
 }
 
-// Every record the deletes would leave pointing at nothing, children of children too, nearest
-// first, with the hash a delete of it names: deleting those as well holds together in one retry.
 function missing_find(checking: Checking, deleted: ReadonlySet<string>): void {
   assert(deleted.size > 0 && checking.conflicts_count > 0, 'only a kept dependent is missing')
 
@@ -985,8 +917,6 @@ function edit_changes(
   return changes
 }
 
-// The hash of every shape and binding a revision put, by its id: what the scene now holds for
-// them, so a following edit names them without reading the scene again.
 export function revision_hashes(entry: RevisionEntry): Record<string, string> {
   assert(entry.changes.length <= scene_operations_max, 'changes are bounded')
 
@@ -1064,7 +994,6 @@ function plan_build(
   return { kind: 'planned', plan }
 }
 
-// Check the entire read set against the transaction before changing any record.
 export function revision_apply<R>(
   store: SceneStore<R>,
   plan: RevisionPlan,
@@ -1095,8 +1024,6 @@ export function revision_apply<R>(
   return 'applied'
 }
 
-// Import only. One push landed at one clock. Its records, tombstones or
-// exact document marker at that clock distinguish a lost reply from a lost edit.
 export function revision_settle(journal: SavedJournal, view: RoomView):
   | { ok: true; journal: SavedJournal }
   | { ok: false; problem: RevisionProblem } {
@@ -1154,8 +1081,6 @@ function evidence(entry: RevisionEntry, view: RoomView, room_epoch: string): boo
   return false
 }
 
-// Only the revision's own push writes the document at its write clock with its exact marker.
-// Meta is client-writable, so every field must match, and a later document edit hides it.
 function marker_evidence(entry: RevisionEntry, view: RoomView, room_epoch: string): boolean {
   const document = view.documents.get(TLDOCUMENT_ID)
 
@@ -1177,7 +1102,6 @@ function marker_evidence(entry: RevisionEntry, view: RoomView, room_epoch: strin
   return matches && keys.every((key) => record[key] === expected[key])
 }
 
-// Appends an applied revision, marks the one it reverts, and expires the oldest beyond the bound.
 function entries_append(entries: readonly RevisionEntry[], entry: RevisionEntry): RevisionEntry[] {
   const last = entries[entries.length - 1]
 
@@ -1215,16 +1139,12 @@ export type RevisionWriteResult = {
   readonly plan: RevisionPlanOutcome | null
   readonly sequence: number | null
   readonly room_problem: string | null
-  // Why the room refused a record, in the schema's words, which name the field.
   readonly rejected?: string
 }
 
-// Unwind the transaction even if a later record is rejected after earlier puts.
 class InvalidRecord extends Error {}
 class InvalidRoom extends Error {}
 
-// SQLiteSyncStorage is backed by the board file. A callback failure rolls back all
-// its rows. The room broadcasts an external change from storage after the turn.
 export function revision_write(options: {
   room: Pick<TLSocketRoom<TLRecord>, 'storage' | 'getCurrentSnapshot'>
   journal: RevisionJournal
@@ -1287,8 +1207,6 @@ export function revision_write(options: {
   }
 }
 
-// A dry run is decided exactly as a write is, and stops before it: nothing is saved or pushed.
-// `check` stands for the room, which would refuse the push if a record did not fit.
 function dry_decided(
   journal: RevisionJournal,
   planned: RevisionPlanOutcome,
@@ -1328,7 +1246,7 @@ export function revision_journal_encode(journal: RevisionJournal): string {
     sequence_next: journal.sequence_next,
     id_sequence_next: journal.id_sequence_next,
     entries: journal.entries.map(entry_json),
-    pending: null, // Required even when empty by the 1.13.0 reader.
+    pending: null,
   }
   const text = JSON.stringify(json)
   assert(Buffer.byteLength(text, 'utf8') <= journal_text_bytes_max, 'the encoding is bounded')
@@ -1339,7 +1257,6 @@ export type RevisionJournalDecode =
   | { readonly ok: true; readonly journal: SavedJournal }
   | { readonly ok: false; readonly reason: string }
 
-// Saved data is untrusted: damage is reported, never repaired by guessing.
 export function revision_journal_decode(text: string): RevisionJournalDecode {
   assert(typeof text === 'string', 'the journal is read as text')
 
@@ -1572,8 +1489,6 @@ function changes_read(value: unknown): RevisionChange[] | string {
   return changes
 }
 
-// The room validates every record against its schema when a revert puts it back; here a saved
-// record is either the shape, binding or page its change names, or a narrow controls image.
 function saved_record_valid(id: string, value: unknown): boolean {
   assert(id.length > 0, 'a change names a record')
 

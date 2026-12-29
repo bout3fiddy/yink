@@ -1,5 +1,3 @@
-// The HTTP listener, machine key and registry all start cold on the same private
-// directory. Only the clients keep their credentials and unsent retries across a restart.
 import { expect } from 'bun:test'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
@@ -44,7 +42,6 @@ async function listen(root: string) {
       key,
       async close() {
         await server.stop(true)
-        // No final save. A receipt must already be on disk before the server replies.
         registry.destroy()
       },
     }

@@ -1,8 +1,3 @@
-// How hard an agent thinks, changed while it works: a tuner on the sheet its held name brings
-// up, over End. Under a fixed needle runs a gauge of ticks with the levels on it; dragged right
-// it tunes up and left down, a click at each level passed, and let go it settles on the
-// nearest, which is taken up from the agent's next message. The arrow keys step it.
-
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { assert } from '../shared/assert'
@@ -18,13 +13,10 @@ type DialProps = {
   think: (effort: Effort) => Promise<AgentOutcome>
 }
 
-// The width of one level on the gauge: a drag this far moves the needle one level along.
 export const station_px = 92
 
-// How far a press moves before it is a drag: less is a tap, which changes nothing.
 const slide_px = 6
 
-// How far past either end the gauge gives, as a fraction of a level, before it stops.
 const give = 0.3
 
 type Drag = {
@@ -91,14 +83,12 @@ export function ThinkingDial({ name, thinking, think }: DialProps) {
   )
 }
 
-// A level chosen: shown at once, sent, and let go when the board says otherwise or refuses it.
 function useChoice(thinking: ThinkingShown, think: (effort: Effort) => Promise<AgentOutcome>) {
   const [chosen, chosen_set] = useState<Effort | null>(null)
   const [told, told_set] = useState('')
   const now = chosen ?? thinking.wanted ?? thinking.effort
   const pending = (thinking.wanted ?? chosen) !== undefined && now !== thinking.effort
 
-  // What the board says next is what is shown: a level chosen here waits only until then.
   useEffect(() => chosen_set(null), [thinking.wanted, thinking.effort])
 
   const choose = async (level: Effort) => {
@@ -118,8 +108,6 @@ function useChoice(thinking: ThinkingShown, think: (effort: Effort) => Promise<A
   return { now, pending, told, choose }
 }
 
-// The tuner's presses: a drag moves the gauge under the needle, clicking at each level passed,
-// and settles on the nearest when let go; the arrow keys step it one level.
 function tuner_handlers(
   drag: { current: Drag | null },
   rest: number,
@@ -189,7 +177,6 @@ function tuner_handlers(
   }
 }
 
-// Where the tuner rests when the agent works at its model's usual level: Medium where offered.
 function usual(levels: readonly Effort[]): number {
   const index = levels.indexOf('medium')
   assert(levels.length > 0, 'a model with levels offers one')

@@ -1,6 +1,3 @@
-// Home and the rail keep the last whole list on screen while reading. The list names its
-// version (shared/news.ts), and the next question waits on the computer until there is another.
-// A local edit supersedes an older read even if the next answer has the same bytes.
 import { chat_wait_ms } from '../shared/constants'
 import { news_same, news_version_read } from '../shared/news'
 import { held_fetch } from './held_fetch'
@@ -22,7 +19,6 @@ export function arrival(
   return 'changed'
 }
 
-// Null where the computer did not answer. `since` names the version to wait for a change from.
 export type ListRead = (
   since: string | null,
   gone: AbortSignal,
@@ -35,12 +31,10 @@ type List<T> = {
   show: (value: T) => void
   edits?: ListEdits
   failed?: (failed: boolean) => void
-  // Told each answer shown, whole, to keep for the next opening (kept.ts).
   keep?: (text: string) => void
   refused?: () => void
 }
 
-// How the page waits. A test may hold the clock.
 type Waits = {
   now_ms: () => number
   pause: (ms: number, ended: AbortSignal) => Promise<void>
@@ -50,12 +44,8 @@ type Waits = {
 
 const request_timeout_ms = 5000
 
-// A busy board changes many times a second. The page asks no oftener than this, and each list
-// carries everything up to then.
 export const list_soon_ms = 250
 
-// With nothing to wait on, a computer from before versions or one that did not answer, the list
-// is asked for as often as it always was.
 export const list_every_ms = 3000
 
 export function list_read(
@@ -113,11 +103,9 @@ export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
   const { read, parse, show, edits = new ListEdits(), failed, keep, refused } = list
   const source = source_of(read)
   let shown: Snapshot | null = null
-  // The question or the pause in hand. An edit here, or the page coming back, ends it.
   let turn = new AbortController()
   let left = false
 
-  // Whether the list moved on: only then is the next question worth asking at once.
   const received = (text: string | null, since: string | null, generation: number): boolean => {
     if (text === null) return (failed?.(true), false)
     if (news_same(text, since)) return (failed?.(false), false)

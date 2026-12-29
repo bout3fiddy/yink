@@ -1,6 +1,3 @@
-// Glue between the live-follow hub (`follow_client.ts`) and the app's screens: board/place
-// navigation, canvas page turns, localStorage pre-hydration, and remote read/draft sync.
-
 import { useEffect, useRef } from 'react'
 import type { Editor } from 'tldraw'
 import { member_label_valid } from '../shared/board_member'
@@ -34,12 +31,9 @@ function page_store(session: string, page: string): void {
   try {
     window.localStorage.setItem(page_key(session), page)
   } catch {
-    // Private browsing may refuse storage; live page updates still apply in memory.
   }
 }
 
-// Push one atomic place snapshot when the person chooses a board, carrying its local page, chat
-// drawer state and lane so another device opens straight into the exact same spot.
 export function follow_board_chosen(role: Role, session: string): void {
   if (!follow_hub.active()) return
   const page = page_stored(session)
@@ -69,8 +63,6 @@ function prehydrate_place(role: Role, place: FollowPlace): void {
   if (place.lane !== null) chat_lane_keep(place.board, place.lane)
 }
 
-// Push any existing local read marks that are ahead of the host so every device converges to the
-// exact union of everything already read across all boards and lanes.
 function seed_ahead_reads(
   boards: readonly string[],
   remote: Readonly<Record<string, import('../shared/follow_state').FollowReads>>,
@@ -83,11 +75,6 @@ function seed_ahead_reads(
   }
 }
 
-// Single client-side gate for the `follow` feature flag: enables the hub, merges synced read marks
-// and unsent drafts into local storage, and follows remote board/screen navigation live.
-// Whether the page was opened from the Home Screen icon, which opens the page it was saved from
-// (index.html), not one the person chose now: on 2026-12-12 an icon saved on one board opened
-// there every time, and follow never took the person on to where they had left off.
 function home_screen_opened(): boolean {
   const ios = (navigator as Navigator & { standalone?: boolean }).standalone === true
   return ios || window.matchMedia('(display-mode: standalone)').matches
@@ -141,7 +128,6 @@ export function use_follow_sync(
       slot_release(slot)
     })
     const stop_place = follow_hub.on_place((place, initial) => {
-      // An explicit URL, including Home, wins on load. A saved app icon resumes its place.
       if (initial && !home_screen_opened()) return
       prehydrate_place(role, place)
       if (place.board !== null) {

@@ -1,7 +1,3 @@
-// The identity of a drawing is the hash of its document records. The server hashes the records
-// it holds, the stage hashes the records it rendered, and an image is "fresh" exactly when the
-// two agree. This replaces any reasoning about clocks, message order, or timing.
-
 import { assert } from './assert'
 import { document_hash_length, document_hash_pattern } from './constants'
 
@@ -16,7 +12,6 @@ export function document_hash(records: readonly DocumentRecord[]): string {
   let state: HashState = { high: 0xdeadbeef, low: 0x41c6ce57 }
   for (const record of sorted) {
     state = hash_update(state, canonical_json(record))
-    // A separator keeps two adjacent records from hashing like one concatenated record.
     state = hash_update(state, '\n')
   }
   const hash = hash_finish(state)
@@ -40,15 +35,12 @@ function compare_by_id(a: DocumentRecord, b: DocumentRecord): number {
   return a.id < b.id ? -1 : 1
 }
 
-// Key order is not part of a record's meaning, so keys are sorted before hashing. The server
-// and the browser build the same record through different code paths.
 function canonical_json(record: DocumentRecord): string {
   const json = JSON.stringify(record, (_key, value: unknown) => {
     if (value === null) return value
     if (typeof value !== 'object') return value
     if (Array.isArray(value)) return value
     const source = value as Record<string, unknown>
-    // Prototype-free target keeps an own `__proto__` key as ordinary data.
     const target: Record<string, unknown> = Object.create(null)
     for (const key of Object.keys(source).sort()) {
       target[key] = source[key]
@@ -62,9 +54,6 @@ function canonical_json(record: DocumentRecord): string {
 
 type HashState = { readonly high: number; readonly low: number }
 
-// Two interleaved 32-bit multiplicative hashes (the "cyrb" construction). It is not
-// cryptographic: it only has to tell apart versions of one person's drawing. It is used in
-// place of SHA-256 because browsers withhold `crypto.subtle` from plain-HTTP pages.
 function hash_update(state: HashState, text: string): HashState {
   let high = state.high
   let low = state.low
@@ -86,7 +75,6 @@ function hash_finish(state: HashState): string {
   return hash
 }
 
-// A name for a long text, for what both a page and the server hold whole.
 export function text_hash(text: string): string {
   assert(text.length > 0, 'only something is named')
   const hash = hash_finish(hash_update({ high: 0xdeadbeef, low: 0x41c6ce57 }, text))

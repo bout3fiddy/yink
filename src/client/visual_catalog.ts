@@ -1,10 +1,3 @@
-// The parts an agent may compose in an answer, and the reading of what it wrote. A visual is a
-// json-render spec: a flat map of parts, each naming its children, and the little state its
-// choices change. Only data is read here. json-render checks that the parts join up; it leaves
-// loops, sizes, action hooks and state paths to us, so all of those are refused or bounded
-// before a part is drawn. What does not read is never half drawn: the answer shows it as code,
-// but for one still being written, which grows by its whole parts (visual_draft.ts).
-
 import { resolveElementProps, VisibilityConditionSchema, type Spec } from '@json-render/core'
 import { z } from 'zod'
 import { assert } from '../shared/assert'
@@ -18,7 +11,6 @@ import { visual_drafted } from './visual_draft'
 import { place_put, place_read, place_safe, props_filled } from './visual_live'
 import { visual_icon_names } from '../shared/visual_icon_names'
 
-// Zod compiles its checks with `new Function` where it may. Nothing here needs that speed.
 z.config({ jitless: true })
 
 export const visual_language = 'visual'
@@ -80,13 +72,10 @@ export const mark = z.discriminatedUnion('kind', [
 ])
 export type Mark = z.infer<typeof mark>
 
-// The shapes on a canvas it is of, named as a link in an answer names them: pressed, it goes
-// there. One that names none well is still shown, and only not pressed.
 const shapes_named = z.string().max(2500)
 
 const heading = { title: short.optional(), note: words.optional() }
 
-// Where a control keeps what the person sets, by its place in the visual's state.
 const bind = z.string().refine(place_safe, 'a place is written "/name"')
 const gap = z.enum(['none', 'small', 'medium', 'large'])
 
@@ -162,7 +151,6 @@ const parts_first = {
     ),
   Drawing: z.object({
     ...heading,
-    // What it shows, said to a reader who does not see it.
     alt: words.min(1),
     of: shapes_named.optional(),
     width: z.number().min(120).max(1200),
@@ -177,7 +165,6 @@ const parts_first = {
   }),
 } as const
 
-// The smaller parts anything can be built of, and those that set and send (`chat_builds`).
 const parts_build = {
   Box: z.object({
     ...heading,
@@ -225,7 +212,6 @@ const parts_build = {
       said: short.optional(),
     })
     .refine(({ min, max }) => min < max, 'a slider goes from less to more'),
-  // Sets places in the state, or goes to the shapes it is `of` on the canvas.
   Button: z
     .object({
       label: short.min(1),
@@ -245,7 +231,6 @@ const parts_build = {
     says: z.string().min(1).max(drawn_says_max),
     label: short.optional(),
   }),
-  // Offers to start an agent on another board (visual_start.tsx).
   Start: z.object({
     board: z.string().regex(board_id_pattern),
     title: z.string().min(1).max(start_title_max),
@@ -264,7 +249,6 @@ const holds: ReadonlySet<string> = new Set<PartName>(['Column', 'Row', 'Box', 'G
 const pressed: ReadonlySet<string> = new Set<PartName>([
   'Choice', 'Option', 'Check', 'Field', 'Slider', 'Button', 'Ask', 'Send', 'Start',
 ])
-// Props read as they were written, as what they say is worked out where it is shown.
 export const props_kept = ['says'] as const
 
 const element = z.strictObject({
@@ -283,8 +267,6 @@ const said_with: ReadonlySet<string> = new Set([
   '$state', '$bindState', '$cond', '$then', '$else', '$and', '$or', '$calc',
 ])
 
-// Whether every live value in a part reads a plain place in the state. Computed values, items,
-// templates and directives are json-render's, and not ours to run.
 function live_safe(value: unknown, depth = 0): boolean {
   if (depth > 12) return false
   if (value === null || typeof value !== 'object') return true
@@ -296,9 +278,6 @@ function live_safe(value: unknown, depth = 0): boolean {
   })
 }
 
-// A visual as it is drawn. `optional`: the places a person may leave empty; `labels`: what each
-// place is called on screen, to say what a Send still waits for; `heads`: the part that shows
-// each question, where several answer the same one.
 export type VisualDrawn = {
   readonly spec: Spec
   readonly optional: ReadonlySet<string>
@@ -314,7 +293,6 @@ type Elements = Record<string, Element>
 type State = Record<string, unknown>
 const refused = (problem: string) => ({ ok: false, problem }) as const
 
-// What is wrong with one part by itself, or null.
 function part_problem(key: string, one: Element, state: State, builds: boolean): string | null {
   const { type, props, children = [], visible } = one
   if (!builds && Object.hasOwn(parts_build, type)) return `There is no part ${type}.`
@@ -327,7 +305,6 @@ function part_problem(key: string, one: Element, state: State, builds: boolean):
   return sets.every(place_safe) ? null : `"${key}" sets a place it may not.`
 }
 
-// A control shows a value from the start, so the state holds it from the start.
 function state_begun(elements: Elements, given: State): State {
   let state = given
   for (const { type, props } of Object.values(elements)) {
@@ -340,7 +317,6 @@ function state_begun(elements: Elements, given: State): State {
   return state
 }
 
-// Every part from the root down, each placed once and joined up, or what is wrong with them.
 function parts_walked(root: string, elements: Elements): string | readonly string[] {
   const seen = new Set<string>()
   const waiting = [{ key: root, depth: 1, inside: false }]
@@ -358,7 +334,6 @@ function parts_walked(root: string, elements: Elements): string | readonly strin
   return [...seen]
 }
 
-// Of a visual still being written, the parts that are whole and read, and no others.
 function parts_whole(elements: Elements, state: State, builds: boolean): Elements {
   const whole = Object.entries(elements).filter(
     ([key, one]) => part_problem(key, one, state, builds) === null,

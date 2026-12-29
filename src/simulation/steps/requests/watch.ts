@@ -1,8 +1,3 @@
-// What each request to change something leaves behind, said once for each address. Every request
-// that comes by is judged, whoever sent it: a page, a command, or one sent again in another way.
-// Where `world/effects.ts` knows a place from the request alone, this also reads the answer, which
-// gives a new thing its id, and may name several places at once.
-
 import type { Place, Sent } from '../../outside/network'
 import { Program } from '../../outside/program'
 import type { Json } from '../../world/effects'
@@ -12,7 +7,6 @@ import { unsure, type SlotRead } from '../../world/slots'
 import { json_of, type World } from '../../world/world'
 import { makers_told } from './makers'
 
-// A place, and what it is to hold. It goes with its board when it names one.
 export type Left = {
   readonly name: string
   readonly value: unknown
@@ -30,23 +24,18 @@ export type Asked = {
 
 export type Rule = {
   readonly path: string
-  // Known as it is asked.
   readonly sets?: (world: World, asked: Asked) => readonly Left[]
-  // Known once it is granted.
   readonly makes?: (world: World, asked: Asked, answer: Json) => readonly Left[]
 }
 
-// Things in a row, each of which is there once, in the order they were accepted in.
 export type Row = {
   readonly kind: string
   readonly order: 'newest first' | 'oldest first'
-  // All there are now. Those of one `place`, such as a board, stand in one row.
   readonly read: (world: World) => Promise<readonly Standing[]>
 }
 type Standing = { readonly id: string; readonly place: string; readonly text: string }
 type Made = { readonly id: string; readonly from_ms: number; readonly until_ms: number }
 
-// A request under way. Its body and its answer are read here in any order.
 type Pending = {
   readonly path: string
   readonly ended: ((answer: { status: number }) => void)[]
@@ -55,18 +44,14 @@ type Pending = {
   answer: Json | null
 }
 
-// These come by more ways than requests that are words: over a page's live connection, as sound.
 const by_other_ways = new Set(['shape', 'spoken'])
-// A device that may have been removed may still be let in: what it changed is then not known.
 const by_kinds: readonly PersonKind[] = ['you', 'guest', 'agent', 'removed']
 const path_board_delete = '/api/sessions/delete'
 
 class Watch {
   readonly pending = new Map<Sent, Pending>()
-  // The board each place goes with. Undefined when it goes with one that is not known.
   readonly places = new Map<string, string | null>()
   readonly made = new Map<Row, Made[]>()
-  // How often each mark was sent, and how often that was refused.
   readonly sent = new Map<Mark, { asked: number; refused: number }>()
 }
 
@@ -107,7 +92,6 @@ export function watch_begin(world: World, all: readonly Rule[]): void {
   }
   mac.on_program_end = (program, ending) => {
     on_program_end?.(program, ending)
-    // What it was asked and did not answer may be done or not.
     for (const [about, one] of watch.pending) if (about.to === program) {
       for (const end of one.ended) end({ status: 0 })
       if (one.path === path_board_delete) board_gone(world, watch, one.asked?.json.session)
@@ -151,8 +135,6 @@ function noted(
   }, () => {})
 }
 
-// Whoever writes to the agents of one board while they look at another tells them its name, and
-// that of the page.
 function names_told(world: World, { json: { viewing_board }, url }: Asked): void {
   const board = url.searchParams.get('session')
   if (typeof viewing_board !== 'string' || board === null) return
@@ -172,7 +154,6 @@ function judged(world: World, watch: Watch, rules: Rules, about: Sent, one: Pend
   const { asked, status, answer, path } = one
   if (asked === null || status === null) return
   for (const end of one.ended.splice(0)) end({ status })
-  // One that failed may have deleted the board all the same, or a part of what was on it.
   const deleted = path === path_board_delete && (status < 400 || status >= 500)
   if (deleted) board_gone(world, watch, asked.json.session)
   if (status >= 400) {
@@ -188,19 +169,16 @@ function judged(world: World, watch: Watch, rules: Rules, about: Sent, one: Pend
   }
 }
 
-// Words that were only ever refused are kept nowhere: `world/remains.ts` looks for them.
 function refused(watch: Watch, path: string, marks: readonly Mark[]): void {
   for (const mark of marks) {
     const times = watch.sent.get(mark)!
     times.refused += 1
-    // What is drawn comes another way.
     if (times.refused === times.asked && mark.tried === null && !by_other_ways.has(mark.kind)) {
       mark.refused = path
     }
   }
 }
 
-// With a board go the things on it, and any of which it is not known where they were.
 function board_gone(world: World, watch: Watch, gone: unknown): void {
   if (typeof gone === 'string') world.board_ending(gone)
   for (const [name, board] of watch.places) {
@@ -210,7 +188,6 @@ function board_gone(world: World, watch: Watch, gone: unknown): void {
   }
 }
 
-// Places kept only for as long as the program runs.
 export function places_end(world: World, kind: string): void {
   const { places } = watch_of(world)
   for (const name of [...places.keys()].filter((one) => one.startsWith(kind))) {
@@ -219,7 +196,6 @@ export function places_end(world: World, kind: string): void {
   }
 }
 
-// Many places are read from one answer. It is asked for once, for all that are looked at together.
 const together_ms = 200
 type Read = { at_ms: number; json: Promise<Json | null> }
 const read_last = new WeakMap<World, Map<string, Read>>()

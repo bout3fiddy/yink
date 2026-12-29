@@ -1,5 +1,3 @@
-// The AI programs on the simulated computer, and the person's file that says how each is started.
-
 import { Database } from 'bun:sqlite'
 import { pick, prng_named } from '../outside/chance'
 import type { Program } from '../outside/program'
@@ -16,7 +14,6 @@ import { folders_watch } from './own_folders'
 import { receiver_install } from './receiver'
 import { web_install } from './web'
 
-// A file of numbers another program keeps, for commands and boards to read.
 let feed: Uint8Array | null = null
 
 function feed_install(world: World): void {
@@ -48,7 +45,6 @@ export function agents_install(world: World): void {
       program.finish({ code: 0, signal: null, error: null }))
   }))
 
-  // What became of an agent is asked long after its program ended.
   mac.remembers = ({ options }) => options.argv.includes('agent-host')
   acks_install(world)
   asks_watch(world)
@@ -63,7 +59,6 @@ export function agents_install(world: World): void {
   ledger.temper.trouble = prng.chance(0.35) ? 0 : prng.fraction() * 1.2
   ledger.temper.slow = prng.chance(0.5) ? 0 : prng.fraction()
 
-  // How many agents stay awake when nobody asks them anything: fewer in some runs.
   if (prng_named(world.seed, 'floors').chance(0.4)) {
     const kept = prng_named(world.seed, 'kept')
     const warm = kept.below(2)

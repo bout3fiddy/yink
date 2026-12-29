@@ -1,8 +1,3 @@
-// A board kept as a file, opened in a frame of another page as a landing page shows one. A drag
-// on a drawing whose script sleeps starts the script and is heard by it. Chrome runs a script's
-// sandbox as a frame apart, and moves the focus out of the framed board at the next mouse move;
-// a framed board once took that blur for the end of the press, and the drag went unheard.
-
 import { expect, test } from './journey'
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import fs from 'node:fs'
@@ -13,15 +8,11 @@ import { fileURLToPath } from 'node:url'
 
 const built = fileURLToPath(new URL('../dist/', import.meta.url))
 
-// The drawing holds its knob, and says where each drag of it is, and in which phase. The script is
-// on the drawing, as on the landing page's boards: a shape with a script of its own is a button,
-// started by a tap and not by a drag.
 const knob_script = `
 board.grab(['shape:knob'])
 board.on('drag', ({ id, phase, x }) => board.label(id, phase + ' at ' + Math.round(x)))
 `
 
-// A green circle on a grey track, in a group that carries the script.
 type Look = { id: string; index: string; geo: string; color: string }
 function geo({ id, index, geo, color }: Look, x: number, y: number, w: number, h: number) {
   return {
@@ -92,12 +83,10 @@ function board_write(folder: string): void {
   )
 }
 
-// A page that frames the board, with somewhere of its own to take the focus.
 const host_page = `<!doctype html><meta charset="utf-8">
 <body style="margin:0"><iframe src="demo.html?board=knob" width="900" height="640"
   style="border:0;margin:40px"></iframe><input aria-label="Elsewhere on the page"></body>`
 
-// The built pages, the board's folder and a page that frames it, from one loopback origin.
 async function serve(boards: string): Promise<{ origin: string; close: () => Promise<void> }> {
   const types: Record<string, string> = {
     '.html': 'text/html',
@@ -131,7 +120,6 @@ async function serve(boards: string): Promise<{ origin: string; close: () => Pro
   assert_port(address)
   return {
     origin: `http://127.0.0.1:${address.port}`,
-    // A page left open keeps its connection: those end with the server.
     close: () =>
       new Promise((done) => {
         server.close(() => done())
@@ -161,7 +149,6 @@ test('a drag on a framed board starts the drawing’s script, and the script hea
     const box = (await knob.boundingBox())!
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 
-    // The script is asleep until this press: the drag both starts it and is told to it.
     const label = board.locator('.scripts__label')
     await expect(label).toHaveCount(0)
     await page.mouse.move(at.x, at.y)
@@ -173,8 +160,6 @@ test('a drag on a framed board starts the drawing’s script, and the script hea
       await page.mouse.move(at.x + step * step_px, at.y)
       await page.waitForTimeout(16)
 
-      // Halfway, once the script runs, the page around the board takes the focus, as Chrome
-      // gives it there at a mouse move once a script's sandbox is in the board.
       if (step === steps / 2) {
         await expect(label).toHaveText(/^move at \d+$/)
         await page.getByLabel('Elsewhere on the page').focus()
@@ -183,8 +168,6 @@ test('a drag on a framed board starts the drawing’s script, and the script hea
 
     await page.mouse.up()
 
-    // The drag ends where it was let go, told in the drawing's terms, where the knob is 120 wide
-    // and its middle is at 60.
     const end = 60 + (steps * step_px * 120) / box.width
     const told = async () => Number((await label.textContent())?.match(/^end at (\d+)$/)?.[1])
     await expect.poll(async () => Math.abs((await told()) - end)).toBeLessThanOrEqual(2)

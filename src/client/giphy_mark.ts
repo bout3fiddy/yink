@@ -1,4 +1,3 @@
-// Giphy's own mark, as it asks to be shown beside what was found there: its bytes as given.
 export const giphy_mark =
   'data:image/png;base64,' +
   'iVBORw0KGgoAAAANSUhEUgAAAMgAAAAqCAIAAAB5toNAAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAGXRFWHRTb2Z0' +

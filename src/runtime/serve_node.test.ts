@@ -7,7 +7,6 @@ import { which } from './runtime'
 
 const node = which('node')
 
-// A visitor gone before the answer aborts its request. One answered, taken or refused, does not.
 test.skipIf(node === null)('on Node, only an upgrade left early is aborted', async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'node-upgrades-'))
   try {

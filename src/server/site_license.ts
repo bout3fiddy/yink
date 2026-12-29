@@ -1,7 +1,3 @@
-// tldraw-sync.com serves the landing page's boards over https, where the canvas draws a board for
-// five seconds and then nothing, unless the page carries a licence key for that address. The
-// site's build binds ours into the built demo page, as every board binds it into its own. Its
-// environment is not read: a key left there would end on a day no check here can see.
 import fs from 'node:fs'
 import path from 'node:path'
 import {

@@ -1,7 +1,3 @@
-// A script an agent puts on a shape: started by the person on their own screen, run with no
-// network, answering taps, labelling and hiding on that screen only, and changing the shared
-// drawing in steps Undo takes back. Both screens edit the same board.
-
 import { expect, test, type Page } from './journey'
 import {
   box_of,
@@ -17,10 +13,8 @@ import {
   type Json,
 } from './script_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off', contextOptions: { reducedMotion: 'no-preference' } })
 
-// What the script does, in the words an agent would write it.
 const counter = (port: string) => `
 let shapes = []
 let taps = 0
@@ -51,7 +45,6 @@ test('a script runs where it is started, cut off from the network, and edits und
   browserName,
   shared_board,
 }) => {
-  // A finger's tap is told apart from the Pencil's stroke by Chromium's touch input.
   test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
   await shared_board.linked(browser, async (board) => {
     const { ipad, stage, origin } = board
@@ -59,24 +52,20 @@ test('a script runs where it is started, cut off from the network, and edits und
     const scene = cli.read()
     await fit(ipad, scene)
 
-    // Where a tap on the shape starts it, a script not yet started has no marker.
     await expect(run(ipad)).toHaveCount(0)
     await expect(stop(ipad)).toHaveCount(0)
     await expect(stop(stage)).toHaveCount(0)
 
-    // Not started, it does nothing: a tap on the button changes no shape.
     await tap_shape(ipad, scene, 'Button')
     await ipad.waitForTimeout(300)
     expect(cli.read().hashes).toEqual(scene.hashes)
 
-    // Started on the iPad only. It cannot reach even the board that serves it.
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
     await expect(label(ipad, 'No network')).toBeVisible()
     await expect(label(ipad, 'Reached the network')).toHaveCount(0)
     await expect(stop(stage)).toHaveCount(0)
 
-    // A tap is answered: a label on this screen, and one edit of the shared drawing.
     await tap_shape(ipad, scene, 'Button')
     await expect(label(ipad, 'Taps: 1')).toBeVisible()
     await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(250)
@@ -84,21 +73,17 @@ test('a script runs where it is started, cut off from the network, and edits und
     await expect(label(stage, 'Taps: 1')).toHaveCount(0)
     await ipad.screenshot({ path: test.info().outputPath('running.png') })
 
-    // Undo takes the script's edit back in one step.
     await ipad.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(200)
     await expect(painted(stage, scene, 'Target')).toContainText('Target')
-    // The script hears of the undo a moment after the board: it moves the shape from there.
     await expect(label(ipad, 'At 200')).toBeVisible()
 
-    // What it hides is hidden on this screen alone.
     await tap_shape(ipad, scene, 'Button')
     await expect(label(ipad, 'Taps: 2')).toBeVisible()
     await expect(painted(ipad, scene, 'Extra')).toHaveCount(0)
     await expect(painted(stage, scene, 'Extra')).toBeVisible()
     await expect(painted(stage, scene, 'Target')).toContainText('Target 2')
 
-    // It is running again after a reload, and stopping it clears what it showed and hid.
     await ipad.reload()
     await expect(stop(ipad)).toBeVisible()
     await expect(label(ipad, 'No network')).toBeVisible()
@@ -107,8 +92,6 @@ test('a script runs where it is started, cut off from the network, and edits und
     await expect(ipad.locator('.scripts__label')).toHaveCount(0)
     await expect(painted(ipad, scene, 'Extra')).toBeVisible()
 
-    // The shape that carries the script is its own start: a tap on it runs the script, and
-    // a tap on any other shape still starts nothing.
     await tap_shape(ipad, scene, 'Button')
     await expect(stop(ipad)).toHaveCount(0)
     await tap_shape(ipad, scene, 'Script')
@@ -117,7 +100,6 @@ test('a script runs where it is started, cut off from the network, and edits und
     await tap_paper(ipad)
     await expect(stop(ipad)).toHaveCount(0)
 
-    // The desktop now has the same edit and undo path.
     await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(250)
     await expect(painted(stage, scene, 'Target')).toContainText('Target 2')
     const before = cli.read()
@@ -147,7 +129,6 @@ test('a changed script must be started again, and a broken or runaway one is con
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
 
-    // The agent rewrites it: what was started was the old script, so nothing runs.
     const rewrite = (source: string) => {
       const scene = cli.read()
       const script = by_text(scene, 'Script')
@@ -160,7 +141,6 @@ test('a changed script must be started again, and a broken or runaway one is con
     await tap_shape(ipad, scene, 'Script')
     await expect(ipad.getByRole('button', { name: 'Script failed: boom. Run again' })).toBeVisible()
 
-    // A script that edits without pause is refused past its allowance, and says so.
     rewrite(`
 let begun = false
 board.on('scene', async (shapes) => {
@@ -180,7 +160,6 @@ board.on('scene', async (shapes) => {
   })
 })
 
-// A script whose own shape is its button: hidden while it works, with its stop in that place.
 const toggle = `
 let me = null
 board.on('scene', (shapes) => { me = shapes.find((shape) => shape.text.startsWith('Script'))?.id })
@@ -190,8 +169,6 @@ board.on('tap', ({ id }) => {
   board.label(me, 'Stop now')
 })`
 
-// Each frame painted from now on: whether the shape is there, and how solid and how wide the
-// stop over it is.
 async function blend_watch(page: Page, id: string) {
   await page.evaluate((shape) => {
     const frames: { shape: boolean; stop: number; width: number }[] = []
@@ -232,15 +209,11 @@ test('a script that hides its own shape has its stop in that place, and can end 
 
     const frames = await blend_watch(ipad, by_text(scene, 'Script').id)
 
-    // One tap starts it and is heard: the shape goes, and the stop stands where it was with
-    // the script's words in it. Nothing else is added to the screen, and the Mac sees no change.
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toHaveText('Stop now')
     await expect(painted(ipad, scene, 'Script')).toHaveCount(0)
     await expect(ipad.locator('.scripts__label')).toHaveCount(0)
 
-    // Regression: the stop had a size of its own, so the button jumped as one took the
-    // other's place. It begins as the very box its shape had, and opens to the right only.
     await expect(stop(ipad)).toHaveAttribute('data-phase', 'there')
     const [x, y, width, height] = await box_of(stop(ipad))
     const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(2)
@@ -249,7 +222,6 @@ test('a script that hides its own shape has its stop in that place, and can end 
     near(height!, was[3]!)
     expect(width!).toBeGreaterThan(was[2]! + 20)
 
-    // One turns into the other: the paper behind them is bare in no frame.
     const opened = await frames()
     expect(opened.bare).toBe(0)
     expect(opened.narrowest).toBeLessThan(was[2]! + 12)
@@ -258,12 +230,10 @@ test('a script that hides its own shape has its stop in that place, and can end 
     await expect(painted(stage, scene, 'Script')).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('stood.png') })
 
-    // A tap on the paper is not for a script that shows its own stop.
     await tap_paper(ipad)
     await ipad.waitForTimeout(300)
     await expect(stop(ipad)).toHaveText('Stop now')
 
-    // The stop is the person's: pressed, the script ends and its shape is back.
     await stop(ipad).tap()
     await expect(stop(ipad)).toHaveCount(0)
     await expect(painted(ipad, scene, 'Script')).toBeVisible()
@@ -271,7 +241,6 @@ test('a script that hides its own shape has its stop in that place, and can end 
     expect(closed.bare).toBe(0)
     expect(closed.narrowest).toBeLessThan(was[2]! + 12)
 
-    // The script may end itself, with the same result.
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toHaveText('Stop now')
     await tap_shape(ipad, scene, 'Button')
@@ -280,8 +249,6 @@ test('a script that hides its own shape has its stop in that place, and can end 
   })
 })
 
-// What a tone-making script asks of the browser's audio, seen from outside the app: each
-// oscillator started, by its pitch, and each stopped before its time.
 async function tones_watch(page: Page) {
   await page.addInitScript(() => {
     const seen = { begun: [] as number[], hushed: 0 }
@@ -331,8 +298,6 @@ test('a script sounds tones where it was started, and is silenced when stopped',
     const quiet = await tones_watch(stage)
     await fit(ipad, scene)
 
-    // Started on the iPad by a tap on its shape, which the script hears once it has its
-    // scene. A tap then sounds the tones in bounds there, and nothing on the Mac.
     await tap_shape(ipad, scene, 'Script')
     await expect(label(ipad, 'Ready')).toBeVisible()
     await expect(label(ipad, 'First tap heard')).toBeVisible()
@@ -342,13 +307,11 @@ test('a script sounds tones where it was started, and is silenced when stopped',
     expect((await seen()).hushed).toBe(0)
     expect((await quiet()).begun).toEqual([])
 
-    // Stopping it silences the tone still waiting. The short one has ended and been let go.
     await ipad.waitForTimeout(500)
     await tap_paper(ipad)
     await expect(stop(ipad)).toHaveCount(0)
     await expect.poll(async () => (await seen()).hushed).toBe(1)
 
-    // Running again after a reload, it is heard from the first touch: no marker is pressed.
     await tap_shape(ipad, scene, 'Script')
     await ipad.reload()
     await expect(label(ipad, 'Ready')).toBeVisible()
@@ -358,8 +321,6 @@ test('a script sounds tones where it was started, and is silenced when stopped',
   })
 })
 
-// A script keeps a colour or a size with an edit of the shape's props; tldraw checks them, and
-// one it refuses changes nothing.
 const restyle = `
 let shapes = []
 const named = (text) => shapes.find((shape) => shape.text.startsWith(text))

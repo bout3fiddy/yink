@@ -1,6 +1,5 @@
 ----------------------------- MODULE Follow -----------------------------
 EXTENDS Naturals, FiniteSets
-\* Two writers, one paused replica. A blank entry is a clear tombstone.
 CONSTANTS Keys, Limit, Writes, ReuseSeq, CarryPage, LowerRead, DropRead, DropNewest, StaleWrite, ForgetAll, KeepEvictedSeen
 VARIABLES version, drafts, seen, mark, lanes, board, page
 vars == <<version, drafts, seen, mark, lanes, board, page>>
@@ -28,8 +27,6 @@ Sync == /\ seen' = [k \in Keys |->
                       ELSE IF drafts[k].seq > seen[k] THEN drafts[k].seq
                       ELSE seen[k]]
         /\ UNCHANGED <<drafts, version, mark, lanes, board, page>>
-\* Track one answer per chat above a shared floor. Reading here or merging a
-\* read from a peer adds its chat. Only the floor can replace that evidence.
 Read == /\ \E m \in 1..2 : mark' = IF LowerRead \/ m > mark THEN m ELSE mark
         /\ lanes' = IF mark' = 2 THEN {} ELSE lanes
         /\ UNCHANGED <<version, drafts, seen, board, page>>
@@ -42,7 +39,6 @@ ChatRead(k) ==
 Go == /\ board' \in 1..2
       /\ page' = IF board' = board THEN board ELSE IF CarryPage THEN page ELSE 0
       /\ UNCHANGED <<version, drafts, seen, mark, lanes>>
-\* A restart whose saved place may be one since retired: only the place is forgotten.
 Restart == /\ drafts' = IF ForgetAll THEN [k \in Keys |-> Blank] ELSE drafts
            /\ page' = 0
            /\ UNCHANGED <<version, seen, mark, lanes, board>>

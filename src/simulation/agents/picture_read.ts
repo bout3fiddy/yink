@@ -1,6 +1,3 @@
-// What a picture shows on the whole, read out of a file as Yink writes them: eight bits a sample,
-// row after row, in colours that may be seen through or not. Null for any other.
-
 import { inflateSync } from 'node:zlib'
 import { colour_mean, foretold, type Colour } from './picture'
 

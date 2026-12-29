@@ -8,7 +8,6 @@ import {
   storage_most,
 } from './device_marks'
 
-// A browser's storage with room for so many characters, as a full one refuses.
 class Room {
   readonly kept = new Map<string, string>()
   constructor(readonly chars_max: number) {}

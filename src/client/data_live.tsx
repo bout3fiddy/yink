@@ -1,6 +1,3 @@
-// Widgets for work that is going on now: a track of steps with a clock on the one being done,
-// and the lines of code it is about.
-
 import './data_live.css'
 import { useEffect, useMemo, useState } from 'react'
 import { useEditor } from 'tldraw'
@@ -9,7 +6,6 @@ import { FeedProblem, use_feed_query, type DataFeedStore } from './data_feed'
 import { clock_text, code_pieces, dedented } from './data_live_text'
 import { keep_click, num, row_act, row_acts, str } from './data_widget_parts'
 
-// The seconds since a step began, by this device's clock.
 export function Clock({ since_ms }: { since_ms: number }) {
   const [now, set_now] = useState(() => Date.now())
   useEffect(() => {
@@ -55,7 +51,6 @@ function Stop({ row }: { row: SqlRow }) {
   )
 }
 
-// Several tracks at once: each a line of small knobs, with the words for the step being done.
 function Lane({ store, rows }: { store: DataFeedStore; rows: readonly SqlRow[] }) {
   const click = keep_click(useEditor())
   const first = rows[0]!

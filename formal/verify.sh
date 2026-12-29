@@ -1,7 +1,4 @@
 #!/bin/sh
-# Manual only. No downloads, repository writes or global settings.
-# Opt-in: TLC_JOBS=<n> runs independent TLC checks in parallel; TLC_CACHE_DIR=<dir> caches pure
-# TLC solver results by content hash while all bun/Rust code-conformance scripts still run fresh.
 set -eu
 : "${TLA_JAR:?Set TLA_JAR to an absolute path to tla2tools.jar}"
 cd "$(dirname "$0")"
@@ -172,7 +169,6 @@ mutate Gate ForgetNotice StillFailed
 mutate Gate IgnoreFailure Complete
 
 check Requests Requests pass
-# The adapter queues one request before it starts comparing successors.
 sed 's/Full = TRUE/Full = FALSE/' Requests.cfg > Queued.cfg
 check Requests Queued pass
 bun "$source_dir/compare.ts" Queued.dot

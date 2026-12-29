@@ -156,12 +156,10 @@ test('switching sessions clears the previous board linked state until answered',
     await flush()
     expect(seen.linked).toBe(true)
 
-    // Switching boards returns null immediately while the second board has not answered.
     session = 'fedcba9876543210'
     await act(async () => root.render(createElement(Harness)))
     expect(seen.linked).toBeNull()
 
-    // Returning to the first board stays null until a fresh status reply arrives.
     session = '0123456789abcdef'
     await act(async () => root.render(createElement(Harness)))
     expect(seen.linked).toBeNull()

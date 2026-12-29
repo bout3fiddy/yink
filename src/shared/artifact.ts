@@ -1,5 +1,3 @@
-// Download names are hints from editable records. The actual container decides the extension.
-// Keep a single readable stem, without paths, hidden extensions or direction overrides.
 import { assert } from './assert'
 import { video_hash_pattern } from './chat_video'
 

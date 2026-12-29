@@ -19,7 +19,6 @@ test('a board is told only when what its agents asked elsewhere changes', () => 
   expect(asks.note(away!, [asked(2, home), asked(3, undefined)])).toEqual([])
   expect(asks.note(away!, [asked(2, home, 'updated'), asked(4, third)])).toEqual([home!, third!])
 
-  // Let go by the journal it was in, it is gone here.
   expect(asks.note(away!, [])).toEqual([home!, third!])
   expect(asks.of(home!, () => true)).toEqual([])
 })

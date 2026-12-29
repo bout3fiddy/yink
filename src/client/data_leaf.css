@@ -1,6 +1,3 @@
-/* A file as a leaf, and the beetle at work on it (data_leaf.tsx). The beetle keeps its own time,
-   as the front door's figures do (cast.css), and is still for a reader who asks for stillness. */
-
 .dl {
   --dl-sage: color-mix(in srgb, var(--green) 46%, var(--sheet));
   --dl-pale: color-mix(in srgb, var(--green) 22%, var(--sheet));
@@ -155,7 +152,6 @@
   from { transform: skewX(-7deg); }
   to { transform: skewX(7deg); }
 }
-/* Three knocks, as its test is run three times. */
 @keyframes leaf-shake {
   0%, 12%, 24%, 36%, 100% { transform: translateX(0); }
   6%, 18%, 30% { transform: translateX(9px); }

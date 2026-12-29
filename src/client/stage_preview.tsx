@@ -1,5 +1,3 @@
-// A preview is the room's existing hash-checked image at rest, not a second editor. Keep at
-// most one decoded image in this page, only during this open. Nothing enters browser storage.
 import { useEffect, useState, type MutableRefObject } from 'react'
 import type { Editor } from 'tldraw'
 import { board_query } from '../shared/board_session'
@@ -76,7 +74,6 @@ export function use_stage_preview(
       show({ phase: 'showing', session, url: object_url })
     }
 
-    // A missing preview never delays or restarts the authoritative socket.
     const init = {
       headers: cached ? { 'if-none-match': `W/"${cached.hash}"` } : undefined,
       cache: 'no-store' as const,
@@ -84,7 +81,6 @@ export function use_stage_preview(
     }
     void preview_request(`${path_stage_preview}?${board_query(session)}`, init, read)
       .catch(() => {
-        // Offline, aborted or unavailable: the bounded sync attempt owns recovery.
       })
       .finally(() => window.clearTimeout(deadline))
     return () => {
@@ -113,8 +109,6 @@ export function OpenFailure({ text }: { text: string }) {
 export function StageOpening({ url, failed }: { url: string; failed: (text: string) => void }) {
   useEffect(() => {
 
-    // An initial connection gets one bounded window for the SDK's automatic reconnects.
-    // On failure the parent releases it. Never time out a board that has already opened.
     const timer = window.setTimeout(
       () => failed('Could not sync. Check the connection to the computer.'),
       30_000,

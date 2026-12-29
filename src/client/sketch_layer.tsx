@@ -1,5 +1,3 @@
-// The page, never the worker, owns these buttons. Pointer capture belongs to the active
-// control alone. Everywhere else the canvas keeps its pen, eraser and navigation.
 import './sketch_layer.css'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { atom, Box, useEditor, useValue, Vec, type Editor, type TLShapeId } from 'tldraw'
@@ -18,7 +16,6 @@ import { camera_glide } from './view_glide'
 import { Presence } from './motion'
 import { pen_through } from './view_switch'
 
-// Leave room at the edges of a large idle surface to pan across it.
 const inactive_handle_px_max = 220
 
 type Owner = { id: string; sketch: Sketch }
@@ -134,8 +131,6 @@ function Handle(control: Control) {
   )
 }
 
-// A guest starts a sketch with its own button only: a part of the drawing is no start for them,
-// so a board cannot hide starts under their fingers.
 function actions(
   owner: Owner, store: BoardScripts, begin: Begin, live: ReadonlyMap<string, string> | null,
   guest: boolean, claimed: ReadonlySet<string>,
@@ -143,7 +138,6 @@ function actions(
   const { sketch } = owner
   const active = live !== null
   const controls = active ? sketch.controls : guest ? new Set<string>() : sketch.starts
-  // An idle start may share a mark with a running control. Its caption can still switch.
   const entries = [...(live ?? sketch.roles)].filter(([id, role]) =>
     controls.has(role) && (active || !claimed.has(id)))
   const names = new Map<string, number>()
@@ -183,8 +177,6 @@ function Feedback({ run }: { run: SketchRun }) {
   )
 }
 
-// What a sketch's bar says, read where the bar is placed, so that a bar going away keeps the
-// words it had.
 type Said = {
   pending: ReturnType<SketchRun['pending']['get']>
   notice: string
@@ -219,8 +211,6 @@ function Decision({ run, said, session, done }: {
   )
 }
 
-// A guest cannot save a move for everyone, so a sketch that edits is not one they play; and a
-// sketch is the board's, never a guest's.
 function owners(editor: Editor, guest: boolean): Owner[] {
   const found: Owner[] = []
   for (const shape of editor.getCurrentPageShapes()) {
@@ -232,8 +222,6 @@ function owners(editor: Editor, guest: boolean): Owner[] {
   return found
 }
 
-// A named start at overview scale brings just that drawing within reach, gliding there as every
-// move of the view does. Never change the camera under a finger that's already working a mark.
 function bring_close(editor: Editor, { id, sketch }: Owner) {
   const boxes = [id, ...sketch.roles.keys()].flatMap((key) => {
     const box = editor.getShapePageBounds(key as TLShapeId)
@@ -243,7 +231,6 @@ function bring_close(editor: Editor, { id, sketch }: Owner) {
   const bounds = Box.Common(boxes)
   if (![bounds.x, bounds.y, bounds.w, bounds.h].every(Number.isFinite)) return
   const { w, h } = editor.getViewportScreenBounds()
-  // Match the side strip in styles.css. On phones the tools sit below the drawing.
   const inset = w > 720 && h > 480 ? 160 : 48
   const fit = Math.min(1, (w - inset) / bounds.w, (h - inset) / bounds.h)
 
@@ -262,7 +249,6 @@ function position(editor: Editor, id: string) {
   const { w, h } = editor.getViewportScreenBounds()
   const right = editor.pageToViewport({ x: box.maxX, y: box.maxY }).x
   const outside = right < 0 || at.x >= w || at.y < 0 || at.y >= h
-  // A decision or error must remain reachable even after panning away.
   if (outside) return { left: 0, top: 64, maxWidth: w }
   const left = Math.max(0, Math.min(at.x, w - 320))
   const maxWidth = Math.min(w - left, 360)
@@ -272,7 +258,6 @@ function position(editor: Editor, id: string) {
   return { left, top: Math.max(0, Math.min(at.y, h - 144)), maxWidth }
 }
 
-// Empty paper stops every sketch except those waiting for a move decision or reply.
 function use_empty_tap(editor: Editor, current: { get(): Runs }, done: () => void) {
   useEffect(() => {
     let pen_at = Number.NEGATIVE_INFINITY
@@ -294,9 +279,6 @@ function use_empty_tap(editor: Editor, current: { get(): Runs }, done: () => voi
   }, [editor, current])
 }
 
-// The handles sit beside .tl-canvas. Keep their taps and drags here, but let the canvas's
-// own pinch recognizer see both fingers, even when one starts on paper and one on a handle.
-// WebKit in desktop mode sends gesture events instead. Only the canvas needs the copy.
 function use_sketch_pinch(editor: Editor, visible: boolean) {
   const layer = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -330,8 +312,6 @@ function use_sketch_pinch(editor: Editor, visible: boolean) {
   return layer
 }
 
-// A caption owns one worker. Only sketches that can pose the same mark have to
-// switch. Check every conflict before stopping any of them, including on a drag.
 type Runs = ReadonlyMap<string, SketchRun>
 
 function claims(run: SketchRun, id: string) {
@@ -344,7 +324,6 @@ function protected_move(run: SketchRun) {
 
 function use_runs(editor: Editor, store: BoardScripts, drawings: Owner[]) {
   const [tones] = useState(() => new Tones())
-  // Pointer events can arrive before React renders the preceding start or stop.
   const [current] = useState(() => atom<Runs>('local sketches', new Map()))
   const runs = useValue('sketch runs', () => current.get(), [current])
 
@@ -381,7 +360,6 @@ function use_runs(editor: Editor, store: BoardScripts, drawings: Owner[]) {
     if (conflicts.some(protected_move)) return null
     remove(conflicts)
 
-    // Newly gathered ink belongs to the first drawing to take it.
     const held = (part: string) => {
       for (const run of current.get().values()) {
         if (run.owner !== id && claims(run, part)) return true

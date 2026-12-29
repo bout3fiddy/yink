@@ -1,4 +1,3 @@
-// Run the actual examples on disposable boards. Never retain a host credential in a trace.
 import { expect, test, type Page } from './journey'
 import type { TLShapeId } from 'tldraw'
 import { by_text, fit, host, painted, tap_paper, tap_shape, type Json } from './script_board'
@@ -52,7 +51,6 @@ test('sketches start enabled and a local switch hides controls and route', async
     const listen = button(ipad, 'Listen')
     const status = () => ipad.evaluate(async (id) =>
       (await fetch('/api/sketches?session=' + id)).status, board.session)
-    // An enabled endpoint only accepts POST. A disabled one is absent.
     expect(await status()).toBe(405)
     await expect(listen).toHaveText('')
     await tap_shape(ipad, ready, 'bell0')
@@ -206,8 +204,6 @@ test('a cancelled drag restores the preview and removed parts stop it', async ({
   })
 })
 
-// The phone recording: pause music, pan to another drawing, touch B, then drag Jo.
-// Use the actual marks' coordinates. Clicking a button by name masks gaps in the hit area.
 async function focus(page: Page, x: number) {
   const editor = await canvas_editor(page)
   await editor.evaluate((e, x) => {
@@ -294,8 +290,6 @@ test('three sketches stay active across pans and a move review on a phone', asyn
 })
 
 async function touch_profile(ipad: Page) {
-  // Desktop WebKit reports no touch hardware. Install the touch profile before the
-  // drawing layer first reads the device, even when sketches are enabled at startup.
   if (!await ipad.evaluate(() => navigator.maxTouchPoints)) {
     await ipad.addInitScript(() => {
       Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
@@ -350,7 +344,6 @@ test('two local previews survive independent taps, stop, discard and apply', asy
     await button(ipad, 'Blue').tap()
     await expect(button(ipad, 'Apply move')).toBeVisible()
     await faded()
-    // A conflicting start must leave both owners intact while either is in review.
     await button(ipad, 'Use both').tap()
     await button(ipad, 'Red').tap()
     await expect(labels).toHaveText(['Red2', 'Blue1'])
@@ -550,7 +543,6 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
     await expect(button(ipad, 'Hide')).toHaveCount(0)
     await button(ipad, 'Play').click()
 
-    // Tap two distinct points on the single Pad surface; verify coordinates and styled paths.
     const pad_box = (await painted(ipad, ready, 'pad').boundingBox())!
     const tap_at = async (fx: number, fy: number) => {
       await ipad.mouse.click(pad_box.x + pad_box.width * fx, pad_box.y + pad_box.height * fy)
@@ -576,7 +568,6 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
       return Number(text?.split(',')[0])
     }).toBeGreaterThan(x1! + 120)
 
-    // Apple Pencil down on Pad passes through instead of triggering a Pad tap.
     const before_pen = await ipad.locator('.sketch__label').textContent()
     await button(ipad, 'Pad').dispatchEvent('pointerdown', {
       pointerId: 9, pointerType: 'pen', isPrimary: true, button: 0,
@@ -588,7 +579,6 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
     })
     expect(await ipad.locator('.sketch__label').textContent()).toBe(before_pen)
 
-    // Setting opacity: 0 removes the Hide handle from DOM and focus; restoring brings it back.
     await button(ipad, 'Hide').click()
     await expect(button(ipad, 'Hide')).toHaveCount(0)
     await tap_at(0.5, 0.5)
@@ -683,7 +673,6 @@ test('a mark drawn inside a gathering area joins the running sketch, takes taps,
     await expect(labels).toHaveText(['0 marks'])
     await expect(button(ipad, 'Pegs')).toHaveCount(0)
 
-    // Another screen draws one mark inside the area and one beside it, mid-run.
     const drawn = h.edit(h.read(), {
       adds: [
         {
@@ -701,7 +690,6 @@ test('a mark drawn inside a gathering area joins the running sketch, takes taps,
     await button(ipad, 'Pegs').press('Enter')
     await expect(labels).toHaveText(['1 marks', 'tapped'])
 
-    // Erased, the mark leaves the drawing's rules and the sketch keeps running.
     const scene = h.read()
     const peg = by_text(scene, 'peg')
     const erased = h.edit(scene, { deletes: [{ id: peg.id, base_hash: scene.hashes[peg.id] }] })
@@ -712,10 +700,6 @@ test('a mark drawn inside a gathering area joins the running sketch, takes taps,
   })
 })
 
-// Reproduces Bug 2: on a phone (touch screen with no Pencil, so `isPenMode: false` and default
-// `select` tool), FingerBoard's `shape_scripted` only checks legacy `meta.script` and ignores
-// living sketches (`meta.sketch`). Tapping any non-control component of a sketched game selects
-// that individual shape instead of keeping the game playable, and dragging then moves the shape.
 test('on a phone, playing a living sketch game does not select or drag its components', async ({
   browser,
   shared_board,
@@ -780,13 +764,10 @@ test('on a phone, playing a living sketch game does not select or drag its compo
       expect(await editor.evaluate((e) => e.getInstanceState().isPenMode)).toBe(false)
       expect(await editor.evaluate((e) => e.getCurrentToolId())).toBe('select')
 
-      // Start the game from its caption.
       await button(phone, 'Play Game').tap()
       await camera_rested(phone)
       await expect(button(phone, 'Done')).toHaveCount(1)
 
-      // Tapping a non-control role component (Castle) or the Arena while playing must not select
-      // individual shapes on the canvas.
       const castle = (await painted(phone, ready, 'castle').boundingBox())!
       await phone.touchscreen.tap(castle.x + castle.width / 2, castle.y + castle.height / 2)
       expect(await editor.evaluate((e) => e.getSelectedShapeIds())).toEqual([])
@@ -795,7 +776,6 @@ test('on a phone, playing a living sketch game does not select or drag its compo
       await phone.touchscreen.tap(arena.x + arena.width * 0.6, arena.y + arena.height * 0.5)
       expect(await editor.evaluate((e) => e.getSelectedShapeIds())).toEqual([])
 
-      // Dragging across the game area must never move the Arena component.
       const before = await editor.evaluate((e) => {
         const s = e.getCurrentPageShapes().find((one) => one.meta.fixture === 'arena')!
         return { x: s.x, y: s.y }
@@ -815,7 +795,6 @@ test('on a phone, playing a living sketch game does not select or drag its compo
       })
       expect(after).toEqual(before)
 
-      // Controls still respond to taps while playing.
       const cannon = (await painted(phone, ready, 'cannon').boundingBox())!
       await phone.touchscreen.tap(cannon.x + cannon.width / 2, cannon.y + cannon.height / 2)
       await expect(phone.locator('.sketch__label')).toHaveText(['Cannon:1'])
@@ -835,8 +814,6 @@ test('on a phone, playing a living sketch game does not select or drag its compo
   })
 })
 
-// Pinch on a game control, then with the first finger on paper and the second on the control.
-// A symmetric pinch keeps the paper under its midpoint in place. Neither finger pans alone.
 async function pinch_game(phone: Page, id: TLShapeId) {
   const editor = await canvas_editor(phone)
   const cdp = await phone.context().newCDPSession(phone)

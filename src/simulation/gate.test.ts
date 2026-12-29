@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 import { chosen_of, chosen_read, decide, reach_min, share_of, type Chosen } from './gate'
 import type { FoundIn, Share, Tried } from './reach'
 
-// Ten statements, of which so many are reached, from the first on.
 const share = (count: number, more: Partial<Share> = {}, reached = 9): Share => ({
   count, steps: 80, found: [], not_simulated: [], releases_old: [], source: 'a',
   statements: 10, reached: Buffer.from([255, 3].map((byte, at) =>
@@ -22,7 +21,6 @@ test('the shares make every run once, and none works much longer than another', 
     expect(shares.flat().sort((a, b) => a - b)).toEqual(chosen.map(([seed]) => seed))
     const takes = shares.map((seeds) => seeds.reduce((sum, seed) => sum + work_s.get(seed)!, 0))
     expect(Math.max(...takes) - Math.min(...takes)).toBeLessThanOrEqual(20)
-    // The longest comes first, so that none begins as the others are done.
     for (const [first, ...rest] of shares) {
       for (const seed of rest) expect(work_s.get(seed)!).toBeLessThanOrEqual(work_s.get(first!)!)
     }
@@ -75,7 +73,6 @@ test('too little reached or a share that is missing makes it red', () => {
   expect(decide([share(200, {}, 7)], 200, reach_min).red).toBe(true)
   expect(decide([share(100)], 200, reach_min).red).toBe(true)
   expect(decide([], 200, reach_min).red).toBe(true)
-  // Together they reach what none reaches alone.
   const [low, high] = [[15, 0], [240, 3]].map((bytes) => Buffer.from(bytes).toString('base64'))
   const parts = [share(100, { reached: low! }), share(100, { reached: high! })]
   expect(decide(parts, 200, 1).red).toBe(false)

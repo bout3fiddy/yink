@@ -1,9 +1,3 @@
-// A file an agent shares, shown as what it is. On the canvas a PDF is a card: a page, its name,
-// its kind and size, and Download, always in sight. The same parts make its line in the answer
-// that pins it and its row in the list of the board's files (`board_files.tsx`). The record
-// stays tldraw's geo shape with the file in its meta (`shared/artifact.ts`): a picture of the
-// drawing, an older screen and an agent still read its name as words in a card.
-
 import './file_card.css'
 import { useContext, type ReactNode } from 'react'
 import { HTMLContainer, resizeBox, useEditor, type TLGeoShape, type TLResizeInfo } from 'tldraw'
@@ -87,7 +81,6 @@ function FileCardOr({ shape, drawn }: { shape: TLGeoShape; drawn: ReactNode }) {
   )
 }
 
-// The name a person reads: the file's own, without its extension, which the kind says.
 export function file_title(file: Download): string {
   const dot = file.name.lastIndexOf('.')
   return dot > 0 ? file.name.slice(0, dot) : file.name
@@ -99,7 +92,6 @@ export function file_kind(type: string): string {
   return type.startsWith('image/') ? 'Picture' : 'Video'
 }
 
-// What the file is, or how its download stands when that has something to say.
 export function FileSaid({ file, where }: { file: Download; where?: string }) {
   const state = use_file_state(file)
   const said =
@@ -113,7 +105,6 @@ export function FileSaid({ file, where }: { file: Download; where?: string }) {
   )
 }
 
-// A small likeness of the file: a page for a PDF, a hill for a picture, a play mark for a video.
 export function FileGlyph({ type, small }: { type: string; small?: boolean }) {
   const kind = file_kind(type)
   return (
@@ -149,8 +140,6 @@ export function FileGlyph({ type, small }: { type: string; small?: boolean }) {
   )
 }
 
-// Download, and what follows a press: the percent with Stop, Save when the browser wants one
-// more press, a tick when it is done, Try again when it stopped.
 export function FileActions({ file }: { file: Download }) {
   const state = use_file_state(file)
   const events = use_press_kept()
@@ -234,8 +223,6 @@ export function FileRing({ percent }: { percent: number }) {
   )
 }
 
-// A press on the card's words is the card's: the canvas would select the shape, pan, or turn a
-// finger's touchend into nothing. Inside the chat or a list there is no canvas to keep it from.
 function use_press_kept() {
   const editor = useContext(TalkBoard)?.editor ?? null
   const handled = editor?.markEventAsHandled
@@ -250,8 +237,6 @@ function use_press_kept() {
   }
 }
 
-// Download in a line of a list or an answer, where the words beside it say how it stands: an
-// icon alone, 44 round, named aloud.
 export function FileIconAction({ file }: { file: Download }) {
   const state = use_file_state(file)
   const events = use_press_kept()
@@ -293,7 +278,6 @@ function icon_action(state: FileState): ReactNode {
   }
 }
 
-// What the file is, or how its download stands, for a line beside an icon alone.
 export function FileLineSaid({ file, where }: { file: Download; where?: string }) {
   const state = use_file_state(file)
 

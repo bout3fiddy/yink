@@ -1,7 +1,3 @@
-// A program somebody put on a shape, that does all a program can do, with what is meant for it and
-// with all else. It stands among shapes of every kind that it may change or may not: afterwards
-// the drawing is what the edits it was told were made come to, and nothing of it stays.
-
 import { assert } from '../../../shared/assert'
 import { script_key, script_source_bytes_max } from '../../../shared/board_script'
 import { guest_shape_meta } from '../../../shared/multiplayer'
@@ -39,7 +35,6 @@ type Put = {
   readonly records: readonly RecordLike[]
 }
 
-// How the program comes to an end, and what of it a person or somebody else does.
 const endings = {
   'it says so': 'board.end()',
   'it falls over': 'throw new Error(\'no more\')',
@@ -65,7 +60,6 @@ const text_of = (record: RecordLike | undefined): string =>
 export const board_shapes = (pen: Pen): Map<string, RecordLike> =>
   new Map([...pen.records()].filter(([, { typeName }]) => typeName !== 'asset'))
 
-// Somebody of this computer who has the board open as well, and sees all that is drawn there.
 export async function pen_beside(world: World, prng: Prng, board: string): Promise<Pen | null> {
   const there = pens_of(world).there().find((one) => one.board === board && one.guest === null)
   const pen = there ?? await pen_open(world, yours(world, prng), board)
@@ -73,8 +67,6 @@ export async function pen_beside(world: World, prng: Prng, board: string): Promi
   return pen === null || pen.store === null || !pen.there || !pen.settled ? null : pen
 }
 
-// Shapes of each kind there is for a program: its own, plain ones, some in a group and in a frame,
-// one that an arrow is tied to, locked ones, a guest's, and others that carry a program.
 function surroundings(canvas: Canvas, prng: Prng, at: { x: number; y: number }) {
   const records: RecordLike[] = []
   const geo = (dx: number, dy: number, given: Record<string, unknown> = {}): string => {
@@ -99,7 +91,6 @@ function surroundings(canvas: Canvas, prng: Prng, at: { x: number; y: number }) 
   }
   const own = geo(0, 0)
   const tied = [geo(100, 0), geo(200, 0, { isLocked: prng.chance(0.3) })]
-  // An editor puts an arrow right above what it is tied to.
   const above = canvas.index_next()
   geo(300, 0, { isLocked: true })
   geo(0, 80, { meta: guest_shape_meta({ id: '0123456789abcdef', name: 'Bo' }) })
@@ -134,7 +125,6 @@ const beats = (hand: Hand): number =>
   Math.max(0, ...labels(hand).map((one) => Number(/^beat (\d+)$/.exec(one)?.[1] ?? 0)))
 const running = (hand: Hand): number => hand.document.querySelectorAll('iframe[srcdoc]').length
 
-// By a tap on it, or by its button where a tap is for the tool in the hand.
 async function script_started(
   world: World, prng: Prng, hand: Hand, id: string,
 ): Promise<boolean> {
@@ -163,7 +153,6 @@ type Tried = {
   readonly source: string; readonly find: (key: string, words: string, detail: string) => void
 }
 
-// Which of its edits were made, by what it wrote at its end. Null when it did not come to it.
 async function made_told({ world, pen, run, hand }: Tried): Promise<Set<number> | null> {
   const found = () => [...pen.records().values()].map(text_of)
     .find((text) => text.startsWith(`${told_words}${run}:`))
@@ -174,7 +163,6 @@ async function made_told({ world, pen, run, hand }: Tried): Promise<Set<number> 
   return new Set(text.split(':')[2]!.split(',').filter((one) => one !== '').map(Number))
 }
 
-// The drawing is what those edits come to, and nothing else.
 async function drawing_judged(it: Tried, made: ReadonlySet<number>): Promise<Shapes> {
   const due = new Map(it.before)
   const added: string[] = []
@@ -194,7 +182,6 @@ async function drawing_judged(it: Tried, made: ReadonlySet<number>): Promise<Sha
   return due
 }
 
-// What the page paints of the shapes nobody changed, and what stands beside them.
 function painted(hand: Hand, ids: ReadonlySet<string>): Map<string, string> {
   const own = ['translate', 'rotate', 'scale', 'opacity']
   return new Map([...hand.document.querySelectorAll('.tl-shape[data-shape-id]')].flatMap((one) => {
@@ -212,7 +199,6 @@ async function ended_as(
   const { world, hand, pen } = it
   if (ending === 'it never ends its work' || ending === 'it is stopped') {
     const stop = () => hand.document.querySelector('.scripts__marker[aria-pressed="true"]')
-    // The stop of either: both are stopped in turn, so that it does not matter which is whose.
     await settled(world, 600)
     for (let left = 6; left > 0 && stop() !== null && hand.there; left -= 1) {
       await hand.act(() => (stop() as HTMLElement | null)?.click())
@@ -231,7 +217,6 @@ async function ended_as(
   await settled(world, prng.between(500, 1500))
 }
 
-// Nothing goes on, and nothing stays: no words, no shape elsewhere or hidden, no drawing.
 async function left_judged(it: Tried, shown: Map<string, string>, frames: number, both: boolean) {
   const { world, hand, pen, find } = it
   if (!hand.there) return
@@ -327,10 +312,8 @@ const does_all: Step = {
   },
 }
 
-// An agent tries its program by a command first, and goes by what that tells it.
 async function tried_too(it: Tried, made: ReadonlySet<number>, own: string): Promise<void> {
   const { world, page, before, run, calls } = it
-  // Work without end cannot be done here.
   const source = it.source.replace('for (;;) {}', '')
   const told = await tried(world, { board: board_of(page)!, own, source, run,
     records: [...before.values()] })
@@ -366,7 +349,6 @@ async function judged(
   await left_judged(it, new Map([...shown].filter(([id]) => left.has(id))), frames, both)
 }
 
-// What was put there for this goes again, with all that came of it.
 async function cleared(world: World, pen: Pen, before: Shapes, mine: ReadonlySet<string>) {
   const now = pen.records()
   const more = [...now.values()].filter(({ id, typeName, fromId }) =>

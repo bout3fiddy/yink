@@ -1,7 +1,3 @@
-/* Settings: plain lists on the page. A row is a line with a name, what it is set to, and a
-   chevron or a tick; nothing is boxed but the field the person writes in. */
-
-/* Beside the list of boards the way back to Home is a row of the list. */
 .shell[data-rail='docked'] .settings__top[data-back='Home'] .settings__back {
   display: none;
 }
@@ -28,8 +24,6 @@
   list-style: none;
 }
 
-/* A row that does something is a Button row; a row that only says is as tall. Both reach into
-   the margin, so their words stand on the page's edge and their wash beyond it. */
 .settings__row,
 .settings__said {
   width: calc(100% + 24px);
@@ -90,8 +84,6 @@
   margin: 0 -12px 0 -8px;
 }
 
-/* The field: a well in the page, as every field. At 16px a focused field does not make the
-   iPad zoom. */
 .settings__field {
   display: block;
   box-sizing: border-box;
@@ -180,7 +172,6 @@ textarea.settings__field {
   font: var(--text-body);
 }
 
-/* A board's prompt, opened over the page from the board's menu. */
 .board-prompt {
   width: min(34rem, calc(100vw - 32px));
   font-family: var(--face-app);
@@ -203,8 +194,6 @@ textarea.settings__field {
   }
 }
 
-/* An update: what it is, a line under it of what pressing it does, or doing, or did. Its icon
-   stands by the first line; ready, it is green as a row that does something is. */
 .settings__update {
   align-items: flex-start;
 }
@@ -240,4 +229,3 @@ textarea.settings__field {
   overflow-wrap: anywhere;
 }
 
-/* The update's spinner turns by the one rule every spinner turns by (canvas_video.css). */

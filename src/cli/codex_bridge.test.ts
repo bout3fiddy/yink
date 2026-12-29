@@ -1,7 +1,3 @@
-// The host driving Codex through the bridge, with Codex's lines as `codex app-server` printed
-// them (0.167): the same HostCore that drives Claude Code, so a request is worked, steered,
-// stopped and asked about the same way.
-
 import { expect, test } from 'bun:test'
 import { HostCore, stopped_along_message, type HostAction } from './agent_host_core'
 import {
@@ -22,7 +18,6 @@ const thread: CodexThread = {
 const thread_id = '01a2550c-a9d3-7d33-957e-05af3ea84a7c'
 const turn_id = '01a2550c-ace5-7fa1-b737-cca21d1d1397'
 
-// HostCore, the bridge, and what went to Codex and came back to the board.
 function hosted(settings: CodexThread = thread) {
   let count = 0
   const core = new HostCore(() => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`)
@@ -74,7 +69,6 @@ const request = (id: string, text: string) => ({
   include_sketch: false,
 })
 
-// The handshake, the name chosen and the thread ready: as the host is once it has joined.
 function joined(settings?: CodexThread) {
   const host = hosted(settings)
   host.act(host.core.begin([], 'Mechanics'))
@@ -134,7 +128,6 @@ test('malformed turn notifications and empty thread ids do not crash the bridge'
     expect(host.codex(notice_bad)).toEqual({ codex: [], host: [] })
   }
 
-  // A valid turn after malformed notices still runs and finishes normally.
   host.act(host.core.request(request('e1', 'still alive?')))
   const [turn] = host.calls()
   const client = (turn!.params as { clientUserMessageId: string }).clientUserMessageId
@@ -160,7 +153,6 @@ test('Codex is started on a thread in its folder, and names itself from its firs
     },
   })
 
-  // What the host says before the thread is ready waits for it.
   host.act(host.core.begin([], 'Mechanics'))
   expect(host.calls()).toEqual([])
   host.codex({ id: 2, result: { thread: { id: thread_id } } })
@@ -201,7 +193,6 @@ test('a request is worked: its steps are shown, and its final words are the answ
       status: 'inProgress',
     }),
   )
-  // A command done says what it printed, for failure reporting, as Claude's tool result does.
   host.codex(
     completed({ type: 'commandExecution', id: 'x', aggregatedOutput: 'a.txt\nb.txt\ndone\n' }),
   )
@@ -214,7 +205,6 @@ test('a request is worked: its steps are shown, and its final words are the answ
   )
   host.codex(completed(answer('Two files: a.txt and b.txt.')))
   host.codex(turn_completed('completed'))
-  // Commentary on the way is told the person as a message of its own, before the answer.
   expect(host.acks()).toEqual([
     { kind: 'ack', id: 'e1', state: 'working', said: 'I’ll look at the folder.' },
     { kind: 'ack', id: 'e1', state: 'working', message: "Running `ls -la; echo 'done'`" },
@@ -233,7 +223,6 @@ test('a message sent while Codex works goes into its turn, and both are answered
   host.codex(turn_started())
   host.codex(started(user_item(first.clientUserMessageId)))
 
-  // Steering is a turn/start too: Codex adds it to the turn in hand.
   host.act(host.core.request(request('e2', 'and the browser ones')))
   const [steer] = host.calls()
   expect(steer).toMatchObject({ method: 'turn/start' })
@@ -270,7 +259,6 @@ test('Stop on the board interrupts the turn in hand', () => {
   expect(host.acks()).toEqual([])
   expect(host.core.busy()).toBe(false)
 
-  // Stopped along with a later message, the earlier one says so.
   host.act(host.core.request(request('e2', 'slow: again')))
   host.act(host.core.request(request('e3', 'and this')))
   const [two, three] = host.calls().map((call) => call.params as { clientUserMessageId: string })
@@ -303,7 +291,6 @@ test('a turn that fails is answered with why', () => {
     turn: { id: 'e1', part: 'answer' },
   })
 
-  // A message Codex refuses outright is answered the same way.
   host.act(host.core.request(request('e2', 'again')))
   const [refused] = host.calls()
   host.codex({ id: refused!.id, error: { code: -32600, message: 'Thread gone.' } })
@@ -355,12 +342,10 @@ test('Codex asking before it acts is put to the person, and their answer goes ba
   host.act(host.core.answer((edit as { key: string }).key, true))
   expect(host.calls()).toEqual([{ id: 1, result: { decision: 'accept' } }])
 
-  // The host is told when a step that is no command has ended, so it knows none is in hand.
   const edited = host.codex(completed({ type: 'fileChange', id: 'f', changes: [] }))
   const came = { type: 'tool_result', tool_use_id: 'f', content: '', is_error: false }
   expect(edited.host).toEqual([{ type: 'user', message: { content: [came] } }])
 
-  // What the board cannot answer, Codex is told so, and carries on.
   host.codex({ id: 2, method: 'item/tool/requestUserInput', params: { threadId: thread_id } })
   expect(host.calls()).toMatchObject([{ id: 2, error: { code: -32601 } }])
 })
@@ -405,11 +390,11 @@ test('Stop ends the commands Codex began in the turn, and not its servers or any
   expect(age_ms('01:02:03')).toBe(3_723_000)
   expect(age_ms('2-01:00:00')).toBe(176_400_000)
   const listed = [
-    '  100     1   12:00', // Codex
-    '  101   100   11:58', // its MCP server, begun with the thread
-    '  102   100   00:20', // a command of this turn
-    '  103   100   00:31', // a command of the turn before
-    '  104    99   00:02', // another program's child
+    '  100     1   12:00',
+    '  101   100   11:58',
+    '  102   100   00:20',
+    '  103   100   00:31',
+    '  104    99   00:02',
     '',
   ].join('\n')
   const now_ms = 1_000_000
@@ -474,7 +459,6 @@ test("Codex's token use and plan become the gauges Claude's stream gives", () =>
   ])
 })
 
-// As codex app-server 0.177 printed a helper it started and its end, in the parent's thread.
 test("Codex's helpers are told to the host as Claude lists its own, from start to end", () => {
   const { host } = joined()
   const helper = '01a27c14-affc-7291-801a-17fdc2e0071c'
@@ -502,7 +486,6 @@ test("Codex's helpers are told to the host as Claude lists its own, from start t
       ],
     },
   ])
-  // Said again as the item completes: the host is told only of a change.
   expect(host.codex(completed(activity('started', 'call_1'))).host).toEqual([])
   const ended = host.codex(started(activity('completed', 'subagent-completed-1'))).host
   expect(ended).toEqual([{ type: 'system', subtype: 'background_tasks_changed', tasks: [] }])

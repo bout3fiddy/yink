@@ -1,19 +1,10 @@
-// A dense interactive scene for measuring the print: 772 elements, as on the board this was
-// profiled for, behind three controls of 6, 4 and 5 options (120 states). The first control
-// shows disjoint sets of boxes, arrows and notes, so each of its options is a view of new
-// top-level shapes. Deterministic: the same scene every run, with no randomness.
-
 export const scene_elements_count = 772
 
-// Elements only one option of the first control shows, in its order. Together with the
-// common elements they make the scene's 772.
 export const option_sizes = [8, 142, 185, 200, 120, 100]
 export const common_count = scene_elements_count - option_sizes.reduce((a, b) => a + b, 0)
 
 export const modes = ['m0', 'm1', 'm2', 'm3', 'm4', 'm5']
 
-// Short labels, so the whole switch fits a 1440 px window unfolded and each option is one
-// press away, as on the board measured.
 export const mode_labels = ['All', 'Ingest', 'Accts', 'Ledger', 'Bill', 'Audit']
 export const lens_labels = ['L1', 'L2', 'L3', 'L4', 'L5']
 
@@ -44,14 +35,10 @@ export function scene_controls() {
   ]
 }
 
-// The id of an element that only `mode` shows, which a benchmark waits to see painted.
 export function sentinel_id(mode_index) {
   return `m${mode_index}-box0`
 }
 
-// One option's elements: a grid of labelled boxes, linked in rows by labelled arrows, with a
-// note under some. Arrows join boxes of the same option only, so every view is whole. The
-// grid is wide rather than tall, so a fitted camera leaves room for the switch above it.
 function option_elements(mode_index, size) {
   const when = [{ control: 'mode', values: [modes[mode_index]] }]
   return grid_elements(`m${mode_index}`, size, when, 16)
@@ -118,8 +105,6 @@ function grid_elements(prefix, size, when, columns) {
   return elements.slice(0, size)
 }
 
-// Elements every view shows, and a few that only some steps and lenses show, so a change of
-// those controls also changes the view.
 function common_elements() {
   const elements = [
     { type: 'text', id: 'title', x: 0, y: -160, text: 'Configured accounts', size: 'l' },
@@ -156,9 +141,6 @@ function common_elements() {
   return elements
 }
 
-// The views of the scale sweep: a small view at rest, and a large one of `roots_count`
-// top-level shapes the small one does not show, which a toggle adds a few notes to. The
-// largest sweep fills a scene to the 800 elements a proposal may hold.
 export const sweep_small_count = 40
 export const sweep_extra_count = 8
 export const sweep_roots_count_max = 800 - sweep_small_count - sweep_extra_count - 1

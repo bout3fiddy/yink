@@ -1,7 +1,3 @@
-// The eraser takes ink first. A scribble over a block of code, a picture and a program is rubbed
-// out and they stay, never marked to go, so never faded, while the rub crosses them: not even
-// before it reaches the ink. A rub that catches no ink takes what it touched, at the lift.
-
 import { expect, test } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,10 +6,8 @@ import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
 import { board_pad, stroke } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// The kinds of shape the board itself holds, whatever a page believes.
 async function held(origin: string, session: string): Promise<string[]> {
   const shapes = await (await fetch(`${origin}/api/drawing.json?session=${session}`)).json()
   return (shapes as { type: string }[]).map((shape) => shape.type).sort()
@@ -24,7 +18,6 @@ const marks = (editor: Editor) => editor.getErasingShapeIds().map((id) => editor
 
 type Down = { x: number; y: number; by: number; page_y: number }
 
-// A rub straight down a shape, from its top edge to its foot, on the screen.
 const down_shape = (editor: Editor, type: string): Down => {
   const shape = editor.getCurrentPageShapes().find((shape) => shape.type === type)!
   const bounds = editor.getShapePageBounds(shape)!
@@ -45,7 +38,6 @@ test('the eraser rubs out a scribble and leaves the block, picture and program u
     const editor = await canvas_editor(ipad)
     await expect.poll(() => editor.evaluate(kinds)).toEqual(['text'])
 
-    // A picture the person adds and a program, in a row beside the block.
     await editor.evaluate(async (editor, base64) => {
       const block = editor.getShapePageBounds(editor.getCurrentPageShapes()[0]!)!
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
@@ -65,9 +57,6 @@ test('the eraser rubs out a scribble and leaves the block, picture and program u
     const things = ['geo', 'group', 'image', 'text', 'text']
     await expect.poll(() => editor.evaluate(kinds)).toEqual(things)
 
-    // One line across the row, from bare paper on the left to bare paper on the right, clear of
-    // the tool strip at the edge of the screen. A stroke's lift adds no point: its last move ends
-    // the line, and the lift is a step beyond it.
     const row = await editor.evaluate((editor) => {
       const all = editor.getCurrentPageBounds()!
       editor.zoomToBounds(all, { inset: 520, animation: { duration: 0 } })
@@ -87,7 +76,6 @@ test('the eraser rubs out a scribble and leaves the block, picture and program u
       await editor.evaluate((editor) => void editor.setCurrentTool('eraser'))
     }
 
-    // What is marked once a rub has moved past a place, read while the pen is still down.
     let marked: string[] = []
     const marked_past = (axis: 'x' | 'y', past: number) => async () => {
       const at = () =>
@@ -96,23 +84,18 @@ test('the eraser rubs out a scribble and leaves the block, picture and program u
       marked = await editor.evaluate(marks)
     }
 
-    // A rub down the program from its top edge touches the program first and the ink only
-    // after: the program is not marked, so it does not fade and come back.
     await scribble()
     const program = await editor.evaluate(down_shape, 'geo')
     await stroke(ipad, program, { x: 0, y: program.by }, marked_past('y', program.page_y))
     expect(marked).toEqual([])
     await expect.poll(() => editor.evaluate(kinds)).toEqual(things)
 
-    // While the rub crosses the block, only the scribble is marked to go.
     await scribble()
     await stroke(ipad, row.from, by, marked_past('x', row.block_x))
     expect(marked).toEqual(['draw'])
     await expect.poll(() => editor.evaluate(kinds)).toEqual(things)
     await expect.poll(() => held(origin, session)).toEqual(things)
 
-    // A rub over the picture alone, with no ink in it, leaves it bright under the pen and takes
-    // it at the lift.
     const picture = await editor.evaluate(down_shape, 'image')
     await stroke(ipad, picture, { x: 0, y: picture.by }, marked_past('y', picture.page_y))
     expect(marked).toEqual([])

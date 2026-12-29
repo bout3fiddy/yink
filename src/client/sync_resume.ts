@@ -1,7 +1,5 @@
 import { join_id, resume_chars_max, resume_parts_max } from '../shared/sync_join'
 
-// Per paired connection, in memory only. Store the immutable messages the Mac sent.
-// Local edits never enter the copy, and a return always requires a new admission.
 const saved_max = 2
 type Snapshot = { readonly token: string; readonly frames: readonly string[] }
 type Message = Record<string, unknown>

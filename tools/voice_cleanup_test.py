@@ -65,12 +65,10 @@ class CrfTest(unittest.TestCase):
             "trans": [[0.0] * 15 for _ in range(15)],
         }
         start, end, trans = vc._build_action_crf(raw, 0.0)
-        # Only states 0 (KEEP) and 3 (S_FILLER) compete cleanly.
         em = np.full((3, 15), -40.0, dtype=np.float32)
         em[0, 0], em[0, 3] = 0.0, 0.5
         em[1, 0], em[1, 3] = 0.0, 0.5
         em[2, 0], em[2, 3] = 10.0, 0.0
-        # Per-token marginal is ~0.622, but joint posterior of deleting both is ~0.387.
         self.assertEqual(vc.crf_gated_decode(em, start, end, trans, 0.5), [0, 0, 0])
         self.assertEqual(vc.crf_gated_decode(em, start, end, trans, 0.35), [3, 3, 0])
 
@@ -171,7 +169,6 @@ class VocabularyTest(unittest.TestCase):
             self.assertIn("Heron", vocab.terms)
             self.assertIn("Flint", vocab.terms)
             self.assertIn("Sage", vocab.terms)
-            # Only explicit user vocab goes to Whisper's initial_prompt; board names stay protected.
             self.assertEqual(vocab.whisper_prompt(), "Hex.")
             empty_prompt_vocab = vc.build_vocabulary(boards_dir=boards, session_id="acc4ecca1f00000c")
             self.assertEqual(empty_prompt_vocab.whisper_prompt(), "")
@@ -179,7 +176,6 @@ class VocabularyTest(unittest.TestCase):
 
             fixed = vocab.apply_sounds_like("Optional heck back and with hyco, check backend.")
             self.assertEqual(fixed, "Optional Hex backend with Haiku, check backend.")
-            # Must not match substrings inside words (e.g. "check" must not become "cHex").
             self.assertEqual(vocab.apply_sounds_like("check this"), "check this")
 
     def test_prompt_echo_and_session_from_path(self) -> None:
@@ -325,7 +321,6 @@ class RecordingsTest(unittest.TestCase):
         self.comes(tone(3), room(1))
         self.assertEqual(self.comes(tone(3), room(1), tone(0.5), whole=True), "4.5s")
 
-        # Last words said softly are no rest.
         self.ear = self.made(True)
         self.comes(tone(3), room(1))
         self.assertEqual(self.comes(tone(3), room(1), tone(0.5, 0.05), whole=True), "4.5s")
@@ -355,7 +350,6 @@ class RecordingsTest(unittest.TestCase):
         self.comes(*soft)
         self.assertEqual(self.comes(*soft, whole=True), "2.4s")
 
-    # Gone on with after a pause, a recording comes as one file after another.
     def test_files_one_after_another_are_read_as_one_sound(self) -> None:
         head = b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm"
         one, two = head + b"\x1a\x45\xdf\xa3" + b"." * 99, head + b"second"

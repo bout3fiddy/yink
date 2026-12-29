@@ -1,6 +1,3 @@
-// The GIF routes on a real server, with a stand-in for Giphy on this computer: nothing here asks
-// the real one, and the key is kept in a temporary config home.
-
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -206,7 +203,6 @@ test('a file is asked for by its id alone, and handed on only as what it is', as
   expect(await code(await get('/file?id=cat1&look=constructor'))).toEqual([400, 'invalid_look'])
   expect(asked).toEqual([])
 
-  // A small GIF has no smaller copy: the next size is asked for, and an answer ends the asking.
   answer = (url) => url.pathname.endsWith('/giphy-downsized.gif')
     ? new Response(moving, { status: 404 }) : new Response(moving)
   expect((await get('/file?id=cat1')).status).toBe(200)
@@ -263,7 +259,6 @@ test('one from Giphy is fetched once by its id, and drawn here', async () => {
     expect(await code(await held({ giphy: one }))).toEqual([400, 'invalid_id'])
   }
 
-  // Not there now, it is asked for again the next time.
   answer = () => new Response('', { status: 500 })
   const later = { ...giphy, id: 'later1' }
   const ask = async () => await code(await held({ giphy: later }))

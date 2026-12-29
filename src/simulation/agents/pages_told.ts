@@ -1,12 +1,9 @@
-// What an agent is told of a page is of that page, whatever other pages are called.
-
 import type { World } from '../world/world'
 import { ledger_of, type PageNote } from './ledger'
 
 type Placed = { id: string; typeName?: string; parentId?: string }
 const depth_max = 64
 
-// On which pages of a board the words stand that a note was written from.
 function pages_of(world: World, records: readonly Placed[], { from }: PageNote): Set<string> {
   const by_id = new Map(records.map((record) => [record.id, record]))
   const pages = new Set<string>()

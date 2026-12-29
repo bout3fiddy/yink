@@ -45,7 +45,6 @@ test('the bead reads the minute it lies on, to the quarter hour', () => {
     const { x, y } = arc_point(minute)
     expect(arc_minute(x, y)).toBe(minute)
   }
-  // Noon is the top; below the feet holds to the nearer end, never the second midnight.
   expect(arc_minute(163, 0)).toBe(12 * 60)
   expect(arc_minute(0, 200)).toBe(0)
   expect(arc_minute(326, 200)).toBe(23 * 60 + 45)
@@ -137,7 +136,6 @@ test('beads are taken, added, moved and dropped, and one time always stays', () 
   expect(time_moved(times, 580, 900)).toEqual(times)
   expect(time_dropped(times, 900)).toEqual([580, 1260])
   expect(time_dropped([900], 900)).toEqual([900])
-  // Every third hour from the morning to midnight, through the time held.
   expect(every_few_hours(9 * 60)).toEqual([360, 540, 720, 900, 1080, 1260])
   expect(every_few_hours(22 * 60)).toEqual([420, 600, 780, 960, 1140, 1320])
 })

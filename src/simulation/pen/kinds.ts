@@ -1,9 +1,3 @@
-// Yink's own kinds of shapes: widgets that show a feed, plots, drawings with views to choose from,
-// scripts, sketches one can play with, live components and ranges of files. Each is a few shapes
-// that belong together, written as an agent writes them, with in their meta what Yink's own
-// readers in src/shared take. `kinds.test.ts` holds them to those readers, and tells which of
-// Yink's kinds, forms and verbs none of these has.
-
 import { block_languages } from '../../shared/board_block'
 import {
   plot_form_list, widget_kind_list, type PlotForm, type WidgetKind,
@@ -19,7 +13,6 @@ import {
 
 type Json = Record<string, unknown>
 export type KindShape = {
-  // What it is called among the shapes made with it.
   readonly name: string
   readonly type: 'geo' | 'text' | 'group'
   readonly x: number
@@ -27,7 +20,6 @@ export type KindShape = {
   readonly props: Json
   readonly meta: Json
   readonly isLocked?: boolean
-  // The name of the group it is in.
   readonly inside?: string
 }
 export type Made = { readonly shapes: readonly KindShape[]; readonly controls?: Controls }
@@ -35,11 +27,8 @@ type Controls = readonly SceneControlJson[]
 
 export type Making = {
   readonly prng: Prng
-  // Words with a mark in them, at most so long.
   readonly words: (length_max: number) => string
-  // The id a shape made with others gets.
   readonly id: (name: string) => string
-  // What the board can be asked to show one or another view of already.
   readonly controls: Controls
 }
 
@@ -49,8 +38,6 @@ function geo(name: string, meta: Json, w: number, h: number, more: Json = {}): K
   const at = Number(name === 'two') + Number(name === 'three') * 2
   return { name, type: 'geo', x: at * (w + 40), y: 0, meta, props: { ...card, w, h, ...more } }
 }
-
-// Widgets and what is bound to a feed.
 
 const heights: Partial<Record<WidgetKind, number>> = {
   detail: 280, plot: 320, leaf: 440, table: 260,
@@ -64,7 +51,6 @@ function widget_meta({ prng, words }: Making, kind: WidgetKind): Json {
   const controls = [{ key: 'day', ...(prng.chance(0.5) ? { options }
     : { options_sql: choices_sql }), ...(prng.chance(0.3) && { reset: { more: '' } }) }]
   return {
-    // A feed that is not there, now and then.
     kind, sql, feed: prng.chance(0.95) ? feed : 'nowhere',
     ...(form !== null && plot_meta(prng, form)),
     ...(kind === 'header' && { controls, title: words(60) }),
@@ -87,12 +73,10 @@ const plot_meta = (prng: Prng, form: PlotForm): Json => ({
   }),
 })
 
-// One view of a few widgets under a header, as a board of numbers has them.
 function widgets(making: Making): Made {
   const { prng } = making
   const count = prng.between(1, 3)
   const id = pick(prng, ['sums', 'more'])
-  // A view has one name, whatever parts of it stand on a board.
   const anchor = { id, label: id === 'sums' ? 'So far' : 'In detail', order: prng.between(1, 9),
     ...(prng.chance(0.2) && { home: true }) }
   const kinds = ['header', ...Array.from({ length: count }, () => pick(prng, widget_kind_list))]
@@ -115,7 +99,6 @@ const stones = (making: Making): Made => ({ shapes: ['one', 'two'].map((name) =>
     ...(making.prng.chance(0.3) && { go_view: 'more' }),
   } }, 104, 62, { text: making.words(40) })) })
 
-// A drawing with a few views, of which each screen shows the one chosen there.
 const all_controls: Controls = [
   { id: 'topic', kind: 'choice', label: 'Topic', options: [
     { value: 'a', label: 'First' }, { value: 'b', label: 'Second' },
@@ -143,8 +126,6 @@ function views(making: Making): Made {
   })
   return { shapes, controls }
 }
-
-// What runs on a screen once somebody there starts it.
 
 function script(making: Making): Made {
   const { prng, words } = making
@@ -174,7 +155,6 @@ function component(making: Making): Made {
   const { prng, words } = making
   const { name, source } = pick(prng, components)
   const data = { from: prng.below(9), title: words(40) }
-  // Too small, it shows only its name.
   const w = prng.chance(0.85) ? 360 : 120
   return { shapes: [geo('one', { live: { name, source, data } }, w, 240,
     { geo: 'rectangle', text: name })] }
@@ -194,7 +174,6 @@ function block(making: Making): Made {
   }] }
 }
 
-// What was pasted from a long document, or a page that filled up over months.
 function crowd(making: Making): Made {
   const { prng, words } = making
   const long = prng.chance(0.5)
@@ -215,7 +194,6 @@ export const kinds: Readonly<Record<string, readonly [number, (making: Making) =
   crowd: [0.4, crowd],
 }
 
-// Some people have mostly one kind of thing on their boards. Undefined: any.
 export function kind_some(seed: number, prng: Prng): string | undefined {
   if (prng.chance(0.5)) return undefined
   return pick(prng_named(seed, 'the kind on most boards'), Object.keys(kinds))
@@ -225,8 +203,6 @@ export const kind_make = (making: Making, kind?: string): Made =>
   (kind === undefined ? pick_weighted(making.prng,
     Object.values(kinds).map(([weight, make]) => [make, weight])) : kinds[kind]![1])(making)
 
-// The same as the records a page puts: as when they are pasted from another board. A page keeps
-// the words of a shape as rich text and gives each prop.
 export function kind_records(canvas: Canvas, x: number, y: number, kind?: string): RecordLike[] {
   const { prng } = canvas
   const all = new Map<string, RecordLike>()

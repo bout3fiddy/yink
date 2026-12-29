@@ -1,11 +1,3 @@
-// When a workflow runs, on the panel its sheet stands on. It is always played by hand, with Play
-// on Home: that row says so. A schedule can be switched on too: some days of the week at one or
-// more times of day on the Mac's clock, from a first day, until its agent says it is done, until
-// a last day, or with no end. Switched off, it keeps its settings for when it is on again. Past
-// its last day, or done, it has ended, and Play still runs the workflow. Done saves it, and so do
-// Back and the sheet put away any other way: what was set is never lost unsaid. What is wrong is
-// said here, as it is set. Nothing else starts a workflow (formal/Workflows.md).
-
 import {
   useEffect,
   useRef,
@@ -75,7 +67,6 @@ type Props = {
   done: () => void
 }
 
-// What Done sends for a write, where it sends anything.
 function sent(id: string, write: ScheduleWrite): (() => Promise<WorkflowWrite>) | null {
   if (write.kind === 'switch') return () => workflow_scheduled(id, write.on)
 
@@ -85,10 +76,8 @@ function sent(id: string, write: ScheduleWrite): (() => Promise<WorkflowWrite>) 
   return () => workflow_schedule(id, schedule)
 }
 
-// How a schedule stops: once its agent says it is done, on a last day, or never.
 type End = 'done' | string | null
 
-// The sheet's settings, as the schedule kept them or as a new one starts: weekdays at 9 am.
 function use_asked(workflow: Workflow) {
   const kept = workflow.schedule
   const [on, on_set] = useState(kept?.on === true)
@@ -101,7 +90,6 @@ function use_asked(workflow: Workflow) {
   const [done, done_set] = useState(kept?.done !== undefined)
   const [again, again_set] = useState(false)
   const asked = { on, days, minutes, from, until, done, again }
-  // One way to stop at a time. Done chosen once its agent has said so begins it anew.
   const end_set = (end: End) => {
     done_set(end === 'done')
     again_set(end === 'done' && kept?.done?.at_ms != null)
@@ -113,8 +101,6 @@ function use_asked(workflow: Workflow) {
 
 export function WhenChoices({ workflow, sheet, done }: Props) {
   const { asked, set } = use_asked(workflow)
-  // A refusal goes once what it was said of changes. What is wrong with the schedule as set is
-  // said in its note, once, and Done waits until it is right.
   const save = use_write(`${workflow.id}:${JSON.stringify(asked)}`)
   const write = () => schedule_write(workflow.schedule, asked, Date.now())
   const saving = use_saved_on_leave(workflow, sheet.open, asked, write)
@@ -280,8 +266,6 @@ function leave_run(
   save(current, true)
 }
 
-// Sends numbered for the whole file, and the newest send each workflow has begun: what a
-// retired panel left behind yields its retry to a save begun after its own attempt.
 const begun = new Map<string, number>()
 const sending = new Map<string, Promise<void>>()
 let sends = 0
@@ -300,8 +284,6 @@ function in_turn<T>(id: string, send: () => Promise<T>): Promise<T> {
   return request
 }
 
-// What was set is saved as the panel goes, however it goes: put away, another tab, another
-// sheet. Not again once Done or Back saved it, and not where it is incomplete or wrong.
 function use_saved_on_leave(
   workflow: Workflow,
   open: boolean,
@@ -403,9 +385,6 @@ function current_of(
   }
 }
 
-// The schedule as one sentence, each of its green words opening what sets it right under its
-// line, the rest of the sentence moved down and faded while it is open; and what is wrong with
-// it, or that it has ended.
 function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
   const [open, open_set] = useState<Part | null>(null)
   const now_ms = Date.now()
@@ -458,7 +437,6 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
   )
 }
 
-// Why nothing runs on it now: what its agent said when it was done, or its last day gone.
 function ended_said(workflow: Workflow, now_ms: number) {
   const why = workflow.schedule?.done?.why ?? null
   const said = when_words(workflow, now_ms)
@@ -478,8 +456,6 @@ function ended_said(workflow: Workflow, now_ms: number) {
 type Part = 'days' | 'time' | 'from' | 'until'
 type SentencePart = { text: string; word?: Part; name?: string }
 
-// "Every weekday at 9 am, starting today, with no end.", or "Every day 5 times", its words each
-// named for what they set.
 function sentence_parts(asked: Asked['asked'], now_ms: number): SentencePart[] {
   const { days, minutes, from, until, done } = asked
   const one = minutes.length === 1
@@ -508,8 +484,6 @@ function sentence_parts(asked: Asked['asked'], now_ms: number): SentencePart[] {
   ]
 }
 
-// The sentence parted under an open word: the stops after the word stay on its line, so the
-// line under the fold never begins with a comma.
 function sentence_split(
   parts: SentencePart[],
   open: Part | null,
@@ -533,8 +507,6 @@ type SaidProps = {
   toggle: (part: Part | null) => void
 }
 
-// A plain stretch of the sentence, or one of its words, pressed to open or shut what sets it.
-// While one is open, the rest fade.
 function Said({ part, open, toggle }: SaidProps) {
   const word = part.word
   const faded = open !== null && open !== word
@@ -563,8 +535,6 @@ function Said({ part, open, toggle }: SaidProps) {
 
 type SetterProps = { part: Part; now_ms: number; means: string | null } & Asked
 
-// What opens under a word: the days to paint, the arc of the day, two weeks to choose from, or
-// the ways to stop.
 function Setter({ part, asked, set, now_ms, means }: SetterProps) {
   if (part === 'days') return <PaintedWeek days={asked.days} set={set.days_set} />
 
@@ -587,8 +557,6 @@ function Setter({ part, asked, set, now_ms, means }: SetterProps) {
 
 type EndsProps = { today: string; means: string | null } & Asked
 
-// The ways to stop, one chosen: once its agent says it is done, on a day chosen from the two
-// weeks that open under the row, or never. The tick moves to a day once one is pressed.
 function Ends({ asked, set, today, means }: EndsProps) {
   const [dating, dating_set] = useState(asked.until !== null)
   const choose = (end: 'done' | null) => {
@@ -656,9 +624,6 @@ function EndRow({ name, line, agent_line, chosen, choose }: EndRowProps) {
 
 type PaintedWeekProps = { days: number[]; set: (days: number[]) => void }
 
-// The week, Monday first: a finger drawn across the days paints them, or takes the paint away
-// where it began on a painted day. A press, or a key, turns one day. The words under it set the
-// usual weeks at once.
 function PaintedWeek({ days, set }: PaintedWeekProps) {
   const paint = use_paint(days, set)
   return (
@@ -685,8 +650,6 @@ function PaintedWeek({ days, set }: PaintedWeekProps) {
   )
 }
 
-// Painting: the day a finger goes down on says whether it paints or takes away, and every day it
-// passes over after is made the same.
 function use_paint(days: number[], set: (days: number[]) => void) {
   const painting = useRef<boolean | null>(null)
   const current = useRef(days)
@@ -726,7 +689,6 @@ function day_at(x: number, y: number): number | null {
 
 type WeekDayProps = { day: number; days: number[]; set: (days: number[]) => void }
 
-// One day of the painted week, joined to the painted days beside it.
 function WeekDay({ day, days, set }: WeekDayProps) {
   const joins = day_joins(days, day)
   return (
@@ -738,7 +700,6 @@ function WeekDay({ day, days, set }: WeekDayProps) {
       data-after={joins.after || undefined}
       aria-pressed={days.includes(day)}
       aria-label={day_name(day)}
-      // A pointer painted it as it went down; a key presses it here.
       onClick={(event) => {
         if (event.detail !== 0) return
 
@@ -752,10 +713,6 @@ function WeekDay({ day, days, set }: WeekDayProps) {
 
 type DayArcProps = { minutes: number[]; set: (minutes: number[]) => void }
 
-// The day as an arc, midnight at each foot and noon at its top, and a bead on it at each time. A
-// press on the arc adds one; drawn along, a bead stops every quarter of an hour, and drawn off
-// the arc it is dropped. The one last held is large, its time said in the middle: a press on that
-// opens the device's own picker, for any minute.
 function DayArc({ minutes, set }: DayArcProps) {
   const beads = use_beads(minutes, set)
   const held = beads.held
@@ -833,14 +790,12 @@ const arc_keys: Record<string, number> = {
 
 type Beads = ReturnType<typeof use_beads>
 
-// The beads and the one held: taken, added, drawn along and dropped by a finger, or by the keys.
 function use_beads(minutes: number[], set: (minutes: number[]) => void) {
   const [last, hold] = useState(minutes[0]!)
   const [off, off_set] = useState(false)
   const held = minutes.includes(last) ? last : minutes[0]!
   const now = useRef({ minutes, held })
   now.current = { minutes, held }
-  // Written at once: a finger moves on before the next drawing.
   const put = (next: number[], minute: number) => {
     now.current = { minutes: next, held: minute }
     hold(minute)
@@ -852,7 +807,6 @@ function use_beads(minutes: number[], set: (minutes: number[]) => void) {
 
     if (!next.includes(from)) put(next, next.find((minute) => !times.includes(minute))!)
   }
-  // By the keys, past any time already there, and the focus goes with it.
   const step = (by: number) => {
     const { minutes: times, held: from } = now.current
     let to = from + by
@@ -871,7 +825,6 @@ function use_beads(minutes: number[], set: (minutes: number[]) => void) {
     const near = [...next].sort((a, b) => Math.abs(a - gone) - Math.abs(b - gone))
     put(next, near[0]!)
   }
-  // The picker's own minute: one that is set already is the one held.
   const exact = (minute: number) =>
     now.current.minutes.includes(minute) ? hold(minute) : move(minute)
   const take = (minute: number) => put(now.current.minutes, minute)
@@ -879,7 +832,6 @@ function use_beads(minutes: number[], set: (minutes: number[]) => void) {
   return { held, off, svg, hold, exact, step, add, drop, pointer }
 }
 
-// A bead moved, added or dropped by the keys leaves the focus on the one now held.
 function use_focus_kept(held: number) {
   const svg = useRef<SVGSVGElement>(null)
   const on = useRef(false)
@@ -937,7 +889,6 @@ function use_bead_drag({ now, take, add, move, drop, off_set }: BeadDrag) {
 
       const { x, y } = arc_at(event)
 
-      // Held still, a bead set to the minute keeps it.
       if (drawing.current === 'down' && Math.hypot(x - down.current.x, y - down.current.y) < 4) {
         return
       }
@@ -961,7 +912,6 @@ function arc_at(event: ReactPointerEvent<SVGSVGElement>): { x: number; y: number
   }
 }
 
-// One time's bead. The arrow keys move it, Enter adds another after it and Delete drops it.
 function Bead({ minute, beads }: { minute: number; beads: Beads }) {
   const { x, y } = arc_point(minute)
   const held = minute === beads.held
@@ -997,8 +947,6 @@ function Bead({ minute, beads }: { minute: number; beads: Beads }) {
   )
 }
 
-// The arc: for one time, a tick each hour and the part of the day gone by; for several, only the
-// ticks its hours are named at.
 function ArcMarks({ minute }: { minute: number | null }) {
   const foot = arc_point(0)
   const along = (to: { x: number; y: number }) =>
@@ -1032,7 +980,6 @@ function ArcMarks({ minute }: { minute: number | null }) {
   )
 }
 
-// The time, large, in the arc's middle; a press on it opens the device's own picker.
 function TimeField({ minute, set }: { minute: number; set: (minute: number) => void }) {
   const field = useRef<HTMLInputElement>(null)
   return (
@@ -1059,7 +1006,6 @@ function open_picker(field: HTMLInputElement | null) {
   try {
     field?.showPicker()
   } catch {
-    // Opened already, or a device that opens it on the press itself.
   }
 }
 
@@ -1071,9 +1017,6 @@ type FortnightProps = {
   pick: (date: string) => void
 }
 
-// Two weeks of days, from the Monday of the chosen day's week, to step back and on by a week:
-// days gone cannot be chosen, the chosen day is pale moss, and a green dot marks each day the
-// schedule runs.
 function Fortnight({ name, chosen, today, runs, pick }: FortnightProps) {
   const [monday, monday_set] = useState(() => monday_of(chosen ?? today))
   const this_year = Number(today.slice(0, 4))

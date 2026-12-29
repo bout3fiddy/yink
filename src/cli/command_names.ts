@@ -1,4 +1,3 @@
-// Validate names without loading the drawing schema or the workflow scheduler.
 export const workflow_commands = [
   'workflow-list',
   'workflow-add',

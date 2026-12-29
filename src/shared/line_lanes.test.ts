@@ -1,6 +1,3 @@
-// A stream keeps to one channel, whatever the two ends say and however the channels fall out
-// of step with each other: so what a stream carries arrives in the order it was sent.
-
 import { expect, test } from 'bun:test'
 import { Lanes, type Lane } from './line_lanes'
 import { frame, frame_encode, type Frame } from './relay_frames'
@@ -18,12 +15,10 @@ test('a live connection keeps the channel it was opened on; all else the first',
   expect(page.sent(request(1), true)).toBe('board')
   expect(page.sent(open(2), true)).toBe('live')
   expect(page.sent(data(2), true)).toBe('live')
-  // Opened while the second channel was not there: on the first for good, though it comes.
   expect(page.sent(open(3), false)).toBe('board')
   expect(page.sent(data(3), true)).toBe('board')
   expect(page.live_streams).toBe(1)
 
-  // Its last frame goes where the rest went; after it the stream is no longer kept.
   expect(page.sent(close(2), true)).toBe('live')
   expect(page.live_streams).toBe(0)
   expect(page.sent(open(4), true)).toBe('live')
@@ -41,7 +36,6 @@ test('the computer answers a connection on the channel its opening came by', () 
   expect(computer.sent(accept(3), false)).toBe('board')
   const answer = frame_encode({ type: frame.response, id: 1, status: 200, headers: [] })
   expect(computer.sent(answer, false)).toBe('board')
-  // The page ended it: nothing kept, and a last word of it may go by either.
   computer.heard(close(2), 'live')
   expect(computer.live_streams).toBe(0)
 })
@@ -54,9 +48,6 @@ test('what is no frame, and more streams than a line carries, are held to the bo
   expect(lanes.live_streams).toBeLessThanOrEqual(128)
 })
 
-// Two ends and two channels, each channel in order and neither in step with the other. The
-// page opens streams and both ends say things of them until one ends each: whatever the seed,
-// every piece of a live connection is heard in the order it was sent.
 function seeded(seed: number): () => number {
   let state = seed >>> 0 || 1
   return () => {
@@ -69,12 +60,9 @@ function seeded(seed: number): () => number {
 }
 
 type Crossing = { bytes: Uint8Array; id: number; n: number; ends: boolean; opens: boolean }
-// For each stream and each end: whether it may still speak, and what it has sent and heard.
 type Side = { speaks: boolean; sent: number; heard: number }
 type Stream = { live: boolean; lane: Lane; sides: [Side, Side] }
 
-// The two ends (the page, the computer), what is on its way to each by each channel, and
-// whether the page's second channel is there.
 function world() {
   const ends = [new Lanes(), new Lanes()] as const
   const wire = () => ({ board: [] as Crossing[], live: [] as Crossing[] })
@@ -88,7 +76,6 @@ function world() {
     const bytes = frame_encode(f)
     const lane = ends[from].sent(bytes, state.second)
     if (opens) stream.lane = lane
-    // The whole of the law: a stream's frames, from either end, all go by one channel.
     if (stream.live) expect(lane).toBe(stream.lane)
     else expect(lane).toBe('board')
     wires[from === 0 ? 1 : 0][lane].push({ bytes, id: f.id, n: side.sent, ends: ending, opens })
@@ -103,10 +90,8 @@ function world() {
     const crossing = wires[to][lane].shift()!
     ends[to].heard(crossing.bytes, lane)
     const side = streams.get(crossing.id)!.sides[to]
-    // In the order its sender sent it: nothing of a stream overtakes what went before.
     expect(crossing.n).toBe(side.heard)
     side.heard += 1
-    // An end that hears a stream ended says no more of it.
     if (crossing.ends) side.speaks = false
   }
 
@@ -116,11 +101,9 @@ function world() {
 
 type World = ReturnType<typeof world>
 
-// One end says something of a stream it may still speak of: a piece, or its end.
 function speak(w: World, random: () => number, pick: (n: number) => number): void {
   const from = pick(2) as 0 | 1
   const speaking = [...w.streams].filter(([, s]) => {
-    // The computer speaks of a stream only once it has heard it opened.
     return s.sides[from].speaks && (from === 0 || s.sides[1].heard > 0)
   })
   if (speaking.length === 0) return
@@ -162,7 +145,6 @@ function run(seed: number, steps: number): void {
     expect(stream.sides[0].heard).toBe(stream.sides[1].sent)
     expect(stream.sides[1].heard).toBe(stream.sides[0].sent)
   }
-  // A stream both ends have finished is kept by neither.
   const open_live = [...w.streams.values()].filter((s) => {
     return s.live && s.lane === 'live' && s.sides[0].speaks && s.sides[1].speaks
   })

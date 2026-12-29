@@ -1,7 +1,3 @@
-// What a linked board and its host agree on: the protocol number, who may speak for a board,
-// and the durable requests an iPad sends. The number is one constant, so the host and the board
-// change it in one place. It changes whenever a request or a publish means something new.
-
 import type { BoardMember } from './board_member'
 import { assert } from './assert'
 import { board_id_pattern, board_name_clean } from './board_session'
@@ -14,19 +10,14 @@ import type { DocumentRecord } from './document_hash'
 import { page_id_pattern } from './take'
 import { page_name_clean } from './page_name'
 
-// Protocol 4: every Send is a sketch_notify. Absent or true include_sketch retains the legacy
-// whole-board meaning. False never shares the board: only words and any explicit selection go.
 export const whiteboard_protocol = 4
 
 export const owner_pattern = /^[a-zA-Z0-9_-]{1,128}$/
 export const credential_pattern = /^[0-9a-f]{64}$/
 
-// The one kind of request a board queues. The note says what is wanted, in the person's words.
 export const event_kinds = ['sketch_notify'] as const
 export type EventKind = (typeof event_kinds)[number]
 
-// Kinds an older board queued. A journal may still hold them, and a message in the chat may
-// still name them. They are never queued again and never handed to a host: see `BoardEvents`.
 export const event_kinds_retired = ['interpret_request'] as const
 export const event_kinds_stored = [...event_kinds, ...event_kinds_retired] as const
 export type EventKindStored = (typeof event_kinds_stored)[number]
@@ -35,8 +26,6 @@ export const event_states = ['queued', 'received', 'working', 'updated', 'failed
 export type EventState = (typeof event_states)[number]
 export const event_state_terminal = (state: EventState) => state === 'updated' || state === 'failed'
 
-// An echo assigns a request to a turn. Only a terminal acknowledgement
-// tells us which message carries the answer.
 export type Turn = {
   readonly id: string
   readonly part: 'active' | 'carried' | 'answer' | 'stopped'
@@ -50,7 +39,6 @@ export const turn_valid = (value: unknown): value is Turn => {
       turn.part === 'answer' || turn.part === 'stopped')
 }
 
-// A host has to be able to send every turn it keeps. Check the same pair on both sides.
 export const turn_fits = (turn: Turn, state: EventState) => {
   if (!turn_valid(turn)) return false
   if (turn.part === 'active') return state === 'working'
@@ -59,10 +47,6 @@ export const turn_fits = (turn: Turn, state: EventState) => {
   return event_state_terminal(state)
 }
 
-// A durable request and what became of it. `message` is a short status line while the agent
-// works, and the agent's answer for the pad once the request has ended. The board alone fills
-// `shapes_count`, `revision_sent`, `revision_answered`, `answer_seq` and `answered_at_ms`; a
-// host never sees them.
 export type BoardEvent = {
   claim?: BoardMember
   turn?: Turn
@@ -72,59 +56,42 @@ export type BoardEvent = {
   created_at_ms: number
   state: EventState
 
-  // Journal only. Missing on older requests, which may already have reached a host.
   unpolled?: true
   interrupted?: true
 
-  // The person stopped it before it was answered. Its message is then `stopped_message`.
   stopped?: true
 
-  // What the agent asks the person before it goes on, while the request is open.
   question?: Question
   message?: string
 
-  // The answer as far as it is written, while the agent is still writing it.
   draft?: string
 
-  // What the person said in the recording, as the agent heard it. Kept with the request.
   heard?: string
   takes_heard?: string
   heard_recording?: true
 
-  // Each thing the agent said it was doing, in order, with when it said it. Kept with the
-  // request after it ends, so the work can be read back.
   steps?: readonly WorkStep[]
 
-  // What the agent told the person while it worked, before its answer, each with when: an
-  // answer in several messages. The chat shows each on its own, with the work between them.
   said?: readonly WorkStep[]
   text?: string
   request_id?: string
 
-  // Queued via Send with a bound-agent credential, so it does not speak for the person.
   agent_sent?: true
 
-  // The guest who wrote it, when the person let a guest's words through to the agent.
   guest_name?: string
 
-  // The workflow whose run it is (shared/workflows.ts): the chat names it, not the person.
   workflow?: WorkflowMark
 
-  // Journal only. The originating guest draft and exact owner decision.
   approval?: {
     readonly draft: string
     readonly digest: string
     readonly target?: BoardMember
   }
 
-  // The page of the board the person was on when they sent it: each device turns its own.
   page?: string
 
-  // That page's name when it was sent, as every screen shows it, from the board's own page.
   page_name?: string
 
-  // Another board (and optionally page) the person was viewing when they sent to this chat, so
-  // the agent knows that context exists and can read it if relevant.
   viewing_board?: string
   viewing_board_name?: string
   viewing_page?: string
@@ -132,11 +99,9 @@ export type BoardEvent = {
   include_sketch?: boolean
   crop?: CropRef
 
-  // The second to tenth pictures of the message. Only beside `crop`, which is the first.
   crops?: CropRef[]
   voice?: VoiceRef
 
-  // A video the person filmed or chose, kept as a file of its own until the request ends.
   video?: VideoRef
   selection?: Selection
   selected_shapes?: DocumentRecord[]
@@ -144,25 +109,17 @@ export type BoardEvent = {
   revision_sent?: number
   revision_answered?: number
 
-  // The page the agent drew on, kept after the revision leaves the undo journal.
   canvas_page?: string
   prior_answers?: number
   answer_seq?: number
   answered_at_ms?: number
 
-  // What was asked, in a few words: the agent names it on the first line of its answer
-  // (`answer_titled`), and Home tracks the request by it.
   title?: string
 
-  // When the person ticked the answer as checked, on any of their devices. Once it has ended.
   checked_at_ms?: number
 
-  // A request one agent asked another: only `to` takes it, and its answer goes back to `by`.
-  // It stays out of the person's chat. `hops` counts the agents' requests that led to it.
   asked?: Asked
 
-  // A workflow's run of its own model (shared/workflows.ts): queued only once the agent started
-  // for it took it, and only that agent takes it, nor does it take anything else.
   held_for?: BoardMember
 }
 
@@ -183,8 +140,6 @@ export const workflow_mark_valid = (value: unknown): value is WorkflowMark => {
   )
 }
 
-// `board` is the asker's board when that is another board: the request
-// waits on the board of the agent asked, and `by` is a member of `board`, not of this one.
 export type Asked = {
   readonly by: BoardMember
   readonly to: BoardMember
@@ -192,13 +147,9 @@ export type Asked = {
   readonly board?: string
 }
 
-// How long a chain of agents asking agents may grow: a fourth request in a row is refused, so
-// two agents can never ask each other round for ever.
 export const asked_hops_max = 3
 
 export const request_size_bytes_max = 16 * 1024
-// A question too long to show whole is refused, and the agent told no. Its detail may take four
-// UTF-8 bytes a code point, beside the rest that fits a request (#157).
 const question_detail_max = 12_000
 export const question_bytes_max = request_size_bytes_max + 4 * question_detail_max
 export const request_id_pattern = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/
@@ -219,11 +170,8 @@ export const request_text_valid = (value: unknown): value is string =>
   !text_controls.test(value) &&
   !unshown.test(value)
 
-// What turns or hides the words shown: a question carrying it is not shown as it runs (#168).
 const unshown =
   /[\p{Bidi_Control}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\u{e0000}-\u{e007f}]/u
-// The agent's answer: the same characters a note may use, at most 16 KiB of UTF-8, which
-// is longer than a note may be.
 export const reply_size_bytes_max = 16 * 1024
 export const reply_text_valid = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -258,11 +206,8 @@ export type EventRequest = Pick<
 
 export const events_count_max = 64
 
-// A status line while the agent works. An answer is bounded by `reply_text_valid` instead.
 export const message_length_max = 280
 
-// A question an agent puts to the person on a request it holds, with the choices to answer it:
-// most often whether it may run a command. The person's choice is kept with it by its index.
 export type Question = {
   key: string
   text: string
@@ -272,8 +217,6 @@ export type Question = {
   choices: string[]
   chosen?: number
 
-  // How many answers the board had given when it was asked, so the list of boards shows the
-  // question after them. The board alone sets it; missing on questions asked before it did.
   after?: number
 }
 
@@ -319,26 +262,19 @@ export function question_valid(value: unknown): value is Question {
   )
 }
 
-// What a stopped request says where its answer would be.
 export const stopped_message = 'Stopped.'
 
-// Said under a request whose turn went on with the person's next message: its answer is the
-// next one's.
 export const carried_message = 'Carried on with your next message; the answer is under it.'
 
-// What a retired request is told when it is closed without being run.
 export const retired_message = 'Interpret was retired. Send again and say what you want.'
 
 export const whiteboard_path = '/api/whiteboard/'
 export type Binding = { session: string; owner: string; token: string; generation?: string }
 
-// The header a Mac stage sends, from this machine only, to be handed its board's chat key.
 export const header_board_stage = 'x-board-stage'
 
-// One status line an agent gave while working, and when the board was told.
 export type WorkStep = { readonly at_ms: number; readonly text: string }
 
-// A request keeps its newest steps: the oldest are let go first.
 export const work_steps_max = 50
 
 export function work_steps_valid(value: unknown): value is readonly WorkStep[] {
@@ -358,7 +294,6 @@ export function work_steps_valid(value: unknown): value is readonly WorkStep[] {
   )
 }
 
-// The steps of a request once the agent has said one more thing it is doing.
 export function work_steps_added(
   steps: readonly WorkStep[] | undefined,
   text: string,
@@ -373,7 +308,6 @@ export function work_steps_added(
   return kept
 }
 
-// A request keeps the first of what its agent says while it works: the rest is its answer.
 export const work_said_max = 12
 
 export function work_said_valid(value: unknown): value is readonly WorkStep[] {
@@ -392,7 +326,6 @@ export function work_said_valid(value: unknown): value is readonly WorkStep[] {
   )
 }
 
-// One more thing said while working. Past the most kept, it is let be: the answer holds it.
 export function work_said_added(
   said: readonly WorkStep[] | undefined,
   text: string,
@@ -408,9 +341,6 @@ export function work_said_added(
   return next
 }
 
-// An answer that repeats, at its start, what was said before it, as a bridge that keeps all
-// its agent wrote gives it, keeps only what is new. What it does not repeat in order, it keeps
-// whole. Said all before, the last said is the answer.
 export function answer_after_said(
   said: readonly WorkStep[],
   answer: string,
@@ -434,7 +364,6 @@ export function answer_after_said(
   return { said: said.slice(0, -1), answer: last.text }
 }
 
-// Whether a message fits the state it is sent with: a status line, or an answer.
 export function event_message_valid(state: EventState, message: unknown): boolean {
   if (message === undefined) return true
 
@@ -444,9 +373,6 @@ export function event_message_valid(state: EventState, message: unknown): boolea
     !text_controls.test(message) && !unshown.test(message)
 }
 
-// An older protocol-4 host ignores selection fields and requires words for include_sketch:false.
-// Give it a safe attachment label rather than an unreadable stream or a whole-board fetch.
-// The receipt, journal and chat keep the actual note, including its absence.
 export const delivery_text = (event: BoardEvent) =>
   event.selection && !event.text?.trim()
     ? 'Selected shapes attached. If unavailable, ask for an updated host. Do not fetch the board.'
@@ -464,11 +390,6 @@ const request_page_name_valid = (name: unknown): name is string =>
 const request_viewing_board_name_valid = (name: unknown): name is string =>
   typeof name === 'string' && board_name_clean(name, 120) === name
 
-// Words alone need words. A request with a recording, a picture, a video, a selection or a
-// legacy sketch may have none. A recording, a picture or a video goes without a sketch or a
-// selection, and each may go beside the others: what the person is talking about. More
-// pictures than one are the first and the rest. A page it names is a page's id, and the name
-// that page had goes only beside it.
 export function event_request_complete(request: EventRequest): boolean {
   if (request.page !== undefined && !request_page_valid(request.page)) return false
 
@@ -537,11 +458,9 @@ export function event_request_complete(request: EventRequest): boolean {
   return typeof request.text === 'string' && request.text.trim().length > 0
 }
 
-// Whether the recording, first picture and video a request carries are all of this board.
 export const event_carried_here = (event: Partial<EventRequest>, session: string) =>
   [event.crop, event.voice, event.video].every((carried) => !carried || carried.session === session)
 
-// The pictures of a request in the order they were attached. The first is `crop`.
 export function event_pictures(event: Pick<BoardEvent, 'crop' | 'crops'>): CropRef[] {
   assert(event.crop !== undefined || event.crops === undefined, 'more pictures follow a first')
   const pictures = event.crop ? [event.crop, ...(event.crops ?? [])] : []

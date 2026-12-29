@@ -1,5 +1,3 @@
-// Every command Yink has is run by somebody in a run, or is left out for a reason that is given.
-
 import { expect, test } from 'bun:test'
 import { commands } from '../../cli/command_names'
 import { commands_excluded, commands_uncovered } from './commands'

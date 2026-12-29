@@ -1,8 +1,3 @@
-// whiteboard-map: where things are on a board, without reading the scene. Each page's shapes
-// are grouped into regions, each given with the area it takes and its words; --find answers
-// where the shapes holding some words are. An area is what whiteboard-render and
-// whiteboard-scene take, to see or read that part alone.
-
 import { area_parse } from '../shared/board_render'
 import { page_id_pattern } from '../shared/take'
 import type { Binding } from '../shared/whiteboard'
@@ -27,8 +22,6 @@ const scene_usage = (message: string) =>
     action: 'fix_usage', command: 'yink whiteboard-scene --help',
   })
 
-// One part of a page: the shapes whose boxes touch the area, with the groups and frames they
-// sit in, the bindings between them, and the page. Enough to change that part, and no more.
 export function scene_part(whole: SceneRead, area_flag: string, page_flag?: string) {
   const area = area_parse(area_flag)
   const pages = whole.records.filter((record) => record.typeName === 'page')
@@ -128,8 +121,6 @@ function map_text(map: PageMap): string {
   return [`Page "${map.name}" (${map.page}): ${map.shapes} shapes`, ...lines].join('\n')
 }
 
-// The shapes whose words hold every word asked for, in any case and order, each with its own
-// area and the area of the region around it.
 export function map_find(
   records: readonly SceneRecord[],
   pages: readonly SceneRecord[],

@@ -1,8 +1,3 @@
-// Save the video a delivered request carries. The board hands over the file as the person's
-// device sent it; seeing what is in it, such as frames cut with ffmpeg, is the agent's own work.
-// A video may be hundreds of megabytes, so it goes to the file as it arrives, never held whole,
-// and the file is kept only if it is the whole video its hash names.
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -19,7 +14,6 @@ import { failure, success } from './output'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
 
-// The board is on this machine: even a video at its largest arrives in seconds.
 const video_fetch_ms_max = 120_000
 
 export async function download_video(binding: Binding, options: Options) {
@@ -57,8 +51,6 @@ export async function download_video(binding: Binding, options: Options) {
   })
 }
 
-// The video of a delivered, unfinished request, written to a new file whole and as its hash
-// says, or no file at all.
 async function video_save(binding: Binding, port: number, id: string, file: string) {
   const route = `${whiteboard_path}${video_route}?${board_query(binding.session)}&event=${id}`
   let reply: Response
@@ -95,7 +87,6 @@ async function video_save(binding: Binding, port: number, id: string, file: stri
   return whole ? { type, bytes, sha256 } : null
 }
 
-// Never over an existing file. One that is not the whole video named is removed again.
 async function video_write(
   body: ReadableStream<Uint8Array>,
   file: string,

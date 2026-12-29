@@ -1,10 +1,4 @@
 ------------------------------- MODULE Grant -------------------------------
-\* One grant per device, guest or worker scope, on an injected clock. A grant
-\* owns every socket, held read, wait, upload and board connection place made
-\* under it. Ending the grant (revocation, stopping a scope, or the clock
-\* reaching a lease end) aborts all of them synchronously and returns space.
-\* No act happens after its grant ended, no socket opens after end or expiry,
-\* no grant evicts another grant's live session, and guests leave owner room.
 EXTENDS Naturals
 
 CONSTANTS KeepHeldRead, DropLeaseTimer, KeepInstall, CrossGrantReplace,
@@ -40,8 +34,6 @@ Init ==
   /\ g_read = "none" /\ w_req = "none"
   /\ acted = FALSE
 
-\* End the guest grant synchronously, aborting every owned live socket, board
-\* slot, lease timer and held read at once.
 EndGuest ==
   /\ ended' = [ended EXCEPT !["guest"] = TRUE]
   /\ lease_timer' = FALSE
@@ -51,27 +43,21 @@ EndGuest ==
   /\ s1_owner' = IF s1_owner = "guest" THEN "none" ELSE s1_owner
   /\ g_read' = IF KeepHeldRead THEN g_read ELSE "none"
 
-\* The injected clock reaches the guest lease deadline; the due timer may not
-\* have run its turn yet.
 ClockTick ==
   /\ now = 0 /\ now' = 1
   /\ UNCHANGED <<ended, lease_timer, d_sock, g_s1, g_s2, g_over, s1_owner,
                  d_work, upload_reserved, g_read, w_req, acted>>
 
-\* The lease timer runs at or after deadline and ends the guest grant.
 LeaseFire ==
   /\ now = 1 /\ lease_timer /\ ~ended["guest"]
   /\ EndGuest
   /\ UNCHANGED <<now, d_sock, d_work, upload_reserved, w_req, acted>>
 
-\* The owner removes the guest.
 Kick ==
   /\ ~ended["guest"]
   /\ EndGuest
   /\ UNCHANGED <<now, d_sock, d_work, upload_reserved, w_req, acted>>
 
-\* The owner forgets the paired device, aborting all device-owned sockets,
-\* in-flight work, reserved upload space and direct requests.
 Forget ==
   /\ ~ended["device"]
   /\ ended' = [ended EXCEPT !["device"] = TRUE]
@@ -86,7 +72,6 @@ Forget ==
   /\ w_req' = "none"
   /\ UNCHANGED <<now, lease_timer, g_s1, g_s2, g_over, g_read, acted>>
 
-\* A worker scope (such as direct lines) stops independently of device pairing.
 StopWorker ==
   /\ ~ended["worker"]
   /\ ended' = [ended EXCEPT !["worker"] = TRUE]
@@ -94,7 +79,6 @@ StopWorker ==
   /\ UNCHANGED <<now, lease_timer, d_sock, g_s1, g_s2, g_over, s1_owner,
                  d_work, upload_reserved, g_read, acted>>
 
-\* Paired device socket: upgrade while live, then open (possibly after Forget).
 DeviceUpgrade ==
   /\ Live("device") /\ d_sock = "none" /\ d_sock' = "upgraded"
   /\ UNCHANGED <<now, ended, lease_timer, g_s1, g_s2, g_over, s1_owner,
@@ -115,8 +99,6 @@ DeviceClose ==
   /\ UNCHANGED <<now, ended, lease_timer, g_s1, g_s2, g_over,
                  d_work, upload_reserved, g_read, w_req, acted>>
 
-\* Guest first socket: upgrade while live, then open (possibly after revocation
-\* or after the clock passed the lease deadline).
 GuestUpgrade1 ==
   /\ Live("guest") /\ g_s1 = "none" /\ g_s1' = "upgraded"
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s2, g_over, s1_owner,
@@ -147,7 +129,6 @@ GuestOpen1 ==
        /\ UNCHANGED <<ended, lease_timer, g_s2, g_over, s1_owner, g_read>>
   /\ UNCHANGED <<now, d_sock, d_work, upload_reserved, w_req, acted>>
 
-\* Guest opens with a session id already held by another live grant.
 GuestTakeSession ==
   /\ Live("guest") /\ g_s1 = "upgraded" /\ s1_owner = "device" /\ d_sock = "live"
   /\ IF CrossGrantReplace THEN
@@ -163,7 +144,6 @@ GuestClose1 ==
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s2, g_over,
                  d_work, upload_reserved, g_read, w_req, acted>>
 
-\* Guest second socket: upgraded while socket 1 is already live and watched.
 GuestUpgrade2 ==
   /\ Live("guest") /\ g_s1 = "live" /\ g_s2 = "none" /\ g_s2' = "upgraded"
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_over, s1_owner,
@@ -199,7 +179,6 @@ GuestClose2 ==
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_over, s1_owner,
                  d_work, upload_reserved, g_read, w_req, acted>>
 
-\* Guest attempts to claim a board connection place past the guest share.
 GuestOpenExtra ==
   /\ Live("guest") /\ ~g_over /\ g_s1 = "live" /\ g_s2 = "live"
   /\ BoardSlots < BoardMax /\ (GuestsFillBoard \/ GuestLiveCount < GuestMax)
@@ -207,8 +186,6 @@ GuestOpenExtra ==
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_s2, s1_owner,
                  d_work, upload_reserved, g_read, w_req, acted>>
 
-\* Activity on a live socket: a message arriving after clock expiry ends the
-\* guest grant synchronously unless lease enforcement is broken.
 GuestSocketAct ==
   /\ (g_s1 = "live" \/ g_s2 = "live")
   /\ IF Live("guest") THEN
@@ -227,7 +204,6 @@ DeviceSocketAct ==
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_s2, g_over,
                  s1_owner, d_work, upload_reserved, g_read, w_req>>
 
-\* Guest held read: waits for a board change and wakes to answer.
 HeldReadStart ==
   /\ Live("guest") /\ g_read = "none" /\ g_read' = "waiting"
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_s2, g_over,
@@ -247,8 +223,6 @@ HeldReadWake ==
        /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_s2, g_over,
                       s1_owner, d_work, upload_reserved, w_req>>
 
-\* Device in-flight work: multi-step async write, queued write, async refresh,
-\* and streaming upload holding reserved capacity.
 DeviceWorkStart(k) ==
   /\ Live("device") /\ d_work = "none" /\ d_work' = k
   /\ upload_reserved' = (k = "upload")
@@ -261,7 +235,6 @@ DeviceWorkFinish ==
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_s2, g_over,
                  s1_owner, g_read, w_req>>
 
-\* Direct-line request owned by both the device grant and the worker scope.
 DirectStart ==
   /\ Live("device") /\ Live("worker") /\ w_req = "none" /\ w_req' = "reading"
   /\ UNCHANGED <<now, ended, lease_timer, d_sock, g_s1, g_s2, g_over,
@@ -292,7 +265,6 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* Core safety promises of Grant.
 NoActAfterEnd == ~acted
 NoLiveAfterEnd ==
   /\ (ended["device"] => d_sock # "live")

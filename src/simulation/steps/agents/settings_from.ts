@@ -1,8 +1,3 @@
-// Where a setting comes from. The person runs a second board of their own, with settings kept in a
-// file, others in the environment under one of their names or both, and one in the command. A
-// command's option wins over the environment, and that over what is kept. It is the same for the
-// board and for the commands given with it, and the first board is left alone.
-
 import type { Prng } from '../../prng'
 import { settled } from '../../world/run'
 import type { Step } from '../../world/step'
@@ -11,7 +6,6 @@ import { awake } from './terminal'
 
 const tries_max = 4
 const up_ms = 5000
-// The names of a setting, the one that wins first.
 const port_names = ['YINK_PORT', 'TLDRAW_SYNC_PORT'] as const
 const data_name = 'BOARD_DATA_DIR'
 const counts = new WeakMap<World, number>()
@@ -22,11 +16,9 @@ type Wanted = {
   readonly option: string[]
   readonly port: number
   readonly data: string
-  // Those set in a place that does not count.
   readonly others: { readonly ports: readonly number[]; readonly datas: readonly string[] }
 }
 
-// Each place of a setting that has a value, the one that counts first.
 function places_some<T>(prng: Prng, value: () => T, count: number): (T | null)[] {
   const all = Array.from({ length: count }, () => prng.chance(0.5) ? value() : null)
   if (all.every((one) => one === null)) all[prng.below(count)] = value()

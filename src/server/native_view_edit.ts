@@ -1,5 +1,3 @@
-// Only this projection of the document can enter a revision. Apply it to the live document,
-// never to a saved document image: its marker and unrelated fields have independent lifetimes.
 import { TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { native_view_controls_bytes_max } from '../shared/constants'
@@ -31,7 +29,6 @@ export function controls_edit_read(value: unknown): ControlsEdit | string {
   return { controls: scene_controls_write(controls), base_hash: hash }
 }
 
-// An absent field and a stored empty list must undo to their exact earlier forms.
 export function controls_image(controls?: SceneControlJson[]): SceneRecord {
   assert((controls?.length ?? 0) < native_view_controls_bytes_max, 'journal lists are bounded')
   return { id: TLDOCUMENT_ID, typeName: view_controls_key, ...(controls && { controls }) }

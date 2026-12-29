@@ -1,13 +1,3 @@
-// The pen's top left, on the iPad and a phone. A board opens with the row folded into one stone
-// of two, Menu and Home, so Home is one press from any board. Menu pressed, it opens sideways
-// into a strip: Boards, Home, the project's name, which opens the project's page, the board's
-// name, and the drawing's pages. A press on the canvas, Escape, or going anywhere folds it; the
-// list of boards or the pages opened from it do not. A board in no project shows Home then its
-// name. On a phone with the chat open, long names give way, the
-// board's first, and nothing in the row runs into anything. The stage keeps its row as it was.
-//
-// Run: bun run build && bunx playwright test tests/top_bar.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -67,7 +57,6 @@ const board = async (page: Page, name: string, project: string | null): Promise<
 
 const boards = (page: Page) => page.getByRole('button', { name: 'Boards', exact: true })
 const home = (page: Page) => page.locator('.headline').getByRole('link', { name: 'Home' })
-// The board's name, which opens the board's home: a button only while the strip is open.
 const pages = (page: Page) => page.locator('button.title__board')
 const canvas = (page: Page) => page.getByRole('region', { name: 'Canvas' })
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!
@@ -79,7 +68,6 @@ async function folded(page: Page) {
   await expect(pages(page)).toHaveCount(0)
 }
 
-// A press on the canvas where nothing else stands.
 async function canvas_press(page: Page) {
   const at = (await canvas(page).boundingBox())!
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
@@ -91,20 +79,16 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   const signup = await board(page, 'Sign-up', coffee)
   const loose = await board(page, 'Kitchen', null)
 
-  // Folded on arrival: one stone of Menu then Home, and the board's name still the page's
-  // heading.
   await page.goto(`http://127.0.0.1:${port}/s/${signup}`)
   await expect(canvas(page)).toBeVisible()
   await folded(page)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Coffee appSign-up')
-  // As tall as the other stones, Chat's beside it, and as wide as its two.
   const stone = await box(page, '.title')
   expect(stone.width).toBeGreaterThan(stone.height)
   expect(stone.height).toBe((await box(page, '.chat-toggle')).height)
   expect((await box(page, '.title__menu')).x).toBeLessThan((await box(page, '.title__home')).x)
   await shot_checked(page, 'ipad-folded.png')
 
-  // Menu opens the strip, which takes the focus to its first button.
   await strip_menu(page).click()
   await expect(boards(page)).toBeFocused()
   await expect(home(page)).toBeVisible()
@@ -117,7 +101,6 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   expect(await layout_faults(page, '.headline')).toEqual([])
   await shot_checked(page, 'ipad-open.png')
 
-  // A press on the canvas folds it, back the way it came, and it takes no touch while it goes.
   const going = page.evaluate(() => new Promise<[boolean, number]>((resolve) => {
     const row = document.querySelector<HTMLElement>('.headline')!
     const seen = () => resolve([row.inert, row.getAnimations().length])
@@ -131,7 +114,6 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   await folded(page)
   expect(await page.locator('.headline').evaluate((row) => row.inert)).toBe(false)
 
-  // The board's home opened from it, and the list of boards, leave it open; Escape folds it.
   await strip_open(page)
   await pages(page).click()
   await expect(page.locator('.board-home')).toBeVisible()
@@ -148,7 +130,6 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   await folded(page)
   await expect(strip_menu(page)).toBeFocused()
 
-  // The project's name opens its page; back on the board, the row is folded again.
   await strip_open(page)
   await project.click()
   await expect(page).toHaveURL(new RegExp(`/\\?at=project-${coffee}$`))
@@ -157,7 +138,6 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   await expect(canvas(page)).toBeVisible()
   await folded(page)
 
-  // Home goes Home, from the strip open and folded alike.
   await strip_open(page)
   await home(page).click()
   await expect(page).toHaveURL(/\/$/)
@@ -169,7 +149,6 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
 
-  // A board in no project: Home, then its name.
   await page.goto(`http://127.0.0.1:${port}/s/${loose}`)
   await strip_open(page)
   await expect(page.locator('.title__project')).toHaveCount(0)
@@ -188,7 +167,6 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   await page.goto(`http://127.0.0.1:${port}/s/${long}`)
   await expect(canvas(page)).toBeVisible()
   await folded(page)
-  // Folded, Menu and Home are one stone as tall as Chat's, as wide as its two.
   const menu = await box(page, '.title')
   const chat = await box(page, '.chat-toggle__button')
   expect(menu.height).toBe(chat.height)
@@ -198,7 +176,6 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   await page.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
   await strip_open(page)
 
-  // The board's name gives way first; the project's stays as far as it fits.
   const shown = await page.locator('.title__project').evaluate((one) => one.clientWidth)
   expect(shown).toBeGreaterThan(80)
   const cut = await page
@@ -206,8 +183,6 @@ test('on a phone with the chat open, long names give way and nothing runs into a
     .evaluate((one) => one.scrollWidth > one.clientWidth)
   expect(cut).toBe(true)
 
-  // The row stays clear of Chat, and nothing in it overlaps or runs out of it.
-  // The pen has no pages stone in the slot; a drawing's views stand there when it has some.
   const row = await box(page, '.title')
   const slot = await page.locator('.headline__slot').boundingBox()
   const corner = await box(page, '.corner')

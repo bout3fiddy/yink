@@ -1,8 +1,3 @@
-// One shared to-do store on the host: kept in memory and persisted atomically to a single
-// bounded file (`todos.state`) on change, modeled on FollowStore. Loaded lazily on first use
-// so startup does no extra I/O when `todos` is off, and a damaged file is kept for
-// inspection instead of being replaced.
-
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_name_saved } from '../shared/board_session'
 import { unplain_pattern } from '../shared/multiplayer'
@@ -102,7 +97,6 @@ type StateRead = {
 
 function state_read(disk: Disk): StateRead {
   assert(typeof disk.read === 'function', 'todos reads through the board disk')
-  // A transient read failure must never become an empty file on the next edit.
   const bytes = disk.read(file_name)
   if (bytes === null) return { state: todos_empty(), recovered: false, present: false }
   if (bytes.byteLength > todos_state_bytes_max) {
@@ -183,7 +177,6 @@ export class TodoStore {
     try {
       this.disk.write_atomic(file_name, bytes)
     } catch (error) {
-      // A rename might already have succeeded. Consult the file before any further edit.
       this.state = null
       this.saved_once = false
       throw error

@@ -1,18 +1,10 @@
-// A chat message as it is read: paragraphs, headings, lists, quotes and code, and the
-// technical names within the words. Pure and bounded, so every rule is checked without a
-// browser. Nothing here becomes HTML: the result is data that React renders as text. Markup
-// that is not recognised, unclosed or unsafe stays the text it was, so no word is lost.
-
 import { assert } from '../shared/assert'
 import { place_link_comment, place_link_source, type ShapeComment } from '../shared/shape_comments'
 import { reference_test } from './chat_reference'
 import { table_cells, table_end, table_starts, type Align } from './chat_table_cells'
 
-// No valid message is longer (16 KiB of UTF-8, at most as many UTF-16 units). Longer text is
-// shown as written, unparsed, rather than parsed at a cost nobody planned for.
 export const markup_length_max = 16_384
 
-// A closing mark is looked for this far ahead, so a run of unclosed marks costs linear work.
 const inline_span_length_max = 1024
 const list_depth_max = 3
 const link_href_length_max = 2048
@@ -20,7 +12,6 @@ const reference_length_max = 256
 const reference_pieces_max = 48
 const language_length_max = 32
 
-// A lead states the answer before the detail. A long first paragraph stays at body size.
 const lead_length_max = 320
 
 export type Leaf =
@@ -60,7 +51,6 @@ export type Block =
       readonly align: readonly Align[]
     }
 
-// A cell's words, and how many characters of them are read.
 export type Cell = { readonly content: readonly Inline[]; readonly length: number }
 
 assert(inline_span_length_max < markup_length_max, 'a span is shorter than a message')
@@ -74,7 +64,6 @@ const quote_pattern = /^ {0,3}> ?(.*)$/
 const list_pattern = /^( *)([-*+•]|\d{1,3}[.)])[ \t]+(\S.*)$/
 const language_pattern = /^[a-z0-9][a-z0-9+#.-]*$/
 
-// The blocks of a message, in order. Blank lines separate blocks and are not kept.
 export function markup_blocks(text: string): Block[] {
   if (text.length > markup_length_max) {
     return [{ kind: 'paragraph', lead: false, content: [{ kind: 'text', text }] }]
@@ -136,7 +125,6 @@ function block_next(lines: readonly string[], start: number, out: Block[]): numb
   return paragraph_collect(lines, start, out)
 }
 
-// Whether a line opens a block of its own, and so ends a paragraph or list item above it.
 function block_opens(line: string): boolean {
   return (
     fence_open_pattern.test(line) ||
@@ -147,7 +135,6 @@ function block_opens(line: string): boolean {
   )
 }
 
-// A fenced block runs to its closing fence or, in a cut-off message, to the end.
 function code_fenced(
   lines: readonly string[],
   start: number,
@@ -200,9 +187,6 @@ function quote_collect(lines: readonly string[], start: number, out: Block[]): n
 
 type ItemDraft = { marker: string; depth: number; lines: string[] }
 
-// Consecutive items of one kind of list. A blank line between items keeps the list; an
-// indented line under an item continues its words. An unindented line ends the list, as it
-// does in plain text.
 function list_collect(lines: readonly string[], start: number, out: Block[]): number {
   const ordered = list_ordered(lines[start] ?? '')
   assert(ordered !== null, 'a list starts with an item')
@@ -258,7 +242,6 @@ function list_ordered(line: string): boolean | null {
   return /\d/.test(match[2] ?? '')
 }
 
-// A table too wide to read as one keeps its lines as written, like code with no language.
 function table_collect(lines: readonly string[], start: number, out: Block[]): number {
   const end = table_end(lines, start)
   const source = lines.slice(start, end)
@@ -321,8 +304,6 @@ function inline_text(content: readonly Inline[]): string {
     .join('')
 }
 
-// A line's words without its marks, for a line that is typed out plainly: a step's code and
-// names read as words there, and as code once the steps are opened.
 export function inline_words(text: string): string {
   return inline_text(inline_parse(text))
 }
@@ -335,8 +316,6 @@ type ParseFlags = {
 
 const parse_all: ParseFlags = { strong: true, emphasis: true, links: true }
 
-// The words of a paragraph: strong and emphasised runs (nesting once between them), and within
-// and around them, code, formatted links and references.
 export function inline_parse(text: string): Inline[] {
   return inline_parse_flags(text, parse_all)
 }
@@ -411,8 +390,6 @@ type Span = {
 const word_char = /[\p{L}\p{N}_]/u
 const space_char = /\s/
 
-// `***strong emphasis***`, `**strong**` or `*emphasis*`, opened before a word or mark and
-// closed after one, as in Markdown. `2*3*4` and `a * b` stay text.
 function emphasis_at(text: string, index: number, flags: ParseFlags): Span | null {
   const before = text[index - 1]
 
@@ -486,8 +463,6 @@ function emphasis_closes(text: string, at: number, mark: '*' | '**' | '***'): bo
 
   if (!space_char.test(prev) && prev !== '*') return true
 
-  // Allow `**` to close after an inner `*` (`**a *b***`), and `*` to close after an inner `**`
-  // (`*a **b***`), while never matching inside a run of 4+ stars.
   if (mark === '**' && prev === '*') {
     const before = text[at - 2] ?? ' '
     return before !== '*' && !space_char.test(before)
@@ -501,7 +476,6 @@ function emphasis_closes(text: string, at: number, mark: '*' | '**' | '***'): bo
   return false
 }
 
-// Code, links and references in a run of words, everything else as text.
 export function leaf_parse(text: string): Leaf[] {
   return leaf_parse_flags(text, parse_all)
 }
@@ -549,7 +523,6 @@ function leaf_at(text: string, index: number, flags: ParseFlags): Found | null {
 
   if (char === '[') return link_at(text, index, flags)
 
-  // An image is never fetched: `![words](url)` is a link a person may choose to open.
   if (char === '!' && text[index + 1] === '[') {
     const found = link_at(text, index + 1, flags)
 
@@ -575,7 +548,6 @@ function leaf_at(text: string, index: number, flags: ParseFlags): Found | null {
   return null
 }
 
-// `code` between equal runs of backticks. A path or name in backticks is a reference.
 function code_span_at(text: string, index: number): Found | null {
   backticks_pattern.lastIndex = index
   const run = backticks_pattern.exec(text)?.[0] ?? ''
@@ -605,8 +577,6 @@ function code_span_at(text: string, index: number): Found | null {
   return null
 }
 
-// `[words](url)`. A link to a file or a place in one, which a browser cannot open, shows its
-// words, a path as a reference. Any other unsafe address leaves the whole of it as it was.
 function link_at(text: string, index: number, flags: ParseFlags): Found | null {
   const place = place_at(text, index)
 
@@ -628,7 +598,6 @@ function link_at(text: string, index: number, flags: ParseFlags): Found | null {
 
   const raw = (match[1] ?? '').trim()
 
-  // Words or, with none, the address itself: a link is never empty.
   if (raw === '') return { leaf: { kind: 'link', text: href, href }, end }
 
   const children = inline_parse_flags(raw, {
@@ -647,8 +616,6 @@ function link_at(text: string, index: number, flags: ParseFlags): Found | null {
 
 const place_link_pattern = new RegExp(place_link_source, 'uy')
 
-// `[words](shape:a shape:b)`: words an agent links to shapes on the canvas, pressed to go there
-// (`shape_comments.ts`). A link that names no place well stays as it was written.
 function place_at(text: string, index: number): Found | null {
   place_link_pattern.lastIndex = index
   const match = place_link_pattern.exec(text)
@@ -661,16 +628,12 @@ function place_at(text: string, index: number): Found | null {
 
 const place_suffix_pattern = /(?::\d{1,9}(?:[:-]\d{1,9})?|#[\w-]{1,64})$/
 
-// A file, a directory or a line in one: `src/a.ts`, `a.ts:42`, `/Users/a/b.md#L3`,
-// `file:///Users/a/b.md`.
 function place_test(address: string): boolean {
   if (/^file:\/\/\/\S/i.test(address)) return true
 
   return reference_test(address.replace(place_suffix_pattern, ''))
 }
 
-// The words of a link to a place: in backticks, code or a reference as they would be alone;
-// a path, a reference; with none, the place itself.
 function place_words(words: string, address: string): Leaf {
   let shown = words.trim()
 
@@ -687,7 +650,6 @@ function place_words(words: string, address: string): Leaf {
   return { kind: reference_test(shown) || shown === address ? 'reference' : 'text', text: shown }
 }
 
-// A bare web address, without the punctuation that ends the sentence around it.
 function url_at(text: string, index: number): Found | null {
   url_pattern.lastIndex = index
   const match = url_pattern.exec(text)
@@ -721,8 +683,6 @@ function count_of(text: string, char: string): number {
 
 const link_protocols: ReadonlySet<string> = new Set(['http:', 'https:', 'mailto:'])
 
-// The address a link may open: an absolute web or mail address, as the browser would read it,
-// or nothing. Scripts, data, files, relative paths and credentials in the address are refused.
 export function link_href(raw: string): string | null {
   if (raw.length === 0 || raw.length > link_href_length_max) return null
 
@@ -746,18 +706,10 @@ export function link_href(raw: string): string | null {
   return url.href
 }
 
-// A path's last part longer than this is cut too, so the end kept whole never fills a narrow
-// thread by itself.
 const address_end_length_max = 24
 
-// A web address as a link shows it, in two parts: where the thread is too narrow for both,
-// the start gives way, cut with an ellipsis, and the end is kept.
 export type AddressShown = { readonly start: string; readonly end: string }
 
-// A link whose words are its own web address shows its host and path as written, without
-// the scheme, query or fragment, split where the path's last part begins: the middle of a
-// long address gives way, and the host and the end, which tell links apart, stay. A link
-// with its own words, or to mail, shows those: null.
 export function address_shown(link: { text: string; href: string }): AddressShown | null {
   assert(link.href.length > 0, 'a link has an address')
 
@@ -772,8 +724,6 @@ export function address_shown(link: { text: string; href: string }): AddressShow
   return shown.start === '' ? { start: shown.end, end: '' } : shown
 }
 
-// The words of a person's own message: technical names stand out; nothing else is read as
-// markup, because the person typed exactly what they meant.
 export function slip_leaves(text: string): Leaf[] {
   if (text.length > markup_length_max) return [{ kind: 'text', text }]
 
@@ -802,7 +752,6 @@ function text_push(out: Leaf[], text: string): void {
 
 const word_pattern = /\S+/g
 
-// Words that name files, directories, keys or code become references; all else stays text.
 function words_push(out: Leaf[], text: string): void {
   let last = 0
 
@@ -821,7 +770,6 @@ function words_push(out: Leaf[], text: string): void {
   text_push(out, text.slice(last))
 }
 
-// The part of a word that is a reference, without the punctuation of the sentence around it.
 function reference_core(word: string): { start: number; end: number } | null {
   if (word.length > reference_length_max + 4) return null
 
@@ -848,9 +796,6 @@ function reference_core(word: string): { start: number; end: number } | null {
   return { start, end }
 }
 
-// Where a long reference may break at a narrow width: after a slash, dot, underscore, dash
-// or colon, and between the humps of a camelCase name. Shown as <wbr>: nothing is added to the
-// text, so it copies exactly as written.
 export function reference_pieces(text: string): string[] {
   const pieces: string[] = []
   let start = 0

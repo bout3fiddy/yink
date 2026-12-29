@@ -1,11 +1,3 @@
-// Canvas.tla AckedKept on a real disk, and what it costs a person. A pen pushes 30 times a
-// second for 10 s on a board of 5,000 shapes while the Mac's stage watches; then the board
-// stops as a crash would, with no save on the way down, and opens again.
-//
-// The board has one thread, so a push waits behind the pushes and timers before it. Their
-// work is timed for real and laid on the pushes' schedule, on the board's virtual clock: the
-// run takes the board's own work, not 10 s. The spread is printed on every run. Run this file
-// on the same machine before and after a change to the board to compare, no browser needed.
 import { afterAll, expect, test } from 'bun:test'
 import * as sync_core from '@tldraw/sync-core'
 import type { WebSocketMinimal } from '@tldraw/sync-core'
@@ -24,32 +16,14 @@ import type { BoardFile } from './board_file'
 import { disk_open, envelope_encode } from './storage'
 
 const shapes_count = 5_000
-// Pages push about once a second today: none shares presence (no user is set), so the
-// library runs solo. 30 a second is its rate once one does, the most a pen ever pushes.
 const pushes_per_second = 30
 const pushes_count = pushes_per_second * 10
-// A stroke a second: a new shape, then 29 pushes as it grows.
 const stroke_pushes = 30
-// Even when the disk takes most of a frame, keep the ordinary work outside COMMIT
-// within 1 ms (3% of the board's thread at 30 pushes a second).
 const push_work_ms_p50_max = 1
-// A push's wait, from reaching the board to its answer, 99 times in 100. Ink shows on the
-// pen before it is pushed and the pen never waits for an answer, so the wait is what a
-// stroke gains on its way to the Mac's stage and every other page. The library already holds
-// what it sends for up to a frame at 60 Hz (16.7 ms); half of that, one frame at 120 Hz,
-// stays within the jitter of the network a stroke crosses, and at 30 pushes a second leaves
-// the board's thread three quarters free even if every push took that long.
 const push_wait_ms_p99_max = 8
-// The longest wait: a push behind the copy of the whole room kept for 1.13.0, made once in
-// 5 s while a pen draws. Before this stage that save held a push 19.5 ms on the swarm's
-// machine; made from the board file it also reads every row. Three frames at 60 Hz keeps it
-// one hitch in a moving stroke, well short of the tenth of a second a pause shows from.
 const push_wait_ms_max = 50
-// The compatibility copy syncs the file, directory and stamp and may checkpoint.
-// Keep its original three-sync budget. Charge every NORMAL commit in full.
 const copy_write_ms_max = 3 * push_wait_ms_p99_max / 2
 const runs_max = 5
-// The library sends the answers it held one frame later.
 const answers_held_ms = 17
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-push-'))
@@ -68,7 +42,6 @@ function shape(id: string, w: number): TLRecord {
   } as unknown as TLRecord
 }
 
-// A board as an earlier release left it, through the names every test seeds by.
 function board_seed(): string {
   const directory = fs.mkdtempSync(path.join(root, 'run-'))
   const disk = disk_open(directory)
@@ -86,7 +59,6 @@ function board_seed(): string {
   return directory
 }
 
-// A page's end of the board's socket. It keeps how the board answered each push.
 function page_socket(answers: string[]): WebSocketMinimal {
   return {
     readyState: 1,
@@ -104,7 +76,6 @@ function page_socket(answers: string[]): WebSocketMinimal {
 function page_connect(board: Board, id: string, role: Role, socket: WebSocketMinimal): void {
   expect(board.session_open(id, role, socket)).toBe(true)
   const schema = createTLSchema().serialize()
-  // The library's own version, as the page sends it. It is left out of the published types.
   const library = sync_core as unknown as { getTlsyncProtocolVersion(): number }
   const protocolVersion = library.getTlsyncProtocolVersion()
   const connect = { type: 'connect', connectRequestId: id, lastServerClock: 0, protocolVersion }
@@ -119,9 +90,6 @@ function push(index: number): string {
   return JSON.stringify({ type: 'push', clientClock: index + 1, diff: { [id]: op } })
 }
 
-// Linux counts the nanoseconds this thread was runnable but waiting for a CPU.
-// Elsewhere we can only see if the process was preempted during this very interval.
-// A sample taken just before or after it can miss the preemption entirely.
 const schedstat = '/proc/thread-self/schedstat'
 const has_schedstat = fs.existsSync(schedstat)
 
@@ -137,13 +105,8 @@ function start() {
 function elapsed(since: ReturnType<typeof start>) {
   const wall_ms = performance.now() - since.wall_ms
   const delta = scheduler() - since.counter
-  // Process CPU includes other threads. The board can spend at most the wall interval
-  // on this thread. Count even the CPU used during the write.
   const { user, system } = process.cpuUsage(since.cpu)
   const cpu_ms = Math.min(wall_ms, (user + system) / 1000)
-  // A process switch could involve a different thread. Only on a switch, allow
-  // at most one frame of this interval's wall time beyond CPU. A sleep or blocked
-  // write can overlap a switch too. The raw median and CPU bounds get no allowance.
   const allowance_ms = delta > 0 ? Math.min(push_wait_ms_p99_max, wall_ms - cpu_ms) : 0
   const waiting_ms = has_schedstat ? delta : allowance_ms
   return { wall_ms, board_ms: Math.max(0, wall_ms - waiting_ms), cpu_ms }
@@ -164,15 +127,11 @@ type Turn = {
   copy?: Duration
 }
 
-// Replay the same turns on one thread. A push waits behind every earlier push and timer.
-// Cap the copy write after removing its CPU queue time so no delay is subtracted twice.
 function schedule(turns: Turn[], clock: 'wall_ms' | 'board_ms' | 'cpu_ms') {
   let free_ms = 0
   const waits_ms: number[] = []
   for (const { at_ms, kind, spent, copy } of turns) {
     const excess_ms = Math.max(0, (copy?.board_ms ?? 0) - copy_write_ms_max)
-    // The fallback can attribute a switch elsewhere in the timer to the copy.
-    // Never deduct any CPU when combining the two adjustments.
     const adjusted_ms = Math.max(spent.cpu_ms, spent.board_ms - excess_ms)
     const cost_ms = clock === 'board_ms' ? adjusted_ms : spent[clock]
     free_ms = Math.max(free_ms, at_ms) + cost_ms
@@ -198,7 +157,7 @@ async function pushes_run() {
     page_connect(board, 'stage', 'stage', page_socket([]))
     const db = file!['db']!
     expect(db.prepare('PRAGMA journal_mode').get()?.journal_mode).toBe('wal')
-    expect(db.prepare('PRAGMA synchronous').get()?.synchronous).toBe(2) // FULL
+    expect(db.prepare('PRAGMA synchronous').get()?.synchronous).toBe(2)
     const exec = db.exec.bind(db)
     const commits: Duration[] = []
     db.exec = (sql) => sql === 'COMMIT' ? measure(commits, () => exec(sql)) : exec(sql)
@@ -227,15 +186,12 @@ async function pushes_run() {
       timers_run(at_ms)
       const since = start()
       board.session_message('pen', pen, push(index))
-      // Include sync-core's queued notification. Check the answer before the event loop.
       await Promise.resolve()
       const spent = elapsed(since)
       expect(commits.length).toBe(index + 1)
       expect(answers.length).toBe(index + 1)
       work_ms.push(spent.wall_ms - commits[index]!.wall_ms)
       turns.push({ at_ms, kind: 'push', spent })
-      // This drain uses a real setImmediate. Time that turn separately. A short
-      // Atomics.wait before the push never visits the event loop or sees its delays.
       const before = performance.now()
       await microtasks_drain()
       wake_ms.push(performance.now() - before)
@@ -274,7 +230,6 @@ function spread(samples: number[]) {
 
 type Run = Awaited<ReturnType<typeof pushes_run>>
 
-// Each figure beside its bound.
 function figures(run: Run): [number, number][] {
   const copy_ms = run.copies[0]!.wall_ms
   const commits = spread(run.commits.map(commit => commit.wall_ms))
@@ -306,8 +261,6 @@ function figures(run: Run): [number, number][] {
   ]
 }
 
-// Other work on the machine can hold a run up, never speed it up: after a miss, measure again.
-// A board that is too slow misses its bound every time.
 test('a pen pushing 30 times a second on 5,000 shapes waits within the bound', async () => {
   let measured = figures(await pushed())
   const is_missed = () => measured.some(([ms, ms_max]) => ms > ms_max)

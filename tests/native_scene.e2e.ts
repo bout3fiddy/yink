@@ -1,13 +1,3 @@
-// One native scene in a real browser and editor: the stock tldraw 4.2.3 editor on two pages,
-// synced to a disposable pinned `TLSocketRoom` (`tests/fixtures/native-scene/server.ts`). The
-// iPad page edits; the Mac page is a read-only session refused at the server. An agent writes
-// native records through the room's `updateStore`. Nothing here touches the product board.
-//
-// The user acts only through pointer and keyboard. The pages' editors are read to map shapes to
-// the screen and to observe what they render; the room's own records are the verdict.
-//
-// Run: npx playwright test tests/native_scene.e2e.ts
-
 import { expect, test, type Page } from './journey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
@@ -113,7 +103,6 @@ async function scene_open(page: Page, role: 'ipad' | 'mac'): Promise<void> {
   await page.waitForFunction(() => 'native_scene_editor' in window)
 }
 
-// The shape's centre in the page's viewport, which is the window: the editor fills it.
 async function shape_center(page: Page, id: string): Promise<Point> {
   return await page.evaluate((shape_id) => {
     const editor = (window as unknown as { native_scene_editor: EditorView }).native_scene_editor
@@ -125,7 +114,6 @@ async function shape_center(page: Page, id: string): Promise<Point> {
   }, id)
 }
 
-// Painted order, back to front, from the shapes' rendered stacking in the DOM.
 async function painted_order(page: Page): Promise<string[]> {
   return await page.locator('.tl-shape[data-shape-type="geo"]').evaluateAll((elements) =>
     elements
@@ -155,8 +143,6 @@ type EditorView = {
   store: { put(records: unknown[]): void }
 }
 
-// A gesture can push more than once: a new rectangle appears, then takes its final size. The
-// page's pushes have all landed when the room's shapes equal the editor's, field for field.
 async function room_matches(page: Page): Promise<boolean> {
   const editor_shapes = await page.evaluate(() => {
     const editor = (window as unknown as { native_scene_editor: EditorView }).native_scene_editor
@@ -208,7 +194,6 @@ test('the iPad moves and undoes an agent shape in place; the stage only watches'
     await expect.poll(async () => (await editor_shape(ipad, agent_id))?.x).toBe(300)
     await expect.poll(async () => (await editor_shape(mac, agent_id))?.x).toBe(300)
 
-    // The user drags the agent's shape: the same record moves, nothing is copied.
     await drag(ipad, await shape_center(ipad, agent_id), { x: 200, y: 0 })
     await expect.poll(async () => (await shape(agent_id))?.x).toBe(500)
     expect(await shapes_count()).toBe(1)
@@ -220,8 +205,6 @@ test('the iPad moves and undoes an agent shape in place; the stage only watches'
     await ipad.keyboard.press('ControlOrMeta+Shift+z')
     await expect.poll(async () => (await shape(agent_id))?.x).toBe(500)
 
-    // The agent recolours the shape after the user's move; the user's undo then restores the
-    // whole record it remembers, reverting the agent's colour along with the move.
     const moved = (await shape(agent_id))!
     await agent_write({ put: [{ ...moved, props: { ...moved.props, color: 'blue' } }] })
     await expect.poll(async () => (await editor_shape(ipad, agent_id))?.props.color).toBe('blue')
@@ -229,7 +212,6 @@ test('the iPad moves and undoes an agent shape in place; the stage only watches'
     await expect.poll(async () => (await shape(agent_id))?.x).toBe(300)
     expect((await shape(agent_id))!.props.color).toBe('red')
 
-    // The stage cannot move it by pointer, nor by writing to its own store.
     await expect.poll(() => room_matches(ipad)).toBe(true)
     const clock_before = (await records()).document_clock
     await drag(mac, await shape_center(mac, agent_id), { x: -150, y: 80 })
@@ -256,7 +238,6 @@ test('stacking is per object, in either order, whoever reorders', async ({ brows
     await agent_write({ put: [agent_box('red', 'a2')] })
     await expect.poll(async () => (await editor_shape(ipad, agent_id))?.x).toBe(300)
 
-    // The user draws a rectangle across the agent's with the geo tool: new shapes go on top.
     await ipad.keyboard.press('r')
     const corner = await shape_center(ipad, agent_id)
     await drag(ipad, { x: corner.x - 60, y: corner.y - 40 }, { x: 220, y: 150 })
@@ -268,7 +249,6 @@ test('stacking is per object, in either order, whoever reorders', async ({ brows
     await expect.poll(() => painted_order(mac)).toEqual([agent_id, user.id])
     await expect.poll(() => painted_order(ipad)).toEqual([agent_id, user.id])
 
-    // The agent brings its shape forward through the room; only its record changes.
     const user_clock = (await records()).documents.find(
       (d) => d.state.id === user.id,
     )!.changed_clock
@@ -280,7 +260,6 @@ test('stacking is per object, in either order, whoever reorders', async ({ brows
     const after = (await records()).documents.find((d) => d.state.id === user.id)!
     expect(after.changed_clock).toBe(user_clock)
 
-    // The user brings theirs back to the front with the editor's own shortcut.
     await ipad.mouse.click(corner.x + 140, corner.y + 95)
     await expect.poll(() => selected(ipad)).toEqual([user.id])
     await ipad.keyboard.press(']')

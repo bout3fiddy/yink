@@ -1,5 +1,3 @@
-// The tally of how meetings end: kept across restarts, and never in a meeting's way.
-
 import { time_real } from '../shared/time'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -51,7 +49,6 @@ test('a tally that cannot be read begins again; one that cannot be written is sa
   expect(said[0]).toStartWith('direct: the tally was not kept')
 })
 
-// A page's offer that names one place, of the kind asked for.
 async function offer(place: string) {
   const peer = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void peer.close())
@@ -80,10 +77,8 @@ test('a meeting that never opens is counted once, by why; stopping counts none',
   const local = 'http://127.0.0.1:1'
   const origin = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
 
-  // Seen from outside at an address nothing answers at: found, and no way between.
   const outside = '1 1 udp 1694498815 192.0.2.7 50000 typ srflx raddr 0.0.0.0 rport 0'
   expect(await peers.meet(device, local, origin, await offer(outside))).not.toBeNull()
-  // Only its own address, which no one outside saw: nothing but web pages gets out.
   const inside = '1 1 udp 2122260223 192.0.2.8 50000 typ host'
   expect(await peers.meet(device, local, origin, await offer(inside))).not.toBeNull()
   expect(ended).toEqual([])
@@ -92,7 +87,6 @@ test('a meeting that never opens is counted once, by why; stopping counts none',
   peers.sweep()
   peers.sweep()
   expect(ended).toEqual(['no_way_between', 'web_only'])
-  // Each says where either side was, by kind alone: never an address.
   const unopened = said.filter((line) => line.startsWith('direct: a meeting did not open'))
   const mac = 'mac h\\d+ s\\d+ o\\d+ v6 \\d+'
   const head = 'direct: a meeting did not open \\('
@@ -121,13 +115,11 @@ test('what a page saw of a meeting is kept when it is counts, and only then', ()
   const counts = 'mine hnm=1 sv6=1; theirs 12; pairs 9 fail; sent 40 got 0 heard 0; online 1'
 
   peers.saw(device, counts)
-  // An address, a word of another shape, too long, or no words: none is kept.
   for (const other of ['mine hv4=1 at 192.168.1.4', 'mine <b>', 'a'.repeat(121), '', 7, null]) {
     peers.saw(device, other)
   }
   expect(told).toEqual([{ device, what: 'saw', why: counts }])
 
-  // Said after the lines have stopped: nothing is kept.
   void peers.stop()
   peers.saw(device, counts)
   expect(told).toHaveLength(1)
@@ -164,7 +156,6 @@ test('the first retained failure dates recovery, including retries and handshake
   expect(peers.history(device, [next, first], up)).toBe(true)
   expect(events.at(-1)).toMatchObject({ failures: 2, recovery_ms: 24200, attempt: up })
   expect(events[0]?.attempt).toEqual(next)
-  // A line opened with none failed before it recovers from nothing.
   expect(peers.history(device, [], up)).toBe(true)
   expect(events.at(-1)).toEqual({ device, what: 'device', attempt: up })
 })

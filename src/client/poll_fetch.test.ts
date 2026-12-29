@@ -9,8 +9,6 @@ import { poll_fetch, Polls } from './poll_fetch'
 import { chat_fetch } from './chat_delivery'
 import { todos_read } from './todos_data'
 
-// Follow changes the address before React has unloaded the old canvas. Leave
-// the component alive and stall each plain request after its headers arrive.
 const board_reads = {
   status: linked_read,
   multiplayer: multiplayer_chat,
@@ -168,7 +166,6 @@ test('a waking page releases its stalled feature read before taking another slot
   }
 })
 
-// The sheet and reply both ask for the conversation. Either may leave first.
 test('one stalled chat read for two views and immediate cancellation for each', async () => {
   const before = globalThis.fetch
   const calls: AbortSignal[] = []
@@ -205,8 +202,6 @@ test('one stalled chat read for two views and immediate cancellation for each', 
   }
 })
 
-// Home asks for these before it has versions for the held connection. On a
-// stalled HTTP network the third used to take the last free slot in each window.
 test('Home shares two slots for initial Follow, identity, to-do and chat reads', async () => {
   const before = globalThis.fetch
   const address = Object.getOwnPropertyDescriptor(globalThis, 'location')

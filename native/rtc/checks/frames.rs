@@ -1,4 +1,3 @@
-//! Offline driver for tests/rtc_frames.ts. No peer, filesystem, credentials or runtime.
 #![forbid(unsafe_code)]
 #[path = "../src/state.rs"]
 pub mod state;
@@ -86,7 +85,6 @@ mod tests {
                     if allowed {
                         assert_eq!(actual.unwrap().1.len(), size);
                     } else {
-                        // Reject on the header alone before reading or allocating a body.
                         assert_eq!(actual.unwrap_err().kind(), io::ErrorKind::InvalidData);
                     }
                 }

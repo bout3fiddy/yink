@@ -1,6 +1,3 @@
-// Drives the real patched TLSyncClient and Board through tests/sync_gate.ts so the journey's
-// WebSocket fault controller is verified before a browser run.
-
 import { expect, test } from 'bun:test'
 import * as sync from '@tldraw/sync-core'
 import { atom, createTLSchema, createTLStore, type TLRecord, type TLStore } from 'tldraw'
@@ -144,7 +141,6 @@ test('sync_gate drops commit answers, holds offline, and tracks reconnect replay
     expect(gate.state.acks_passed).toBe(1)
     expect(pen2.store.get(contested.id)).toEqual(contested)
 
-    // Drop answers while pen1 draws, extends and creates a shape it will later undo.
     gate.drop_answers()
     const seg_a = sketch_stroke('shape:stroke', 80, 120, [[0, 0], [20, 10]])
     const seg_b = sketch_stroke('shape:stroke', 80, 120, [[0, 0], [20, 10], [40, 20]])
@@ -161,7 +157,6 @@ test('sync_gate drops commit answers, holds offline, and tracks reconnect replay
     expect(gate.state.acks_dropped).toBe(3)
     expect(pen2.store.get(undo.id)).toEqual(undo)
 
-    // Offline: pen1 undoes `undo`, extends the stroke, and moves `contested`.
     await gate.offline()
     pen1.connect()
     await advance(time, 50)
@@ -170,7 +165,6 @@ test('sync_gate drops commit answers, holds offline, and tracks reconnect replay
     pen1.store.remove([undo.id])
     pen1.store.put([seg_c, sketch_square('shape:contested', 300)])
 
-    // Meanwhile pen2 moves `committed`, adds `peer`, and moves `contested`.
     const peer_committed = sketch_square('shape:committed', 400)
     const peer_added = sketch_square('shape:peer', 500)
     pen2.store.put([peer_committed, peer_added, sketch_square('shape:contested', 200)])
@@ -196,7 +190,6 @@ test('sync_gate drops commit answers, holds offline, and tracks reconnect replay
     expect(pen1.store.get(committed.id)).toEqual(peer_committed)
     expect(pen2.store.get(seg_c.id)).toEqual(seg_c)
     expect(pen2.store.get(undo.id)).toBeUndefined()
-    // `/api/drawing.json` returns `record_plain`, while the browser store keeps packed paths.
     const plain = record_plain(on_mac.get(seg_c.id)!) as unknown as {
       props: { segments: unknown[] }
     }

@@ -1,8 +1,3 @@
-// The questions at the end of an agent's answer, a line each with a thumb up and a thumb down at
-// its end; a question with choices has its words to press in place of the thumbs. One question
-// alone is sent as it is pressed. Of several, each is pressed, and pressed again to take it
-// back, until Send, or Yes to all. Answered, each shows what it was told, and when.
-
 import { useState } from 'react'
 import { assert } from '../shared/assert'
 import {
@@ -20,7 +15,6 @@ export type YesSend = (open: YesOpen, picks: YesPicks) => Promise<AsideOutcome>
 
 type WaitingProps = { session: string; open: YesOpen; send: YesSend }
 
-// Those that wait on the person.
 export function YesWaiting({ session, open, send }: WaitingProps) {
   const { asks } = open
   const held = use_yes_held(session, open)
@@ -29,7 +23,6 @@ export function YesWaiting({ session, open, send }: WaitingProps) {
     assert(yes_picks_some(picks), 'an answer sent answers something')
     sending_set(picks)
 
-    // Refused, nothing was sent: what was pressed is there to send again.
     await send(open, picks)
     sending_set(null)
   }
@@ -135,8 +128,6 @@ function NoThumb({ text, on, press }: ThumbProps) {
   )
 }
 
-// Those already answered, or let go: what each was told, or with nothing told the question
-// alone. `when` says when they were answered.
 type ToldProps = { asks: readonly YesAsk[]; picks: YesPicks | null; when: string | null }
 
 export function YesTold({ asks, picks, when }: ToldProps) {

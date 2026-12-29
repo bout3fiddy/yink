@@ -1,8 +1,3 @@
-// For tests: the page's end of a line (direct_line.ts) joined in memory to the computer's side
-// of the same frames (server/relay_client_core.ts), with a board behind it that a test
-// scripts. A message crosses after the code that sent it has gone on, in the order sent, as on
-// a channel; a test can hold the computer's back, cut the line, or count what crossed.
-
 import { PartsJoiner, line_pong, line_word, parts_cut } from '../shared/line_parts'
 import type { Header } from '../shared/relay_frames'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
@@ -31,8 +26,6 @@ export class LineFixture {
   readonly dropped: string[] = []
   readonly state = { holding: false, cut: false, to_computer: 0, to_page: 0 }
   readonly line: PageLine
-  // What the board does with a request once its body is whole, and with a live connection
-  // asked for: a test replaces either.
   readonly board = {
     answer: (one: Seen): void => {
       const said = new TextEncoder().encode(one.path)
@@ -42,10 +35,8 @@ export class LineFixture {
   }
   private readonly from_page = new PartsJoiner()
   private readonly held: Uint8Array[] = []
-  // What is crossing, either way, in the order it was sent.
   private readonly crossing: (() => void)[] = []
   private draining = false
-  // Answers still being sent, a piece at a time as the page gives room.
   private readonly sending = new Map<number, Sending>()
 
   constructor(now_ms: () => number = () => 0, unread_ms?: number) {
@@ -145,14 +136,12 @@ export class LineFixture {
     }
   }
 
-  // The board answers a request.
   respond = (id: number, status: number, headers: [string, string][], body: Uint8Array) => {
     this.act(this.computer.local_head(id, status, headers))
     this.sending.set(id, { bytes: body, at: 0, sent: 0 })
     this.pump(id)
   }
 
-  // How many pieces of an answer have been sent so far.
   pieces_sent = (id: number): number | null => {
     return this.sending.get(id)?.sent ?? null
   }
@@ -170,9 +159,6 @@ export class LineFixture {
     this.act(this.computer.local_failed(id))
   }
 
-  // Each of these is its own function, so a test may take them apart from the fixture.
-
-  // What the computer sends is held back until let go.
   hold = (): void => {
     this.state.holding = true
   }
@@ -182,7 +168,6 @@ export class LineFixture {
     for (const part of this.held.splice(0)) this.cross(() => this.line.heard(part))
   }
 
-  // The channel closes under both.
   cut = (): void => {
     this.state.cut = true
     this.act(this.computer.handshake_closed())

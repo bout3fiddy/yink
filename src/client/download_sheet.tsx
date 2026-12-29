@@ -38,7 +38,6 @@ export function Downloads({ editor, session }: { editor: Editor; session: string
         if (editor.getCurrentToolId() !== 'select' && !contact_for_drawings(editor, type)) return
         const shape = at(contact)
         if (!shape) return
-        // Outlast a tap, so lifting after a hold can never also play the video.
         timer = window.setTimeout(() => {
           if (contact_still(serial) && at(contact)?.id === shape.id) open(at(contact))
         }, tap_duration_ms_max + 20)
@@ -54,8 +53,6 @@ export function Downloads({ editor, session }: { editor: Editor; session: string
   return file && <DownloadSheet file={file} close={() => show(null)} />
 }
 
-// What a held file is, and its Download. It goes as it came, Downloaded, cancelled or put away,
-// and its transfer stops with it.
 function DownloadSheet({ file, close }: { file: Download; close(): void }) {
   const [owner] = useState(() => atom<Transfer>('download sheet', { kind: 'idle' }))
   const state = useValue(owner)

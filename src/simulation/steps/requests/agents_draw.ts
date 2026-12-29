@@ -1,7 +1,3 @@
-// Agents work on a drawing: they read it, add shapes and Yink's own kinds, put pictures, films and
-// documents there, and drawings with views to choose from. The commands are those of
-// `agents/commands_canvas.ts`; here they are run one after another on one board, as in one task.
-
 import { command_judged, command_start, printed_json } from '../../agents/command_checks'
 import type { Json } from '../../agents/commands'
 import type { Controls } from '../../agents/edit_kinds'
@@ -25,10 +21,7 @@ const work = [
   ['whiteboard-scene', 0.5], ['whiteboard-map', 0.5],
 ] as const
 
-// One that has a place on a board. Its program may have ended, and then the board has given its
-// place up: in a calm moment only one the board still counts among its members.
 export async function agent_some(world: World, prng: Prng): Promise<Agent | null> {
-  // Nothing begins on a computer that sleeps.
   if (!world.serving() || world.mac.asleep_until_ms > world.clock.elapsed_ms()) return null
   const { sessions } = await boards_list(world.stage)
   const ledger = ledger_of(world)
@@ -53,8 +46,6 @@ const works: Step = {
     }
   },
 }
-
-// Yink's own kinds of shapes, as an agent writes them, and what of a drawing can be chosen.
 
 type Scene = {
   base_sequence: number
@@ -81,7 +72,6 @@ async function scene_read(world: World, { agent, works }: { agent: Agent; works:
   return { ...JSON.parse(text) as Scene, path: file }
 }
 
-// What can be chosen, as an agent changes it: a control less, one named anew, or none any more.
 function controls_changed(prng: Prng, now: Controls['controls'], label: string) {
   const left = prng.chance(0.3) ? now.filter(() => prng.chance(0.5)) : [...now]
   if (left.length === 0 || prng.chance(0.1)) return []
@@ -89,13 +79,11 @@ function controls_changed(prng: Prng, now: Controls['controls'], label: string) 
   return left.map((control, place) => place === at ? { ...control, label } : control)
 }
 
-// As the agent writes it to its file. It may get something in it wrong, or leave it out.
 function edit_written(world: World, prng: Prng, agent: Agent, edit: object) {
   const body = new TextEncoder().encode(JSON.stringify(edit))
   if (world.calm || prng.chance(0.7)) return { written: body, odd: false }
   const asked = { by: agent.person, method: 'POST', path: `/?session=${agent.board}`,
     headers: {}, body }
-  // Only the file is changed: the command goes to the agent's own board.
   const { body: written } = renewed(world, { ...asked, body: changed(world, prng, asked).body })
   return { written: written!, odd: true }
 }
@@ -119,7 +107,6 @@ const kind_drawn: Step = {
       ...shape, id: id(name), parentId: inside === undefined ? page : id(inside),
       ...(inside === undefined && { x: x + shape.x, y: y + shape.y }),
     }))
-    // Plain words on one line.
     const label = `Part ${prng.below(100)}`
     const chosen = controls.length > 0 && prng.chance(0.3)
       ? controls_changed(prng, controls, label) : controls.length === 0 ? made.controls : undefined
@@ -130,7 +117,6 @@ const kind_drawn: Step = {
     world.mac.files.make_file(file, written, 0o600)
     if (prng.chance(0.4)) await edit_tried(world, agent, { adds, file, scene })
     const args = ['whiteboard-edit', '--binding', agent.binding, '--file', file, '--json']
-    // Shapes there may hang on a choice that is taken away, and then it is refused.
     const told = await command_said(world, agent, args, calm &&
       (controls.length === 0 || chosen === undefined), odd)
     world.note(`an agent draws ${adds.length} on ${agent.board}, ${
@@ -142,8 +128,6 @@ const kind_drawn: Step = {
 type Checked = { shape: string; field: string; ok: boolean; row_count?: number }
 type Asks = { feed: string; sql: string; params?: Question['params'] }
 
-// Every question an edit holds can be tried before it is written. The page that then shows the
-// shape has the same answer.
 async function edit_tried(
   world: World, agent: Agent, { adds, file, scene }: { adds: Shape[]; file: string; scene: Scene },
 ): Promise<void> {
@@ -165,7 +149,6 @@ async function edit_tried(
   }
 }
 
-// What was written is what the next to read the drawing is given.
 async function edit_there(
   world: World, agent: Agent,
   { adds, chosen, told }: { adds: Shape[]; chosen: Controls['controls'] | undefined; told: Json },

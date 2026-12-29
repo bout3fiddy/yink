@@ -1,6 +1,3 @@
-// What the person chooses for all of Yink: their words to every agent, what each agent may do by
-// itself, where recordings become words; and the words of each board to its agents.
-
 import { permissions_modes } from '../../../server/agents_config'
 import { pick } from '../../outside/chance'
 import type { FileNode } from '../../outside/files'
@@ -36,7 +33,6 @@ const words = (text: unknown) => typeof text === 'string' ? text.trim() : unsure
 const agent_place = 'what may be done by the agent '
 const board_place = 'words to the agents of board '
 
-// How long Yink takes to write two small files one after the other.
 const written_together_ms = 100
 
 const board_words: SlotRead = async (world, name) => {
@@ -45,7 +41,6 @@ const board_words: SlotRead = async (world, name) => {
   return answer.ok ? words_condensed(world, board) ?? answer.json?.text : unsure
 }
 
-// Made when an agent first works on a board.
 function board_folders({ mac: { files, home } }: World): Iterable<[string, FileNode]> {
   try {
     return files.find(`${home}/tldraw-sync/boards`, 0, 'stat').node?.entries ?? []
@@ -54,8 +49,6 @@ function board_folders({ mac: { files, home } }: World): Iterable<[string, FileN
   }
 }
 
-// Words grown long are condensed by an agent while nothing is asked of it. Those of before are kept
-// in a file beside them (src/cli/agents_tidy.ts), until the person writes others.
 function words_condensed(world: World, board: string): string | null {
   for (const [folder, { entries }] of board_folders(world)) {
     if (!folder.endsWith(`(${board})`)) continue
@@ -67,9 +60,7 @@ function words_condensed(world: World, board: string): string | null {
   return null
 }
 
-// Written into the file itself, as an agent does.
 export function board_words_written(world: World, board: string, text: string): void {
-  // What is written while something else stands in the place of the folder is not kept.
   if (world.slots.away) return
   world.slots.write(board_place + board, board_words, text.trim())({ status: 200 })
 }
@@ -98,7 +89,6 @@ export const settings_rules: readonly Rule[] = [
   { path: path_board_prompt, sets: board_sets },
 ]
 
-// Settings are changed on a paired device; any other page only reads them.
 function changer(world: World, prng: Prng): Browser | null {
   if (!world.calm && prng.chance(0.15)) return yours(world, prng)
   const there = [...world.paired].filter(({ program }) => !program.gone)
@@ -151,7 +141,6 @@ const recordings_chosen: Step = {
       const here = await browser.ask(path_voice, { json: { hear: 'here' } })
       return world.works('have recordings heard on the computer', here)
     }
-    // A key goes over the network only where nobody else hears it.
     const key = `sk-${Array.from({ length: 4 }, () =>
       prng.below(2 ** 32).toString(36).padStart(7, '0')).join('')}`
     world.secret(key, 'key of a voice service', world.you)
@@ -162,7 +151,6 @@ const recordings_chosen: Step = {
   },
 }
 
-// The page says what it had read, and is refused when an agent changed the words meanwhile.
 const board_worded: Step = {
   name: 'words to the agents of a board are written', weight: 2.5, calm: true,
   run: async (world, prng) => {

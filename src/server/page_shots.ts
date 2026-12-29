@@ -1,8 +1,3 @@
-// The pictures of a board's pages, as screens draw them (src/shared/page_shots.ts). Each is
-// kept under the hash of what its page drew when it was drawn, and taken only while that is
-// what the page draws now, so the board never keeps a picture of a page as it was. After a quiet
-// close, read them back only when asked. A missing file costs an ordinary redraw.
-
 import { assert } from '../shared/assert'
 import { document_hash_pattern } from '../shared/constants'
 import type { DocumentRecord } from '../shared/document_hash'
@@ -42,11 +37,8 @@ export class PageShots {
   }
 
   save(edited = false) {
-    // Deletion and private views retire old pixels even if no list opened.
-    // Summary-only opens without edits still skip the optional file entirely.
     if (edited) this.restore()
     if (!this.loaded || !this.source.file) return
-    // An edit may have followed the last request or upload.
     const count = this.held.size ? this.hashes().size : 0
     assert(this.held.size <= count, 'only pages still drawn are saved')
     assert(this.held.size <= page_shots_count_max, 'the pictures saved are bounded')
@@ -54,7 +46,6 @@ export class PageShots {
     this.changed = false
   }
 
-  // What each page that draws anything draws now, by hash.
   hashes(): ReadonlyMap<string, string> {
     const clock = this.source.clock()
 
@@ -74,7 +65,6 @@ export class PageShots {
     return this.hashed.hashes
   }
 
-  // The pages whose picture is of the page as it is, each with the hash it is named by.
   fresh(): Record<string, string> {
     const hashes = this.hashes()
     this.restore()
@@ -89,7 +79,6 @@ export class PageShots {
     return fresh
   }
 
-  // The picture of a page drawn as `hash`, while it is held.
   get(page: string, hash: string): Uint8Array | null {
     assert(document_hash_pattern.test(hash), 'a picture is asked for by its hash')
     this.restore()
@@ -100,9 +89,6 @@ export class PageShots {
     return shot.bytes
   }
 
-  // Keeps a picture of a page drawn as `hash`, if that is what the page draws now. A picture
-  // of a page that has moved on, or of none, is refused, and so is a file that is not a
-  // picture of a list's size. Pictures of pages gone or since changed are let go.
   put(page: string, hash: string, bytes: Uint8Array): 'kept' | 'stale' | 'refused' {
     assert(document_hash_pattern.test(hash), 'a picture is named by a hash')
     assert(bytes.byteLength <= page_shot_bytes_max, 'a picture is bounded before it comes here')

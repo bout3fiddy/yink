@@ -1,12 +1,5 @@
 ------------------------------ MODULE Pending ------------------------------
 EXTENDS Naturals, Sequences, FiniteSets
-\* One or two pages on one Mac board across drops, lost acknowledgements and Mac
-\* restarts. The pages share a link. Each edit stays in its page's
-\* pending queue until acknowledged or confirmed by its own receipt.
-\* A Mac restart preserves committed records, jumps the document clock and
-\* drops tombstones so the reconnecting page receives a full snapshot and
-\* rebases its pending queue on top of it. Assumes durable commits before
-\* acknowledgement, one edit per id and both pages within receipt retention.
 CONSTANTS MaxRestarts,
           DropOnReconnect, DropOnWipe, ForgetOnSend, ReapplyAcked, SkipClockJump,
           MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline,
@@ -35,7 +28,6 @@ BaseInit ==
   /\ clock = 0 /\ hist = 0 /\ last_clock = 0
   /\ restarts = 0 /\ page_epoch = 0
 
-\* A person draws or edits record i, whether online, offline or reconnecting.
 Edit(i) ==
   /\ i \notin made
   /\ made' = made \cup {i}
@@ -44,14 +36,11 @@ Edit(i) ==
   /\ UNCHANGED <<conn, sent, acks, ack_clock, mac, applied,
                  clock, hist, last_clock, restarts, page_epoch>>
 
-\* While online, the page sends a pending edit that is not already in flight.
 Push(i) ==
   /\ conn = "online"
   /\ i \in pending
   /\ i \notin Range(sent)
   /\ i \notin Range(acks)
-  \* Dense page clocks start at one. Omit gaps from presence and retries:
-  \* only order relative to the committed prefix survives a reconnect.
   /\ LET n == 1 + Cardinality({j \in mac \cup Range(sent) : page[j] = page[i]}) IN
      /\ pushed' = [pushed EXCEPT ![i] = n]
      /\ committed' = IF MarkOnSend THEN [committed EXCEPT ![page[i]] = n] ELSE committed
@@ -61,7 +50,6 @@ Push(i) ==
   /\ UNCHANGED <<conn, made, acks, ack_clock, mac, applied,
                  clock, hist, last_clock, restarts, page_epoch>>
 
-\* The Mac commits the next pushed edit in order, advancing its clock, and queues an ack.
 Commit ==
   /\ conn = "online"
   /\ Len(sent) > 0
@@ -77,7 +65,6 @@ Commit ==
   /\ UNCHANGED <<page, pushed>>
   /\ UNCHANGED <<conn, made, pending, hist, last_clock, restarts, page_epoch>>
 
-\* The page receives the next commit acknowledgement in order.
 Ack ==
   /\ conn = "online"
   /\ Len(acks) > 0
@@ -89,7 +76,6 @@ Ack ==
   /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<conn, made, sent, mac, applied, clock, hist, restarts, page_epoch>>
 
-\* Connection loss with no unacknowledged commit in flight (idle, push lost, or handshake lost).
 Drop ==
   /\ conn \in {"online", "connecting"}
   /\ Len(acks) = 0
@@ -98,7 +84,6 @@ Drop ==
   /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<made, pending, mac, applied, clock, hist, last_clock, restarts, page_epoch>>
 
-\* Connection loss while a committed push's acknowledgement is still in flight.
 LoseAck ==
   /\ conn = "online"
   /\ Len(acks) > 0
@@ -107,8 +92,6 @@ LoseAck ==
   /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<made, pending, mac, applied, clock, hist, last_clock, restarts, page_epoch>>
 
-\* The Mac restarts: committed records stay, active connections drop, and the
-\* document clock jumps past any prior clock while tombstone history resets to it.
 Restart ==
   /\ restarts < MaxRestarts
   /\ restarts' = restarts + 1
@@ -120,7 +103,6 @@ Restart ==
   /\ UNCHANGED <<page, pushed>>
   /\ UNCHANGED <<made, pending, mac, applied, last_clock, page_epoch>>
 
-\* The page opens a fresh socket and sends its lastServerClock.
 Connect ==
   /\ conn = "offline"
   /\ conn' = "connecting"
@@ -128,8 +110,6 @@ Connect ==
   /\ UNCHANGED <<made, pending, sent, acks, ack_clock, mac, applied,
                  clock, hist, last_clock, restarts, page_epoch>>
 
-\* The Mac replies with wipe_all (when last_clock < hist) or wipe_presence, and
-\* the page rebases its pending queue over the server's state.
 Reconnect ==
   /\ conn = "connecting"
   /\ LET wipe == last_clock < hist IN
@@ -152,12 +132,6 @@ BaseNext ==
   \/ PushAny \/ Commit \/ Ack \/ Drop \/ LoseAck \/ Restart \/ Connect \/ Reconnect
 
 -----------------------------------------------------------------------------
-\* Check the receipt protocol separately so that the queue/restart search above
-\* retains its entire state space. Two pushes, with independent effects x,y
-\* (two records or two leaves of one patch) then z. Each effect is sent once.
-\* A missing effect remains eligible for ordinary replay. A net offline undo
-\* cancels a missing effect, but must be sent for an effect the room took.
-\* An independent writer can change every settled effect before hydration.
 vars == <<base, trial>>
 First == {"x", "y"}
 Second == {"z"}
@@ -175,8 +149,6 @@ Idle == [stage |-> "idle", writes |-> <<>>, proof |-> <<>>, clocks |-> <<>>,
          later |-> {}, actual |-> {}, retained |-> FALSE, net |-> {}, redo |-> {}, undo |-> {}]
 Init == BaseInit /\ trial = Idle
 
-\* A second socket claims the same live id. Only its grant may replace
-\* the old socket. The committed prefix belongs to the stream, not the socket.
 Bind ==
   /\ trial = Idle /\ BaseInit /\ page[2] = 1
   /\ trial' = [Idle EXCEPT !.stage = "live"]
@@ -188,8 +160,6 @@ Replace ==
       IN trial' = [trial EXCEPT !.stage = "reconnecting", !.claimant = key,
                     !.holders = IF ~accepted THEN @ ELSE IF KeepBoth THEN {1, 2} ELSE {2}]
 
-\* Dense document clocks (the implementation counts presence on the live
-\* socket too). Try gaps and stale clocks even though the wire is FIFO.
 Receive(n, kind, heard, full) ==
   /\ trial.stage = "live"
   /\ LET next == Len(trial.clocks) + 1
@@ -210,8 +180,6 @@ Receive(n, kind, heard, full) ==
              !.kind = IF n = 1 THEN kind ELSE @,
              !.stream = IF TrustPushId THEN <<"device", 2>> ELSE Owner]
 
-\* Only a stream snapshot needs a fresh handshake to recover its clock.
-\* A legacy client can continue on its original socket without receipts.
 Resume ==
   /\ trial.stage = "live" /\ trial.clocks = <<1>> /\ ~trial.full
   /\ \/ trial' = [trial EXCEPT !.stage = "resumed",
@@ -220,11 +188,6 @@ Resume ==
                    !.writes = IF RefuseLegacy THEN @ ELSE Append(@, Second),
                    !.clocks = Append(@, 2)]
 
-\* Drop any suffix of pushes and any suffix of their replies. Connect may
-\* itself be lost repeatedly (stuttering). Restart preserves the same proof.
-\* SQLite keeps the last 256 writing identities per board. At 256 newer
-\* identities the receipt is absent and only the library's squashed diff
-\* remains. Once and NoLostInk for receipts assume retention, not eviction.
 Recover ==
   /\ trial.stage = "reconnecting" /\ trial.claimant = Owner
   /\ \E heard \in trial.heard..Len(trial.writes), newer \in {255, 256},
@@ -237,8 +200,6 @@ Recover ==
           proven == IF (~retained /\ ~UseExpired) \/ (ForgetCut /\ trial.kind # "full")
                     THEN {} ELSE UNION {trial.proof[i] : i \in answered}
           net == changes \ cancel
-          \* Replay over the hydrated room even if another writer moved the
-          \* same record. An undo of a committed effect is itself a new edit.
           redo == net \ proven
           undo == cancel \cap proven
       IN trial' = [trial EXCEPT !.stage = "replayed",

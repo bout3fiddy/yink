@@ -1,6 +1,3 @@
-// Someone looks for a GIF: the key once, some words, and the GIF pressed. And Giphy, which mostly
-// answers, and now and then refuses the key, has had enough for the hour, or is not well.
-
 import { gif_made } from '../../../shared/gif_fixture'
 import { pick, pick_weighted, prng_named } from '../../outside/chance'
 import { site_add } from '../../outside/internet'
@@ -41,7 +38,6 @@ const gif_found: Step = {
     if (there.length === 0) return
     const browser = pick(prng, there)
     const first = await browser.ask(path_gifs)
-    // Switched off, there is nothing to look with.
     if (first.json?.code === 'feature_off') return
     if (first.json?.code === 'no_key') {
       const key = `giphy${prng.below(2 ** 32).toString(36).padStart(20, '0')}`

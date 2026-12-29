@@ -1,6 +1,3 @@
-// Live words and sums. Goal: arithmetic over the visual's state and nothing else, so no words an
-// agent writes can reach a name, run, or loop; what is no sum stays as it was written.
-
 import { expect, test } from 'bun:test'
 import { place_put, props_filled, text_filled } from './visual_live'
 

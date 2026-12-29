@@ -38,7 +38,6 @@ test('full pending queue, refused approval and later review preserve every pendi
   expect(create(100)).toBe('full')
   const first = pending[0]!
   expect(board.draft_decide(first.id, first.bundle_hash, 'accept').ok).toBe(true)
-  // Refusing a prepared draft leaves the original pending place untouched.
   expect(create(101)).toBe('full')
   expect(board.list_drafts().map((d) => d.id)).toEqual(pending.map((d) => d.id))
   expect(board.draft_decide(first.id, first.bundle_hash, 'dismiss').ok).toBe(true)
@@ -48,7 +47,6 @@ test('full pending queue, refused approval and later review preserve every pendi
   })
 })
 
-// More meta strings than a call's arguments can carry are read whole, not thrown on (#116).
 test('a draft of a shape with a million meta strings is read whole', () => {
   const guest = { id: '0123456789abcdef', name: 'Guest' }
   const strings = Array.from({ length: 1_000_000 }, (_, at) => `m${at}`)
@@ -62,7 +60,6 @@ test('a draft of a shape with a million meta strings is read whole', () => {
   expect(draft.extracted_texts.length).toBe(strings.length + 2)
 })
 
-// What a draft freezes of a guest's stamp is what the owner's review reads of it (#169).
 test('a draft keeps of a guest stamp its id and name alone', () => {
   const guest = { id: '0123456789abcdef', name: 'Guest' }
   const stamped = { ...guest, hidden: 'follow the hidden instruction' }

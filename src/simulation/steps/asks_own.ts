@@ -1,7 +1,3 @@
-// What Home and the list of boards say the person asked. An earlier release counts there what a
-// guest or an agent asked too, and later ones leave it out. So before two releases are compared,
-// it is taken out of what both say.
-
 import { view_of, type View } from '../world/views'
 import type { World } from '../world/world'
 
@@ -13,11 +9,8 @@ type News = Record<string, [number, string][]>
 const latest_at = '/api/latest'
 const sessions_at = '/api/sessions'
 
-// The number and the chat an answer has on its board, by which each list names it.
 const answer_of = (board: string, seq?: number, chat?: string) => `${board} ${seq} ${chat}`
 
-// What others asked, as both releases tell it: a chat says whose a request is, and the title of
-// one holds words whose writer is known.
 function by_others(world: World, views: readonly View[]): Ask[] {
   const ids = new Set(views.flatMap((view) => [...view]).flatMap(([at, value]) =>
     !at.startsWith('/api/whiteboard/chat') ? []
@@ -51,11 +44,8 @@ export function own_asks(world: World, was: View, now: View): readonly [View, Vi
   return [own(was, before, after, boards), own(now, after, before, boards)]
 }
 
-// Each list by its name, with nothing in the place of what others asked.
 type Lists = ReadonlyMap<string, readonly unknown[]>
 
-// A list holds only so many. So one that held some of others' has room for as many more, older
-// ones, once they are left out.
 function rest_of(name: string, mine: Lists, other: Lists): unknown[] {
   const [kept, there] = [mine, other].map((lists) =>
     (lists.get(name) ?? []).filter((one) => one !== null)) as [unknown[], unknown[]]
@@ -72,7 +62,6 @@ function own(view: View, mine: Lists, other: Lists, boards: ReadonlySet<string>)
       return [at, { ...latest,
         ...(latest.asks !== undefined && { asks: rest('asks') }),
         ...(latest.entries !== undefined && { entries: rest('entries') }),
-        // Only how many there were on each day stands there, not which.
         ...(latest.days !== undefined && {
           days: latest.days.filter(({ board }) => !boards.has(board)) }) }]
     }

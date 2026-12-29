@@ -1,6 +1,3 @@
-// Run: bun run build && npx playwright test tests/ink_cadence.e2e.ts --repeat-each=3
-// Production renderer, no stage/export process, same camera, DPR, trusted pressure trace and
-// one browser worker. A fixed CPU slowdown makes main-thread spikes visible on fast hosts.
 import { expect, test, type CDPSession, type Page } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -86,8 +83,6 @@ for (const sheet of ['plain', 'tabs', 'study']) {
       const shapes = page.locator('.surface .tl-shape')
       await expect(shapes).toHaveCount(cards)
 
-      // The rest of a drawing follows its first view in. That is the opening's work, not the
-      // pen's: let it end.
       await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
       await page.waitForTimeout(400)
       await page.evaluate(() => document.fonts.ready.then(() => null))
@@ -127,7 +122,6 @@ for (const sheet of ['plain', 'tabs', 'study']) {
         }
       }
 
-      // Neither pen points nor changing stroke bounds invalidate an unrelated card's view mark.
       expect(fixture_reads).toBe(0)
     } finally {
       await cdp.detach()

@@ -1,6 +1,3 @@
-// The thread a board makes its pictures' copies on (`picture_copies.ts`): one job at a time,
-// each answered by its number. Bundled beside the command line in an installation.
-
 import { parentPort } from 'node:worker_threads'
 import { assert } from '../shared/assert'
 import type { PictureJob } from './picture_copies'

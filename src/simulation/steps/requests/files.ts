@@ -1,6 +1,3 @@
-// Files a page hands to the board: pictures put on a drawing, the small picture of each page, and
-// the picture of the whole drawing. What was taken is given back byte for byte.
-
 import { createHash } from 'node:crypto'
 import { picture_asset, picture_copy_proper } from '../../../shared/board_picture'
 import { page_hashes } from '../../../shared/page_shots'
@@ -25,7 +22,6 @@ const path_drawing = '/api/drawing.png'
 const boards_max = 3
 const png_type = { 'content-type': 'image/png' }
 
-// The same file, cut short, with a byte turned, or none at all.
 function broken(prng: Prng, bytes: Uint8Array): Uint8Array {
   const how = prng.below(4)
   if (how === 0) return bytes.slice(0, prng.below(bytes.length))
@@ -42,7 +38,6 @@ const picture_some = (world: World, prng: Prng, edge_max: number, make = png) =>
 }
 
 type Kept = { hash: string; width: number; height: number; bytes: number }
-// With the file itself, where it is a right one.
 type Looked = Kept & { readonly file: Uint8Array | null }
 
 const picture_put: Step = {
@@ -73,7 +68,6 @@ const picture_put: Step = {
   },
 }
 
-// As every page does that shows the drawing: whole, or a copy no wider than it is drawn.
 async function looked_at(world: World, prng: Prng, board: string, picture: Looked): Promise<void> {
   const guests = guests_in(world)
   const browser = guests.length > 0 && prng.chance(0.4) ? pick(prng, guests) : yours(world, prng)
@@ -84,9 +78,7 @@ async function looked_at(world: World, prng: Prng, board: string, picture: Looke
   if (picture_copy_proper(picture.width, width)) copy_judged(world, picture, width, answer)
 }
 
-// A copy shows on the whole the colours the picture shows, but for what is lost in whole numbers.
 function copy_judged(world: World, picture: Looked, width: number, answer: Answer): void {
-  // It may be busy, or the picture taken away meanwhile. That it cannot be read is never so.
   if (!answer.ok && answer.status !== 422) return
   const copy = answer.ok ? picture_read(answer.bytes) : null
   const shows = picture_shows(picture.file!)
@@ -100,7 +92,6 @@ function copy_judged(world: World, picture: Looked, width: number, answer: Answe
 }
 
 const sent_known = new WeakMap<World, Map<string, Uint8Array[]>>()
-// All that was sent to one address, to be kept there.
 function sent_to(world: World, path: string): Uint8Array[] {
   const all = sent_known.get(world) ?? new Map<string, Uint8Array[]>()
   sent_known.set(world, all)
@@ -109,7 +100,6 @@ function sent_to(world: World, path: string): Uint8Array[] {
   return sent
 }
 
-// The page shows its list of pages, and draws those the board has no picture of.
 const shots_put: Step = {
   name: 'the pictures of the pages are made', weight: 2, calm: true,
   run: async (world, prng) => {
@@ -133,8 +123,6 @@ const shots_put: Step = {
   },
 }
 
-// Nobody has it now, when the drawing was changed meanwhile. Two pages may send theirs at once, and
-// either is kept, but never one nobody sent.
 async function same_back(world: World, what: string, path: string, sent: Uint8Array) {
   const back = await world.stage.ask(path)
   if (back.ok && !sent_to(world, path).some((one) => Buffer.compare(back.bytes, one) === 0)) {
@@ -172,7 +160,6 @@ const drawing_shown: Step = {
 
 type Shown = { typeName: string; type: string; props: { assetId?: string } }
 
-// Every picture a drawing shows is there, and is the one it is named for.
 export async function pictures_check(world: World): Promise<void> {
   const { sessions } = await boards_list(world.stage)
   for (const { id } of sessions.slice(0, boards_max)) {

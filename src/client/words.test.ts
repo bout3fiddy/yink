@@ -1,7 +1,3 @@
-// What the app says has no dot separators (DESIGN.md, Words): parts are joined as a person says
-// them, with a comma or a word. A "·" in any string or JSX text of the client or shared code
-// fails here; a comment may hold one, since nobody sees it.
-
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -15,7 +11,6 @@ const files = dirs.flatMap((dir) =>
     .map((name) => join(dir, name)),
 )
 
-// Each string, template part and JSX text of a file that holds the dot, with its line.
 function dotted(file: string): string[] {
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
   const found: string[] = []

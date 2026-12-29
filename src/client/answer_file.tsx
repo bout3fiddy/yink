@@ -1,7 +1,3 @@
-// A file in the answer that pins it, a PDF or a video: an agent that shares one pins a comment
-// to its shape, and the comment's row offers the file to download, above the press that shows
-// it on the board. A picture pinned is only a place.
-
 import { useContext } from 'react'
 import { useValue, type Editor, type TLShape, type TLShapeId } from 'tldraw'
 import { download_for } from './download'
@@ -10,7 +6,6 @@ import { use_features } from './features_data'
 import { FileGlyph, FileIconAction, FileLineSaid, file_title } from './file_card'
 import { TalkBoard } from './talk_board'
 
-// Only where the chat lies beside a canvas: elsewhere, as on Home, there is no file to take.
 export function AnswerFile({ ids }: { ids: readonly string[] }) {
   const board = useContext(TalkBoard)
 

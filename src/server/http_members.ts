@@ -5,7 +5,6 @@ import type { BoardRegistry } from './board_registry'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
-// The router requires loopback, no browser Origin, the generation fence and the operator key.
 export async function membership_route(
   request: Request,
   registry: BoardRegistry,
@@ -71,7 +70,6 @@ export async function membership_route(
   })
 }
 
-// The board's members, which of them listen now, and the revision a change must name.
 function members_listed(registry: BoardRegistry, session: string, key: string) {
   const members = registry.members(session)
   const listening = members.filter((m) => registry.listening(session, m.id)).map((m) => m.id)

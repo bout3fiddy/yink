@@ -1,7 +1,5 @@
 import type { Page } from '@playwright/test'
 
-// Hold the first Settings dot after the headers. The drawer turns into a docked
-// list on the project page without ever going away. A new read can finish.
 export async function hold_update(page: Page) {
   return page.evaluateHandle(() => {
     const original = window.fetch

@@ -1,5 +1,3 @@
-// A phone paired with a computer of its own (fixtures/paired_open_host.ts), its app kept on the
-// device as an icon's is. The journeys tell the computer what happens to it.
 import type { Fixtures, PlaywrightWorkerArgs, PlaywrightWorkerOptions } from '@playwright/test'
 import { expect, type BrowserContext, type Page } from './journey'
 import { spawn } from 'node:child_process'
@@ -19,15 +17,12 @@ export type Run = {
 }
 
 const trusted = { args: ['--ignore-certificate-errors'] }
-// Home's two sentences on how things stand: there only once Home has its data.
 export const weather = (page: Page) => page.locator('.lines__weather')
 
 type Paired = { dashboard: boolean; run: Run }
 type Worker = PlaywrightWorkerArgs & PlaywrightWorkerOptions
 
-// Each journey extends its own guarded `test` with this.
 export const paired: Fixtures<Paired, object, object, Worker> = {
-  // Whether the computer also has a board that is a live dashboard.
   dashboard: [false, { option: true }],
   run: async ({ playwright, browserName, dashboard }, use) => {
     const root = mkdtempSync(join(tmpdir(), 'paired-host-'))
@@ -57,7 +52,6 @@ export const paired: Fixtures<Paired, object, object, Worker> = {
   },
 }
 
-// The first visit: paired, Home up to date, and all of it kept.
 export async function first_visit({ host, context }: Run): Promise<void> {
   const page = await context.newPage()
   await page.goto(`${host.handshake}/?device=${host.code}`)

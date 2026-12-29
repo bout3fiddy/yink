@@ -1,8 +1,3 @@
-// A disk that can fail at the worst moment. Because the real disk replaces files atomically,
-// a crash during a write has exactly two outcomes: the old file or the new one. The simulator
-// picks "the old one" by throwing before anything is stored, which models the process dying
-// between writing the temporary file and renaming it.
-
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
 import type { JournalState } from '../server/approval_journal'
@@ -34,14 +29,10 @@ export class SimulatedDisk implements Disk {
   private uploads_count = 0
   write_fault_armed = false
 
-  // When set, a faulted write is the process dying, not one failed call: nothing can be read
-  // or written until `revive`. Code that catches the failed write and carries on, as the
-  // native scene does to recover in place, would otherwise outlive its own crash.
   dies_on_fault = false
   dead = false
   on_write?: (name: FileName, bytes: Uint8Array) => void
 
-  // The process starts again on the same disk.
   revive(): void {
     this.dead = false
     this.write_fault_armed = false
@@ -57,7 +48,6 @@ export class SimulatedDisk implements Disk {
     this.videos.clear()
   }
 
-  // Pictures fail as files do: a write that faults stores nothing.
   picture_hashes(): string[] {
     if (this.dead) throw new SimulatedCrash()
 
@@ -90,7 +80,6 @@ export class SimulatedDisk implements Disk {
     this.pictures.delete(hash)
   }
 
-  // Videos are kept in memory, whole once kept. Nothing simulated sends one: tests do.
   video_files(): VideoFile[] {
     if (this.dead) throw new SimulatedCrash()
 
@@ -117,7 +106,6 @@ export class SimulatedDisk implements Disk {
   async video_upload(now_ms: number): Promise<VideoUpload> {
     if (this.dead) throw new SimulatedCrash()
 
-    // Counted, not drawn at random, so that a run names its partials the same way each time.
     this.uploads_count += 1
     const name = `${this.uploads_count.toString(16).padStart(32, '0')}.part`
     const video: Video = { chunks: [], bytes: 0, modified_ms: now_ms }
@@ -148,7 +136,6 @@ export class SimulatedDisk implements Disk {
     if (this.dead) throw new SimulatedCrash()
     if (this.board && board_file_holds(name)) return this.board.read(name)
 
-    // Both SQLite readers return fresh envelopes. Only stored bytes need copying.
     if (name === 'board.snapshot' || name === 'native.journal') {
       const current = name === 'board.snapshot'
         ? this.board?.canvas_read() : this.board?.revisions_read()
@@ -179,7 +166,6 @@ export class SimulatedDisk implements Disk {
       },
       before_canvas_commit: () => this.before_write(),
       canvas_committed: () => {
-        // Only a write observer needs the whole room serialized on each commit.
         if (!this.on_write) return
         const bytes = this.read('board.snapshot')!
         if (this.tx_depth) this.tx_written.push(['board.snapshot', bytes])
@@ -203,8 +189,6 @@ export class SimulatedDisk implements Disk {
   }
 
   board_active(active: boolean): BoardFile | undefined {
-    // Reopening the same disk also models a restart without an orderly close.
-    // Keep the in-memory database and discard the previous process's room.
     this.board?.canvas_close()
     return active ? this.board_open() : undefined
   }
@@ -239,14 +223,11 @@ export class SimulatedDisk implements Disk {
     assert(file_names.includes(name), 'file name is known')
     if (this.dead) throw new SimulatedCrash()
 
-    // A fault in replace rolls back the SQLite transaction. A crash in on_write
-    // comes after COMMIT and leaves both copies for the next process.
     if (board_file_holds(name)) {
       return this.transaction(() => this.board_open().write(name, bytes, approval))
     }
     assert(this.tx_depth === 0, 'only held board files join a transaction')
     this.replace(name, bytes)
-    // The 1.13.0 copy is another crash point, even when it follows the commit at once.
     if (name === 'board.snapshot' || name === 'native.journal') {
       this.board?.mirror_stamp(name, bytes)
     }

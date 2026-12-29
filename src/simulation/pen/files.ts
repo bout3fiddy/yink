@@ -1,6 +1,3 @@
-// A film and a document as small as a file of one can be, for whoever puts one on a board. The
-// film has no pictures in it: it says how large they are and how long it lasts.
-
 const word = (value: number): number[] =>
   [24, 16, 8, 0].map((by) => Math.floor(value) >>> by & 255)
 const letters = (text: string): number[] => [...text].map((one) => one.charCodeAt(0))
@@ -10,7 +7,6 @@ const none = (count: number): number[] => Array.from({ length: count }, () => 0)
 
 export type Film = { readonly width: number; readonly height: number; readonly seconds: number }
 
-// `salt` tells it from another of the same size.
 export function film(
   { width, height, seconds }: Film, salt: number, brand: 'isom' | 'qt  ' = 'isom',
 ): Uint8Array {
@@ -28,7 +24,6 @@ export function film(
 const box_at = (bytes: Uint8Array, type: string): number =>
   Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).indexOf(type, 0, 'latin1')
 
-// What a player finds in a film: null for anything else.
 export function film_read(bytes: Uint8Array): Film | null {
   if (box_at(bytes.subarray(0, 12), 'ftyp') !== 4) return null
   const [head, track] = [box_at(bytes, 'mvhd'), box_at(bytes, 'tkhd')]

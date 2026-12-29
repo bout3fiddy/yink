@@ -15,7 +15,6 @@ import {
   type WakeRecord,
 } from './wake_store'
 
-// No stream credit is retained: the terminal journal ACK advances the wake cursor.
 const unseen = new Set<string>()
 
 type Dispatch =
@@ -54,7 +53,6 @@ export class BoardWake {
       (saved) => this.scope(saved.session, saved.member) === saved.scope,
     )
 
-    // A crash after the ownership commit can precede removal of the now-inert registration.
     if (current.length < records.length) wake_save(this.env.disk, current)
 
     for (const saved of current) {
@@ -149,8 +147,6 @@ export class BoardWake {
       (revoked) => {
         if (!revoked) return this.schedule(slot)
 
-        // The registry has already made this scope unreachable. A failed housekeeping write must
-        // not interrupt its remaining handoff/deletion work. Startup also prunes obsolete terms.
         try {
           this.save(slot, null)
         } catch (error) {
@@ -197,8 +193,6 @@ export class BoardWake {
 
     if (!slot) return
 
-    // Before returning the listener slot, retire any possible dispatch via the normal journal.
-    // A lost disable response is harmless: repeating it cannot create another terminal ACK.
     if (slot.state.phase === 'scheduled') this.env.time.timeout_clear(slot.state.timer)
     slot.state = { phase: 'blocked', fault: 'disable_incomplete' }
     slot.cancel.abort()
@@ -273,8 +267,6 @@ export class BoardWake {
     const retry = last_error === 'not_started:unavailable'
     assert(!retry || (tries >= 1 && tries <= tries_max), 'a retry waits a bounded time')
 
-    // A stopped attempt can release the lane on a journal change or restart.
-    // The timer only inspects an uncertain attempt. It cannot dispatch it again.
     if (last_error && !retry && !slot.saved.attempt) return
 
     const delay_ms = retry ? 1000 * 2 ** (tries - 1) : 0
@@ -291,7 +283,6 @@ export class BoardWake {
         })
         .finally(() => {
           this.flights.delete(flight)
-          // A retry can already own a new timer by the time the old flight drains.
           if (slot.state.phase === 'active') slot.state = { phase: 'reserved' }
         })
       this.flights.set(flight, slot)
@@ -356,8 +347,6 @@ export class BoardWake {
       'every possible delivery has a durable attempt fence',
     )
 
-    // Stop can win while the receiver is writing. The reply then belongs
-    // to an ended request, even if the bounded journal has since retired it.
     if (slot.saved.attempt && this.ended(slot, current)) {
       slot.state = { phase: 'reserved' }
       return this.schedule(slot)
@@ -379,7 +368,6 @@ export class BoardWake {
       }
     }
 
-    // Yield between committed events. While send awaited, further Sends coalesced in the journal.
     slot.state = { phase: 'reserved' }
     if (result.kind !== 'uncertain') this.schedule(slot)
   }
@@ -398,7 +386,6 @@ export class BoardWake {
     const claim = this.env.registry.members(session).find((m) => m.id === member)
     assert(claim !== undefined, 'an active registration still has a member')
 
-    // Persist the wake intent before claiming. Until both writes succeed, send no bytes.
     this.save(slot, { ...slot.saved, attempt: id, last_error: null })
     const exposed = active.events.stream_next(unseen, claim)
     assert(exposed?.id === id, 'only the oldest event can be dispatched')
@@ -430,7 +417,6 @@ export class BoardWake {
 
     if (event && (event.unpolled || (event.claim?.id ?? 'initial') !== member)) {
 
-      // Intent alone sent nothing. Another consumer may already have claimed the request.
       this.save(slot, { ...slot.saved, attempt: null, tries: 0, last_error: null })
       return 'not_started'
     }

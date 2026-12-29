@@ -1,8 +1,3 @@
-// Node's web server (`node:http`) over the simulated network. A program hears of a request as Node
-// tells it: a stream to read, a stream to answer with, and the connection both came on. What asks
-// to become a live connection comes as `upgrade`, and is refused by writing to the connection.
-// Each connection carries one request.
-
 import { EventEmitter } from 'node:events'
 import http from 'node:http'
 import { Duplex, Readable, Writable } from 'node:stream'
@@ -20,13 +15,10 @@ const told_of = (given: readonly unknown[]) =>
   given.filter((one): one is Told => typeof one === 'function').at(-1)
 const node_error = (code: string, message: string, more: object = {}) =>
   Object.assign(new Error(message), { code, ...more })
-// What Node refuses in the value of a header.
 const header_wrong = /[^\t\x20-\x7e\x80-\xff]/
 
-// The connection a request came on.
 export class Connection extends Duplex {
   readonly encrypted = false
-  // Opens the live connection it asked to become, where it asked.
   live: ((data: unknown) => ServerSocket) | null = null
   private quiet: Job | null = null
   private quiet_ms = 0
@@ -37,7 +29,6 @@ export class Connection extends Duplex {
     this.once('finish', () => this.answered(Buffer.concat(this.written)))
   }
 
-  // What was written on it by hand, once that is all.
   answered: (bytes: Buffer) => void = () => {}
 
   override _read(): void {}
@@ -74,7 +65,6 @@ export class Connection extends Duplex {
   unref() { return this }
 }
 
-// A request as Node gives it.
 class Incoming extends Readable {
   readonly httpVersion = '1.1'
   readonly method: string
@@ -95,7 +85,6 @@ class Incoming extends Readable {
     else void this.come(request.body)
   }
 
-  // Whoever has not read what came is sent no more: the connection waits.
   private wanted: (() => void) | null = null
   override _read(): void {
     this.wanted?.()
@@ -122,7 +111,6 @@ class Incoming extends Readable {
     }
   }
 
-  // Its connection ended before all of it had come. An error is told only to who listens.
   lost(): void {
     if (this.complete || this.destroyed) return
     this.aborted = true
@@ -132,7 +120,6 @@ class Incoming extends Readable {
   }
 }
 
-// The answer to a request, sent with its first bytes.
 class Outgoing extends Writable {
   statusCode = 200
   statusMessage: string | undefined
@@ -193,7 +180,6 @@ class Outgoing extends Writable {
     return this
   }
 
-  // Node keeps the headers until the first bytes after them.
   flushHeaders(): void {
     this.begin(true)
   }
@@ -223,7 +209,6 @@ class Outgoing extends Writable {
     if ((this.body.desiredSize ?? 1) > 0) this.taken()
   }
 
-  // Told once there is room for more.
   private waits: (() => void) | null = null
   private taken(): void {
     const { waits } = this
@@ -238,7 +223,6 @@ class Outgoing extends Writable {
     done()
   }
 
-  // Ended as it should be, or broken off: then its connection is as well.
   override _destroy(error: Error | null, done: (error: Error | null) => void): void {
     this.body?.error(new Closed())
     this.body = null
@@ -247,7 +231,6 @@ class Outgoing extends Writable {
   }
 }
 
-// What was written by hand on a connection, read as an answer.
 function answer_read(bytes: Buffer): Response {
   const end = bytes.indexOf('\r\n\r\n')
   assert(end > 0, 'an answer has a head')
@@ -267,7 +250,6 @@ function answer_read(bytes: Buffer): Response {
 }
 
 export class HttpServer extends EventEmitter {
-  // How long a connection may say nothing. Zero is for ever.
   timeout = 0
   listening = false
   private server: SimulatedServer | null = null
@@ -309,7 +291,6 @@ export class HttpServer extends EventEmitter {
     return this
   }
 
-  // One request, told of by Node's events.
   private heard(request: Request): Promise<Answer> {
     const { program, server } = this
     if (server === null) return Promise.reject(new Closed())
@@ -351,7 +332,6 @@ export class HttpServer extends EventEmitter {
       : { port: this.server.port, address: this.server.hostname, family: 'IPv4' }
   }
 
-  // Takes no more, and has closed once the last connection has.
   close(told?: Told): this {
     this.program.check()
     const { clock } = this.program.computer
@@ -400,12 +380,9 @@ export function http_module(program: Program) {
   return { ...module, default: module }
 }
 
-// The live connections of the ws package, as a server has them.
-
 const key_pattern = /^[+/0-9A-Za-z]{22}==$/
 const message_bytes_most = 100 * 1024 * 1024
 const reason_bytes_max = 123
-// What ws leaves a peer to answer a goodbye.
 const goodbye_ms_max = 30_000
 
 function code_valid(code: number): boolean {
@@ -431,7 +408,6 @@ class LiveSocket extends EventEmitter {
     return this.end.getBufferedAmount()
   }
 
-  // After it began to close, what is sent is dropped without a word.
   send(message: string | Uint8Array): void {
     if (this.readyState === 1) this.end.send(message)
   }
@@ -461,7 +437,6 @@ class LiveSocket extends EventEmitter {
     this.end.cut()
   }
 
-  // Told also of what the other end sent before it heard that this one closes.
   heard(message: string | Buffer): void {
     const bytes = Buffer.from(message as string)
     if (bytes.length <= this.bytes_max) {

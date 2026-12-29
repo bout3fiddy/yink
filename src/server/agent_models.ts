@@ -1,11 +1,3 @@
-// The models an agent may work with, as its own program lists them today, so that the board
-// offers what Claude Code or Codex offers and nothing written here goes stale: Claude Code
-// answers its initialize with its models, Codex's app server answers model/list. A few are
-// offered, in the program's own order, leaving out its default alias and older models.
-// Choose the agent's own model or the one its
-// program would use. Each program is asked again an hour on, and at once when its agent or the
-// program's own settings change.
-
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -37,20 +29,15 @@ import {
   type AgentConfig,
 } from './agents_config'
 
-// A model as its program lists it, and whether the program keeps it apart from those it offers.
 type Variant = { family: string; name: string; level: Effort }
 type Listing = Thinker & { readonly apart: boolean; readonly variant?: Variant }
 
-// What a program lists, in its order, and the model it uses unless told otherwise.
-// `all` offers every distinct family listed (up to offer_max), rather than only the first few.
 export type Listed = {
   readonly models: readonly Listing[]
   readonly usual: string
   readonly all?: true
 }
 
-// The levels a model at work offers: `model` is the picker's id for it, which Start and a change
-// of level are checked against.
 export type Levels = {
   readonly model: string
   readonly efforts: readonly Effort[]
@@ -105,8 +92,6 @@ function listing(
   return listed
 }
 
-// Claude Code's models from its answer to initialize: `default` is its alias for the one it
-// uses, `overflow` marks the older ones it lists apart.
 export function claude_listed(models: unknown): Listed | null {
   if (!Array.isArray(models)) return null
 
@@ -126,8 +111,6 @@ export function claude_listed(models: unknown): Listed | null {
   return said
 }
 
-// Codex's models from model/list, and the model its own config names, if any: hidden ones are
-// those it lists apart; isDefault is the one it uses when its config names none.
 export function codex_listed(list: unknown, configured: unknown) {
   if (!is_entry(list) || !Array.isArray(list.data)) return null
 
@@ -148,10 +131,6 @@ export function codex_listed(list: unknown, configured: unknown) {
   return said
 }
 
-// Only group agy variants when both the id suffix and the printed parenthesised label name the
-// same thinking level (e.g. `gemini-helium-high` / `Gemini Helium (High)`,
-// `claude-opus-5-5-medium` / `Claude Opus 5.5 (Medium)`). Other parenthesised names such as
-// `Orchestrator (Neon)` are not thinking levels and stay standalone models.
 function agy_variant(one: Thinker): Variant | undefined {
   const [, family, level] = /^(.+)-([a-z]+)$/u.exec(one.id) ?? []
   const [, name, suffix] = /^(.+) \(([A-Za-z]+)\)$/u.exec(one.name) ?? []
@@ -159,10 +138,6 @@ function agy_variant(one: Thinker): Variant | undefined {
   return { family, name: name.trim(), level }
 }
 
-// Antigravity's models from `agy models`: a line each, the id, a tab, and the name; only Gemini
-// models are offered in the picker (other models agy lists stay apart unless configured), and
-// any other line (it says it is fetching) is no model. With no Gemini model listed, it starts
-// with the agent's own.
 export function agy_listed(text: string, own?: string): Listed | null {
   const listed = text.split('\n').flatMap((line) => {
     const [id, name] = line.trim().split('\t')
@@ -194,9 +169,6 @@ function listed_with(models: Listing[], usual: unknown, all?: true): Listed | nu
   return listed
 }
 
-// Keep the families the picker offered. Use a real model id for the tick and agents.toml.
-// The selected level only changes this launch. No more are grouped than a picker offers: each
-// family reads the whole list, which may name thousands.
 function picker_models(listed: Listed, shown: Listing[], chosen: string, thinking: boolean) {
   const models: Thinker[] = []
   const seen = new Set<string>()
@@ -221,9 +193,6 @@ function picker_models(listed: Listed, shown: Listing[], chosen: string, thinkin
   return models
 }
 
-// What the board offers for an agent: the first few its program offers (or all distinct families
-// when the program lists variants, as agy does), and the agent's own model ticked, added after
-// them when it is not among them, as the program names it if listed.
 export function thinkers_offered(
   listed: Listed,
   own: string | undefined,
@@ -258,7 +227,6 @@ export function thinkers_offered(
   return { models, chosen }
 }
 
-// The models the agent's program lists, or null when it does not say in time.
 export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
   if (agent_speaks(agent) === 'claude') {
     const asked = JSON.stringify({
@@ -293,7 +261,6 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
   return answer === null ? null : codex_listed(answer.list, configured)
 }
 
-// Short, read-only queries. No thread is started or resumed.
 export function codex_ask<Answer>(
   agent: AgentConfig,
   calls: readonly Entry[],
@@ -309,9 +276,6 @@ export function codex_ask<Answer>(
   return program_ask(agent, codex_argv(agent), lines, answered, owner)
 }
 
-// Runs the program in the agent's folder, writes it the lines, and reads the lines it prints
-// as JSON until `answered` makes an answer of them; then it is stopped. Null when it ends, or
-// fails to start, or the time runs out, before that.
 function program_ask<Answer>(
   agent: AgentConfig,
   argv: readonly string[],
@@ -329,7 +293,6 @@ function program_ask<Answer>(
       owner.end()
       resolve(answer)
     }
-    // Completing a query stops only its helper. Leaving the host stops any unfinished read.
     const release = parent?.own(() => settle(null))
     if (release) owner.own(release)
     const opened = worker_open(owner, 'helper', ask_ms, (run) => {
@@ -350,7 +313,6 @@ function program_ask<Answer>(
       child.once('error', () => { run.exited(); settle(null) })
       child.once('exit', () => { run.exited(); settle(null) })
       child.stdin!.on('error', () => {})
-      // A saved thread can include the entire history, with pictures, in one line.
       read_lines(child.stdout!, message => {
         if (!run.grant.live) return
         const answer = answered(message)
@@ -376,10 +338,6 @@ type Kept = {
     | { phase: 'cached' | 'failed'; at_ms: number }
 }
 
-// The models each agent's program lists, kept: asked when first wanted, again an hour on, a
-// minute on when it did not say, and at once when the agent's command or folder changes,
-// or the settings where its program keeps the model it uses (`settings_stamp`).
-// Asked by one question at a time for each agent.
 export class ModelBook {
   private readonly kept = new Map<string, Kept>()
 
@@ -390,7 +348,6 @@ export class ModelBook {
     private readonly thinking: () => boolean = () => false,
   ) {}
 
-  // What is offered for the agent now, asking its program first when nothing is known yet.
   async offered(agent: AgentConfig): Promise<Thinkers | null> {
     assert(agent.model === undefined || model_pattern.test(agent.model), 'its model is named')
     const kept = this.asked(agent)
@@ -400,7 +357,6 @@ export class ModelBook {
     return kept.listed === null ? null : thinkers_offered(kept.listed, agent.model, this.thinking())
   }
 
-  // Whether the agent may start with the model: its own, or one its program lists.
   allows(agent: AgentConfig, model: string): boolean {
     assert(model_pattern.test(model), 'a model is named')
     assert(agent.model === undefined || model_pattern.test(agent.model), 'its model is named')
@@ -408,7 +364,6 @@ export class ModelBook {
     return model === agent.model || (listed?.models.some((one) => one.id === model) ?? false)
   }
 
-  // Accept an override only for a model and level in the same live offer.
   resolve_effort(agent: AgentConfig, model: string, effort: Effort) {
     assert(model_pattern.test(model), 'a thinking level has a named model')
     assert(effort_valid(effort), 'the level is a known program option')
@@ -420,7 +375,6 @@ export class ModelBook {
     if (!selected?.efforts?.includes(effort)) return null
     if (!selected.level_required) return { model, effort }
 
-    // agy accepts the exact variant as --model, with no --effort argument.
     const family = listed.models.find((one) => one.id === model)?.variant?.family
     const variant = listed.models.find((one) =>
       one.variant?.family === family && one.variant?.level === effort,
@@ -428,8 +382,6 @@ export class ModelBook {
     return variant ? { model: variant.id, effort: undefined } : null
   }
 
-  // The levels offered for the model an agent works with, as the picker names that model, and
-  // the level an agy variant is; null when the offer has no levels for it.
   levels(agent: AgentConfig, model: string | undefined): Levels | null {
     assert(model === undefined || model_pattern.test(model), 'a model at work is named')
     if (!this.thinking()) return null
@@ -450,9 +402,7 @@ export class ModelBook {
     return { model: entry.id, efforts: entry.efforts, ...(family && { level: family.level }) }
   }
 
-  // The agent's entry, its program asked again when what is kept is out of date.
   asked(agent: AgentConfig): Kept {
-    // What agy offers depends on the agent's own model too (agy_listed).
     const own = agent_speaks(agent) === 'agy' ? agent.model : undefined
     const key = [agent.start, agent.folder, own, this.settings(agent)].join('\n')
     const was = this.kept.get(agent.name)
@@ -467,7 +417,6 @@ export class ModelBook {
         .catch(() => null)
         .then((listed) => {
           kept.listed = listed ?? kept.listed
-          // A failed refresh leaves an earlier usable offer on its normal refresh schedule.
           const phase = kept.listed === null ? 'failed' : 'cached'
           kept.query = { phase, at_ms: this.now_ms() }
         })
@@ -481,7 +430,6 @@ export class ModelBook {
   }
 }
 
-// The models `agy models` lists, or null when it does not say in time.
 function agy_models(agent: AgentConfig): Promise<Listed | null> {
   const words = agent.start.split(/\s+/u)
   assert(words[0] !== '', 'a command has a program')
@@ -526,9 +474,6 @@ function agy_models(agent: AgentConfig): Promise<Listed | null> {
   })
 }
 
-// The files where each program keeps the model it uses unless told otherwise. On 2026-12-12 the
-// person set Codex to a new model in its own config, and the board went on offering the old one
-// for up to an hour. Antigravity keeps none that it names.
 export function settings_files(agent: AgentConfig): string[] {
   const folder = agent_folder(agent)
   const speaks = agent_speaks(agent)
@@ -551,7 +496,6 @@ export function settings_files(agent: AgentConfig): string[] {
   return []
 }
 
-// When each of those files last changed, as one word; one that is not there counts as 0.
 export function settings_stamp(agent: AgentConfig): string {
   const files = settings_files(agent)
   assert(

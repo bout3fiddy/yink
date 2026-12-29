@@ -5,7 +5,6 @@ import {
   controls, gate_match, needs_ffmpeg, project_match, shard_plan, webkit_journeys,
 } from './gate_shards'
 
-// Project, machines and installations of ffmpeg.
 const layouts = [['chromium', 10, 3], ['chromium', 12, 3], ['webkit', 5, 2]] as const
 
 test('preserve case, nesting and literal filenames across the browser shards', () => {

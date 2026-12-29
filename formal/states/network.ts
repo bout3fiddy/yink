@@ -1,6 +1,4 @@
-// Transport, route selection and the opening handshake. See README.md for the event and state conventions.
 export const network = {
-  // Handshake service startup
   N01: {
     source: 'src/server/handshake_keep.ts',
     initial: 'dormant',
@@ -13,7 +11,6 @@ export const network = {
       backoff: { retry: 'address' },
     },
   },
-  // Computer connection to the handshake server
   N02: {
     source: 'src/server/relay_client.ts',
     initial: 'idle',
@@ -25,7 +22,6 @@ export const network = {
       closed: {},
     },
   },
-  // Handshake worker restoration
   N03: {
     source: 'src/relay/worker.ts',
     initial: 'restoring',
@@ -36,7 +32,6 @@ export const network = {
       draining: { settle: 'waiting' },
     },
   },
-  // Handshake admission snapshot
   N04: {
     source: 'src/relay/handshake_core.ts',
     initial: 'empty',
@@ -47,7 +42,6 @@ export const network = {
       expired: { reannounce: 'expired' },
     },
   },
-  // Web build lookup
   N05: {
     source: 'src/relay/handshake_app.ts',
     initial: 'missing',
@@ -60,7 +54,6 @@ export const network = {
       refused: {},
     },
   },
-  // Worker request ownership
   N06: {
     source: 'src/relay/worker.ts',
     initial: 'received',
@@ -72,7 +65,6 @@ export const network = {
       closed: { late: 'closed' },
     },
   },
-  // Choosing a direct route
   N07: {
     source: 'src/client/direct_road.ts',
     initial: 'idle',
@@ -86,7 +78,6 @@ export const network = {
       off: {},
     },
   },
-  // Route replay eligibility
   N08: {
     source: 'src/client/direct_road.ts',
     initial: 'initial',
@@ -97,7 +88,6 @@ export const network = {
       final: {},
     },
   },
-  // Rest and return of the direct line
   N09: {
     source: 'src/client/direct_road.ts',
     initial: 'active',
@@ -109,7 +99,6 @@ export const network = {
       redial: { open: 'active' },
     },
   },
-  // Browser peer negotiation
   N10: {
     source: 'src/client/direct_meet.ts',
     initial: 'offering',
@@ -122,7 +111,6 @@ export const network = {
       disposed: {},
     },
   },
-  // Server peer admission and expiry
   N11: {
     source: 'src/server/direct.ts',
     initial: 'offered',
@@ -135,7 +123,6 @@ export const network = {
       closed: {},
     },
   },
-  // Two channels arriving out of order
   N12: {
     source: 'src/server/direct.ts',
     initial: 'waiting',
@@ -147,7 +134,6 @@ export const network = {
       closed: {},
     },
   },
-  // Router capability discovery
   N13: {
     source: 'src/server/port_map.ts',
     initial: 'unknown',
@@ -158,7 +144,6 @@ export const network = {
       cooldown: { elapsed: 'unknown' },
     },
   },
-  // Router reply and retry window
   N14: {
     source: 'src/server/port_ask.ts',
     initial: 'open',
@@ -170,7 +155,6 @@ export const network = {
       closed: {},
     },
   },
-  // Mapping lifetime
   N15: {
     source: 'src/server/port_map.ts',
     initial: 'missing',
@@ -183,7 +167,6 @@ export const network = {
       closed: {},
     },
   },
-  // Deferred mapping cleanup
   N16: {
     source: 'src/server/port_map.ts',
     initial: 'pending',
@@ -200,7 +183,6 @@ export const network = {
       cleared: {},
     },
   },
-  // Frame assembly and lane ownership
   N17: {
     source: 'src/shared/line_parts.ts',
     initial: 'idle',
@@ -211,7 +193,6 @@ export const network = {
       closed: {},
     },
   },
-  // HTTP over a shared line
   N18: {
     source: 'src/shared/relay_visitor.ts',
     initial: 'open',
@@ -223,7 +204,6 @@ export const network = {
       closed: {},
     },
   },
-  // Live messages over a shared line
   N19: {
     source: 'src/shared/relay_visitor.ts',
     initial: 'requesting',
@@ -235,7 +215,6 @@ export const network = {
       failed: {},
     },
   },
-  // Local request on behalf of a peer
   N20: {
     source: 'src/server/relay_carrier.ts',
     initial: 'started',
@@ -247,7 +226,6 @@ export const network = {
       closed: {},
     },
   },
-  // Page request capacity and upload
   N21: {
     source: 'src/client/direct_line.ts',
     initial: 'waiting',
@@ -258,7 +236,6 @@ export const network = {
       closed: {},
     },
   },
-  // Page response consumption
   N22: {
     source: 'src/client/direct_line.ts',
     initial: 'pending',
@@ -270,7 +247,6 @@ export const network = {
       released: {},
     },
   },
-  // Emulated browser socket
   N23: {
     source: 'src/client/direct_line.ts',
     initial: 'connecting',
@@ -282,7 +258,6 @@ export const network = {
       closed: {},
     },
   },
-  // Node upgrade and heartbeat
   N24: {
     source: 'src/runtime/serve_node.ts',
     initial: 'offered',
@@ -300,7 +275,6 @@ export const network = {
       closed: {},
     },
   },
-  // Ordered compressed sync
   N25: {
     source: 'src/client/gzip_socket.ts',
     initial: 'idle',
@@ -318,7 +292,6 @@ export const network = {
       closed: {},
     },
   },
-  // Staged canvas opening
   N26: {
     source: 'src/server/opening_parts.ts',
     initial: 'first',
@@ -331,7 +304,6 @@ export const network = {
       usable: {},
     },
   },
-  // Board sync watchdog
   N27: {
     source: 'src/client/reconnect_watch.ts',
     initial: 'offline',
@@ -343,7 +315,6 @@ export const network = {
       restart: { open: 'awaiting' },
     },
   },
-  // Board-scoped request ownership
   N28: {
     source: 'src/client/held_fetch.ts',
     initial: 'new',
@@ -355,7 +326,6 @@ export const network = {
       released: {},
     },
   },
-  // Request cancellation and deadline
   N29: {
     source: 'src/client/signal_within.ts',
     initial: 'initial',
@@ -366,7 +336,6 @@ export const network = {
       released: {},
     },
   },
-  // Held socket acquisition and fallback
   N30: {
     source: 'src/client/held_fetch.ts',
     initial: 'idle',
@@ -378,7 +347,6 @@ export const network = {
       cooldown: { wait: 'plain', elapsed: 'idle' },
     },
   },
-  // Held request identity
   N31: {
     source: 'src/client/held_fetch.ts',
     initial: 'free',
@@ -388,7 +356,6 @@ export const network = {
       closed: {},
     },
   },
-  // Held socket wake probe
   N32: {
     source: 'src/client/held_fetch.ts',
     initial: 'quiet',
@@ -405,7 +372,6 @@ export const network = {
       lost: {},
     },
   },
-  // Background HTTP capacity
   N33: {
     source: 'src/client/poll_fetch.ts',
     initial: 'waiting',
@@ -417,7 +383,6 @@ export const network = {
       released: {},
     },
   },
-  // Service worker control and repair
   N34: {
     source: 'src/client/roads.ts',
     initial: 'unregistered',
@@ -429,7 +394,6 @@ export const network = {
       ready: {},
     },
   },
-  // Service worker media delivery
   N35: {
     source: 'public/sw.js',
     initial: 'pending',
@@ -443,7 +407,6 @@ export const network = {
       closed: {},
     },
   },
-  // Shared socket capacity by device
   N36: {
     source: 'src/server/http.ts',
     initial: 'opening',
@@ -455,7 +418,6 @@ export const network = {
       released: {},
     },
   },
-  // Waiting for a server-side change
   N37: {
     source: 'src/server/http_whiteboard.ts',
     initial: 'idle',
@@ -467,7 +429,6 @@ export const network = {
       settled: {},
     },
   },
-  // First sync versus reconnection
   N38: {
     source: 'src/client/board_store.ts',
     initial: 'first',
@@ -478,7 +439,6 @@ export const network = {
       connected: { reconnect: 'ordinary' },
     },
   },
-  // Screen change before component teardown
   N39: {
     source: 'src/client/app.tsx',
     initial: 'mounted',
@@ -488,7 +448,6 @@ export const network = {
       unmounting: { next: 'mounted' },
     },
   },
-  // Displayed connection and agent link
   N40: {
     source: 'src/client/steady_online.ts',
     initial: 'connected',

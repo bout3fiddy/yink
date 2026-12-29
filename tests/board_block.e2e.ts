@@ -1,15 +1,9 @@
-// A range of a file shown on the board by one command. Both screens show it as a block: the
-// path and lines at its head, line numbers beside it, and the words coloured by their
-// language, each painted line lying on the line the canvas measured. What the board keeps is
-// a plain text shape, and a file named as a secret is never put there.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor, canvas_only } from './canvas_editor'
 import { board_linked } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
 const fixture = [
@@ -35,8 +29,6 @@ async function held(origin: string, session: string): Promise<Held[]> {
 
 const block = (page: Page) => page.locator('.tl-shape[data-shape-type="text"] .board-block')
 
-// How far each painted line lies from the canvas's own line under it, and the block's painted
-// box from the box the canvas selects, in screen pixels at the worst.
 async function misplaced(page: Page): Promise<number> {
   const editor = await canvas_editor(page)
   return editor.evaluate((editor) => {
@@ -82,7 +74,6 @@ const colour = (page: Page, selector: string) =>
 
 test('an agent shows a range of a file as a coloured block of real text', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, bound, root, session, origin }) => {
-    // A file named as a secret is refused by rule, and nothing is put on the board.
     const secret = path.join(root, '.env.local')
     fs.writeFileSync(secret, 'TOKEN=never-shown\n')
     const refused = bound('show', '--file', secret)
@@ -90,7 +81,6 @@ test('an agent shows a range of a file as a coloured block of real text', async 
     expect(refused.message).toContain('named as a secret')
     expect(await held(origin, session)).toEqual([])
 
-    // Words the person might have put there, to stay as they are.
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
     const words = {
       id: 'shape:new-words',
@@ -123,7 +113,6 @@ test('an agent shows a range of a file as a coloured block of real text', async 
     )
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
 
-    // One command puts lines 3 to 10 of a file under them.
     const file = path.join(root, 'tally.ts')
     fs.writeFileSync(file, fixture)
     const shown = bound('show', '--file', file, '--lines', '3-10')
@@ -145,7 +134,6 @@ test('an agent shows a range of a file as a coloured block of real text', async 
         editor.resetZoom()
       })
       await expect(block(page)).toHaveCount(1)
-      // Within the canvas's shape: the stage's picture of the page holds a copy while drawn.
       await expect(block(page).locator('.board-block__title')).toHaveText('tally.ts, lines 3–10')
       await expect(block(page).locator('.board-block__title')).toBeVisible()
       await expect(block(page).locator('.board-block__numbers')).toHaveText(
@@ -160,18 +148,15 @@ test('an agent shows a range of a file as a coloured block of real text', async 
         '  return seen.size > 0 ? `${seen.size} people` : null',
       )
 
-      // A keyword and a comment are told from plain words and from each other.
       const plain = await colour(page, '.board-block__paint')
       const keyword = await colour(page, '.board-block__paint .chat-code__keyword')
       const comment = await colour(page, '.board-block__paint .chat-code__comment')
       expect(new Set([plain, keyword, comment]).size).toBe(3)
       expect(await colour(page, '.board-block__stock .tl-rich-text')).toBe('rgba(0, 0, 0, 0)')
 
-      // The painted words lie on the canvas's own, and on the box it selects.
       await page.evaluate(() => document.fonts.ready)
       await expect.poll(() => misplaced(page)).toBeLessThan(0.75)
 
-      // Text that is no block is tldraw's own, as it was.
       const texts = page.locator('.tl-shape[data-shape-type="text"]')
       await expect(texts).toHaveCount(2)
       const untouched = texts.filter({ hasText: 'Plain words' })
@@ -184,7 +169,6 @@ test('an agent shows a range of a file as a coloured block of real text', async 
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
     await stage.screenshot({ path: test.info().outputPath('stage.png') })
 
-    // Being edited, the words are the canvas's own again, and the paint returns after.
     const pad = await canvas_editor(ipad)
     await pad.evaluate((editor, id) => {
       editor.setCurrentTool('select')
@@ -198,7 +182,6 @@ test('an agent shows a range of a file as a coloured block of real text', async 
     })
     await expect(ipad.locator('.board-block__paint' + canvas_only)).toHaveCount(1)
 
-    // The board keeps a plain text shape: paragraphs of words, and what it is a range of.
     const shapes = await held(origin, session)
     expect(shapes.map((shape) => shape.type)).toEqual(['text', 'text'])
     const kept = shapes.find((shape) => shape.id === shown.shape)!
@@ -209,11 +192,9 @@ test('an agent shows a range of a file as a coloured block of real text', async 
     const paragraphs = (kept.props.richText as { content: { type: string }[] }).content
     expect(paragraphs.map((paragraph) => paragraph.type)).toEqual(Array(8).fill('paragraph'))
 
-    // The same refusal with a block there: still nothing added.
     expect(bound('show', '--file', secret).code).toBe('usage_error')
     expect((await held(origin, session)).length).toBe(2)
 
-    // The drawing an agent fetches shows the block as the screens do.
     const png = await fetch(`${origin}/api/drawing.png?session=${session}`)
     expect(png.status).toBe(200)
     fs.writeFileSync(test.info().outputPath('drawing.png'), Buffer.from(await png.arrayBuffer()))

@@ -1,4 +1,3 @@
-// Add or move the same labeled rectangle through the native host interface.
 import { expect } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'

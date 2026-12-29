@@ -41,8 +41,6 @@ export function json_error(
   )
 }
 
-// One grant follows the request from admission through its last wait. A credential source
-// can also withdraw independently of connection callbacks, so body_admit accepts a predicate.
 const admitted = new WeakMap<Request, { current?: () => boolean; grant?: Grant }>()
 const feature_refusals = new WeakMap<Request, () => Response | null>()
 
@@ -52,7 +50,6 @@ export const body_feature = (request: Request, refusal: () => Response | null) =
   feature_refusals.set(request, refusal)
 }
 
-// A service request has its own deadline. Its timer leaves with the request or the device.
 export const body_timeout = (request: Request, ms: number, time: Time) => {
   const grant = body_grant(request)
   const stop = new AbortController()
@@ -64,7 +61,6 @@ export const body_timeout = (request: Request, ms: number, time: Time) => {
   return { signal: AbortSignal.any([stop.signal, grant.signal]), cancel }
 }
 
-// Closing a socket can finish requests before teardown reaches reservations: return space once.
 export const body_reserve = (request: Request | undefined, give_back: () => void) => {
   let held = true
   const release = () => { if (held) { held = false; give_back() } }
@@ -72,7 +68,6 @@ export const body_reserve = (request: Request | undefined, give_back: () => void
   return () => { detach?.(); release() }
 }
 
-// Cancel a stalled reader immediately. Normal completion detaches it from the grant.
 export const body_reader = (request: Request, stop?: () => void, worker?: Grant) => {
   const reader = request.body?.getReader()
   const cancel = () => { stop?.(); void reader?.cancel().catch(() => {}) }
@@ -80,7 +75,6 @@ export const body_reader = (request: Request, stop?: () => void, worker?: Grant)
   return { reader, release: () => { r1?.(); r2?.() } }
 }
 
-// The underlying job may be shared. Only this request's wait ends with its grant.
 export async function body_wait<T>(
   request: Request, job: Promise<T>, worker?: Grant,
 ): Promise<T | undefined> {
@@ -101,7 +95,6 @@ export function body_admit(request: Request, current: (() => boolean) | Grant, g
   admitted.set(request, typeof current === 'function' ? { current, grant } : { grant: current })
 }
 
-// A request that ends its own access, as a device that forgets itself, is told that it did.
 export function body_released(request: Request): void {
   assert(request.bodyUsed, 'access is given up by a request read whole')
   admitted.delete(request)
@@ -121,7 +114,6 @@ export function admission_revoked(request: Request): boolean {
   return !!access && (access.grant?.live === false || access.current?.() === false)
 }
 
-// Reject before allocating. The HTTP server also enforces its own maximum request body size.
 export async function body_read(
   request: Request, size_bytes_max: number, worker?: Grant,
 ): Promise<Body> {
@@ -174,8 +166,6 @@ function too_large_error(size_bytes_max: number): Response {
   return json_error(413, 'too_large', `The body exceeds ${size_bytes_max} bytes.`)
 }
 
-// Drain before responding so a refused upload receives the error rather than a connection reset.
-// A refused video is drained as far as it said it goes: the browser is sending it regardless.
 export async function body_discard(
   request: Request, size_bytes_max = image_size_bytes_max, worker?: Grant,
 ): Promise<void> {
@@ -188,16 +178,11 @@ export async function body_discard(
       if ((size_bytes += chunk.value.byteLength) > size_bytes_max) return void await reader.cancel()
     }
   } catch {
-    // The sender went away mid-body. There is nobody left to hear the refusal.
   } finally { release() }
 }
 
-// Both listeners and all boards share space for four full-size pictures in flight.
 const previews = { available: 4 * image_size_bytes_max }
 
-// A mutable preview has two gates. Check its declared size before reading and check
-// ownership again after the last byte, synchronously with the write. A paired device
-// may have been forgotten or a board put aside while its upload was in flight.
 export async function preview_put(
   request: Request,
   bytes_max: number,

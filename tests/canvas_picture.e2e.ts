@@ -1,7 +1,3 @@
-// A picture on the board itself: a design an agent puts there, a screenshot the person adds.
-// The board keeps the file and the canvas names it, so both screens show it, the drawing an
-// agent fetches shows it, and nothing from anywhere else can be put beside it.
-
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,22 +5,18 @@ import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
 import { board_linked, stroke } from './whiteboard_board'
 
-// No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// How many pictures a screen is showing, loaded.
 const shown = (page: Page) =>
   page
     .locator('.tl-shape[data-shape-type="image"] img')
     .evaluateAll((images) => images.filter((i) => (i as HTMLImageElement).naturalWidth > 0).length)
 
-// The kinds of shape the board itself holds, whatever a page believes.
 async function held(origin: string, session: string): Promise<string[]> {
   const shapes = await (await fetch(`${origin}/api/drawing.json?session=${session}`)).json()
   return (shapes as { type: string }[]).map((shape) => shape.type).sort()
 }
 
-// Whether the drawing an agent fetches shows the red and the blue of the pictures.
 async function colours(page: Page, origin: string, session: string) {
   const png = Buffer.from(
     await (await fetch(`${origin}/api/drawing.png?session=${session}`)).arrayBuffer(),
@@ -58,7 +50,6 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
   browser,
 }) => {
   await board_linked(browser, async ({ ipad, stage, bound, root, session, origin }) => {
-    // The agent gives the board a design and places it with one edit.
     const design = path.join(root, 'design.png')
     fs.writeFileSync(design, screen_quarters(600, 400))
     const kept = bound('picture', '--file', design)
@@ -75,8 +66,6 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
 
     for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(1)
 
-    // The person drops or pastes a screenshot. It is drawn again as pixels and kept; what is
-    // not a picture is said so.
     const editor = await canvas_editor(ipad)
     await editor.evaluate(async (editor, base64) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
@@ -88,7 +77,6 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
 
     for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(2)
 
-    // A real paste on the page reaches the canvas, though tldraw's own interface is hidden.
     const pasted = (selector: string) =>
       ipad.evaluate(
         ([selector, base64]) => {
@@ -111,9 +99,6 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
     await stage.screenshot({ path: test.info().outputPath('stage.png') })
 
-    // The eraser pressed where pictures lie, with no ink among them, takes them, as it takes
-    // every line it crosses: each press, all under it. Ink over a picture is
-    // `eraser_ink_first.e2e.ts`.
     const count = () => editor.evaluate((editor) => editor.getCurrentPageShapes().length)
 
     for (let press = 0; press < pictures.length && (await count()) > 0; press++) {
@@ -137,8 +122,6 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     await editor.evaluate((editor) => void editor.setCurrentTool('draw'))
     await expect.poll(() => held(origin, session)).toEqual(pictures)
 
-    // A page that offers an image from elsewhere, or an embedded page, has them left out:
-    // the board never holds them, and the page comes to agree.
     await editor.evaluate((editor) => {
       const props = { name: 'x', src: 'https://example.com/x.png', w: 10, h: 10 }
       const outside = { ...props, mimeType: 'image/png', isAnimated: false }

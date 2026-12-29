@@ -1,7 +1,5 @@
 ------------------------------ MODULE LiveViews ------------------------------
 EXTENDS Naturals
-\* Two local previews. A shape's source is durable. A build, focus and fields
-\* belong to this particular Play on this device. A revision toggles on edit.
 CONSTANTS LateBuild, LateStop, KeepOld, LeakPage, DoubleInput, LoseField, PublishEvent
 CONSTANTS SaveLive, PassOlder, ShareSlot
 VARIABLES revision, issued, phase, pinned, enabled, field, away, late, view
@@ -24,7 +22,6 @@ Play(i) ==
   /\ pinned' = [pinned EXCEPT ![i] = revision[i]]
   /\ UNCHANGED <<revision,enabled,field,away,late,view>>
 
-\* Any earlier Play may still have queued a result, failure or Stop.
 Build(i,g) ==
   /\ g \in 1..issued[i]
   /\ LET current == phase[i] = "building" /\ g = issued[i] IN
@@ -38,8 +35,6 @@ Clear(i) ==
   /\ field' = [field EXCEPT ![i] = 0]
   /\ pinned' = [pinned EXCEPT ![i] = 0]
 
-\* Stop, failure and deletion all dispose the document. Deleting and
-\* recreating a shape at the same id permits a new Play, never an old result.
 Stop(i,g) ==
   /\ g \in 1..issued[i]
   /\ LET current == g = issued[i] /\ phase[i] # "idle" IN
@@ -68,7 +63,6 @@ LocalEvent(i) ==
   /\ pinned' = IF PublishEvent THEN [pinned EXCEPT ![i] = 1 - @] ELSE pinned
   /\ UNCHANGED <<issued,phase,enabled,away,late,view>>
 
-\* Zoom, resize and translation each change a view without a new Play.
 Geometry ==
   /\ view' = ~view
   /\ field' = IF LoseField THEN Off ELSE field
@@ -80,9 +74,6 @@ Page ==
      ELSE /\ phase' = Idle /\ enabled' = Off /\ field' = Off /\ pinned' = Off
   /\ UNCHANGED <<revision,issued,late,view>>
 
-\* One slot per connection (cursor and camera together) or early draft (the
-\* whole prefix through piece n-1). A current socket is ordered. An old
-\* socket can finish late. Voice pieces can also arrive ahead of a gap.
 Show(i,n) ==
   /\ channel = "voice" \/ n <= latest[i] + 1
   /\ latest' = [latest EXCEPT ![i] = IF n = @ + 1 THEN n ELSE @]
@@ -92,7 +83,6 @@ Show(i,n) ==
      IN /\ shown' = IF pass THEN [shown EXCEPT ![slot] = n] ELSE shown
         /\ saved' = (saved \/ (pass /\ SaveLive))
 
-\* Search the independent channels separately, preserving every preview path.
 Next ==
   /\ UNCHANGED channel
   /\ IF channel = "preview"

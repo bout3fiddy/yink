@@ -1,4 +1,3 @@
-//! Exercise the real child boundary, including failed input and clean EOF.
 use std::io::Write;
 use std::process::{Command, Stdio};
 

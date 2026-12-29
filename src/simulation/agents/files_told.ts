@@ -1,11 +1,7 @@
-// What the commands tell that read files and ask no board: numbers of other programs, and what was
-// tapped in the last days. It is counted here again from the same files.
-
 import { Database } from 'bun:sqlite'
 import type { World } from '../world/world'
 import type { Json } from './commands'
 
-// All that is in files under these folders, to see whether any changed.
 export function files_mark(world: World, part: string): string {
   return [...world.mac.files.all()].filter(({ file, node }) =>
     file.includes(part) && node.kind === 'file').map(({ file, node }) =>
@@ -27,7 +23,6 @@ function lines_of(world: World, file: string): Line[] {
 }
 
 export function telemetry_look(world: World, told: Json, days: number, wrong: Wrong): void {
-  // Asked to be quiet, it tells one number and no days.
   if (!Array.isArray(told.days)) return
   const named = told.days as string[]
   if (named.length !== days || new Set(named).size !== days) wrong(`${named} are not ${days} days`)
@@ -47,7 +42,6 @@ export function telemetry_look(world: World, told: Json, days: number, wrong: Wr
     wrong(`counted ${JSON.stringify(counted)}, told ${JSON.stringify(said)}`)
   }
   const pressed = sum(controls.map((one) => one.taps))
-  // Only the most pressed are listed.
   if (pressed > taps || (controls.length < 15 && pressed !== taps)) {
     wrong(`${taps} taps, told ${pressed} of single controls`)
   }
@@ -56,7 +50,6 @@ export function telemetry_look(world: World, told: Json, days: number, wrong: Wr
 export function schema_look(world: World, told: Json, wrong: Wrong): void {
   const { node } = world.mac.files.find(told.path as string, 0, 'look')
   if (node?.kind !== 'file') return wrong(`no file ${told.path}`)
-  // One that a program has open is told of by that program.
   if (node.database !== null) return
   const base = Database.deserialize(new Uint8Array(node.bytes()))
   try {

@@ -1,4 +1,3 @@
-// Capture the real native board with synthetic content, never a live drawing or QR.
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'

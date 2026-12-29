@@ -1,7 +1,3 @@
-// Whether an answer already leads to the canvas: words linked to shapes, comments pinned to
-// them, or a picture, drawing or button in a visual that names the shapes it is of. One that does
-// needs no button of Yink's own under it.
-
 import { answer_pinned } from './agent_marks'
 import { assert } from './assert'
 import { drawn_parts } from './drawn_asks'

@@ -32,8 +32,6 @@ test('a name of only combining marks is not a name', () => {
   )
 })
 
-// The name gate at its boundary: the routes that make and rename boards and projects refuse a
-// name holding half a sign, which no file writes as it is, while ordinary emoji is still taken.
 test('a board or project cannot be given a name holding half a sign', async () => {
   const { path_projects, path_projects_rename, path_sessions, path_sessions_rename } =
     await import('./constants')

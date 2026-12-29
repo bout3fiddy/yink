@@ -1,14 +1,3 @@
-// A block: a range of a file shown on the board as real text. It is a stock text shape in the
-// monospace face, one paragraph a line, exactly the file's words. What it is a range of is kept
-// in the shape's meta under `block_key`: the language, the label and the first line's number.
-// A long block may also say how many lines it shows at a time (`src/shared/block_window.ts`).
-// So the record stays plain text, and the board checks, hashes, reads and pictures it as it
-// does any other. Colour, the card behind and the line numbers are drawn by a page from that
-// meta and are never stored (`src/client/board_block.tsx`).
-//
-// Meta is writable by any page and any agent: what is under the key is data, read here within
-// bounds, and anything else is no block.
-
 import { toRichText } from '@tldraw/tlschema'
 import { assert } from './assert'
 import { rows_valid, window_rows } from './block_window'
@@ -17,41 +6,27 @@ import { segment_points } from './ink_points'
 
 export const block_key = 'block'
 
-// One block is one record, and the board takes no record over its bound. A line costs its
-// own bytes and those of the paragraph that holds it, so the bound is on the words as they
-// are stored, with room left for the rest of the shape. The count of lines is bounded too:
-// it is what a screen measures and colours in one pass.
 export const block_lines_max = 2000
 export const block_stored_bytes_max = scene_record_bytes_max - 4096
 export const block_label_length_max = 120
 export const block_first_max = 10_000_000
 
-// The names a block's language may take, each one the tokenizer knows. A file's extension is
-// its language when it is one of these.
 export const block_languages = [
   'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'json', 'jsonc', 'json5',
   'py', 'sh', 'bash', 'zsh', 'go', 'rs', 'swift',
   'typescript', 'javascript', 'python', 'shell', 'rust',
 ] as const
 
-// The size and scale a block is set at, and what a page makes of them: 18px by 0.75. The
-// monospace face advances 0.6 of its size a character, and a line is 1.35 of it tall.
 export const block_scale = 0.75
 const block_size_px = 18
 const advance_ratio = 0.6
 const line_ratio = 1.35
 const size_px: Readonly<Record<string, number>> = { s: 18, m: 24, l: 36, xl: 44 }
 
-// The card a page draws behind a block reaches past its text, in the text's own pixels before
-// its scale: a head for the path, a gutter for the line numbers, and a margin all round. It is
-// never narrower than its path needs.
 export const block_card = { head_px: 46, pad_px: 20, foot_px: 18, gutter_px: 22, min_px: 280 }
 
-// Between a new block's text and what is above it: the card's head, and some air.
 export const block_gap_px = 96
 
-// How far the card reaches past the text on each side, on the page. `width_px` and `size_px`
-// are the text's width and type size before its scale.
 export function block_overhang(last: number, width_px: number, size_px: number, scale: number) {
   assert(Number.isSafeInteger(last) && last >= 1, 'the last line has a number')
   assert(width_px >= 0 && size_px > 0 && scale > 0, 'the text has a size')
@@ -71,11 +46,9 @@ export type Block = {
   readonly label: string
   readonly first: number
 
-  // How many lines its window shows, or null when it shows them all.
   readonly rows: number | null
 }
 
-// The block a shape carries, or null.
 export function block_read(meta: unknown): Block | null {
   const held = meta !== null && typeof meta === 'object' ? (meta as Record<string, unknown>) : {}
   const value = held[block_key] as Partial<Record<keyof Block, unknown>> | null | undefined
@@ -108,7 +81,6 @@ const label_valid = (label: string): boolean => {
   return label.trim() !== '' && label.length <= block_label_length_max && printable
 }
 
-// The language a file's name says, or null: its extension, when the tokenizer knows it.
 export function block_language(file: string): string | null {
   assert(typeof file === 'string', 'a file has a name')
   const base = file.slice(file.lastIndexOf('/') + 1)
@@ -123,9 +95,6 @@ export type BlockText =
   | { readonly ok: true; readonly lines: readonly string[]; readonly first: number }
   | { readonly ok: false; readonly problem: string }
 
-// The lines of `text` from `from` to `to`, counted from 1, as a block shows them: a tab is two
-// spaces, nothing trails a line, and the words are otherwise exact. A range may run past the
-// end of the file and stops there. Refused whole, with the rule it broke.
 export function block_text(text: string, from: number | null, to: number | null): BlockText {
   assert(from === null || Number.isSafeInteger(from), 'a first line is a whole number')
   assert(to === null || Number.isSafeInteger(to), 'a last line is a whole number')
@@ -180,12 +149,10 @@ function lines_bounded(lines: readonly string[], first: number): BlockText {
   return { ok: true, lines, first }
 }
 
-// What a line costs in the record: a paragraph of one run of text, or an empty paragraph.
 const paragraph_bytes = JSON.stringify(toRichText('x').content[0]).length - 1
 const paragraph_empty_bytes = JSON.stringify(toRichText('').content[0]).length
 const document_bytes = JSON.stringify(toRichText('')).length - paragraph_empty_bytes
 
-// How many of `lines`, from the first, one block can store.
 function lines_fitting(lines: readonly string[]): number {
   const encoder = new TextEncoder()
   let bytes = document_bytes
@@ -205,9 +172,6 @@ function lines_fitting(lines: readonly string[]): number {
   return count
 }
 
-// What a block's head says: the path and the lines, or the line. Seen through a window, the
-// lines in view and what they are lines of: `a.ts, lines 11–34 of 135`. `view_first` is the
-// first line in view, counted from 0.
 export function block_title(block: Block, lines_count: number, view_first = 0): string {
   assert(Number.isSafeInteger(lines_count) && lines_count >= 1, 'a block has a line')
   const range = (from: number, to: number) => (from === to ? `line ${to}` : `lines ${from}–${to}`)
@@ -229,7 +193,6 @@ export type BlockPlace = {
   readonly index: string
 }
 
-// The text shape of a block, as an edit adds it.
 export function block_shape(lines: readonly string[], block: Block, place: BlockPlace) {
   assert(lines.length >= 1 && lines.length <= block_lines_max, 'a block holds a bounded count')
   assert(block_read({ [block_key]: block }) !== null, 'a block is written as it is read')
@@ -259,7 +222,6 @@ export function block_shape(lines: readonly string[], block: Block, place: Block
   }
 }
 
-// What is kept of a block: a window only when it has one, so a block without is as it was.
 function block_meta(block: Block) {
   const { language, label, first, rows } = block
   assert(rows === null || rows_valid(rows), 'a window is written within its bounds')
@@ -273,10 +235,6 @@ export type Extent = { left: number; top: number; right: number; bottom: number 
 const number_of = (value: unknown, otherwise: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : otherwise
 
-// Where a new block goes on a scene: on its first page, under everything there with a gap, its
-// card's edge at the left edge of what is there, and in front. `last` is its last line's
-// number, which sets how wide its gutter is. An estimate from the records alone: a turned
-// shape is taken as it lay before it was turned. `named` is the page to go on, when one is.
 export function block_place(
   records: readonly unknown[],
   last: number,
@@ -309,15 +267,12 @@ export function block_place(
     }
   }
 
-  // A key with one more digit sorts just after it, and before the key that follows.
   const index = top_index === '' ? 'a1' : `${top_index}V`
   assert(index > top_index, 'a new block is in front')
   const x = (all?.left ?? 0) + block_overhang(last, 0, block_size_px, block_scale).left
   return { x, y: all === null ? 0 : all.bottom + block_gap_px, parent, index }
 }
 
-// Where a shape's own corner is on the page, through the groups it is in, or null when it is
-// not on this page.
 function shape_origin(shape: Json, shapes: ReadonlyMap<unknown, Json>, page: string) {
   const depth_max = 16
   let x = 0
@@ -349,7 +304,6 @@ function extent_join(a: Extent, b: Extent): Extent {
   }
 }
 
-// The box a shape takes from its corner: its width and height, its text's lines, or its points.
 export function shape_extent(shape: Json, origin: { x: number; y: number }): Extent {
   const props = (shape.props !== null && typeof shape.props === 'object' ? shape.props : {}) as Json
   const scale = number_of(props.scale, 1)
@@ -380,8 +334,6 @@ export function shape_extent(shape: Json, origin: { x: number; y: number }): Ext
 
 const points_count_max = 20_000
 
-// The points a stroke, a line or an arrow is drawn through, in the shape's own coordinates,
-// plain or packed.
 function shape_points(props: Json): { x: number; y: number }[] {
   const found: unknown[] = [props.start, props.end]
   assert(props !== null && typeof props === 'object', 'a shape has properties')

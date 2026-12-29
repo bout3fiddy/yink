@@ -1,6 +1,4 @@
 ------------------------------- MODULE Rtc -------------------------------
-\* One process. The answer can fail, time out or lose its owner while gathering.
-\* Failure, cancellation and queue overload all mean Stop. Only a live owner can publish.
 EXTENDS Naturals
 CONSTANTS EarlyData, Reopen, RepeatAnswer, EchoClose, LateAnswer
 VARIABLES phase, lanes, effect, fault

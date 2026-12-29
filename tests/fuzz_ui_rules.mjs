@@ -1,6 +1,3 @@
-// Property-based UI specification for Yink under Bombadil (Antithesis).
-// Checks browser health, layout bounds, temporal settlement and canvas drags.
-
 import { always, eventually, now } from '@antithesishq/bombadil'
 import { actions, extract, weighted } from '@antithesishq/bombadil/browser'
 import {
@@ -74,14 +71,12 @@ const page_state = extract((state) => {
   }
 })
 
-// Safety invariants across every explored state.
 export const neverPansSideways = always(() => !page_state.current.pan_sideways)
 export const neverLeaksJunkText = always(() => !page_state.current.junk)
 export const noRegionOverflow = always(() => page_state.current.overflows.length === 0)
 export const boundedDomNodes = always(() => page_state.current.dom_nodes < 12000)
 export const boundedListeners = always(() => page_state.current.listeners < 8000)
 
-// Temporal invariants: transient states must settle promptly.
 export const rootAlwaysMounts = always(
   now(() => !page_state.current.has_root).implies(
     eventually(() => page_state.current.has_root).within(3, 'seconds'),
@@ -102,7 +97,6 @@ export const chatToggleMatchesDrawer = always(
   ),
 )
 
-// Exercise pen/pan dragging whenever a board canvas is visible.
 const canvas_drags = actions(() => {
   const rect = page_state.current.canvas_rect
   if (!rect || rect.w < 120 || rect.h < 120) return []

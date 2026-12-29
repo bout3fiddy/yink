@@ -1,9 +1,3 @@
-// Talk while sketching over HTTP. A page with the board's link sends a take's pieces, stops
-// it, and reads it as its words come, as a screen watching the board reads the take being
-// recorded; none of that is host control. The agent's listener,
-// with its binding, is handed sound to hear and says what it heard, and an agent reads a take
-// a person sent it. The board keeps the sound and the words and makes neither.
-
 import { AssertionError, assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import { record_plain } from '../shared/ink_points'
@@ -27,8 +21,6 @@ import { wait_for_change } from './http_wait'
 export const take_page_actions = ['take/piece', 'take/stop', 'take/view', 'take/now'] as const
 export const take_host_actions = ['take/hear', 'take/heard', 'take/read'] as const
 
-// Leave 16 KiB for ids and timings, plus 64 KiB for 64 strokes of 16 page points and
-// their bounded hit indices. The whole take still has the same size limit.
 const piece_body_bytes_max = piece_base64_max + 80 * 1024
 const small_body_bytes_max = 4096
 
@@ -78,8 +70,6 @@ async function view_route(board: Board, url: URL, request: Request): Promise<Res
   return view === null ? refused('gone') : json_no_store(view)
 }
 
-// The take being recorded on the board, for a screen that watches it: held until anything of
-// the board's takes changes, or until a held question ends.
 async function now_route(board: Board, url: URL, request: Request): Promise<Response> {
   let now = board.takes.now()
   const rev = url.searchParams.get('rev')
@@ -94,7 +84,6 @@ async function now_route(board: Board, url: URL, request: Request): Promise<Resp
   return json_no_store(now)
 }
 
-// What a page may do with its board's takes.
 export async function take_page_route(
   action: string,
   board: Board,
@@ -133,8 +122,6 @@ export async function take_page_route(
   if (piece) {
     const outcome = take_write(live, () => live.takes.piece(body.value, guest_id))
 
-    // Placing a piece can trim the board's waiting sound and so settle a phrase's words, or
-    // end a phrase: a message queued just before it can then be given the words said.
     if (outcome === 'kept') live.takes_words_keep()
 
     return settled(outcome)
@@ -153,14 +140,11 @@ export async function take_page_route(
 
   const stopped = take_write(live, () => live.takes.stop(take, length_ms as number, guest_id))
 
-  // Stopping can settle the take's last phrases, so a message queued just before it can now
-  // be given the words said.
   if (stopped === 'kept') live.takes_words_keep()
 
   return settled(stopped)
 }
 
-// Sound for the listener to hear, held until there is some. No content means nothing yet.
 async function hear_route(board: Board, url: URL, request: Request): Promise<Response> {
   let next = board.takes.hear_next()
 
@@ -189,7 +173,6 @@ async function hear_route(board: Board, url: URL, request: Request): Promise<Res
   })
 }
 
-// What an agent's listener and the agent itself may do with the takes of their board.
 export async function take_host_route(
   action: string,
   board: Board,
@@ -241,8 +224,6 @@ export async function take_host_route(
   return settled(outcome)
 }
 
-// A take as an agent reads it, with the shapes its phrases name as they are on the board
-// now: the person sent these, and nothing else of the board goes with them.
 function take_read(board: Board, id: string) {
   const read = board.takes.read(id)
 
@@ -258,8 +239,6 @@ function take_read(board: Board, id: string) {
   return { ...read, shapes }
 }
 
-// The takes a request's words name, for the host it is handed to, in the order named: none
-// for any other words, and without any the board no longer keeps.
 export function takes_of(board: Board, text: string | undefined): TakeRead[] {
   const ids = takes_named(text)
   const read = ids.flatMap((id) => board.takes.read(id) ?? [])
@@ -268,9 +247,6 @@ export function takes_of(board: Board, text: string | undefined): TakeRead[] {
   return read
 }
 
-// A request that sends takes carries their phrases: what was said, and the shapes drawn with
-// it. `take` is the first, as it has always been; `takes` is all of them, in order, and is
-// there only when the request names more than one.
 export function takes_handed(board: Board, text: string | undefined) {
   const takes = takes_of(board, text)
   const named = takes_named(text).length

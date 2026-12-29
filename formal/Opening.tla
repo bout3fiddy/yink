@@ -1,9 +1,5 @@
 ----------------------------- MODULE Opening -----------------------------
 EXTENDS Naturals
-\* Parts travel in order on one socket. Flush on view switch. Only the
-\* store, not network delivery, confirms the last record. Loss can occur
-\* between any two actions including after the last batch was handed over.
-\* Each arriving part resets the idle wait counter, even while hurried.
 CONSTANTS Parts, EarlyWhole, ResumePartial, SkipFlush, HurryKeepsWaits
 VARIABLES arrived, told, hurry, stored, whole, phase, full, waits
 vars == <<arrived,told,hurry,stored,whole,phase,full,waits>>

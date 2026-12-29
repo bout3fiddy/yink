@@ -1,10 +1,3 @@
-// A project: a name over some boards, and over other projects. It is a label and grants nothing:
-// an agent may ask an agent of any board, in its own project or not. A board in a project is the
-// same whole board at the same address, so
-// a link, a QR code and an agent's binding all outlive a move. A board is in one project or in
-// none, and a project is in one project or at the top: work, the rowing club and fun can each be
-// a project at the top, with their own projects inside, never more than a few deep.
-
 import { assert } from './assert'
 import { board_default_id, board_id_pattern, type BoardSession } from './board_session'
 import { project_depth_max } from './constants'
@@ -14,18 +7,13 @@ export type BoardProject = {
   readonly name: string
   readonly created_at_ms: number
 
-  // The project it is in. A project at the top has none, and is written as it was before
-  // projects held projects.
   readonly parent?: string
 
-  // Its boards in the order a page lists them, top first. A person arranges them.
   readonly boards: readonly string[]
 }
 
-// Made by the board, never chosen by a caller, like a board's own id.
 export const project_id_pattern = /^[0-9a-f]{16}$/
 
-// The project a board is in, or null for a board in none.
 export function project_of(
   projects: readonly BoardProject[],
   session: string,
@@ -36,7 +24,6 @@ export function project_of(
   return found[0] ?? null
 }
 
-// The boards of one project as a page lists them: in the project's own order.
 export function project_boards(
   project: BoardProject,
   sessions: readonly BoardSession[],
@@ -46,7 +33,6 @@ export function project_boards(
   return inside
 }
 
-// The projects directly in `parent`, or at the top when it is null, in the order they are kept.
 export function projects_in(
   projects: readonly BoardProject[],
   parent: string | null,
@@ -57,8 +43,6 @@ export function projects_in(
   return inside
 }
 
-// Every project, each followed by the projects inside it: the order of a list that shows them
-// all, as a menu of places does.
 export function projects_ordered(projects: readonly BoardProject[]): BoardProject[] {
   const ordered: BoardProject[] = []
   const visit = (parent: string | null, depth: number) => {
@@ -74,11 +58,9 @@ export function projects_ordered(projects: readonly BoardProject[]): BoardProjec
   return ordered
 }
 
-// The project and every project inside it, at any depth, by id.
 export function projects_within(projects: readonly BoardProject[], id: string): Set<string> {
   const within = new Set([id])
 
-  // Each pass reaches one level deeper; a consistent filing is never deeper than the bound.
   for (let depth = 0; depth < project_depth_max; depth += 1) {
     for (const project of projects) {
       if (project.parent !== undefined && within.has(project.parent)) within.add(project.id)
@@ -89,9 +71,6 @@ export function projects_within(projects: readonly BoardProject[], id: string): 
   return within
 }
 
-// The boards in a project and in every project inside it: its own first, in its order, then
-// those of each project inside it, in the order they are kept. The order never hangs on which
-// project was made first, so the first is the project's own first board when it has one.
 export function boards_within(projects: readonly BoardProject[], id: string): string[] {
   const boards: string[] = []
   const visit = (at: string, depth: number) => {
@@ -107,7 +86,6 @@ export function boards_within(projects: readonly BoardProject[], id: string): st
   return boards
 }
 
-// The projects from the top down to `id`, `id` last. Empty for one not listed.
 export function project_path(projects: readonly BoardProject[], id: string): BoardProject[] {
   const path: BoardProject[] = []
   let at: string | undefined = id
@@ -126,7 +104,6 @@ export function project_path(projects: readonly BoardProject[], id: string): Boa
   return path
 }
 
-// How deep the deepest project inside `id` is, counted from `id` itself as 1.
 export function project_height(projects: readonly BoardProject[], id: string): number {
   const within = projects_within(projects, id)
   assert(within.has(id), 'a project is within itself')
@@ -137,8 +114,6 @@ export function project_height(projects: readonly BoardProject[], id: string): n
   return deepest - base + 1
 }
 
-// The projects without `id`: what it held goes up to the project it was in, its boards after
-// that project's own, or to the top, its boards loose. No board is deleted with a project.
 export function projects_removed(projects: readonly BoardProject[], id: string): BoardProject[] {
   const gone = projects.find((project) => project.id === id)
 
@@ -157,7 +132,6 @@ export function projects_removed(projects: readonly BoardProject[], id: string):
   return handed
 }
 
-// The project filed in `parent`, or at the top when it is undefined.
 export function project_placed(project: BoardProject, parent: string | undefined): BoardProject {
   assert(parent !== project.id, 'no project is in itself')
   const { parent: _, ...rest } = project
@@ -166,9 +140,6 @@ export function project_placed(project: BoardProject, parent: string | undefined
   return placed
 }
 
-// The boards in no project as a page lists them. `arranged` is the order a person last gave
-// them; a board that order does not name is newer than it, and goes above, newest first.
-// `sessions` is in registry order, oldest first.
 export function boards_loose(
   projects: readonly BoardProject[],
   sessions: readonly BoardSession[],
@@ -183,7 +154,6 @@ export function boards_loose(
   return listed
 }
 
-// Whether `next` is `current` in another order: the same boards, each once.
 export function boards_rearranged(current: readonly string[], next: readonly string[]): boolean {
   assert(new Set(current).size === current.length, 'a list names each board once')
   const wanted = new Set(next)
@@ -194,9 +164,6 @@ export function boards_rearranged(current: readonly string[], next: readonly str
   )
 }
 
-// Whether `projects` is a consistent filing of `ids`: distinct projects, each board listed
-// and in one project at most, and each project in a listed project or at the top, never inside
-// itself and never deeper than the bound.
 export function projects_consistent(
   projects: readonly BoardProject[],
   ids: ReadonlySet<string>,
@@ -221,7 +188,6 @@ export function projects_consistent(
   return projects.every((project) => parents_reach_top(projects, project, seen))
 }
 
-// Whether a project's parents lead to the top within the bound, through listed projects.
 function parents_reach_top(
   projects: readonly BoardProject[],
   project: BoardProject,
@@ -241,7 +207,6 @@ function parents_reach_top(
   return false
 }
 
-// Whether `arranged` orders boards in no project: each listed, named once, and filed nowhere.
 export function arranged_consistent(
   arranged: readonly string[],
   projects: readonly BoardProject[],
@@ -254,15 +219,11 @@ export function arranged_consistent(
   )
 }
 
-// Where everything is filed, as a page lists it: the projects, each with its boards in order,
-// and the boards in no project in the order a page lists them (see `boards_loose`).
 export type Filing = {
   readonly projects: readonly BoardProject[]
   readonly loose: readonly string[]
 }
 
-// The filing with `session` at `index` among the boards of `to`, or of none when `to` is null,
-// out of wherever it was. `index` counts the boards there without it.
 export function board_placed(
   filing: Filing,
   session: string,
@@ -295,8 +256,6 @@ export function board_placed(
   return next
 }
 
-// Whether the project `id` can go in `to`, or at the top when it is null, with all it holds:
-// never inside itself, and never deeper than the bound.
 export function project_fits(
   projects: readonly BoardProject[],
   id: string,
@@ -310,9 +269,6 @@ export function project_fits(
   return project_path(projects, to).length + project_height(projects, id) <= project_depth_max
 }
 
-// The projects with `id` at `index` among the projects in `to`, or at the top when it is null,
-// with all it holds. `index` counts the projects there without it. The projects of one place
-// are listed in the order they are kept, so the order kept is what changes.
 export function project_placed_at(
   projects: readonly BoardProject[],
   id: string,

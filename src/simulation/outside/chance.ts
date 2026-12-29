@@ -1,6 +1,3 @@
-// Separate streams of chance out of one seed. Each program, device and part of a run draws from
-// its own, so one that draws once more, or a step cut out, leaves the others as they were.
-
 import { assert } from '../../shared/assert'
 import { Prng } from '../prng'
 
@@ -22,7 +19,6 @@ export function pick<T>(from: Prng, list: readonly T[]): T {
   return list[from.below(list.length)]!
 }
 
-// Chosen by weight: [what, weight].
 export function pick_weighted<T>(from: Prng, list: readonly (readonly [T, number])[]): T {
   const total = list.reduce((sum, [, weight]) => sum + weight, 0)
   assert(total > 0, 'something may be chosen')
@@ -34,7 +30,6 @@ export function pick_weighted<T>(from: Prng, list: readonly (readonly [T, number
   return list.filter(([, weight]) => weight > 0).at(-1)![0]
 }
 
-// The same things in another order.
 export function shuffled<T>(from: Prng, list: readonly T[]): T[] {
   const left = [...list]
   return list.map(() => left.splice(from.below(left.length), 1)[0]!)

@@ -1,11 +1,3 @@
-// The native tldraw records of one Agent canvas, and what every canvas may hold. A canvas is
-// shapes and arrow bindings on one page: text, geometric shapes, lines, pen strokes, arrows
-// and groups. It never holds an image, a video, a bookmark, an embed, a link or an asset, so
-// showing a canvas, or copying it into the sketch, loads nothing from anywhere.
-//
-// Records made here are checked against tldraw's own schema. Records read back from a saved
-// canvas are untrusted like any input, and are checked the same way before they are served.
-
 import { record_ink_problem, segment_points_count } from '../shared/ink_points'
 import { createTLSchema, type TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
@@ -14,14 +6,13 @@ import { cleaned_page_id, type CanvasRecord } from '../shared/canvas_types'
 import { canvas_records_count_max, ink_points_count_max } from '../shared/constants'
 import type { Problem } from '../shared/json_reader'
 import { unplain_pattern } from '../shared/multiplayer'
-import '../shared/card_geo' // the card is a geo value every schema here reads
+import '../shared/card_geo'
 
 type Json = Record<string, unknown>
 
 const schema = createTLSchema()
 const index_digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 
-// The only shapes a canvas holds. None of them can name a remote thing.
 export const canvas_shape_types = [
   'text',
   'geo',
@@ -32,13 +23,9 @@ export const canvas_shape_types = [
   'group',
 ] as const
 
-// Rich text is paragraphs of plain words, some of them bold. Nothing else is drawn.
 const plain_text_node_types = ['doc', 'paragraph', 'text']
 const rich_text_nodes_count_max = 8192
 
-// What tldraw's own rich text schema can draw: the nodes and marks of its default extensions.
-// tldraw's record schema checks only the root of a rich text, so these walks keep a record that
-// its editor cannot read from being written.
 const drawn_node_types = new Set([
   'doc', 'paragraph', 'text', 'heading', 'bulletList', 'orderedList', 'listItem',
   'taskList', 'taskItem', 'hardBreak',
@@ -48,7 +35,6 @@ const drawn_mark_types = new Set([
 ])
 const drawn_nodes_count_max = 1024 * 1024
 
-// Fractional index keys in order: a0..az, then b00..bzz. Plenty for the element limit.
 export function index_key(index: number): string {
   const base = index_digits.length
   assert(Number.isInteger(index) && index >= 0, 'an index is a whole number')
@@ -59,9 +45,6 @@ export function index_key(index: number): string {
   return `b${index_digits[Math.floor(index / base)]}${index_digits[index % base]}`
 }
 
-// An index for one of several records made from one element: it sorts after the element's
-// earlier records and before the next element. A key followed by two digits and a closing
-// letter is a valid fractional index between that key and the next.
 export function index_key_within(index: string, place: number): string {
   const base = index_digits.length
   assert(index.length >= 2, 'an index key has a head and a digit')
@@ -71,8 +54,6 @@ export function index_key_within(index: string, place: number): string {
   return key
 }
 
-// `quiet` is for input that may simply be wrong, such as a saved record being read: there a
-// failure is an ordinary problem for the caller to report, not a bug to put in the log.
 export function record_valid(record: TLRecord, quiet = false): boolean {
   assert(record !== null && typeof record === 'object', 'a record to judge is an object')
 
@@ -91,8 +72,6 @@ export function record_valid(record: TLRecord, quiet = false): boolean {
   }
 }
 
-// The room's low-level storage accepts raw records. Check every native put against
-// the same schema and prior record as the room updater, including page and marker puts.
 export function record_schema_problem(record: TLRecord, before?: TLRecord): string | null {
   assert(record !== null && typeof record === 'object', 'a record to judge is an object')
   assert(!before || before.id === record.id, 'a previous version has the same id')
@@ -131,10 +110,6 @@ function proto_key_problem(value: unknown): string | null {
   return null
 }
 
-// tldraw draws rich text with its own node and mark types. Its record schema checks only the
-// root, so a piece with no type, or a type nothing knows, passes validation and then throws
-// when a page renders it. Check the whole tree the way its renderer reads it: a text node's
-// content is ignored, and a falsy content or marks value is read as absent.
 function record_rich_text_problem(record: TLRecord): string | null {
   if (record.typeName !== 'document' && record_unplain(record)) {
     return 'A record holds hidden marks.'
@@ -188,7 +163,6 @@ function rich_text_drawable(value: unknown): boolean {
 
     const type = node.type
     if (typeof type !== 'string' || !drawn_node_types.has(type)) return false
-    // The renderer serializes the root's content, and has no serializer for a document below it.
     if (entry.serialized && type === 'doc') return false
 
     const marks = node.marks
@@ -203,7 +177,6 @@ function rich_text_drawable(value: unknown): boolean {
           const href = attrs !== null && typeof attrs === 'object'
             ? (attrs as Json).href
             : undefined
-          // tldraw's link renderer calls replace on a truthy href, so a number or object throws.
           if (href && typeof href !== 'string') return false
         }
       }
@@ -217,8 +190,6 @@ function rich_text_drawable(value: unknown): boolean {
     const content = node.content
     if (!content) continue
     if (!Array.isArray(content)) return false
-    // A hard break is a leaf on the page, so what it carries is parsed but never drawn. The
-    // root is the exception: the renderer serializes its content whatever its type.
     const serialized = visited_count === 1 ||
       (entry.serialized && type !== 'hardBreak' && type !== 'doc')
     for (const child of content) pending.push({ value: child, serialized })
@@ -229,8 +200,6 @@ function rich_text_drawable(value: unknown): boolean {
   return true
 }
 
-// Whether these records are a canvas this board may serve, or the first reason they are not.
-// Used on records read from disk, and as the last check on records about to be saved.
 export function canvas_records_problem(records: readonly CanvasRecord[]): Problem | null {
   if (records.length > canvas_records_count_max) {
     const message = `A canvas holds at most ${canvas_records_count_max} records.`
@@ -257,8 +226,6 @@ export function canvas_records_problem(records: readonly CanvasRecord[]): Proble
   return structure
 }
 
-// One record alone: a known kind of shape or an arrow binding, valid by tldraw's schema, with
-// nothing remote in it.
 function record_problem(record: Json | null, ids: ReadonlySet<string>): string | null {
   if (record === null || typeof record !== 'object' || Array.isArray(record)) {
     return 'Expected a record.'
@@ -288,8 +255,6 @@ function record_problem(record: Json | null, ids: ReadonlySet<string>): string |
   return null
 }
 
-// Paragraphs of text runs, each run plain or bold: what this board writes and nothing more.
-// Walked with an explicit stack, bounded by the nodes it may visit.
 function rich_text_plain(value: unknown): boolean {
   const pending: unknown[] = [value]
   let visited_count = 0
@@ -324,7 +289,6 @@ function rich_text_plain(value: unknown): boolean {
   return true
 }
 
-// tldraw gives a paragraph a text direction. No attribute carries an address.
 function attrs_plain(attrs: unknown): boolean {
   if (attrs === null || typeof attrs !== 'object' || Array.isArray(attrs)) return false
 
@@ -336,8 +300,6 @@ function attrs_plain(attrs: unknown): boolean {
   return plain
 }
 
-// What only the whole set can show: every shape is on the page or in a group of this canvas,
-// every binding joins an arrow to another shape here, and the pen samples are bounded.
 function structure_problem(
   records: readonly Json[],
   shapes: ReadonlyMap<string, Json>,
@@ -377,7 +339,6 @@ function structure_problem(
   return null
 }
 
-// How many pen samples one shape record holds: none unless it is a pen stroke.
 export function shape_points_count(record: Json): number {
   assert(record !== null && typeof record === 'object', 'a record is an object')
   const segments = (record.props as Json | undefined)?.segments

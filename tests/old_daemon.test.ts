@@ -4,10 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 
-// A disposable status-only daemon that advertises no protocol, as a board from before linked
-// whiteboards does. There is deliberately no issuing key. The CLI must explain the upgrade
-// before trying to open one or starting another daemon. A daemon one protocol behind is told
-// the same.
 for (const advertised of [undefined, whiteboard_protocol - 1, whiteboard_protocol]) {
   const title = `link detects a live daemon on protocol ${advertised} before touching credentials`
   test(
@@ -39,7 +35,6 @@ for (const advertised of [undefined, whiteboard_protocol - 1, whiteboard_protoco
           JSON.stringify({ pid: process.pid, port: server.port }),
         )
 
-        // Negotiation comes before creating a directory or reading an existing binding.
         const parent = advertised === undefined ? path.join(dir, 'missing') : dir
         const out = path.join(parent, 'binding.json')
         const unreadable_binding = 'not a binding'

@@ -42,15 +42,12 @@ function room(registry: BoardRegistry, id: string) {
 
 const socket = { readyState: 1, send: () => {}, close: () => {} }
 
-// The clock moves on by `ms`, and every timer due by then runs.
 function later(time: VirtualTime, ms: number) {
   const until_ms = time.now_ms() + ms
 
   while (time.run_next(until_ms)) {}
 }
 
-// A request of the person's, queued on a board as the chat route queues it, under a request id
-// that carries the time it was sent.
 let requests_made = 0
 
 function requested(registry: BoardRegistry, id: string, text: string) {
@@ -69,8 +66,6 @@ function requested(registry: BoardRegistry, id: string, text: string) {
   return event
 }
 
-// Home read every board, and each then stayed open until a restart, holding its room, chat and
-// picture in memory. A board nobody uses now closes after ten minutes; one in use stays open.
 test('a quiet board closes after ten minutes, one with a page or an agent listening not', () => {
   const { env, registry } = fixture()
   const time = env.time as VirtualTime
@@ -97,7 +92,6 @@ test('a quiet board closes after ten minutes, one with a page or an agent listen
     ['Draw a house', 'working'],
   ])
 
-  // The page goes and the agent stops listening: ten minutes on, both have closed too.
   registry.board_open(paged)!.session_close('pen', socket)
   left?.()
   later(time, board_idle_close_ms - 1)
@@ -108,8 +102,6 @@ test('a quiet board closes after ten minutes, one with a page or an agent listen
   expect(open()).toEqual([false, false, false])
   expect(registry.open_count()).toBe(1)
 
-  // A message for a closed board is not lost: its route opens the board and queues it there,
-  // and the agent that comes to listen is told and finds it, beside what waited from before.
   const heard: boolean[] = []
   registry.subscribe(listened, (detached) => heard.push(detached))
   const sent = requested(registry, listened, 'Label the door')
@@ -121,7 +113,6 @@ test('a quiet board closes after ten minutes, one with a page or an agent listen
   registry.destroy()
 })
 
-// The bindings of attached hosts were kept for ever, and at 256 the next attach was refused.
 test('a host that leaves its board, or is let go of it, leaves no binding behind', () => {
   const key = 'a'.repeat(64)
   const { registry } = fixture()
@@ -151,7 +142,6 @@ test('a host that leaves its board, or is let go of it, leaves no binding behind
     const second = attached(last)
     expect(left()).toEqual(['.unfinished.partial', second])
 
-    // Let go of its board by the person: its binding goes with it.
     const proof = registry.membership_revision(key, last)
     expect(registry.change_members(key, last, null, 'initial', proof)).toEqual({ member: null })
     expect(registry.owner(last)).toBeNull()
@@ -172,8 +162,6 @@ test('pre-session ink cannot be initialized as an empty board', () => {
   expect(disk.read('native.journal')).toBeNull()
 })
 
-// The person's Mac had tabs left open on nine boards, and at a limit of eight open boards the
-// iPad waited seconds for any other board, an empty one too.
 test('a Mac with a tab on each of nine boards leaves room to open another', () => {
   const { registry } = fixture()
   const watched = Array.from({ length: 9 }, () => create(registry))
@@ -187,8 +175,6 @@ test('a Mac with a tab on each of nine boards leaves room to open another', () =
   for (const id of watched) expect(registry.board_open(id)?.idle()).toBe(false)
 })
 
-// Every listed board has a place: with a pen on each board of a full list, none is set aside
-// and none is refused. A smaller limit on open boards once answered here with "busy".
 test('a full list refuses another board, and opens every board it lists at once', () => {
   const { registry } = fixture()
   const ids = Array.from({ length: board_sessions_count_max - 1 }, () => create(registry))
@@ -350,7 +336,6 @@ test('an attach crash commits both interruptions, assignments and the writer ter
       expect(events.latest()).toMatchObject({ interrupted: true, state: 'failed' })
     }
 
-    // Assignment metadata alone cannot reissue a binding after a lost response.
     const current = restored.inspect_deliveries(key, target, 'first')!.public
     const durable = env.disk.read('sessions.registry')
     expect(current).toMatchObject({ leave: null, displace: null })
@@ -555,7 +540,6 @@ test('a registry whose bytes are not UTF-8 is damaged, not read with a changed n
   expect(() => BoardRegistry.open(env)).toThrow(StorageError)
 })
 
-// Each seed owns a separate registry and its own sequence of SQLite restarts.
 const first = Number(process.env.SEED ?? 0)
 const faults = 'seeded: registry faults preserve names, board identities and isolated ink'
 for (let seed = first; seed < first + (process.env.SEED ? 1 : 24); seed++) {
@@ -618,7 +602,6 @@ test('an idle board can show its current pages after both eviction and restart',
   expect(registry.boards_close_idle()).toEqual([])
   expect(registry.board_open(id)).toBeNull()
 
-  // Home may read and immediately close it without asking for previews.
   expect(registry.summary_read(id)).not.toBeNull()
   const next = room(registry, id).page_shots
   expect(next.fresh()).toEqual({ [page]: hash })

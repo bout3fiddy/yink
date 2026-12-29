@@ -1,6 +1,3 @@
-// The same program, tried by a command on the same drawing: it tells of the same edits as made as
-// a page does.
-
 import path from 'node:path'
 import type { RecordLike } from '../../pen/ledger'
 import type { World } from '../../world/world'
@@ -20,7 +17,6 @@ function file_put(world: World, name: string, contents: string): string {
   return path.join(folder, name)
 }
 
-// The edits the program was told were made, or null when it did not come to say so.
 export async function tried(world: World, trial: Trial): Promise<Set<number> | string> {
   const { board, own, source, run, records } = trial
   const scene = file_put(world, `scene-${run}.json`, JSON.stringify(

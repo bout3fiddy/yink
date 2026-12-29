@@ -1,6 +1,4 @@
 ------------------------------ MODULE Reading ------------------------------
-\* The browser clamps the thread when the footer leaves. An equal-height
-\* replacement may produce a scroll event without any resize notification.
 CONSTANTS MissSwap, ForceFollow
 VARIABLES reading, following, bottom, pending, fresh
 vars == <<reading, following, bottom, pending, fresh>>

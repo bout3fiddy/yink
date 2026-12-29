@@ -1,13 +1,4 @@
-/*
-  A block of code or text on the canvas. The words are tldraw's own text shape; this draws what
-  is around and over them: a sheet lifted off the paper, the path and lines at its head, the
-  line numbers in a gutter, and the same words again in the chat's code colours. All of it is
-  laid out in the text's own face, size and line, so each painted line lies on the line the
-  canvas measured.
-*/
-
 .board-block {
-  /* The card's reach is set on the element, from the one table the command places it by. */
   --block-gutter: calc(var(--block-digits) * 1ch + var(--block-gap));
   position: absolute;
   top: 0;
@@ -73,9 +64,6 @@
   position: relative;
 }
 
-/* A long block is seen through a window. It reaches a little past the rows in view, into the
-   card's own margins, and there the lines that wait above or below fade into the card: the
-   fade is a mask, so it is the card's colour whatever that is, and there is no line. */
 .board-block__window {
   --block-peek: 12px;
   --block-fade: calc(var(--block-peek) + 0.45lh);
@@ -112,7 +100,6 @@
   --block-fade-below: var(--block-fade);
 }
 
-/* With the focus of the keys, the card says so: the window itself is masked at its ends. */
 :where(:root:not([data-pressed]))
   .board-block:has(.board-block__window:focus-visible)
   > .board-block__card {
@@ -133,8 +120,6 @@
   inset: 0 0 auto;
 }
 
-/* The canvas's own words stay where they are, to be measured, pressed and edited, and are
-   seen through to the painted ones until they are being edited. */
 .board-block__stock[data-painted='true'] .tl-text-wrapper[data-isediting='false'] .tl-rich-text {
   color: transparent;
 }

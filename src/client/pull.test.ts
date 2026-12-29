@@ -46,7 +46,6 @@ function pull_harness(way: 1 | -1) {
 test('a quick single-move flick across the slop dismisses the drawer', () => {
   const left = pull_harness(-1)
   left.pointer('pointerdown', 100, 0)
-  // 50 px in 20 ms (2.5 px/ms) crosses the 10 px slop in one coalesced move.
   left.pointer('pointermove', 50, 20)
   left.pointer('pointerup', 50, 20)
   expect(left.away()).toBe(1)
@@ -63,7 +62,6 @@ test('a quick single-move flick across the slop dismisses the drawer', () => {
 test('a slow single-move drag past the slop springs back instead of dismissing', () => {
   const left = pull_harness(-1)
   left.pointer('pointerdown', 100, 0)
-  // 40 px over 400 ms (0.1 px/ms) is below both pull_far_px and pull_fast_px_per_ms.
   left.pointer('pointermove', 60, 400)
   left.pointer('pointerup', 60, 400)
   expect(left.away()).toBe(0)

@@ -1,8 +1,3 @@
-// A visual in an answer, composed by an agent from Yink's own parts and drawn by json-render.
-// It comes in its own file, fetched by the first answer that holds one. What is set in it changes
-// this screen alone, and is kept on this device; only an Ask or a Send tells the agent anything,
-// as the person's own message, when they press it (visual_build.tsx, drawn_reply.ts).
-
 import './visual.css'
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
 import {
@@ -36,11 +31,9 @@ type Bound = {
   readonly bindings?: Record<string, string>
   readonly children?: ReactNode
 
-  // Whether this part is the one that shows its question.
   readonly head: boolean
   readonly drawn: VisualDrawn
 
-  // The part's own name in the visual.
   readonly part: string
 }
 type Draw<Name extends PartName> = (props: PartProps<Name>, bound: Bound) => ReactNode
@@ -79,7 +72,6 @@ function Choice(props: PartProps<'Choice'> & { path: string | undefined }) {
       ))}
     </div>
   )
-  // One that answers says what it is of, as every other control does.
   if (bind === undefined) return choice
   return (
     <div>
@@ -215,7 +207,6 @@ const draws: { [Name in PartName]: Draw<Name> } = {
 
 const Drawn = createContext<VisualDrawn | null>(null)
 
-// A part whose words a choice has just changed is read again: one that no longer fits is left out.
 function part<Name extends PartName>(name: Name) {
   return function Part({ element, bindings, children }: ComponentRenderProps) {
     const drawn = useContext(Drawn)
@@ -232,7 +223,6 @@ const registry = Object.fromEntries(
   (Object.keys(parts) as PartName[]).map((name) => [name, part(name)]),
 ) as ComponentRegistry
 
-// What the person sets is kept on this device as they set it.
 function Keeps({ session, name }: { session: string; name: string }) {
   const { state } = useStateStore()
   useEffect(() => drawn_keep(session, name, state), [session, name, state])
@@ -246,7 +236,6 @@ export function VisualBlock({ text, builds, broken }: BlockProps) {
   const writing = reply?.at === 'writing'
   const read = useMemo(() => visual_read(text, { builds, writing }), [text, builds, writing])
   const session = builds && !writing ? (reply?.session ?? null) : null
-  // An answer may hold several: each keeps its own, by where it begins in the answer.
   const name = reply === null ? '' : `${reply.key} ${reply.text.indexOf(text)}`
   const kept = useMemo(
     () => (session === null ? null : drawn_kept(session, name)),

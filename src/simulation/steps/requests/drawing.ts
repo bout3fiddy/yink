@@ -1,6 +1,3 @@
-// Drawing on boards, by the person on all their devices and by guests, several at once: pages are
-// opened, drawn in, put away, closed and opened again, with and without a network.
-
 import { pick, pick_weighted } from '../../outside/chance'
 import {
   Canvas, deeds, not_for_guests, stroke, stroke_points, type Drawn, type Words,
@@ -22,22 +19,16 @@ const pens_max = 6
 const settle_ms_max = 90_000
 const alike_ms_max = 60_000
 const boards_checked_max = 3
-// A page may first have to find out that its connection is dead, and make a new one.
 const calm_ms_max = 30_000
-// “A power cut can lose the last moments of drawing” (`architecture-storage.html`). The next copy
-// of the drawing, at most five seconds later, brings them to the disk.
 const power_lost_ms = 5_000 + 1_000
 
-// How a page joined a board: its address, and what it said first.
 export type Joined = { readonly board: string; readonly url: string; readonly message: string }
 const joined_max = 20
 
-// The pages that draw in a run, and what was drawn on each board.
 export class Pens {
   readonly joined: Joined[] = []
   readonly all: Pen[] = []
   private readonly ledgers = new Map<string, Ledger>()
-  // The boards' revisions by agents, as they were when their ledgers began.
   readonly revisions = new Map<string, number>()
   private count = 0
 
@@ -58,7 +49,6 @@ export class Pens {
     this.revisions.delete(board)
   }
 
-  // Those open now. One whose browser was closed under it is no more.
   there(): Pen[] {
     for (const pen of this.all.filter((one) => !one.there)) this.close(pen, false)
     return [...this.all]
@@ -77,9 +67,7 @@ export class Pens {
     return pen
   }
 
-  // What closed pages kept, until the same browser opens the board again.
   readonly kept: { browser: Browser; board: string; writes: readonly Write[] }[] = []
-  // By page and record: what was new to the board in it, as far as the page that closed knew.
   readonly kept_new = new Set<string>()
 
   close(pen: Pen, told: boolean): void {
@@ -99,7 +87,6 @@ export function pens_of(world: World): Pens {
   return known
 }
 
-// Opens a board's page as its address does, and waits for nothing more than the page itself.
 export async function pen_open(
   world: World, browser: Browser, board: string, tab?: Map<string, string>,
 ) {
@@ -117,7 +104,6 @@ const board_opened: Step = {
   run: async (world, prng) => {
     const there = pens_of(world).there()
     if (there.length >= pens_max) return
-    // Now and then one whose time is over tries again.
     const guests = world.calm || prng.chance(0.85) ? guests_in(world)
       : world.browsers.filter(({ person, program }) => person.kind === 'guest' &&
         person.rights.length > 0 && !program.gone)
@@ -127,7 +113,6 @@ const board_opened: Step = {
     if (sessions.length === 0 && own === undefined) return
     const drawn = there.map(({ board }) => board).filter((id) => !world.calm ||
       sessions.some((session) => session.id === id))
-    // Mostly where others draw already, or where agents work.
     const board = own ?? (drawn.length > 0 && prng.chance(0.5) ? pick(prng, drawn)
       : prng.chance(0.5) ? await board_some(world, prng, world.stage) ?? pick(prng, sessions).id
       : pick(prng, sessions).id)
@@ -142,11 +127,9 @@ const board_opened: Step = {
   },
 }
 
-// What was rightly done in a page, for a calm moment.
 const done = (world: World, what: string, ok: boolean, text: string) =>
   world.works(what, { ok, status: 0, text })
 
-// In a calm moment one that is in step with its board, in the hands of somebody who may draw.
 export function pen_ready(world: World, prng: Prng): Pen | null {
   const now_ms = world.clock.elapsed_ms()
   const pens = pens_of(world).there().filter((pen) => pen.store !== null &&
@@ -161,11 +144,9 @@ export function pen_ready(world: World, prng: Prng): Pen | null {
 export const words_of = (world: World, prng: Prng, pen: Pen): Words => (kind, length_max) =>
   world.words(prng, world.mark(kind, pen.browser.person, pen.board), length_max)
 
-// Draws, and in a calm moment waits until the board has taken it, all of it as it was drawn.
 export async function pen_draws(
   world: World, pen: Pen, what: string, { put, remove }: Drawn,
 ): Promise<void> {
-  // The board may just have started again: whoever draws comes back to it first.
   const back = !world.calm || await waited(world, () => pen.settled, settle_ms_max)
   pen.draw(put, remove)
   if (!world.calm || !back) return
@@ -174,7 +155,6 @@ export async function pen_draws(
   const wrong: (RecordLike | string)[] = remove.filter((id) => now.has(id))
   for (const record of put) {
     if (Bun.deepEquals(now.get(record.id), record)) continue
-    // A picture whose file the board dropped cannot be changed: the check of drawings says so.
     const { assetId: asset } = (record.props ?? {}) as { assetId?: unknown }
     if (typeof asset === 'string' && await file_gone(world, pen.board, asset)) continue
     wrong.push(record)
@@ -185,7 +165,6 @@ export async function pen_draws(
         : one.id))}`).join('\n')}`)
 }
 
-// Sees to it that there is something on a board, drawn by the person whose it is.
 export async function board_drawn(world: World, prng: Prng, board: string): Promise<void> {
   const pens = pens_of(world)
   const there = pens.there().find((one) => one.board === board && one.guest === null)
@@ -222,7 +201,6 @@ const drawn: Step = {
   },
 }
 
-// A stroke as it is made: a shape that grows with every frame until the hand is lifted.
 const stroke_drawn: Step = {
   name: 'a stroke is drawn', weight: 6,
   run: (world, prng) => {
@@ -248,7 +226,6 @@ const stroke_drawn: Step = {
   },
 }
 
-// Undone and done again, as with the two arrows of the canvas.
 const undone: Step = {
   name: 'a change is undone', weight: 2,
   run: (world, prng) => {
@@ -264,13 +241,11 @@ const undone: Step = {
     world.clock.after(prng.between(1, 3000), pen.browser.program, () => {
       const now = pen.records()
       const back = records.filter((record) => record_fits(record, now, records))
-      // Another board in the same page has nothing to undo.
       if (pen.there && pen.store === store) pen.draw(back)
     })
   },
 }
 
-// What a record hangs on is there, or comes back with it.
 function record_fits(
   record: RecordLike,
   now: ReadonlyMap<string, RecordLike>,
@@ -301,7 +276,6 @@ const page_left: Step = {
       return
     }
     if (pen.store !== null && prng.chance(0.4)) {
-      // The last thing drawn, and the page is closed at once.
       const canvas = new Canvas(pen, prng, words_of(world, prng, pen))
       const { put, remove } = deeds[pick(prng, ['a shape', 'moved', 'reworded'])]![1](canvas)
       pen.draw(put, remove)
@@ -313,7 +287,6 @@ const page_left: Step = {
   },
 }
 
-// A page is told of a network lost or found by its browser, not always, and not at once.
 const network_told: Step = {
   name: 'a page is told of its network', weight: 1,
   run: (world, prng) => {
@@ -324,8 +297,6 @@ const network_told: Step = {
   },
 }
 
-// Waits, with every page in sight, until each is in step with its board. One that says the board
-// cannot be opened is loaded again, as a person does.
 async function in_step(world: World, pens: readonly Pen[]): Promise<void> {
   const waits = 3
   for (let count = 0; count < waits; count += 1) {
@@ -338,8 +309,6 @@ async function in_step(world: World, pens: readonly Pen[]): Promise<void> {
   }
 }
 
-// “Nothing drawn meanwhile is lost” (`reconnect_watch.ts`): what a page kept as it closed is there
-// again once the same browser has opened the board.
 async function kept_come_back(world: World, pens: Pens, listed: Set<string>): Promise<void> {
   const all = pens.kept.splice(0)
   const opened: { pen: Pen; writes: readonly Write[] }[] = []
@@ -367,7 +336,6 @@ async function revision_of(world: World, board: string): Promise<number | null> 
   return (json?.agent_revision as number | undefined) ?? null
 }
 
-// Every page on a board shows one drawing, the one the board keeps, and it is what was drawn.
 const drawings_check: Check = async (world, prng) => {
   const pens = pens_of(world)
   const { sessions } = await boards_list(world.stage)
@@ -402,15 +370,12 @@ const drawings_check: Check = async (world, prng) => {
   }
 }
 
-// Every page in step with the board shows what a page opened now shows. That page is given back.
 async function pages_same(world: World, pens: Pens, board: string): Promise<Pen | null> {
   const fresh = await pen_open(world, world.stage, board)
   if (fresh === null) return null
   await in_step(world, [fresh])
   await settled(world, 200)
   const others = pens.there().filter((pen) => pen !== fresh && pen.board === board && pen.settled)
-  // A page learns only by a ping without an answer that its connection is dead. One that nobody
-  // touches goes dark and leaves the board, so all are touched and the wait is shorter than that.
   for (const pen of [fresh, ...others]) pen.touch()
   await waited(world, () => others.every((pen) => !pen.there || (pen.settled &&
     pen.hash() === fresh.hash())), alike_ms_max)
@@ -419,7 +384,6 @@ async function pages_same(world: World, pens: Pens, board: string): Promise<Pen 
   const told = [...others.map((pen) => [pen.name, pen.hash()]), ['the board', json?.document_hash]]
   for (const [name, one] of told) {
     const pen = others.find((other) => other.name === name)
-    // One that lost its connection meanwhile, or its right, is looked at apart.
     if (one === hash || one === undefined || (pen !== undefined && !pen.settled)) continue
     world.finding('every page shows one drawing',
       `drawings differ: ${pen === undefined ? 'the board' : pen.screen}`,
@@ -439,8 +403,6 @@ export async function pages_compared(world: World, board: string): Promise<void>
 async function drawing_check(world: World, pens: Pens, board: string): Promise<void> {
   const fresh = await pages_same(world, pens, board)
   if (fresh === null) return
-  // An agent's revision, or taking one back, changes the drawing too, and so does a hand at Yink's
-  // own page (steps/screens). The ledger begins anew.
   const revision = await revision_of(world, board)
   const before = pens.revisions.get(board) ?? 0
   if (revision !== before || world.boards_paged.has(board)) {
@@ -450,8 +412,6 @@ async function drawing_check(world: World, pens: Pens, board: string): Promise<v
   pens.close(fresh, true)
 }
 
-// The board takes a shape that shows a picture only while it has the picture's file: now, or when
-// the last change to it was made.
 async function picture_gone(world: World, ledger: Ledger, board: string, { id, writes }: Wrong) {
   const asset = ledger.last(id, 'props.assetId')
   if (typeof asset !== 'string' || !id.startsWith('shape:')) return false
@@ -460,7 +420,6 @@ async function picture_gone(world: World, ledger: Ledger, board: string, { id, w
     file_gone(world, board, asset)
 }
 
-// The picture a shape or a record is about, by the name of its file.
 function hash_shown(ledger: Ledger, id: string): string {
   const asset = id.startsWith('asset:') ? id : ledger.last(id, 'props.assetId')
   return typeof asset === 'string' ? asset.slice('asset:'.length) : ''
@@ -471,8 +430,6 @@ async function file_gone(world: World, board: string, asset: string): Promise<bo
   return (await world.stage.ask(`/api/picture?session=${board}&hash=${hash}`)).status === 404
 }
 
-// Whether a page drew a record, changed it before the board had answered for it, and closed, and
-// the board holds what the page had sent of it first.
 function early_state(pens: Pens, { id, held, writes }: Wrong): boolean {
   const last = writes.filter(({ outcome }) => outcome !== 'refused').at(-1)
   return last !== undefined && pens.kept_new.has(`${last.by} ${id}`) &&
@@ -485,7 +442,6 @@ async function ledger_check(world: World, pens: Pens, pen: Pen): Promise<void> {
   const there = pen.records()
   const shown = new Set([...there.values()].map(({ props }) =>
     (props as { assetId?: unknown } | undefined)?.assetId))
-  // The file of a picture no shape shows any more goes when the board opens.
   const wrong = ledger.wrong(there).filter(({ id }) =>
     !id.startsWith('asset:') || there.has(id) || shown.has(id))
   for (const one of wrong.slice(0, 5)) {

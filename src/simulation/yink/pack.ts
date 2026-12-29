@@ -1,7 +1,3 @@
-// Yink's real source, packed into one text for each kind of program it runs as, and made into a
-// function that is given the outside. Calling it starts a fresh copy: nothing one copy remembers
-// is known to another, as with programs of their own. The source itself is not changed for this.
-
 import { build, type Plugin } from 'esbuild'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,13 +12,10 @@ import { root, version } from './version'
 
 export { root }
 
-// Where a release's source is, and the number it goes by.
 export type Source = { readonly root: string; readonly version: string }
 
 export type PackName = 'command' | 'picture_thread' | 'handshake' | 'names' | 'roads'
-// Other contents for some files, by path from the root: how a run tries Yink as it was, or broken.
 export type Overlay = ReadonlyMap<string, string>
-// Changes a source file as it is packed, such as to count the lines that run.
 export type Instrument = (file: string, source: string) => string
 
 const names = [
@@ -36,19 +29,14 @@ const names = [
 const entries: Record<PackName, string> = {
   command: 'src/cli/main.ts',
   picture_thread: 'src/server/picture_copy_thread.ts',
-  // What Yink runs at Cloudflare: the handshake server, and the register of names.
   handshake: 'src/relay/worker.ts',
   names: 'src/names/worker.ts',
-  // The part of a page that takes what it asks straight to its computer.
   roads: 'src/client/roads.ts',
 }
-// What of the entry runs at once, made into something to wait for.
 const entry_starts = [
   "if (process.argv[2] === '--script-try-child')", 'const exit_code = await main(',
 ]
 
-// The picture of an address for a camera takes long to work out, and few addresses are asked for
-// over and over: each is worked out once for all copies, by the same library.
 const picture_codes = new Map<string, boolean[][]>()
 function picture_code(size: 0, level: 'L', text: string): boolean[][] {
   const key = `${size} ${level} ${text}`
@@ -75,10 +63,7 @@ const picture_library = `export default (size, level) => {
   }
 }`
 
-// The library that meets a device where Yink's own helper program does not run. Channels between
-// computers are the run's, so what the library does is as well.
 const library_stands = 'export const { RTCPeerConnection, parseMessage } = __meetings_library()'
-// The library that keeps the live connections of a server that runs with Node.
 const live_stands = 'export const { WebSocketServer, WebSocket } = __live_library()'
 
 function source_plugin(overlay: Overlay, instrument: Instrument | null, from: Source): Plugin {
@@ -120,10 +105,8 @@ function source_plugin(overlay: Overlay, instrument: Instrument | null, from: So
 
 export class Pack {
   private readonly make: (...given: unknown[]) => void
-  // Where each source file begins in the text, to say where an error came from.
   private readonly files: { line: number; file: string }[] = []
 
-  // The names its text finds, besides the language's own.
   private readonly given: readonly string[]
 
   constructor(readonly name: string, readonly text: string, extra: readonly string[] = []) {
@@ -136,7 +119,6 @@ export class Pack {
     })
   }
 
-  // Starts a fresh copy, and gives what its entry exports.
   start(
     program: Program,
     url: string,
@@ -160,7 +142,6 @@ export class Pack {
     return module.exports
   }
 
-  // Where each line of the text begins, found when the first is asked for.
   private starts: number[] | null = null
 
   private line(number: number): string {
@@ -174,12 +155,10 @@ export class Pack {
     return from === undefined ? '' : this.text.slice(from, next)
   }
 
-  // The source file and the function a line of the packed text belongs to.
   where(stack: string): string[] {
     const at: string[] = []
     const pattern = new RegExp(`(\\S+)?[ @]*\\(?(?:\\S*/)?yink-${this.name}\\.js:(\\d+)`, 'g')
     for (const [, name, line] of stack.matchAll(pattern)) {
-      // The function made of the text begins two lines above it.
       const number = Number(line) - 3
       let found = this.files[0]
       for (const file of this.files) if (file.line <= number) found = file
@@ -191,8 +170,6 @@ export class Pack {
   }
 }
 
-// How often each counted statement ran, over all copies, the number of the break that is made now,
-// if any, and which breaks would have mattered. See `instrument.ts`.
 export let reached = new Uint32Array(0)
 export const broken = new Int32Array([-1])
 export let met = new Uint8Array(0)
@@ -202,7 +179,6 @@ export function reached_size(statements_count: number, breaks_count: number): vo
   met = new Uint8Array(breaks_count)
   made = probes_make(broken, met)
 }
-// What the changed source finds by name, wherever it runs.
 export const probes = () => ({ __reached: reached, __broken: broken, ...made })
 
 export async function pack_text(

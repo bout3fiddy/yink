@@ -1,14 +1,3 @@
-// A board's pages in folders, on the board's home: each folder drawn as a project is in the list
-// of boards, and each page as a board is there (shared/page_folders.ts). A folder's caret, or its
-// name, folds its pages away; folded, it says how many it holds and tallies what waits on them;
-// open, its plus makes a new page in it. A page's row turns the canvas to it; the page in front
-// is on pale moss, an agent there is a dot before its name, and what waits there is its tally.
-//
-// The gestures are the list of boards' own (rail_drag.ts): a page or a folder held lifts, and
-// slid, latches from place to place, a page into a folder by going over its name; held and let
-// go without moving, it brings its menu, Rename and Delete. Deleting a folder deletes no page:
-// its pages go to the top, where the pages in no folder stand, under no heading.
-
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Editor, JsonObject, TLPageId } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -40,14 +29,12 @@ import { mark_words, RailMark, tally_sum, type Tally } from './rail_mark'
 import type { Held } from './rail_place'
 import { NameField, ProjectFold, ProjectNew } from './rail_projects'
 
-// What a page's row shows besides its name.
 export type PageMarks = {
   readonly tally: Tally
   readonly working: boolean
   readonly listening: boolean
 }
 
-// The board's folders now, from its document and its pages, as every device has them.
 export function folders_now(editor: Editor, listed: readonly PageListed[]): FolderTree {
   const folders = folders_read(editor.getDocumentSettings().meta)
   const pages = listed.map((one) => editor.getPage(one.id as TLPageId)!)
@@ -55,7 +42,6 @@ export function folders_now(editor: Editor, listed: readonly PageListed[]): Fold
   return folders_tree(folders, pages)
 }
 
-// Changes to the folders are no change to the drawing that Undo takes back, as naming a page is.
 function folders_write(editor: Editor, folders: readonly PageFolder[]): void {
   const meta = document_meta_with(editor.getDocumentSettings().meta, folders)
   editor.run(() => editor.updateDocumentSettings({ meta: meta as JsonObject }), {
@@ -86,7 +72,6 @@ function folder_id(): string {
   return id
 }
 
-// A new folder, last of the folders; null when the board holds as many as it may.
 export function folder_create(editor: Editor, name: string): string | null {
   const clean = page_name_clean(name)
   assert(clean !== null, 'a folder is made with a name')
@@ -99,7 +84,6 @@ export function folder_create(editor: Editor, name: string): string | null {
   return id
 }
 
-// A folder deleted: its pages go to the top, after those already there, and none is deleted.
 function folder_delete(editor: Editor, tree: FolderTree, id: string): void {
   const unfiled = folder_unfiled(tree, id)
   const pages = editor.getPages().length
@@ -110,18 +94,14 @@ function folder_delete(editor: Editor, tree: FolderTree, id: string): void {
   assert(editor.getPages().length === pages, 'deleting a folder deletes no page')
 }
 
-// A page just made, filed last in `folder`, or at the top.
 export function page_file(editor: Editor, tree: FolderTree, page: string, folder: string | null) {
   const there = folder === null ? tree.loose : tree.folders.find((one) => one.id === folder)?.pages
   assert(there !== undefined, 'a page is filed in a folder of the board')
-  // Those there are given their places as shown, so one never placed stays above the new one.
   const others = there.filter((id) => id !== page)
   const placed = others.map((id, place) => ({ id, folder, place }))
   filings_write(editor, [...placed, { id: page, folder, place: others.length }])
 }
 
-// The rail's filing of the tree, so the rail's own gestures move pages and folders: a folder is
-// a project and a page a board, by an id a board could have, given in the board's order.
 function filing_of(
   tree: FolderTree,
   listed: readonly PageListed[],
@@ -151,7 +131,6 @@ function filing_of(
   return { filing, keys, pages }
 }
 
-// The tree a filing from the rail stands for.
 function tree_of(filing: Filing, pages: ReadonlyMap<string, string>): FolderTree {
   const page = (key: string) => pages.get(key)!
   const tree = {
@@ -200,7 +179,6 @@ function filing_current(
   return { projects, loose }
 }
 
-// A move kept: the pages it put elsewhere, and the folders, if their order changed.
 function tree_keep(editor: Editor, before: FolderTree, after: FolderTree): void {
   const order = (tree: FolderTree) => tree.folders.map((one) => one.id).join(' ')
   const changed = filings_changed(before, after)
@@ -219,10 +197,8 @@ type TreeProps = {
   editable: boolean
   marks: (page: string) => PageMarks
 
-  // Folders open on arriving: the page in front's, and an agent's chosen here.
   opening: readonly string[]
 
-  // Whether a new folder's field stands at the foot of the folders, and its name or none.
   naming: boolean
   onNamed: (name: string | null) => void
   onTurn: (page: string) => void
@@ -372,7 +348,6 @@ type FolderProps = {
   children: ReactNode
 }
 
-// A folder: its caret and name over its pages, as a project is over its boards.
 function FolderSection(props: FolderProps) {
   const { folder, open, count, held, target, editable } = props
   const [editing, editing_set] = useState(false)
@@ -438,7 +413,6 @@ function FolderSection(props: FolderProps) {
   )
 }
 
-// The folder's name, which folds it; folded, it says how many pages it holds and what waits.
 function FolderName(props: FolderProps & { name: RefObject<HTMLButtonElement> }) {
   const { folder, open, count, tally, working, editable } = props
   return (
@@ -474,7 +448,6 @@ type RowProps = {
   onTurn: () => void
 }
 
-// A page: its name, a dot while an agent is there, and its tally, as a board's row has them.
 function PageRow(props: RowProps) {
   const { editor, row, page, here, marks, held, editable } = props
   const [editing, editing_set] = useState(false)
@@ -487,7 +460,6 @@ function PageRow(props: RowProps) {
 
     window.requestAnimationFrame(() => name.current?.focus({ preventScroll: true }))
   }
-  // A name taken away gives the page its number again.
   const unnamed = () => {
     page_rename(editor, page, null)
     renamed(null)
@@ -535,7 +507,6 @@ function PageRow(props: RowProps) {
   )
 }
 
-// What the board asks before a page is deleted, and the deleting, as the pages' box does it.
 function page_asking(editor: Editor, page: PageListed): Asking {
   return {
     ...page_delete_said(page),
@@ -554,12 +525,9 @@ type ActionsProps = {
   back: RefObject<HTMLButtonElement>
   items: readonly Item[]
 
-  // What the item with no deed of its own, Delete, asks first, and does once it is confirmed.
   asking: Asking
 }
 
-// A row's menu under it, opened by holding the row, as a board's is in the list of boards: a
-// screen reader finds it at a button only it is given.
 function RowActions({ label, open, onOpen, back, items, asking }: ActionsProps) {
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)

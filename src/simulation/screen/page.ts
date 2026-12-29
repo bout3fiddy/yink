@@ -1,7 +1,3 @@
-// A page open in a browser of the run: Yink's real page, loaded over the run's network and run in a
-// window of its own. Its timers, frames and requests end when it is closed, and what it throws
-// that nobody catches is written down.
-
 import { assert } from '../../shared/assert'
 import { prng_named } from '../outside/chance'
 import type { Job } from '../outside/clock'
@@ -24,14 +20,10 @@ import { Taps } from './taps'
 import { Timers } from './timers'
 import { plain_fetch, window_make } from './window'
 
-// A frame comes this long after it was asked for. A page that only asks for the next one, and does
-// nothing else, is given them later and later, up to a second, so that minutes in which nothing
-// happens cost little and what needs a few frames in a row still gets there soon.
 const frame_ms = 16
 const frames_prompt = 4
 const frames_slower = 2
 const frame_ms_max = 1000
-// As src/shared/constants.ts has it for a hidden page.
 const hidden_frame_ms = 50
 const said_max = 60
 const where_lines_max = 16
@@ -39,17 +31,13 @@ const stopped_ms = 5000
 const slowed_ms = 30_000
 const nameless_chance = 0.3
 
-// What a script beside a long hidden page waits at least when it asks for about a second or more.
-// A board lets go of a page it has not heard for twenty seconds, which such a script prevents.
 const beside_slow_ms = 15_000
 const rounds_least = 100
 const rounds_ms_max = 150
-// A page does far less than this at one moment, also when it draws a large board at once.
 const turns_max = 100_000
 
 export type Said = { readonly at_ms: number; readonly how: string; readonly words: string }
 
-// A field that asks for files, where the page was when it did, and whether the field stood in it.
 type FilesAsked = {
   readonly field: HTMLInputElement
   readonly url: string
@@ -58,82 +46,50 @@ type FilesAsked = {
 
 export class Page {
   readonly program: Program
-  // Set as it is made: the page's own text already runs then.
   readonly window!: PageWindow
   readonly world: World
   readonly pack: PagePack
   readonly number: number
   readonly opened_ms: number
-  // Its own errors and warnings, and what it wrote to the console as one.
   readonly said: Said[] = []
   closed = false
-  // Counts what ran in it, to notice one that never rests.
   readonly ran = { frames: 0, jobs: 0 }
   asked_count = 0
-  // Told each address as it is asked for, also those of questions on the live connection.
   on_ask: ((method: string, to: URL) => void) | null = null
-  // Set while something goes wrong with what it sends: an answer in place of the computer's, or
-  // null for what goes well.
   failing: ((request: Request, send: () => Promise<Response>) => Promise<Response>) | null = null
-  // Pages it asked the browser to open, here or elsewhere, or once more.
   opened_count = 0
-  // The latest its clock ever was ahead: below that, it was set back since the page was opened.
   private ahead_ms = Number.NEGATIVE_INFINITY
-  // Somebody pressed or wrote on it: a page may make sound only from then on.
   touched = false
-  // The last answer of each address it asked, by its path.
   readonly heard = new Map<string, Heard>()
-  // The addresses whose last answer was no, and which.
   readonly refused = new Map<string, number>()
   heard_count = 0
-  // How the program beside it reaches it, on a page that may have one.
   container: Container | null = null
-  // How often it was told no.
   refused_count = 0
-  // When it went out of sight.
   readonly hidden_at: number[] = []
-  // What this page wrote to what its browser keeps, by name.
   readonly kept = new Set<string>()
-  // What of its sound goes on: measures, recorders, and files being read.
   readonly sounding = { contexts: 0, recorders: 0, reads: 0 }
-  // Those that record just now, and do not rest.
   readonly hearing = new Set<object>()
-  // What was pressed on it last.
   pressed: Element | null = null
-  // The field for which the system shows the person their files now.
   files_asked: FilesAsked | null = null
-  // What waits for that.
   readonly touch_waits: (() => void)[] = []
-  // Its live connections, with the address each was made to.
   sockets: { readonly path: string; readonly socket: { readonly readyState: number } }[] = []
-  // Whether it asks by its own way to the computer, and its sides of the meetings for that.
   has_road = false
   private readonly peers = new Set<Peer>()
-  // The address of its own program, which its build gives it.
   app = ''
-  // It has no script, or the network failed as it was brought: the browser shows the page as it
-  // came, with nothing that works, until the person loads it again.
   unstarted = false
-  // Whether its first script came and ran.
   started = false
-  // Whether its program was read, which takes a while.
   read = false
-  // The fingers and pencils on the screen now, each with the element that holds it.
   readonly pointers = new Map<number, Element | null>()
   private pointers_count = 1
-  // Those that are down, and those whose lift is still to be told.
   readonly fingers = new Set<Finger>()
   readonly lifts = new Set<Finger>()
   readonly taps = new Taps(this)
-  // How often its device tells of a touch otherwise than it should.
   readonly faults: { readonly prng: Prng; readonly share: number }
   readonly timers: Timers
-  // What came for it while the system lets it do nothing, kept for when it may again.
   private frozen: (() => void)[] | null = null
   private readonly frames = new Map<number, (at_ms: number) => void>()
   private frames_count = 0
   private frame_job: Job | null = null
-  // Work that comes round by itself, and is no sign that anything happens.
   private readonly quiet_runs = new WeakSet<() => void>()
   private frames_idle = 0
 
@@ -141,7 +97,6 @@ export class Page {
     readonly tab: Tab,
     public entry: Entry,
     html: string,
-    // Whether the site's own program stands between it and the network from the start.
     controlled: boolean,
   ) {
     const { browser, world, pack } = tab.device
@@ -185,7 +140,6 @@ export class Page {
   private readonly now = () => this.world.clock.elapsed_ms() - this.opened_ms
   private readonly date_now = () => this.device.browser.computer.date_ms()
 
-  // The addresses it is connected to now.
   connected(): Set<string> {
     this.sockets = this.sockets.filter(({ socket }) => socket.readyState < 3)
     return new Set(this.sockets.filter(({ socket }) => socket.readyState === 1)
@@ -206,9 +160,6 @@ export class Page {
     for (const run of this.touch_waits.splice(0)) run()
   }
 
-  // Counts what it does while the time stands still. One that never comes to rest would hold up
-  // everything for ever: it is closed, as a browser closes it once the person gives it up.
-  // What is worked out of the page as it stands, once until something in it may have changed.
   private stands_changes = -1
   private stands_size: object | null = null
   private readonly worked_out = new Map<string, unknown>()
@@ -225,7 +176,6 @@ export class Page {
     return made
   }
 
-  // Something changed that no element says.
   changed(): void {
     this.worked_out.clear()
   }
@@ -249,12 +199,9 @@ export class Page {
     throw new Gone('the page was given up')
   }
 
-  // Runs something as the page, at once when the page runs already.
   enter(run: () => void): void {
     this.world.clock.after(0, this.program, run)
   }
-
-  // Frames.
 
   frame_ask(run: (at_ms: number) => void): number {
     const id = ++this.frames_count
@@ -267,7 +214,6 @@ export class Page {
     this.frames.delete(id)
   }
 
-  // Something of the picture changed, though nobody asked for a frame.
   frame_wish(): void {
     this.frame_plan()
   }
@@ -298,10 +244,6 @@ export class Page {
     this.frame_plan()
   }
 
-  // Work of a script beside the page, which a hidden page takes its time from. Frames that follow
-  // each other for ever are slowed when nothing else happens, and what comes round every few
-  // seconds once the page was long hidden. A short wait is kept as it is: what is held up there
-  // while the page goes on would be a fault no browser has.
   beside(run: () => void, wait_ms = 0): Job {
     const frame = wait_ms > 0 && wait_ms <= hidden_frame_ms
     const late = this.device.shows(this) ? 0 : Math.max(0, this.frames_idle - frames_prompt)
@@ -314,9 +256,6 @@ export class Page {
     })
   }
 
-  // Whether that same short wait came many times since the page went out of sight: then it is one
-  // that comes round for as long as the page is open. One of a fifth of a second is left alone:
-  // tldraw's throttled functions (lodash) set one more timer whenever such a wait ends late.
   private readonly waits = new Map<number, number>()
   private round_again(wait_ms: number): boolean {
     const count = (this.waits.get(Math.round(wait_ms)) ?? 0) + 1
@@ -330,13 +269,11 @@ export class Page {
     return 0
   }
 
-  // Something other than a frame ran: frames come at once again.
   private woken(): void {
     this.ran.jobs += 1
     this.frames_soon(frames_prompt)
   }
 
-  // Frames come at once again: a few after the person did something, one after anything else.
   frames_soon(idle = 0): void {
     const slow = this.frames_idle > frames_prompt
     this.frames_idle = Math.min(this.frames_idle, idle)
@@ -354,8 +291,6 @@ export class Page {
     this.frame_plan()
   }
 
-  // Out of sight its timers are slowed after a while, and on a device held in the hand the page is
-  // stopped soon.
   hidden(): void {
     const { clock } = this.world
     this.hidden_at.push(clock.elapsed_ms())
@@ -366,8 +301,6 @@ export class Page {
     else clock.after(slowed_ms, null, () => out() && this.timers.slow(true))
   }
 
-  // The system stops a page that is out of sight, and lets it go on when it is seen again: what
-  // it waited for meanwhile comes then, all at once.
   freeze(): void {
     if (this.frozen !== null) return
     this.frozen = []
@@ -389,7 +322,6 @@ export class Page {
     this.peers_hold(false)
   }
 
-  // A side of a meeting it made. It answers nothing while the page is stopped.
   met(peer: Peer): void {
     this.peers.add(peer)
     if (this.stopped) this.peers_hold(true)
@@ -402,7 +334,6 @@ export class Page {
     }
   }
 
-  // What one listener or frame throws keeps no other from running.
   guarded(run: () => void): void {
     try {
       run()
@@ -411,14 +342,12 @@ export class Page {
     }
   }
 
-  // Going elsewhere: the tab loads it, and this page goes on until it is there.
   go(url: string, how: HowGone): void {
     this.program.check()
     this.opened_count += 1
     this.tab.go(url, how, this)
   }
 
-  // A picture asked for: brought by the network like anything else, and it says when it is here.
   picture_load(element: HTMLImageElement & { __loaded?: boolean }, src: string): void {
     delete element.__loaded
     const { window } = this
@@ -432,9 +361,6 @@ export class Page {
     }))
   }
 
-  // What a film element asks for, as Safari's player does it: two bytes, by which it learns how
-  // long the film is and that it is given in parts, and then all of it. On a tablet the player
-  // does not always say for which page it asks.
   async film_bytes(src: string): Promise<Uint8Array | null> {
     const nameless = this.device.touch && this.faults.prng.chance(nameless_chance)
     const part = (range: string) => plain_fetch(
@@ -452,12 +378,8 @@ export class Page {
   readonly frame_window = (element: HTMLIFrameElement): unknown =>
     frame_of(element)?.outside ?? null
 
-  // Errors.
-
   failed(error: unknown, kind: 'error' | 'unhandledrejection'): void {
     if (this.closed || error instanceof NotSimulated) return
-    // What a request given up rejects with, when nobody waits for it any more, is no error in
-    // the console of Safari either.
     const words = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
     this.say(kind, `${words}\n${this.where(error)}`)
     const { window } = this
@@ -469,7 +391,6 @@ export class Page {
 
   where(error: unknown): string {
     if (!(error instanceof Error) || error.stack === undefined) return ''
-    // React's own lines say nothing of what went wrong.
     const lines = this.pack.pack.where(error.stack).filter((line) => !/\/react-dom\//.test(line))
       .slice(0, where_lines_max)
     return (lines.length > 0 ? lines : error.stack.split('\n').slice(1, 6)).join('\n')
@@ -483,7 +404,6 @@ export class Page {
     this.device.screens.on_said?.(this, how, words)
   }
 
-  // The page is gone, with all it still had to do. `told` when the browser tells it first.
   close(told: boolean): void {
     assert(!this.closed, 'a page closes once')
     if (told && !this.program.gone) {
