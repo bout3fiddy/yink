@@ -750,6 +750,7 @@ mutate KeptPage LoseUnsent Unlost
 mutate KeptPage AskOnlyOnOpening CaughtUp
 mutate KeptPage NoButton Offered
 mutate KeptPage NoTimedLook Offered
+mutate KeptPage RestartStale Fresh
 
 check Composers Composers pass
 mutate Composers CrossChat Separate

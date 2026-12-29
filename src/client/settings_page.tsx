@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { use_visit } from './visit'
 import { Fold, use_turn } from './motion'
-import { icon_check_small, icon_copy, icon_update } from './icons'
+import { icon_check_small, icon_copy, icon_newer, icon_update } from './icons'
+import { offer_take, page_renew, use_offer } from './kept_page'
 import {
   asks_words,
   hear_words,
@@ -96,6 +97,7 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
         <div className="settings__column">
           <DevicesSection onPair={() => view_set({ at: 'pair' })} />
           <CanvasSection />
+          <DeviceSection />
           <MacSection settings={settings} onView={view_set} onKept={reload} />
         </div>
       </div>
@@ -112,6 +114,7 @@ function SettingsUnread({ onRetry }: { onRetry: () => void }) {
       <Button kind="action" onClick={onRetry}>
         Retry
       </Button>
+      <DeviceSection />
     </div>
   )
 }
@@ -329,6 +332,63 @@ function CanvasSection() {
   )
 }
 
+const reload_words = {
+  none: { name: 'Reload Yink', note: 'Loads the newest page on this device.' },
+  ready: { name: 'Reload Yink', note: 'A newer page is ready.' },
+  asking: { name: 'Reloading', note: 'Looking for the newest page.' },
+  saving: { name: 'Saving first', note: 'Tap to stay on this page.' },
+  loading: { name: 'Reloading', note: 'Loading the newest page.' },
+}
+
+function DeviceSection() {
+  const offer = use_offer()
+  const [asking, asking_set] = useState(false)
+  const at = asking && offer !== 'saving' && offer !== 'loading' ? 'asking' : offer
+  const press = () => {
+    if (at === 'asking' || at === 'loading') return
+    if (at === 'saving') return offer_take()
+    asking_set(true)
+    void page_renew().finally(() => asking_set(false))
+  }
+  const still = at === 'none' || at === 'ready'
+  return (
+    <Section name="This device">
+      <div className="settings__list">
+        <PressRow
+          icon={still ? icon_newer : <Spinner />}
+          {...reload_words[at]}
+          onPress={press}
+        />
+      </div>
+    </Section>
+  )
+}
+
+type PressProps = { icon: ReactNode; name: string; note: string; onPress: () => void }
+
+function PressRow({ icon, name, note, onPress }: PressProps) {
+  return (
+    <Button
+      kind="row"
+      className="settings__row settings__update"
+      data-state="ready"
+      onClick={onPress}
+    >
+      <span className="settings__row-icon">{icon}</span>
+      <UpdateWords name={name} note={note} />
+    </Button>
+  )
+}
+
+function UpdateWords({ name, note }: { name: string; note: string }) {
+  return (
+    <span className="settings__update-words" aria-live="polite">
+      <span className="settings__update-name">{name}</span>
+      <span className="settings__update-note">{note}</span>
+    </span>
+  )
+}
+
 type MacProps = { settings: Settings; onView: (view: View) => void; onKept: () => void }
 
 function MacSection({ settings, onView, onKept }: MacProps) {
@@ -389,48 +449,28 @@ function UpdateRow() {
 
   if (said === null && check_failed) {
     return (
-      <Button
-        kind="row"
-        className="settings__row settings__update"
-        data-state="ready"
-        onClick={retry}
-      >
-        <span className="settings__row-icon">{icon_update}</span>
-        <span className="settings__update-words">
-          <span className="settings__update-name">Could not check for updates</span>
-          <span className="settings__update-note">Tap to try again.</span>
-        </span>
-      </Button>
+      <PressRow
+        icon={icon_update}
+        name="Could not check for updates"
+        note="Tap to try again."
+        onPress={retry}
+      />
     )
   }
 
   if (said === null) return null
 
-  const lines = (
-    <span className="settings__update-words">
-      <span className="settings__update-name">{said.name}</span>
-      <span className="settings__update-note">{said.note}</span>
-    </span>
-  )
-
+  const { name, note } = said
   if (said.press) {
     return (
-      <Button
-        kind="row"
-        className="settings__row settings__update"
-        data-state="ready"
-        onClick={() => void start()}
-      >
-        <span className="settings__row-icon">{icon_update}</span>
-        {lines}
-      </Button>
+      <PressRow icon={icon_update} name={name} note={note} onPress={() => void start()} />
     )
   }
 
   return (
     <div className="settings__said settings__update" data-state={said.state} aria-live="polite">
       <span className="settings__row-icon">{update_icon(said.state)}</span>
-      {lines}
+      <UpdateWords name={name} note={note} />
     </div>
   )
 }

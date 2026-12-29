@@ -1,5 +1,6 @@
 import { canvas_editor } from './canvas_editor'
 import { expect, test, type Page } from './journey'
+import { layout_faults, settled } from './layout_faults'
 import { first_visit, paired, weather } from './paired_host'
 
 const it = test.extend(paired)
@@ -155,6 +156,34 @@ it('a page left open takes a newer build when come back to, and loses no stroke 
   await expect(page.locator('[data-shape-id="shape:sent"]')).toBeVisible()
   await expect(page.locator('[data-shape-id="shape:unsent"]')).toBeVisible()
   expect(await marked(page)).toBe(false)
+})
+
+it('Reload Yink in Settings loads the newest page, and any page when there is none newer', async ({
+  run,
+}) => {
+  await first_visit(run)
+  const { host, context } = run
+  const page = await context.newPage()
+  await page.goto(`${host.handshake}/?at=settings`)
+  await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open')
+  const reload = page.getByRole('button', { name: /^Reload Yink/ })
+  await reload.scrollIntoViewIfNeeded()
+  await settled(page)
+  expect(await layout_faults(page)).toEqual([])
+  await page.screenshot({ path: test.info().outputPath('reload-row.png') })
+  await mark(page)
+  await reload.tap()
+  await expect.poll(() => marked(page).catch(() => true)).toBe(false)
+  await expect(page.locator('meta[name="newer"]')).toHaveCount(0)
+
+  await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open')
+  await reload.scrollIntoViewIfNeeded()
+  await mark(page)
+  await run.tell('newer')
+  await reload.tap()
+  await expect(page.locator('meta[name="newer"]')).toHaveCount(1)
+  expect(await marked(page)).toBe(false)
+  await expect(reload).toBeVisible()
 })
 
 it('a device turned away is emptied and shown how to pair', async ({ run }) => {

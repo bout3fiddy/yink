@@ -105,10 +105,13 @@ function worker(fetcher: Fetcher) {
     await settled()
     return response
   }
-  const message = async (data: unknown, source: Client = client_open()) => {
+  const message = async (data: unknown, source: Client = client_open(), ports: Client[] = []) => {
     const waiting: Promise<unknown>[] = []
     on_message!({
-      data, source, waitUntil: (p: Promise<unknown>) => void waiting.push(Promise.resolve(p)),
+      data,
+      source,
+      ports,
+      waitUntil: (p: Promise<unknown>) => void waiting.push(Promise.resolve(p)),
     })
     await Promise.all(waiting)
     return source
@@ -335,6 +338,35 @@ test('a page open for days hears of a newer build when it asks, if the Mac is th
   await sw.message(asks, page)
   expect(page.messages).toContainEqual({ board_page: 'newer' })
   expect(await sw.kept_page()!.clone().text()).toContain('/assets/two.js')
+})
+
+test('a page that asks is told when the look is over, with the Mac there or away', async () => {
+  let build = html_of(['/assets/one.js'])
+  let away = false
+  const sw = worker(async (asked) => {
+    if (away) throw new TypeError('no way there')
+    return url_path(asked).startsWith('/assets/')
+      ? new Response('app()')
+      : new Response(build, { headers: { 'content-type': 'text/html' } })
+  })
+  await sw.open('/draw')
+  const asks = { board_shown: `${generation_id}|/assets/one.js`, board_look: true }
+  const kept: string[] = []
+  const port: Client = {
+    messages: [],
+    postMessage: (said) => {
+      port.messages.push(said)
+      void sw.kept_page()!.clone().text().then((text) => kept.push(text))
+    },
+  }
+  build = html_of(['/assets/two.js'])
+  await sw.message(asks, sw.client_open(), [port])
+  await Bun.sleep(0)
+  expect(port.messages).toEqual([{ board_looked: true }])
+  expect(kept[0]).toContain('/assets/two.js')
+  away = true
+  await sw.message(asks, sw.client_open(), [port])
+  expect(port.messages.length).toBe(2)
 })
 
 test('direct Mac 403 refusal empties app and media caches and notifies open pages', async () => {

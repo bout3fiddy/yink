@@ -51,7 +51,9 @@ self.addEventListener('message', (event) => {
   const { board_keep, board_shown, board_look } = event.data || {}
   if (typeof board_shown === 'string') {
     const compare = () => page_compared(board_shown, event.source).catch(() => undefined)
-    event.waitUntil(board_look ? compare().then(page_looked).then(compare) : compare())
+    const looked = () => event.ports?.[0]?.postMessage({ board_looked: true })
+    const look = () => compare().then(page_looked).then(compare).finally(looked)
+    event.waitUntil(board_look ? look() : compare())
   }
   if (board_keep !== undefined) event.waitUntil(page_asked(board_keep.code).catch(() => undefined))
 })

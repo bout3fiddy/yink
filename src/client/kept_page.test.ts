@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { kept_page_install, kept_watch, offer_take, use_offer, watch_every_ms } from './kept_page'
+import {
+  kept_page_install, kept_watch, offer_take, page_renew, use_offer, watch_every_ms,
+} from './kept_page'
 import { page_holds } from './page_hold'
 
 function Offered() {
@@ -13,9 +15,14 @@ const names = ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputEleme
 
 function page_open() {
   const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name))
-  const page = { reloads: 0, asked: [] as unknown[] }
+  const page = { reloads: 0, asked: [] as unknown[], ports: [] as MessagePort[] }
   const workers = Object.assign(new EventTarget(), {
-    controller: { postMessage: (said: unknown) => void page.asked.push(said) },
+    controller: {
+      postMessage: (said: unknown, ports: MessagePort[] = []) => {
+        page.asked.push(said)
+        page.ports.push(...ports)
+      },
+    },
     ready: new Promise(() => undefined),
     startMessages() {},
   })
@@ -260,6 +267,61 @@ test('a page on the computer itself asks again when come back to', async () => {
     else delete (globalThis as Record<string, unknown>).DOMParser
     Date.now = date_now
     performance.now = perf_now
+    close()
+  }
+})
+
+test('Reload asks for the newest page, saves what is held, then loads, newer or not', async () => {
+  const { page, touch, tell, close } = page_open()
+  let held = true
+  const release = page_holds(() => held)
+  try {
+    kept_page_install()
+    touch()
+    const asked_before = page.asked.length
+    const renewed = page_renew()
+    void page_renew()
+    expect(page.asked.slice(asked_before)).toEqual([
+      { board_shown: 'n1|/assets/one.js', board_look: true },
+    ])
+    tell('newer')
+    await passed(30)
+    expect(page.reloads).toBe(0)
+
+    page.ports[0]!.postMessage({ board_looked: true })
+    await renewed
+    await passed(30)
+    expect([shown(), page.reloads]).toEqual(['saving', 0])
+    offer_take()
+    held = false
+    await passed(30)
+    expect([shown(), page.reloads]).toEqual(['ready', 0])
+
+    const again = page_renew()
+    page.ports[1]!.postMessage({ board_looked: true })
+    await again
+    expect([shown(), page.reloads]).toEqual(['loading', 1])
+  } finally {
+    release()
+    close()
+  }
+})
+
+test('Reload loads the page it has when nothing answers in time', async () => {
+  const { page, close } = page_open()
+  const waits: { run: () => void; ms: number }[] = []
+  Object.assign(window, {
+    setTimeout: (run: () => void, ms: number) => waits.push({ run, ms }),
+    clearTimeout: () => undefined,
+  })
+  try {
+    kept_page_install()
+    const renewed = page_renew()
+    expect(page.reloads).toBe(0)
+    waits.find(({ ms }) => ms === 15_000)!.run()
+    await renewed
+    expect(page.reloads).toBe(1)
+  } finally {
     close()
   }
 })

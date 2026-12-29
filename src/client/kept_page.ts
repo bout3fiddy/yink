@@ -39,6 +39,7 @@ export const kept_look = (): void => look()
 export type Offer = 'none' | 'ready' | 'saving' | 'loading'
 let offer: Offer = 'none'
 let take: () => void = () => undefined
+let renew: () => Promise<void> = async () => page_reload()
 const offer_ears = new Set<() => void>()
 
 function offer_set(next: Offer): void {
@@ -57,6 +58,8 @@ const offer_now = (): Offer => offer
 export const use_offer = (): Offer => useSyncExternalStore(offer_listen, offer_now, offer_now)
 
 export const offer_take = (): void => take()
+
+export const page_renew = (): Promise<void> => renew()
 
 let looked_ms = 0
 let watching = 0
@@ -112,11 +115,34 @@ function saved_then_reload(page: Stand): void {
 }
 
 function update_pressed(page: Stand): void {
-  if (!page.newer || offer === 'loading') return
+  if (offer === 'loading' || (!page.newer && offer !== 'saving')) return
   window.clearTimeout(page.waiting)
   page.pressed = offer !== 'saving'
   if (page.pressed) saved_then_reload(page)
-  else offer_set('ready')
+  else offer_set(page.newer ? 'ready' : 'none')
+}
+
+async function renew_pressed(page: Stand, looked: () => Promise<void>): Promise<void> {
+  if (page.pressed) return
+  window.clearTimeout(page.waiting)
+  page.pressed = true
+  await looked()
+  saved_then_reload(page)
+}
+
+function newest_kept(worker: ServiceWorker | null, shown: string | null): Promise<void> {
+  if (worker === null) return Promise.resolve()
+  return new Promise((done) => {
+    const { port1, port2 } = new MessageChannel()
+    const end = () => {
+      window.clearTimeout(late)
+      port1.close()
+      done()
+    }
+    const late = window.setTimeout(end, plain_look_timeout_ms)
+    port1.onmessage = end
+    worker.postMessage({ board_shown: shown ?? '', board_look: true }, [port2])
+  })
 }
 
 function turn_to(page: Stand, told: PageTold): void {
@@ -161,6 +187,7 @@ export function kept_page_install(): void {
   const query = new URLSearchParams(window.location.search)
   if (query.has('guest')) return
   const shown = page_mark(document)
+  renew = () => renew_pressed(page, () => newest_kept(carrier?.controller ?? null, shown))
   if (shown !== null) carrier?.controller?.postMessage({ board_shown: shown })
 
   looked_ms = Date.now()
