@@ -225,6 +225,29 @@ function kept_valid(value: unknown): value is Kept {
   )
 }
 
+function phrase_saved(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  const phrase = value as Partial<Kept>
+  if (typeof phrase.text !== 'string') return value
+  const words = phrase_words(phrase.text)
+  assert(words === null || phrase_words(words) === words, 'cleaned words are kept as they are')
+  assert(words === null || words.length > 0, 'cleaned words are words or none')
+  if (words === phrase.text) return value
+  if (words !== null) return { ...phrase, text: words }
+  const { text: _text, ...rest } = phrase
+  return phrase.state === 'heard' ? { ...rest, state: 'unheard' } : rest
+}
+
+function take_saved(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const take = value as Partial<TakeKept>
+  if (!Array.isArray(take.phrases)) return value
+  const phrases = take.phrases.map(phrase_saved)
+  assert(phrases.length === take.phrases.length, 'cleaning keeps every saved phrase')
+  assert(phrases.every((phrase) => phrase !== undefined), 'a saved phrase stays listed')
+  return { ...take, phrases }
+}
+
 // What was saved, checked whole. A file that cannot be trusted stops the takes, not the board.
 function takes_read(bytes: Uint8Array | null): { takes: TakeKept[]; dropped: string[] } {
   if (bytes === null) return { takes: [], dropped: [] }
@@ -243,11 +266,13 @@ function takes_read(bytes: Uint8Array | null): { takes: TakeKept[]; dropped: str
     throw new StorageError('Takes file is not JSON.')
   }
 
-  const takes = (saved as { takes?: unknown } | null)?.takes
+  const listed = (saved as { takes?: unknown } | null)?.takes
 
-  if (!Array.isArray(takes) || takes.length > takes_kept_max) {
+  if (!Array.isArray(listed) || listed.length > takes_kept_max) {
     throw new StorageError('Takes file lists no takes.')
   }
+
+  const takes = listed.map(take_saved) as TakeKept[]
 
   const sound = takes.every(
     (take: TakeKept) =>

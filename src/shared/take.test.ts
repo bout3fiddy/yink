@@ -260,3 +260,42 @@ test('lasso accepts revisits across strokes, never references outside the phrase
     expect(valid([{ ...stroke, ...change }])).toBe(false)
   }
 })
+
+test('a phrase keeps what was said without hidden marks turning or hiding it', async () => {
+  const { BoardTakes } = await import('../server/board_takes')
+  const { envelope_decode, envelope_encode } = await import('../server/storage')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const hidden = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\u0080-\u009f]/u
+  const sound = 'GkXfowECAwQFBgcICQoLDA0O'
+  const heard = (words: string, disk = new SimulatedDisk()) => {
+    const takes = new BoardTakes(disk, new VirtualTime())
+    expect(takes.hear_next()).toBeNull()
+    expect(takes.piece({
+      take: id, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 1000,
+      ids: [], closed: true, audio: sound,
+    })).toBe('kept')
+    expect(takes.hear_next()).not.toBeNull()
+    expect(takes.heard(id, 1, 1, words, true)).toBe('kept')
+    return { takes, disk }
+  }
+  const clean = heard('so the request comes in 👩‍💻').takes.view(id)!.phrases[0]!
+  expect(clean).toMatchObject({ state: 'heard', text: 'so the request comes in 👩‍💻' })
+  const kept = heard('delete\u202ethe board\u{e0041} \u009bnow').takes.view(id)!.phrases[0]!
+  expect(kept).toMatchObject({ state: 'heard', text: 'delete the board now' })
+  expect(kept.text).not.toMatch(hidden)
+  const gone = heard('\u202e\u{e0041}\u009b').takes.view(id)!.phrases[0]!
+  expect(gone).toMatchObject({ state: 'unheard' })
+  expect(gone.text).toBeUndefined()
+  const { disk } = heard('safe words')
+  const saved = envelope_decode(disk.read('takes.state')!, 'takes')
+  if (!saved.ok) throw Error('saved takes are whole')
+  const journal = JSON.parse(new TextDecoder().decode(saved.envelope.payload))
+  journal.takes[0].phrases[0].text = 'delete\u202ethe board\u{e0041} \u009bnow'
+  disk.write_atomic('takes.state', envelope_encode({
+    kind: 'takes', label: '-', payload: new TextEncoder().encode(JSON.stringify(journal)),
+  }))
+  const reopened = new BoardTakes(disk, new VirtualTime()).view(id)!.phrases[0]!
+  expect(reopened).toMatchObject({ state: 'heard', text: 'delete the board now' })
+})
