@@ -158,9 +158,10 @@ export class FollowHub {
   } | null = null
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
   private readonly failed_drafts = new Map<string, FollowDraftPatch>()
+  private readonly uncertain_drafts = new Map<string, number>()
   private readonly cleared_drafts = new Map<
     string,
-    { baseline: number; replacement: string | null }
+    { baseline: number; replacement: string | null; expected: number }
   >()
   private readonly failed_reads = new Map<string, FollowReadPatch>()
   private failed_place: FollowPlacePatch | null = null
@@ -183,8 +184,34 @@ export class FollowHub {
     const key = follow_draft_key(board, chat)
     const entry = this.state?.drafts[key]
     if (entry === undefined || entry.writer === this.writer || entry.text === sent) return true
+    if (this.local_draft_supersedes(key, entry.seq)) return true
     this.drop_draft(key, entry.text)
     return false
+  }
+
+  private local_draft_supersedes(key: string, seq: number): boolean {
+    const writing = this.writing
+    if (
+      writing?.patch.kind === 'draft' &&
+      follow_draft_key(writing.patch.board, writing.patch.chat) === key &&
+      (writing.patch.expected_seq ?? 0) >= seq
+    ) return true
+    const failed = this.failed_drafts.get(key)
+    if (failed !== undefined && (failed.expected_seq ?? 0) >= seq) return true
+    const uncertain = this.uncertain_drafts.get(key)
+    return uncertain !== undefined && uncertain >= seq
+  }
+
+  private remember_uncertain(patch: FollowDraftPatch): void {
+    const key = follow_draft_key(patch.board, patch.chat)
+    const prior = this.uncertain_drafts.get(key) ?? 0
+    this.uncertain_drafts.delete(key)
+    this.uncertain_drafts.set(key, Math.max(prior, patch.expected_seq ?? 0))
+    if (this.uncertain_drafts.size > follow_drafts_max) {
+      const oldest = this.uncertain_drafts.keys().next().value
+      if (oldest !== undefined) this.uncertain_drafts.delete(oldest)
+    }
+    assert(this.uncertain_drafts.size <= follow_drafts_max, 'uncertain drafts stay bounded')
   }
 
   private drop_draft(key: string, replacement: string | null = null): void {
@@ -217,7 +244,7 @@ export class FollowHub {
   ): void {
     const key = follow_draft_key(patch.board, patch.chat)
     this.cleared_drafts.delete(key)
-    this.cleared_drafts.set(key, { baseline, replacement })
+    this.cleared_drafts.set(key, { baseline, replacement, expected: patch.expected_seq ?? 0 })
     if (this.cleared_drafts.size > follow_drafts_max) {
       const oldest = this.cleared_drafts.keys().next().value
       if (oldest !== undefined) this.cleared_drafts.delete(oldest)
@@ -245,15 +272,24 @@ export class FollowHub {
       }
       this.cleared_drafts.delete(key)
       const { board, chat } = draft_key_split(key)
-      this.draft_now(board, chat, record.replacement ?? '', entry.text)
+      const text =
+        record.replacement !== null && record.baseline > record.expected
+          ? record.replacement
+          : ''
+      this.draft_now(board, chat, text, entry.text)
     }
   }
 
-  private clear_sent_draft(patch: FollowDraftPatch, replacement: string | null): void {
+  private clear_sent_draft(
+    patch: FollowDraftPatch,
+    baseline: number,
+    replacement: string | null,
+  ): void {
     const key = follow_draft_key(patch.board, patch.chat)
     const entry = this.state?.drafts[key]
     if (entry === undefined || entry.text === '' || entry.writer !== this.writer) return
-    const text = replacement ?? ''
+    const text =
+      replacement !== null && baseline > (patch.expected_seq ?? 0) ? replacement : ''
     if (entry.text === text) return
     this.draft_now(patch.board, patch.chat ?? null, text, entry.text)
   }
@@ -415,6 +451,7 @@ export class FollowHub {
     for (const draft of this.drafts.values()) window.clearTimeout(draft.timer)
     this.drafts.clear()
     this.failed_drafts.clear()
+    this.uncertain_drafts.clear()
     this.cleared_drafts.clear()
     this.failed_reads.clear()
     this.failed_place = null
@@ -456,15 +493,19 @@ export class FollowHub {
         this.writing = null
         this.place_flush()
       }
+      if (sent === 'sent' && patch.kind === 'draft') {
+        this.uncertain_drafts.delete(follow_draft_key(patch.board, patch.chat))
+      }
       if (writing.cleared && patch.kind === 'draft') {
         if (this.watch === watch) {
-          if (sent === 'sent') this.clear_sent_draft(patch, writing.replacement)
+          if (sent === 'sent') this.clear_sent_draft(patch, writing.baseline, writing.replacement)
           else this.remember_cleared(patch, writing.baseline, writing.replacement)
         }
         continue
       }
       if (sent === 'sent' || this.watch !== watch) continue
       if (patch.kind === 'draft') {
+        if (sent === 'lost') this.remember_uncertain(patch)
         const key = follow_draft_key(patch.board, patch.chat)
         const newer =
           this.drafts.has(key) ||
@@ -592,6 +633,7 @@ export class FollowHub {
     this.state = null
     this.applied_place_seq = 0
     this.applied_draft_seq.clear()
+    this.uncertain_drafts.clear()
     this.cleared_drafts.clear()
     this.deferred = null
     this.remote_shown = false

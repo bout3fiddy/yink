@@ -662,3 +662,74 @@ test('a cancelled lost draft write does not replay over newer remote text', asyn
     restore()
   }
 })
+
+test('settling a sent draft does not restore an older remote one', async () => {
+  const hub = new FollowHub()
+  let server = follow_apply(follow_empty(), {
+    kind: 'draft', board: 'default', text: 'remote words', writer: 'tab_device_other',
+  }).state
+  const posted: string[] = []
+  const held = Promise.withResolvers<Response>()
+  let initial = true
+  const restore = install(async (_url, init) => {
+    if (init?.method === 'POST') {
+      const patch = JSON.parse(String(init.body))
+      posted.push(patch.text)
+      server = follow_apply(server, patch).state
+      if (posted.length === 1) return held.promise
+      return Response.json({ state: server })
+    }
+    if (!initial) return new Promise<Response>(() => {})
+    initial = false
+    return Response.json(server)
+  })
+  try {
+    hub.enable(true)
+    await microtasks_drain()
+    expect(hub.latest()?.drafts.default?.text).toBe('remote words')
+    hub.push_draft('default', null, 'local words')
+    for (let turn = 0; turn < 200 && posted.length === 0; turn += 1) await Bun.sleep(2)
+    expect(hub.draft_clear_safe('default', null, 'local words')).toBe(true)
+    hub.push_draft('default', null, '', 'local words')
+    held.resolve(Response.json({ state: server }))
+    for (let turn = 0; turn < 200 && posted.length < 2; turn += 1) await Bun.sleep(2)
+    expect(posted).toEqual(['local words', ''])
+    expect(server.drafts.default?.text).toBe('')
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+  const hub2 = new FollowHub()
+  let server2 = follow_apply(follow_empty(), {
+    kind: 'draft', board: 'default', text: 'remote words', writer: 'tab_device_other',
+  }).state
+  const posted2: string[] = []
+  let first2 = true
+  const restore2 = install(async (_url, init) => {
+    if (init?.method !== 'POST') {
+      if (!first2) return new Promise<Response>(() => {})
+      first2 = false
+      return Response.json(server2)
+    }
+    const patch = JSON.parse(String(init.body))
+    posted2.push(patch.text)
+    server2 = follow_apply(server2, patch).state
+    if (posted2.length === 1) throw new TypeError('lost reply')
+    return Response.json({ state: server2 })
+  })
+  try {
+    hub2.enable(true)
+    await microtasks_drain()
+    hub2.push_draft('default', null, 'local words')
+    for (let turn = 0; turn < 200 && posted2.length === 0; turn += 1) await Bun.sleep(2)
+    await Bun.sleep(20)
+    hub2.push_draft('default', null, 'next words')
+    expect(hub2.draft_clear_safe('default', null, 'next words')).toBe(true)
+    hub2.push_draft('default', null, '', 'next words')
+    for (let turn = 0; turn < 200 && server2.drafts.default?.text; turn += 1) await Bun.sleep(2)
+    expect(server2.drafts.default?.text).toBe('')
+  } finally {
+    hub2.enable(false)
+    restore2()
+  }
+})
