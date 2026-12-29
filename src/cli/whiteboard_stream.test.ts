@@ -109,3 +109,73 @@ test('a streamed answer survives one storage refusal of its receipt', async () =
     server.stop(true)
   }
 })
+
+import net from 'node:net'
+
+// The board saves an answer before it answers it, so a reply cut short or lost after that
+// refuses nothing, and what the board holds is read before the answer is repeated.
+test('an answer saved while its reply was cut or lost asks what to check', async () => {
+  const fresh = () => {
+    const events = BoardEvents.open(new SimulatedDisk())
+    const queued = events.queue('sketch_notify', 'b'.repeat(16), 2, '2'.repeat(36), {
+      request_id: '00000000-0000-7000-8000-000000000002', text: 'Answer this one.',
+    })
+    if (typeof queued === 'string') throw new Error(queued)
+    events.poll()
+    return { events, queued }
+  }
+  const first = fresh()
+  let posts = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const { events, queued } = first
+      const body = await request.json() as { state: EventState; message?: string;
+        draft?: string }
+      posts += 1
+      const answered = { revision: 0, now_ms: posts }
+      const result = events.ack(queued.id, body.state, body.message, answered,
+        undefined, body.draft)
+      if (result === 'missing') return Response.json({ code: 'unknown_event' }, { status: 404 })
+      if (result === 'transition') {
+        return Response.json({ code: 'invalid_transition' }, { status: 409 })
+      }
+      // The board holds the answer already; only its reply comes back cut short.
+      if (body.state === 'updated') return new Response('{"session":', { status: 200 })
+      return Response.json({ session: binding.session, event: result.id, state: result.state })
+    },
+  })
+
+  try {
+    const input = (async function* () { yield 'The complete answer.' })()
+    const outcome = await answer_stream(server.port!, binding, first.queued.id,
+      () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+    expect(JSON.stringify(outcome)).toMatch(/whiteboard-poll .*before trying again/)
+    expect(first.events.chat().events.find((one) => one.id === first.queued.id)).toMatchObject({
+      state: 'updated', message: 'The complete answer.',
+    })
+  } finally {
+    server.stop(true)
+  }
+
+  const second = fresh()
+  let clock = 1
+  for (const state of ['received', 'working', 'updated'] as const) {
+    const message = state === 'updated' ? 'The complete answer.' : undefined
+    const saved = second.events.ack(second.queued.id, state, message,
+      { revision: 0, now_ms: (clock += 1) })
+    if (typeof saved === 'string') throw new Error(saved)
+  }
+  const dead = net.createServer((socket) => socket.once('data', () => socket.destroy()))
+  await new Promise<void>((listening) => dead.listen(0, '127.0.0.1', listening))
+  const port = (dead.address() as net.AddressInfo).port
+  try {
+    const input = (async function* () { yield 'The complete answer.' })()
+    const outcome = await answer_stream(port, binding, second.queued.id, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+  } finally {
+    dead.close()
+  }
+})

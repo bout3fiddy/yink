@@ -21,7 +21,7 @@ import {
   type VideoType,
 } from '../shared/chat_video'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
-import { api_request, type ApiAnswer } from './board_client'
+import { api_request, request_sent, type ApiAnswer } from './board_client'
 import { native_picture, refusal } from './native_commands'
 import type { Options } from './commands'
 import { failure, success, type Outcome } from './output'
@@ -136,8 +136,8 @@ async function video_send(
       redirect: 'error',
       body: await file_blob(path.resolve(file)),
     })
-  } catch {
-    return { kind: 'unreachable' }
+  } catch (error) {
+    return { kind: 'unreachable', sent: request_sent(error) }
   }
 
   const parsed = (await response.json().catch(() => null)) as unknown

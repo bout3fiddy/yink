@@ -72,7 +72,9 @@ export async function pairing_get(port: number): Promise<Pairing | null> {
 
 export type ApiAnswer =
   | { kind: 'answer'; status: number; body: Record<string, unknown> }
-  | { kind: 'unreachable' }
+  // `sent` says the request left this machine: a reply that never came back is unknown only
+  // for one that was sent.
+  | { kind: 'unreachable'; sent: boolean }
 
 // One JSON request to the board. Any answer, success or error, is a JSON object.
 export async function api_request(
@@ -92,8 +94,8 @@ export async function api_request(
       body,
       signal: bounded_signal(status_timeout_ms * 10, signal),
     })
-  } catch {
-    return { kind: 'unreachable' }
+  } catch (error) {
+    return { kind: 'unreachable', sent: request_sent(error) }
   }
   let parsed: unknown = null
   try {
@@ -104,6 +106,21 @@ export async function api_request(
   const object = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
   const answer = object ? parsed as Record<string, unknown> : {}
   return { kind: 'answer', status: response.status, body: answer }
+}
+
+// The request was sent only when its connection was made: a refused connect never delivered
+// it, while a reset or a timeout after the connect may have been read before the reply was
+// lost. Anything not clearly refused reads as sent, so an unknown outage stays unknown.
+export function request_sent(error: unknown): boolean {
+  const direct = error as { cause?: unknown } | null
+  const inner = direct?.cause as { cause?: unknown } | null
+  const seen = [error, direct?.cause, inner?.cause]
+  return !seen.some((one) => {
+    const mark = one as { code?: unknown; message?: unknown } | null
+    return [mark?.code, mark?.message].some(
+      (said) => typeof said === 'string' && said.includes('ECONNREFUSED'),
+    )
+  })
 }
 
 export async function image_fetch(port: number, session: string): Promise<ImageFetched> {

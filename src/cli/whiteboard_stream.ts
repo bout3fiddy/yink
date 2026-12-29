@@ -13,6 +13,7 @@ import {
 } from '../shared/whiteboard'
 import { sleep } from '../runtime/runtime'
 import { api_request, type ApiAnswer } from './board_client'
+import { unconfirmed } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_headers } from './whiteboard_scope'
 
@@ -20,6 +21,11 @@ import { binding_headers } from './whiteboard_scope'
 export const draft_pace_ms = 150
 // Enough raw headroom for a full answer with surrounding blank lines while bounding pure padding.
 const stream_bytes_max = reply_size_bytes_max * 2
+const protocol_text = String(whiteboard_protocol)
+
+// What to read after an answer whose reply never came: the request as the board still holds
+// it, before it is repeated.
+const ack_check = `yink whiteboard-poll --protocol ${protocol_text} --binding <file> --json`
 
 type Chunks = AsyncIterable<Uint8Array | string>
 type Publication =
@@ -94,6 +100,59 @@ export const ack_delivery = (
 ): Promise<ApiAnswer> =>
   body === null ? api_request(port, route, body, headers) : ack_request(port, route, body, headers)
 
+// The board saves the finished answer before it answers, so only the board's own refusal
+// refuses it. A reply lost after the connection was made, a failure the board itself may not
+// have carried out, or a receipt that does not name this event leaves the save unknown,
+// however the earlier tells of this same answer went: what the board still holds is read
+// before the answer is repeated. Only a request that never left this machine failed without
+// writing anything, and that is the refusal it gets.
+async function answer_finish(
+  port: number,
+  route: string,
+  binding: Binding,
+  event: string,
+  message: string,
+  refusal: (answer: ApiAnswer) => Outcome,
+): Promise<Outcome> {
+  const headers = binding_headers(binding)
+  const body = JSON.stringify({ event, state: 'updated', message })
+  let answer = await api_request(port, route, body, headers)
+  let reached = answer.kind === 'answer' || answer.sent
+
+  for (
+    let attempt = 1;
+    attempt < ack_attempts_max && answer.kind === 'answer' && answer.status === 503;
+    attempt++
+  ) {
+    await sleep(ack_retry_ms * 2 ** (attempt - 1))
+    answer = await api_request(port, route, body, headers)
+    reached = reached || answer.kind === 'answer' || answer.sent
+  }
+
+  if (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500) {
+    return refusal(answer)
+  }
+
+  const receipt = answer.kind === 'answer' && answer.status === 200 ? answer.body : null
+
+  if (
+    receipt !== null &&
+    receipt.session === binding.session &&
+    receipt.event === event &&
+    receipt.state === 'updated'
+  ) {
+    const data = { session: binding.session, event, state: 'updated' }
+    return success('acknowledged', JSON.stringify(data), binding.session, data)
+  }
+
+  if (answer.kind === 'unreachable' && !reached) {
+    // The request never left this machine, so nothing was written.
+    return refusal(answer)
+  }
+
+  return unconfirmed(ack_check)
+}
+
 export async function answer_stream(
   port: number,
   binding: Binding,
@@ -154,11 +213,5 @@ export async function answer_stream(
     })
   }
 
-  const answer = await tell('updated', { message })
-
-  if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
-  if (answer.body.event !== event) return refusal(answer)
-
-  const data = { session: binding.session, event, state: 'updated' }
-  return success('acknowledged', JSON.stringify(data), binding.session, data)
+  return answer_finish(port, route, binding, event, message, refusal)
 }
