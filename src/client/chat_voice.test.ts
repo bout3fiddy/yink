@@ -598,10 +598,12 @@ test('auto-send starts no recording for the chat left while the message saved', 
 
 test('saving sound alone in one chat leaves no Stop recording in another', async () => {
   const { doc, saved } = browser_install()
+  const { VoiceError } = await import('./voice_record')
+  const saving = Promise.withResolvers<never>()
   const held = {
     levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
     heard: () => true, pause() {}, resume() {},
-    finish: () => new Promise<never>(() => {}), cancel() {},
+    finish: () => saving.promise, cancel() {},
   }
   const scope = { primed: {}, after: () => () => {}, every: () => () => {},
     record: async () => held } as unknown as ChatScope
@@ -621,6 +623,8 @@ test('saving sound alone in one chat leaves no Stop recording in another', async
     expect(voice!.phase).toBe('idle')
     expect(voice!.raw).toBe(false)
   } finally {
+    // A save left unfinished would hold the page for every test after this one.
+    await act(async () => { saving.reject(new VoiceError('Not kept.')); await Bun.sleep(0) })
     await act(async () => { voice?.discard(); root.unmount() })
     for (const [key, prior] of saved) prior
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
