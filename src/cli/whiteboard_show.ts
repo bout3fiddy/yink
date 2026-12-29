@@ -29,7 +29,7 @@ import { native_route_edit, native_route_scene, sequence_valid } from '../shared
 import { page_id_pattern } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request } from './board_client'
-import type { Options } from './commands'
+import { unconfirmed, type Options } from './commands'
 import { digest, refusal } from './native_commands'
 import { failure, success, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
@@ -211,10 +211,13 @@ export async function show_block(port: number, binding: Binding, options: Option
   const request_id = `show-${digest(new TextEncoder().encode(JSON.stringify(edit)))}`
   const body = JSON.stringify({ ...edit, request_id })
   const written = await api_request(port, route(native_route_edit), body, headers)
+  const check = 'yink whiteboard-scene --binding <file> --json'
 
-  if (written.kind !== 'answer' || written.status !== 200) return refusal(written, show_help)
+  if (written.kind === 'unreachable' || written.status >= 500) return unconfirmed(check)
 
-  return shown(written.body, binding, source, { x: place.x, y: place.y, request_id })
+  if (written.status !== 200) return refusal(written, show_help)
+
+  return shown(written.body, binding, source, { x: place.x, y: place.y, request_id }, check)
 }
 
 function shown(
@@ -222,12 +225,15 @@ function shown(
   binding: Binding,
   source: Source,
   sent: { x: number; y: number; request_id: string },
+  check: string,
 ): Outcome {
   const minted = Array.isArray(body.minted) ? (body.minted[0] as { id?: unknown }) : undefined
   const id = minted?.id
   const taken = body.result === 'written' || body.result === 'replayed'
 
-  if (body.session !== binding.session || !taken || typeof id !== 'string') return invalid_reply()
+  if (body.session !== binding.session || !taken || typeof id !== 'string') {
+    return unconfirmed(check)
+  }
 
   const { lines, block } = source
   const title = block_title(block, lines.length)

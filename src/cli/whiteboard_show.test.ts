@@ -170,3 +170,74 @@ test('agents are told the command: in the help, with an example, and in the dire
   expect(workflow.argv.show).toContain('whiteboard-show')
   expect(workflow.capabilities.some((capability) => capability.argv === 'show')).toBe(true)
 })
+
+test('a shown block whose reply is lost says the save is unconfirmed', async () => {
+  const http = await import('node:http')
+  const { time_real } = await import('../shared/time')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { server_start, static_files_load } = await import('../server/http')
+  const { pairing_create } = await import('../server/pairing')
+  const { scene_fetch } = await import('./native_commands')
+  const { show_block } = await import('./whiteboard_show')
+  const key = 'a'.repeat(64)
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'show-lost-')))
+  const statics = path.join(dir, 'static')
+  fs.mkdirSync(statics)
+  fs.writeFileSync(path.join(statics, 'index.html'), '<!doctype html><html></html>')
+  const file = written('note.txt', 'const answer = 42\n')
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const server = await server_start({
+    registry, port: 0, hostname: '127.0.0.1', machine_key: key,
+    static_files: static_files_load(statics), pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  const created = registry.create('Board')
+  if (created.kind !== 'created') throw Error('no board')
+  const session = created.session.id
+  const joined = registry.change_members(key, session, 'Agent')
+  if (typeof joined === 'string' || joined.member === null) throw Error('no member')
+  const binding = {
+    session,
+    owner: joined.member.id,
+    token: registry.credential(key, session, joined.member.id),
+  }
+  const proxy = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.from(chunk))
+    const headers: Record<string, string> = {}
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (value === undefined || name === 'host' || name === 'content-length') continue
+      headers[name] = Array.isArray(value) ? value.join(', ') : value
+    }
+    const answer = await fetch(`http://127.0.0.1:${server.port}${req.url}`, {
+      method: req.method, headers,
+      body: req.method === 'GET' ? undefined : Buffer.concat(chunks),
+    })
+    const pathname = new URL(req.url!, 'http://localhost').pathname
+    if (req.method === 'POST' && pathname === '/api/whiteboard/native/edit') {
+      res.destroy()
+      return
+    }
+    res.writeHead(answer.status, { 'content-type': 'application/json' })
+    res.end(await answer.text())
+  })
+  try {
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+    const port = (proxy.address() as { port: number }).port
+    const outcome = await show_block(port, binding, { file } as Options)
+    const after = await scene_fetch(server.port, binding)
+    expect('kind' in after).toBe(false)
+    if ('kind' in after) return
+    expect(
+      after.records.some((record) => record.typeName === 'shape' && record.type === 'text'),
+    ).toBe(true)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+    expect(outcome).toMatchObject({ next_action: { action: 'ask_human' } })
+  } finally {
+    await new Promise<void>((resolve) => proxy.close(() => resolve()))
+    server.stop(true)
+    registry.destroy()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
