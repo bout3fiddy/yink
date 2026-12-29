@@ -82,6 +82,13 @@ const chat_of = (chat: ChatLine): string | null => chat.chat_id ?? null
 const chat_same = (bound: string | null, chat: ChatLine | null): boolean =>
   chat !== null && (chat.chat_id ?? null) === bound
 
+type InkChat = string | null
+
+const ink_of = (chat: ChatLine | null): InkChat => (chat === null ? null : chat_of(chat))
+
+const ink_chat_same = (mark: InkChat, chat: ChatLine | null): boolean =>
+  mark === null || mark === ink_of(chat)
+
 // The chat's recorder while it records.
 export type ChatMicrophone = {
   // `on`: another recording begins as this one goes.
@@ -134,7 +141,7 @@ export class AutoSend {
   microphone: ChatMicrophone | null = null
   readonly ear: ScopeEar
   private readonly host: AutoSendHost
-  private readonly ink = new Map<TLShapeId, number>()
+  private readonly ink = new Map<TLShapeId, InkChat>()
   private gaps: { after: TLShapeId; seconds: number }[] = []
   private drew_ms = 0
   private spoke_ms: number
@@ -184,7 +191,7 @@ export class AutoSend {
         this.gaps.push({ after: last, seconds: (now - this.drew_ms) / 1000 })
       }
       if (drawn.length || changed.length) this.drew_ms = now
-      for (const { id } of drawn) this.ink.set(id as TLShapeId, now)
+      for (const { id } of drawn) this.ink.set(id as TLShapeId, ink_of(this.chat))
       const removed = Object.keys(changes.removed)
       for (const id of removed) this.ink.delete(id as TLShapeId)
       if (removed.length) this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
@@ -259,8 +266,19 @@ export class AutoSend {
     queue_words_set(heard?.words === '…' ? '' : (heard?.words ?? ''))
   }
 
-  private nothing_said(said: boolean, microphone: ChatMicrophone | null, now: number): boolean {
-    if (said || this.ink.size > 0) return false
+  private ink_for(chat: ChatLine | null): TLShapeId[] {
+    return [...this.ink]
+      .filter(([, mark]) => ink_chat_same(mark, chat))
+      .map(([id]) => id)
+  }
+
+  private nothing_said(
+    said: boolean,
+    microphone: ChatMicrophone | null,
+    now: number,
+    queued: number,
+  ): boolean {
+    if (said || queued > 0) return false
     // A recording of nothing is begun again, so the words to come do not trail a long quiet.
     const quiet = now - this.spoke_ms > recording_quiet_max_ms
     if (microphone !== null && quiet) {
@@ -282,6 +300,7 @@ export class AutoSend {
     if (this.sending || chat === null || phase === 'starting' || page_hidden()) return
 
     const now = this.host.elapsed_ms()
+    const own = this.ink_for(chat)
     const heard = talking ? this.ear.heard() : null
     this.words_show(heard)
     if (heard?.speaking) this.voice_ms = now
@@ -290,7 +309,7 @@ export class AutoSend {
     // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
     if (this.gone(microphone, talking, now)) this.lingers = null
 
-    if (talking && this.lingered(heard, now)) {
+    if (talking && this.lingered(heard, now, own.length)) {
       this.lingers = null
       return this.mic_close(board, microphone)
     }
@@ -303,16 +322,16 @@ export class AutoSend {
     const said = heard !== null && heard.words !== ''
     if (said) this.spoke_ms = now
 
-    if (this.nothing_said(said, microphone, now)) return
+    if (this.nothing_said(said, microphone, now, own.length)) return
 
     if (said && (heard.speaking || heard.quiet < voice_rest(heard))) return
 
-    const inked = this.ink.size ? board : null
-    const marked = inked ? this.marked(inked.editor) : []
+    const inked = own.length > 0 ? board : null
+    const marked = inked ? this.marked(inked.editor, own) : []
     if (inked && !this.hand_rested(inked.editor, said, marked.length > 0)) return
 
     const sig = this.host.signal()
-    const sent = [...this.ink.keys()]
+    const sent = board !== null && phase === 'running' ? [...this.ink.keys()] : own
     this.sending = true
     const lingers = said ? linger.voice : linger.done
     try {
@@ -362,11 +381,11 @@ export class AutoSend {
 
   // Nothing has followed the last message for as long as it was given: the microphone closes.
   // A voice or a hand at work keeps it, and words not yet sent, whatever the chat is doing.
-  private lingered(heard: Heard | null, now: number): boolean {
+  private lingered(heard: Heard | null, now: number, queued: number): boolean {
     const linger = this.lingers
     if (linger === null) return false
     const idle = (now - Math.max(this.voice_ms, this.drew_ms, this.sent_ms)) / 1000
-    const still = this.ink.size === 0 && (heard === null || !voiced(heard))
+    const still = queued === 0 && (heard === null || !voiced(heard))
     return still && idle >= linger.seconds
   }
 
@@ -414,7 +433,7 @@ export class AutoSend {
 
     this.spoke = false
     const owed: Owed = {
-      ink: [...this.ink.keys()],
+      ink: this.ink_for(chat),
       chat_id: chat?.chat_id ?? null,
       lane: chat?.lane ?? null,
       voice_key: undefined,

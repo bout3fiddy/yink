@@ -1159,3 +1159,69 @@ test('a message linger belongs only to its own chat', async () => {
     auto.dispose()
   }
 })
+
+test('a drawing belongs to the chat it was drawn in, as that chat changes lane', async () => {
+  const shapes = new Map<string, object>()
+  type Change = { added: Record<string, object>; updated: object; removed: object }
+  let listen: ((event: { changes: Change }) => void) | undefined
+  const editor = {
+    store: { listen: (run: typeof listen) => { listen = run; return () => {} } },
+    getShape: (id: string) => shapes.get(id),
+    isShapeHidden: () => false,
+    getShapeGeometry: () => ({ vertices: [] }),
+    getShapePageTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    getShapePageBounds: () => undefined,
+    inputs: { getIsDragging: () => false },
+    isIn: () => false,
+  }
+  const take = { phase: { get: () => 'idle' }, sends_itself: false }
+  let now = 0
+  let judge: (() => void) | undefined
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const sent = { moss: [] as string[][], pip: [] as string[][] }
+  const chat = (chat_id: string, lane: string, into: string[][]) => ({
+    free: true, agents: [], lane, voice: null, chat_id,
+    aside: async (_text: string, selection?: { ids: readonly string[] }) => {
+      into.push([...(selection?.ids ?? [])])
+      return { kind: 'sent' as const }
+    },
+  })
+  const tick = async (at: number) => { now = at; judge!(); await microtasks_drain() }
+  const draw = (id: string) => {
+    const shape = { id, typeName: 'shape', type: 'draw', props: {} }
+    shapes.set(id, shape)
+    listen!({ changes: { added: { [id]: shape }, updated: {}, removed: {} } })
+  }
+  const first = createShapeId('first')
+  const second = createShapeId('second')
+  const before = createShapeId('before')
+  try {
+    draw(before)
+    auto.chat = chat('chat-moss', 'Moss', sent.moss)
+    await tick(5000)
+    expect(sent.moss).toEqual([[before]])
+
+    draw(first)
+    await tick(5500)
+    auto.chat = chat('chat-pip', 'Pip', sent.pip)
+    await tick(9000)
+    expect(sent.pip).toEqual([])
+
+    draw(second)
+    await tick(14_000)
+    expect(sent.pip).toEqual([[second]])
+    expect(sent.moss).toEqual([[before]])
+
+    auto.chat = chat('chat-moss', 'Fern', sent.moss)
+    await tick(19_000)
+    expect(sent.moss).toEqual([[before], [first]])
+    expect(sent.pip).toEqual([[second]])
+  } finally {
+    auto.dispose()
+  }
+})
