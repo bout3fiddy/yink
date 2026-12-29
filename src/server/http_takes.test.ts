@@ -190,3 +190,59 @@ test('a guest touches only the take its own session began', async () => {
     registry.destroy()
   }
 })
+
+test('a take stopped after a message was queued still gives its words to the event', async () => {
+  const { take_text } = await import('../shared/take')
+  const { take_page_route } = await import('./http_takes')
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  try {
+    const taken = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+    const made = registry.create('Talk board')
+    if (made.kind !== 'created') throw new Error(made.kind)
+    const found = registry.board(made.session.id)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    const board = found.board
+    expect(board.takes.hear_next()).toBeNull()
+    expect(
+      board.takes.piece({
+        take: taken,
+        page: 'page:page',
+        phrase: 1,
+        piece: 0,
+        start_ms: 0,
+        end_ms: 1000,
+        ids: [],
+        closed: true,
+        audio: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8]).toString('base64'),
+      }),
+    ).toBe('kept')
+    expect(board.takes.hear_next()).toMatchObject({ take: taken, phrase: 1, whole: true })
+    expect(board.takes.heard(taken, 1, 1, 'the words that were said', true)).toBe('kept')
+
+    const queued = board.queue_event(
+      null,
+      {
+        request_id: '00000000-0001-7000-8000-000000000001',
+        include_sketch: false,
+        text: take_text(taken),
+      },
+      undefined,
+    )
+    if (typeof queued === 'string') throw new Error(queued)
+
+    const url = new URL(`http://127.0.0.1/api/whiteboard/take/stop?session=${board.session}`)
+    const body = JSON.stringify({ take: taken, length_ms: 1000 })
+    const request = new Request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+      body,
+    })
+    const stopped = await take_page_route('take/stop', board, url, request)
+    expect(stopped.status).toBe(200)
+
+    const event = board.events.chat().events.find((one) => one.id === queued.id)
+    expect(event?.takes_heard).toBe('the words that were said')
+  } finally {
+    registry.destroy()
+  }
+})

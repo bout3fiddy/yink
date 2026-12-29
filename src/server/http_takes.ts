@@ -120,7 +120,15 @@ export async function take_page_route(
     live = lookup.board
   }
 
-  if (piece) return settled(live.takes.piece(body.value, guest_id))
+  if (piece) {
+    const outcome = live.takes.piece(body.value, guest_id)
+
+    // Placing a piece can trim the board's waiting sound and so settle a phrase's words, or
+    // end a phrase: a message queued just before it can then be given the words said.
+    if (outcome === 'kept') live.takes_words_keep()
+
+    return settled(outcome)
+  }
 
   const { take, length_ms, discard, ...rest } = (body.value ?? {}) as Record<string, unknown>
   assert(action === 'take/stop', 'the other writing route stops a take')
@@ -133,7 +141,13 @@ export async function take_page_route(
 
   if (discard !== undefined) return refused('invalid')
 
-  return settled(live.takes.stop(take, length_ms as number, guest_id))
+  const stopped = live.takes.stop(take, length_ms as number, guest_id)
+
+  // Stopping can settle the take's last phrases, so a message queued just before it can now
+  // be given the words said.
+  if (stopped === 'kept') live.takes_words_keep()
+
+  return settled(stopped)
 }
 
 // Sound for the listener to hear, held until there is some. No content means nothing yet.
