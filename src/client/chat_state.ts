@@ -1246,7 +1246,7 @@ function composer_discard(flight: Flight): void {
     return slot_set(slot, { refusal: 'Send or remove the new recording first.' })
   }
 
-  slot_keep_synced(slot, back, { doubt: '', refusal: null })
+  slot_keep_synced(slot, back, { doubt: '', refusal: null }, slot.view.draft.text)
   thumbs_kept.forget(request.request_id)
   void media_forget(slot.session, request.request_id)
 }
@@ -1565,7 +1565,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
     // It cannot come back beside what has been recorded since: it waits above the field.
     if (returned === null) return slot_set(slot, { doubt: outcome.message })
 
-    slot_keep_synced(slot, returned, { refusal: outcome.message })
+    slot_keep_synced(slot, returned, { refusal: outcome.message }, current.text)
     flight.thumbs_kept.forget(request.request_id)
     void media_forget(slot.session, request.request_id)
     return

@@ -695,3 +695,69 @@ test('a settling Yes keeps newer field words from another device', async () => {
     env.restore()
   }
 })
+
+test('a refused retry does not overwrite newer field words from another device', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { draft_empty, send_prepare } = await import('./chat_delivery')
+  const { slot_get, slot_keep, slot_release } = await import('./composer_slots')
+  const { follow_hub } = await import('./follow_client')
+  const { follow_apply, follow_empty } = await import('../shared/follow_state')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'abcdabcdabcdabcd'
+  const env = draft_browser_install()
+  let server = follow_apply(follow_empty(), {
+    kind: 'draft', board: session, text: 'newer words', writer: 'tab_device_b',
+  }).state
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/status')) {
+      return Response.json({ protocol: whiteboard_protocol, session, pages: true })
+    }
+    if (url.includes('/api/whiteboard/chat')) {
+      return Response.json({
+        protocol: whiteboard_protocol, session, changes_count: 1, answers_count: 0,
+        items: [], messages: [], asked: [], listening: [], crew: ['Agent'],
+        members: [{ id: 'm-0000000000000001-1', label: 'Agent' }],
+      })
+    }
+    if (url.includes('/api/whiteboard/event/v2')) {
+      return Response.json({ message: 'The agent queue is full.' }, { status: 409 })
+    }
+    if (url.includes('/api/follow') && init?.method !== 'POST') return Response.json(server)
+    if (init?.method === 'POST') {
+      const applied = follow_apply(server, JSON.parse(String(init.body)))
+      if (applied.changed) server = applied.state
+      return Response.json({ state: server })
+    }
+    return Response.json({})
+  }) as typeof fetch
+  const slot = slot_get(session, undefined)
+  slot_keep(slot, { ...draft_empty, pending: send_prepare('first') }, {}, false)
+  let board: ReturnType<typeof use_board_chat> | null = null
+  function Page() {
+    board = use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true }, 'board')
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  try {
+    await act(async () => root.render(createElement(Page)))
+    follow_hub.enable(true)
+    for (let turn = 0; turn < 200 && follow_hub.latest()?.drafts[session]?.text !== 'newer words';
+      turn += 1) await act(async () => Bun.sleep(2))
+    await act(async () => board!.composer.retry())
+    for (let turn = 0; turn < 100 && server.drafts[session]?.text !== 'first'; turn += 1)
+      await Bun.sleep(5)
+    expect(slot.view.draft.text).toBe('first')
+    expect(server.drafts[session]?.text).toBe('newer words')
+  } finally {
+    await act(async () => root.unmount())
+    follow_hub.enable(false)
+    slot_release(slot)
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})
