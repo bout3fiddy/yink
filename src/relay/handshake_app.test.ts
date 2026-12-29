@@ -351,3 +351,27 @@ test('a superseded load that found nothing does not hide a verified build', asyn
   }
   expect(await app_pack(env, x.id, base + 1000)).not.toBeNull()
 })
+
+test('the handshake refusal page empties what the device kept', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const { kept_prefix } = await import('../client/kept')
+  const { pair_first } = await import('./handshake_app')
+  const page = pair_first()
+  const html = await page.text()
+  const local: Record<string, unknown> = {
+    [`${kept_prefix}latest`]: '{"n":1}',
+    'tldraw-sync.chat.1': 'a draft',
+    removeItem(this: Record<string, unknown>, name: string) { delete this[name] },
+  }
+  const removed: string[] = []
+  for (const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
+    runInNewContext(match[1]!, {
+      localStorage: local,
+      caches: { delete: async (name: string) => void removed.push(name) },
+    })
+  }
+  expect(local[`${kept_prefix}latest`]).toBeUndefined()
+  expect(local['tldraw-sync.chat.1']).toBe('a draft')
+  expect(removed.sort()).toEqual(['board-media-1', 'yink-app-1'])
+  expect(page.headers.get('content-security-policy')).toContain("script-src 'unsafe-inline'")
+})

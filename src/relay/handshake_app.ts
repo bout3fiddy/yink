@@ -16,6 +16,7 @@ import {
 import { assert } from '../shared/assert'
 import { license_bind, license_ours } from '../shared/canvas_license_key'
 import { generation_valid } from '../shared/generation'
+import { kept_forget_script } from '../server/http_gate'
 import type { MacState } from './handshake_core'
 
 export type AppStore = {
@@ -199,6 +200,7 @@ export function app_file(pack: Pack, path: string, head: boolean): Response {
 
 // What a device not paired with the Mac sees at its handshake server, in a board's place.
 export function pair_first(): Response {
+  assert(!kept_forget_script.includes('</script'), 'the script cannot end its own element')
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -211,13 +213,15 @@ export function pair_first(): Response {
   p { margin: 0; }
 </style></head>
 <body><main><h1>Pair this device first</h1><p>On your computer, open the board and press
-<b>Open on a phone or tablet</b>. Then scan the code with this device.</p></main></body></html>
+<b>Open on a phone or tablet</b>. Then scan the code with this device.</p></main>
+<script>${kept_forget_script}</script></body></html>
 `
   const headers = {
     ...handshake_headers,
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+    'content-security-policy':
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
   }
   return new Response(html, { status: 403, headers })
 }

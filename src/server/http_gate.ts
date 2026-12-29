@@ -107,11 +107,14 @@ const cookie_restore = `try {
   }
 } catch {}`
 
-// What the app kept on this device to open by (client/kept.ts) goes once the computer turns it
-// away. Over https the page's worker sees to it, and to the rest it keeps (public/sw.js).
-const kept_forget = `try {
+export const kept_forget_script = `try {
   for (const name of Object.keys(localStorage)) {
     if (name.startsWith('yink.kept.')) localStorage.removeItem(name)
+  }
+} catch {}
+try {
+  if (typeof caches !== 'undefined') {
+    Promise.all([caches.delete('yink-app-1'), caches.delete('board-media-1')]).catch(() => {})
   }
 } catch {}`
 
@@ -127,7 +130,7 @@ export const page_guard_headers = {
 export function pair_page(spent: boolean): Response {
   assert(typeof spent === 'boolean', 'a code was spent or there was none')
   assert(!cookie_restore.includes('</script'), 'the script cannot end its own element')
-  assert(!kept_forget.includes('</script'), 'nor can the script before it')
+  assert(!kept_forget_script.includes('</script'), 'nor can the script before it')
   const words = spent
     ? 'That code was used up or is too old. Show the code on your computer again, ' +
       'and scan it once more.'
@@ -145,7 +148,7 @@ export function pair_page(spent: boolean): Response {
   p { margin: 0; }
 </style></head>
 <body><main><h1>Pair this device first</h1><p>${words}</p></main>
-<script>${kept_forget}
+<script>${kept_forget_script}
 ${cookie_restore}</script></body></html>
 `
   return new Response(html, {
