@@ -26,6 +26,7 @@ const releases_latest = 'https://github.com/bout3fiddy/yink/releases/latest'
 const install_line = 'https://yink.app/install'
 const latest_timeout_ms = 15_000
 const install_fetch_timeout_ms = 30_000
+const install_close_ms = 2_000
 const install_script_bytes_max = 512 * 1024
 const version_pattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const record_file = 'update.json'
@@ -686,8 +687,24 @@ async function install_run(
     child.stdout?.on('data', keep)
     child.stderr?.on('data', keep)
     const code = await new Promise<number>((resolve) => {
-      child.on('exit', (exit) => resolve(exit ?? 1))
-      child.on('error', () => resolve(1))
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let settled = false
+      const end = (code: number | null) => {
+        if (settled) return
+        settled = true
+        if (timer !== undefined) clearTimeout(timer)
+        resolve(code ?? 1)
+      }
+      child.once('close', end)
+      child.once('exit', (code) => {
+        if (settled || timer !== undefined) return
+        timer = setTimeout(() => {
+          child.stdout?.destroy()
+          child.stderr?.destroy()
+          end(code)
+        }, install_close_ms)
+      })
+      child.once('error', () => end(1))
     })
     // Only its plain last lines: no colour, no redrawn rows.
     const plain = tail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '\n')

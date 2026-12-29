@@ -767,3 +767,14 @@ test('a live stage another update is placing is not discarded', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a failed install keeps the last words written as its output closes', () =>
+  with_root((root) => {
+    const install = '#!/bin/sh\n(sleep 0.2; echo "The download stopped." >&2) &\nexit 1\n'
+    const failed = run(root, 'v9.9.9', install, '--from-board')
+    expect(failed.code).toBe(1)
+    expect(failed.out).toBe('')
+    const record = update_record_read(path.join(root, 'data'))
+    expect(record).toMatchObject({ state: 'failed', from: package_json.version, to: '9.9.9' })
+    expect(record?.words).toContain('The download stopped.')
+  }))
