@@ -108,3 +108,27 @@ test('only a live Yink board holds a claim', async () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a server state reached by a link or a second name is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'server-state-link-')))
+  const directory = path.join(root, 'data')
+  const outside = path.join(root, 'outside')
+  const state = { pid: process.pid, port: 7357 }
+  try {
+    fs.mkdirSync(directory, { mode: 0o700 })
+    fs.mkdirSync(outside, { mode: 0o700 })
+    const target = path.join(outside, 'state.json')
+    fs.writeFileSync(target, JSON.stringify(state), { mode: 0o600 })
+    fs.symlinkSync(target, path.join(directory, 'server.json'))
+    const linked = server_state_read(directory)
+
+    fs.rmSync(path.join(directory, 'server.json'), { force: true })
+    fs.writeFileSync(target, JSON.stringify(state), { mode: 0o600 })
+    fs.linkSync(target, path.join(directory, 'server.json'))
+    const second_named = server_state_read(directory)
+
+    expect([linked, second_named]).toEqual([null, null])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

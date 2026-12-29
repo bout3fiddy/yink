@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { process_arguments } from '../runtime/runtime'
+import { file_create_exclusive, file_remove } from './storage'
 
 export type ServerState = { readonly pid: number; readonly port: number }
 
@@ -18,17 +19,48 @@ const state_file_name = 'server.json'
 const state_size_bytes_max = 4096
 const claim_attempts_count_max = 3
 
-export function server_state_read(data_directory: string): ServerState | null {
-  assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
-  const file = path.join(data_directory, state_file_name)
-  let text: string
+// Reads server.json through an O_NOFOLLOW descriptor, never by path: the file must be an
+// ordinary regular file owned by this process with a single name, within the byte bound.
+function read_state_file(file: string): string | null {
+  assert(path.isAbsolute(file), 'the state file is named by its whole path')
+  assert(state_size_bytes_max > 0, 'a byte limit is positive')
+  let descriptor: number
   try {
-    text = fs.readFileSync(file, 'utf8')
+    descriptor = fs.openSync(
+      file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+    )
   } catch {
     return null
   }
-  // Anything could have written this file, so it is validated rather than asserted.
-  if (text.length > state_size_bytes_max) return null
+  try {
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    if (!stat.isFile()) return null
+    if (uid !== undefined && stat.uid !== uid) return null
+    if (stat.nlink !== 1) return null
+    if (stat.size > state_size_bytes_max) return null
+    const buffer = Buffer.alloc(state_size_bytes_max + 1)
+    let size = 0
+    while (size < buffer.length) {
+      const read = fs.readSync(descriptor, buffer, size, buffer.length - size, null)
+      if (read <= 0) break
+      size += read
+    }
+    if (size > state_size_bytes_max) return null
+    return buffer.subarray(0, size).toString('utf8')
+  } catch {
+    return null
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
+export function server_state_read(data_directory: string): ServerState | null {
+  assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
+  const file = path.join(data_directory, state_file_name)
+  const text = read_state_file(file)
+  if (text === null) return null
+  assert(text.length <= state_size_bytes_max, 'the state text stays within its bound')
   try {
     const parsed = JSON.parse(text) as Partial<ServerState>
     if (!Number.isInteger(parsed.pid) || !Number.isInteger(parsed.port)) return null
@@ -51,19 +83,14 @@ export function server_state_claim(data_directory: string, state: ServerState): 
   // Each failed attempt removes a stale file, so a second attempt normally succeeds. More
   // attempts than that only cover another process racing for the same stale file.
   for (let attempt = 0; attempt < claim_attempts_count_max; attempt += 1) {
-    try {
-      fs.writeFileSync(file, `${JSON.stringify(state)}\n`, { flag: 'wx' })
-      return { kind: 'claimed' }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    }
+    if (file_create_exclusive(file, `${JSON.stringify(state)}\n`)) return { kind: 'claimed' }
     // A claim naming this very process was left by an earlier one with the same number, as in
     // Docker, where every board is process 1: it is stale, as this process has claimed nothing.
     const holder = server_state_read(data_directory)
     if (holder !== null && holder.pid !== process.pid && process_is_board(holder.pid)) {
       return { kind: 'held', state: holder }
     }
-    fs.rmSync(file, { force: true })
+    file_remove(file)
   }
   throw new Error(`${file} keeps reappearing. Another board may be starting; try again.`)
 }
@@ -74,7 +101,7 @@ export function server_state_release(data_directory: string): void {
   const state = server_state_read(data_directory)
   if (state === null || state.pid !== process.pid) return
   assert(state.pid === process.pid, 'a process releases only its own claim')
-  fs.rmSync(path.join(data_directory, state_file_name), { force: true })
+  file_remove(path.join(data_directory, state_file_name))
 }
 
 export function process_alive(pid: number): boolean {

@@ -1059,3 +1059,18 @@ export async function file_upload_open_async(file: string): Promise<StagedUpload
     close: () => handle.close(),
   }
 }
+
+
+// One writer installs the file or no one does: a race for the same path leaves the file for
+// the first writer. Every other failure is the caller's to see.
+export function file_create_exclusive(file: string, text: string): boolean {
+  assert(path.isAbsolute(file), 'a file is created under an absolute path')
+  assert(text.length > 0, 'a created file is not empty')
+  try {
+    fs.writeFileSync(file, text, { flag: 'wx' })
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+}
