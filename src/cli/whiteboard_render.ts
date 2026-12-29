@@ -172,8 +172,15 @@ function render_saved(
     }
     outputs_prune(file, Date.now(), path.join(data_directory(), 'agents'))
   } else {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    png_write(file, png!)
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+      png_write(file, png!)
+    } catch {
+      return failure('render_not_saved', 'The rendered picture could not be saved.', {
+        action: 'fix_usage',
+        command: `${render_help.replace(' --help', '')} --out <file>`,
+      })
+    }
   }
   const data = { path: file, session, document_hash, bounds, scale, width, height, shapes }
   const counted = { ...data, shapes_count }

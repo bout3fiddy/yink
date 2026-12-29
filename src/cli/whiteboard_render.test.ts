@@ -415,3 +415,45 @@ test('render_command never follows a linked agents folder during cleanup', async
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('a render that cannot write its output file says so plainly', async () => {
+  const session = '0123456789abcdef'
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'render-out-'))
+  const data = path.join(base, 'data')
+  const blocked = path.join(base, 'blocked')
+  const old_data = process.env.BOARD_DATA_DIR
+
+  try {
+    fs.mkdirSync(data)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(blocked, 'not a directory')
+    process.env.BOARD_DATA_DIR = data
+    const options = {
+      no_open: true,
+      out: path.join(blocked, 'sub', 'render.png'),
+      session,
+      shapes: 'shape:a',
+    } as Options
+    let outcome: Awaited<ReturnType<typeof render_command>> | null = null
+    try {
+      outcome = await render_command(binding, options, path.join(base, 'output'))
+    } catch {
+      outcome = null
+    }
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'render_not_saved' })
+    if (outcome?.kind === 'failure') {
+      expect(outcome.message).toMatch(/rendered picture/i)
+      expect(outcome.next_action).toEqual({
+        action: 'fix_usage',
+        command: 'yink whiteboard-render --out <file>',
+      })
+    }
+  } finally {
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
