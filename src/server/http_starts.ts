@@ -7,10 +7,10 @@ import { start_ask_valid, starts_body_bytes_max } from '../shared/starts'
 import type { BoardRegistry } from './board_registry'
 import { agents_power, unpaired } from './http_agents'
 import {
-  admission_revoked,
   body_discard,
   body_grant,
   body_read,
+  body_released,
   body_revoked,
   json_error,
 } from './http_body'
@@ -76,12 +76,16 @@ async function start_press(request: Request, context: Context): Promise<Response
     return json_error(400, 'invalid_start', 'Name the board, the title and the task.')
   }
 
-  const stands = () => !admission_revoked(request)
+  const stands = () => body_revoked(request) === null
   const pressed = await registry.starts().press(body.value, body_grant(request), stands)
+
+  if (pressed === 'starting') {
+    body_released(request)
+    return json_no_store({ status: 'success', code: 'starting' })
+  }
   const denied = body_revoked(request)
 
   if (denied) return denied
-  if (pressed === 'starting') return json_no_store({ status: 'success', code: 'starting' })
 
   const [status, words] = refusals[pressed]
   assert(words.length > 0, 'a refusal says why')

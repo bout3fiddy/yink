@@ -97,8 +97,8 @@ export function body_released(request: Request): void {
   assert(!admission_revoked(request), 'nothing more is asked of its access')
 }
 
-export function body_revoked(request: Request): Response | null {
-  const refused = feature_refusals.get(request)?.() ?? null
+export function body_revoked(request: Request, feature = true): Response | null {
+  const refused = feature ? feature_refusals.get(request)?.() ?? null : null
   if (refused !== null) return refused
   return admission_revoked(request)
     ? json_error(403, 'access_ended', 'Board access ended while receiving this request.')

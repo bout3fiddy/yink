@@ -223,3 +223,33 @@ test('a press whose save landed unconfirmed can be pressed again and starts', as
     w.registry.destroy()
   }
 })
+
+test('a press refused because an agent is starting is not kept', async () => {
+  const w = world()
+  try {
+    const { agent_start_route } = await import('./http_agents')
+    const body = JSON.stringify({ agent: 'Claude' })
+    const started = await agent_start_route(
+      new Request(`http://mac.local/api/whiteboard/agent/start?session=${w.ask.board}`, {
+        method: 'POST', body,
+        headers: { 'content-type': 'application/json', 'content-length': `${body.length}` },
+      }), w.registry, w.ask.board, true, machine,
+    )
+    expect(started.status).toBe(200)
+    const text = JSON.stringify(w.ask)
+    const response = await starts_route(
+      new Request('http://mac.local/api/starts', {
+        method: 'POST', body: text,
+        headers: { 'content-type': 'application/json', 'content-length': `${text.length}` },
+      }),
+      { registry: w.registry, machine_key: machine, local: true, relay: false,
+        on_fatal: (error) => { throw error } },
+    )
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('busy')
+    expect(w.registry.starts().shown().starts).toEqual([])
+    expect(w.registry.environment_disk().read('starts.state')).toBeNull()
+  } finally {
+    w.registry.destroy()
+  }
+})

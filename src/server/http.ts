@@ -637,7 +637,7 @@ function answer_admitted(
 
   assert(typeof routed.then === 'function', 'what is no answer yet is one that waits')
   return routed.then((answer) => {
-    const denied = answer.ok ? body_revoked(request) : null
+    const denied = answer.ok ? body_revoked(request, false) : null
     assert(denied === null || !denied.ok, 'an answer held back is a refusal')
     return denied ?? answer
   })

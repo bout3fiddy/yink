@@ -271,6 +271,26 @@ export async function start_wished(wish: StartWish, grant?: Grant): Promise<Star
   return { agent: agent.name }
 }
 
+function start_agent(
+  registry: BoardRegistry,
+  session: string,
+  pick: StartPick,
+): AgentConfig | null {
+  assert(session.length > 0, 'a start names its board')
+  assert(pick.agent.length > 0, 'a start names its agent')
+  const agent = state?.agents().find((one) => one.name === pick.agent)
+
+  if (state === null || agent === undefined || session === board_default_id) return null
+  if (registry.find(session) === null) return null
+  if (agents_offer(registry, session).starting !== undefined) return null
+  return agent
+}
+
+export function start_can(registry: BoardRegistry, session: string, pick: StartPick): boolean {
+  assert(pick.agent.length > 0, 'a start names its agent')
+  return start_agent(registry, session, pick) !== null
+}
+
 // Starts an agent as Start does, for a press on an offer (starts.ts). Null where one is starting
 // on that board already, or none can be.
 export function start_offered(
@@ -278,11 +298,11 @@ export function start_offered(
   session: string,
   pick: StartPick,
 ): { readonly ended: Promise<void> } | null {
-  const agent = state?.agents().find((one) => one.name === pick.agent)
+  const agent = start_agent(registry, session, pick)
 
-  if (state === null || agent === undefined || session === board_default_id) return null
-  if (registry.find(session) === null) return null
+  if (agent === null) return null
 
+  assert(state !== null, 'agents are served')
   const starting = start_reserved(registry, session, agent)
 
   if (starting instanceof Response) return null

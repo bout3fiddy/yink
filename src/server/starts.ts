@@ -15,7 +15,7 @@ import type { TimerHandle } from '../shared/time'
 import { event_state_terminal, request_id_pattern, type BoardEvent } from '../shared/whiteboard'
 import type { BoardRegistry } from './board_registry'
 import {
-  agent_joined, start_offered, start_wished, starting_ms_max, type StartPick,
+  agent_joined, start_can, start_offered, start_wished, starting_ms_max, type StartPick,
 } from './http_agents'
 import type { Grant } from './grant'
 import { envelope_decode, envelope_encode, StorageError } from './storage'
@@ -94,17 +94,19 @@ export class Starts {
     if (this.closed || pick === null) return 'no_agent'
     if (this.registry.find(ask.board) === null) return 'no_board'
 
-    const known = this.current().find((one) => same(one.ask, ask))
+    const prior = this.current()
+    const known = prior.find((one) => same(one.ask, ask))
 
     if (known !== undefined && known.phase !== 'failed') return 'starting'
 
-    const others = this.current().filter((one) => one !== known)
+    const others = prior.filter((one) => one !== known)
 
     if (others.some((one) => one.phase === 'starting' && one.ask.board === ask.board)) return 'busy'
 
     const kept = this.room_made(others)
 
     if (kept === null) return 'full'
+    if (!start_can(this.registry, ask.board, pick)) return 'busy'
 
     const start: Start = {
       ask, pick,
@@ -114,20 +116,25 @@ export class Starts {
       phase: 'starting', who: null, end: null,
     }
     assert(kept.length < starts_max, 'room was made for it')
+    const saved = [...kept, start]
+    const bytes = this.bytes(saved)
     try {
-      this.save([...kept, start])
+      this.save(saved)
     } catch (error) {
-      this.unstarted.add(start.request_id)
-      throw error
+      if (error instanceof StorageError && this.on_disk(bytes) && !this.restore(prior)) {
+        this.starts = saved
+        this.registry.news.ring()
+      } else {
+        this.unstarted.add(start.request_id)
+        throw error
+      }
     }
     assert(this.current().includes(start), 'a press is saved before anything starts')
+    if (!stands() && this.restore(prior)) return 'ended'
+
     const launched = start_offered(this.registry, ask.board, pick)
 
-    if (launched === null) {
-      this.change(start.request_id, { phase: 'failed' })
-      return 'busy'
-    }
-
+    assert(launched !== null, 'a start that can start is launched')
     void launched.ended.then(() => {
       this.ended.add(start.request_id)
       this.look_later()
@@ -280,10 +287,41 @@ export class Starts {
     this.save(next)
   }
 
-  private save(next: readonly Start[]): void {
+  private bytes(next: readonly Start[]): Uint8Array {
     assert(next.length <= starts_max && next.every(start_valid), 'only whole starts are kept')
     const payload = new TextEncoder().encode(JSON.stringify({ starts: next }))
-    const bytes = envelope_encode({ kind: 'starts', label: '-', payload })
+    return envelope_encode({ kind: 'starts', label: '-', payload })
+  }
+
+  private on_disk(bytes: Uint8Array): boolean {
+    try {
+      const stored = this.registry.environment_disk().read(file_name)
+      return stored !== null && stored.byteLength === bytes.byteLength &&
+        stored.every((byte, index) => byte === bytes[index])
+    } catch {
+      return false
+    }
+  }
+
+  private restore(prior: readonly Start[]): boolean {
+    const bytes = this.bytes(prior)
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        this.registry.environment_disk().write_atomic(file_name, bytes)
+      } catch (error) {
+        if (!(error instanceof StorageError)) throw error
+        if (!this.on_disk(bytes)) continue
+      }
+      this.starts = prior
+      assert(bytes.length > 0, 'a file is written whole')
+      this.registry.news.ring()
+      return true
+    }
+    return false
+  }
+
+  private save(next: readonly Start[]): void {
+    const bytes = this.bytes(next)
     try {
       this.registry.environment_disk().write_atomic(file_name, bytes)
     } catch (error) {
