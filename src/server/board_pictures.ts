@@ -98,6 +98,8 @@ export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).
 export type PicturePut = Picture | 'not_png' | 'full' | 'page_full'
 
 export class BoardPictures {
+  private stale = false
+
   private constructor(
     private readonly disk: Disk,
     private readonly time: Time,
@@ -107,6 +109,7 @@ export class BoardPictures {
 
   // The cache may not outlive an unconfirmed disk change: read what is really there.
   private reload(): void {
+    this.stale = true
     const fresh = BoardPictures.open(this.disk, this.time)
     const ages = picture_ages_of(this.disk)
 
@@ -116,6 +119,7 @@ export class BoardPictures {
 
     this.known = fresh.known
     this.deadlines = fresh.deadlines
+    this.stale = false
     assert(this.known.size <= pictures_count_max, 'pictures are bounded in number')
     assert(bytes_of(this.known) <= pictures_bytes_max, 'pictures are bounded in size')
   }
@@ -183,6 +187,7 @@ export class BoardPictures {
     if (size === null) return 'not_png'
 
     const hash = sha256(bytes)
+    if (this.stale) this.reload()
     const vacancy = this.vacancy(hash, bytes.byteLength)
     if (vacancy !== 'new') return vacancy
 
@@ -192,7 +197,9 @@ export class BoardPictures {
     try {
       this.disk.picture_write(hash, bytes, modified_ms)
     } catch (error) {
-      this.reload()
+      this.stale = true
+      try { this.disk.picture_remove(hash) } catch {}
+      try { this.reload() } catch {}
       throw error
     }
     this.known.set(hash, picture)
@@ -210,10 +217,12 @@ export class BoardPictures {
 
   info(hash: string): Picture | null {
     assert(typeof hash === 'string', 'a picture is asked for by name')
+    if (this.stale) this.reload()
     return this.known.get(hash) ?? null
   }
 
   read(hash: string): Uint8Array | null {
+    if (this.stale) this.reload()
     const picture = this.known.get(hash)
 
     if (!picture) return null
@@ -231,6 +240,7 @@ export class BoardPictures {
 
   // Drop every picture the canvas no longer names. Returns how many went.
   keep(used: ReadonlySet<string>): number {
+    if (this.stale) this.reload()
     const before = this.known.size
     const ages = picture_ages_of(this.disk)
 
@@ -240,7 +250,8 @@ export class BoardPictures {
       try {
         this.disk.picture_remove(hash)
       } catch (error) {
-        this.reload()
+        this.stale = true
+        try { this.reload() } catch {}
         throw error
       }
       ages.delete(hash)
@@ -254,6 +265,7 @@ export class BoardPictures {
   }
 
   unexpired(): Set<string> {
+    if (this.stale) this.reload()
     const recent = new Set<string>()
     const now_elapsed_ms = this.time.elapsed_ms()
 

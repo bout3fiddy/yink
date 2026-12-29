@@ -68,3 +68,68 @@ test('a picture dropped unconfirmed is written again when it is put back', async
   expect(disk.picture_hashes()).toContain(second.hash)
   expect(Buffer.from(pictures.read(second.hash)!)).toEqual(picture(1))
 })
+
+test('an unconfirmed picture write cannot let later puts overfill the board', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { BoardPictures } = await import('./board_pictures')
+  const { StorageError } = await import('./storage')
+  const { pictures_count_max } = await import('../shared/board_picture')
+  const shade = (n: number) => png_make(3, 2, () => [n % 256, Math.floor(n / 256), red[2]])
+
+  const disk = new SimulatedDisk()
+  const write = disk.picture_write.bind(disk)
+  let fail_next = false
+  disk.picture_write = (hash: string, bytes: Uint8Array) => {
+    write(hash, bytes)
+    if (fail_next) {
+      fail_next = false
+      throw new StorageError('directory sync failed')
+    }
+  }
+  const pictures = BoardPictures.open(disk)
+  expect(typeof pictures.put(shade(0))).toBe('object')
+  fail_next = true
+  expect(() => pictures.put(shade(1))).toThrow(StorageError)
+  for (let n = 2; n <= pictures_count_max; n++) {
+    expect(typeof pictures.put(shade(n))).toBe('object')
+  }
+  expect(disk.picture_hashes()).toHaveLength(pictures_count_max)
+  expect(() => BoardPictures.open(disk)).not.toThrow()
+
+  const flaky = new SimulatedDisk()
+  const read = flaky.picture_read.bind(flaky)
+  const remove = flaky.picture_remove.bind(flaky)
+  let read_failed = false
+  let remove_failed = false
+  flaky.picture_read = (hash: string) => {
+    if (read_failed) {
+      read_failed = false
+      throw new StorageError('read failed')
+    }
+    return read(hash)
+  }
+  flaky.picture_remove = (hash: string) => {
+    if (remove_failed) {
+      remove_failed = false
+      throw new StorageError('removal failed')
+    }
+    remove(hash)
+  }
+  const second = BoardPictures.open(flaky)
+  expect(typeof second.put(shade(0))).toBe('object')
+  const write_flaky = flaky.picture_write.bind(flaky)
+  flaky.picture_write = (hash: string, bytes: Uint8Array) => {
+    write_flaky(hash, bytes)
+    remove_failed = true
+    read_failed = true
+    throw new StorageError('directory sync failed')
+  }
+  expect(() => second.put(shade(1))).toThrow(StorageError)
+  flaky.picture_write = write_flaky
+  expect(typeof second.put(shade(1))).toBe('object')
+  for (let n = 2; n < pictures_count_max; n++) {
+    expect(typeof second.put(shade(n))).toBe('object')
+  }
+  expect(second.put(shade(pictures_count_max))).toBe('full')
+  expect(() => BoardPictures.open(flaky)).not.toThrow()
+})
