@@ -640,3 +640,37 @@ test('cancelled timers leave the heap without spending turns or scrambling order
     't:500',
   ])
 }, 20_000)
+
+
+test('a shape a script adds can have its props or text changed afterwards', () => {
+  const drawing = drawing_of([page, shape('shape:box', 0)])
+  const add = {
+    update: [],
+    remove: [],
+    add: [
+      { type: 'geo' as const, x: 10, y: 20, w: 50, h: 60 },
+      { type: 'text' as const, x: 30, y: 40, text: 'hi' },
+      { type: 'note' as const, x: 50, y: 60 },
+    ],
+  }
+  expect(drawing.apply(add)).toEqual({ ok: true })
+  const added = [...drawing.records.values()].filter((r) => r.id.startsWith('shape:script-'))
+  expect(added.map((record) => record.type)).toEqual(['geo', 'text', 'note'])
+  for (const record of added) {
+    expect(drawing.apply({ update: [{ id: record.id, x: 5 }], remove: [], add: [] }))
+      .toEqual({ ok: true })
+    expect(drawing.apply({ update: [{ id: record.id, props: { scale: 2 } }], remove: [], add: [] }))
+      .toEqual({ ok: true })
+  }
+  const geo = added.find((record) => record.type === 'geo')!
+  expect(drawing.apply({
+    update: [{ id: geo.id, props: { color: 'red', dash: 'dashed' } }], remove: [], add: [],
+  })).toEqual({ ok: true })
+  expect(drawing.records.get(geo.id)!.props).toMatchObject({ color: 'red', dash: 'dashed' })
+  const words = added.find((record) => record.type === 'text')!
+  expect(drawing.apply({ update: [{ id: words.id, text: 'changed' }], remove: [], add: [] }))
+    .toEqual({ ok: true })
+  expect(drawing.records.get(words.id)!.props.richText).toEqual({
+    type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'changed' }] }],
+  })
+})

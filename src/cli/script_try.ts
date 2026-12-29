@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { parseArgs } from 'node:util'
 import { createTLSchema, toRichText } from '@tldraw/tlschema'
+import { getIndicesAbove, type IndexKey } from '@tldraw/utils'
 import '../shared/card_geo' // the card is a geo value the schema here reads
 import { assert } from '../shared/assert'
 import { record_ink_problem } from '../shared/ink_points'
@@ -374,13 +375,55 @@ export class Drawing {
     return { ok: true }
   }
 
+  private top_index(): string {
+    let top: string | null = null
+    for (const record of this.records.values()) {
+      if (record.typeName !== 'shape' || record.parentId !== this.page) continue
+      if (typeof record.index !== 'string') continue
+      if (top === null || record.index > top) top = record.index
+    }
+    const [index] = getIndicesAbove(top as IndexKey | null, 1)
+    assert(index !== undefined, 'a page has room above its top shape')
+    return index
+  }
+
   private add({ type, x, y, w, h, text }: ScriptEdit['add'][number]): void {
     this.minted += 1
     const id = `shape:script-${this.minted}`
-    const sized = type === 'geo' ? { geo: 'rectangle', w: w ?? 120, h: h ?? 80 } : {}
-    const props = { ...sized, scale: 1, richText: toRichText(text ?? '') }
-    const placed = { parentId: this.page, x, y, rotation: 0, opacity: 1, isLocked: false }
-    this.records.set(id, { id, typeName: 'shape', type, ...placed, props, meta: {} })
+    const richText = toRichText(text ?? '')
+    const props = type === 'geo'
+      ? {
+          w: w ?? 120, h: h ?? 80, geo: 'rectangle', dash: 'draw', growY: 0, url: '',
+          scale: 1, flipX: false, flipY: false, color: 'black', labelColor: 'black',
+          fill: 'none', size: 'm', font: 'draw', align: 'middle', verticalAlign: 'middle',
+          richText,
+        }
+      : type === 'text'
+        ? {
+            color: 'black', size: 'm', w: 8, font: 'draw', textAlign: 'start',
+            autoSize: true, scale: 1, richText,
+          }
+        : {
+            color: 'black', richText, size: 'm', font: 'draw', align: 'middle',
+            verticalAlign: 'middle', labelColor: 'black', growY: 0,
+            fontSizeAdjustment: 1, url: '', scale: 1, textLastEditedBy: null,
+          }
+    const records = this.records
+    records.set(id, {
+      ...(shape_schema.createDefaultProperties() as Json),
+      id,
+      typeName: 'shape',
+      type,
+      parentId: this.page,
+      index: this.top_index(),
+      x,
+      y,
+      rotation: 0,
+      opacity: 1,
+      isLocked: false,
+      props,
+      meta: {},
+    })
   }
 }
 
