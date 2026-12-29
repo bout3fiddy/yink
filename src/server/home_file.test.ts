@@ -1527,3 +1527,78 @@ test('a damaged ways mirror with an unreadable entry keeps the owed ports', asyn
     }
   }
 })
+
+test('a damaged agents state mirror keeps the state the home file holds', async () => {
+  const { HomeFile } = await load_home_file()
+  const kept = '{"work":{"s1":{"a1":{"agent":"Moss"}}},"gauged":{}}'
+  const dir = path.join(root, 'agents-damaged')
+  fs.mkdirSync(dir)
+  const seeded = HomeFile.open(dir)
+  seeded.setting_set('agents_state', kept)
+  seeded.close()
+
+  const file = path.join(dir, 'agents.state')
+  const whole = fs.readFileSync(file)
+  fs.writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)))
+  const reopened = HomeFile.open(dir)
+  try {
+    expect(reopened.setting_get('agents_state')).toBe(kept)
+  } finally {
+    reopened.close()
+  }
+  expect(legacy_agents_read(dir)).toBe(kept)
+
+  const next = '{"work":{"s1":{"a1":{"agent":"Pip"}}},"gauged":{}}'
+  envelope_file(file, 'agents', next)
+  const again = HomeFile.open(dir)
+  try {
+    expect(again.setting_get('agents_state')).toBe(next)
+  } finally {
+    again.close()
+  }
+})
+
+test('a torn profile mirror keeps the owner name the home file holds', async () => {
+  const { HomeFile } = await load_home_file()
+  const seeded = HomeFile.open(data_dir, { home: home_dir })
+  seeded.setting_set('profile_name', 'Maya Lin')
+  seeded.close()
+  const file = path.join(home_dir, 'profile.json')
+  fs.writeFileSync(file, '{"name":"Maya ')
+  const reopened = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(reopened.setting_get('profile_name')).toBe('Maya Lin')
+  } finally {
+    reopened.close()
+  }
+  expect(profile_name_read(home_dir)).toBe('Maya Lin')
+
+  const next = JSON.stringify({ name: 'Nanda' })
+  fs.writeFileSync(file, next)
+  const again = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(again.setting_get('profile_name')).toBe('Nanda')
+  } finally {
+    again.close()
+  }
+})
+
+test('a damaged agents state file is refused on the first upgrade', async () => {
+  const { HomeFile } = await load_home_file()
+  const dir = path.join(root, 'agents-first-damaged')
+  fs.mkdirSync(dir)
+  const file = path.join(dir, 'agents.state')
+  const whole = envelope_encode({
+    kind: 'agents', label: '-', payload: new TextEncoder().encode('{"work":{}}'),
+  })
+  fs.writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)))
+  expect(() => HomeFile.open(dir)).toThrow(StorageError)
+  expect(() => HomeFile.open(dir)).toThrow(StorageError)
+  envelope_file(file, 'agents', '{"work":{}}')
+  const fixed = HomeFile.open(dir)
+  try {
+    expect(fixed.setting_get('agents_state')).toBe('{"work":{}}')
+  } finally {
+    fixed.close()
+  }
+})

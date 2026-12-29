@@ -73,6 +73,15 @@ const ways_damaged = (bytes: Uint8Array | null, limit: number): boolean => {
 
 const profile_refused = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
 
+const profile_torn = (bytes: Uint8Array): boolean => {
+  try {
+    JSON.parse(text(bytes))
+    return false
+  } catch {
+    return true
+  }
+}
+
 export function profile_decode(bytes: Uint8Array | null): string | null {
   if (!bytes || bytes.length > profile_bytes_max) return null
   try {
@@ -278,6 +287,19 @@ export class HomeFile {
         continue
       }
 
+      if (name === 'agents.state' && stamps.has(name) &&
+          (bytes === null || !envelope_decode(bytes, 'agents')?.ok)) {
+        const change = this.rebuild_kept(name, directory, stamps)
+        if (change) changes.push(change)
+        continue
+      }
+      if (name === 'profile.json' && stamps.has(name) && bytes !== null &&
+          profile_torn(bytes) && this.setting_get('profile_name') !== null) {
+        const change = this.rebuild_kept(name, directory, stamps)
+        if (change) changes.push(change)
+        continue
+      }
+
       let data: Data
       if (name === 'devices.registry') {
         data = { name, devices: bytes === null ? [] : registry_read(bytes) }
@@ -293,6 +315,9 @@ export class HomeFile {
         data = { name, value: profile_decode(bytes) }
       } else {
         const decoded = bytes && envelope_decode(bytes, 'agents')
+        if (bytes !== null && !decoded?.ok) {
+          throw new StorageError('Invalid agents.state file.')
+        }
         data = { name, value: decoded?.ok ? text(decoded.envelope.payload) : null }
       }
       if (bytes !== null && bytes.length > 0) mirror_write(directory, name, bytes)
@@ -302,6 +327,26 @@ export class HomeFile {
     assert(changes.every(({ data, stamp }) => stamps.get(data.name) !== stamp),
       'unchanged files never replace committed rows')
     return changes
+  }
+
+  private rebuild_kept(
+    name: 'agents.state' | 'profile.json', directory: string,
+    stamps: Map<string, string | null>,
+  ): { data: Data; stamp: string | null } | null {
+    const kept = this.setting_get(name === 'agents.state' ? 'agents_state' : 'profile_name')
+    if (kept === null && name === 'profile.json') return null
+    let rebuilt: Uint8Array | null
+    if (name === 'agents.state') {
+      rebuilt = kept === null ? null : envelope_encode({
+        kind: 'agents', label: '-', payload: Buffer.from(kept),
+      })
+    } else {
+      rebuilt = profile_bytes(kept ?? '')
+    }
+    mirror_write(directory, name, rebuilt)
+    const kept_stamp = stamp_of(rebuilt)
+    if (kept_stamp === stamps.get(name)) return null
+    return { data: { name, value: kept }, stamp: kept_stamp }
   }
 
   private snapshot(name: HomeMirror): Data {
