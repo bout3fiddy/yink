@@ -229,15 +229,15 @@ export class DataFeedStore {
 
   patch(update: Readonly<Record<string, string>>): void {
     const prev = this.state.get()
+    const coerced = Object.create(null) as Record<string, string>
     let changed = false
     for (const [k, v] of Object.entries(update)) {
-      if (prev[k] !== v) {
-        changed = true
-        break
-      }
+      const text = String(v)
+      coerced[k] = text
+      if (prev[k] !== text) changed = true
     }
     if (!changed) return
-    this.state.set({ ...prev, ...update })
+    this.state.set({ ...prev, ...coerced })
   }
 
   register(

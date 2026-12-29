@@ -401,3 +401,17 @@ test('SQLite-valid named parameters survive client extraction and server compila
     db.close()
   }
 })
+
+test('a patched numeric value is stored as its text like every other state value', () => {
+  const store = new DataFeedStore('numeric-patch')
+  try {
+    store.patch({ code: 7 as unknown as string })
+    expect(store.state.get().code).toBe('7')
+    store.patch({ code: 0 as unknown as string })
+    expect(store.state.get().code).toBe('0')
+    store.patch({ code: '7' })
+    expect(store.state.get().code).toBe('7')
+  } finally {
+    store.dispose()
+  }
+})
