@@ -32,6 +32,7 @@ import {
   file_forced,
   file_text_read,
   folder_use,
+  folder_use_outer,
   temps_swept,
   text_write,
 } from './context_files'
@@ -78,13 +79,32 @@ export function name_cleaned(name: string): string {
 export const folder_name = (name: string | null, session: string) =>
   `${name_cleaned(name ?? 'Untitled board')} (${session})`
 
+function boards_plain(home: string): string | null {
+  const boards = path.join(home, 'boards')
+  const stat = fs.lstatSync(boards, { throwIfNoEntry: false })
+  return stat !== undefined && stat.isDirectory() ? boards : null
+}
+
+function boards_ensure(home: string): string {
+  const boards = path.join(home, 'boards')
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 })
+  try {
+    fs.mkdirSync(boards, { mode: 0o700 })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+  return boards
+}
+
 // The board's folder, found by its id whatever it was called, and named as the board is now. Never
 // a link: an agent can put one in its folder's place, and the host would write where it leads.
 export function folder_find(home: string, session: string): string | null {
-  const boards = path.join(home, 'boards')
-  const suffix = ` (${session})`
+  const boards = boards_plain(home)
+  return boards === null ? null : folder_find_in(home, boards, session)
+}
 
-  if (!fs.existsSync(boards)) return null
+function folder_find_in(home: string, boards: string, session: string): string | null {
+  const suffix = ` (${session})`
 
   const entries = fs
     .readdirSync(boards, { withFileTypes: true })
@@ -191,35 +211,18 @@ export function folder_ensure(
   session: string,
   name: string | null,
 ): BoardFolder {
-  const wanted = path.join(home, 'boards', folder_name(name, session))
-  const found = folder_find(home, session)
-
-  // A folder the person wrote the board's words into before any agent came (http_settings.ts)
-  // holds those words alone: to its first agent it is new.
-  const created = found === null || !fs.existsSync(path.join(found, 'CLAUDE.md'))
-
-  let folder = wanted
-  if (found === null) {
-    fs.mkdirSync(wanted, { recursive: true, mode: 0o700 })
-    folder = wanted
-    folder_check(folder)
-    const identity = folder_identity(folder)
-    if (identity !== null) pointer_write(home, session, path.basename(folder), identity)
-  } else if (found !== wanted && !fs.existsSync(wanted)) {
-    folder_check(found)
-    const identity = folder_identity(found)
-    if (identity !== null) pointer_write(home, session, path.basename(wanted), identity)
-    fs.renameSync(found, wanted)
-    folder = wanted
-  } else {
-    folder = found
-    folder_check(folder)
-    const identity = folder_identity(folder)
-    if (identity !== null) pointer_write(home, session, path.basename(folder), identity)
-  }
+  const boards = boards_ensure(home)
+  const wanted_name = folder_name(name, session)
+  const { chosen, created } = folder_use_outer([boards], (held) => {
+    const found = folder_find_in(home, held, session)
+    const created = found === null || !fs.existsSync(path.join(found, 'CLAUDE.md'))
+    const chosen = folder_place(home, session, held, wanted_name, found)
+    return { chosen, created }
+  })
+  const folder = path.join(boards, chosen)
 
   const pages = path.join(folder, 'pages')
-  folder_use([folder], (held) => {
+  folder_use_outer([boards, chosen], (held) => {
     const made = path.join(held, 'pages')
     const named = fs.lstatSync(pages, { throwIfNoEntry: false })?.isSymbolicLink()
     const seen = fs.lstatSync(made, { throwIfNoEntry: false })?.isSymbolicLink()
@@ -229,14 +232,45 @@ export function folder_ensure(
     folder_use([made], (at) =>
       temps_swept(at, (base) => base === '.seen.json' || base.endsWith('.md')),
     )
+    file_ensure(path.join(held, 'AGENTS.md'), agents_template(name ?? session))
+    file_ensure(path.join(held, 'CLAUDE.md'), '@AGENTS.md\n')
+    folders_ensure(folder, held)
   })
-  file_ensure(path.join(folder, 'AGENTS.md'), agents_template(name ?? session))
-  file_ensure(path.join(folder, 'CLAUDE.md'), '@AGENTS.md\n')
-
-  folders_ensure(folder)
   parts_ensure(home)
   readme_ensure(home)
   return { folder, created }
+}
+
+function folder_place(
+  home: string,
+  session: string,
+  boards: string,
+  wanted_name: string,
+  found: string | null,
+): string {
+  const wanted = path.join(boards, wanted_name)
+  if (found === null) {
+    try {
+      fs.mkdirSync(wanted, { mode: 0o700 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    folder_check(wanted)
+    const identity = folder_identity(wanted)
+    if (identity !== null) pointer_write(home, session, wanted_name, identity)
+    return wanted_name
+  }
+  if (found !== wanted && !fs.existsSync(wanted)) {
+    folder_check(found)
+    const identity = folder_identity(found)
+    if (identity !== null) pointer_write(home, session, wanted_name, identity)
+    fs.renameSync(found, wanted)
+    return wanted_name
+  }
+  folder_check(found)
+  const identity = folder_identity(found)
+  if (identity !== null) pointer_write(home, session, path.basename(found), identity)
+  return path.basename(found)
 }
 
 // The board's folder, made bare when the board has none yet: its first agent makes the rest of
@@ -246,10 +280,25 @@ export function folder_bare(home: string, session: string, name: string | null):
   assert(board_id_pattern.test(session), 'a board is named by its id')
 
   if (folder_find(home, session) === null) {
-    fs.mkdirSync(path.join(home, 'boards', folder_name(name, session)), {
-      recursive: true,
-      mode: 0o700,
-    })
+    let boards = boards_plain(home)
+    if (boards === null) {
+      try {
+        boards = boards_ensure(home)
+      } catch {
+        return null
+      }
+    }
+    try {
+      folder_use_outer([boards], (held) => {
+        try {
+          fs.mkdirSync(path.join(held, folder_name(name, session)), { mode: 0o700 })
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+        }
+      })
+    } catch {
+      return null
+    }
   }
 
   const folder = folder_find(home, session)
@@ -268,8 +317,23 @@ export function folder_remove(home: string, session: string): boolean {
 
   if (folder === null) return false
 
-  assert(path.dirname(folder) === path.join(home, 'boards'), 'only a board folder is removed')
-  fs.rmSync(folder, { recursive: true, force: true })
+  const boards = path.join(home, 'boards')
+  assert(path.dirname(folder) === boards, 'only a board folder is removed')
+  const name = path.basename(folder)
+  let removed = false
+
+  try {
+    removed = folder_use_outer([boards], (held) => {
+      const target = path.join(held, name)
+      if (!fs.lstatSync(target).isDirectory()) return false
+      fs.rmSync(target, { recursive: true, force: true })
+      return true
+    })
+  } catch {
+    return false
+  }
+
+  if (!removed) return false
   fs.rmSync(pointer_file(home, session), { force: true })
   return true
 }
@@ -277,11 +341,11 @@ export function folder_remove(home: string, session: string): boolean {
 // Old links could come from an unrelated board or a machine default. Preserve them as
 // unverified leads, once, without following them or changing any existing notes or links.
 // Exclusive creation also protects simultaneous starts and an existing empty list.
-export function folders_ensure(folder: string): void {
-  const file = path.join(folder, 'folders.txt')
+export function folders_ensure(folder: string, held = folder): void {
+  const file = path.join(held, 'folders.txt')
   if (fs.lstatSync(file, { throwIfNoEntry: false })) return
 
-  const link = path.join(folder, 'code')
+  const link = path.join(held, 'code')
   let hint = ''
   if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) {
     const target = path.resolve(folder, fs.readlinkSync(link))

@@ -200,10 +200,16 @@ export function folder_held(fd: number, folder: string): string {
   return fs.existsSync(held) ? held : folder
 }
 
+function folder_plain(folder: string): void {
+  const stat = fs.lstatSync(folder)
+  if (!stat.isDirectory()) throw new Error(`${folder} is a link, not a folder`)
+}
+
 function folder_open<T>(
   folders: readonly string[],
   create: boolean,
   use: (held: string) => T,
+  outer_plain = false,
 ): T {
   assert(folders.length > 0, 'a folder is named')
   const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants
@@ -225,7 +231,8 @@ function folder_open<T>(
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
         }
       }
-      folder_check(folder)
+      if (i === 0 && outer_plain) folder_plain(folder)
+      else folder_check(folder)
       const fd = fs.openSync(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
       open.push(fd)
       held = folder_held(fd, folder)
@@ -248,19 +255,25 @@ export function folder_make<T>(folders: readonly string[], use: (held: string) =
   return folder_open(folders, true, use)
 }
 
+export function folder_use_outer<T>(folders: readonly string[], use: (held: string) => T): T {
+  return folder_open(folders, false, use, true)
+}
+
 // Writes a file of a board's folder, as the host does while the agent works there.
 export function board_write(folder: string, file: string, text: string): void {
   assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
   const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
-  folder_use([folder, ...inner], (held) => text_write(path.join(held, path.basename(file)), text))
+  const folders = [path.dirname(folder), path.basename(folder), ...inner]
+  folder_use_outer(folders, (held) => text_write(path.join(held, path.basename(file)), text))
 }
 
 export function board_read(folder: string, file: string, bytes_max: number): string | null {
   assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
   const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
+  const folders = [path.dirname(folder), path.basename(folder), ...inner]
 
   try {
-    return folder_use([folder, ...inner], (held) =>
+    return folder_use_outer(folders, (held) =>
       file_text_read(path.join(held, path.basename(file)), bytes_max),
     )
   } catch {

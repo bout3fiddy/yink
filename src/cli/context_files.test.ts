@@ -129,3 +129,65 @@ test('sweeping a board folder never reaches outside files through its pages link
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('board files are neither read nor written through a link at boards', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { board_read, board_write } = await import('./context_files')
+  const { folder_bare, folder_ensure, folder_find, folder_remove } = await import(
+    './board_context'
+  )
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'boards-link-')))
+  const home = path.join(root, 'home')
+  const outside = path.join(root, 'outside')
+  const id = 'acc4ecca1f00000c'
+  const name = `Mechanics (${id})`
+
+  try {
+    fs.mkdirSync(home)
+    fs.mkdirSync(path.join(outside, name, 'pages'), { recursive: true })
+    fs.writeFileSync(path.join(outside, name, 'pages', 'Plan.md'), 'Outside note.\n')
+    fs.symlinkSync(outside, path.join(home, 'boards'))
+    const raw = path.join(home, 'boards', name)
+    const file = path.join(raw, 'pages', 'Plan.md')
+
+    expect(board_read(raw, file, 1000)).toBeNull()
+    expect(() => board_write(raw, file, 'Mine.\n')).toThrow('is a link')
+    expect(fs.readFileSync(file, 'utf8')).toBe('Outside note.\n')
+    expect(folder_find(home, id)).toBeNull()
+    expect(() => folder_ensure(home, id, 'Mechanics')).toThrow('is a link')
+    expect(folder_bare(home, id, 'Mechanics')).toBeNull()
+    expect(folder_remove(home, id)).toBe(false)
+    expect(fs.readdirSync(path.join(outside, name)).sort()).toEqual(['pages'])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('board files are read and written in their own ordinary folder', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { board_read, board_write } = await import('./context_files')
+  const { folder_ensure, note_read, note_write } = await import('./board_context')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'boards-own-')))
+  const id = 'acc4ecca1f00000c'
+
+  try {
+    const { folder } = folder_ensure(root, id, 'Mechanics')
+    const file = path.join(folder, 'brief.md')
+    board_write(folder, file, 'The board now.\n')
+    expect(board_read(folder, file, 1000)).toBe('The board now.\n')
+    note_write(folder, 'Plan', 'The plan.')
+    expect(note_read(folder, 'Plan')).toBe('The plan.')
+    fs.chmodSync(path.join(root, 'boards'), 0o775)
+    expect(folder_ensure(root, id, 'Mechanics').created).toBe(false)
+    fs.rmSync(path.join(folder, 'folders.txt'))
+    fs.symlinkSync('../project', path.join(folder, 'code'))
+    folder_ensure(root, id, 'Mechanics')
+    expect(fs.readFileSync(path.join(folder, 'folders.txt'), 'utf8')).toBe(
+      `? ${path.join(root, 'boards', 'project')}\n`,
+    )
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

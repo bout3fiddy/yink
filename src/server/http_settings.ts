@@ -17,7 +17,7 @@ import {
   temporary_remove,
   text_write,
 } from '../cli/board_context'
-import { folder_use } from '../cli/context_files'
+import { folder_use_outer } from '../cli/context_files'
 import {
   key_check,
   key_plain,
@@ -460,7 +460,8 @@ function board_words_read(folder: string): string | null {
   assert(path.isAbsolute(folder), 'the board folder is in a definite place')
   assert(path.basename(path.dirname(folder)) === 'boards', 'a board folder is under boards')
   try {
-    return folder_use([folder], (held) => words_whole(path.join(held, 'AGENTS.md')))
+    const chain = [path.dirname(folder), path.basename(folder)]
+    return folder_use_outer(chain, (held) => words_whole(path.join(held, 'AGENTS.md')))
   } catch (error) {
     if (error instanceof AssertionError) throw error
     return null
@@ -513,7 +514,8 @@ function board_words_write(folder: string, text: string): boolean {
   assert(path.isAbsolute(folder), 'the board folder is in a definite place')
   assert(path.basename(path.dirname(folder)) === 'boards', 'a board folder is under boards')
   try {
-    folder_use([folder], (held) => words_write(path.join(held, 'AGENTS.md'), text))
+    const chain = [path.dirname(folder), path.basename(folder)]
+    folder_use_outer(chain, (held) => words_write(path.join(held, 'AGENTS.md'), text))
     return true
   } catch (error) {
     if (error instanceof AssertionError) throw error
