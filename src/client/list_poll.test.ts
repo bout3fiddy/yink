@@ -271,3 +271,72 @@ test('a list refused as unpaired forgets every kept answer and ignores older rea
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
+
+test('a tab reloads for a refusal once and again only after a paired answer', async () => {
+  const { kept_write } = await import('./kept')
+  const { list_read } = await import('./list_poll')
+  const store = () => {
+    const held = new Map<string, string>()
+    return {
+      get length() { return held.size },
+      key: (i: number) => [...held.keys()][i] ?? null,
+      getItem: (name: string) => held.get(name) ?? null,
+      setItem: (name: string, value: string) => void held.set(name, value),
+      removeItem: (name: string) => void held.delete(name),
+    }
+  }
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const priorCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+  const page = { reloads: 0 }
+  const emptied: string[] = []
+  let reloads_at_empty = -1
+  const local = store()
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      delete: async (name: string) => {
+        reloads_at_empty = page.reloads
+        emptied.push(name)
+        return true
+      },
+    },
+  })
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: local, sessionStorage: store(), setTimeout, clearTimeout,
+      location: { reload: () => void page.reloads++ },
+    },
+  })
+  const load = async (answer: () => Response) => {
+    const read = list_read('/api/sessions', async () => answer())
+    const stop = list_poll({ read, parse: (text: string) => text, show: () => {} }, {
+      now_ms: () => 0, hidden: () => false, returns: () => () => {},
+      pause: (_ms, ended) => new Promise<void>((resolve) => {
+        if (ended.aborted) return resolve()
+        ended.addEventListener('abort', () => resolve(), { once: true })
+      }),
+    })
+    await settle()
+    stop()
+  }
+  const refused = () => Response.json({ code: 'unpaired' }, { status: 403 })
+  try {
+    kept_write('sessions', 'old')
+    await load(refused)
+    expect(emptied.sort()).toEqual(['board-media-1', 'yink-app-1'])
+    expect(reloads_at_empty).toBe(0)
+    expect(page.reloads).toBe(1)
+    expect(local.getItem('yink.kept.sessions')).toBeNull()
+    await load(refused)
+    expect(page.reloads).toBe(1)
+    await load(() => new Response('{}'))
+    await load(refused)
+    expect(page.reloads).toBe(2)
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'window', prior)
+    else Reflect.deleteProperty(globalThis, 'window')
+    if (priorCaches) Object.defineProperty(globalThis, 'caches', priorCaches)
+    else Reflect.deleteProperty(globalThis, 'caches')
+  }
+})

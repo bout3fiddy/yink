@@ -4,7 +4,9 @@
 import { chat_wait_ms } from '../shared/constants'
 import { news_same, news_version_read } from '../shared/news'
 import { held_fetch } from './held_fetch'
-import { kept_listen, kept_refuse } from './kept'
+import {
+  kept_listen, kept_refuse, refusal_emptied, refusal_reload_begin, refusal_reload_clear,
+} from './kept'
 import { ListEdits } from './list_edits'
 import { poll_fetch } from './poll_fetch'
 import { on_return } from './reconnect_watch'
@@ -73,7 +75,9 @@ export function list_read(
         const body = (await response.json().catch(() => null)) as { code?: unknown } | null
         if (body?.code === 'unpaired') refused()
       }
-      return response.ok ? await response.text() : null
+      if (!response.ok) return null
+      refusal_reload_clear()
+      return await response.text()
     } catch {
       return null
     }
@@ -84,9 +88,9 @@ function device_refused(): void {
   try {
     kept_refuse()
   } finally {
-    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-      window.location.reload()
-    }
+    if (typeof window === 'undefined' || typeof window.location?.reload !== 'function') return
+    if (!refusal_reload_begin()) return
+    void refusal_emptied().then(() => window.location.reload())
   }
 }
 
