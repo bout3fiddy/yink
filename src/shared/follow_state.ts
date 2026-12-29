@@ -75,6 +75,7 @@ export type FollowDraftPatch = {
   readonly expected_text?: string
   readonly expected_seq?: number
   readonly order?: number
+  readonly epoch?: string
 }
 
 export type FollowPatch = FollowPlacePatch | FollowReadPatch | FollowDraftPatch
@@ -263,7 +264,10 @@ function draft_patch_valid(patch: Record<string, unknown>): boolean {
       patch.expected_text.length <= follow_text_length_max)
   const seq_ok = patch.expected_seq === undefined || count_valid(patch.expected_seq)
   const order_ok = patch.order === undefined || count_valid(patch.order)
-  const ok = board_ok && chat_ok && text_ok && expected_ok && seq_ok && order_ok
+  const epoch_ok =
+    patch.epoch === undefined ||
+    (typeof patch.epoch === 'string' && follow_epoch_pattern.test(patch.epoch))
+  const ok = board_ok && chat_ok && text_ok && expected_ok && seq_ok && order_ok && epoch_ok
   assert(!ok || text_ok, 'valid draft patch has bounded text')
   return ok
 }
@@ -366,11 +370,20 @@ function apply_place(state: FollowState, patch: FollowPlacePatch): {
   return { state: next, changed: true }
 }
 
+function draft_epoch_ok(state: FollowState, patch: FollowDraftPatch): boolean {
+  if (state.epoch !== undefined) {
+    if (patch.epoch !== undefined) return patch.epoch === state.epoch
+    return patch.expected_seq === undefined || patch.expected_seq === 0
+  }
+  return !(patch.epoch !== undefined && state.version === 0)
+}
+
 function apply_draft(state: FollowState, patch: FollowDraftPatch): {
   readonly state: FollowState
   readonly changed: boolean
 } {
   assert(follow_state_valid(state), 'applying draft to valid state')
+  if (!draft_epoch_ok(state, patch)) return { state, changed: false }
   const key = follow_draft_key(patch.board, patch.chat)
   const prev = state.drafts[key]
   const same_writer = prev !== undefined && prev.writer === patch.writer

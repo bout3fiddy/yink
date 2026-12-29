@@ -129,6 +129,7 @@ export class FollowHub {
   private remote_shown = false
   private readonly applied_draft_seq = new Map<string, number>()
   private readonly retired_epochs = new Set<string>()
+  private epoch_generation = 0
 
   private readonly place_listeners = new Set<PlaceListener>()
   private readonly reads_listeners = new Set<ReadsListener>()
@@ -143,6 +144,7 @@ export class FollowHub {
     cleared: boolean
     baseline: number
     replacement: string | null
+    generation: number
   } | null = null
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
   private readonly failed_drafts = new Map<string, FollowDraftPatch>()
@@ -315,6 +317,42 @@ export class FollowHub {
     return next
   }
 
+  private draft_rebased(patch: FollowDraftPatch, epoch: string | undefined): FollowDraftPatch {
+    return {
+      kind: 'draft',
+      board: patch.board,
+      ...(patch.chat ? { chat: patch.chat } : {}),
+      text: patch.text,
+      writer: patch.writer,
+      expected_seq: 0,
+      ...(patch.expected_text !== undefined ? { expected_text: patch.expected_text } : {}),
+      ...(patch.order !== undefined ? { order: patch.order } : {}),
+      ...(epoch !== undefined ? { epoch } : {}),
+    }
+  }
+
+  private rebase_drafts(epoch: string | undefined): void {
+    for (const [key, patch] of this.failed_drafts) {
+      this.failed_drafts.set(key, this.draft_rebased(patch, epoch))
+    }
+    for (let index = 0; index < this.queue.length; index += 1) {
+      const item = this.queue[index]
+      if (item?.kind === 'draft') this.queue[index] = this.draft_rebased(item, epoch)
+    }
+    for (const entry of this.drafts.values()) {
+      Object.assign(entry.patch, this.draft_rebased(entry.patch, epoch))
+    }
+  }
+
+  private clear_crossed_draft(patch: FollowDraftPatch): void {
+    const key = follow_draft_key(patch.board, patch.chat)
+    const entry = this.state?.drafts[key]
+    if (entry === undefined || entry.writer !== this.writer) return
+    if (entry.text === '' || entry.text !== patch.text) return
+    if (entry.order !== patch.order) return
+    this.draft_now(patch.board, patch.chat ?? null, '', entry.text)
+  }
+
   private draft_now(board: string, chat: string | null, text: string, expected_text: string): void {
     if (!this.watch) return
     const key = follow_draft_key(board, chat)
@@ -336,6 +374,7 @@ export class FollowHub {
       expected_text,
       expected_seq: this.state?.drafts[key]?.seq ?? 0,
       order: this.draft_order_next(key),
+      ...(this.state?.epoch !== undefined ? { epoch: this.state.epoch } : {}),
     })
   }
 
@@ -436,6 +475,7 @@ export class FollowHub {
       expected_seq: this.state?.drafts[key]?.seq ?? 0,
       order: this.draft_order_next(key),
       ...(expected_text !== undefined ? { expected_text } : {}),
+      ...(this.state?.epoch !== undefined ? { epoch: this.state.epoch } : {}),
     }
     if (text === '') {
       this.drafts.delete(key)
@@ -503,7 +543,10 @@ export class FollowHub {
     while (this.watch && !this.writing && this.queue.length > 0) {
       const patch = this.queue.shift()!
       const watch = this.watch
-      const writing = { patch, watch, cleared: false, baseline: 0, replacement: null }
+      const writing = {
+        patch, watch, cleared: false, baseline: 0, replacement: null,
+        generation: this.epoch_generation,
+      }
       this.writing = writing
       let sent: PostResult = 'lost'
       try {
@@ -512,19 +555,27 @@ export class FollowHub {
         this.writing = null
         this.place_flush()
       }
-      if (sent === 'sent' && patch.kind === 'draft') {
+      const crossed = writing.generation !== this.epoch_generation
+      if (sent === 'sent' && patch.kind === 'draft' && !crossed) {
         this.uncertain_drafts.delete(follow_draft_key(patch.board, patch.chat))
       }
       if (writing.cleared && patch.kind === 'draft') {
         if (this.watch === watch) {
-          if (sent === 'sent') this.clear_sent_draft(patch, writing.baseline, writing.replacement)
-          else this.remember_cleared(patch, writing.baseline, writing.replacement)
+          if (!crossed) {
+            if (sent === 'sent') {
+              this.clear_sent_draft(patch, writing.baseline, writing.replacement)
+            } else {
+              this.remember_cleared(patch, writing.baseline, writing.replacement)
+            }
+          } else {
+            this.clear_crossed_draft(patch)
+          }
         }
         continue
       }
       if (sent === 'sent' || this.watch !== watch) continue
       if (patch.kind === 'draft') {
-        if (sent === 'lost') this.remember_uncertain(patch)
+        if (sent === 'lost' && !crossed) this.remember_uncertain(patch)
         const key = follow_draft_key(patch.board, patch.chat)
         const newer =
           this.drafts.has(key) ||
@@ -532,7 +583,10 @@ export class FollowHub {
             (item) => item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key,
           )
         if (newer) continue
-        this.failed_drafts.set(key, patch)
+        this.failed_drafts.set(
+          key,
+          crossed ? this.draft_rebased(patch, this.state?.epoch) : patch,
+        )
         continue
       }
       if (patch.kind === 'place') {
@@ -633,7 +687,7 @@ export class FollowHub {
     }
   }
 
-  private epoch_advance(prior: string | undefined): void {
+  private epoch_advance(prior: string | undefined, next: string | undefined, reset: boolean): void {
     if (prior !== undefined) {
       this.retired_epochs.add(prior)
       if (this.retired_epochs.size > retired_epochs_max) {
@@ -642,6 +696,10 @@ export class FollowHub {
       }
     }
     assert(this.retired_epochs.size <= retired_epochs_max, 'retired follow epochs stay bounded')
+    if (reset) {
+      this.epoch_generation += 1
+      this.rebase_drafts(next)
+    }
     this.state = null
     this.applied_place_seq = 0
     this.applied_draft_seq.clear()
@@ -658,7 +716,8 @@ export class FollowHub {
     if (switching && this.state!.epoch !== since_epoch) return
     const initial = this.state === null
     if (switching) {
-      this.epoch_advance(this.state!.epoch)
+      const fresh_stamp = this.state!.epoch === undefined && this.state!.version === 0
+      this.epoch_advance(this.state!.epoch, next.epoch, !fresh_stamp)
     } else if (this.state && next.version < this.state.version) {
       return
     }

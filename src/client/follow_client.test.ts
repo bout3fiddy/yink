@@ -714,3 +714,71 @@ test('settling a sent draft does not restore an older remote one', async () => {
     restore2()
   }
 })
+
+
+test('a failed draft from a retired epoch cannot overwrite a newer draft', async () => {
+  const hub = new FollowHub()
+  const session = 'abcdabcdabcdabcd'
+  const e1 = '1'.repeat(16)
+  const e2 = '2'.repeat(16)
+  const other = 'tab_other_1111'
+  const phone = 'tab_phone_0000'
+  let server = follow_apply(follow_empty(), {
+    kind: 'place', board: null, place: 'home', writer: other,
+  }).state
+  server = follow_apply(server, {
+    kind: 'draft', board: session, chat: 'Other', text: 'x', writer: other,
+  }).state
+  server = follow_apply(server, {
+    kind: 'draft', board: session, text: 'older', writer: other,
+  }).state
+  server = { ...server, epoch: e1 }
+  let attempts = 0
+  let poll = Promise.withResolvers<Response>()
+  const deliver_poll = async (state: typeof server) => {
+    const current = poll
+    poll = Promise.withResolvers<Response>()
+    current.resolve(Response.json(state))
+    await microtasks_drain()
+  }
+  const restore = install(async (_url, init) => {
+    if (init?.method !== 'POST') return poll.promise
+    const patch = JSON.parse(String(init.body))
+    if (patch.kind === 'draft' && patch.text === 'stale words') {
+      attempts += 1
+      if (attempts === 1) throw new TypeError('offline')
+      server = follow_apply(server, {
+        kind: 'draft', board: session, text: 'newer words', writer: phone,
+      }).state
+    }
+    const applied = follow_apply(server, patch)
+    if (applied.changed) server = applied.state
+    return Response.json({ state: server })
+  })
+  try {
+    hub.enable(true)
+    await deliver_poll(server)
+    for (let turn = 0; turn < 300 && hub.latest()?.epoch !== e1; turn += 1) await Bun.sleep(2)
+    expect(hub.latest()?.epoch).toBe(e1)
+    hub.push_draft(session, null, 'stale words')
+    for (let turn = 0; turn < 500 && attempts === 0; turn += 1) await Bun.sleep(2)
+    expect(attempts).toBe(1)
+    for (let turn = 0; turn < 500; turn += 1) {
+      const writing = (hub as unknown as { writing: unknown }).writing
+      if (writing === null) break
+      await Bun.sleep(2)
+    }
+    server = follow_apply(follow_empty(), {
+      kind: 'draft', board: session, chat: 'Other', text: 'b other', writer: phone,
+    }).state
+    server = { ...server, epoch: e2 }
+    await deliver_poll(server)
+    for (let turn = 0; turn < 800 && attempts < 2; turn += 1) await Bun.sleep(2)
+    expect(attempts).toBeGreaterThanOrEqual(2)
+    await Bun.sleep(20)
+    expect(server.drafts[session]?.text).toBe('newer words')
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})
