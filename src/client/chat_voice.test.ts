@@ -782,3 +782,52 @@ test('a recording sent before a board split sends in the chat that received it',
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a caption stays with its chat when another chat fails too', async () => {
+  const { doc, saved } = browser_install()
+  const { VoiceError } = await import('./voice_record')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const session = 'abcdabcdabcdabcd'
+  let calls = 0
+  const held = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, pause() {}, resume() {},
+    finish: () => Promise.reject(new VoiceError('First chat failed.')), cancel() {},
+  }
+  const scope = {
+    primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => {
+      if (++calls === 1) return held
+      throw new VoiceError('Second chat failed.')
+    },
+  } as unknown as ChatScope
+  let voice: Voice | null = null
+  function Page({ at }: { at: string | undefined }) {
+    const props = {
+      composer: { at, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}) },
+      composer_props: { session, linked: true, online: true },
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { at: 'a' })) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    expect(voice!.recording).toBe(true)
+    await act(async () => { voice!.press(); await Bun.sleep(20) })
+    expect(voice!.caption).toBe('First chat failed.')
+    await act(async () => { root.render(createElement(Page, { at: 'b' })) })
+    expect(voice!.caption).toBe('')
+    await act(async () => { voice!.press(); await Bun.sleep(20) })
+    expect(voice!.caption).toBe('Second chat failed.')
+    await act(async () => { root.render(createElement(Page, { at: 'a' })) })
+    expect(voice!.caption).toBe('First chat failed.')
+  } finally {
+    await act(async () => { root.unmount() })
+    for (const at of ['a', 'b']) slot_release(slot_get(session, at))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

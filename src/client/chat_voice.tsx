@@ -16,6 +16,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { atom, useValue, type Atom } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
+import { member_chat } from '../shared/board_member'
 import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
 import { held_shown } from './chat_state'
@@ -80,23 +81,62 @@ type Capture =
 type Owner = Atom<Capture>
 type Place = { chat: string | undefined }
 type Saved = { kept: boolean; chat: string | undefined }
-type Trouble = { session: string; chat: string | undefined; text: string }
+type Trouble = {
+  session: string
+  chat: string | undefined
+  text: string
+  threadless: boolean
+}
 type TroubleSet = (session: string, chat: string | undefined, text: string) => void
+const troubles_max = 64
 
-function use_trouble(session: string, at: string | undefined) {
-  const [trouble, trouble_state] = useState<Trouble | null>(null)
-  const trouble_set: TroubleSet = (session, chat, text) =>
-    trouble_state((prior) => {
-      if (text === '') return prior?.session === session && prior.chat === chat ? null : prior
+function last_index<T>(items: readonly T[], test: (item: T) => boolean): number {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    if (test(items[index]!)) return index
+  }
+  return -1
+}
 
-      return { session, chat, text }
+function use_trouble(
+  session: string,
+  at: string | undefined,
+  threadless: boolean,
+  sole: string | undefined,
+) {
+  const [troubles, troubles_set] = useState<readonly Trouble[]>([])
+  const same = (one: Trouble, for_session: string, chat: string | undefined) =>
+    one.session === for_session && one.threadless === threadless && one.chat === chat
+  const place = (for_session: string, chat: string | undefined) =>
+    chat === undefined && for_session === session ? sole : chat
+  const trouble_set: TroubleSet = (for_session, chat, text) =>
+    troubles_set((prior) => {
+      const where = place(for_session, chat)
+      const rest = prior.filter((one) => !same(one, for_session, where))
+      if (text === '') return rest.length === prior.length ? prior : rest
+      return [...rest, { session: for_session, chat: where, text, threadless }].slice(-troubles_max)
     })
   const move = (before: string | undefined, chat: string | undefined) =>
-    trouble_state((prior) =>
-      prior?.session === session && prior.chat === before ? { ...prior, chat } : prior,
-    )
-  const text = trouble !== null && trouble.session === session && trouble.chat === at
-    ? trouble.text : ''
+    troubles_set((prior) => {
+      if (before !== undefined || chat === undefined) return prior
+      const where = place(session, undefined)
+      const index = last_index(prior, (one) => same(one, session, where))
+      if (index < 0) return prior
+      const moved = { ...prior[index]!, chat }
+      const rest = prior.filter(
+        (one, at_index) => at_index !== index && !same(one, session, chat),
+      )
+      return [...rest, moved].slice(-troubles_max)
+    })
+  const index = last_index(
+    troubles,
+    (one) =>
+      one.session === session &&
+      one.threadless === threadless &&
+      (at === undefined
+        ? one.chat === undefined || (sole !== undefined && one.chat === sole)
+        : one.chat === at),
+  )
+  const text = index < 0 ? '' : troubles[index]!.text
   return { text, set: trouble_set, move }
 }
 
@@ -259,14 +299,18 @@ async function recording_kept(owner: Owner, save: () => Promise<Saved>) {
 // One recording at a time, from the press that starts it to the end that keeps it or
 // throws it away. The row opens with the press: its bars move once the microphone has opened
 // and sound is being recorded.
-function use_recorder({ composer, composer_props, listed }: ChatProps, scope: ChatScope | null) {
+function use_recorder(
+  { composer, composer_props, listed, joined, threadless }: ChatProps,
+  scope: ChatScope | null,
+) {
   const [owner] = useState<Owner>(() => atom<Capture>('chat recorder', { phase: 'idle' }))
   const capture = useValue(owner)
   useEffect(() => page_holds(() => owner.get().phase !== 'idle'), [owner])
   const [dead, dead_set] = useState(false)
   const [waking, waking_set] = useState(false)
   const { session } = composer_props
-  const trouble = use_trouble(session, composer.at)
+  const sole = joined?.length === 1 ? member_chat(joined[0]!) : undefined
+  const trouble = use_trouble(session, composer.at, threadless === true, sole)
   const stays = use_stays(scope, session, composer.at)
   const recording = () => recording_of(owner)
   const send_in = use_sends(composer.at, composer.send)
