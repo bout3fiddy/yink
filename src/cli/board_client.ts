@@ -39,8 +39,12 @@ export function take_request_never_sent(): boolean {
 
 export async function board_find(data_directory: string, signal?: AbortSignal): Promise<Found> {
   request_never_sent = false
-  const state = server_state_read(data_directory)
-  if (state === null) return { kind: 'not_running' }
+  const recorded = server_state_read(data_directory)
+  const state = recorded ?? server_state_read(data_directory, { second_name: true })
+  if (
+    state === null ||
+    (recorded === null && (state.pid === process.pid || !process_is_board(state.pid)))
+  ) return { kind: 'not_running' }
   const status = await status_get(state.port, signal)
   if (status !== null && status.pid === state.pid) return { kind: 'running', status }
   if (state.pid === process.pid || !process_is_board(state.pid)) return { kind: 'not_running' }

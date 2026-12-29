@@ -1470,3 +1470,56 @@ test('a leaving host without a resume id delivers its owed answer once', async (
     await host.exited
   }
 }, 60_000)
+
+test('an answer still reaches the board when server.json has a second name', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Linked')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const answer = 'The answer while the state file has a second name.'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import { createInterface } from 'node:readline'",
+    "const p = (o) => console.log(JSON.stringify({ ...o,",
+    "  session_id: '88888888-8888-4888-8888-888888888888' }))",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line); if (m.type !== "user") continue',
+    'p({ type: "user", isReplay: true, uuid: m.uuid })',
+    'const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    'p({ type: "result", subtype: "success", result:',
+    `  t.includes('Choose') ? 'Wren' : ${JSON.stringify(answer)} })`,
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let second = ''
+  try {
+    expect(await until(async () =>
+      ((await board.run('whiteboard-members', '--session', session)).listening ?? []).length === 1,
+      40_000)).toBe(true)
+    const boards = at('home/boards')
+    const folder = path.join(boards,
+      fs.readdirSync(boards).find((name) => name.endsWith(` (${session})`))!)
+    second = path.join(folder, 'server-link')
+    fs.linkSync(at('server.json'), second)
+    const request = '00000000-0001-7aaa-8000-0000000000c1'
+    expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'sketch_notify', text: 'Say it.', include_sketch: false,
+        request_id: request }) })).status).toBe(200)
+    type Chat = { items?: { request_id?: string; reply?: string }[] }
+    const item = async () => ((await (await fetch(
+      `${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as Chat)
+      .items?.find((one) => one.request_id === request)
+    expect(await until(async () => (await item())?.reply === answer, 20_000)).toBe(true)
+  } finally {
+    if (second !== '' && fs.existsSync(second)) fs.unlinkSync(second)
+    host.kill('SIGKILL')
+    await host.exited
+  }
+}, 120_000)

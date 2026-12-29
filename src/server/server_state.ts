@@ -21,7 +21,7 @@ const claim_attempts_count_max = 3
 
 // Reads server.json through an O_NOFOLLOW descriptor, never by path: the file must be an
 // ordinary regular file owned by this process with a single name, within the byte bound.
-function read_state_file(file: string): string | null {
+function read_state_file(file: string, second_name: boolean): string | null {
   assert(path.isAbsolute(file), 'the state file is named by its whole path')
   assert(state_size_bytes_max > 0, 'a byte limit is positive')
   let descriptor: number
@@ -37,7 +37,7 @@ function read_state_file(file: string): string | null {
     const uid = process.getuid?.()
     if (!stat.isFile()) return null
     if (uid !== undefined && stat.uid !== uid) return null
-    if (stat.nlink !== 1) return null
+    if (stat.nlink !== 1 && !second_name) return null
     if (stat.size > state_size_bytes_max) return null
     const buffer = Buffer.alloc(state_size_bytes_max + 1)
     let size = 0
@@ -55,10 +55,13 @@ function read_state_file(file: string): string | null {
   }
 }
 
-export function server_state_read(data_directory: string): ServerState | null {
+export function server_state_read(
+  data_directory: string,
+  access: { readonly second_name?: true } = {},
+): ServerState | null {
   assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
   const file = path.join(data_directory, state_file_name)
-  const text = read_state_file(file)
+  const text = read_state_file(file, access.second_name === true)
   if (text === null) return null
   assert(text.length <= state_size_bytes_max, 'the state text stays within its bound')
   try {

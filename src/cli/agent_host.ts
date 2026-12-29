@@ -543,9 +543,8 @@ type Adopt = {
 async function host_port(place: Place): Promise<number | null> {
   const directory = data_directory()
   const state = server_state_read(directory)
-  if (state === null) return null
 
-  if (state.pid === place.server.pid && state.port === place.server.port) return state.port
+  if (state?.pid === place.server.pid && state.port === place.server.port) return state.port
 
   const found = await board_find(directory)
   if (found.kind !== 'running') return null
@@ -1636,7 +1635,7 @@ class AgentHost {
         this.log(`ack ${action.id} ${action.state} refused ${status}`)
       }
 
-      if (!this.ending && status === 503) {
+      if (!this.ending && (status === 503 || status === null)) {
         await sleep(retry_ms)
         retry_ms = Math.min(retry_ms * 2, 30_000)
         continue
