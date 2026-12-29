@@ -1,0 +1,80 @@
+import { expect, test } from 'bun:test'
+import { Mat } from 'tldraw'
+import { BoardScripts } from './board_scripts'
+import { SketchRun } from './sketch_run'
+import { Tones } from './script_tones'
+function setup() {
+  const frames: any[] = []
+  const listeners = new Map<string, Set<(event: unknown) => void>>()
+  const waiting: (() => void)[] = []
+  const doc = {
+    body: { append: (frame: { isConnected: boolean }) => { frame.isConnected = true } },
+    createElement: () => {
+      const frame: any = { isConnected: false, style: {}, setAttribute() {}, contentWindow: {},
+        remove() { frame.isConnected = false } }
+      frames.push(frame)
+      return frame
+    },
+    addEventListener() {}, removeEventListener() {},
+  }
+  const win = { setTimeout: () => 1, clearTimeout() {}, removeEventListener() {},
+    addEventListener(name: string, run: (event: unknown) => void) {
+      listeners.set(name, new Set([...(listeners.get(name) ?? []), run]))
+    } }
+  const globals: [string, unknown][] = [['window', win], ['document', doc],
+    ['MutationObserver', class { observe() {} disconnect() {} }],
+    ['requestAnimationFrame', (run: () => void) => { waiting.push(run); return waiting.length }],
+    ['cancelAnimationFrame', () => {}], ['CSS', { escape: (text: string) => text }]]
+  for (const [name, value] of globals) {
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  }
+  const shape = (id: string) => ({ id, typeName: 'shape', type: 'frame', parentId: 'page:here',
+    x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, props: {}, meta: {} })
+  const owner = shape('shape:caption'), pad = shape('shape:pad'), shapes = [owner, pad]
+  const editor = {
+    getCurrentPageId: () => 'page:here', getCurrentPageShapes: () => shapes,
+    getCurrentPageShapesSorted: () => shapes, getShape: (id: string) =>
+      shapes.find((one) => one.id === id), getSelectedShapeIds: () => [],
+    getAncestorPageId: () => 'page:here', getShapeAncestors: () => [],
+    getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }),
+    getShapePageTransform: () => Mat.Identity(), getShapePageBounds: () => undefined,
+    getShapeUtil: () => ({ getText: () => '' }), isShapeHidden: () => false,
+    getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    getContainer: () => ({ querySelector: () => ({ querySelectorAll: () => [] }) }),
+    store: { listen: () => () => {} },
+  } as never
+  const scripts = new BoardScripts('board', 'draw', { choose: () => false,
+    visibility: () => 'inherit' as const }, () => null)
+  const detach = scripts.attach(editor, () => () => {}, () => () => {})
+  const sketch = { source: '', action: 'Arrange', roles: new Map([['shape:pad', 'Pad']]),
+    controls: new Set<string>(), starts: new Set<string>(), writable: new Set(['Pad']),
+    gather: new Map<string, string>() }
+  const run = new SketchRun(editor, scripts, owner.id, sketch, new Tones(), () => false)
+  const say = (data: Record<string, unknown>) => {
+    const frame = frames[frames.length - 1]
+    for (const one of [...(listeners.get('message') ?? [])]) {
+      one({ source: frame.contentWindow, data })
+    }
+    for (const step of waiting.splice(0)) step()
+  }
+  const restore = () => {
+    run.stop()
+    detach()
+    for (const name of ['window', 'document', 'MutationObserver', 'requestAnimationFrame',
+      'cancelAnimationFrame', 'CSS']) Reflect.deleteProperty(globalThis, name)
+  }
+  run.start()
+  return { run, scripts, editor, pad, say, restore }
+}
+test('a sketch keeps its earlier poses after it discards a proposed move', () => {
+  const { run, scripts, editor, pad, say, restore } = setup()
+  try {
+    say({ kind: 'pose', poses: [{ id: pad.id, x: 50, y: 50, opacity: 0.5 }] })
+    say({ kind: 'edit', call: 1, edit: { update: [{ id: pad.id, x: 100 }] } })
+    run.discard()
+    say({})
+    expect(scripts.poses.opacity(editor, pad.id)).toBe(0.5)
+  } finally {
+    restore()
+  }
+})

@@ -335,8 +335,7 @@ export class SketchRun {
     const run = this.run.get()
     if (run.phase !== 'review') return
     this.run.set({ phase: 'running', sandbox: run.sandbox })
-    this.poses.clear()
-    this.store.preview(this.owner, [])
+    this.store.preview(this.owner, [...this.poses.values()])
     this.reject(run.sandbox, run.pending.call)
   }
 
