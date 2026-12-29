@@ -589,3 +589,22 @@ test('settings read voice.toml from their own folder at read time', async () => 
     }
   }
 })
+
+test('a board prompt too long to show whole is refused, not cut', async () => {
+  const id = board_new('Flood')
+  const address = `/api/board/prompt?session=${id}`
+  const fits = 'a'.repeat(8000)
+  expect((await post(address, { text: fits })).status).toBe(200)
+  expect(await json(await fetch(`${origin}${address}`))).toEqual({ text: fits })
+
+  const file = path.join(folder_find(home, id)!, 'AGENTS.md')
+  const long = 'a'.repeat(8001)
+  fs.writeFileSync(file, long)
+  await refused(await fetch(`${origin}${address}`), 409, 'board_prompt_long')
+  expect(fs.readFileSync(file, 'utf8')).toBe(long)
+
+  const huge = 'a'.repeat(32001)
+  fs.writeFileSync(file, huge)
+  await refused(await fetch(`${origin}${address}`), 409, 'board_prompt_long')
+  expect(fs.readFileSync(file, 'utf8')).toBe(huge)
+})

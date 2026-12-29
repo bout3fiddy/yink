@@ -437,9 +437,15 @@ async function board_prompt_route(
   if (body === null) {
     const folder = folder_find(home, id)
     const stands = folder === null ? '' : board_words_read(folder)
-    return stands === null
-      ? words_unplain()
-      : json_no_store({ text: stands.slice(0, agents_chars_max).trim() })
+
+    if (stands === null) return words_unplain()
+
+    if (stands.length > agents_chars_max) {
+      const message = 'These words are too long to show here. Edit AGENTS.md on the computer.'
+      return json_error(409, 'board_prompt_long', message)
+    }
+
+    return json_no_store({ text: stands })
   }
 
   const { text, base } = object_read(body.value) ?? {}
