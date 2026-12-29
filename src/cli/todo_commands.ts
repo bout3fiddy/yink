@@ -23,16 +23,17 @@ import { binding_headers, machine_headers } from './whiteboard_scope'
 
 const help_of = (command: string) => `yink ${command} --help`
 
+function board_stuck(state: { readonly pid: number; readonly port: number }): Outcome {
+  return failure('not_responding',
+    `A board process (pid ${state.pid}) holds port ${state.port} but does not answer.`,
+    { action: 'ask_human', message: `Stop process ${state.pid}, then run yink start.` })
+}
+
 async function daemon_find(): Promise<
   { readonly port: number; readonly generation: string | undefined } | Outcome
 > {
   const found = await board_find(data_directory())
-  if (found.kind === 'not_responding') {
-    const { pid, port } = found.state
-    return failure('not_responding',
-      `A board process (pid ${pid}) holds port ${port} but does not answer.`,
-      { action: 'ask_human', message: `Stop process ${pid}, then run yink start.` })
-  }
+  if (found.kind === 'not_responding') return board_stuck(found.state)
   if (found.kind !== 'running') {
     return failure('not_running', 'No board is running on this computer.', {
       action: 'run',
@@ -69,6 +70,14 @@ export async function todo_list(options: Options): Promise<Outcome> {
 
   const answer = await api_request(daemon.port, path_todos, null, machine_headers())
   if (answer.kind === 'unreachable') {
+    const found = await board_find(data_directory())
+    if (found.kind === 'not_responding') return board_stuck(found.state)
+    if (found.kind === 'running') {
+      return failure('todos_failed', 'Could not reach the running board.', {
+        action: 'retry',
+        command: 'yink todo-list --json',
+      })
+    }
     return failure('not_running', 'Could not reach the running board.', {
       action: 'run',
       command: 'yink start',

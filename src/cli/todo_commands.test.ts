@@ -190,3 +190,60 @@ test('todo-suggest does not echo a malformed binding file contents', async () =>
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('todo-list names a live stuck board process instead of a missing board', async () => {
+  const { createServer } = await import('node:http')
+  const { process_is_board } = await import('../server/server_state')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-stuck-')))
+  const data_dir = path.join(root, 'data')
+  fs.mkdirSync(data_dir)
+  const script = path.join(root, 'yink.mjs')
+  fs.writeFileSync(script, 'setInterval(() => {}, 1000)\n')
+  const child = Bun.spawn([process.execPath, script, 'serve'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  })
+  let status_answered = false
+  let port = 0
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    if (!status_answered && pathname === '/api/status') {
+      status_answered = true
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ app: 'tldraw-sync', pid: child.pid, port, session: null }))
+      return
+    }
+    req.socket.destroy()
+  })
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    for (let tries = 0; tries < 200 && !process_is_board(child.pid); tries++) await Bun.sleep(10)
+    expect(process_is_board(child.pid)).toBe(true)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as { port: number }).port
+    fs.writeFileSync(
+      path.join(data_dir, 'server.json'),
+      JSON.stringify({ pid: child.pid, port }),
+      { mode: 0o600 },
+    )
+    fs.writeFileSync(path.join(data_dir, 'whiteboard.key'), machine_key, { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data_dir
+    const outcome = await todo_list(opts({}))
+    expect(outcome.kind).toBe('failure')
+    if (outcome.kind === 'failure') {
+      expect(outcome.code).toBe('not_responding')
+      expect(outcome.message).toContain(String(child.pid))
+      expect(outcome.next_action).toMatchObject({ action: 'ask_human' })
+      expect(JSON.stringify(outcome.next_action)).toMatch(/stop/i)
+    }
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    child.kill()
+    await child.exited
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
