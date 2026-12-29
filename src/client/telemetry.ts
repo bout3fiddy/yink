@@ -349,6 +349,12 @@ export function telemetry_storage(name: string, most: string, chars: number): bo
   return true
 }
 
+export type MicrophoneStage = 'opened' | 'built' | 'recording'
+
+export function telemetry_microphone(stage: MicrophoneStage, ms: number): void {
+  if (telling !== null) record(telling, { ev: 'microphone', name: stage, ms })
+}
+
 export function telemetry_tap_miss(from: string, element: Element | null): void {
   if (telling === null || element === null) return
 

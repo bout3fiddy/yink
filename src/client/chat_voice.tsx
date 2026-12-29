@@ -563,13 +563,6 @@ function recording_on(recorder: ReturnType<typeof use_recorder>) {
     }
   }
   return {
-    send_on: () => {
-      const token = recorder.stays()
-      recorder.finish((chat) => {
-        recorder.send_in(chat)()
-        again(token)
-      })
-    },
     restart: () => {
       const token = recorder.stays()
       recorder.discard()

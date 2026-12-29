@@ -5,6 +5,7 @@ import path from 'node:path'
 import {
   telemetry_body_bytes_max,
   telemetry_path,
+  telemetry_record_parse,
   type TelemetryRecord,
 } from '../shared/telemetry'
 import {
@@ -33,6 +34,14 @@ function store_at(directory: string, clock: { now: number }) {
   const store = new TelemetryStore({ directory, now_ms: () => clock.now, log })
   return { store, logged }
 }
+
+test('how long the microphone took to start is kept with its step', () => {
+  const sent = { t: noon, ev: 'microphone', page: 'a1b2c3d4', dev: 'phone', scr: 'board' }
+  expect(telemetry_record_parse({ ...sent, name: 'opened', ms: 640.4 }, noon)).toMatchObject({
+    ev: 'microphone', name: 'opened', ms: 640,
+  })
+  expect(telemetry_record_parse({ ...sent, name: 'opened', ms: -1 }, noon)).toBeNull()
+})
 
 test('records are kept one a line in the file of their day, the next day in its own', async () => {
   const directory = folder()

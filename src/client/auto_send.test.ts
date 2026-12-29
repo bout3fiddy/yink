@@ -132,81 +132,35 @@ test('a take stopped by hand goes by itself, once', async () => {
   }
 })
 
-test('a follow-up said in the linger is not thrown away while the chat is busy', () => {
+test('a message said goes by itself once, and nothing begins the recording again', async () => {
   let now = 0
   let judge: (() => void) | undefined
-  let heard: Heard | null = null
-  const sent: boolean[] = []
-  let closes = 0
+  let heard: Heard | null = { quiet: 1.2, speaking: false, done: 0.99, words: 'said' }
+  const went: string[] = []
   const auto = new AutoSend('default', null, {
-    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => { heard = null } },
     signal: () => new AbortController().signal,
     elapsed_ms: () => now,
     every: (_ms, run) => { judge = run; return () => {} },
   })
   auto.microphone = {
-    send: (_picture, on) => sent.push(on), restart: () => {}, close: () => closes++,
+    send: () => { went.push('sent'); auto.microphone = null },
+    restart: () => went.push('restarted'), close: () => went.push('closed'),
     keep: async () => false,
   }
   auto.chat = { free: true, agents: [], lane: null, voice: null, aside: went_aside }
+  const tick = async (at: number) => { now = at; judge!(); await microtasks_drain() }
   try {
-    now = 1000
-    heard = { quiet: 2, speaking: false, done: 0.9, words: 'first' }
-    judge!()
-    expect(sent).toEqual([true])
-    auto.chat = { ...auto.chat, free: false }
-    for (const [at, quiet, speaking] of [[1500, 0, true], [2000, 0.5, false], [3600, 2.1, false]]) {
-      now = at as number
-      heard = { quiet: quiet as number, speaking: speaking as boolean, done: null, words: 'more' }
-      judge!()
-    }
-    expect(sent).toEqual([true])
-    expect(closes).toBe(0)
+    await tick(1000)
+    expect(went).toEqual([])
+    heard = { quiet: rest.least, speaking: false, done: 0.99, words: 'said' }
+    await tick(1100)
+    expect(went).toEqual(['sent'])
+    for (const at of [1200, 3200, 20_000]) await tick(at)
+    expect(went).toEqual(['sent'])
   } finally {
     auto.dispose()
   }
-})
-
-function restarted(gap_ms: number, at: number[]) {
-  let now = 0
-  let judge: (() => void) | undefined
-  let heard: Heard | null = { quiet: 2, speaking: false, done: 0.9, words: 'first' }
-  const closes: number[] = []
-  const microphone = (n: number) => ({
-    send: () => void (auto.microphone = null), restart: () => {}, close: () => closes.push(n),
-    keep: async () => false,
-  })
-  const auto = new AutoSend('default', null, {
-    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
-    signal: () => new AbortController().signal,
-    elapsed_ms: () => now,
-    every: (_ms, run) => { judge = run; return () => {} },
-  })
-  auto.microphone = microphone(1)
-  auto.chat = { free: true, agents: [], lane: null, voice: null, aside: went_aside }
-  try {
-    now = 1000
-    judge!()
-    expect(auto.microphone).toBeNull()
-    heard = { quiet: 0, speaking: false, done: null, words: '' }
-    for (const time of at) {
-      now = time
-      if (auto.microphone === null && now >= 1000 + gap_ms) auto.microphone = microphone(2)
-      judge!()
-    }
-    return closes
-  } finally {
-    auto.dispose()
-  }
-}
-
-test('a recording begun again late after a message still closes when nothing follows', () => {
-  expect(restarted(1900, [1500, 2600, 2900, 4800])).toEqual([])
-  expect(restarted(1900, [1500, 2600, 2900, 4800, 5000])).toEqual([2])
-})
-
-test('a microphone opened long after a message that never began again is theirs', () => {
-  expect(restarted(12_000, [5000, 11_500, 13_000, 20_000])).toEqual([])
 })
 
 function stopping() {
@@ -510,68 +464,51 @@ test('a recording taken away while its picture is captured is not sent', async (
   }
 })
 
-test('a drawing-only take closed by the linger is kept and goes by itself', async () => {
-  let now = 0
+function spoken_take() {
+  let phase = 'idle'
   let judge: (() => void) | undefined
-  const state = { phase: 'idle', heard: null as Heard | null, drawn: false }
   const held: { id: string }[] = []
-  const discarded: string[] = []
-  const asides: string[] = []
   const take = {
-    phase: { get: () => state.phase }, held: { get: () => held }, sends_itself: false,
-    start: () => { state.phase = 'running' },
+    phase: { get: () => phase }, held: { get: () => held }, sends_itself: false,
+    start: () => { phase = 'running' },
     stop: () => {
-      if (state.phase === 'idle') return
-      state.phase = 'idle'
-      if (!state.drawn) return
-      state.drawn = false
-      held.push({ id: crypto.randomUUID() })
-    },
-    discard: (id: string) => {
-      discarded.push(id)
-      const at = held.findIndex((one) => one.id === id)
-      if (at >= 0) held.splice(at, 1)
+      if (phase === 'running') held.push({ id: crypto.randomUUID() })
+      phase = 'idle'
     },
     sent: (ids: readonly string[]) => {
-      for (const id of ids) {
-        const at = held.findIndex((one) => one.id === id)
-        if (at >= 0) held.splice(at, 1)
-      }
+      for (const id of ids) held.splice(held.findIndex((one) => one.id === id), 1)
     },
   }
+  const heard: Heard = { quiet: 3, speaking: false, done: 0.9, words: 'said' }
   const editor = { store: { listen: () => () => {} } }
   const auto = new AutoSend('default', { editor, take } as never, {
-    ear: { tap: () => () => {}, heard: () => state.heard, forget: () => { state.heard = null } },
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
     signal: () => new AbortController().signal,
-    elapsed_ms: () => now,
+    elapsed_ms: () => 5000,
     every: (_ms, run) => { judge = run; return () => {} },
   })
-  auto.chat = {
-    free: true, agents: [], lane: null, voice: null,
-    aside: async (text) => { asides.push(text); return { kind: 'sent' } },
+  const asides: string[] = []
+  const chat = {
+    free: false, agents: [] as string[], lane: null, voice: null,
+    aside: async (text: string) => { asides.push(text); return { kind: 'sent' as const } },
   }
-  const tick = async (ms: number) => {
-    now += ms
-    judge!()
-    await microtasks_drain()
-  }
-  try {
-    state.phase = 'running'
-    state.drawn = true
-    state.heard = { quiet: 3, speaking: false, done: 0.9, words: 'first' }
-    await tick(100)
-    expect(held).toHaveLength(0)
-    expect(asides).toHaveLength(1)
-    asides.length = 0
+  const tick = async () => { judge!(); await microtasks_drain() }
+  return { auto, asides, chat, take, tick }
+}
 
-    state.drawn = true
-    state.heard = null
-    await tick(2100)
-    expect(discarded).toEqual([])
-    expect(held).toHaveLength(1)
-    const second = held[0]!.id
-    await tick(100)
-    expect(asides).toEqual([takes_text([second])])
+test('a spoken take goes by itself once and stops until it is begun again', async () => {
+  const { auto, asides, chat, take, tick } = spoken_take()
+  auto.chat = { ...chat, free: true }
+  try {
+    for (const count of [1, 2]) {
+      take.start()
+      await tick()
+      expect(asides).toHaveLength(count)
+      expect(take.phase.get()).toBe('idle')
+      await tick()
+      expect(take.phase.get()).toBe('idle')
+      expect(asides).toHaveLength(count)
+    }
   } finally {
     auto.dispose()
   }
@@ -708,7 +645,7 @@ test('a recording is not sent after its chat or microphone is gone', async () =>
   }
   const seen: boolean[] = []
   const microphone = (): NonNullable<AutoSend['microphone']> => ({
-    send: (_picture, on) => seen.push(on),
+    send: () => void seen.push(true),
     restart: () => {},
     close: () => {},
     keep: async () => false,
@@ -815,7 +752,7 @@ function talking_globals() {
     start() {}
     stop() { this.onstop?.() }
   }
-  const requests = [stream, stream].map((one) => Promise.resolve(one as unknown as MediaStream))
+  const requests = [Promise.resolve(stream as unknown as MediaStream)]
   const denied = () => Promise.reject(new DOMException('', 'NotAllowedError'))
   const put = (name: string, value: unknown): (() => void) => {
     const prior = Object.getOwnPropertyDescriptor(globalThis, name)
@@ -841,7 +778,7 @@ function talking_globals() {
   return () => { globalThis.fetch = fetch_before; undos.forEach((undo) => undo()) }
 }
 
-test('an auto-sent take leaves the next one recording for its tool', async () => {
+test('an auto-sent take stops, whichever tool it was begun with', async () => {
   const modules = await Promise.all([
     import('../simulation/virtual_time'), import('./chat_scope'),
     import('./lasso'), import('./talk_take'), import('./voice_record'),
@@ -877,8 +814,6 @@ test('an auto-sent take leaves the next one recording for its tool', async () =>
     await microtasks_drain()
     judge!()
     await microtasks_drain()
-    expect(take.mode.get()).toBe('lasso')
-    lasso.on_exit()
     expect(take.phase.get()).toBe('idle')
   } finally {
     auto.dispose()
@@ -1092,56 +1027,6 @@ test('a take keeps to the chat it was recorded in, not one shown meanwhile', asy
     expect(moss).toHaveLength(2)
     expect(moss[1]).toMatch(/^Talked while sketching: take /)
     expect(pip).toEqual([])
-  } finally {
-    auto.dispose()
-  }
-})
-
-test('a message linger belongs only to its own chat', async () => {
-  let now = 0
-  let judge: (() => void) | undefined
-  let heard: Heard | null = { quiet: 2, speaking: false, done: 0.9, words: 'said' }
-  const closes: string[] = []
-  const microphone = (name: string) => ({
-    send: () => {}, restart: () => {}, close: () => closes.push(name),
-    keep: async () => false,
-  })
-  const auto = new AutoSend('default', null, {
-    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
-    signal: () => new AbortController().signal,
-    elapsed_ms: () => now,
-    every: (_ms, run) => { judge = run; return () => {} },
-  })
-  const chat = (chat_id: string, lane: string) => ({
-    free: true, agents: [], lane, voice: null, chat_id, aside: went_aside,
-  })
-  const tick = async (at: number) => { now = at; judge!(); await microtasks_drain() }
-  try {
-    auto.chat = chat('chat-moss', 'Moss')
-    auto.microphone = microphone('moss')
-    await tick(1000)
-    auto.chat = chat('chat-pip', 'Pip')
-    auto.microphone = microphone('pip')
-    heard = null
-    await tick(1500)
-    await tick(3600)
-    expect(closes).toEqual([])
-
-    auto.chat = chat('chat-moss', 'Moss')
-    auto.microphone = microphone('moss-again')
-    await tick(4000)
-    await tick(6100)
-    expect(closes).toEqual([])
-
-    heard = { quiet: 2, speaking: false, done: 0.9, words: 'said' }
-    auto.microphone = microphone('moss-message')
-    await tick(7000)
-    auto.chat = chat('chat-moss', 'Fern')
-    auto.microphone = microphone('moss-lane')
-    heard = null
-    await tick(7500)
-    await tick(9600)
-    expect(closes).toEqual(['moss-lane'])
   } finally {
     auto.dispose()
   }

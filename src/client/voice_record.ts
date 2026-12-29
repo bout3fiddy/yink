@@ -30,6 +30,7 @@ import {
 import { microphone_healing, plain_wanted, type HealTimers, type Turns } from './microphone_heal'
 import { voice_healed, voice_report } from './voice_report'
 import { webm_join } from './webm_join'
+import { telemetry_microphone, type MicrophoneStage } from './telemetry'
 
 export type Stop = () => void
 const noop: Stop = () => undefined
@@ -845,9 +846,11 @@ function recording_begin(
   taped: ReturnType<typeof pieces_recorder>,
   input: ReturnType<typeof microphone_mending>,
   stream: MediaStream,
+  begun: () => void,
 ) {
   try {
     taped.begin(stream, 0)
+    taped.pieces[0]!.recorder.onstart = begun
   } catch (error) {
     for (const { recorder } of taped.pieces) recorder.ondataavailable = null
     taped.pieces.forEach(piece_stop)
@@ -881,6 +884,7 @@ function recording_build(
   full: () => void,
   host: RecordHost,
   raw: boolean,
+  begun: () => void,
 ): Recording {
   const { signal, timers } = host
   const clock = spoken_clock(() => timers.elapsed_ms())
@@ -896,7 +900,7 @@ function recording_build(
     raw ? () => host.open_microphone('raw') : host.open_microphone,
     raw ? () => noop : host.tap_ear,
   )
-  recording_begin(taped, input, held.stream)
+  recording_begin(taped, input, held.stream, begun)
   let stop_limit: Stop = noop
   const limit_start = () => {
     stop_limit = timers.every(250, () => {
@@ -956,6 +960,9 @@ export async function record_in_scope(
     throw new VoiceError('This browser cannot record.')
   }
 
+  const pressed_ms = host.timers.elapsed_ms()
+  const stage_told = (stage: MicrophoneStage) =>
+    telemetry_microphone(stage, host.timers.elapsed_ms() - pressed_ms)
   if (raw) host.unprime()
   const held = await (raw ? host.open_microphone('raw') : host.take_microphone())
   if (held === null) return null
@@ -963,7 +970,12 @@ export async function record_in_scope(
     held_release(held)
     return null
   }
-  return recording_build(session, format, held, spent, full, host, raw)
+  stage_told('opened')
+  const recording = recording_build(
+    session, format, held, spent, full, host, raw, () => stage_told('recording'),
+  )
+  stage_told('built')
+  return recording
 }
 
 export async function voice_record(

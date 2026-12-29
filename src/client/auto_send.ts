@@ -1,5 +1,4 @@
 import { Box, type Editor, type TLRecord, type TLShapeId } from 'tldraw'
-import { assert } from '../shared/assert'
 import type { CropDraft } from '../shared/chat_crop'
 import { selection_count_max, type Selection } from '../shared/chat_selection'
 import { takes_text } from '../shared/take'
@@ -15,7 +14,7 @@ import type { TalkHeld, TalkPhase, TalkTake } from './talk_take'
 
 const tick_ms = 100
 
-export const rest = { least: 0.7, most: 2.5 } as const
+export const rest = { least: 1.3, most: 2.5 } as const
 const recording_quiet_max_ms = 15_000
 
 export function voice_rest({ done }: { done: number | null }): number {
@@ -23,9 +22,7 @@ export function voice_rest({ done }: { done: number | null }): number {
   return Math.min(rest.most, Math.max(rest.least, rest.most - 3.6 * (done - 0.5)))
 }
 
-export const linger = { done: 0, voice: 2 } as const
 const mic_gone_ms = 1500
-const mic_asked_ms = 10_000
 const kept_shown_ms = 1000
 
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
@@ -65,16 +62,11 @@ const ink_chat_same = (mark: InkChat, chat: ChatLine | null): boolean =>
   mark === null || mark === ink_of(chat)
 
 export type ChatMicrophone = {
-  readonly send: (picture: CropDraft | undefined, on: boolean) => void
+  readonly send: (picture: CropDraft | undefined) => void
   readonly restart: () => void
   readonly close: () => void
 
   readonly keep: () => Promise<boolean | string>
-}
-
-type Linger = {
-  readonly seconds: number
-  readonly chat_id: string | null
 }
 
 type Owed = {
@@ -116,15 +108,10 @@ export class AutoSend {
   private spoke_ms: number
   private sending = false
 
-  private lingers: Linger | null = null
-  private sent_ms = 0
   private held_ids: ReadonlySet<string> = new Set<string>()
   private readonly stopped: string[] = []
   private take_chats = new Map<string, string | null>()
   private running: string | null | undefined
-  private voice_ms = 0
-  private talking_ms = 0
-  private asked: { from: ChatMicrophone; ms: number } | null = null
   private spoke = false
   private recorded = { chat: false, take: false }
   private take_ms = 0
@@ -259,7 +246,6 @@ export class AutoSend {
       this.stop_seen(board.take, phase, chat)
       this.one_recording(board.take, microphone, chat)
     }
-    if (this.lingers !== null && !chat_same(this.lingers.chat_id, chat)) this.lingers = null
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || phase === 'starting' || page_hidden()) return
 
@@ -267,15 +253,7 @@ export class AutoSend {
     const own = this.ink_for(chat)
     const heard = talking ? this.ear.heard() : null
     this.words_show(heard)
-    if (heard?.speaking) this.voice_ms = now
     this.spoke_note(heard, phase === 'running')
-
-    if (this.gone(microphone, talking, now)) this.lingers = null
-
-    if (talking && this.lingered(heard, now, own.length)) {
-      this.lingers = null
-      return this.mic_close(board, microphone, chat)
-    }
 
     if (!chat.free) return
     if (board && this.owed !== null) return this.owed_go(chat, board.editor, this.owed)
@@ -296,13 +274,11 @@ export class AutoSend {
     const sig = this.host.signal()
     const sent = board !== null && phase === 'running' ? [...this.ink.keys()] : own
     this.sending = true
-    const lingers = said ? linger.voice : linger.done
     try {
-      const on = lingers > 0
-      if (board && phase === 'running') await this.take_go(chat, board, on)
+      if (board && phase === 'running') await this.take_go(chat, board)
       else if (microphone !== null && said) {
         const picture = inked ? await this.picture(inked.editor, sent, marked) : undefined
-        if (!this.mic_send(chat, microphone, picture, on, sig)) return
+        if (!this.mic_send(chat, microphone, picture, sig)) return
       } else if (inked && !(await this.ink_go(chat, inked.editor, sent, marked))) {
         if (!sig.aborted && this.active && !page_hidden()) this.drew_ms = this.host.elapsed_ms()
         return
@@ -310,8 +286,6 @@ export class AutoSend {
       if (sig.aborted || !this.active) return
 
       this.forget(sent, microphone !== null && said && !(board && phase === 'running'))
-      this.lingers = talking && on ? { seconds: lingers, chat_id: chat.chat_id ?? null } : null
-      this.sent_ms = this.host.elapsed_ms()
     } finally {
       this.sending = false
     }
@@ -321,7 +295,6 @@ export class AutoSend {
     chat: ChatLine,
     microphone: ChatMicrophone,
     picture: CropDraft | undefined,
-    on: boolean,
     sig: AbortSignal,
   ): boolean {
     const current = this.chat
@@ -331,35 +304,13 @@ export class AutoSend {
       current.lane === chat.lane
     if (!same || this.microphone !== microphone || sig.aborted || !this.active) return false
     if (page_hidden()) return false
-    microphone.send(picture, on)
-    this.asked = on ? { from: microphone, ms: this.host.elapsed_ms() } : null
+    microphone.send(picture)
     return true
   }
 
   private spoke_note(heard: Heard | null, taking: boolean): void {
     if (this.microphone === null) this.spoke = false
     else if (!taking) this.spoke ||= heard !== null && voiced(heard)
-  }
-
-  private lingered(heard: Heard | null, now: number, queued: number): boolean {
-    const linger = this.lingers
-    if (linger === null) return false
-    const idle = (now - Math.max(this.voice_ms, this.drew_ms, this.sent_ms)) / 1000
-    const still = queued === 0 && (heard === null || !voiced(heard))
-    return still && idle >= linger.seconds
-  }
-
-  private gone(microphone: ChatMicrophone | null, talking: boolean, now: number): boolean {
-    const { asked } = this
-    assert(now >= this.talking_ms, 'time runs on')
-    assert(asked === null || now >= asked.ms, 'asked before now')
-    if (asked !== null && microphone !== null && microphone !== asked.from) {
-      this.asked = null
-      this.sent_ms = now
-    }
-    if (talking) this.talking_ms = now
-    const awaited = this.asked !== null && now - this.asked.ms < mic_asked_ms
-    return !talking && !awaited && now - this.talking_ms > mic_gone_ms
   }
 
   private one_recording(
@@ -375,11 +326,9 @@ export class AutoSend {
     if (both.take && !was.take) this.take_ms = now
     if (microphone === null || !both.take || (was.chat && was.take)) return
 
-    this.lingers = null
-    const pressed_last = was.take && this.asked === null && now - this.take_ms >= mic_gone_ms
+    const pressed_last = was.take && now - this.take_ms >= mic_gone_ms
     if (pressed_last) return this.stop_held(take, chat)
 
-    this.asked = null
     if (!this.spoke) {
       const heard = was.chat ? this.ear.heard() : null
       if (heard === null || !voiced(heard)) return microphone.close()
@@ -539,32 +488,17 @@ export class AutoSend {
     })
   }
 
-  private mic_close(
-    board: AutoSend['board'],
-    microphone: ChatMicrophone | null,
-    chat: ChatLine,
-  ): void {
-    if (microphone !== null) return microphone.close()
-
-    if (board === null || board.take.phase.get() !== 'running') return
-
-    this.stop_held(board.take, chat)
-  }
-
   private async take_go(
     chat: ChatLine,
-    { take, editor }: NonNullable<AutoSend['board']>,
-    on: boolean,
+    { take }: NonNullable<AutoSend['board']>,
   ) {
-    const mode = take.mode?.get() ?? 'sketch'
     this.ear.forget()
     take.stop()
     this.held_ids = new Set(take.held.get().map(({ id }) => id))
     const held = take.held.get().at(-1)
     const own = chat_of(chat)
     if (held !== undefined) this.bind_take(take, held.id, own)
-    this.running = own
-    if (on) take.start(editor, mode)
+    this.running = undefined
 
     if (held !== undefined && !(await this.held_go(chat, take, held))) {
       if (!this.stopped.includes(held.id)) this.stopped.unshift(held.id)
@@ -618,7 +552,6 @@ export class AutoSend {
       this.stopped_gone(id)
       if (sig.aborted || !this.active) return true
       this.forget(sent)
-      this.sent_ms = this.host.elapsed_ms()
     } finally {
       this.sending = false
     }

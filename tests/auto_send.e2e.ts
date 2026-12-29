@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { hand, linger } from '../src/client/auto_send'
+import { hand } from '../src/client/auto_send'
 import { hold_ms } from '../src/client/press_hold'
 import { canvas_editor } from './canvas_editor'
 import { finger_hold, pencil_owned } from './finger'
@@ -22,7 +22,7 @@ import {
 
 
 const drawn = '"selection"'
-const closed_ms = (linger.voice + 1.5) * 1000
+const closed_ms = 1500
 
 function agent_listening(root: string, binding: string) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
@@ -110,13 +110,12 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
       await expect(row).toBeVisible()
       await said(ipad)
       await expect.poll(() => sent.length).toBe(3)
-      await said(ipad)
-      await expect.poll(() => sent.length).toBe(4)
       await expect(row).toBeHidden({ timeout: closed_ms })
-      expect(sent.slice(2)).toEqual(['"voice"', '"voice"'])
 
+      await said(ipad)
       await ipad.waitForTimeout(3000)
-      expect(sent).toHaveLength(4)
+      await expect(row).toBeHidden()
+      expect(sent.slice(2)).toEqual(['"voice"'])
     } finally {
       await leave()
     }

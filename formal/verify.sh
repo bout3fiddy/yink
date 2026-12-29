@@ -455,7 +455,7 @@ mutate AutoSend SendSpeaking Rested
 mutate AutoSend DropRefused NothingLost
 mutate AutoSend SkipStopped First
 mutate AutoSend CloseSpoken NothingLost
-mutate AutoSend ForgetLinger Lingers
+mutate AutoSend StayOpen Stops
 mutate AutoSend OneStopped NothingLost
 mutate AutoSend DropSwitched NothingLost
 check Ear Ear pass
