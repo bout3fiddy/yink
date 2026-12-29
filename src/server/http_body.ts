@@ -33,8 +33,13 @@ export function json_error(
 // One grant follows the request from admission through its last wait. A credential source
 // can also withdraw independently of connection callbacks, so body_admit accepts a predicate.
 const admitted = new WeakMap<Request, { current?: () => boolean; grant?: Grant }>()
+const feature_refusals = new WeakMap<Request, () => Response | null>()
 
 export const body_grant = (request: Request) => admitted.get(request)?.grant
+
+export const body_feature = (request: Request, refusal: () => Response | null) => {
+  feature_refusals.set(request, refusal)
+}
 
 // A service request has its own deadline. Its timer leaves with the request or the device.
 export const body_timeout = (request: Request, ms: number, time: Time) => {
@@ -93,6 +98,8 @@ export function body_released(request: Request): void {
 }
 
 export function body_revoked(request: Request): Response | null {
+  const refused = feature_refusals.get(request)?.() ?? null
+  if (refused !== null) return refused
   return admission_revoked(request)
     ? json_error(403, 'access_ended', 'Board access ended while receiving this request.')
     : null

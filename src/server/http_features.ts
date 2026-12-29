@@ -35,11 +35,17 @@ export function feature_closed(pathname: string, home: string | null): boolean {
 
 // The answer of every route of a feature that is switched off: as a route that is not there,
 // with the command that brings it back.
+export const feature_off_response = (feature: string): Response =>
+  json_error(
+    404,
+    'feature_off',
+    `This computer has ${feature} switched off: yink feature-on --name ${feature}.`,
+  )
+
 export async function feature_refusal(request: Request, pathname: string): Promise<Response> {
   const feature = feature_of_route(pathname)
   assert(feature !== null, 'only a flagged route is refused for its feature')
   assert(pathname.startsWith('/api/'), "a flagged route is the api's")
   await body_discard(request)
-  const command = `yink feature-on --name ${feature}`
-  return json_error(404, 'feature_off', `This computer has ${feature} switched off: ${command}.`)
+  return feature_off_response(feature)
 }

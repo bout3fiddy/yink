@@ -270,3 +270,74 @@ test('an empty draft id in a decision is refused as invalid input', async () => 
   expect(no_hash.status).toBe(400)
   expect(((await no_hash.json()) as { code?: string }).code).toBe('invalid_decision')
 })
+
+test('turning multiplayer off mid accept records no approval', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { feature_switch } = await import('../cli/features_kept')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { Devices } = await import('./devices')
+  const { agents_serve } = await import('./http_agents')
+  const { server_start, static_files_load } = await import('./http')
+  const { settings_serve } = await import('./http_settings')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-feature-'))
+  const statics = path.join(directory, 'static')
+  fs.mkdirSync(statics)
+  fs.writeFileSync(path.join(statics, 'index.html'), '<!doctype html><html><title>B</title></html>')
+  const home = path.join(directory, 'home')
+  settings_serve(home)
+  const local = BoardRegistry.open(registry_environment_simulated(time_real))
+  const server = await server_start({
+    registry: local,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key,
+    static_files: static_files_load(statics),
+    pairing: pairing_create('127.0.0.1', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  try {
+    feature_switch(home, 'multiplayer', true)
+    const created = local.create('Feature board')
+    if (created.kind !== 'created') throw new Error('board create failed')
+    const id = created.session.id
+    const added = local.change_members(machine_key, id, 'Birch')
+    if (typeof added === 'string') throw new Error('member add failed')
+    const lookup = local.board(id)
+    if (lookup.kind !== 'board') throw new Error('board open failed')
+    const draft = lookup.board.multiplayer.draft_create({
+      guest_id: '0123456789abcdef', guest_name: 'Sam', agent: null,
+      text: 'Please review this', shapes: [], now_ms: 1,
+    })
+    if (typeof draft === 'string') throw new Error('draft create failed')
+    const devices = Devices.open(new SimulatedDisk())
+    agents_serve(devices)
+    const token = devices.pair(devices.code())!
+    const body = JSON.stringify({
+      draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept',
+    })
+    const url = new URL(`http://192.168.1.20:50041/api/multiplayer/draft/decide?session=${id}`)
+    const request = new Request(url, {
+      method: 'POST',
+      headers: {
+        'x-board-device': token, origin: 'http://192.168.1.20:50041',
+        'content-type': 'application/json', 'content-length': String(body.length),
+      },
+      body,
+    })
+    const responder = server as unknown as { fetch(req: Request): Promise<Response> }
+    const pending = responder.fetch(request)
+    feature_switch(home, 'multiplayer', false)
+    const res = await pending
+    expect(res.status).toBe(404)
+    expect(((await res.json()) as { code?: string }).code).toBe('feature_off')
+    expect(lookup.board.events.chat().events).toHaveLength(0)
+    expect(lookup.board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+  } finally {
+    server.stop(true)
+    settings_serve(null)
+    local.destroy()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

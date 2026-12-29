@@ -7,6 +7,7 @@
 // active board: two pages, or a page and an agent, can each work on a board of their own.
 
 import { record_plain } from '../shared/ink_points'
+import { feature_of_route } from '../shared/features'
 import { license_bind, license_end_ms, license_ours, license_valid } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -56,6 +57,7 @@ import {
   admission_revoked,
   body_admit,
   body_discard,
+  body_feature,
   body_grant,
   body_revoked,
   json_error,
@@ -112,7 +114,13 @@ import { news_get } from './http_news'
 import { project_paths, projects_route } from './http_projects'
 import { sketch_path } from '../shared/living_sketch'
 import { sketches_route } from './http_sketches'
-import { feature_closed, feature_refusal, features_path, features_route } from './http_features'
+import {
+  feature_closed,
+  feature_off_response,
+  feature_refusal,
+  features_path,
+  features_route,
+} from './http_features'
 import { follow_route } from './http_follow'
 import { path_follow } from '../shared/follow_state'
 import {
@@ -1710,6 +1718,14 @@ function agent_claim(
   return null
 }
 
+const feature_gate = (request: Request, url: URL) => {
+  body_feature(request, () => {
+    const feature = feature_of_route(url.pathname)
+    if (feature === null || !feature_closed(url.pathname, settings_home())) return null
+    return feature_off_response(feature)
+  })
+}
+
 function route_access(
   request: Request,
   url: URL,
@@ -1718,6 +1734,7 @@ function route_access(
   local: boolean,
 ): Response | Promise<Response> | string | null {
   assert(url.pathname.startsWith('/'), 'access checks an absolute path')
+  feature_gate(request, url)
   const key = options.machine_key
   const mac = local && relay === null && key !== undefined && authorized(request, key)
   const paired = mac ? null : device_token(request, relay !== null, device_paired)
