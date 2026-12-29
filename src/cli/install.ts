@@ -266,14 +266,26 @@ export async function unpair_main(): Promise<number> {
   const port = found.status.port
   const answer = await api_request(port, '/api/devices/forget', '{}', machine_headers())
 
-  if (answer.kind !== 'answer' || answer.status !== 200) {
+  if (answer.kind === 'answer' && answer.status === 200 && answer.body.code === 'forgotten') {
+    say('Every device is forgotten. Pair each of yours again: yink pair')
+    return 0
+  }
+
+  if (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500) {
     process.stderr.write('unpair_refused: the board did not forget them; restart it and retry\n')
     return 1
   }
 
-  assert(answer.body.code === 'forgotten', 'the board says it forgot them')
-  say('Every device is forgotten. Pair each of yours again: yink pair')
-  return 0
+  if (answer.kind === 'unreachable' && !answer.sent) {
+    process.stderr.write('unpair_refused: the board did not forget them; restart it and retry\n')
+    return 1
+  }
+
+  process.stderr.write(
+    'unpair_unconfirmed: the board did not confirm the change, which may already be saved. ' +
+      'Check the paired devices before trying again.\n',
+  )
+  return 1
 }
 
 // `yink pair`: a one-time code for one of the person's devices, as an address to open
@@ -290,7 +302,19 @@ export async function pair_main(): Promise<number> {
   const code = answer.kind === 'answer' && answer.status === 200 ? answer.body.code : null
 
   if (typeof code !== 'string') {
-    process.stderr.write('pair_refused: the board did not give a code; restart it and try again\n')
+    const refused = answer.kind === 'answer'
+      ? answer.status >= 400 && answer.status < 500
+      : !answer.sent
+    if (refused) {
+      process.stderr.write(
+        'pair_refused: the board did not give a code; restart it and try again\n',
+      )
+      return 1
+    }
+    process.stderr.write(
+      'pair_unconfirmed: the board did not confirm the request; a code may already have been ' +
+        'made. Run yink pair again to get one.\n',
+    )
     return 1
   }
 
