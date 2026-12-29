@@ -146,3 +146,79 @@ test('a detached listener drains an accepted line before ending', async () => {
     void server.stop(true)
   }
 }, 10_000)
+
+import { BoardRegistry } from '../server/board_registry'
+import { server_start, static_files_load } from '../server/http'
+import { pairing_create } from '../server/pairing'
+import { disk_open, session_storage } from '../server/storage'
+import { machine_key } from '../server/whiteboard_keys'
+import { time_real } from '../shared/time'
+
+test('a hosted listener warns and hears again when its transcriber changes', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'listener-hear-')))
+  const saved = process.env.BOARD_DATA_DIR
+  const disk = disk_open(root)
+  const registry = BoardRegistry.open({
+    time: time_real, disk, ...session_storage(root),
+    id_create: () => crypto.randomUUID().replaceAll('-', '').slice(0, 16),
+  })
+  const key = machine_key(disk)
+  fs.writeFileSync(path.join(root, 'index.html'), '<html></html>')
+  const server = await server_start({
+    registry, machine_key: key, port: 0, hostname: '127.0.0.1',
+    static_files: static_files_load(root), pairing: pairing_create('localhost', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  const origin = `http://127.0.0.1:${server.port}`
+  const state = { pid: process.pid, port: server.port }
+  fs.writeFileSync(path.join(root, 'server.json'), JSON.stringify(state))
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw Error('link refused')
+  const session = linked.session.id
+  const binding = { session, owner: 'owner', token: registry.credential(key, session, 'owner') }
+  const transcriber = path.join(root, 'hear.sh')
+  const script = '#!/bin/sh\nwhile read -r file; do echo "heard now"; done\n'
+  fs.writeFileSync(transcriber, script, { mode: 0o755 })
+  const file = path.join(root, 'agent.binding')
+  fs.writeFileSync(file, JSON.stringify(binding), { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = root
+  const lines: Record<string, unknown>[] = []
+  const logs: string[] = []
+  const each = (line: string) => lines.push(JSON.parse(line) as Record<string, unknown>)
+  const listener = listen_hosted(file, transcriber, false, each, undefined, (l) => logs.push(l))
+  const voice = async () => {
+    const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 3)])
+    const voice = { session, type: 'audio/webm', seconds: 2.5, audio: audio.toString('base64') }
+    const body = {
+      voice, kind: 'sketch_notify', include_sketch: false, request_id: Bun.randomUUIDv7(),
+    }
+    const response = await fetch(`${origin}/api/whiteboard/event/voice?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    expect(response.status).toBe(200)
+    return response.json() as Promise<{ id: string }>
+  }
+  const wait = async (id: string) => {
+    for (let i = 0; i < 200 && !lines.some((line) => line.id === id); i += 1) await Bun.sleep(25)
+    return lines.find((line) => line.id === id)
+  }
+  try {
+    fs.rmSync(transcriber)
+    const silent = await voice()
+    expect((await wait(silent.id))?.transcript).toBeUndefined()
+    expect(logs.some((l) => l.includes(transcriber) && l.includes('unavailable'))).toBe(true)
+    fs.writeFileSync(transcriber, script, { mode: 0o755 })
+    const spoken = await voice()
+    expect((await wait(spoken.id))?.transcript).toBe('heard now')
+  } finally {
+    listener.stop()
+    await listener.ended
+    void server.stop(true)
+    registry.close()
+    if (saved === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = saved
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 15_000)

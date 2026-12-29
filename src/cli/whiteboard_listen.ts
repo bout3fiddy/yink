@@ -230,7 +230,8 @@ async function listen(
 
   try {
     const { signal } = controller
-    const result = await listen_until(binding, signal, grant, output.write, hears, sleep)
+    const log = (line: string) => process.stderr.write(`${line}\n`)
+    const result = await listen_until(binding, signal, grant, output.write, hears, sleep, log)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
 
@@ -255,17 +256,43 @@ function listen_until(
   write: WriteLine,
   hears: Hears,
   sleep: HostSleep | null,
+  log?: (line: string) => void,
 ): Promise<StreamResult> {
   // What an ended listener left staged is taken away as the listener takes up its work.
   staged_sweep()
   const idle_ms = env_ms('TLDRAW_SYNC_HEARER_IDLE_MS', hearer_idle_ms_default, 100, 3_600_000)
   const gone_ms = env_ms('TLDRAW_SYNC_DAEMON_GONE_MS', daemon_gone_ms_default, 100, 86_400_000)
-  const open = hears?.stays
-    ? (program: string, owner: Grant) => hearer_staying(program, owner, idle_ms)
-    : hearer_each
-  const hearer = hears === null ? null : open(hears.program, grant)
-  const dial = () => attempt_stream(binding, signal, write, hearer, sleep, !!hears?.stays)
+  const available =
+    hears === null
+      ? null
+      : available_hearer(
+          hears.program,
+          hears.stays
+            ? hearer_staying(hears.program, grant, idle_ms)
+            : hearer_each(hears.program, grant),
+          log,
+        )
+  const dial = () => {
+    available?.check()
+    return attempt_stream(binding, signal, write, available?.hear ?? null, sleep, !!hears?.stays)
+  }
   return listen_retry(signal, dial, undefined, undefined, gone_ms)
+}
+
+function available_hearer(program: string, hearer: Hearer, log?: (line: string) => void) {
+  let usable = transcriber_usable(program)
+  const warn = () => log?.(`transcriber unavailable: ${program}; hearing recordings is off`)
+  if (!usable) warn()
+  const check = () => {
+    const now = transcriber_usable(program)
+    if (now !== usable) {
+      usable = now
+      if (!now) warn()
+    }
+    return usable
+  }
+  const hear: Hearer = (file) => (check() ? hearer(file) : Promise.resolve(null))
+  return { hear, check }
 }
 
 // A listener in the agent host's own process, so an agent runs on one runtime, not two. It
@@ -318,14 +345,8 @@ export function listen_hosted(
     }
 
     const program = transcriber === null ? null : path.resolve(transcriber)
-    const usable = program !== null && transcriber_usable(program)
-
-    if (program !== null && !usable) {
-      log?.(`transcriber unavailable: ${program}; hearing recordings is off`)
-    }
-
-    const hears = usable && program !== null ? { program, stays: true } : null
-    return listen_until(binding, controller.signal, grant, write, hears, sleep)
+    const hears = program === null ? null : { program, stays: true }
+    return listen_until(binding, controller.signal, grant, write, hears, sleep, log)
   }
   const ended = result()
     .finally(() => {
