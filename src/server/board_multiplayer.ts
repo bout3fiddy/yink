@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { time_real, type Time } from '../shared/time'
 import { assert } from '../shared/assert'
-import { member_label_valid } from '../shared/board_member'
+import { member_label_valid, member_valid, type BoardMember } from '../shared/board_member'
 import { board_name_saved } from '../shared/board_session'
 import { script_key } from '../shared/board_script'
 import {
@@ -91,7 +91,7 @@ function draft_valid(value: unknown): value is FrozenDraft {
   assert(guest_drafts_max > 0, 'draft history is bounded')
   if (draft === null || typeof draft !== 'object' ||
       (draft.state !== 'pending' && draft.state !== 'dismissed')) return false
-  const { id, guest_id, guest_name, agent, text, shapes, shape_ids, shape_count } = draft
+  const { id, guest_id, guest_name, agent, target, text, shapes, shape_ids, shape_count } = draft
   const { extracted_texts, bundle_hash, created_at_ms, request_id } = draft
   if (!Array.isArray(shapes) || shapes.length > guest_draft_shapes_max ||
       !Array.isArray(shape_ids) || shape_ids.length !== shapes.length ||
@@ -101,6 +101,8 @@ function draft_valid(value: unknown): value is FrozenDraft {
       !nonempty(id) || !nonempty(guest_id) || !nonempty(guest_name)) return false
   if (agent !== null && !(typeof agent === 'string' &&
       member_label_valid(agent) && plain_words_valid(agent))) return false
+  if (target !== undefined && target !== null && !(typeof target === 'string' &&
+      member_label_valid(target) && plain_words_valid(target))) return false
   if (request_id !== undefined && request_id !== null &&
       !request_id_pattern.test(request_id)) return false
   return Array.isArray(extracted_texts) && extracted_texts.every((line) =>
@@ -185,11 +187,13 @@ const draft_saved = (value: unknown): unknown => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const draft = value as Partial<FrozenDraft>
   const agent = saved_agent(draft.agent)
+  const target = saved_agent(draft.target)
   const guest_name = saved_name(draft.guest_name, 'Guest')
   const text = saved_words(draft.text)
   const saved = {
     ...draft,
     agent,
+    target,
     guest_name,
     text,
     extracted_texts: saved_extracted_texts(draft.extracted_texts),
@@ -339,6 +343,7 @@ export class BoardMultiplayer {
   private spent_asks: readonly SpentAsk[] = []
   private changes_count = 0
   private stale = false
+  private staff: readonly BoardMember[] = []
   private readonly order_epoch: string
 
   constructor(private readonly time: Time = time_real, private readonly disk?: Disk) {
@@ -361,6 +366,19 @@ export class BoardMultiplayer {
   private ready(): void {
     assert(typeof this.stale === 'boolean', 'a stored board is fresh or stale')
     if (this.stale) this.reload()
+  }
+
+  staffed(members: readonly BoardMember[]): void {
+    this.ready()
+    assert(members.every(member_valid), 'a roster lists members')
+    this.staff = members
+    if (members.length !== 1) return
+    const label = members[0]!.label
+    const open = (draft: FrozenDraft) =>
+      draft.state === 'pending' && draft.agent === null && (draft.target ?? null) === null
+    if (!this.drafts.some(open)) return
+    const next = this.drafts.map((draft) => (open(draft) ? { ...draft, target: label } : draft))
+    this.commit(this.messages, next, this.changes_count + 1)
   }
 
   private reload(): void {
@@ -502,11 +520,15 @@ export class BoardMultiplayer {
     if (held !== undefined) return held.bundle_hash === bundle_hash ? held : 'conflict'
     if (spent) return 'spent'
 
+    const target = input.agent === null && this.staff.length === 1
+      ? this.staff[0]!.label
+      : null
     const draft: FrozenDraft = {
       id: randomUUID(),
       guest_id: input.guest_id,
       guest_name: input.guest_name,
       agent: input.agent,
+      ...(target === null ? {} : { target }),
       text,
       shape_ids: frozen_shapes.map((s) => s.id),
       shape_count: frozen_shapes.length,

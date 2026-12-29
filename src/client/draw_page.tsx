@@ -728,10 +728,8 @@ function use_draw_multiplayer(session: string, title: string) {
   const chat_extra = useMemo(() => {
     if (!mp_on) return undefined
     const asking = mp.state.drafts.some((draft) => draft.state === 'pending')
-    return (agents: readonly string[]) =>
-      asking ? (
-        <GuestAsks drafts={mp.state.drafts} agents={agents} onDecide={mp.decide_draft} />
-      ) : null
+    return () =>
+      asking ? <GuestAsks drafts={mp.state.drafts} onDecide={mp.decide_draft} /> : null
   }, [mp_on, mp.state.drafts, mp.decide_draft])
   const people = useMemo(() => {
     if (!mp_on) return undefined

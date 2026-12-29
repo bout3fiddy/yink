@@ -569,6 +569,7 @@ type AcceptedDraftMeta = {
   readonly id: string
   readonly guest_name: string
   readonly agent: string | null
+  readonly target?: string | null
   readonly bundle_hash: string
   readonly shapes: readonly AcceptedShape[]
 }
@@ -601,17 +602,16 @@ function queue_accepted_draft(
   if (!request_text_valid(composed)) {
     return json_error(400, 'invalid_text', 'Shorten the message to fit the agent’s name.')
   }
+  const wanted = draft.agent ?? draft.target ?? (members.length === 1 ? members[0]!.label : null)
   let target: (typeof members)[number] | undefined
-  if (draft.agent !== null) {
-    const named = addressed_to(composed, labels)
-    if (agent === null || named === null || named !== draft.agent) {
+  if (wanted !== null) {
+    const named = draft.agent === null ? null : addressed_to(composed, labels)
+    target = members.find((member) => member.label === wanted)
+    if (target === undefined || (draft.agent !== null && (agent === null || named !== wanted))) {
       return json_error(
         409, 'agent_gone', 'This draft can no longer be sent to the agent it names.',
       )
     }
-    target = members.find((member) => member.label === named)
-  } else if (members.length === 1) {
-    target = members[0]
   }
   const request_id = request_id_v7(now_ms)
   const shared = registry.managed(board.session)

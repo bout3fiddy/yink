@@ -75,6 +75,7 @@ export type GuestDraftView = {
   readonly guest_id: string
   readonly guest_name: string
   readonly agent: string | null
+  readonly target?: string | null
   readonly text: string
   readonly shape_ids: readonly string[]
   readonly shape_count: number

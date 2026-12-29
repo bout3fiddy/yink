@@ -366,7 +366,6 @@ type Decide = (
 // they sent them, seen by no agent until the owner sends them on.
 export function GuestAsks(props: {
   drafts: readonly GuestDraftView[]
-  agents: readonly string[]
   onDecide: Decide
 }) {
   const pending = props.drafts.filter((draft) => draft.state === 'pending')
@@ -376,7 +375,7 @@ export function GuestAsks(props: {
   return (
     <ol className="chat__lane mp-asks" aria-label="Guests asking agents">
       {pending.map((draft) => (
-        <GuestAsk key={draft.id} draft={draft} agents={props.agents} onDecide={props.onDecide} />
+        <GuestAsk key={draft.id} draft={draft} onDecide={props.onDecide} />
       ))}
     </ol>
   )
@@ -384,18 +383,16 @@ export function GuestAsks(props: {
 
 function GuestAsk({
   draft,
-  agents,
   onDecide,
 }: {
   draft: GuestDraftView
-  agents: readonly string[]
   onDecide: Decide
 }) {
   const [editing, editing_set] = useState(false)
   const [text, text_set] = useState(draft.text)
   const [busy, busy_set] = useState(false)
   const [refusal, refusal_set] = useState<string | null>(null)
-  const agent = draft.agent ?? (agents.length === 1 ? agents[0]! : null)
+  const agent = draft.agent ?? draft.target ?? null
   const run = async (action: 'accept' | 'dismiss') => {
     busy_set(true)
     refusal_set(null)

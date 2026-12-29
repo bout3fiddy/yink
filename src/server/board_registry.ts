@@ -1070,6 +1070,7 @@ export class BoardRegistry {
   private reconcile(board: Board) {
     const { session } = board
     board.events.staffed(this.members(session), (member) => this.listening(session, member))
+    board.multiplayer.staffed(this.members(session))
 
     if (!this.reconcile_needed.has(board.session)) return
 

@@ -390,3 +390,34 @@ test('an approved draft for a removed case variant is refused', async () => {
   expect(refused.status).toBe(409)
   expect(lookup.board.events.chat().events).toHaveLength(0)
 })
+
+test('a sole agent ask stays with that agent when another joins', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const birch = registry.change_members(machine_key, id, 'Birch')
+  if (typeof birch === 'string' || birch.member === null) throw new Error('member add failed')
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  const draft = lookup.board.multiplayer.draft_create({
+    guest_id: 'guest-sam',
+    guest_name: 'Sam',
+    agent: null,
+    text: 'Please review this',
+    shapes: [],
+    now_ms: 1,
+  })
+  if (typeof draft === 'string') throw new Error('draft create failed')
+  const cedar = registry.change_members(machine_key, id, 'Cedar')
+  if (typeof cedar === 'string' || cedar.member === null) throw new Error('member add failed')
+  const accepted = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: draft.bundle_hash,
+    action: 'accept',
+  })
+  expect(accepted.status).toBe(200)
+  expect(lookup.board.events.poll(cedar.member)).toEqual([])
+  expect(lookup.board.events.poll(birch.member).map((event) => event.text)).toEqual([
+    'Please review this',
+  ])
+})
