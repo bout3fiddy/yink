@@ -187,10 +187,64 @@ export type Spawned =
   | { ok: true; pid: number; exited: () => boolean }
   | { ok: false }
 
+const log_read_bytes_max = 64 * 1024
+
+function log_path(directory: string): string {
+  return path.join(fs.realpathSync(directory), 'server.log')
+}
+
+function log_open(directory: string): number {
+  private_folder_ensure(directory)
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT |
+    fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  let descriptor: number | null = null
+  try {
+    descriptor = fs.openSync(log_path(directory), flags, 0o600)
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    const plain = stat.isFile() && stat.nlink === 1 && (uid === undefined || stat.uid === uid)
+    if (!plain) throw new Error('server.log is not an ordinary file')
+    fs.ftruncateSync(descriptor, 0)
+    return descriptor
+  } catch (error) {
+    if (descriptor !== null) fs.closeSync(descriptor)
+    throw error
+  }
+}
+
+function log_read(file: string): string | null {
+  let descriptor: number | null = null
+  try {
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+    descriptor = fs.openSync(file, flags)
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    if (!stat.isFile() || stat.nlink !== 1 || (uid !== undefined && stat.uid !== uid)) {
+      return null
+    }
+    const size = Math.min(stat.size, log_read_bytes_max)
+    const bytes = Buffer.allocUnsafe(size)
+    let count = 0
+    while (count < size) {
+      const read = fs.readSync(descriptor, bytes, count, size - count, stat.size - size + count)
+      if (read === 0) break
+      count += read
+    }
+    return bytes.toString('utf8', 0, count)
+  } catch {
+    return null
+  } finally {
+    if (descriptor !== null) fs.closeSync(descriptor)
+  }
+}
 export function server_spawn(port: number, directory: string): Spawned {
   assert(Number.isInteger(port) && port > 0, 'a background board has a definite port')
-  private_folder_ensure(directory)
-  const log = fs.openSync(log_file(directory), 'w')
+  let log: number
+  try {
+    log = log_open(directory)
+  } catch {
+    return { ok: false }
+  }
   const child = spawn(process.execPath, [cli_entry, 'serve', '--port', String(port)], {
     cwd: home_root,
     detached: true,
@@ -212,7 +266,8 @@ export function server_spawn(port: number, directory: string): Spawned {
 
 export function log_tail(directory: string): string {
   try {
-    return fs.readFileSync(log_file(directory), 'utf8').trim().split('\n').slice(-10).join('\n')
+    const text = log_read(log_path(directory)) ?? ''
+    return text.trim().split('\n').slice(-10).join('\n')
   } catch {
     return ''
   }

@@ -76,3 +76,57 @@ test('a refused spawn is a failure result, not an assertion', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('server.log is never written through a link or a replaced parent', async () => {
+  const { log_file, log_tail, server_spawn } = await import('./board_process')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spawn-log-link-'))
+  const saved = process.execPath
+  const data = path.join(root, 'data')
+  const outside = path.join(root, 'outside.txt')
+  try {
+    fs.mkdirSync(data)
+    process.execPath = path.join(root, 'no-such-bun')
+    for (const linked of ['symlink', 'hardlink']) {
+      fs.writeFileSync(outside, 'precious\n')
+      if (linked === 'symlink') fs.symlinkSync(outside, log_file(data))
+      else fs.linkSync(outside, log_file(data))
+      expect(server_spawn(49152, data).ok).toBe(false)
+      expect(fs.readFileSync(outside, 'utf8')).toBe('precious\n')
+      expect(log_tail(data)).toBe('')
+      fs.rmSync(log_file(data))
+    }
+
+    const first = path.join(root, 'first')
+    const second = path.join(root, 'second')
+    fs.mkdirSync(first)
+    fs.mkdirSync(second)
+    const nested = path.join(root, 'nested')
+    fs.symlinkSync(first, nested)
+    const moved = path.join(nested, 'data')
+    expect(server_spawn(49152, moved).ok).toBe(false)
+    fs.rmSync(nested)
+    fs.symlinkSync(second, nested)
+    fs.mkdirSync(path.join(second, 'data'))
+    fs.writeFileSync(outside, 'precious\n')
+    fs.symlinkSync(outside, path.join(second, 'data', 'server.log'))
+    expect(server_spawn(49152, moved).ok).toBe(false)
+    expect(fs.readFileSync(outside, 'utf8')).toBe('precious\n')
+
+    const own = server_spawn(49152, data)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(own.ok).toBe(false)
+    expect(fs.lstatSync(log_file(data)).isFile()).toBe(true)
+    fs.writeFileSync(log_file(data), `${'x'.repeat(70 * 1024)}\nlast reason\n`)
+    expect(log_tail(data).split('\n').at(-1)).toBe('last reason')
+
+    const real = path.join(root, 'real-data')
+    const linked_data = path.join(root, 'linked-data')
+    fs.mkdirSync(real)
+    fs.symlinkSync(real, linked_data)
+    expect(server_spawn(49152, linked_data).ok).toBe(false)
+    expect(fs.lstatSync(log_file(real)).isFile()).toBe(true)
+  } finally {
+    process.execPath = saved
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
