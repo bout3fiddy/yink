@@ -196,9 +196,96 @@ function member_placeholder(used: ReadonlySet<string>): string {
   return candidate
 }
 
-function rosters_saved(input: unknown): unknown {
+type RosterLabel = {
+  members: unknown[]
+  index: number
+  member: BoardMember
+  taken: Set<string>
+}
+
+// A member saved as it was, with a new clean label if cleaning made its own collide with one
+// already kept, or with the Agent the owner answers as. Labels that stay apart are left alone.
+function member_label_minted(
+  member: unknown,
+  used: Set<string>,
+  taken: Set<string>,
+): { kept: unknown; minted: BoardMember | null } {
+  let placeholder: string | null = null
+  const next = (): string => {
+    if (placeholder === null) {
+      placeholder = member_placeholder(used)
+      used.add(placeholder.toLowerCase())
+    }
+    return placeholder
+  }
+  const saved = member_saved(member, next)
+  if (saved === null) return { kept: member, minted: null }
+  let label = saved.label
+  if (taken.has(label)) {
+    if (saved.chat !== undefined) used.add(saved.chat.toLowerCase())
+    label = member_placeholder(used)
+    used.add(label.toLowerCase())
+  }
+  assert(label !== saved.chat, 'a label never is the chat it carries')
+  const kept: BoardMember =
+    saved.chat === undefined ? { id: saved.id, label } : { id: saved.id, label, chat: saved.chat }
+  taken.add(label)
+  used.add(label.toLowerCase())
+  assert(member_valid(kept), 'a saved member is whole')
+  return { kept, minted: label !== saved.label || placeholder !== null ? kept : null }
+}
+
+// A repaired or renamed label may be longer than the one saved: a roster near its byte limit
+// gives the space back by shortening those labels alone, so every saved member stays.
+function labels_shrink(entries: readonly RosterLabel[], excess_bytes: number): number {
+  const signs = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  let excess = excess_bytes
+  for (const entry of entries) {
+    if (excess <= 0) break
+    const before = Buffer.byteLength(JSON.stringify(entry.member))
+    const chat = entry.member.chat
+    const base = entry.member.label
+    assert(base.length >= 1, 'a kept label shows a word')
+    const okay = (one: string): boolean =>
+      member_label_valid(one) && !entry.taken.has(one) && one !== chat
+    for (let length_max = Math.max(1, base.length - excess); length_max < base.length;
+      length_max += 1) {
+      let label: string | null = null
+      for (let length = length_max; length >= 1; length -= 1) {
+        const prefix = base.slice(0, length).trim()
+        if (okay(prefix)) { label = prefix; break }
+      }
+      for (let length = 1; length <= Math.min(length_max, 2) && label === null; length += 1) {
+        for (let value = 0; value < signs.length ** length && label === null; value += 1) {
+          let candidate = ''
+          let rest = value
+          while (candidate.length < length) {
+            candidate += signs[rest % signs.length]
+            rest = Math.floor(rest / signs.length)
+          }
+          if (okay(candidate)) label = candidate
+        }
+      }
+      if (label === null) continue
+      const next: BoardMember =
+        chat === undefined ? { id: entry.member.id, label } : { id: entry.member.id, label, chat }
+      assert(member_valid(next), 'a shortened label is whole')
+      entry.members[entry.index] = next
+      entry.taken.add(label)
+      entry.member = next
+      excess -= before - Buffer.byteLength(JSON.stringify(next))
+      break
+    }
+  }
+  assert(excess > 0 || entries.every((entry) => member_valid(entry.member)), 'shrunk stays whole')
+  return excess
+}
+
+function rosters_saved(input: unknown, owners: ReadonlyMap<string, string>): unknown {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input
   const saved: Record<string, unknown> = {}
+  const minted: RosterLabel[] = []
+  let bytes = 0
   for (const [id, value] of Object.entries(input)) {
     const roster = value as { members?: unknown } | null
     if (!Array.isArray(roster?.members)) { saved[id] = value; continue }
@@ -210,23 +297,22 @@ function rosters_saved(input: unknown): unknown {
       const clean = board_name_saved(label, 64)
       if (clean !== null && clean.length > 0) used.add(clean.toLowerCase())
     }
+    const taken = new Set<string>()
+    if (owners.has(id)) taken.add(initial_member.label)
     const members: unknown[] = []
     for (const member of roster.members) {
-      let placeholder: string | null = null
-      const next = (): string => {
-        if (placeholder === null) {
-          placeholder = member_placeholder(used)
-          used.add(placeholder.toLowerCase())
-        }
-        return placeholder
+      const result = member_label_minted(member, used, taken)
+      if (result.minted !== null) {
+        minted.push({ members, index: members.length, member: result.minted, taken })
       }
-      const kept = member_saved(member, next)
-      if (kept !== null) used.add(kept.label.toLowerCase())
-      members.push(kept ?? member)
+      members.push(result.kept)
     }
+    if (members.length > 0) bytes += Buffer.byteLength(JSON.stringify(members))
     saved[id] = { ...roster, members }
   }
   assert(Object.keys(saved).length === Object.keys(input).length, 'cleaning keeps every roster')
+  assert(Number.isSafeInteger(bytes) && bytes >= 0, 'a roster is measured in bytes')
+  if (bytes > roster_bytes_max) labels_shrink(minted, bytes - roster_bytes_max)
   return saved
 }
 
@@ -2083,7 +2169,8 @@ export function registry_read(bytes: Uint8Array): RegistryState {
 
   if (!managed && json!.rosters !== undefined) throw new StorageError('Unexpected membership data.')
 
-  const rosters = managed ? rosters_read(rosters_saved(json!.rosters), ids, owners) : undefined
+  const saved_rosters = managed ? rosters_saved(json!.rosters, owners) : null
+  const rosters = saved_rosters === null ? undefined : rosters_read(saved_rosters, ids, owners)
   const filing = filed ? filing_read(json!, sessions, kept, nested) : {}
   return { sessions, owners, pending, allocation, generation, terms, rosters, ...filing }
 }

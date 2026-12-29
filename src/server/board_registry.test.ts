@@ -849,3 +849,43 @@ test('names saved by an older release open without signs new names refuse', () =
   expect(chat.messages[0]?.author?.label).toBe('Birch')
   reopened.close()
 })
+
+test('old member names that clean alike still open with every agent', () => {
+  const { env, registry } = fixture()
+  const key = 'a'.repeat(64)
+  const listed = create(registry, 'Listed')
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw Error(linked.kind)
+  const owned = linked.session.id
+  for (const id of [listed, owned]) {
+    const added = registry.change_members(key, id, 'Temp')
+    if (typeof added === 'string' || added.member === null) throw Error('join failed')
+  }
+  registry.close()
+  const members = (labels: readonly string[]) =>
+    labels.map((label, index) => ({
+      id: `m-${(index + 1).toString(16).padStart(16, '0')}-1`,
+      label,
+    }))
+  const decoded = envelope_decode(env.disk.read('sessions.registry')!, 'registry')
+  if (!decoded.ok) throw Error(decoded.reason)
+  const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+  json.rosters[listed] = { version: 1, members: members(['A\u200fB', 'AB', 'AGENT']) }
+  json.rosters[owned] = { version: 1, members: members(['Ag\u200fent', 'AB', 'aB']) }
+  const payload = new TextEncoder().encode(JSON.stringify(json))
+  env.disk.write_atomic('sessions.registry', envelope_encode({ ...decoded.envelope, payload }))
+  let reopened: BoardRegistry | null = null
+  let failure: unknown = null
+  try {
+    reopened = BoardRegistry.open(env)
+  } catch (error) {
+    failure = error
+  }
+  expect(failure).toBe(null)
+  if (reopened === null) return
+  expect(reopened.members(listed).map((one) => one.label)).toEqual(['AB', 'Member', 'AGENT'])
+  expect(reopened.members(owned).map((one) => one.label)).toEqual([
+    'Agent', 'Member', 'AB', 'aB',
+  ])
+  reopened.close()
+})
