@@ -142,3 +142,50 @@ test('a fourth video in another chat keeps a chats waiting video', async () => {
     env.restore()
   }
 })
+
+test('a video left on its way holds the page until it has reached the board', async () => {
+  const { page_held } = await import('./page_hold')
+  const env = browser_install()
+  try {
+    expect(page_held()).toBe(true)
+    for (const request of requests) request.onerror?.()
+    await new Promise((done) => setTimeout(done, 0))
+    expect(page_held()).toBe(false)
+  } finally {
+    env.restore()
+  }
+})
+
+test('a video upload with no direct line holds the page until it has ended', async () => {
+  const { page_held } = await import('./page_hold')
+  const { road_send } = await import('./roads')
+  const sent: Upload[] = []
+  class Upload {
+    upload: { onprogress: null | ((event: unknown) => void) } = { onprogress: null }
+    onload: null | (() => void) = null
+    onerror: null | (() => void) = null
+    onabort: null | (() => void) = null
+    open() {}
+    setRequestHeader() {}
+    send() { sent.push(this) }
+    abort() { this.onabort?.() }
+  }
+  const before = globalThis.XMLHttpRequest
+  Object.assign(globalThis, { XMLHttpRequest: Upload })
+  const video = new Blob(['video'], { type: 'video/mp4' })
+  try {
+    const alone = road_send('/api/video', {}, video, () => undefined, null)
+    expect(page_held()).toBe(true)
+    const twin = road_send('/api/video', {}, video, () => undefined, null)
+    expect(page_held()).toBe(true)
+    sent[0]!.onerror?.()
+    await alone.done.catch(() => undefined)
+    expect(page_held()).toBe(true)
+    sent[1]!.onload?.()
+    await twin.done
+    expect(page_held()).toBe(false)
+  } finally {
+    if (before) globalThis.XMLHttpRequest = before
+    else Reflect.deleteProperty(globalThis, 'XMLHttpRequest')
+  }
+})

@@ -758,3 +758,40 @@ test('a video on its way follows the board into its first chat without words', a
     win.close()
   }
 })
+
+test('a video left on its way holds the page until it is let go', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { Window } = await import('happy-dom')
+  const { page_held } = await import('./page_hold')
+  const { use_film } = await import('./chat_film')
+  const win = new Window({ url: 'https://example/' })
+  const values: Record<string, unknown> = {
+    window: win, document: win.document, navigator: win.navigator,
+    HTMLElement: win.HTMLElement, Element: win.Element, IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  const saved = Object.entries(values).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  let drop: (() => void) | null = null
+  function Host() {
+    drop = use_film(session, moss.id, () => true, () => {}, () => {}).drop
+    return null
+  }
+  const root = createRoot(win.document.createElement('DIV') as unknown as Element)
+  try {
+    expect(page_held()).toBe(true)
+    await act(async () => root.render(createElement(Host)))
+    await act(async () => drop!())
+    expect(page_held()).toBe(false)
+  } finally {
+    await act(async () => root.unmount())
+    for (const [key, prior] of [...saved].reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    win.close()
+  }
+})

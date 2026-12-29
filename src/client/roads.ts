@@ -240,7 +240,9 @@ export function road_send(
   assert(path.startsWith('/api/'), 'only the board is sent to')
 
   if (road === null || road.now.at === 'off') {
-    return sent_plainly(path, headers, body, progress)
+    const sent = sent_plainly(path, headers, body, progress)
+    const release = page_holds(() => true)
+    return { done: sent.done.finally(release), abort: () => { release(); sent.abort() } }
   }
 
   const gone = new AbortController()
