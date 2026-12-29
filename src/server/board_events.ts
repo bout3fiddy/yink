@@ -238,9 +238,10 @@ function words_kept(told: string | undefined, ending: boolean): Partial<BoardEve
   if (told === undefined) return {}
 
   const { title, body } = ending ? answer_titled(told) : { title: null, body: told }
+  const kept = request_text_clean(body)
   assert(body.length <= told.length, 'a title only takes words away')
   assert(title === null || (ending && title_valid(title)), 'only an ending is titled')
-  return title === null ? { message: body } : { message: body, title }
+  return title === null ? { message: kept } : { message: kept, title }
 }
 
 // Whether a request may move from one state to another: never back, nor out of an end.
@@ -1202,6 +1203,7 @@ export class BoardEvents {
 
     if (!prior || lane(prior) !== (member ?? 'initial')) return 'missing'
 
+    const text = message === undefined ? undefined : request_text_clean(message)
     const turn = answered?.turn
     if (turn && !this.turn_allowed(prior, state, turn, answered?.rebind)) return 'transition'
     const joined = turn !== undefined && !terminal(prior.state) && prior.turn?.id !== turn.id
@@ -1233,7 +1235,7 @@ export class BoardEvents {
     const told = message ?? (prior.state === state ? prior.message : undefined)
     const written = state === 'working' ? (draft ?? prior.draft) : undefined
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
-    const steps = steps_after(prior, restated ? message : undefined, answered?.now_ms)
+    const steps = steps_after(prior, restated ? text : undefined, answered?.now_ms)
     const spoken = progress(ending, written, spoke ? said : undefined, answered?.now_ms)
     const words = said_words(words_kept(told, ending), said_before, spoken)
     const updated: BoardEvent = {
@@ -1805,6 +1807,55 @@ function event_fields_saved(cleaned: BoardEvent, event: BoardEvent): void {
   )
 }
 
+function event_words_cleaned(cleaned: BoardEvent, event: BoardEvent): void {
+  if (typeof event.message === 'string') {
+    const message = request_text_clean(event.message)
+    if (message !== event.message) {
+      cleaned.message = message.trim() === '' ? '(hidden text removed)' : message
+    }
+  }
+
+  if (typeof event.draft === 'string') {
+    const draft = request_text_clean(event.draft)
+    if (draft !== event.draft) {
+      if (draft.trim() === '') delete cleaned.draft
+      else cleaned.draft = draft
+    }
+  }
+
+  const steps_kept = (value: unknown): readonly WorkStep[] | undefined => {
+    if (!Array.isArray(value)) return value as readonly WorkStep[] | undefined
+    const whole = value.every(
+      (step) =>
+        step !== null && typeof step === 'object' && typeof (step as WorkStep).text === 'string',
+    )
+    if (!whole) return value as readonly WorkStep[]
+    const steps = value.map((step) => {
+      const text = (step as WorkStep).text
+      const clean = request_text_clean(text)
+      return clean === text ? step : { ...step, text: clean }
+    })
+    if (steps.every((step, index) => step === (value as readonly WorkStep[])[index])) {
+      return value as readonly WorkStep[]
+    }
+    return steps.every((step) => (step as WorkStep).text.trim() !== '')
+      ? (steps as readonly WorkStep[])
+      : undefined
+  }
+
+  if (event.said !== undefined) {
+    const said = steps_kept(event.said)
+    if (said === undefined) delete cleaned.said
+    else cleaned.said = said
+  }
+
+  if (event.steps !== undefined) {
+    const steps = steps_kept(event.steps)
+    if (steps === undefined) delete cleaned.steps
+    else cleaned.steps = steps
+  }
+}
+
 function event_stored_clean(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
 
@@ -1836,6 +1887,8 @@ function event_stored_clean(value: unknown): unknown {
       else cleaned.takes_heard = heard
     }
   }
+
+  event_words_cleaned(cleaned, event)
 
   if (
     cleaned.takes_heard === undefined &&
@@ -1943,11 +1996,16 @@ function event_names_clean(event: BoardEvent): BoardEvent {
 function message_stored_clean(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const message = value as StoredMessage
-  if (message.author === undefined) return value
-  const author = member_kept(message.author)
-  assert(author === null || author.id === message.author.id, 'cleaning keeps the author id')
-  if (author) return { ...message, author }
-  const { author: _, ...rest } = message
+  const text = typeof message.text === 'string' ? request_text_clean(message.text) : message.text
+  const kept: StoredMessage =
+    text === message.text
+      ? message
+      : { ...message, text: text.trim() === '' ? '(hidden text removed)' : text }
+  if (kept.author === undefined) return kept
+  const author = member_kept(kept.author)
+  assert(author === null || author.id === kept.author.id, 'cleaning keeps the author id')
+  if (author) return { ...kept, author }
+  const { author: _, ...rest } = kept
   return rest
 }
 

@@ -17,6 +17,7 @@
 import { model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_name_saved } from '../shared/board_session'
+import { title_saved } from '../shared/agent_marks'
 import { stream_entries_max } from '../shared/board_stream'
 import type { RunOutcome } from '../shared/run_outcome'
 import { request_id_pattern, request_text_clean, stopped_message } from '../shared/whiteboard'
@@ -77,11 +78,38 @@ function saved_label(value: unknown): string | null {
   return saved === null || saved.length === 0 ? null : saved
 }
 
+function outcome_saved(outcome: Record<string, unknown>): Record<string, unknown> {
+  const cleaned = { ...outcome }
+  if (typeof outcome.output === 'string') cleaned.output = request_text_clean(outcome.output)
+  if (typeof outcome.title === 'string') cleaned.title = title_saved(outcome.title)
+  const steps = outcome.steps
+  if (
+    Array.isArray(steps) &&
+    steps.every(
+      (step) =>
+        step !== null && typeof step === 'object' && typeof (step as { text?: unknown }).text ===
+        'string',
+    )
+  ) {
+    const kept = steps.map((step) => {
+      const text = (step as { text: string }).text
+      const clean = request_text_clean(text)
+      return clean === text ? step : { ...step, text: clean }
+    })
+    cleaned.steps = kept.every((step) => (step as { text: string }).text.trim() !== '') ? kept : []
+  }
+  return cleaned
+}
+
 function run_stored_clean(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
 
   const run = value as Partial<Run>
   const cleaned: Record<string, unknown> = { ...run }
+  const outcome = run.outcome as Record<string, unknown> | null | undefined
+  if (outcome !== null && outcome !== undefined && typeof outcome === 'object') {
+    cleaned.outcome = outcome_saved(outcome)
+  }
   const by = run.by as { kind?: unknown; name?: unknown } | null | undefined
   if (by !== null && typeof by === 'object' && !Array.isArray(by) && by.kind === 'agent') {
     cleaned.by = { kind: 'agent', name: saved_label(by.name) ?? 'Hidden name removed.' }

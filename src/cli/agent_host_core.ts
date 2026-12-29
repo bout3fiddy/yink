@@ -19,6 +19,7 @@ import {
   message_length_max,
   reply_text_valid,
   reply_size_bytes_max,
+  request_text_clean,
   type WorkflowMark,
 } from '../shared/whiteboard'
 
@@ -1304,10 +1305,9 @@ export function step_text(tool: string, input: Record<string, unknown>): string 
 
 // The answer as the board takes it: no control characters, and at most its length.
 export function answer_text(words: string, failed: boolean): string {
-  const clean = words
-    .replace(/\r\n?/gu, '\n')
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '')
-    .trim()
+  const clean = request_text_clean(
+    words.replace(/\r\n?/gu, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, ''),
+  ).trim()
   const said = clean === '' ? (failed ? 'Stopped without an answer.' : 'Done.') : clean
   // Through bytes and back, so half a character pair never stays in it.
   const bytes = Buffer.from(said, 'utf8')

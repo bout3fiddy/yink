@@ -100,3 +100,20 @@ test('saved agent words from an older build open without hidden marks', async ()
     done_means: 'Finished whole.',
   })
 })
+
+test('an answer or a said word refuses hidden bidi and tag marks', async () => {
+  const { reply_text_valid, work_said_valid, work_steps_valid } = await import('./whiteboard')
+  const hidden = ['\u061c', '\u202e', '\u202a', '\u2066', '\u{e0041}']
+  for (const mark of hidden) {
+    expect(reply_text_valid(`Done${mark} the board`)).toBe(false)
+    expect(reply_text_valid(`Done\u202e${mark}`)).toBe(false)
+    expect(work_said_valid([{ at_ms: 0, text: `Step${mark} along` }])).toBe(false)
+    expect(work_steps_valid([{ at_ms: 0, text: `Step${mark} along` }])).toBe(false)
+  }
+  expect(reply_text_valid('Done. The board is clean.')).toBe(true)
+  expect(reply_text_valid('👩\u200d💻 Done')).toBe(true)
+  expect(reply_text_valid('Done\n\nFinished.')).toBe(true)
+  expect(reply_text_valid('   ')).toBe(false)
+  expect(work_said_valid([{ at_ms: 0, text: 'Step along' }])).toBe(true)
+  expect(work_steps_valid([{ at_ms: 0, text: 'Step along' }])).toBe(true)
+})

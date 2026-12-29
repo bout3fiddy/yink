@@ -219,6 +219,8 @@ export const request_text_valid = (value: unknown): value is string =>
   !text_controls.test(value) &&
   !unshown.test(value)
 
+// What turns or hides the words shown: a question carrying it is not shown as it runs (#168).
+const unshown = /[\p{Bidi_Control}\u{e0000}-\u{e007f}]/u
 // The agent's answer: the same characters a note may use, at most 16 KiB of UTF-8, which
 // is longer than a note may be.
 export const reply_size_bytes_max = 16 * 1024
@@ -226,6 +228,7 @@ export const reply_text_valid = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length <= reply_size_bytes_max &&
   !text_controls.test(value) &&
+  !unshown.test(value) &&
   value.trim().length > 0 &&
   new TextEncoder().encode(value).length <= reply_size_bytes_max
 
@@ -279,8 +282,6 @@ export const recovery_question = {
   choices: ['Leave it', 'Run again'],
 }
 
-// What turns or hides the words shown: a question carrying it is not shown as it runs (#168).
-const unshown = /[\p{Bidi_Control}\u{e0000}-\u{e007f}]/u
 const words_short = (value: unknown, max: number) =>
   typeof value === 'string' &&
   value.trim() !== '' &&
@@ -350,6 +351,7 @@ export function work_steps_valid(value: unknown): value is readonly WorkStep[] {
       Number.isSafeInteger(step.at_ms) &&
       step.at_ms! >= (index === 0 ? 0 : (value[index - 1] as WorkStep).at_ms) &&
       typeof step.text === 'string' &&
+      !unshown.test(step.text) &&
       step.text.length > 0 &&
       step.text.length <= message_length_max,
   )
