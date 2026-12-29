@@ -694,10 +694,10 @@ export class HostCore {
     return this.kept.some((one) => one.answer !== undefined)
   }
 
-  // Recovery or an unacknowledged answer holds the host open: it cannot sleep or retire while
-  // it still owes the board work or an answer.
+  // Recovery, kept work or an unacknowledged answer holds the host open: it cannot sleep or
+  // retire while it still owes the board work or an answer.
   idle(): boolean {
-    return !this.busy() && this.recovering.size === 0 && !this.owes()
+    return !this.busy() && this.recovering.size === 0 && this.kept.length === 0
   }
 
   // The supervisor replaced a silent engine. The listener stays up, so there may be no
@@ -1020,6 +1020,14 @@ export class HostCore {
     if (this.held_all().includes(id) || !this.kept.some((one) => one.id === id)) return
 
     this.finish(id)
+  }
+
+  // A complete chat read names every request the board still holds. Kept work for a request no
+  // longer there ended and was retired while this host slept, so it is not owed.
+  settled_absent(present: ReadonlySet<string>): void {
+    for (const one of [...this.kept]) {
+      if (!present.has(one.id) && !this.held_all().includes(one.id)) this.finish(one.id)
+    }
   }
 
   private answered(

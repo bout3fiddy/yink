@@ -789,7 +789,7 @@ class AgentHost {
     void chat_watch(
       this.place,
       () => this.ending,
-      (items) => this.chat_seen(items),
+      (items, complete) => this.chat_seen(items, complete),
     )
     return new Promise<number>(() => {})
   }
@@ -1911,7 +1911,7 @@ class AgentHost {
   }
 
   // The board's chat says when the person stops a request or answers a question.
-  private chat_seen(items: readonly ChatSeen[]) {
+  private chat_seen(items: readonly ChatSeen[], complete: boolean) {
     if (this.ending) return
     for (const item of items) {
       if (item.state === 'updated' || item.state === 'failed') {
@@ -1937,6 +1937,7 @@ class AgentHost {
       this.questions.delete(question.key)
       this.question_answered(question.key, question.choices[question.chosen] === pending.yes)
     }
+    if (complete) this.core.settled_absent(new Set(items.map((item) => item.id)))
     this.run_end()
     this.leave_if_done()
   }
@@ -2365,7 +2366,7 @@ type ChatSeen = {
 async function chat_watch(
   place: Place,
   ended: () => boolean,
-  seen: (items: readonly ChatSeen[]) => void,
+  seen: (items: readonly ChatSeen[], complete: boolean) => void,
 ) {
   type ChatRead = { phase: 'lookup' } | { phase: 'waiting'; since: number }
   let read: ChatRead = { phase: 'lookup' }
@@ -2396,7 +2397,7 @@ async function chat_watch(
       if (Array.isArray(body.items) || Array.isArray(body.asked)) {
         const items = Array.isArray(body.items) ? body.items : []
         const asked = Array.isArray(body.asked) ? body.asked : []
-        seen([...items, ...asked])
+        seen([...items, ...asked], Array.isArray(body.items))
       }
     } catch {
       read = { phase: 'lookup' }

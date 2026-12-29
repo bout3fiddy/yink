@@ -1134,3 +1134,52 @@ test('a restart and a person’s yes do not renew the unasked cut budget', async
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('persisted work with no answer keeps the host open until the board settles it', () => {
+  const kept = [{ id: id(1) }]
+  const store = {
+    read: () => kept,
+    write: (next: readonly { id: string }[]) => {
+      kept.splice(0, kept.length, ...next)
+    },
+  }
+  let count = 0
+  const core = new HostCore(
+    () => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`,
+    undefined, undefined, store,
+  )
+  expect(core.idle()).toBe(false)
+  expect(core.request({ id: id(1), state: 'working', text: 'Run the tests' })).toEqual([
+    { kind: 'recall', id: id(1) },
+  ])
+  const [asked] = core.recalled(id(1), null)
+  expect(asked).toMatchObject({ kind: 'unsure', id: id(1) })
+  const key = (asked as { key: string }).key
+  const [allowed] = core.answer(key, true)
+  expect(allowed!.kind).toBe('write')
+  expect(core.idle()).toBe(false)
+  core.claude(replay(JSON.parse((allowed as { line: string }).line).uuid))
+  const answer = core.claude(result('All 12 pass.'))[0] as Extract<HostAction, { kind: 'ack' }>
+  expect(core.idle()).toBe(false)
+  core.heard(answer, 200)
+  expect(core.idle()).toBe(true)
+})
+
+test('kept work the board no longer holds does not keep the host open', () => {
+  const kept = [{ id: id(1) }]
+  const store = {
+    read: () => kept,
+    write: (next: readonly { id: string }[]) => {
+      kept.splice(0, kept.length, ...next)
+    },
+  }
+  let count = 0
+  const core = new HostCore(
+    () => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`,
+    undefined, undefined, store,
+  )
+  expect(core.idle()).toBe(false)
+  core.settled_absent(new Set([id(2)]))
+  expect(core.idle()).toBe(true)
+  expect(kept).toEqual([])
+})
