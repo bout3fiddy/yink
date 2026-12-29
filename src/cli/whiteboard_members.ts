@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { AssertionError } from '../shared/assert'
 import { member_id_valid, member_label_valid, member_valid } from '../shared/board_member'
 import { credential_pattern, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { generation_headers } from '../shared/generation'
@@ -129,7 +130,18 @@ function membership_receipt(
     return failure('invalid_response', 'Unexpected membership receipt.', inspect)
   }
 
-  binding_install(out, { session, owner, token, ...(generation && { generation }) })
+  try {
+    binding_install(out, { session, owner, token, ...(generation && { generation }) })
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    return failure(
+      'binding_install_failed',
+      `Member created on ${session}, but its binding file could not be written.`,
+      inspect,
+    )
+  }
+
   return success('joined', `Joined ${session} as ${label}.`, session, {
     session,
     member: owner,

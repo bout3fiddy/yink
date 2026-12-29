@@ -374,3 +374,74 @@ test('a picture kept before its reply is lost says the save may be on the board'
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('a link or member the board saved is reported when its binding write fails', async () => {
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const base = temp_dir('link-member-binding-fail-')
+  const data = path.join(base, 'data')
+  const link_dir = path.join(base, 'links')
+  const link_out = path.join(link_dir, 'linked.binding')
+  const member_dir = path.join(base, 'members')
+  const member_out = path.join(member_dir, 'joined.binding')
+  const token = 'a'.repeat(64)
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session: null,
+        native_only: true, protocol: whiteboard_protocol,
+        draw_url: `http://localhost:${port}/s/${session}`,
+        stage_url: `http://localhost:${port}/`,
+        stage_connected: true,
+      }))
+      return
+    }
+    req.resume()
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json')
+      if (url.pathname === '/api/whiteboard/link') {
+        fs.rmSync(link_dir, { recursive: true, force: true })
+        fs.writeFileSync(link_dir, 'not a folder')
+        res.end(JSON.stringify({
+          protocol: whiteboard_protocol, session, owner: 'linkOwner', token, native: true,
+        }))
+        return
+      }
+      if (url.pathname === '/api/whiteboard/members') {
+        fs.rmSync(member_dir, { recursive: true, force: true })
+        fs.writeFileSync(member_dir, 'not a folder')
+        res.end(JSON.stringify({ session, owner: 'm-0123456789abcdef-1', token }))
+        return
+      }
+      res.statusCode = 404
+      res.end('{}')
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    fs.mkdirSync(link_dir, { recursive: true, mode: 0o700 })
+    fs.mkdirSync(member_dir, { recursive: true, mode: 0o700 })
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(path.join(data, 'whiteboard.key'), token, { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    const linked = await whiteboard('whiteboard-link', opts({
+      owner: 'linkOwner', out: link_out, protocol: String(whiteboard_protocol),
+    }))
+    expect(linked).toMatchObject({ kind: 'failure', code: 'binding_install_failed' })
+    expect(JSON.stringify(linked)).toMatch(new RegExp(`${session}.*session-list`))
+
+    const joined = await whiteboard('whiteboard-join', opts({
+      session, label: 'Reed', member: 'm-0123456789abcdef-1', out: member_out,
+      protocol: whiteboard_protocol,
+    }))
+    expect(joined).toMatchObject({ kind: 'failure', code: 'binding_install_failed' })
+    expect(JSON.stringify(joined)).toMatch(new RegExp(`${session}.*whiteboard-members`))
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

@@ -679,7 +679,19 @@ async function linked_binding(
   if (response.body.generation !== generation) return invalid_reply()
 
   const binding = { owner, session, token, ...(generation ? { generation } : {}) }
-  binding_install(out, binding)
+
+  try {
+    binding_install(out, binding)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    return failure(
+      'binding_install_failed',
+      `Link saved for ${session}, but its binding file could not be written.`,
+      { action: 'ask_human', message: 'Check session-list before repeating whiteboard-link.' },
+    )
+  }
+
   return binding
 }
 
