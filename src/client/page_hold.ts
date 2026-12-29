@@ -298,6 +298,12 @@ export function strokes_write(
   kept_write(name, stored_text(rows, top), store)
 }
 export function strokes_dropped(session: string): void { kept.delete(session) }
+export function strokes_return(session: string, pending: Pending): void {
+  if (pending_none(pending)) return
+  const rows = kept.get(session) ?? new Map<Holder, Pending>()
+  rows.set({ released: true }, pending)
+  kept.set(session, rows)
+}
 export function pending_from_json(value: unknown): Pending | null {
   if (value === null || typeof value !== 'object') return null
   const first = pending_fields(value)

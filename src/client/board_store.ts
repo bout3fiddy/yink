@@ -34,8 +34,8 @@ import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
 import { page_generation } from './page_generation'
 import {
-  strokes_dismiss, strokes_hold, strokes_restore, strokes_take_kept, strokes_write,
-  type Pending,
+  strokes_dismiss, strokes_hold, strokes_restore, strokes_return, strokes_take_kept,
+  strokes_write, type Pending,
 } from './page_hold'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -201,6 +201,7 @@ function board_uri(role: Role, session: string, renders: boolean) {
 // One board session's room. The sync library adds its own `sessionId` for this connection.
 type Saved = {
   key: string; name: string; pending: Pending | null; text: string | null; primed: boolean
+  applied: boolean
 }
 type SaveRef = { current: Saved | null }
 
@@ -208,9 +209,13 @@ function take_saved(held: SaveRef, screen: 'draw' | 'guest', session: string): S
   const key = screen === 'draw' ? session : `guest:${session}`
   const prior = held.current
   if (prior?.key === key) return prior
+  if (prior !== null && prior.pending !== null && !prior.applied) {
+    strokes_return(prior.key, prior.pending)
+  }
   const taken = strokes_take_kept(key)
   const saved = {
     key, name: `strokes.${key}`, pending: taken.pending, text: taken.text, primed: false,
+    applied: false,
   }
   held.current = saved
   return saved
@@ -331,6 +336,13 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
     if (!store) return undefined
     return store_watched(store, socket.current, take_saved(saved, screen, session))
   }, [store, session, screen])
+  useEffect(() => {
+    return () => {
+      const held = saved.current
+      if (held === null || held.pending === null || held.applied) return
+      strokes_return(held.key, held.pending)
+    }
+  }, [])
   return board
 }
 
@@ -372,6 +384,7 @@ function store_watched(store: TLStore, socket: StagedSocket | null, saved: Saved
   socket?.watch((id) => store.has(id as TLRecord['id']))
   strokes_dismiss(saved.name, saved.pending)
   if (saved.pending !== null && !saved.primed) put_pending(store, saved.pending)
+  saved.applied = true
   return strokes_hold(saved.key, (run) => store.listen(run),
     (p, owner) => save_pending(saved, p, owner))
 }

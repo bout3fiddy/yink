@@ -103,3 +103,74 @@ test('a kept row without an owner survives another tab saving', async () => {
   expect(ids(page_hold.pending_from_json(JSON.parse(text!)))).toEqual([old.id, own.id])
   expect(ids(page_hold.strokes_take(session, () => local))).toEqual([old.id, own.id])
 })
+
+test('a stroke kept only in memory returns after a visit that never syncs', async () => {
+  const React = await import('react'), { createRoot } = await import('react-dom/client')
+  const h = await import('happy-dom')
+  const page_hold = await import('./page_hold')
+  const { use_board_store } = await import('./board_store')
+  const board = '0123456789abcdef'
+  const name = `strokes.${board}`
+  const late = { id: 'shape:late', typeName: 'shape', x: 1 }
+  const client = {
+    speculativeChanges: { added: { [late.id]: late }, updated: {}, removed: {} },
+    pendingPushRequests: [], unsentChanges: {},
+  }
+  const win = new h.Window({ url: 'http://192.168.1.9:8080/' })
+  Object.defineProperty(win, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('full')
+      },
+      removeItem: () => {
+        throw new Error('full')
+      },
+    },
+  })
+  class Never extends EventTarget {
+    readyState = 0
+    onopen?: (event: Event) => void
+    onmessage?: (event: MessageEvent) => void
+    constructor(readonly url: string) {
+      super()
+    }
+    send(): void {}
+    close(): void {
+      this.readyState = 3
+    }
+  }
+  const keys = ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT', 'WebSocket',
+    'requestAnimationFrame', 'cancelAnimationFrame', 'tlsync'] as const
+  const prior = keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  Object.assign(globalThis, {
+    window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true, WebSocket: Never,
+    requestAnimationFrame: setTimeout, cancelAnimationFrame: clearTimeout, tlsync: client,
+  })
+  let root: ReturnType<typeof createRoot> | null = null
+  const tick = (ms: number) => React.act(async () => new Promise((done) => setTimeout(done, ms)))
+  try {
+    const leave = page_hold.strokes_hold(board, undefined,
+      (pending, owner) => page_hold.strokes_write(name, pending, undefined, owner))
+    leave()
+    expect(page_hold.strokes_held(board).map((row) => row.id)).toEqual([late.id])
+    const Harness = () => {
+      use_board_store('draw', board)
+      return null
+    }
+    root = createRoot(win.document.createElement('div') as unknown as Element)
+    await React.act(async () => root!.render(React.createElement(Harness)))
+    await tick(4)
+    expect(page_hold.strokes_held(board)).toEqual([])
+    await React.act(async () => root!.unmount())
+    root = null
+    expect(page_hold.strokes_take(board)?.added.map((row) => row.id)).toEqual([late.id])
+  } finally {
+    await React.act(async () => root?.unmount())
+    page_hold.strokes_dropped(board)
+    for (const [key, was] of [...prior].reverse())
+      if (was) Object.defineProperty(globalThis, key, was)
+      else Reflect.deleteProperty(globalThis, key)
+  }
+})
