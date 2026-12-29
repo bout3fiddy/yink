@@ -627,7 +627,7 @@ function size_of(shape: SceneRecord): Box | null {
 
   if (shape.type === 'line') {
     const points = typeof props.points === 'object' && props.points !== null ? props.points : {}
-    return points_box(Object.values(points), scale, scale)
+    return points_box(Object.values(points), 1, 1)
   }
 
   if (shape.type === 'draw' || shape.type === 'highlight') {
@@ -636,8 +636,8 @@ function size_of(shape: SceneRecord): Box | null {
     return points_box(points, number(props.scaleX, 1), number(props.scaleY, 1))
   }
 
-  const w = number(props.w) * (shape.type === 'geo' ? scale : 1)
-  const h = (number(props.h) + number(props.growY)) * (shape.type === 'geo' ? scale : 1)
+  const w = number(props.w)
+  const h = number(props.h) + number(props.growY)
   return { x: 0, y: 0, w, h }
 }
 

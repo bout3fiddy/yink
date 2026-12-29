@@ -230,7 +230,8 @@ export class Drawing {
       const shape = this.records.get(id)
       if (!shape || shape.typeName !== 'shape') return []
       const bounds = this.bounds_of(shape, children)
-      const [w, h] = [Math.round(bounds.w), Math.round(bounds.h)]
+      const size = this.own_size(shape, children)
+      const [w, h] = [Math.round(size.w), Math.round(size.h)]
       const links = shape.type === 'arrow'
         ? bindings
             .filter((b) => b.fromId === id && sketch.roles.has(String(b.toId)))
@@ -287,6 +288,16 @@ export class Drawing {
       roles: new Map([...sketch.roles, ...gathered]),
       named: [...sketch.roles.keys()],
     }
+  }
+
+  own_size(shape: Json, children: ReadonlyMap<string, Json[]>) {
+    const by_id = this.records as Map<string, ContextRecord>
+    const boxed = shape.type === 'group'
+      ? null
+      : box_of({ ...(shape as ContextRecord), rotation: 0 }, by_id)
+    if (boxed !== null) return { w: boxed.w, h: boxed.h }
+    const ext = extent_of(shape, children, { x: 0, y: 0 }, 0)
+    return { w: ext.right - ext.left, h: ext.bottom - ext.top }
   }
 
   bounds_of(shape: Json, children: ReadonlyMap<string, Json[]>) {

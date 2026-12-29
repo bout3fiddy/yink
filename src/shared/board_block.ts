@@ -307,10 +307,13 @@ function extent_join(a: Extent, b: Extent): Extent {
 export function shape_extent(shape: Json, origin: { x: number; y: number }): Extent {
   const props = (shape.props !== null && typeof shape.props === 'object' ? shape.props : {}) as Json
   const scale = number_of(props.scale, 1)
+  const scaled = shape.type === 'draw' || shape.type === 'highlight'
+  const point_x = scaled ? number_of(props.scaleX, 1) : shape.type === 'text' ? scale : 1
+  const point_y = scaled ? number_of(props.scaleY, 1) : shape.type === 'text' ? scale : 1
   assert(Number.isFinite(origin.x) && Number.isFinite(origin.y), 'a corner is a place')
-  const points = shape_points(props).map((p) => ({ x: p.x * scale, y: p.y * scale }))
+  const points = shape_points(props).map((p) => ({ x: p.x * point_x, y: p.y * point_y }))
   let w = number_of(props.w, 0)
-  let h = number_of(props.h, 0)
+  let h = number_of(props.h, 0) + (shape.type === 'geo' ? number_of(props.growY, 0) : 0)
 
   if (shape.type === 'text') {
     const paragraphs = (props.richText as { content?: unknown } | undefined)?.content

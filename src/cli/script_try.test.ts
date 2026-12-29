@@ -721,3 +721,23 @@ test('only gathered marks are omitted past the outline point budget', async () =
     expect.objectContaining({ kind: 'label', id: area.id, text: area.id }),
   )
 })
+
+test('a living sketch role reports its own size when rotated', async () => {
+  const pad = shape('shape:pad', 100, { name: 'pad' }, {
+    rotation: Math.PI / 2,
+    props: { geo: 'rectangle', w: 200, h: 120, growY: 30, scale: 0.5 },
+  })
+  const source = `board.on('scene', (shapes) => board.label(shapes[0].id, ` +
+    `shapes[0].w + 'x' + shapes[0].h + ' ' + Math.round(shapes[0].bounds.w) + 'x' + ` +
+    `Math.round(shapes[0].bounds.h)))`
+  const sketch = {
+    source, action: 'Play', roles: new Map([[pad.id, 'Pad']]),
+    controls: new Set(['Pad']), starts: new Set<string>(), writable: new Set<string>(),
+    gather: new Map<string, string>(),
+  }
+  const tried = await script_try(drawing_of([page, pad]), source, [], 0.2, sketch)
+  expect(tried.errors).toEqual([])
+  expect(tried.calls).toContainEqual(
+    expect.objectContaining({ kind: 'label', id: pad.id, text: '200x150 150x200' }),
+  )
+})
