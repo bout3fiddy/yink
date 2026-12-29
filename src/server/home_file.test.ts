@@ -1498,3 +1498,32 @@ test('a cut-short ways_open.json on first import is refused', async () => {
     opened.close()
   }
 })
+
+test('a damaged ways mirror with an unreadable entry keeps the owed ports', async () => {
+  const { HomeFile, home_ports_max } = await load_home_file()
+  const seeded = HomeFile.open(data_dir)
+  seeded.port_owe(sample_way(50_000), 1_000)
+  seeded.port_owe(sample_way(50_001), 2_000)
+  const owed = seeded.ports_list()
+  seeded.close()
+
+  const file = path.join(data_dir, ways_file)
+  const entries = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>[]
+  const damaged = [
+    JSON.stringify([entries[0], { ...entries[1], port: 0 }]),
+    JSON.stringify(Array.from({ length: home_ports_max + 1 }, (_, i) => entries[i % 2])),
+  ]
+  for (const text of damaged) {
+    fs.writeFileSync(file, text)
+    const reopened = HomeFile.open(data_dir)
+    try {
+      expect(reopened.ports_list()).toEqual(owed)
+      const mirrored = ways_read(fs.readFileSync(file, 'utf8'), home_ports_max)
+      expect(mirrored.map((way) => [way.port, way.since_ms])).toEqual([
+        [50_000, 1_000], [50_001, 2_000],
+      ])
+    } finally {
+      reopened.close()
+    }
+  }
+})

@@ -61,6 +61,16 @@ const ways_cut_short = (bytes: Uint8Array | null): boolean => {
   }
 }
 
+const ways_damaged = (bytes: Uint8Array | null, limit: number): boolean => {
+  if (bytes === null) return true
+  try {
+    const list: unknown = JSON.parse(text(bytes))
+    return !Array.isArray(list) || list.length > limit || !list.every(way_ok)
+  } catch {
+    return true
+  }
+}
+
 const profile_refused = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
 
 export function profile_decode(bytes: Uint8Array | null): string | null {
@@ -256,7 +266,8 @@ export class HomeFile {
       const bytes = mirror_read(directory, name)
       const stamp = stamp_of(bytes)
       if (stamp === stamps.get(name)) continue
-      if (name === 'ways_open.json' && ways_cut_short(bytes)) {
+      if (name === 'ways_open.json' &&
+          (ways_cut_short(bytes) || (stamps.has(name) && ways_damaged(bytes, home_ports_max)))) {
         if (!stamps.has(name)) throw new StorageError('Invalid ways_open.json file.')
         const ports = this.ports_list()
         const repaired = Buffer.from(JSON.stringify(ports.map(({ way, since_ms }) =>
