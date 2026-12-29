@@ -197,3 +197,70 @@ test('whiteboard-ask --wait 1 polls through its window and --wait 0 returns once
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('an ask whose reply is lost or cut says the board may already have it', async () => {
+  const base = temp_dir('ask-lost-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  const asked: string[] = []
+  let mode: 'cut' | 'gone' | 'refused' = 'cut'
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', () => {
+      asked.push(body)
+      if (mode === 'refused') {
+        res.statusCode = 409
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify({ code: 'waiting_on_you', message: 'Answer it first.' }))
+        return
+      }
+      if (mode === 'gone') {
+        res.destroy()
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"session":')
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    for (const lost of ['cut', 'gone'] as const) {
+      mode = lost
+      const outcome = await whiteboard('whiteboard-ask', opts({
+        binding, to: 'Reed', message: 'Do the thing', 'idempotency-key': key,
+      }))
+      expect(outcome).toMatchObject({ kind: 'failure' })
+      const said = JSON.stringify(outcome)
+      expect(said).toMatch(/confirm|saved/i)
+      expect(said).toMatch(/same .*key|exact text/i)
+      expect(said).not.toMatch(/not answering/i)
+    }
+
+    mode = 'refused'
+    const refused = await whiteboard('whiteboard-ask', opts({
+      binding, to: 'Reed', message: 'Do the thing', 'idempotency-key': key,
+    }))
+    expect(refused).toMatchObject({ kind: 'failure', code: 'waiting_on_you' })
+    expect(asked).toHaveLength(3)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

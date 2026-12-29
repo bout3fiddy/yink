@@ -35,7 +35,7 @@ import { api_request, type ApiAnswer } from './board_client'
 import { browser_open, data_directory, home_root } from './board_process'
 import { context_home } from './context_files'
 import { board_port } from './session_commands'
-import { session_find, start, type Options } from './commands'
+import { command_session_list, session_find, start, unconfirmed, type Options } from './commands'
 import { error_reason, reason_sentence } from '../shared/error_reason'
 import { exit_codes, failure, success, type NextAction, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
@@ -119,6 +119,12 @@ const upgrade = () =>
     action: 'ask_human',
     message: `Upgrade the CLI and daemon, restart safely and use --protocol ${protocol_text}.`,
   })
+
+// What to read after a write whose reply never came: the request as the board still holds it,
+// before it is repeated.
+const ack_check = `yink whiteboard-poll --protocol ${protocol_text} --binding <file> --json`
+// The same for the wake registration an enable or disable may have set.
+const wake_check = 'yink whiteboard-wake status --binding <file>'
 
 // Commands that need only the binding and their options.
 const bound_commands = new Map<string, (binding: Binding, options: Options) => Promise<Outcome>>([
@@ -264,6 +270,15 @@ function message_filed(options: Options): Options | string {
   }
 }
 
+// A write sent with a key: the board saves it before it answers, and the same key makes a
+// repeat the same write. A reply lost, cut short or unreadable confirms nothing, so the
+// caller checks what was saved or repeats the exact write, never with a new key.
+function send_unconfirmed(next: string): Outcome {
+  return failure('send_unconfirmed', 'The computer did not confirm the send.', {
+    action: 'ask_human', message: next,
+  })
+}
+
 async function say(binding: Binding, said: Options): Promise<Outcome> {
   const options = message_filed(said)
 
@@ -293,9 +308,7 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
     receipt?.key !== key || receipt.session !== binding.session ||
     typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1
   ) {
-    return failure('send_unconfirmed', 'The computer did not confirm the send.', {
-      action: 'ask_human', message: 'Retry only with the same binding, key and exact text.',
-    })
+    return send_unconfirmed('Retry only with the same binding, key and exact text.')
   }
 
   return success('message_sent', 'Message sent to board chat.', key, {
@@ -436,13 +449,20 @@ async function ask_send(port: number, binding: Binding, options: Options) {
   const body = JSON.stringify({ key, to, message, ...board })
   const reply = await api_request(port, route, body, binding_headers(binding))
 
-  if (reply.kind !== 'answer' || reply.status !== 200) return refusal(reply)
+  // The board queues the ask before it answers, so only its own refusal says the ask was
+  // turned away: a reply lost, dropped or unreadable leaves it possibly queued, and the same
+  // key makes a repeat the same ask rather than a second one.
+  if (reply.kind === 'answer' && reply.status >= 400 && reply.status < 500) return refusal(reply)
 
-  const event = reply.body.event
+  const queued = reply.kind === 'answer' && reply.status === 200 ? reply.body : null
 
-  if (typeof event !== 'string' || reply.body.session !== binding.session) return invalid_reply()
+  if (queued === null || typeof queued.event !== 'string' || queued.session !== binding.session) {
+    return send_unconfirmed(
+      'Check what the board saved, or retry only with the same binding, key and exact text.',
+    )
+  }
 
-  return event
+  return queued.event
 }
 
 async function wake_command(options: Options, binding: Binding): Promise<Outcome> {
@@ -463,7 +483,14 @@ async function wake_command(options: Options, binding: Binding): Promise<Outcome
     'x-wake-operator': machine_headers().authorization,
   })
 
-  if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
+  // Enabling or disabling is written to the board before it answers: only its own refusal
+  // says nothing was set, and a reply lost or unreadable is checked against the registration.
+  const written = action !== 'status'
+
+  if (answer.kind !== 'answer' || answer.status !== 200) {
+    const refused = answer.kind === 'answer' && answer.status >= 400 && answer.status < 500
+    return written && !refused ? unconfirmed(wake_check) : refusal(answer)
+  }
 
   const { session, enabled, receiver, oldest_pending, last_success_ms, last_error } = answer.body
 
@@ -479,7 +506,7 @@ async function wake_command(options: Options, binding: Binding): Promise<Outcome
       (typeof last_error !== 'string' || !/^[a-z_:]{1,40}$/.test(last_error))) ||
     (last_success_ms !== null && !wake_time_valid(last_success_ms)) ||
     pending === false
-  ) return invalid_reply()
+  ) return written ? unconfirmed(wake_check) : invalid_reply()
 
   const data = {
     session, enabled, receiver, oldest_pending: pending,
@@ -606,6 +633,19 @@ async function link_binding(
     return existing
   }
 
+  return linked_binding(port, out, owner, generation, proof)
+}
+
+// The board writes the owner's binding before it answers, so a reply lost, dropped or without
+// a readable receipt may have left one created: what exists is checked before linking again.
+// A refusal the board made, or a readable answer of another protocol, keeps its own meaning.
+async function linked_binding(
+  port: number,
+  out: string,
+  owner: string,
+  generation: string | undefined,
+  proof: Binding | null,
+): Promise<Binding | Outcome> {
   const response = await api_request(
     port,
     `${whiteboard_path}link`,
@@ -619,14 +659,19 @@ async function link_binding(
     },
   )
 
-  if (response.kind !== 'answer' || response.status !== 200) return refusal(response)
+  if (response.kind !== 'answer' || response.status !== 200) {
+    const refused = response.kind === 'answer' && response.status >= 400 && response.status < 500
+    return refused ? refusal(response) : unconfirmed(command_session_list)
+  }
+
+  if (response.body.protocol === undefined) return unconfirmed(command_session_list)
 
   if (response.body.protocol !== whiteboard_protocol) return upgrade()
 
   const { session, token } = response.body
 
   if (typeof session !== 'string' || typeof token !== 'string' || response.body.owner !== owner) {
-    return refusal({ kind: 'unreachable' })
+    return unconfirmed(command_session_list)
   }
 
   if (response.body.native !== true) return invalid_reply()
@@ -707,8 +752,9 @@ function words_untellable(
 
 function streamed(port: number, binding: Binding, options: Options): Promise<Outcome> | Outcome {
   const lone = options.event && !options.state && !options.message && !options.draft
+  const lost = (answer: ApiAnswer) => acknowledged(answer, options, binding)
   return lone
-    ? answer_stream(port, binding, options.event!, refusal)
+    ? answer_stream(port, binding, options.event!, lost)
     : usage('whiteboard-ack', 'Give --stream with --event alone: the answer is read from stdin.')
 }
 
@@ -761,18 +807,9 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
     : null
   const answer = await ack_delivery(port, route, body, binding_headers(binding))
 
+  if (ack) return acknowledged(answer, options, binding)
+
   if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
-
-  if (ack) {
-    const { session, event, state } = answer.body
-
-    if (session !== binding.session || event !== options.event || state !== options.state) {
-      return invalid_reply()
-    }
-
-    const data = { session, event, state }
-    return success('acknowledged', JSON.stringify(data), binding.session, data)
-  }
 
   if (answer.body.protocol !== whiteboard_protocol) return upgrade()
 
@@ -781,6 +818,29 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   if (!data) return invalid_reply()
 
   return success('polled', JSON.stringify(data), binding.session, data)
+}
+
+// The board saves an acknowledgement before it answers, so a reply that never came, was cut
+// short or reads as another receipt confirms nothing: only the board's own refusal says it was
+// turned away, and anything else is checked against what the board holds before answering again.
+function acknowledged(answer: ApiAnswer, options: Options, binding: Binding): Outcome {
+  if (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500)
+    return refusal(answer)
+
+  const receipt = answer.kind === 'answer' && answer.status === 200 ? answer.body : null
+
+  if (
+    receipt !== null &&
+    receipt.session === binding.session &&
+    receipt.event === options.event &&
+    receipt.state === options.state
+  ) {
+    const { session, event, state } = receipt
+    const data = { session, event, state }
+    return success('acknowledged', JSON.stringify(data), binding.session, data)
+  }
+
+  return unconfirmed(ack_check)
 }
 
 // What a request carries beside its words, as a host is handed it: the page it was sent from,

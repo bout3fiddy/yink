@@ -157,8 +157,8 @@ export async function answer_stream(
   const answer = await tell('updated', { message })
 
   if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
+  if (answer.body.event !== event) return refusal(answer)
 
   const data = { session: binding.session, event, state: 'updated' }
-  assert(answer.body.event === event, 'the board names the request it ended')
   return success('acknowledged', JSON.stringify(data), binding.session, data)
 }
