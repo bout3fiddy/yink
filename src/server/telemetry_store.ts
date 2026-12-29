@@ -52,7 +52,7 @@ export class TelemetryStore {
 
   constructor(deps: Deps) {
     assert(path.isAbsolute(deps.directory), 'telemetry is kept in a definite place')
-    this.deps = deps
+    this.deps = { ...deps, directory: path.resolve(deps.directory) }
   }
 
   private room(now: number): number {
@@ -192,9 +192,10 @@ export async function telemetry_prune(
   log: (line: string) => void,
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'telemetry is pruned in a definite place')
-  const folder = await day_open(directory, day_folder_flags)
+  const folder_name = path.resolve(directory)
+  const folder = await day_open(folder_name, day_folder_flags)
   try {
-    const held = folder_held(folder.fd, directory)
+    const held = folder_held(folder.fd, folder_name)
     const days = (await fs.promises.readdir(held))
       .map((name) => day_file_pattern.exec(name)?.[1] ?? null)
       .filter((day): day is string => day !== null && day < today)

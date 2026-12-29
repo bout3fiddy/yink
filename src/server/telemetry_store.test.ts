@@ -322,3 +322,25 @@ test('a linked day file is refused, an ordinary one is written and counted whole
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a linked telemetry folder named with a trailing separator is left untouched', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taps-link-sep-'))
+  try {
+    const outside = path.join(root, 'outside')
+    fs.mkdirSync(outside)
+    const old = path.join(outside, telemetry_file('2020-01-01'))
+    fs.writeFileSync(old, 'keep me\n')
+    const directory = path.join(root, 'telemetry')
+    fs.symlinkSync(outside, directory)
+    const { store, logged } = store_at(directory + path.sep, { now: noon })
+
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    expect(fs.existsSync(directory)).toBe(true)
+    expect(fs.readdirSync(outside)).toEqual([telemetry_file('2020-01-01')])
+    expect(fs.readFileSync(old, 'utf8')).toBe('keep me\n')
+    expect(logged.some((line) => line.startsWith('telemetry: not kept'))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
