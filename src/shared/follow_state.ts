@@ -13,6 +13,7 @@ export const path_follow = '/api/follow'
 
 // Hard bounds on the one shared state: one place, bounded read marks, a handful of recent drafts.
 export const follow_state_bytes_max = 256 * 1024
+export const follow_file_bytes_max = follow_state_bytes_max + 15
 export const follow_body_bytes_max = 32 * 1024
 // Bound each write as before. The saved history is bounded by the Follow file's byte limit.
 // Ended chats still hold answers, so the active agent count cannot bound their read marks.

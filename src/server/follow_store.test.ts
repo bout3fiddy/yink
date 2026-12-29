@@ -191,3 +191,82 @@ test('a legacy pre-epoch state keeps its served epoch across a restart after an 
   expect(new FollowStore(disk, make_epoch).served().epoch).toBe(before)
   expect(seq).toBe(1)
 })
+
+test('a near-limit legacy follow file keeps its served epoch across a restart', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-follow-limit-'))
+  try {
+    const writer = 'tab_old_0001'
+    const lanes: Record<string, number> = {}
+    for (let i = 0; i < 1200; i += 1) {
+      lanes[`L${i.toString(36).padStart(7, '0')}`.padEnd(63, 'a')] = 100 + i
+    }
+    const drafts: Record<string, { text: string; seq: number; writer: string }> = {}
+    for (let i = 0; i < 8; i += 1) {
+      drafts[i.toString(16).padStart(16, '0')] = { text: 'x'.repeat(24000), seq: 10 + i, writer }
+    }
+    const base = {
+      version: 5,
+      place: {
+        board: 'default', place: null, page: null, chat_open: false, lane: null, seq: 2, writer,
+      },
+      reads: { default: { all: 100, lanes } },
+      drafts,
+    }
+    const size_now = () => {
+      const payload = new TextEncoder().encode(JSON.stringify(base))
+      return envelope_encode({ kind: 'follow', label: '-', payload }).byteLength
+    }
+    const delta = follow_state_bytes_max - 5 - size_now()
+    const first = '0'.repeat(16)
+    drafts[first] = { text: 'x'.repeat(24000 + delta), seq: 10, writer }
+    const payload = new TextEncoder().encode(JSON.stringify(base))
+    const saved = envelope_encode({ kind: 'follow', label: '-', payload })
+    expect(saved.byteLength).toBe(follow_state_bytes_max - 5)
+    expect(envelope_encode({ kind: 'follow', label: '0'.repeat(16), payload }).byteLength)
+      .toBeGreaterThan(follow_state_bytes_max)
+    fs.writeFileSync(path.join(directory, 'follow.state'), saved)
+    const disk = disk_open(directory)
+    let created = 0
+    const make_epoch = () => (++created).toString(16).padStart(16, '0')
+    const grown: Record<string, number> = {}
+    for (let i = 0; i < 32; i += 1) grown[`G${i}`.padEnd(63, 'g')] = 101 + i
+    const refused = new FollowStore(disk, make_epoch)
+    let threw = false
+    try {
+      refused.apply({ kind: 'read', board: 'default', lanes: grown, writer: 'tab_new_0001' })
+    } catch (error) {
+      threw = error instanceof StorageError
+    }
+    expect(threw).toBe(true)
+    const before = refused.served().epoch
+    const after = new FollowStore(disk, make_epoch).served().epoch
+    expect(typeof before).toBe('string')
+    expect(after).toBe(before)
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a failing label write keeps one served epoch until the disk recovers', () => {
+  const disk = new SimulatedDisk()
+  const place = {
+    board: 'default', place: null, page: null, chat_open: false, lane: null, seq: 2,
+    writer: 'tab_old_0001',
+  }
+  const payload = new TextEncoder().encode(
+    JSON.stringify({ version: 5, place, reads: { default: { all: 1, lanes: {} } }, drafts: {} }),
+  )
+  disk.write_atomic('follow.state', envelope_encode({ kind: 'follow', label: '-', payload }))
+  let created = 0
+  const make_epoch = () => (++created).toString(16).padStart(16, '0')
+  const store = new FollowStore(disk, make_epoch)
+  disk.write_fault_armed = true
+  const first = store.served().epoch
+  disk.write_fault_armed = true
+  expect(store.served().epoch).toBe(first)
+  disk.write_fault_armed = false
+  const next = new FollowStore(disk, make_epoch).served().epoch
+  expect(typeof first).toBe('string')
+  expect(next).not.toBe(first)
+  expect(new FollowStore(disk, make_epoch).served().epoch).toBe(next)
+})

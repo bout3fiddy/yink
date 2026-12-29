@@ -11,6 +11,7 @@ import {
   follow_epoch_pattern,
   follow_patch_valid,
   follow_place_name_valid,
+  follow_file_bytes_max,
   follow_prune,
   follow_state_bytes_max,
   follow_state_valid,
@@ -39,7 +40,7 @@ function state_read(disk: Disk): FollowSaved | null {
   assert(typeof disk.read === 'function', 'follow reads through the board disk')
   // A transient read failure must never become an empty file on the next edit.
   const bytes = disk.read(file_name)
-  if (bytes === null || bytes.byteLength > follow_state_bytes_max) return null
+  if (bytes === null || bytes.byteLength > follow_file_bytes_max) return null
   const decoded = envelope_decode(bytes, 'follow')
   if (!decoded.ok) return null
   try {
@@ -49,10 +50,10 @@ function state_read(disk: Disk): FollowSaved | null {
     assert(!ok || parsed.version >= 0, 'loaded follow state carries a version')
     if (!ok) return null
     const label = decoded.envelope.label
-    return {
-      state: parsed, epoch: follow_epoch_pattern.test(label) ? label : null,
-      payload: decoded.envelope.payload,
-    }
+    const epoch = follow_epoch_pattern.test(label) ? label : null
+    if (epoch === null && parsed.epoch === undefined &&
+      bytes.byteLength > follow_state_bytes_max) return null
+    return { state: parsed, epoch, payload: decoded.envelope.payload }
   } catch {
     return null
   }
@@ -156,6 +157,7 @@ const saved_names = (value: unknown): unknown => {
 export class FollowStore {
   private state: FollowState | null = null
   private served_epoch: string | null = null
+  private epoch_label_saved = false
   private saved_payload: Uint8Array | null = null
   private readonly watchers = new Set<() => void>()
 
@@ -176,12 +178,9 @@ export class FollowStore {
     assert(follow_state_valid(stamped), 'stamped follow state is valid')
     const payload = new TextEncoder().encode(JSON.stringify(stamped))
     const kept_epoch =
-      stamped.epoch === undefined ? (this.served_epoch ??= this.epoch_create()) : null
-    let bytes = envelope_encode({ kind: 'follow', label: kept_epoch ?? '-', payload })
-    if (bytes.byteLength > follow_state_bytes_max && kept_epoch !== null) {
-      bytes = envelope_encode({ kind: 'follow', label: '-', payload })
-    }
-    if (bytes.byteLength > follow_state_bytes_max) throw new StorageError('Follow file full.')
+      stamped.epoch === undefined ? (this.served_epoch ?? this.epoch_create()) : null
+    const bytes = envelope_encode({ kind: 'follow', label: kept_epoch ?? '-', payload })
+    if (bytes.byteLength > follow_file_bytes_max) throw new StorageError('Follow file full.')
     assert(this.state === null || stamped.version > this.state.version, 'a save advances the clock')
     assert(bytes.byteLength > payload.byteLength, 'the saved state includes its envelope')
     try {
@@ -190,6 +189,10 @@ export class FollowStore {
       // A rename might already have succeeded. Consult the file before any further edit.
       this.state = null
       throw error
+    }
+    if (kept_epoch !== null) {
+      this.served_epoch = kept_epoch
+      this.epoch_label_saved = true
     }
     this.state = stamped
     return stamped
@@ -200,6 +203,7 @@ export class FollowStore {
       const saved = state_read(this.disk)
       if (saved !== null) {
         this.saved_payload = saved.payload
+        this.epoch_label_saved = saved.epoch !== null
         if (saved.epoch !== null) this.served_epoch ??= saved.epoch
         this.state = saved.state
       } else {
@@ -214,22 +218,22 @@ export class FollowStore {
   served(state: FollowState = this.read()): FollowState {
     assert(follow_state_valid(state), 'only valid follow state is served')
     if (state.version === 0 || state.epoch !== undefined) return state
-    const fresh = this.served_epoch === null
-    this.served_epoch ??= this.epoch_create()
-    assert(follow_epoch_pattern.test(this.served_epoch), 'a served legacy epoch is valid')
-    if (fresh && this.saved_payload !== null) {
+    const epoch = (this.served_epoch ??= this.epoch_create())
+    assert(follow_epoch_pattern.test(epoch), 'a served legacy epoch is valid')
+    if (!this.epoch_label_saved && this.saved_payload !== null) {
       const kept = envelope_encode({
-        kind: 'follow', label: this.served_epoch, payload: this.saved_payload,
+        kind: 'follow', label: epoch, payload: this.saved_payload,
       })
-      if (kept.byteLength <= follow_state_bytes_max) {
+      if (kept.byteLength <= follow_file_bytes_max) {
         try {
           this.disk.write_atomic(file_name, kept)
+          this.epoch_label_saved = true
         } catch {
-          return { ...state, epoch: this.served_epoch }
+          return { ...state, epoch }
         }
       }
     }
-    return { ...state, epoch: this.served_epoch }
+    return { ...state, epoch }
   }
 
   apply(patch: FollowPatch): { readonly state: FollowState; readonly changed: boolean } {

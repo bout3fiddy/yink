@@ -20,6 +20,7 @@ import {
 } from './blob_store'
 import { wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
+import { follow_file_bytes_max } from '../shared/follow_state'
 import { picture_hash_pattern } from '../shared/board_picture'
 import { video_hash_pattern, video_head_bytes } from '../shared/chat_video'
 import { asks_kept_max } from '../shared/board_asks'
@@ -201,7 +202,7 @@ const file_size_limits: Partial<Record<FileName, number>> = {
   'summaries.state': summaries_bytes_max,
   'sessions.registry': registry_size_bytes_max,
   'wake.registry': 8192,
-  'follow.state': 256 * 1024,
+  'follow.state': follow_file_bytes_max,
   'todos.state': 512 * 1024,
   'stream.state': 4 * 1024 * 1024,
   'workflows.state': 2 * 1024 * 1024,
