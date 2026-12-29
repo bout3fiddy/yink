@@ -95,3 +95,21 @@ test('history expires by observation time, across restarts and while the Mac is 
   direct_log_keep(at, () => now, () => undefined)
   expect(records(at).map((one) => one.what)).toEqual(['started'])
 })
+
+test('a link at the log name is not read or written through', () => {
+  const at = directory()
+  const outside = directory()
+  const kept = `${JSON.stringify({ at: new Date(0).toISOString(), what: 'opened' })}\n`
+  const target = path.join(outside, 'kept.jsonl')
+  fs.writeFileSync(target, kept, { mode: 0o600 })
+  fs.symlinkSync(target, path.join(at, direct_log_name))
+  direct_log_keep(at, () => 0, () => undefined)
+  expect(fs.readFileSync(target, 'utf8')).toBe(kept)
+
+  fs.unlinkSync(path.join(at, direct_log_name))
+  const linked = path.join(outside, 'linked.jsonl')
+  fs.writeFileSync(linked, kept, { mode: 0o600 })
+  fs.linkSync(linked, path.join(at, direct_log_name))
+  direct_log_keep(at, () => 0, () => undefined)
+  expect(fs.readFileSync(linked, 'utf8')).toBe(kept)
+})

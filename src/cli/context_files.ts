@@ -125,6 +125,38 @@ export function file_text_read(file: string, bytes_max: number): string | null {
   }
 }
 
+export function private_file_read(file: string, bytes_max: number): string {
+  assert(path.isAbsolute(file), 'a private file has a definite place')
+  assert(bytes_max > 0, 'a private file read is bounded')
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  const descriptor = fs.openSync(file, O_RDONLY | O_NOFOLLOW | (O_NONBLOCK ?? 0))
+
+  try {
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    const owned = uid === undefined || stat.uid === uid
+    const plain = stat.isFile() && stat.nlink === 1 && owned && (stat.mode & 0o077) === 0
+
+    if (!plain || stat.size > bytes_max) throw new Error(`${path.basename(file)} is not private`)
+
+    const bytes = Buffer.allocUnsafe(bytes_max + 1)
+    let count = 0
+
+    while (count < bytes.length) {
+      const read = fs.readSync(descriptor, bytes, count, bytes.length - count, count)
+
+      if (read === 0) break
+
+      count += read
+    }
+
+    if (count > bytes_max) throw new Error(`${path.basename(file)} is too large`)
+    return bytes.toString('utf8', 0, count)
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
 // A board's folder, and pages/ in it, are never links: an agent kept to the folder can put one in
 // their place, and the host would write where it leads.
 export function folder_check(folder: string): void {

@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { history_ms } from '../shared/line_history'
+import { private_file_read, text_write } from '../cli/context_files'
 import type { LineEvent } from './direct'
 
 export const direct_log_name = 'direct_log.jsonl'
@@ -19,6 +20,7 @@ const mark_chars = 6
 // A reason may be all characters JSON writes as six.
 const why_chars_max = 120
 const record_chars_max = 1024
+const log_bytes_max = 2 * direct_log_records_max * record_chars_max
 
 function device_mark(token: string): string {
   assert(/^[0-9a-f]{64}$/.test(token), 'a device is known by its token')
@@ -72,7 +74,7 @@ export function direct_log_keep(
     assert(line.length <= record_chars_max, 'a record is one short line')
     assert(line.indexOf('\n') === line.length - 1, 'a record is one line')
     try {
-      fs.appendFileSync(file, line, { mode: 0o600 })
+      log_append(file, line)
       count += 1
       next = Math.min(next, record_time(line) + history_ms)
       if (count >= 2 * direct_log_records_max) prune()
@@ -88,9 +90,30 @@ export function direct_log_keep(
   return Object.assign(keep, { prune })
 }
 
+function log_append(file: string, line: string): void {
+  assert(line.endsWith('\n'), 'a record is written whole')
+  const constants = fs.constants
+  const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT |
+    constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)
+  const descriptor = fs.openSync(file, flags, 0o600)
+
+  try {
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    const plain = stat.isFile() && stat.nlink === 1 && (uid === undefined || stat.uid === uid)
+    if (!plain || (stat.mode & 0o077) !== 0 || stat.size > log_bytes_max) {
+      throw new Error('the log is not a private file')
+    }
+    assert(Buffer.byteLength(line) <= record_chars_max * 4, 'a record stays short')
+    fs.writeSync(descriptor, line)
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
 function records_read(file: string): string[] {
   assert(path.basename(file) === direct_log_name, 'only the log is read here')
-  return fs.readFileSync(file, 'utf8').split('\n').filter((line) => line !== '')
+  return private_file_read(file, log_bytes_max).split('\n').filter((line) => line !== '')
 }
 
 function record_time(line: string): number {
@@ -114,6 +137,5 @@ function records_replace(file: string, kept: string[]): void {
   assert(path.isAbsolute(file), 'the log is trimmed where it is kept')
   assert(kept.length < 2 * direct_log_records_max, 'the replacement fits')
   const text = kept.length ? kept.join('\n') + '\n' : ''
-  fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 })
-  fs.renameSync(`${file}.tmp`, file)
+  text_write(file, text)
 }
