@@ -33,6 +33,7 @@ import {
   file_text_read,
   folder_use,
   temps_swept,
+  text_write,
 } from './context_files'
 
 export {
@@ -85,10 +86,95 @@ export function folder_find(home: string, session: string): string | null {
 
   if (!fs.existsSync(boards)) return null
 
-  const found = fs
+  const entries = fs
     .readdirSync(boards, { withFileTypes: true })
-    .find((entry) => entry.isDirectory() && entry.name.endsWith(suffix))
-  return found === undefined ? null : path.join(boards, found.name)
+    .filter((entry) => entry.name.endsWith(suffix))
+  const directories = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+
+  if (directories.length === 0) return null
+
+  const pointer = pointer_read(home, session)
+  if (pointer !== null) {
+    const matched = directories.find(
+      (name) => folder_identity(path.join(boards, name)) === pointer.identity,
+    )
+    if (matched !== undefined) return path.join(boards, matched)
+    const named = entries.find(
+      (entry) => entry.name === pointer.name && !entry.isDirectory(),
+    )
+    if (named !== undefined) return path.join(boards, named.name)
+  }
+
+  if (directories.length === 1) return path.join(boards, directories[0]!)
+
+  const choices = directories.map((name) => ({ name, ...folder_score(path.join(boards, name)) }))
+  choices.sort((a, b) =>
+    (a.words === null ? 1 : 0) - (b.words === null ? 1 : 0) ||
+    (b.words ?? 0) - (a.words ?? 0) ||
+    b.markers - a.markers ||
+    (a.birth < b.birth ? -1 : a.birth > b.birth ? 1 : 0) ||
+    (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  )
+  return path.join(boards, choices[0]!.name)
+}
+
+const board_markers = ['AGENTS.md', 'CLAUDE.md', 'folders.txt', 'brief.md', 'pages']
+
+type FolderScore = { words: number | null; markers: number; birth: number }
+
+function folder_score(folder: string): FolderScore {
+  let words: number | null = null
+  let markers = 0
+  for (const name of board_markers) {
+    try {
+      const stat = fs.lstatSync(path.join(folder, name))
+      const plain = name === 'pages'
+        ? stat.isDirectory()
+        : stat.isFile() && stat.nlink === 1
+      if (!plain) continue
+      markers += 1
+      if (name === 'AGENTS.md' && Number.isFinite(stat.mtimeMs)) words = stat.mtimeMs
+    } catch {}
+  }
+  let birth = Number.MAX_SAFE_INTEGER
+  try {
+    const stat = fs.lstatSync(folder)
+    if (stat.isDirectory() && Number.isFinite(stat.birthtimeMs)) birth = stat.birthtimeMs
+  } catch {}
+  return { words, markers, birth }
+}
+
+function folder_identity(folder: string): string | null {
+  try {
+    const stat = fs.lstatSync(folder)
+    if (!stat.isDirectory()) return null
+    return `${stat.dev}:${stat.ino}`
+  } catch {
+    return null
+  }
+}
+
+type FolderPointer = { identity: string; name: string }
+
+function pointer_file(home: string, session: string): string {
+  const key = createHash('sha256').update(session).digest('hex')
+  return path.join(home, '.board-folders', key)
+}
+
+function pointer_read(home: string, session: string): FolderPointer | null {
+  const text = text_read(pointer_file(home, session), 1024)
+  if (text === null) return null
+  const [identity, name] = text.split('\n')
+  if (identity === undefined || name === undefined) return null
+  if (!/^\d+:\d+$/u.test(identity) || name === '') return null
+  if (name.includes('/') || name.includes('\\')) return null
+  return { identity, name }
+}
+
+function pointer_write(home: string, session: string, name: string, identity: string): void {
+  const file = pointer_file(home, session)
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  text_write(file, `${identity}\n${name}\n`)
 }
 
 export type BoardFolder = { folder: string; created: boolean }
@@ -115,11 +201,25 @@ export function folder_ensure(
   // holds those words alone: to its first agent it is new.
   const created = found === null || !fs.existsSync(path.join(found, 'CLAUDE.md'))
 
-  if (found === null) fs.mkdirSync(wanted, { recursive: true, mode: 0o700 })
-  else if (found !== wanted && !fs.existsSync(wanted)) fs.renameSync(found, wanted)
-
-  const folder = found !== null && fs.existsSync(found) ? found : wanted
-  folder_check(folder)
+  let folder = wanted
+  if (found === null) {
+    fs.mkdirSync(wanted, { recursive: true, mode: 0o700 })
+    folder = wanted
+    folder_check(folder)
+    const identity = folder_identity(folder)
+    if (identity !== null) pointer_write(home, session, path.basename(folder), identity)
+  } else if (found !== wanted && !fs.existsSync(wanted)) {
+    folder_check(found)
+    const identity = folder_identity(found)
+    if (identity !== null) pointer_write(home, session, path.basename(wanted), identity)
+    fs.renameSync(found, wanted)
+    folder = wanted
+  } else {
+    folder = found
+    folder_check(folder)
+    const identity = folder_identity(folder)
+    if (identity !== null) pointer_write(home, session, path.basename(folder), identity)
+  }
 
   const pages = path.join(folder, 'pages')
   folder_use([folder], (held) => {
@@ -155,7 +255,12 @@ export function folder_bare(home: string, session: string, name: string | null):
     })
   }
 
-  return folder_find(home, session)
+  const folder = folder_find(home, session)
+  if (folder !== null) {
+    const identity = folder_identity(folder)
+    if (identity !== null) pointer_write(home, session, path.basename(folder), identity)
+  }
+  return folder
 }
 
 // A deleted board's folder goes with it: its notes, its brief and its code link, never the code
@@ -168,6 +273,7 @@ export function folder_remove(home: string, session: string): boolean {
 
   assert(path.dirname(folder) === path.join(home, 'boards'), 'only a board folder is removed')
   fs.rmSync(folder, { recursive: true, force: true })
+  fs.rmSync(pointer_file(home, session), { force: true })
   return true
 }
 

@@ -668,7 +668,7 @@ class AgentHost {
   private board_saved: BoardPlace | null = null
   private get board(): BoardPlace | null {
     const board = this.board_saved
-    if (board !== null && !fs.existsSync(board.folder)) {
+    if (board !== null) {
       const home = path.dirname(path.dirname(board.folder))
       const found = folder_find(home, this.place.session)
       if (found !== null) board.folder = found

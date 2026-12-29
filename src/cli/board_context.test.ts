@@ -284,3 +284,37 @@ test('pages with the same name keep separate notes', async () => {
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+
+test('keeps the saved words folder after a rename recreates the old path', () => {
+  const home = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const first = folder_ensure(home, id, 'Alpha').folder
+    const saved = 'Keep the timetable on page two.\n'
+    fs.writeFileSync(path.join(first, 'AGENTS.md'), saved)
+    const renamed = folder_ensure(home, id, 'Beta').folder
+    const old = path.join(home, 'boards', `Alpha (${id})`)
+    fs.mkdirSync(path.join(old, 'shots'), { recursive: true })
+    fs.writeFileSync(path.join(old, 'AGENTS.md'), 'Earlier words.\n')
+    const boards = path.join(home, 'boards')
+    const listed = fs.readdirSync
+    const sorted = spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
+      const entries = (listed as (...a: unknown[]) => unknown)(...args)
+      if (args[0] !== boards || !Array.isArray(entries)) return entries
+      return [...entries].sort((one, other) => {
+        const a = typeof one === 'string' ? one : (one as { name: string }).name
+        const b = typeof other === 'string' ? other : (other as { name: string }).name
+        return a < b ? -1 : a > b ? 1 : 0
+      })
+    }) as typeof fs.readdirSync)
+    try {
+      expect(folder_find(home, id)).toBe(renamed)
+      expect(fs.readFileSync(path.join(renamed, 'AGENTS.md'), 'utf8')).toBe(saved)
+    } finally {
+      sorted.mockRestore()
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
