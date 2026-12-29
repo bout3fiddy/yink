@@ -31,7 +31,6 @@ import {
   send_event,
   send_prepare,
   SendError,
-  words_subsequence,
   type Denied,
   type Draft,
   type Outcome,
@@ -933,11 +932,7 @@ function slot_keep_synced(
 function composer_change(slot: Slot, text: string): void {
   if (slot.view.busy || text.length > draft_typing_length_max) return
 
-  const draft = slot.view.draft
-  const words = draft.yes_field
-  const yes_field =
-    typeof words === 'string' && words !== '' && words_subsequence(text, words) ? words : null
-  const next = { ...draft, text, yes_field }
+  const next = { ...slot.view.draft, text, yes_field: null }
   slot_keep_synced(slot, next, { refusal: null })
 }
 
@@ -1438,13 +1433,12 @@ function yes_refused_draft(draft: Draft, request: Send): Draft {
 
 function yes_settled_draft(draft: Draft, request: Send): Draft {
   const words = yes_words(request)
-  if (words === '' || draft.yes_field === null) return draft
-  if (draft.yes_field !== undefined && draft.yes_field !== words) return draft
+  if (words === '' || draft.yes_field !== words) return draft
   const between = `${words}\n\n`
   const { yes_field: _, ...rest } = draft
   if (rest.text === words) return { ...rest, text: '' }
   if (rest.text.startsWith(between)) return { ...rest, text: rest.text.slice(between.length) }
-  return draft.yes_field === words ? rest : draft
+  return rest
 }
 
 function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcome): AsideOutcome {

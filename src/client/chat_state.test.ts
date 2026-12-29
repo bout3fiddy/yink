@@ -761,3 +761,63 @@ test('a refused retry does not overwrite newer field words from another device',
     env.restore()
   }
 })
+
+test('a confirmed Yes removes only the reply marked here', async () => {
+  const { aside_settle } = await import('./chat_state')
+  const { draft_empty, send_prepare } = await import('./chat_delivery')
+  const { draft_remote_apply, slot_get, slot_keep, slot_release } =
+    await import('./composer_slots')
+  type Draft = import('./chat_delivery').Draft
+  type Slot = import('./composer_slots').Slot
+  const session = 'abcdabcdabcdabcd'
+  const env = draft_browser_install()
+  const reply = 'Ship it? Yes'
+  const request = { ...send_prepare(reply), yes_lines: { at: 0, text: reply } }
+  const outcome = {
+    ok: true,
+    receipt: { id: 'event-1', state: 'queued', created_at_ms: 1, sketch_hash: 'a'.repeat(16) },
+  } as const
+  const props = {
+    session, online: true, linked: true, editor: null, chat: { refresh: () => {} },
+  }
+  const waiting = (draft: Draft): Draft => ({ ...draft, pending: request, aside: true })
+  const settle = (slot: Slot) => {
+    aside_settle({ slot, props }, request, outcome)
+    const text = slot.view.draft.text
+    slot_release(slot)
+    return text
+  }
+  const with_remote = (start: Partial<Draft>, text: string) => {
+    const slot = slot_get(session, undefined)
+    slot_keep(slot, { ...draft_empty, ...start })
+    draft_remote_apply(session, null, text)
+    slot_keep(slot, waiting(slot.view.draft))
+    return settle(slot)
+  }
+  const words = `${reply}\n\nfrom another device`
+  try {
+    expect(with_remote({}, reply)).toBe(reply)
+    expect(with_remote({}, words)).toBe(words)
+
+    const auto = slot_get(session, undefined)
+    slot_keep(auto, { ...draft_empty, text: reply, yes_field: reply })
+    slot_keep(auto, waiting(auto.view.draft))
+    expect(settle(auto)).toBe('')
+
+    const same = slot_get(session, undefined)
+    slot_keep(same, { ...draft_empty, text: reply, yes_field: reply })
+    draft_remote_apply(session, null, reply)
+    slot_keep(same, waiting(same.view.draft))
+    expect(settle(same)).toBe(reply)
+
+    const replaced = slot_get(session, undefined)
+    slot_keep(replaced, { ...draft_empty, text: reply, yes_field: reply })
+    draft_remote_apply(session, null, words)
+    expect(replaced.view.draft.yes_field).toBeNull()
+    slot_keep(replaced, waiting(replaced.view.draft))
+    expect(settle(replaced)).toBe(words)
+  } finally {
+    slot_release(slot_get(session, undefined))
+    env.restore()
+  }
+})

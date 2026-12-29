@@ -468,9 +468,13 @@ export function draft_remote_apply(
   if (text.length > draft_length_max || (chat !== null && !member_label_valid(chat))) return
 
   const slot = slot_get(session, chat ?? undefined)
-  if (slot_phase(slot) === 'editing' && slot.view.draft.text !== text) {
-    follow_hub.cancel_draft(session, chat)
-    slot_keep(slot, { ...slot.view.draft, text }, {}, false)
+  const phase = slot_phase(slot)
+  const draft = slot.view.draft
+  const changed = draft.text !== text
+  const marked = typeof draft.yes_field === 'string'
+  if (phase !== 'unreadable' && (phase === 'editing' || (!changed && marked))) {
+    if (changed) follow_hub.cancel_draft(session, chat)
+    if (changed || marked) slot_keep(slot, { ...draft, text, yes_field: null }, {}, false)
   }
   slot_release(slot)
 }
