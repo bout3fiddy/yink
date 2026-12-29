@@ -228,10 +228,6 @@ export class Devices {
   pair(code: unknown, guess: string = name_unknown): string | null {
     if (typeof code !== 'string' || !code_pattern.test(code)) return null
 
-    // A full list takes no one more: a device once put out the oldest to make room, and a
-    // device let in could so put out all the others. One is forgotten first, by the person.
-    if (this.devices.length >= devices_max) return null
-
     // Spend before enrolment. A failed disk write cannot restore a use.
     const at = this.codes_sweep()
     const minted = this.codes.get(code)
@@ -241,6 +237,13 @@ export class Devices {
     assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
     if (pairs === code_pairs_max) this.codes.delete(code)
     assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
+
+    // A full list takes no one more: a device once put out the oldest to make room, and a
+    // device let in could so put out all the others. One is forgotten first, by the person.
+    if (this.devices.length >= devices_max) {
+      if (pairs === code_pairs_max) this.listener?.()
+      return null
+    }
 
     const token = randomBytes(32).toString('hex')
     const name = board_name_given(guess, device_name_length_max) ?? name_unknown

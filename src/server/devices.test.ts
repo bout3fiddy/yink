@@ -470,3 +470,14 @@ test('an old saved device name that was only refused signs opens as Device', () 
     expect(() => Devices.open(damaged)).toThrow(StorageError)
   }
 })
+
+test('a refused pairing at the device limit spends a use of the code', () => {
+  const { devices, at_ms } = registry_timed()
+  while (devices.list(null).length < devices_max - 2) pair(at_ms(10))
+  const code = at_ms(20).code()
+  expect(at_ms(20).pair(code)).not.toBeNull()
+  expect(at_ms(20).pair(code)).not.toBeNull()
+  expect(devices.list(null)).toHaveLength(devices_max)
+  expect(at_ms(20).pair(code)).toBeNull()
+  expect(at_ms(20).admitted().codes.some(([digest]) => digest === sha(code))).toBe(false)
+})
