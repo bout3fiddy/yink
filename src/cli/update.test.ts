@@ -1014,3 +1014,68 @@ test('a kept release missing a script page file is discarded before use', () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a kept release missing a page file outside assets is not selected', async () => {
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const call = '\nmain "$@"'
+  const at = script.lastIndexOf(call)
+  expect(at).toBeGreaterThan(0)
+  const functions = script.slice(0, at)
+  for (const missing of ['manifest', 'sw', null] as const) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-kept-page-'))
+    try {
+      const home = path.join(root, 'home')
+      const tmp = path.join(root, 'tmp')
+      const kept = path.join(home, 'releases', '1.13.0.keep01')
+      fs.mkdirSync(tmp, { recursive: true })
+      fs.mkdirSync(path.join(kept, 'lib'), { recursive: true })
+      fs.mkdirSync(path.join(kept, 'dist', 'assets'), { recursive: true })
+      fs.writeFileSync(
+        path.join(kept, 'package.json'),
+        JSON.stringify({ name: 'yink', version: '1.13.0' }),
+      )
+      fs.writeFileSync(path.join(kept, 'lib', 'yink.mjs'), 'export {}\n')
+      fs.writeFileSync(
+        path.join(kept, 'dist', 'index.html'),
+        '<link rel="manifest" href="/manifest.webmanifest">\n' +
+          '<script type="module" src="/assets/index-abc123.js"></script>\n',
+      )
+      fs.writeFileSync(
+        path.join(kept, 'dist', 'assets', 'index-abc123.js'),
+        'navigator.serviceWorker.register("/sw.js");\n',
+      )
+      if (missing !== 'manifest') {
+        fs.writeFileSync(path.join(kept, 'dist', 'manifest.webmanifest'), '{}\n')
+      }
+      if (missing !== 'sw') fs.writeFileSync(path.join(kept, 'dist', 'sw.js'), 'x\n')
+      const commands = `
+        tty=no
+        home=$YINK_HOME
+        tmp=$YINK_TMP
+        target_version=1.13.0
+        row=''
+        curl() { return 22; }
+        row_put() { :; }
+        download
+        [ -L "$tmp/code" ] && readlink "$tmp/code"
+      `
+      const ran = Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          YINK_HOME: home,
+          YINK_TMP: tmp,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 10_000,
+      })
+      expect(ran.stdout.toString().trim() === kept).toBe(missing === null)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+})

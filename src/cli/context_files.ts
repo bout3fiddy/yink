@@ -287,11 +287,85 @@ settings_sync() {
 }
 `
 
-const page_check = `  refs=$(grep -rhoE '/assets/[A-Za-z0-9._~@+/-]+' "$1/dist" \\
-    --include='*.js' --include='*.css' --include='*.html' 2>/dev/null || true)
-  for ref in $refs; do
-    [ -f "$1/dist$ref" ] && [ -s "$1/dist$ref" ] || fail "Missing part of its page."
-  done`
+const page_check = String.raw`
+  [ -d "$1/dist" ] && [ ! -L "$1/dist" ] || fail "Missing part of its page."
+  if [ -n "$(find "$1/dist" ! -type d ! -type f -print 2>/dev/null)" ]; then
+    fail "Missing part of its page."
+  fi
+  find "$1/dist" -type f \
+    \( -iname '*.js' -o -iname '*.mjs' -o -iname '*.css' -o -iname '*.html' \
+      -o -iname '*.json' -o -iname '*.webmanifest' \) >"$tmp/page-files" 2>/dev/null || true
+  page_root=$(cd "$1/dist" && pwd -P)
+  while IFS= read -r page_file; do
+    page_refs=$(grep -oE '/assets/[A-Za-z0-9._~@+/-]+' "$page_file" 2>/dev/null || true)
+    page_lower=$(printf '%s' "$page_file" | tr 'A-Z' 'a-z')
+    case $page_lower in
+      *.html)
+        page_html=$(
+          grep -oiE "(^|[^A-Za-z0-9_])(src|href|poster)[[:space:]]*=[[:space:]]*"\
+"(\"[^\"]*\"|'[^']*'|[^[:space:]>]+)" "$page_file" 2>/dev/null |
+            sed -E "s/^[^=]*=[[:space:]]*//; s/^[\"']//; s/[\"']$//" || true
+        )
+        page_refs="$page_refs
+$page_html"
+        ;;
+      *.css)
+        page_css=$(
+          grep -oiE "url\([[:space:]]*[\"']?[^)'\"[:space:]]+" \
+            "$page_file" 2>/dev/null |
+            sed -E "s/^[^(]*\([[:space:]]*[\"']?//" || true
+        )
+        page_refs="$page_refs
+$page_css"
+        ;;
+      *.json | *.webmanifest)
+        page_json=$(
+          grep -oiE "\"(src|href|url)\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" \
+            "$page_file" 2>/dev/null |
+            sed -E 's/^"[^"]*"[[:space:]]*:[[:space:]]*"//; s/"$//' || true
+        )
+        page_refs="$page_refs
+$page_json"
+        ;;
+      *.js | *.mjs)
+        page_js=$(
+          grep -oE "(^|[^A-Za-z0-9_])(from|import)[[:space:]]*\(?"\
+"[[:space:]]*[\"'][^\"']+[\"']" "$page_file" 2>/dev/null || true
+          grep -oE "[\"']/[A-Za-z0-9._~@+-]+[\"']" "$page_file" 2>/dev/null || true
+        )
+        page_js=$(printf '%s\n' "$page_js" |
+          sed -E "s/^[^\"']*[\"']//; s/[\"']$//" || true)
+        page_refs="$page_refs
+$page_js"
+        ;;
+    esac
+    for ref in $page_refs; do
+      bare=$(printf '%s' "$ref" | sed -E 's/[#?].*$//')
+      case $bare in
+        '' | '//'* | *:* | '%'* | '#'* | '?'*) continue ;;
+      esac
+      bare_lower=$(printf '%s' "$bare" | tr 'A-Z' 'a-z')
+      case $bare_lower in
+        *.js | *.mjs | *.css | *.html | *.json | *.webmanifest | *.svg | *.png) ;;
+        *.jpg | *.jpeg | *.webp | *.ico | *.woff | *.woff2 | *.ttf | *.mp3 | *.wav) ;;
+        *.mp4 | *.pdf | *.wasm) ;;
+        *) continue ;;
+      esac
+      case $bare in
+        /*) page_target="$1/dist$bare" ;;
+        *) page_target="$(dirname "$page_file")/$bare" ;;
+      esac
+      page_dir=$(dirname "$page_target")
+      page_base=$(basename "$page_target")
+      page_real=$(cd "$page_dir" 2>/dev/null && pwd -P) || fail "Missing part of its page."
+      case $page_real in
+        "$page_root" | "$page_root"/*) ;;
+        *) fail "Missing part of its page." ;;
+      esac
+      [ -f "$page_real/$page_base" ] && [ -s "$page_real/$page_base" ] ||
+        fail "Missing part of its page."
+    done
+  done <"$tmp/page-files"`
 
 export function install_script_durable(script: string): string {
   if (!script.includes('settings_write() {')) return script
