@@ -25,6 +25,10 @@ const request_timeout_ms = 15_000
 // While the board restarts it does not answer for some seconds: asked again this often.
 const updating_ask_ms = 2_000
 
+// A started update whose board never answers ends in failure after this long.
+const updating_ms_max = 10 * 60_000
+const updating_asks_max = updating_ms_max / updating_ask_ms
+
 const states: readonly UpdateState[] = ['idle', 'updating', 'done', 'failed']
 
 function update_parse(value: Partial<Update> | null): Update | null {
@@ -113,6 +117,7 @@ export function use_update() {
     if (!updating || before === null) return
 
     let phase: 'waiting' | 'checking' | 'reloading' = 'waiting'
+    let polls = 0
     const timer = window.setInterval(() => {
       if (phase !== 'waiting') return
       phase = 'checking'
@@ -121,6 +126,15 @@ export function use_update() {
         if (read && read.version !== before) {
           phase = 'reloading'
           reload_when_free()
+          return
+        }
+        polls += 1
+        if (polls >= updating_asks_max) {
+          phase = 'reloading'
+          window.clearInterval(timer)
+          update_set((now) =>
+            now === null ? now : { ...now, state: 'failed', words: 'The update did not finish.' },
+          )
           return
         }
         phase = 'waiting'

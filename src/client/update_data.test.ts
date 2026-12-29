@@ -102,3 +102,73 @@ test('a finished Mac update waits for a held page before reloading', async () =>
     env.restore()
   }
 })
+
+test('a started update with no board answer fails and stops asking', async () => {
+  const env = browser_install()
+  const timers = new Map<number, { run: () => void; every: boolean }>()
+  let next = 1
+  const win = globalThis.window as unknown as {
+    setInterval: (run: () => void) => number
+    clearInterval: (id: number) => void
+    setTimeout: (run: () => void) => number
+    clearTimeout: (id: number) => void
+  }
+  win.setInterval = (run) => { const id = next++; timers.set(id, { run, every: true }); return id }
+  win.clearInterval = (id) => void timers.delete(id)
+  win.setTimeout = (run) => { const id = next++; timers.set(id, { run, every: false }); return id }
+  win.clearTimeout = (id) => void timers.delete(id)
+  const tick = () => {
+    for (const [id, timer] of [...timers]) {
+      if (!timer.every) timers.delete(id)
+      timer.run()
+    }
+  }
+  const flush = () => act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
+  })
+  let asks = 0
+  let gone = false
+  const before = globalThis.fetch
+  globalThis.fetch = Object.assign(
+    async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return Response.json({ version: '1', latest: '2', state: 'updating' })
+      }
+      asks += 1
+      if (gone) throw new TypeError('no board')
+      return Response.json({ version: '1', latest: '2', refused: null, state: 'updating' })
+    },
+    { preconnect: before.preconnect },
+  ) as typeof fetch
+  const seen: { api: Api | null } = { api: null }
+  function Harness() {
+    seen.api = use_update()
+    return null
+  }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    await flush()
+    gone = true
+    await act(async () => { await seen.api!.start() })
+    await flush()
+    for (let turn = 0; turn < 330; turn += 1) {
+      gone = turn < 100
+      tick()
+      await flush()
+    }
+    expect(seen.api!.update?.state).toBe('failed')
+    expect(seen.api!.update?.words).not.toBeNull()
+    const asked = asks
+    for (let turn = 0; turn < 10; turn += 1) {
+      tick()
+      await flush()
+    }
+    expect(asks).toBe(asked)
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    env.restore()
+  }
+})
