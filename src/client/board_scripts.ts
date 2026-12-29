@@ -650,7 +650,7 @@ export class BoardScripts {
 
     if (run === undefined) return
 
-    if (!this.consent().includes(run.hash)) {
+    if (!this.consent().includes(run.hash) || !this.live(editor, id, run)) {
       this.halt(id)
       return this.reconcile(editor)
     }
@@ -705,14 +705,16 @@ export class BoardScripts {
     if (budget === null) return { ok: false, reason: script_edit_refused.rate }
 
     run.budget = budget
-    // Reconciliation is debounced. During that gap a retired worker
-    // must not write on behalf of a changed or removed script.
+    if (!this.live(editor, id, run)) return { ok: false, reason: script_edit_refused.shapes }
+    return edit_apply(editor, edit)
+  }
+
+  // Reconciliation is debounced. During that gap a retired worker
+  // must not speak on behalf of a changed, moved or removed script.
+  private live(editor: Editor, id: string, run: Running): boolean {
     const owner = editor.getShape(id as TLShapeId)
     const source = owner?.meta[script_key] as { source?: unknown } | undefined
-    if (!owner || source?.source !== run.source ||
-      editor.getAncestorPageId(owner) !== editor.getCurrentPageId()) {
-      return { ok: false, reason: script_edit_refused.shapes }
-    }
-    return edit_apply(editor, edit)
+    return owner !== undefined && source?.source === run.source &&
+      editor.getAncestorPageId(owner) === editor.getCurrentPageId()
   }
 }

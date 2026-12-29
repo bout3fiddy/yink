@@ -576,3 +576,73 @@ test('a failed script waits for a person even when its shape is restored', async
     }
   }
 })
+
+test('a retired script acts on nothing while the changed source waits to settle', async () => {
+  const listeners = new Set<(event: Record<string, unknown>) => void>()
+  const changes = new Set<(entry: { changes: Record<string, unknown> }) => void>()
+  const timers: (null | (() => void))[] = []
+  const frame = { isConnected: false, style: {}, contentWindow: {}, setAttribute() {},
+    remove() { this.isConnected = false } }
+  const document = { body: { append: (one: { isConnected: boolean }) => {
+    one.isConnected = true } }, createElement: () => frame }
+  const window = {
+    setTimeout: (run: () => void) => { timers.push(run); return timers.length },
+    clearTimeout: (id: number) => { timers[id - 1] = null },
+    addEventListener: (name: string, run: (event: Record<string, unknown>) => void) =>
+      name === 'message' && listeners.add(run),
+    removeEventListener: (name: string, run: (event: Record<string, unknown>) => void) =>
+      name === 'message' && listeners.delete(run),
+  }
+  const put = { window, document, cancelAnimationFrame: () => {},
+    requestAnimationFrame: () => 1, MutationObserver: class { observe() {} disconnect() {} } }
+  const prior = Object.keys(put).map((name) =>
+    [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  for (const [name, value] of Object.entries(put))
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  try {
+    const { BoardScripts } = await import('./board_scripts')
+    const { script_key } = await import('../shared/board_script')
+    const shape = (source: string) => ({ id: 'shape:script', typeName: 'shape', type: 'geo',
+      parentId: 'page:here', x: 0, y: 0, props: {}, meta: { [script_key]: { source } } })
+    const old = shape('board.choose("view", "old")')
+    const shapes = [old]
+    const editor = {
+      getCurrentPageId: () => 'page:here', getCurrentPageShapes: () => shapes,
+      getShape: (id: string) => shapes.find((one) => one.id === id),
+      getAncestorPageId: (one: { parentId: string }) => one.parentId,
+      getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }),
+      getShapeUtil: () => ({ getText: () => '' }), isShapeHidden: () => false,
+      getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+      getContainer: () => ({ querySelector: () => ({ querySelectorAll: () => [] }) }),
+      store: { listen: (run: (entry: { changes: Record<string, unknown> }) => void) => {
+        changes.add(run); return () => changes.delete(run) } },
+    } as never
+    const values: Record<string, string> = {}
+    const store = { getItem: (key: string) => values[key] ?? null,
+      setItem: (key: string, value: string) => { values[key] = value } }
+    const chosen: string[] = []
+    const views = { choose: (_editor: unknown, control: string, value: string) => {
+      chosen.push(`${control}=${value}`); return true }, visibility: () => 'inherit' as const }
+    const scripts = new BoardScripts('board', 'draw', views, () => store)
+    const stop = scripts.attach(editor, () => () => {}, () => () => {})
+    const say = (data: Record<string, unknown>) =>
+      [...listeners].forEach((run) => run({ source: frame.contentWindow, data }))
+    scripts.start(editor, old.id)
+    say({ kind: 'choose', control: 'view', value: 'here' })
+    expect(chosen).toEqual(['view=here'])
+    shapes[0] = shape('board.hush()')
+    for (const run of [...changes]) {
+      run({ changes: { added: {}, updated: { [old.id]: [old, shapes[0]] }, removed: {} } })
+    }
+    say({ kind: 'choose', control: 'view', value: 'stale' })
+    expect(chosen).toEqual(['view=here'])
+    for (const run of timers.splice(0)) if (run !== null) run()
+    expect(scripts.states.get().get(old.id)).toBe('idle')
+    stop()
+  } finally {
+    for (const [name, held] of prior) {
+      held ? Object.defineProperty(globalThis, name, held)
+        : Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})
