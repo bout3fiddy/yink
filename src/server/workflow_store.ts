@@ -452,10 +452,12 @@ export class Workflows {
       return { ok: false as const, code: 'invalid' as const, message: model_always }
     }
 
+    const clean = (value: string | undefined) =>
+      value === undefined ? undefined : request_text_clean(value)
     const words = {
-      name: edit.name,
-      recipe: edit.recipe,
-      done_means: edit.done_means,
+      name: clean(edit.name),
+      recipe: clean(edit.recipe),
+      done_means: clean(edit.done_means),
       thinking: edit.thinking,
       fallback: edit.fallback,
     }

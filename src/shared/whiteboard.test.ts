@@ -117,3 +117,20 @@ test('an answer or a said word refuses hidden bidi and tag marks', async () => {
   expect(work_said_valid([{ at_ms: 0, text: 'Step along' }])).toBe(true)
   expect(work_steps_valid([{ at_ms: 0, text: 'Step along' }])).toBe(true)
 })
+
+test('shared words and questions refuse C1 control characters', async () => {
+  const { question_valid, reply_text_valid, request_text_valid } = await import('./whiteboard')
+  const { comment_text_clean } = await import('./shape_comments')
+  const key = '00000000-0000-7000-8000-000000000011'
+  const c1 = ['\u007f', '\u0085', '\u009b', '\u009f']
+  for (const mark of c1) {
+    expect(request_text_valid(`Fine${mark} words`)).toBe(false)
+    expect(reply_text_valid(`Done${mark} the board`)).toBe(false)
+    expect(question_valid({ key, text: `Approve${mark} now?`, choices: ['Yes', 'No'] })).toBe(false)
+    expect(question_valid({ key, text: 'Approve now?', choices: [`Yes${mark}`, 'No'] })).toBe(false)
+  }
+  expect(comment_text_clean('Fine\u009bwords')).toBe('Fine words')
+  expect(request_text_valid('Fine\twords\nnext')).toBe(true)
+  expect(reply_text_valid('Done\tnow\nnext')).toBe(true)
+  expect(question_valid({ key, text: 'Approve now?', choices: ['Yes', 'No'] })).toBe(true)
+})
