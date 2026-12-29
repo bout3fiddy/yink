@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
 
 export const settings_file_name = 'settings.json'
 
@@ -84,11 +85,19 @@ export function settings_write(file: string, values: Readonly<Record<string, str
     .sort(([a], [b]) => a.localeCompare(b))
     .slice(0, settings_entries_max)
   const body = JSON.stringify(Object.fromEntries(entries), null, 2) + '\n'
-  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const folder = path.dirname(file)
+  fs.mkdirSync(folder, { recursive: true })
   const partial = `${file}.${process.pid}.partial`
-  fs.writeFileSync(partial, body, { mode: 0o600 })
-  fs.chmodSync(partial, 0o600)
-  fs.renameSync(partial, file)
+  temporary_remove(partial)
+  try {
+    fs.writeFileSync(partial, body, { mode: 0o600, flag: 'wx' })
+    fs.chmodSync(partial, 0o600)
+    file_forced(partial)
+    fs.renameSync(partial, file)
+    folder_forced(folder)
+  } finally {
+    temporary_remove(partial)
+  }
 }
 
 export function settings_collect(

@@ -20,6 +20,7 @@ import {
 } from '../runtime/yink_env'
 import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
+import { install_script_durable } from './context_files'
 import { cli_entry, data_directory, repo_root } from './board_process'
 
 const releases_latest = 'https://github.com/bout3fiddy/yink/releases/latest'
@@ -674,7 +675,7 @@ async function install_run(
   if (script === null) return { code: 1, tail: 'The install line did not download.' }
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-'))
   const script_file = path.join(temp, 'install.sh')
-  fs.writeFileSync(script_file, script, { mode: 0o600 })
+  fs.writeFileSync(script_file, install_script_durable(script), { mode: 0o600 })
   try {
     const child = spawn('/bin/sh', named ? [script_file, named] : [script_file], {
       env: install_env(home, settings_file, quiet),

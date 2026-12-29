@@ -112,3 +112,50 @@ test('settings_read refuses a regular file with a second hard link', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('settings_write keeps saved settings when power goes after the rename', async () => {
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const now_ms = 1_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller = {
+    uid,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const calls = ['openSync', 'closeSync', 'fsyncSync', 'readSync', 'fstatSync',
+    'writeFileSync', 'chmodSync', 'renameSync', 'rmSync', 'mkdirSync']
+  const held = new Map<string, unknown>()
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+
+  try {
+    const directory = '/home/person/.tldraw-sync'
+    const file = `${directory}/settings.json`
+    const saved = {
+      BOARD_DATA_DIR: '/home/person/boards',
+      YINK_PORT: '8444',
+      YINK_WAY_IN: '1',
+    }
+    files.make_folder(directory, 0o700, uid)
+    settings_write(file, saved)
+    expect(settings_read(file)).toEqual(saved)
+    files.power_cut((bound) => (bound > 2 ? bound - 1 : 0))
+    expect(settings_read(file)).toEqual(saved)
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+})

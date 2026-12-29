@@ -246,3 +246,69 @@ export function board_read(folder: string, file: string, bytes_max: number): str
     return null
   }
 }
+
+const installer_settings_move = /^([ \t]*)mv -f "\$partial" "\$settings_file"[ \t]*$/gmu
+const installer_settings_restore = /^([ \t]*)cp -p "\$tmp\/settings" "\$settings_file"[ \t]*$/gmu
+const settings_sync = `settings_sync_js='const fs = require("node:fs")
+const fd = fs.openSync(process.argv[1], "r")
+try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }'
+settings_sync() {
+  _settings_sync_target=$1
+  if [ -n "\${runtime:-}" ] && [ -x "$runtime" ]; then
+    _settings_sync_runtime=$runtime
+  else
+    _settings_sync_runtime=$(command -v node 2>/dev/null || command -v bun 2>/dev/null || true)
+  fi
+  if [ -n "$_settings_sync_runtime" ]; then
+    "$_settings_sync_runtime" -e "$settings_sync_js" "$_settings_sync_target"
+  elif [ "\${install_target:-}" = container ]; then
+    _settings_sync_folder=$(dirname "$_settings_sync_target")
+    docker run --rm --entrypoint node \\
+      -v "$_settings_sync_folder:$_settings_sync_folder" "$image" \\
+      -e "$settings_sync_js" "$_settings_sync_target"
+  else
+    sync "$_settings_sync_target" 2>/dev/null || sync
+  fi
+}
+`
+
+export function install_script_durable(script: string): string {
+  if (!script.includes('settings_write() {')) return script
+  const synced = script.includes('settings_sync_js=')
+  const moves = [...script.matchAll(installer_settings_move)]
+  const restores = [...script.matchAll(installer_settings_restore)]
+  const move_done = script.includes('settings_sync "$partial"')
+  const restore_done = script.includes('settings_sync "$settings_file.restore"')
+  const move_patch = moves.length === 1 && !move_done
+  const restore_patch = restores.length === 1 && !restore_done
+  if (!move_patch && !restore_patch) return script
+  let durable = synced
+    ? script
+    : script.replace('settings_write() {', `${settings_sync}\nsettings_write() {`)
+  if (move_patch) {
+    const indent = moves[0]![1] ?? ''
+    const move = moves[0]![0]
+    const after = `${indent}settings_sync "$(dirname "$settings_file")"`
+    durable = durable.replace(
+      installer_settings_move,
+      `${indent}settings_sync "$partial"\n${move}\n${after}`,
+    )
+  }
+  if (restore_patch) {
+    const indent = restores[0]![1] ?? ''
+    const restore = `${indent}rm -f "$settings_file.restore"
+${indent}cp -p "$tmp/settings" "$settings_file.restore"
+${indent}settings_sync "$settings_file.restore" || sync "$settings_file.restore" 2>/dev/null || sync
+${indent}mv -f "$settings_file.restore" "$settings_file"
+${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
+    durable = durable.replace(installer_settings_restore, restore)
+  }
+  return durable
+}
+
+export function install_file_durable(folder: string): void {
+  const file = path.join(folder, 'install')
+  if (!fs.existsSync(file)) return
+  const script = fs.readFileSync(file, 'utf8')
+  fs.writeFileSync(file, install_script_durable(script))
+}

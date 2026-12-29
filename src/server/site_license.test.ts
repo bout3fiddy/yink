@@ -26,3 +26,41 @@ test('the site build binds our key into the demo page, whatever its environment 
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('the site build makes the installer flush settings around its rename', async () => {
+  const { install_file_durable } = await import('../cli/context_files')
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'site-install-'))
+  const file = path.join(folder, 'install')
+  const script = fs.readFileSync(new URL('../../site/install', import.meta.url), 'utf8')
+  try {
+    fs.writeFileSync(file, script)
+    install_file_durable(folder)
+    const built = fs.readFileSync(file, 'utf8')
+    expect(built).toContain('settings_sync_js=')
+    expect(built.indexOf('settings_sync "$partial"')).toBeLessThan(
+      built.indexOf('mv -f "$partial" "$settings_file"'),
+    )
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('the site build makes a failed update restore settings durably', async () => {
+  const { install_file_durable } = await import('../cli/context_files')
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'site-restore-'))
+  const file = path.join(folder, 'install')
+  const script = fs.readFileSync(new URL('../../site/install', import.meta.url), 'utf8')
+  try {
+    fs.writeFileSync(file, script)
+    install_file_durable(folder)
+    const built = fs.readFileSync(file, 'utf8')
+    const copy = built.indexOf('cp -p "$tmp/settings" "$settings_file.restore"')
+    const sync = built.indexOf('settings_sync "$settings_file.restore"')
+    const replace = built.indexOf('mv -f "$settings_file.restore" "$settings_file"')
+    expect(copy).toBeGreaterThanOrEqual(0)
+    expect(copy).toBeLessThan(sync)
+    expect(sync).toBeLessThan(replace)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

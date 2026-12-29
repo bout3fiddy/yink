@@ -4,6 +4,7 @@
 // environment is not read: a key left there would end on a day no check here can see.
 import fs from 'node:fs'
 import path from 'node:path'
+import { install_file_durable } from '../cli/context_files'
 import { assert } from '../shared/assert'
 import { license_bind, license_ours } from './canvas_license'
 
@@ -14,6 +15,7 @@ export function site_license_bind(folder: string): void {
   const page = license_bind(fs.readFileSync(file, 'utf8'), license_ours)
   assert(page.includes(`data-canvas-license="${license_ours}"`), 'the key is on the page')
   fs.writeFileSync(file, page)
+  install_file_durable(folder)
 }
 
 if (import.meta.main) {
