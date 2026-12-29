@@ -13,7 +13,7 @@ import { yes_asks_max, yes_text_valid } from './answer_yes'
 import { answer_asks } from './drawn_asks'
 import { board_id_pattern, text_shows_words } from './board_session'
 import { board_sessions_count_max } from './constants'
-import { page_name_clean } from './page_name'
+import { page_name_clean, page_name_saved, page_name_stored_valid } from './page_name'
 import { page_id_pattern, take_words, takes_named } from './take'
 import {
   carried_message, event_state_terminal, turn_valid, type BoardEvent, type Turn,
@@ -206,7 +206,11 @@ function kept_ask(board: string, kept: AskKept, tracked_from_ms: number): Ask {
   assert(board_id_pattern.test(board), 'asks are of a board')
   assert(ask_kept_valid(kept), 'a kept ask was checked when read')
   const { closed: _, checked_at_ms: __, ...rest } = kept
-  return { board, ...rest, state: kept_state(kept, tracked_from_ms), seq: null, chat: null }
+  const page_name = rest.page_name === null ? null : page_name_saved(rest.page_name)
+  assert(page_name === null || page_name_clean(page_name) === page_name, 'a shown name is clean')
+  return {
+    board, ...rest, page_name, state: kept_state(kept, tracked_from_ms), seq: null, chat: null,
+  }
 }
 
 // One board's asks Home is told of: those open or waiting to be checked, and the rest of the
@@ -434,8 +438,12 @@ export const ask_kept_valid = (value: unknown): value is AskKept => {
     typeof kept === 'object' &&
     Object.keys(kept).length ===
       9 + (kept.turn ? 1 : 0) + (kept.workflow ? 1 : 0) + (kept.who_id !== undefined ? 1 : 0) &&
+    (kept.page_name === null ||
+      (kept.page !== null &&
+        page_name_stored_valid(kept.page_name))) &&
     ask_valid({
       ...kept,
+      page_name: null,
       board: 'default',
       state: 'check',
       seq: null,

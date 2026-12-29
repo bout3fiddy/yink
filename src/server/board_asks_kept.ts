@@ -12,7 +12,7 @@ import {
 } from '../shared/board_asks'
 import { title_saved } from '../shared/agent_marks'
 import { board_name_saved } from '../shared/board_session'
-import { page_name_clean } from '../shared/page_name'
+import { page_name_saved, page_name_stored_valid } from '../shared/page_name'
 import type { BoardEvent } from '../shared/whiteboard'
 import {
   asks_kept_bytes_max,
@@ -75,7 +75,8 @@ function ask_kept_saved(value: unknown): unknown {
   }
   if (typeof kept.title === 'string') cleaned.title = title_saved(kept.title) ?? 'A drawing'
   if (typeof kept.page_name === 'string') {
-    const page = page_name_clean(kept.page_name.replace(refused_marks, ''))
+    const stored = kept.page_name.replace(refused_marks, '')
+    const page = page_name_stored_valid(stored) ? stored : page_name_saved(stored)
     cleaned.page_name = kept.page === null ? null : page
   }
   return cleaned

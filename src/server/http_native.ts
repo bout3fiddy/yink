@@ -23,7 +23,7 @@ import { body_grant, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { scene_request_parse } from './native_scene_request'
 import { edit_defaults_load } from './native_edit_fill'
-import { pages_max } from '../shared/page_name'
+import { page_name_saved, pages_max } from '../shared/page_name'
 import type { RevisionConflict } from './native_edit_revision'
 import type { NativeOutcome } from './native_scene'
 
@@ -70,7 +70,11 @@ export function native_scene_route(board: Board): Response {
     view_controls: scene.view_controls,
 
     // Hashes are of the records as kept; strokes are shown with their points written out.
-    records: visible.map(record_plain),
+    records: visible.map((record) => {
+      const plain = record_plain(record)
+      if (plain.typeName !== 'page' || typeof plain.name !== 'string') return plain
+      return { ...plain, name: page_name_saved(plain.name) ?? plain.id }
+    }),
   })
 }
 

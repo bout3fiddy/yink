@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { board_id_pattern, type BoardSession } from '../shared/board_session'
+import { page_name_saved } from '../shared/page_name'
 import { board_home_hold } from './board_home_open'
 import { page_key, type PageListed } from './board_pages'
 
@@ -150,7 +151,7 @@ function valid_visit(value: unknown): StoredPageVisit | null {
   if (typeof id !== 'string' || id === '') return null
   if (typeof at_ms !== 'number' || !Number.isFinite(at_ms) || at_ms < 0) return null
 
-  const trimmed = typeof name === 'string' ? name.trim() : ''
+  const trimmed = typeof name === 'string' ? (page_name_saved(name) ?? '') : ''
   const order = valid_seq(seq)
   const epoch = valid_generation(gen)
   const base: StoredPageVisit = trimmed === '' ? { id, at_ms } : { id, at_ms, name: trimmed }
@@ -364,7 +365,7 @@ export function page_visit_keep(
   const { order, existing } = visit_order_next(store, session, loaded)
   const kept_name =
     typeof name === 'string' && name.trim() !== ''
-      ? name.trim()
+      ? (page_name_saved(name) ?? undefined)
       : existing.find((one) => one.id === page)?.name
   const base: StoredPageVisit =
     kept_name === undefined ? { id: page, at_ms } : { id: page, at_ms, name: kept_name }
