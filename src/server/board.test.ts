@@ -282,3 +282,35 @@ test('an unshown picture keeps its day across a wall clock step', () => {
   registries.push(registry)
   expect(board().picture_kept(fresh.hash)).toBe(false)
 })
+
+test('a failed picture save leaves the board room for the next one', async () => {
+  const { pictures_count_max } = await import('../shared/board_picture')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A failed picture save')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const found = registry.board(made.session.id)
+  if (found.kind !== 'board') throw new Error(found.kind)
+  const board = found.board
+  const disk = env.disks.get(made.session.id)!
+  for (let shade = 0; shade < pictures_count_max - 1; shade++) {
+    expect(typeof board.picture_put(picture(shade), null)).toBe('object')
+  }
+  const write = disk.picture_write.bind(disk)
+  let failed = false
+  disk.picture_write = (hash: string, bytes: Uint8Array) => {
+    write(hash, bytes)
+    if (!failed) {
+      failed = true
+      disk.write_fault_armed = true
+    }
+  }
+  expect(() => board.picture_put(picture(pictures_count_max - 1), null)).toThrow()
+  disk.picture_write = write
+  expect(disk.picture_hashes()).toHaveLength(pictures_count_max - 1)
+  const next = board.picture_put(picture(pictures_count_max + 10), null)
+  expect(typeof next).toBe('object')
+  if (typeof next === 'object') expect(board.picture_kept(next.hash)).toBe(true)
+})

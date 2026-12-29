@@ -181,7 +181,11 @@ export class BoardPictures {
   }
 
   // Keeping the same bytes twice keeps them once, and says the same name.
-  put(bytes: Uint8Array, modified_ms = 0): PicturePut {
+  put(
+    bytes: Uint8Array,
+    modified_ms = 0,
+    confirm?: (picture: Picture) => void,
+  ): PicturePut {
     assert(Number.isFinite(modified_ms), 'a picture is dated by a real time')
     const size = png_measure(bytes)
     if (size === null) return 'not_png'
@@ -189,7 +193,11 @@ export class BoardPictures {
     const hash = sha256(bytes)
     if (this.stale) this.reload()
     const vacancy = this.vacancy(hash, bytes.byteLength)
-    if (vacancy !== 'new') return vacancy
+
+    if (vacancy !== 'new') {
+      if (confirm !== undefined && typeof vacancy !== 'string') confirm(vacancy)
+      return vacancy
+    }
 
     const picture: Picture = { hash, ...size, bytes: bytes.byteLength }
     assert(!this.known.has(hash), 'only a new picture is written')
@@ -203,6 +211,25 @@ export class BoardPictures {
       throw error
     }
     this.known.set(hash, picture)
+
+    try {
+      confirm?.(picture)
+    } catch (error) {
+      this.known.delete(hash)
+      this.deadlines.delete(hash)
+      picture_ages_of(this.disk).delete(hash)
+
+      try {
+        this.disk.picture_remove(hash)
+      } catch {
+        this.stale = true
+        try { this.reload() } catch {}
+        picture_ages_of(this.disk).delete(hash)
+        this.deadlines.delete(hash)
+      }
+      throw error
+    }
+
     if (modified_ms > 0) {
       const started = this.time.elapsed_ms()
       picture_ages_of(this.disk).set(hash, { modified_ms, started })

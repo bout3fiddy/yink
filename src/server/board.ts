@@ -41,7 +41,9 @@ import {
   text_code_points_max, type BoardEvent, type EventRequest, type EventState,
 } from '../shared/whiteboard'
 import { takes_named } from '../shared/take'
-import { picture_asset, pictures_page_max, type Picture } from '../shared/board_picture'
+import {
+  picture_asset, picture_hash_of, pictures_page_max, type Picture,
+} from '../shared/board_picture'
 import { canvas_video_asset, canvas_video_playable, type CanvasVideo } from '../shared/canvas_video'
 import type { VideoKept } from '../shared/chat_video'
 import { BoardEvents, chat_pictures, type HandoffCut } from './board_events'
@@ -99,6 +101,29 @@ function canvas_media(pictures: BoardPictures, videos: BoardVideos): canvas_rule
     picture: (hash) => pictures.info(hash),
     video: (hash) => videos.kept_named(hash),
   }
+}
+
+function pictures_recent_kept(
+  recent: ReadonlySet<string>,
+  records: Iterable<canvas_rules.CanvasRuleRecord | null>,
+  session: string,
+  media: canvas_rules.CanvasMedia,
+): Set<string> {
+  const kept = new Set<string>()
+
+  for (const record of records) {
+    if (record === null || record.typeName !== 'asset' || record.type !== 'image') continue
+
+    const hash = picture_hash_of(record.id)
+
+    if (hash !== null && recent.has(hash) && canvas_rules.asset_own(record, session, media)) {
+      kept.add(hash)
+    }
+  }
+
+  assert(kept.size <= recent.size, 'kept recent pictures are recent')
+  assert([...kept].every((hash) => recent.has(hash)), 'only recent pictures are kept here')
+  return kept
 }
 
 // The room's broadcast drops an own `__proto__` key from every diff it carries, so a record that
@@ -282,15 +307,16 @@ export class Board {
       // So does a video's record, while a shape shows the video; its file goes with the sweep.
       const pictures = BoardPictures.open(environment.disk, environment.time)
       const states = saved.documents.map((document) => document.state)
-      const named = pictures_named([...states, ...journal_records(journal)])
+      const records = [...states, ...journal_records(journal)]
+      const named = pictures_named(records)
       const talk = events.chat()
       const said = chat_pictures(talk.events, talk.messages)
-      const stayed = new Set([...named, ...said, ...pictures.unexpired()])
-      const shown = videos_shown_named([...states, ...journal_records(journal)])
+      const shown = videos_shown_named(records)
       const videos = new BoardVideos(environment.disk, environment.time, () => shown)
-      const kept = {
-        ...canvas_media(pictures, videos), pictures_named: stayed, videos_shown: shown,
-      }
+      const media = canvas_media(pictures, videos)
+      const recent = pictures_recent_kept(pictures.unexpired(), records, session, media)
+      const stayed = new Set([...named, ...said, ...recent])
+      const kept = { ...media, pictures_named: stayed, videos_shown: shown }
       const documents = saved.documents.filter(({ state }) => {
         if (canvas_rules.record_stays(state, session, kept)) return true
         opening.discarded.push(state.id)
@@ -342,15 +368,16 @@ export class Board {
     }
 
     const kept_ms = this.environment.time.now_ms()
-    let kept = this.pictures.put(bytes, kept_ms)
+    const confirm = (picture: Picture) => {
+      if (!this.picture_kept(picture.hash)) this.asset_put(picture_asset(this.session, picture))
+    }
+    let kept = this.pictures.put(bytes, kept_ms, confirm)
 
     if (kept === 'full' && this.pictures_sweep() > 0) {
-      kept = this.pictures.put(bytes, kept_ms)
+      kept = this.pictures.put(bytes, kept_ms, confirm)
     }
 
     if (typeof kept === 'string') return kept
-
-    if (!this.picture_kept(kept.hash)) this.asset_put(picture_asset(this.session, kept))
 
     assert(this.picture_kept(kept.hash), 'a kept picture has its record on the canvas')
     return kept
@@ -421,7 +448,12 @@ export class Board {
     assert(!this.closed, 'only an open board lets pictures go')
     const documents = this.document_records()
     const records = [...documents, ...this.native.records_retained()]
-    const recent = this.pictures.unexpired()
+    const recent = pictures_recent_kept(
+      this.pictures.unexpired(),
+      records,
+      this.session,
+      this.canvas,
+    )
     const { events, messages } = this.events.chat()
     const said = chat_pictures(events, messages)
     const named = new Set([...pictures_named(records), ...said, ...recent])
