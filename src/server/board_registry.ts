@@ -82,6 +82,7 @@ import { FollowStore } from './follow_store'
 import { TodoStore } from './todo_store'
 import { BoardStream } from './board_stream'
 import { ChangeBell } from './change_bell'
+import { gif_words } from './gif_words'
 import { workflows_board_remove, type Workflows } from './workflow_store'
 import { Starts } from './starts'
 import { AsksAway, type AskAway } from './asks_away'
@@ -1627,6 +1628,7 @@ export class BoardRegistry {
     this.follow.prune(retired)
     this.todos.prune_board(retired)
     this.stream.forget(retired)
+    gif_words.forget(retired)
     this.workflows_board_gone(retired)
     this.environment.disk_remove(retired)
     assert(this.pending === retired, 'cleanup only clears the deletion it began with')

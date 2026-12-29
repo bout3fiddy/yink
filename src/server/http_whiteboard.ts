@@ -1070,7 +1070,7 @@ function pictures_decode(crop: unknown, crops: unknown, session: string) {
   // How a GIF from Giphy was found goes with its picture to the agent.
   for (const [at, one] of [crop, ...rest].entries()) {
     const { giphy } = one as CropDraft
-    if (giphy) gif_words.keep([first, ...more][at]!.ref.sha256, giphy)
+    if (giphy) gif_words.keep([first, ...more][at]!.ref.sha256, giphy, session)
   }
 
   return {

@@ -78,3 +78,35 @@ test('a GIF named by an older page, which says more of it, is still taken', () =
     expect(gif_giphy_valid(odd)).toBe(false)
   }
 })
+
+test('GIF words of one board stay out of another', () => {
+  const words = new GifWords()
+  const board_a = 'a'.repeat(16)
+  const board_b = 'b'.repeat(16)
+  const shared = '9'.repeat(64)
+  const at = { ...picture(99), session: board_b, sha256: shared }
+  words.keep(shared, { searched: 'private-a', title: 'A' }, board_a)
+  words.keep(shared, { searched: 'private-b', title: 'B' }, board_b)
+  expect(words.told({ crop: { ...at, session: board_a } })).toEqual([
+    { picture: 1, searched: 'private-a', title: 'A' },
+  ])
+  expect(words.told({ crop: at })).toEqual([
+    { picture: 1, searched: 'private-b', title: 'B' },
+  ])
+  for (let n = 10; n < 75; n++) {
+    words.keep(picture(n).sha256, { searched: `${n}`, title: '' }, board_b)
+  }
+  expect(words.told({ crop: { ...at, session: board_a } })).toEqual([
+    { picture: 1, searched: 'private-a', title: 'A' },
+  ])
+  for (let n = 1; n < 62; n++) {
+    words.keep(shared, { searched: `${n}`, title: '' }, n.toString(16).padStart(16, '0'))
+  }
+  const removed = 'c'.repeat(16)
+  words.keep(shared, { searched: 'gone', title: '' }, removed)
+  words.forget(removed)
+  words.keep(shared, { searched: 'new', title: '' }, 'd'.repeat(16))
+  expect(words.told({ crop: { ...at, session: board_a } })).toEqual([
+    { picture: 1, searched: 'private-a', title: 'A' },
+  ])
+})
