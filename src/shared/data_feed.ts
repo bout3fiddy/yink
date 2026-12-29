@@ -240,6 +240,15 @@ export function sql_param_name_end(sql: string, start: number): number {
     if (!sql_word_char(ch)) break
     i += 1
   }
+  if (i > start && sql[i] === '(') {
+    let j = i + 1
+    while (j < sql.length) {
+      const ch = sql[j]!
+      if (ch === ')' || ch === '\0' || /[ \t\n\v\f\r]/.test(ch)) break
+      j += 1
+    }
+    if (sql[j] === ')') return j + 1
+  }
   return i
 }
 

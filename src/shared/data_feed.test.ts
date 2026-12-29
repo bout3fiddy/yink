@@ -156,3 +156,35 @@ test('read-only SQL accepts keyword identifiers and safe CTE and CAST uses', () 
     db.close()
   }
 })
+
+test('named parameters with parenthesized TCL suffix bind as one value', () => {
+  const db = new Database(':memory:')
+  try {
+    const queries = [
+      ['SELECT :a(b) AS v', { 'a(b)': 7 }, 'a(b)'],
+      ['SELECT :a::b(c:d) AS v', { 'a::b(c:d)': 9 }, 'a::b(c:d)'],
+      ['SELECT :a() AS v', { 'a()': 3 }, 'a()'],
+      ['SELECT :a(b:c) AS v', { 'a(b:c)': 5 }, 'a(b:c)'],
+      ['SELECT :a(b)AS v, :c(d) AS w', { 'a(b)': 1, 'c(d)': 2 }, 'a(b)'],
+    ]
+    for (const [sql, params, name] of queries as [
+      string,
+      Record<string, number>,
+      string,
+    ][]) {
+      const compiled = compile_readonly_sql(sql, params)
+      expect(compiled.ok).toBe(true)
+      if (!compiled.ok) continue
+      expect(compiled.param_names).toContain(name)
+      expect(db.query(compiled.sql).all(...compiled.args)).toHaveLength(1)
+    }
+    expect(compile_readonly_sql('SELECT :a(b) AS v', { 'a(b)': 7 })).toEqual({
+      ok: true,
+      sql: 'SELECT ? AS v',
+      args: [7],
+      param_names: ['a(b)'],
+    })
+  } finally {
+    db.close()
+  }
+})
