@@ -109,3 +109,46 @@ test('a media file whose index commit was lost at power cut is kept at startup',
     fs.rmSync(obsoleteRoot, { recursive: true, force: true })
   }
 })
+
+test('a renewed video on one board leaves the other board dated as before', async () => {
+  const { video_unsent_ms_max } = await import('../shared/chat_video')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { BoardVideos } = await import('./board_videos')
+  const a = '14e353d61400000b'
+  const b = '14e353d61400000c'
+  const time = new VirtualTime()
+  const now = time.now_ms()
+  const bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 1)])
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'renewed-video-'))
+  try {
+    const storage = session_storage(root)
+    const send = async (disk: Disk, at: number) => {
+      const upload = await disk.video_upload(at)
+      await upload.write(bytes)
+      await upload.keep(sha256, at)
+    }
+    const left = storage.disk_board(a)
+    const right = storage.disk_board(b)
+    await send(left, now)
+    await send(right, now)
+    await send(left, now + 2000)
+
+    expect(left.video_info(sha256)?.modified_ms).toBe(now + 2000)
+    expect(right.video_info(sha256)?.modified_ms).toBe(now)
+    const mirrorA = path.join(root, 'sessions', a, 'videos', sha256)
+    const mirrorB = path.join(root, 'sessions', b, 'videos', sha256)
+    expect(Math.round(fs.statSync(mirrorA).mtimeMs)).toBe(now + 2000)
+    expect(Math.round(fs.statSync(mirrorB).mtimeMs)).toBe(now)
+    expect(fs.statSync(mirrorA).ino).toBe(fs.statSync(path.join(root, 'blobs', sha256)).ino)
+    const reopened = storage.disk_board(b)
+    expect(reopened.video_info(sha256)?.modified_ms).toBe(now)
+    expect(Math.round(fs.statSync(mirrorB).mtimeMs)).toBe(now)
+    time.advance(video_unsent_ms_max - 1000)
+    const videos = new BoardVideos(reopened, time, () => new Set())
+    expect(videos.sweep()).toBe(0)
+    expect(reopened.video_info(sha256)).not.toBeNull()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

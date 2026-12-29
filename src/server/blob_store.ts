@@ -587,6 +587,23 @@ function blob_seal_file_sync(blobs_dir: string, entry: AdoptedEntry): boolean {
   }
 }
 
+async function blob_target_replace_async(
+  blobs_dir: string, target: string, source: string,
+): Promise<void> {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(target), 'replaced blob paths are absolute')
+  assert(path.isAbsolute(source) && path.dirname(target) === blobs_dir, 'source and blob named')
+  const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    await blob_files.link_async(source, temp)
+    await blob_files.rename_async(temp, target)
+  } finally {
+    await blob_files.rm_async(temp)
+    active_temps.delete(temp)
+  }
+  directory_sync(blobs_dir)
+}
+
 function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
   assert(path.isAbsolute(blobs_dir), 'finished reconcile targets an absolute blobs dir')
   const touched = new Set<string>()
@@ -594,11 +611,17 @@ function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
     const target = path.join(blobs_dir, entry.sha256)
     if (entry.kind === 'video') {
       const stat = blob_files.lstat_sync(target)
-      if (stat && entry.modified_ms > stat.mtime_ms) {
+      assert(stat?.is_file === true, 'a sealed video blob exists before mirroring')
+      if (entry.modified_ms > Math.round(stat.mtime_ms)) {
         blob_files.utimes_sync(target, entry.modified_ms)
       }
+      const dated = blob_files.lstat_sync(target)
+      if (dated && Math.round(dated.mtime_ms) === entry.modified_ms) {
+        blob_hardlink_sync(target, entry.file)
+      }
+    } else {
+      blob_hardlink_sync(target, entry.file)
     }
-    blob_hardlink_sync(target, entry.file)
     touched.add(path.dirname(entry.file))
   }
   for (const file of plan.unlink) {
@@ -751,9 +774,15 @@ async function video_mirror_link(
     await blob_files.rename_async(part, dest)
   } else {
     const stat = blob_files.lstat_sync(target)
-    if (stat && now_ms > stat.mtime_ms) await blob_files.utimes_async(target, now_ms)
-    await blob_hardlink_async(target, dest)
-    await blob_files.rm_async(part)
+    assert(stat?.is_file === true, 'an existing video blob is a regular file')
+    const progress = Math.round(now_ms) - Math.round(stat.mtime_ms)
+    if (progress > 0) {
+      await blob_files.rename_async(part, dest)
+      await blob_target_replace_async(path.dirname(target), target, dest)
+    } else {
+      await blob_hardlink_async(target, dest)
+      await blob_files.rm_async(part)
+    }
   }
   directory_sync(vid_dir)
 }
@@ -962,9 +991,16 @@ function videos_methods(
         "SELECT sha256, bytes, modified_ms FROM media WHERE session = ? AND kind = 'video'" +
         ' ORDER BY sha256',
       ).all(ctx.session)) ?? []
-      const kept: VideoFile[] = rows.map((row) => ({
-        name: String(row.sha256), bytes: Number(row.bytes), modified_ms: Number(row.modified_ms),
-      }))
+      const kept: VideoFile[] = rows.map((row) => {
+        const name = String(row.sha256)
+        const bytes = Number(row.bytes)
+        const row_ms = Number(row.modified_ms)
+        const mirror = blob_files.lstat_sync(path.join(ctx.vid_dir, name))
+        const whole = mirror !== null && mirror.is_file && bytes > 0 &&
+          bytes <= video_bytes_max && mirror.size === bytes
+        const file_ms = whole ? Math.round(mirror.mtime_ms) : row_ms
+        return { name, bytes, modified_ms: Math.max(row_ms, file_ms) }
+      })
       return [...kept, ...video_partials(ctx.vid_dir)]
     },
     video_info(hash) {
