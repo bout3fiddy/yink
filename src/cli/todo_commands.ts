@@ -40,7 +40,12 @@ function binding_load(binding_path: string, command: string) {
   try {
     return binding_read(binding_path)
   } catch (error) {
-    const raw = error instanceof Error ? error.message : 'Invalid binding file.'
+    const raw =
+      error instanceof SyntaxError
+        ? 'The binding file is not valid JSON.'
+        : error instanceof Error
+          ? error.message
+          : 'Invalid binding file.'
     const message = raw.endsWith('.') ? raw : `${raw}.`
     return failure('invalid_binding', message, { action: 'fix_usage', command: help_of(command) })
   }

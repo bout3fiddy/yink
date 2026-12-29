@@ -165,3 +165,28 @@ test('a to-do add whose reply is cut short or uncertain says save unconfirmed', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('todo-suggest does not echo a malformed binding file contents', async () => {
+  const { todo_suggest } = await import('./todo_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-secret-')))
+  try {
+    const secret = 'f'.repeat(64)
+    const binding = path.join(root, 'board.binding')
+    fs.writeFileSync(
+      binding,
+      `{"session":"0123456789abcdef","owner":"agent","token":${secret}}`,
+      { mode: 0o600 },
+    )
+    const outcome = await todo_suggest(
+      opts({ binding, title: 'Agent task', note: 'Open the page and check it.' }),
+    )
+    expect(outcome.kind).toBe('failure')
+    if (outcome.kind === 'failure') expect(outcome.code).toBe('invalid_binding')
+    expect(JSON.stringify(outcome)).not.toContain(secret)
+    expect(JSON.stringify(outcome)).not.toMatch(/JSON Parse error/i)
+    const plain = fs.readFileSync(binding, 'utf-8')
+    expect(plain).toContain(secret)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

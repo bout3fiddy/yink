@@ -71,8 +71,14 @@ async function asked_as(options: Options, command: string): Promise<Asked | Outc
     const path = `${path_workflows}?${board_query(binding.session)}`
     return { port, path, headers: binding_headers(binding) }
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Invalid binding file.'
-    return usage(command, message.endsWith('.') ? message : `${message}.`)
+    const raw =
+      error instanceof SyntaxError
+        ? 'The binding file is not valid JSON.'
+        : error instanceof Error
+          ? error.message
+          : 'Invalid binding file.'
+    const message = raw.endsWith('.') ? raw : `${raw}.`
+    return usage(command, message)
   }
 }
 
