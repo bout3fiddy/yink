@@ -39,6 +39,7 @@ import {
   views_controls_read,
   type ViewInEffect,
 } from './native_views'
+import { after_arrival } from './board_loading'
 import { board_loading } from './board_store'
 import { contacts_listen, type Contact } from './contacts'
 import { contact_for_drawings } from './finger'
@@ -52,6 +53,7 @@ export class NativeViewChoice {
   private readonly chosen = atom<ViewState>('native view chosen', {})
   private readonly mode = atom<'chosen' | 'rest'>('native view mode', 'chosen')
   private readonly effects = new WeakMap<Editor, Computed<ViewInEffect | null>>()
+  private waiting: (() => void) | null = null
 
   // The view in effect on this editor, or null for a board whose drawing has no views.
   effect(editor: Editor): ViewInEffect | null {
@@ -78,7 +80,19 @@ export class NativeViewChoice {
     if (next === null) return false
 
     // Another view's shapes may still be on their way in: have them all before showing it.
-    board_loading(editor.store)?.finish()
+    this.waiting?.()
+    this.waiting = null
+    const loading = board_loading(editor.store)
+
+    if (loading !== null && !loading.whole.get()) {
+      this.waiting = after_arrival(editor.store, () => {
+        this.waiting = null
+        this.chosen.set(next)
+      })
+      return true
+    }
+
+    loading?.finish()
     this.chosen.set(next)
     assert(this.effect(editor)?.state[control] === value, 'the chosen view is in effect')
     return true
