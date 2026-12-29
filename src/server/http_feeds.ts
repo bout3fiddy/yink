@@ -6,6 +6,7 @@ import { assert } from '../shared/assert'
 import {
   feed_api_prefix,
   feed_batch_max,
+  feed_body_bytes_max,
   feed_name_valid,
   feed_streams_max,
   type FeedBatchRequest,
@@ -17,7 +18,7 @@ import { time_real, type Time, type TimerHandle } from '../shared/time'
 import { body_grant, body_reader, body_revoked, json_error } from './http_body'
 import type { SqliteFeedStore } from './sqlite_feed'
 
-const query_body_bytes_max = 128 * 1024
+const query_body_bytes_max = feed_body_bytes_max
 const keepalive_ms = 5_000
 
 export function is_feed_path(pathname: string): boolean {

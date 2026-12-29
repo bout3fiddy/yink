@@ -9,6 +9,7 @@ export const feed_name_pattern = /^[a-z0-9][a-z0-9_-]{0,63}$/
 export const feed_batch_max = 48
 export const feed_rows_max = 200
 export const feed_sql_bytes_max = 4096
+export const feed_body_bytes_max = 128 * 1024
 
 export type SqlValue = string | number | null
 export type SqlRow = Readonly<Record<string, SqlValue>>

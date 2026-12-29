@@ -415,3 +415,56 @@ test('a patched numeric value is stored as its text like every other state value
     store.dispose()
   }
 })
+
+test('widgets on one page are all asked within the query body limit', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { Database } = await import('bun:sqlite')
+  const { SqliteFeedStore } = await import('../server/sqlite_feed')
+  const { feed_route } = await import('../server/http_feeds')
+  const { feed_body_bytes_max } = await import('../shared/data_feed')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-widgets-'))
+  const db = new Database(path.join(dir, 'runs.sqlite'))
+  db.exec('CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (7);')
+  db.close()
+  const feed = new SqliteFeedStore(dir)
+  const sizes: number[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    sizes.push(new TextEncoder().encode(String(init?.body)).byteLength)
+    const request = new Request(`http://localhost${String(input)}`, init)
+    return feed_route(request, new URL(request.url), feed)
+  }) as unknown as typeof fetch
+  const store = new DataFeedStore('widget-body-limit')
+  const keys: string[] = []
+  const stops: (() => void)[] = []
+  try {
+    for (let i = 0; i < 40; i += 1) {
+      const asked = store.register('runs', `SELECT v FROM t /*${'x'.repeat(3850)}${i}*/`, {})
+      keys.push(asked.key)
+      stops.push(asked.unregister)
+    }
+    const huge = store.register('runs', 'SELECT v FROM t WHERE w = :w', {
+      w: 'x'.repeat(140_000),
+    })
+    keys.push(huge.key)
+    stops.push(huge.unregister)
+    for (let round = 0; round < 100 && sizes.length < 2; round += 1) {
+      await settled()
+      await new Promise((done) => setTimeout(done, 0))
+    }
+    expect(sizes.length).toBeGreaterThan(1)
+    expect(sizes.every((size) => size <= feed_body_bytes_max)).toBe(true)
+    for (const key of keys.slice(0, 40)) {
+      const result = store.results.get().get(key)
+      expect(result?.ok && result.rows).toEqual([{ v: 7 }])
+    }
+    expect(store.results.get().get(huge.key)?.ok).toBe(false)
+  } finally {
+    for (const stop of stops) stop()
+    store.dispose()
+    feed.close()
+    globalThis.fetch = real_fetch
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

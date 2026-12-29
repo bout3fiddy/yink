@@ -10,6 +10,7 @@ import {
   data_bound_read,
   data_widget_read,
   feed_batch_max,
+  feed_body_bytes_max,
   feed_query_url,
   sql_param_name_end,
   state_defaults_read,
@@ -61,6 +62,34 @@ const caches_chars_max = 1024 * 1024
 
 const retry_ms_first = 2_000
 const retry_ms_max = 30_000
+
+const query_unaskable_error = 'Query with its values exceeds the size limit.'
+
+const wire_encoder = new TextEncoder()
+const queries_envelope_bytes = wire_encoder.encode('{"queries":[]}').byteLength
+
+function item_wire_bytes(item: FeedQueryItem): number {
+  return wire_encoder.encode(JSON.stringify(item)).byteLength
+}
+
+function body_chunks(batch: readonly FeedQueryItem[]): FeedQueryItem[][] {
+  const chunks: FeedQueryItem[][] = []
+  let chunk: FeedQueryItem[] = []
+  let bytes = queries_envelope_bytes
+  for (const item of batch) {
+    const size = item_wire_bytes(item)
+    const full = chunk.length >= feed_batch_max
+    if (chunk.length > 0 && (full || bytes + 1 + size > feed_body_bytes_max)) {
+      chunks.push(chunk)
+      chunk = []
+      bytes = queries_envelope_bytes
+    }
+    chunk.push(item)
+    bytes += (chunk.length === 1 ? 0 : 1) + size
+  }
+  if (chunk.length > 0) chunks.push(chunk)
+  return chunks
+}
 
 function read_cache(session: string): Map<string, FeedQueryResult> {
   try {
@@ -398,6 +427,20 @@ export class DataFeedStore {
     this.retries.set(feed, timer)
   }
 
+  private show_unaskable(queries: ReadonlyMap<string, FeedQueryResult>): void {
+    const shown = new Map(this.results.get())
+    let shown_changed = false
+    for (const [key, result] of queries) {
+      const prior = shown.get(key)
+      if (prior?.ok === false && prior.error === query_unaskable_error) continue
+      shown.set(key, result)
+      shown_changed = true
+    }
+    if (!shown_changed) return
+    this.results.set(shown)
+    write_cache(this.session, shown)
+  }
+
   private schedule_flush(feed: string): void {
     this.pending_feeds.add(feed)
     if (this.flush_scheduled) return
@@ -414,14 +457,20 @@ export class DataFeedStore {
     if (this.disposed) return
     const batch: FeedQueryItem[] = []
     const id_to_key = new Map<string, string>()
+    const unaskable = new Map<string, FeedQueryResult>()
     let idx = 0
     for (const { q } of this.mounted.values()) {
       if (q.feed !== feed) continue
       if (this.current(feed, q.key)) continue
-      const wire_id = `q${idx++}`
-      id_to_key.set(wire_id, q.key)
-      batch.push({ id: wire_id, sql: q.sql, params: q.params })
+      const item: FeedQueryItem = { id: `q${idx++}`, sql: q.sql, params: q.params }
+      if (queries_envelope_bytes + item_wire_bytes(item) > feed_body_bytes_max) {
+        unaskable.set(q.key, { ok: false, error: query_unaskable_error })
+        continue
+      }
+      id_to_key.set(item.id, q.key)
+      batch.push(item)
     }
+    if (unaskable.size > 0) this.show_unaskable(unaskable)
     if (batch.length === 0) {
       this.clear_retry(feed)
       return
@@ -429,8 +478,7 @@ export class DataFeedStore {
 
     try {
       const found = new Map<string, { result: FeedQueryResult; mark: FeedMark }>()
-      for (let start = 0; start < batch.length; start += feed_batch_max) {
-        const chunk = batch.slice(start, start + feed_batch_max)
+      for (const chunk of body_chunks(batch)) {
         const res = await page_write(feed_query_url(feed), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
