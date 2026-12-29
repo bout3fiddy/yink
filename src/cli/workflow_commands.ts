@@ -17,6 +17,7 @@ import {
 import {
   path_workflows,
   workflow_id_pattern,
+  workflow_key_pattern,
   workflows_state_valid,
   type Run,
   type Workflow,
@@ -330,6 +331,10 @@ export async function workflow_add(options: Options): Promise<Outcome> {
     return usage(command, 'Pass --board <id> from session-list, or --binding <file>.')
   }
 
+  if (options.key !== undefined && !workflow_key_pattern.test(options.key)) {
+    return usage(command, 'Pass --key with 1 to 64 letters, digits, _ or -.')
+  }
+
   const board = options.binding === undefined ? { board: options.board } : {}
   const request_id = options.key ?? uuid_v7()
   const answer = await post(options, command, {
@@ -420,6 +425,10 @@ export async function workflow_play(options: Options): Promise<Outcome> {
   const id = id_of(options, command)
 
   if (typeof id !== 'string') return id
+
+  if (options.key !== undefined && !workflow_key_pattern.test(options.key)) {
+    return usage(command, 'Pass --key with 1 to 64 letters, digits, _ or -.')
+  }
 
   const key = options.key ?? uuid_v7().replaceAll('-', '')
   const answer = await post(options, command, { action: 'play', id, key })

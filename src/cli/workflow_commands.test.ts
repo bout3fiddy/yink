@@ -280,3 +280,69 @@ test('changing a workflow that is gone says the workflow does not exist', async 
     expect(outcome).toMatchObject({ kind: 'failure', code: 'not_found' })
   }
 })
+
+test('invalid workflow keys name their format and valid keys still work', async () => {
+  const { time_real } = await import('../shared/time')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { server_start, static_files_load } = await import('../server/http')
+  const { pairing_create } = await import('../server/pairing')
+  const { workflow_command } = await import('./workflow_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-key-')))
+  const statics = path.join(root, 'static')
+  const data_dir = path.join(root, 'data')
+  for (const dir of [statics, data_dir]) fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(statics, 'index.html'), '<!doctype html><html></html>')
+  const machine_key = 'a'.repeat(64)
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const linked = registry.link('test-owner')
+  if (linked.kind !== 'created') throw new Error(linked.kind)
+  const server = await server_start({
+    registry, port: 0, hostname: '127.0.0.1', machine_key,
+    static_files: static_files_load(statics), pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  fs.writeFileSync(
+    path.join(data_dir, 'server.json'), JSON.stringify({ pid: process.pid, port: server.port }),
+  )
+  fs.writeFileSync(path.join(data_dir, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data_dir
+  cleanups.push(() => {
+    server.stop(true)
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  const post = async (body: Record<string, unknown>) => {
+    const response = await fetch(`http://127.0.0.1:${server.port}/api/workflows`, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { authorization: `Bearer ${machine_key}`, 'content-type': 'application/json' },
+    })
+    return await response.json() as { code?: string; message?: string }
+  }
+  const add_options = {
+    binding: undefined, board: linked.session.id, name: 'Tidy', recipe: 'Sort the notes.',
+  }
+  for (const key of ['', 'bad key!', 'a'.repeat(65)]) {
+    const add = await workflow_command('workflow-add', { ...add_options, key } as Options)
+    expect(add).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    if (add.kind === 'failure') expect(add.message).toContain('1 to 64')
+    const play = await workflow_command('workflow-play', {
+      binding: undefined, id: '0123456789abcdef', key,
+    } as Options)
+    expect(play).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    if (play.kind === 'failure') expect(play.message).toContain('1 to 64')
+  }
+  const bad_add = await post({
+    action: 'add', ...add_options, request_id: 'bad key!',
+  })
+  expect(bad_add).toMatchObject({ code: 'invalid_request_id' })
+  expect(bad_add.message).toContain('1 to 64')
+  const added = await workflow_command('workflow-add', {
+    ...add_options, key: '_'.repeat(64),
+  } as Options)
+  expect(added).toMatchObject({ kind: 'success', code: 'workflow_added' })
+  const workflow_id = added.kind === 'success' ? (added.data.workflow as { id: string }).id : ''
+  const bad_play = await post({ action: 'play', id: workflow_id, key: 'a'.repeat(65) })
+  expect(bad_play).toMatchObject({ code: 'invalid_key' })
+  expect(bad_play.message).toContain('1 to 64')
+})

@@ -1072,8 +1072,9 @@ bound the days it runs; past --until the schedule has ended and only a play runs
 --until done it runs until the agent of a run says so with workflow-done, and --done-means says
 in one short line what done is ("Everything on the list is proved done"), which the person
 reads there.
-A bound agent adds to its own board only. The same --key is the same add, so a retried add
-leaves one workflow. To run workflows one after another, have the first run play the next.
+A bound agent adds to its own board only. --key is 1 to 64 letters, digits, _ or -. The same
+--key is the same add, so a retried add leaves one workflow. To run workflows one after another,
+have the first run play the next.
 Each run is run by a fresh agent, started for the run and ended after it, never by the board's
 agents: at --model (such as opus, or a ChatGPT or Gemini model) and --thinking (low, medium,
 high...) if given. Any agent a board's Start offers can run it, at the models and levels its

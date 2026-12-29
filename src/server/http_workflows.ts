@@ -306,7 +306,11 @@ function post_add(
 
   const given = input.request_id
   if (given !== undefined && (typeof given !== 'string' || !workflow_key_pattern.test(given))) {
-    return json_error(400, 'invalid_request_id', 'Name the add request by its id.')
+    return json_error(
+      400,
+      'invalid_request_id',
+      'Use a request id of 1 to 64 letters, digits, _ or -.',
+    )
   }
 
   const { name, recipe, schedule, done_means } = fields
@@ -418,7 +422,7 @@ function post_named(
   const key = input.key
 
   if (typeof key !== 'string' || !workflow_key_pattern.test(key)) {
-    return json_error(400, 'invalid_key', 'Play with a key: the same key is the same run.')
+    return json_error(400, 'invalid_key', 'Use a key of 1 to 64 letters, digits, _ or -.')
   }
 
   const by =
