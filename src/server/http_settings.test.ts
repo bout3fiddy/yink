@@ -498,3 +498,57 @@ test('a board prompt with a second name is refused and not told on Home', async 
   expect(latest.boards.find((board) => board.id === id)?.told.about).toBe('')
   expect(fs.readFileSync(secret, 'utf8')).toContain('private line')
 })
+
+import { spyOn } from 'bun:test'
+import { boards_about } from './http_settings'
+
+test('a board prompt is not read or written through a folder link', async () => {
+  const id = board_new('Swapped')
+  const address = `/api/board/prompt?session=${id}`
+  expect((await post(address, { text: 'Inside words.' })).status).toBe(200)
+  const folder = folder_find(home, id)!
+  const folder_base = path.basename(folder)
+  const moved = path.join(home, 'folder away')
+  const boards = path.join(home, 'boards')
+  const outside = fs.mkdtempSync(path.join(directory, 'outside-'))
+  fs.writeFileSync(path.join(outside, 'AGENTS.md'), 'About: Outside secret.\nKeep me.\n')
+  const real = fs.readdirSync
+  const with_swap = async (at: number, check: () => Promise<void>) => {
+    let seen = 0
+    const spy = spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
+      const entries = (real as (...a: unknown[]) => fs.Dirent[])(...args)
+      if (args[0] === boards && entries.some((entry) => entry.name === folder_base)) {
+        seen += 1
+        if (seen === at) {
+          fs.renameSync(folder, moved)
+          fs.symlinkSync(outside, folder)
+        }
+      }
+      return entries
+    }) as typeof fs.readdirSync)
+    try {
+      await check()
+    } finally {
+      spy.mockRestore()
+      if (seen >= at) {
+        fs.rmSync(folder)
+        fs.renameSync(moved, folder)
+      }
+    }
+  }
+
+  await with_swap(1, async () => {
+    expect(boards_about([id]).get(id) ?? '').toBe('')
+  })
+
+  await with_swap(1, async () => {
+    await refused(await fetch(`${origin}${address}`), 409, 'board_prompt_unplain')
+  })
+
+  await with_swap(3, async () => {
+    await refused(await post(address, { text: 'Over it.' }), 503, 'storage_failure')
+    expect(fs.readFileSync(path.join(outside, 'AGENTS.md'), 'utf8')).toBe(
+      'About: Outside secret.\nKeep me.\n',
+    )
+  })
+})

@@ -17,6 +17,7 @@ import {
   temporary_remove,
   text_write,
 } from '../cli/board_context'
+import { folder_use } from '../cli/context_files'
 import {
   key_check,
   key_plain,
@@ -92,7 +93,7 @@ export function boards_about(ids: readonly string[]): ReadonlyMap<string, string
 
   for (const id of ids) {
     const folder = folder_find(served.home, id)
-    const words = folder === null ? null : words_whole(path.join(folder, 'AGENTS.md'))
+    const words = folder === null ? null : board_words_read(folder)
 
     if (words !== null && words !== '') about.set(id, about_of(words))
   }
@@ -427,7 +428,7 @@ async function board_prompt_route(
 
   if (body === null) {
     const folder = folder_find(home, id)
-    const stands = folder === null ? '' : words_whole(path.join(folder, 'AGENTS.md'))
+    const stands = folder === null ? '' : board_words_read(folder)
     return stands === null
       ? words_unplain()
       : json_no_store({ text: stands.slice(0, agents_chars_max).trim() })
@@ -446,6 +447,17 @@ async function board_prompt_route(
 // hold the whole board waiting. Null when what is there is no plain file. More than is read is
 // marked by a length past the limit.
 const words_bytes_max = 4 * agents_chars_max
+
+function board_words_read(folder: string): string | null {
+  assert(path.isAbsolute(folder), 'the board folder is in a definite place')
+  assert(path.basename(path.dirname(folder)) === 'boards', 'a board folder is under boards')
+  try {
+    return folder_use([folder], (held) => words_whole(path.join(held, 'AGENTS.md')))
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    return null
+  }
+}
 
 function words_whole(file: string): string | null {
   assert(path.isAbsolute(file), 'the words are read from a definite place')
@@ -489,6 +501,18 @@ function words_write(file: string, text: string): void {
   }
 }
 
+function board_words_write(folder: string, text: string): boolean {
+  assert(path.isAbsolute(folder), 'the board folder is in a definite place')
+  assert(path.basename(path.dirname(folder)) === 'boards', 'a board folder is under boards')
+  try {
+    folder_use([folder], (held) => words_write(path.join(held, 'AGENTS.md'), text))
+    return true
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    return false
+  }
+}
+
 const words_unplain = () =>
   json_error(409, 'board_prompt_unplain', "This board's AGENTS.md is not a plain file.")
 
@@ -505,7 +529,7 @@ function board_prompt_keep(
   assert(board_id_pattern.test(id), 'a board is named by its id')
   assert(text.length <= agents_chars_max, 'the words kept are within their limit')
   const found = folder_find(home, id)
-  const stands = found === null ? '' : words_whole(path.join(found, 'AGENTS.md'))
+  const stands = found === null ? '' : board_words_read(found)
 
   if (stands === null) return words_unplain()
 
@@ -522,9 +546,10 @@ function board_prompt_keep(
   // No agent has come to the board yet: the folder holds these words alone.
   const folder = folder_bare(home, id, name)
 
-  if (folder === null) return json_error(503, 'storage_failure', 'The words were not kept.')
+  if (folder === null || !board_words_write(folder, text)) {
+    return json_error(503, 'storage_failure', 'The words were not kept.')
+  }
 
-  words_write(path.join(folder, 'AGENTS.md'), text)
   return json_no_store({ status: 'success', code: 'board_prompt_kept' })
 }
 
