@@ -30,7 +30,7 @@ export async function membership_route(
     !value ||
     (!adds && !removes && action !== 'list') ||
     (adds && !member_label_given(label)) ||
-    (carries && (action !== 'join' || !member_label_given(chat) || chat === label)) ||
+    (carries && (action !== 'join' || !member_id_valid(chat) || chat === label)) ||
     (removes &&
       (!member_id_valid(remove) ||
         typeof revision !== 'string' ||

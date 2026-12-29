@@ -23,7 +23,7 @@ export async function membership_command(operation: string, options: Options, si
   if (
     !session ||
     (adding && (!out || !member_label_valid(label))) ||
-    (chat !== undefined && (action !== 'join' || !member_label_valid(chat) || chat === label)) ||
+    (chat !== undefined && (action !== 'join' || !member_id_valid(chat) || chat === label)) ||
     (removing && (!member_id_valid(member) || !revision || !credential_pattern.test(revision)))
   ) {
     return failure('usage_error', 'Supply an exact board and the required membership fields.', {

@@ -8,7 +8,7 @@
 
 import { effort_valid } from '../shared/agent_models'
 import { assert, AssertionError } from '../shared/assert'
-import { member_label_valid } from '../shared/board_member'
+import { member_id_valid } from '../shared/board_member'
 import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
 import {
@@ -370,7 +370,7 @@ function post_chat(
   const members = registry.members(workflow.board)
   const here = members.some((member) => (member.chat ?? member.id) === chat)
 
-  if (typeof chat !== 'string' || !member_label_valid(chat) || !here) {
+  if (typeof chat !== 'string' || !member_id_valid(chat) || !here) {
     return json_error(400, 'invalid_chat', 'Name the chat of an agent on its board by its id.')
   }
 

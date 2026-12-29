@@ -8,7 +8,7 @@
 
 import type { ThinkingWanted } from '../shared/agent_models'
 import { assert } from '../shared/assert'
-import { member_label_valid } from '../shared/board_member'
+import { member_id_valid, member_label_valid } from '../shared/board_member'
 import { helpers_of_tasks } from '../shared/agent_helpers'
 import { address_set, addressed_to } from '../shared/addressed'
 import { gifs_said, gifs_told_valid } from '../shared/gifs'
@@ -178,7 +178,7 @@ export function earlier_lines(
   messages: readonly EarlierMessage[],
   joined: Joined,
 ): Earlier | undefined {
-  assert(member_label_valid(chat), 'a chat is named by the id of the agent that began it')
+  assert(member_id_valid(chat), 'a chat is named by the id of the agent that began it')
   const lines: ChatLine[] = []
   const agents: Who[] = []
 

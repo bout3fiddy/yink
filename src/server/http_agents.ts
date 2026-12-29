@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import { assert, AssertionError } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
-import { member_label_given, member_label_valid } from '../shared/board_member'
+import { member_id_valid } from '../shared/board_member'
 import {
   agents_config_path,
   agents_max,
@@ -483,7 +483,7 @@ export async function agent_start_route(
   }
 
   // A chat carried on is named by the id of the agent that began it.
-  if (chat !== undefined && !member_label_given(chat)) {
+  if (chat !== undefined && !member_id_valid(chat)) {
     return json_error(400, 'invalid_chat', 'Name the chat by the id of the agent that began it.')
   }
 
@@ -837,7 +837,7 @@ function host_launch(
   assert(about === undefined || asleep === undefined, 'a record says what it is for')
   assert(take === undefined || request_id_pattern.test(take), 'a run taken is named by its id')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
-  assert(chat === undefined || member_label_valid(chat), 'a chat carried on is named')
+  assert(chat === undefined || member_id_valid(chat), 'a chat carried on is named')
   assert(model === undefined || model_pattern.test(model), 'a model is named, never an option')
   assert(effort === undefined || effort_valid(effort), 'a level is never an option')
   assert(effort === undefined || model !== undefined, 'an override follows its model')

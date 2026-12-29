@@ -21,7 +21,7 @@ import {
 } from '../shared/agent_idle'
 import { assert } from '../shared/assert'
 import { agent_quiet_ms } from '../shared/board_agents_now'
-import { member_label_valid, member_valid, type BoardMember } from '../shared/board_member'
+import { member_id_valid, member_valid, type BoardMember } from '../shared/board_member'
 import { time_real } from '../shared/time'
 import { grant_open, grant_timer, type Grant } from '../server/grant'
 import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
@@ -388,7 +388,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
 // The chat it carries on, the run it takes or the workflow it is for, or the usage refused.
 function host_about(values: ReturnType<typeof host_args>): WorkflowAbout | null | string {
   // A chat carried on is named by the id of the agent that began it.
-  if (values.chat !== undefined && !member_label_valid(values.chat)) {
+  if (values.chat !== undefined && !member_id_valid(values.chat)) {
     return 'usage_error: name the chat to carry on by the id of the agent that began it'
   }
 
