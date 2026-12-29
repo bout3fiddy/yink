@@ -187,6 +187,18 @@ function try_next(mending: Mending): void {
   mending.state = { phase: 'lost' }
 }
 
+function discard_replacement(mending: Mending, next: Held): void {
+  const { state } = mending
+
+  if (state.phase === 'open' && state.held === next) {
+    mending.state = { phase: 'lost' }
+    state.heard.stop()
+    next.session_back()
+    return
+  }
+  release_held(next)
+}
+
 function ask(mending: Mending, way: Way): void {
   const gen = (mending.gen += 1)
   mending.state = { phase: 'opening', way }
@@ -205,12 +217,12 @@ function ask(mending: Mending, way: Way): void {
       if (next !== null) {
         try {
           hear(mending, next)
+          mending.healing.back(next.stream)
         } catch {
-          release_held(next)
+          discard_replacement(mending, next)
           try_next(mending)
           return
         }
-        mending.healing.back(next.stream)
         return
       }
       try_next(mending)

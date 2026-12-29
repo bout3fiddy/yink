@@ -183,3 +183,74 @@ test('a microphone paused while another is awaited opens once the person goes on
     input.stop()
   }
 })
+
+test('a replacement whose recorder fails to start is released and the next tried', () => {
+  const page = `
+process.on('unhandledRejection', () => {})
+import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
+import { chat_scope } from './chat_scope'
+function microphone() {
+  let stops = 0
+  const track = Object.assign(new EventTarget(), {
+    readyState: 'live', muted: false, stop: () => { stops++ },
+  })
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
+  return { stream, stops: () => stops, end: () => track.dispatchEvent(new Event('ended')) }
+}
+let made = 0
+class Recorder {
+  static isTypeSupported = () => true
+  state = 'inactive'
+  ondataavailable = null
+  onstop = null
+  constructor() {
+    made += 1
+    if (made === 2) throw new DOMException('no', 'NotSupportedError')
+  }
+  start() { this.state = 'recording' }
+  stop() { this.state = 'inactive'; this.onstop?.() }
+}
+const time = new VirtualTime()
+const grants = []
+Object.defineProperty(globalThis, 'document', {
+  value: Object.assign(new EventTarget(), { hidden: false }), configurable: true,
+})
+Object.defineProperty(globalThis, 'navigator', {
+  value: {
+    mediaDevices: {
+      getUserMedia: () =>
+        grants.shift() ?? Promise.reject(new DOMException('', 'NotAllowedError')),
+    },
+    audioSession: { type: 'auto' },
+  },
+  configurable: true,
+})
+Object.defineProperty(globalThis, 'window', {
+  value: Object.assign(new EventTarget(), { isSecureContext: true }), configurable: true,
+})
+Object.defineProperty(globalThis, 'MediaRecorder', { value: Recorder, configurable: true })
+async function advance(ms) {
+  const end = time.elapsed_ms() + ms
+  while (time.run_next_elapsed(end)) await microtasks_drain()
+  await microtasks_drain()
+}
+const scope = chat_scope('default', time)
+const first = microphone()
+const next = microphone()
+grants.push(Promise.resolve(first.stream), Promise.resolve(next.stream))
+const recording = await scope.record(() => {})
+await microtasks_drain()
+first.end()
+await advance(1000)
+console.log(JSON.stringify({ stops: next.stops() }))
+process.exit(0)
+`
+  const run = Bun.spawnSync([process.execPath, '-e', page], {
+    cwd: import.meta.dir,
+    stdout: 'pipe',
+    stderr: 'pipe',
+    timeout: 15_000,
+  })
+  const line = run.stdout.toString().trim().split('\n').at(-1) ?? 'null'
+  expect(JSON.parse(line)).toEqual({ stops: 1 })
+}, 15_000)

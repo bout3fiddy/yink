@@ -844,7 +844,7 @@ function pieces_recorder(
     const parts: Blob[] = []
     // Sound alone goes nowhere before its message does.
     const heard = raw ? null : (early ??= voice_early(session, before, after, signal))
-    pieces.push({ recorder, parts, ended, from_ms: clock.said_ms(), from })
+    const piece: Piece = { recorder, parts, ended, from_ms: clock.said_ms(), from }
     recorder.ondataavailable = (event) => {
       // Before it is kept: what is kept already goes ahead of it.
       heard?.add(event.data)
@@ -855,6 +855,7 @@ function pieces_recorder(
       if (bytes > voice_bytes_max - spent.bytes - 2 * (bits / 8)) full()
     }
     recorder.start(1000)
+    pieces.push(piece)
   }
 
   // Its microphone makes way. One that heard nothing leaves neither sound, bars nor time.

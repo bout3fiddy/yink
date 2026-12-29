@@ -605,10 +605,16 @@ export class TalkTake implements TakeShown {
   private microphone_back(run: Run, stream: MediaStream): void {
     assert(this.run === run, 'a take that has ended opens no microphone')
     assert(this.phase.get() === 'running', 'a paused take opens no microphone')
+    const before = run.stream
     run.stream = stream
+    try {
+      this.segment_start(run)
+    } catch (error) {
+      run.stream = before
+      throw error
+    }
     run.turning = false
     run.live_since_ms = run.elapsed_ms()
-    this.segment_start(run)
   }
 
   private segment_start(run: Run): void {
