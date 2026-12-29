@@ -638,3 +638,35 @@ test('guest places share guests_max across guests, leave owner room, and end fre
   o0()
   o1()
 })
+
+test('agent and worker grants share the guest places and leave the owner room', () => {
+  const clock = manual_clock(0)
+  const guest = grant_open({ kind: 'guest', id: 'g1', time: clock.time, until_ms: 10_000 })
+  const agent = grant_open({ kind: 'agent', id: 'agent-1', board: 'board-a', time: clock.time })
+  const worker = grant_open({ kind: 'worker', id: 'task-1', time: clock.time })
+  const device = grant_open({ kind: 'device', id: 'dev-1', time: clock.time })
+  const places = grant_places_open(4, 2)
+  const closed: string[] = []
+
+  take_ok(places, guest, 'g-1', () => closed.push('g-1'))
+  take_ok(places, agent, 'a-1', () => closed.push('a-1'))
+  expect(places.guests).toBe(2)
+  expect(grant_place_take(places, agent, 'a-2', () => closed.push('a-2'))).toEqual({
+    ok: false, reason: 'full',
+  })
+  expect(grant_place_take(places, worker, 'w-1', () => closed.push('w-1'))).toEqual({
+    ok: false, reason: 'full',
+  })
+  expect(closed).toEqual([])
+
+  const owner = take_ok(places, device, 'o-1', () => closed.push('o-1'))
+  grant_end(agent)
+  expect(closed).toEqual(['a-1'])
+  expect(places.guests).toBe(1)
+  const task = take_ok(places, worker, 'w-1', () => closed.push('w-1'))
+  owner()
+  task()
+  grant_end(guest)
+  expect(closed).toEqual(['a-1', 'g-1'])
+  expect(places.total).toBe(0)
+})

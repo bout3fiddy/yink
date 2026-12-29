@@ -103,6 +103,8 @@ export function grant_timer(grant: Grant, run: Stop, delay_ms: number): Stop | n
 type Place<T> = { grant: Grant; release: Stop; close: Stop; data: T }
 type Taken = { ok: true; release: Stop } | { ok: false; reason: 'taken' | 'full' | 'ended' }
 
+const owner_share = (grant: Grant) => grant.kind === 'device'
+
 export function grant_places_open<T = undefined>(total_max: number, guests_max: number) {
   assert(Number.isSafeInteger(total_max) && total_max > 0, 'a board has room')
   assert(guests_max >= 0 && guests_max < total_max, 'guests leave owner room')
@@ -113,7 +115,7 @@ export function grant_places_open<T = undefined>(total_max: number, guests_max: 
     get total() { return sessions.size },
     get guests() {
       let count = 0
-      for (const one of sessions.values()) if (one.grant.kind === 'guest') count++
+      for (const one of sessions.values()) if (!owner_share(one.grant)) count++
       return count
     },
   }
@@ -135,7 +137,7 @@ export function grant_place_take<T>(
   const prior = sessions.get(session_id)
   if (prior) {
     if (prior.grant !== grant) return { ok: false, reason: 'taken' }
-  } else if (places.total >= total_max || (grant.kind === 'guest' && places.guests >= guests_max)) {
+  } else if (places.total >= total_max || (!owner_share(grant) && places.guests >= guests_max)) {
     return { ok: false, reason: 'full' }
   }
   const release = () => {
