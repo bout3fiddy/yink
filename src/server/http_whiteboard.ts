@@ -1378,9 +1378,13 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const shown = events.filter((event) => event.asked === undefined)
   const asked = unchanged ? [] : events.filter((event) => event.asked !== undefined)
   // Older answers can still find their page while the board holds the edit.
-  const items = unchanged ? null : shown.map((event) =>
-    chat_item(event, read, lookup.board.native.answer_page(event)),
-  )
+  const items = unchanged ? null : shown.map((event) => {
+    const found = lookup.board.native.answer_page(event)
+    const at = event.revision_answered
+    const sent = event.revision_sent
+    const moved = found === null && at !== undefined && sent !== undefined && at > sent
+    return chat_item(event, read, moved ? (event.canvas_page ?? event.page) : found)
+  })
   assert(presence.listening.length <= agents.length, 'only members listen')
   const chat: ChatResponse = {
     session,

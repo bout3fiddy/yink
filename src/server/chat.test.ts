@@ -1020,3 +1020,65 @@ test('an agent-sent request keeps its marker in the chat item', () => {
   } satisfies Parameters<typeof chat_item>[0]
   expect(chat_item(event).agent_sent).toBe(true)
 })
+
+test('an answer saved by an earlier release keeps its canvas revision and page', async () => {
+  const { env, registry, board, pad, poll, host } = await linked()
+  const { PageRecordType } = await import('@tldraw/tlschema')
+  const { sketch_square } = await import('../simulation/test_sketch')
+  const page_id = PageRecordType.createId('page')
+  const queued = board.queue_event(null, {
+    request_id: request_id(11),
+    include_sketch: false,
+    text: 'Draw it.',
+    page: page_id,
+  })
+  if (typeof queued === 'string') throw Error(queued)
+  await poll()
+  expect((await host('ack', { event: queued.id, state: 'received' })).status).toBe(200)
+  const by_other = (base_sequence: number) =>
+    board.native.edit(
+      {
+        request_id: `other-agent-edit-${base_sequence}`,
+        base_sequence,
+        author: { id: 'm-0000000000000003-3', label: 'Other' },
+        request: {
+          adds: [sketch_square(`shape:other-box-${base_sequence}`, 10) as never],
+          updates: [],
+          deletes: [],
+        },
+      },
+      () => true,
+    )
+  expect(by_other(board.native.scene_read().base_sequence).kind).toBe('written')
+  const ending = board.events.ack(queued.id, 'updated', 'Done.', {
+    revision: board.native.revision,
+    now_ms: env.time.now_ms(),
+  })
+  if (typeof ending === 'string') throw Error(ending)
+
+  const fresh = await (
+    await pad('event/v2', {
+      kind: 'sketch_notify',
+      request_id: request_id(12),
+      include_sketch: false,
+      text: 'Look.',
+      page: page_id,
+    })
+  ).json()
+  expect(by_other(board.native.scene_read().base_sequence).kind).toBe('written')
+  await poll()
+  expect((await host('ack', { event: fresh.id, state: 'received' })).status).toBe(200)
+  const said = await host('ack', { event: fresh.id, state: 'updated', message: 'Nothing moved.' })
+  expect(said.status).toBe(200)
+
+  const items = (await (await pad('chat')).json()).items
+  const old = items.find((item: { id: string }) => item.id === queued.id)
+  const kept = items.find((item: { id: string }) => item.id === fresh.id)
+  expect(old).toMatchObject({
+    canvas_revision: ending.revision_answered,
+    canvas_page: page_id,
+  })
+  expect(kept).toMatchObject({ canvas_revision: null })
+  expect(kept.canvas_page).toBeUndefined()
+  registry.close()
+})
