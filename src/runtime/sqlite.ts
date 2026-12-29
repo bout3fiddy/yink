@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { assert } from '../shared/assert'
 import { runtime } from './runtime'
+import { feed_read_use } from './feed_fs'
 
 type Value = string | number | Uint8Array | null
 type Row = Record<string, Value>
@@ -78,20 +79,29 @@ export function sqlite_open(file: string): Sqlite {
 }
 
 export function sqlite_open_readonly(file: string): Sqlite {
-  const load = createRequire(import.meta.url)
-  const name = runtime === 'bun' ? 'bun:sqlite' : 'node:sqlite'
-  const driver = load(name)
-  const db: Sqlite =
-    runtime === 'bun'
-      ? new driver.Database(file, { readonly: true })
-      : new driver.DatabaseSync(file, { readOnly: true })
-  db.exec('PRAGMA query_only = ON')
-  db.exec('PRAGMA busy_timeout = 1000')
-  return {
-    exec: db.exec.bind(db),
-    close: db.close.bind(db),
-    prepare: (sql) => reading_statement(db.prepare(sql) as RawStatement),
-  }
+  const db = feed_read_use(file, (open_path, verify) => {
+    const load = createRequire(import.meta.url)
+    const name = runtime === 'bun' ? 'bun:sqlite' : 'node:sqlite'
+    const driver = load(name)
+    const Database = runtime === 'bun' ? driver.Database : driver.DatabaseSync
+    const raw = runtime === 'bun'
+      ? new Database(open_path, { readonly: true })
+      : new Database(open_path, { readOnly: true })
+    const made: Sqlite = {
+      exec: raw.exec.bind(raw),
+      close: raw.close.bind(raw),
+      prepare: (sql) => reading_statement(raw.prepare(sql) as RawStatement),
+    }
+    made.exec('PRAGMA query_only = ON')
+    made.exec('PRAGMA busy_timeout = 1000')
+    if (!verify()) {
+      made.close()
+      throw new Error('Feed file is not available.')
+    }
+    return made
+  })
+  if (db === null) throw new Error('Feed file is not available.')
+  return db
 }
 
 export function sqlite_write(db: Sqlite, change: () => void): void {
@@ -116,32 +126,58 @@ export type QueryOutcome = { readonly ok: true; readonly rows: readonly QueryRow
 export const query_timeout_ms = 1000
 
 const runner_source = `
-const fs = require('node:fs'), bun = typeof Bun !== 'undefined';
+const fs = require('node:fs'), path = require('node:path'), bun = typeof Bun !== 'undefined';
 const driver = require(bun ? 'bun:sqlite' : 'node:sqlite');
 const Db = bun ? driver.Database : driver.DatabaseSync;
-const ask = JSON.parse(fs.readFileSync(0, 'utf8'));
-const db = bun ? new Db(ask.file, { readonly: true }) : new Db(ask.file, { readOnly: true });
-db.exec('PRAGMA query_only = ON'); db.exec('PRAGMA busy_timeout = 1000');
-const norm = (v) => v === null || v === undefined ? null
-  : typeof v === 'string' || typeof v === 'number' ? v
-  : typeof v === 'bigint' ? Number(v) : typeof v === 'boolean' ? (v ? 1 : 0) : String(v);
-for (let i = 0; i < ask.items.length; i += 1) {
-  const item = ask.items[i];
-  try {
-    const rows = [];
-    const statement = db.prepare(item.sql);
-    if (typeof statement.setReadBigInts === 'function') statement.setReadBigInts(true);
-    for (const raw of statement.iterate(...item.args)) {
-      const row = Object.create(null);
-      for (const [k, v] of Object.entries(raw)) row[k] = norm(v);
-      rows.push(row); if (rows.length === item.rows_max) break;
-    }
-    console.log(JSON.stringify({ i, ok: true, rows }));
-  } catch (err) {
-    console.log(JSON.stringify({ i, ok: false, error: String(err?.message || err).slice(0, 240) }));
+const plain = (st) => !!(st && st.isFile() && st.nlink === 1 &&
+  (process.getuid === undefined || st.uid === process.getuid()) && (st.mode & 0o022) === 0);
+const checked = (file) => {
+  if (!fs.lstatSync(path.dirname(file)).isDirectory()) return null;
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0);
+  const fd = fs.openSync(file, flags);
+  const st = fs.fstatSync(fd);
+  if (!plain(st)) return null;
+  for (const s of ['-wal', '-shm', '-journal']) {
+    const side = fs.lstatSync(file + s, { throwIfNoEntry: false });
+    if (side && !plain(side)) return null;
   }
+  const held = process.platform === 'darwin' ? '/.vol/' + st.dev + '/' + st.ino
+    : '/proc/self/fd/' + fd;
+  return { fd, path: fs.existsSync(held) ? held : file };
+};
+const ask = JSON.parse(fs.readFileSync(0, 'utf8'));
+const opened = checked(ask.file);
+if (opened === null) {
+  for (let i = 0; i < ask.items.length; i += 1) {
+    console.log(JSON.stringify({ i, ok: false, error: 'Feed file is not available.' }));
+  }
+} else {
+  const db = bun ? new Db(opened.path, { readonly: true })
+    : new Db(opened.path, { readOnly: true });
+  db.exec('PRAGMA query_only = ON'); db.exec('PRAGMA busy_timeout = 1000');
+    const norm = (v) => v === null || v === undefined ? null
+      : typeof v === 'string' || typeof v === 'number' ? v
+      : typeof v === 'bigint' ? Number(v) : typeof v === 'boolean' ? (v ? 1 : 0) : String(v);
+    for (let i = 0; i < ask.items.length; i += 1) {
+      const item = ask.items[i];
+      try {
+        const rows = [];
+        const statement = db.prepare(item.sql);
+        if (typeof statement.setReadBigInts === 'function') statement.setReadBigInts(true);
+        for (const raw of statement.iterate(...item.args)) {
+          const row = Object.create(null);
+          for (const [k, v] of Object.entries(raw)) row[k] = norm(v);
+          rows.push(row); if (rows.length === item.rows_max) break;
+        }
+        console.log(JSON.stringify({ i, ok: true, rows }));
+      } catch (err) {
+        const message = String(err?.message || err).slice(0, 240);
+        console.log(JSON.stringify({ i, ok: false, error: message }));
+      }
+    }
+  db.close();
+  fs.closeSync(opened.fd);
 }
-db.close();
 `
 
 export function sqlite_work_run(

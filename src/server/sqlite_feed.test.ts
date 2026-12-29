@@ -107,3 +107,36 @@ test('SqliteFeedStore stops an endless query and answers it as an error', () => 
     fs.rmSync(directory, { recursive: true, force: true })
   }
 }, 15000)
+
+test('feeds read only an ordinary file of their own name in the feeds folder', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-plain-')))
+  const feeds = path.join(root, 'feeds')
+  const outside = path.join(root, 'outside.sqlite')
+  fs.mkdirSync(feeds, { mode: 0o700 })
+  const plain = new Database(path.join(feeds, 'plain.sqlite'))
+  plain.exec("CREATE TABLE items (v TEXT); INSERT INTO items VALUES ('inside-row')")
+  plain.close()
+  const secret = new Database(outside)
+  secret.exec("CREATE TABLE secret (v TEXT); INSERT INTO secret VALUES ('outside-row')")
+  secret.close()
+  const store = new SqliteFeedStore(feeds)
+  const answered = (name: string, sql: string) => {
+    const response = store.query_batch(name, [{ id: 'q', sql }])
+    const one = response.results.q
+    return one?.ok === true ? one.rows : null
+  }
+
+  try {
+    expect(answered('plain', 'SELECT v FROM items')).toEqual([{ v: 'inside-row' }])
+
+    fs.symlinkSync(outside, path.join(feeds, 'linked.sqlite'))
+    expect(answered('linked', 'SELECT v FROM secret')).toBeNull()
+    fs.unlinkSync(path.join(feeds, 'linked.sqlite'))
+
+    fs.linkSync(outside, path.join(feeds, 'hard.sqlite'))
+    expect(answered('hard', 'SELECT v FROM secret')).toBeNull()
+  } finally {
+    store.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { sqlite_open_readonly, sqlite_work_run, type Sqlite } from '../runtime/sqlite'
+import { feed_file_readable } from '../runtime/feed_fs'
 import {
   compile_readonly_sql,
   data_bound_read,
@@ -191,13 +192,12 @@ export function feed_list(): Outcome {
     if (!feed_name_valid(name)) continue
     const full = path.join(dir, file)
     try {
-      const st = fs.statSync(full)
-      if (!st.isFile()) continue
+      if (!feed_file_readable(full)) continue
+      const st = fs.lstatSync(full)
       const wal = `${full}-wal`
       let updated_ms = Math.round(st.mtimeMs)
-      if (fs.existsSync(wal)) {
-        updated_ms = Math.max(updated_ms, Math.round(fs.statSync(wal).mtimeMs))
-      }
+      const wal_st = fs.lstatSync(wal, { throwIfNoEntry: false })
+      if (wal_st) updated_ms = Math.max(updated_ms, Math.round(wal_st.mtimeMs))
       feeds.push({
         name,
         path: full,
@@ -297,7 +297,7 @@ export function feed_schema(options: FeedOptions): Outcome {
   }
 
   const full = path.join(feeds_dir(), `${name}.sqlite`)
-  if (!fs.existsSync(full)) {
+  if (!feed_file_readable(full)) {
     return failure('feed_not_found', `Feed "${name}" does not exist at ${full}.`, {
       action: 'run',
       command: 'yink feed-list --json',
@@ -357,7 +357,7 @@ function run_single_sql(
   if (!compiled.ok) return { ok: false, error: compiled.error }
 
   const full = path.join(feeds_dir(), `${feed}.sqlite`)
-  if (!fs.existsSync(full)) return { ok: false, error: `Feed "${feed}" not found at ${full}.` }
+  if (!feed_file_readable(full)) return { ok: false, error: `Feed "${feed}" not found at ${full}.` }
 
   const bounded = sqlite_work_run(full, [
     { sql: compiled.sql, args: compiled.args, rows_max: feed_rows_max + 1 },
