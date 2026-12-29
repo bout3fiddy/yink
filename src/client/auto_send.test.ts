@@ -1155,3 +1155,42 @@ test('a take held before auto-send attaches goes to its recorded chat', async ()
     restore()
   }
 })
+
+test('a microphone opened after a long rest records on, until it is itself quiet', async () => {
+  let now = 0
+  let judge: (() => void) | undefined
+  const auto = new AutoSend('default', null, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const restarts: number[] = []
+  auto.chat = { free: true, agents: [], lane: null, voice: null, aside: went_aside }
+  const tick = async (at_ms: number) => { now = at_ms; judge!(); await microtasks_drain() }
+  try {
+    await tick(60_000)
+    auto.microphone = {
+      send: () => {}, close: () => {}, keep: async () => false,
+      restart: () => { restarts.push(now) },
+    }
+    await tick(60_100)
+    await tick(75_000)
+    expect(restarts).toEqual([])
+    await tick(75_200)
+    expect(restarts).toEqual([75_200])
+
+    auto.pause()
+    auto.microphone = null
+    now = 120_000
+    auto.microphone = {
+      send: () => {}, close: () => {}, keep: async () => false,
+      restart: () => { restarts.push(now) },
+    }
+    auto.resume()
+    await tick(120_100)
+    expect(restarts).toEqual([75_200])
+  } finally {
+    auto.dispose()
+  }
+})

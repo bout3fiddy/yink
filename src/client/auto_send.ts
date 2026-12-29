@@ -178,6 +178,7 @@ export class AutoSend {
     if (this.disposed || this.active || this.host.signal().aborted) return
 
     this.active = true
+    this.spoke_ms = this.host.elapsed_ms()
     this.stop_timer = this.host.every(tick_ms, () => void this.judge())
   }
 
@@ -241,6 +242,7 @@ export class AutoSend {
 
   private async judge(): Promise<void> {
     const { board, microphone, chat } = this
+    if (microphone === null) this.spoke_ms = this.host.elapsed_ms()
     const phase = board?.take.phase.get() ?? 'idle'
     if (board) {
       this.stop_seen(board.take, phase, chat)
