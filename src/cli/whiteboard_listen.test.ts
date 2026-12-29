@@ -70,3 +70,79 @@ test('a file from an earlier boot or the wall-clock version does not hold the sp
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+import { BoardEvents } from '../server/board_events'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { request_frame, stream_path } from '../shared/request_stream'
+import { stream_session, stream_socket } from './whiteboard_listen'
+
+test('a detached listener drains an accepted line before ending', async () => {
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
+  const events = BoardEvents.open(new SimulatedDisk())
+  const queued = events.queue(
+    'sketch_notify',
+    'b'.repeat(16),
+    1,
+    '00000000-0000-7000-8000-000000000001',
+    {
+      request_id: '00000000-0000-7000-8000-000000000002',
+      text: 'Hello.',
+      include_sketch: false,
+    },
+  )
+  expect(typeof queued).not.toBe('string')
+  const frame = request_frame(binding.session, binding.owner, events.stream_next(new Set())!)
+  let detach = () => {}
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request, srv) {
+      if (srv.upgrade(request)) return
+      return new Response(null, { status: 400 })
+    },
+    websocket: {
+      open(ws) {
+        ws.send(frame)
+        detach = () => ws.close(4403)
+      },
+      message() {},
+    },
+  })
+  const socket = stream_socket(`ws://127.0.0.1:${server.port}${stream_path}`, {})
+  const controller = new AbortController()
+  const filling = Promise.withResolvers<string>()
+  const filling_started = Promise.withResolvers<void>()
+  const writing = Promise.withResolvers<void>()
+  let finish = () => {}
+  let settled = false
+  const run = stream_session(
+    socket,
+    binding,
+    controller.signal,
+    (_line, done) => {
+      finish = () => done()
+      writing.resolve()
+    },
+    (line) => {
+      detach()
+      filling_started.resolve()
+      return filling.promise.then(() => line)
+    },
+  )
+  try {
+    const outcome = run.then((value) => ((settled = true), value))
+    await filling_started.promise
+    await Bun.sleep(700)
+    expect(settled).toBe(false)
+    filling.resolve('line\n')
+    await writing.promise
+    await Bun.sleep(700)
+    expect(settled).toBe(false)
+    finish()
+    expect(await outcome).toBe('binding_rejected')
+  } finally {
+    filling.resolve('line\n')
+    finish()
+    void server.stop(true)
+  }
+}, 10_000)

@@ -468,8 +468,9 @@ export function stream_session(
       if (closed === null) idle?.ready(false)
       if (closed === null || closed === 'retry' || result === 'output_failed') closed = result
       if (socket.readyState < WebSocket.CLOSING) socket.close()
-      if (output !== 'ready' && closed === 'retry') output = 'draining'
-      else {
+      if (output !== 'ready' && closed !== 'output_failed') {
+        output = 'draining'
+      } else {
         clearTimeout(timer)
         signal.removeEventListener('abort', stop)
         const stable = opened_ms !== undefined && performance.now() - opened_ms >= healthy_open_ms
@@ -479,9 +480,7 @@ export function stream_session(
     const stop = () => {
       idle?.ready(false)
       closed = 'stopped'
-      clearTimeout(timer)
-      timer = setTimeout(() => finish('stopped'), 500)
-      socket.close()
+      finish('stopped')
     }
     let timer = setTimeout(() => finish('retry'), connect_timeout_ms)
     signal.addEventListener('abort', stop, { once: true })
