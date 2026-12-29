@@ -9,9 +9,12 @@ import {
   folder_find,
   folder_forced,
   temporary_remove,
-  text_write,
 } from '../cli/board_context'
-import { folder_use_outer } from '../cli/context_files'
+import {
+  config_file_write,
+  config_folder_use,
+  folder_use_outer,
+} from '../cli/context_files'
 import {
   key_check,
   key_plain,
@@ -275,16 +278,17 @@ function prompt_keep(value: Record<string, unknown>): Response {
   const file = prompt_config_path()
   assert(path.isAbsolute(file), 'the prompt is kept in a definite place')
 
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  const kept = text.trim() === ''
+    ? config_folder_use(file, (base) => {
+        fs.rmSync(path.join(base, path.basename(file)), { force: true })
+        return true
+      }) === true
+    : config_file_write(file, text)
 
-  if (text.trim() === '') {
-    fs.rmSync(file, { force: true })
-    folder_forced(path.dirname(file))
-  } else {
-    text_write(file, text)
+  if (!kept || (prompt_read(file) ?? '') !== text.trim()) {
+    return setting_failure(new Error('the prompt was not kept'))
   }
 
-  assert((prompt_read(file) ?? '') === text.trim(), 'the prompt reads back')
   return json_no_store({ status: 'success', code: 'prompt_kept' })
 }
 
@@ -311,8 +315,11 @@ function agent_keep(value: Record<string, unknown>): Response {
   }
 
   const kept = agents_read()
-  assert(Array.isArray(kept), 'the agents file still reads')
-  assert(kept.find((agent) => agent.name === name)?.permissions === mode, 'it asks as chosen')
+
+  if (!Array.isArray(kept) || kept.find((agent) => agent.name === name)?.permissions !== mode) {
+    return setting_failure(new Error('the agent setting was not kept'))
+  }
+
   return json_no_store({ status: 'success', code: 'agent_kept' })
 }
 
@@ -375,9 +382,23 @@ async function voice_keep(
 function voice_kept(voice: Voice, checked: boolean): Response {
   const file = voice_config_path()
   assert(path.isAbsolute(file), 'the voice file is kept in a definite place')
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  text_write(file, voice_text(voice))
-  assert(voice_hear_read(file) === voice.hear, 'the voice file reads back')
+  const written = config_folder_use(file, (base) => {
+    const name = path.basename(file)
+    const temporary = path.join(base, `${name}.${randomBytes(8).toString('hex')}.tmp`)
+    try {
+      fs.writeFileSync(temporary, voice_text(voice), { mode: 0o600, flag: 'wx' })
+      file_forced(temporary)
+      fs.renameSync(temporary, path.join(base, name))
+      return true
+    } finally {
+      temporary_remove(temporary)
+    }
+  })
+
+  if (written !== true || voice_hear_read(file) !== voice.hear) {
+    return setting_failure(new Error('the voice file was not kept'))
+  }
+
   return json_no_store({ status: 'success', code: 'voice_kept', checked })
 }
 

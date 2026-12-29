@@ -6,7 +6,12 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
-import { file_forced, folder_forced, folder_held, temporary_remove } from '../cli/context_files'
+import {
+  config_folder_use,
+  file_forced,
+  folder_held,
+  temporary_remove,
+} from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
 import { clipped } from '../shared/run_outcome'
 import {
@@ -577,16 +582,21 @@ function agents_save(file: string, change: (text: string) => string | null): boo
 
     assert(Array.isArray(agents_parse(changed)), 'what is written reads as agents')
 
-    const temporary = `${file}.${randomBytes(8).toString('hex')}.set`
-    try {
-      fs.writeFileSync(temporary, changed, { mode: kept.mode, flag: 'wx' })
-      file_forced(temporary)
-      fs.renameSync(temporary, file)
-      folder_forced(path.dirname(file))
-    } finally {
-      temporary_remove(temporary)
-    }
-    return true
+    const written = config_folder_use(file, (base) => {
+      const temporary = path.join(
+        base,
+        `${path.basename(file)}.${randomBytes(8).toString('hex')}.tmp`,
+      )
+      try {
+        fs.writeFileSync(temporary, changed, { mode: kept.mode, flag: 'wx' })
+        file_forced(temporary)
+        fs.renameSync(temporary, path.join(base, path.basename(file)))
+        return true
+      } finally {
+        temporary_remove(temporary)
+      }
+    })
+    return written === true
   } catch {
     return false
   }

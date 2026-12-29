@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -30,6 +31,70 @@ export function folder_forced(folder: string): void {
 
 export function temporary_remove(file: string): void {
   fs.rmSync(file, { force: true })
+}
+
+function config_folder_open(directory: string): number | null {
+  const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
+
+  try {
+    return fs.openSync(directory, flags)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null
+  }
+
+  try {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+    return fs.openSync(directory, flags)
+  } catch {
+    return null
+  }
+}
+
+function config_folder_base(folder: number, directory: string): string | null {
+  const held = folder_held(folder, directory)
+  if (held === directory) return null
+  try {
+    const descriptor = fs.openSync(held, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
+    fs.closeSync(descriptor)
+    return held
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? directory : null
+  }
+}
+
+export function config_folder_use<T>(file: string, use: (base: string) => T): T | null {
+  assert(path.isAbsolute(file), 'a setting is edited in a definite place')
+  const directory = path.dirname(file)
+  const folder = config_folder_open(directory)
+  if (folder === null) return null
+  try {
+    const base = config_folder_base(folder, directory)
+    if (base === null) return null
+    const result = use(base)
+    fs.fsyncSync(folder)
+    return result
+  } catch {
+    return null
+  } finally {
+    fs.closeSync(folder)
+  }
+}
+
+export function config_file_write(file: string, text: string, mode = 0o600): boolean {
+  const name = path.basename(file)
+  let temporary = ''
+  const written = config_folder_use(file, (base) => {
+    temporary = path.join(base, `${name}.${randomBytes(8).toString('hex')}.tmp`)
+    try {
+      fs.writeFileSync(temporary, text, { mode, flag: 'wx' })
+      file_forced(temporary)
+      fs.renameSync(temporary, path.join(base, name))
+      return true
+    } finally {
+      temporary_remove(temporary)
+    }
+  })
+  return written === true
 }
 
 export function text_write(file: string, text: string): void {

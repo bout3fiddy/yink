@@ -636,3 +636,39 @@ test('long board notes and words are read whole or with a cut sign', async () =>
     fs.rmSync(board_home, { recursive: true, force: true })
   }
 })
+
+test('a prompt is not written through a linked config folder', async () => {
+  const { settings_route } = await import('./http_settings')
+  const outside = fs.mkdtempSync(path.join(directory, 'prompt-outside-'))
+  const folder = path.dirname(prompt_config_path())
+  fs.rmSync(folder, { recursive: true, force: true })
+  fs.symlinkSync(outside, folder)
+  const fatal: unknown[] = []
+  const url = new URL(`${origin}/api/settings/prompt`)
+  const body = JSON.stringify({ text: 'Keep this inside.' })
+  const response = await settings_route(
+    new Request(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(body)),
+        ...mac,
+      },
+      body,
+    }),
+    url,
+    {
+      registry,
+      home_file: store,
+      writer: true,
+      unheard: true,
+      who: 'test',
+      on_fatal: (error) => {
+        fatal.push(error)
+      },
+    },
+  )
+  expect(fs.existsSync(path.join(outside, 'prompt.md'))).toBe(false)
+  expect(response.status).toBe(503)
+  expect(fatal).toHaveLength(0)
+})
