@@ -211,14 +211,15 @@ function lock_read(file: string): UpdateLock | null {
 
 // A PID alone can be reused after a crash or reboot. Normalize locale, timezone, and PATH so
 // CLI and daemon checks match on both Linux and macOS, and treat zombie processes as exited.
-export function process_started(pid: number): string | null {
+export function process_started(pid: number, local = false): string | null {
   if (!Number.isInteger(pid) || pid <= 0) return null
   try {
     const ps_path = process.env.PATH ? `${process.env.PATH}:/usr/bin:/bin` : '/usr/bin:/bin'
+    const timezone = local ? {} : { TZ: 'UTC' }
     const first = execFileSync('ps', ['-p', `${pid}`, '-o', 'state=,lstart='], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC', PATH: ps_path },
+      env: { ...process.env, LC_ALL: 'C', ...timezone, PATH: ps_path },
     })
       .split('\n')[0]!
       .trim()
@@ -407,12 +408,14 @@ function stage_owner_alive(folder: string): boolean {
     const pid_text = text.slice(0, space)
     const started = text.slice(space).trim()
     if (!/^\d+$/.test(pid_text) || started === '') return false
-    const live = process_started(Number(pid_text))
+    const live = process_started(Number(pid_text), true)
     if (live === null) return false
-    const live_ms = Date.parse(`${live} UTC`)
+    if (live === started.replace(/\s+/gu, ' ')) return true
+    const entries = fs.readdirSync(folder).filter((entry) => entry !== '.staging')
+    if (entries.length > 0) return false
+    const live_ms = Date.parse(`${process_started(Number(pid_text))} UTC`)
     const owner_ms = Date.parse(`${started} UTC`)
     if (!Number.isFinite(live_ms) || !Number.isFinite(owner_ms)) return false
-    // An installer writes its local wall-clock start time; accept any real zone offset.
     const offset_ms = owner_ms - live_ms
     return (
       offset_ms >= -12 * 60 * 60 * 1000 &&

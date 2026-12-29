@@ -778,3 +778,74 @@ test('a failed install keeps the last words written as its output closes', () =>
     expect(record).toMatchObject({ state: 'failed', from: package_json.version, to: '9.9.9' })
     expect(record?.words).toContain('The download stopped.')
   }))
+
+test('a kept release whose staging marker names a reused PID is replaced', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-stage-reused-'))
+  const holder = Bun.spawn(['sleep', '60'])
+  try {
+    const home = path.join(root, 'home')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    const repo = path.resolve(import.meta.dir, '../..')
+    fs.mkdirSync(path.join(home, 'data'), { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    const live_ms = Date.parse(`${process_started(holder.pid)!} UTC`)
+    const at = new Date(live_ms - 2 * 60 * 60 * 1000)
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ]
+    const day = String(at.getUTCDate()).padStart(2, ' ')
+    const time = [at.getUTCHours(), at.getUTCMinutes(), at.getUTCSeconds()]
+      .map((part) => String(part).padStart(2, '0'))
+      .join(':')
+    const started =
+      `${days[at.getUTCDay()]} ${months[at.getUTCMonth()]} ${day} ` +
+      `${time} ${at.getUTCFullYear()}`
+    const bad = path.join(home, 'releases', '1.13.0.aaa000')
+    fs.mkdirSync(path.join(bad, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(bad, 'dist', 'assets'), { recursive: true })
+    fs.writeFileSync(
+      path.join(bad, 'package.json'),
+      JSON.stringify({ name: 'yink', version: '1.13.0' }),
+    )
+    fs.writeFileSync(path.join(bad, 'lib', 'yink.mjs'), 'export {}\n')
+    fs.writeFileSync(
+      path.join(bad, 'dist', 'index.html'),
+      '<script type="module" src="/assets/index-abc123.js"></script>\n',
+    )
+    fs.writeFileSync(path.join(bad, '.staging'), `${holder.pid} ${started}\n`)
+    const log = path.join(root, 'seen')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(
+      install,
+      '#!/bin/sh\nls -A "$YINK_HOME/releases" > "$MARK"\nexit 0\n',
+      { mode: 0o700 },
+    )
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: path.join(home, 'data'),
+          MARK: log,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    const seen = fs.readFileSync(log, 'utf8').split('\n')
+    expect(seen).not.toContain('1.13.0.aaa000')
+  } finally {
+    holder.kill()
+    await holder.exited
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)
