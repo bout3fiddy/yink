@@ -40,11 +40,13 @@ import {
   agents_max,
   agents_permissions_save,
   agents_read,
+  file_config_read,
   permissions_modes,
   prompt_chars_max,
   prompt_config_path,
   prompt_read,
 } from './agents_config'
+import { config_bytes_max } from './storage'
 import type { BoardRegistry } from './board_registry'
 import { HomeFileBroken, type HomeFile } from './home_file'
 import {
@@ -219,14 +221,20 @@ function settings_response(link: string | null, file?: HomeFile): Response {
 // Where recordings become words, as voice.toml says. Only that: its key stays in the file.
 function voice_hear_read(file = voice_config_path()): Hear | null {
   assert(path.isAbsolute(file), 'the voice file is read from a definite place')
-  let hear: unknown
-
   try {
-    hear = toml_parse(fs.readFileSync(file, 'utf8')).hear
+    const named = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (named !== undefined && !named.isFile()) return null
   } catch {
     return null
   }
-
+  const kept = file_config_read(file, config_bytes_max)
+  if (kept.kind !== 'text') return null
+  let hear: unknown
+  try {
+    hear = toml_parse(kept.text).hear
+  } catch {
+    return null
+  }
   const found = hears.find((known) => known === hear) ?? null
   assert(found === null || hears.includes(found), 'a known place to hear')
   return found

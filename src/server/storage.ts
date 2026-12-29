@@ -918,6 +918,19 @@ export function file_open_owned(file: string, bytes_left: number): OwnedFile | n
   return { descriptor, size: stat.size }
 }
 
+export const config_bytes_max = 8 * 1024 * 1024
+export const config_folder_flags =
+  fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
+export const config_file_flags =
+  fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+
+export function file_config_contents(descriptor: number, bytes_max: number): string {
+  assert(bytes_max > 0, 'the byte bound is positive')
+  const text = fs.readFileSync(descriptor, 'utf8')
+  if (Buffer.byteLength(text, 'utf8') > bytes_max) throw new StorageError('Config file too large.')
+  return text
+}
+
 // Reads at most bytes_max bytes from an open descriptor, so a file that grew since it was
 // checked cannot overflow the bound. The binary twin of file_text_read.
 export function file_bytes_read(

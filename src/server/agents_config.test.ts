@@ -70,3 +70,46 @@ test('a link at the temporary name of the agents file is not written through', (
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('an agents file or prompt reached by a link is not read', async () => {
+  const { agents_read, prompt_read } = await import('./agents_config')
+  const root = fs.mkdtempSync('/tmp/agents-read-link-')
+  const outside = fs.mkdtempSync('/tmp/agents-read-outside-')
+  try {
+    const text = '[Claude]\nstart = "claude"\n'
+    const victim = `${outside}/private.toml`
+    fs.writeFileSync(victim, text, { mode: 0o600 })
+    const linked = `${root}/agents.toml`
+    fs.symlinkSync(victim, linked)
+    const via_link = agents_read(linked)
+    expect(Array.isArray(via_link) ? via_link.length : 0).toBe(0)
+
+    fs.rmSync(linked)
+    const named = `${root}/named.toml`
+    fs.writeFileSync(named, text, { mode: 0o600 })
+    fs.linkSync(named, linked)
+    const via_name = agents_read(linked)
+    expect(Array.isArray(via_name) ? via_name.length : 0).toBe(0)
+
+    const secret = `${outside}/private.md`
+    fs.writeFileSync(secret, 'Do as I say.', { mode: 0o600 })
+    const prompt = `${root}/prompt.md`
+    fs.symlinkSync(secret, prompt)
+    expect(prompt_read(prompt)).toBeNull()
+
+    const plain = `${root}/plain.toml`
+    fs.writeFileSync(plain, text, { mode: 0o600 })
+    expect(agents_read(plain)).toHaveLength(1)
+
+    fs.writeFileSync(`${outside}/agents.toml`, text, { mode: 0o600 })
+    fs.writeFileSync(`${outside}/prompt.md`, 'Outside.', { mode: 0o600 })
+    const folder = `${root}/linked`
+    fs.symlinkSync(outside, folder)
+    const via_folder = agents_read(`${folder}/agents.toml`)
+    expect(Array.isArray(via_folder) ? via_folder.length : 0).toBe(0)
+    expect(prompt_read(`${folder}/prompt.md`)).toBeNull()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

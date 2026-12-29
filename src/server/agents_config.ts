@@ -21,6 +21,12 @@ import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
 import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
+import {
+  config_bytes_max,
+  config_file_flags,
+  config_folder_flags,
+  file_config_contents,
+} from './storage'
 
 export const permissions_modes = ['ask', 'auto', 'never-ask'] as const
 export type Permissions = (typeof permissions_modes)[number]
@@ -69,17 +75,70 @@ export function prompt_config_path(): string {
   return file
 }
 
+type ConfigText =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'text'; readonly text: string; readonly mode: number }
+
+function config_open(file: string, flags: number): number {
+  return fs.openSync(file, flags)
+}
+
+function config_close(descriptor: number): void {
+  fs.closeSync(descriptor)
+}
+
+function config_file_stat(descriptor: number, file: string): fs.Stats {
+  try {
+    const stat = fs.fstatSync(descriptor)
+    if (stat.isFile()) return stat
+  } catch {}
+  for (const at of [`/proc/self/fd/${descriptor}`, `/dev/fd/${descriptor}`, file]) {
+    try {
+      return fs.statSync(at)
+    } catch {}
+  }
+  throw new Error(`${file} cannot be read`)
+}
+
+export function file_config_read(file: string, bytes_max: number): ConfigText {
+  assert(path.isAbsolute(file), 'a setting is read from a definite place')
+  assert(bytes_max > 0 && bytes_max <= config_bytes_max, 'a setting read is bounded')
+  let folder: number
+  try {
+    folder = config_open(path.dirname(file), config_folder_flags)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? { kind: 'missing' } : { kind: 'refused' }
+  }
+  config_close(folder)
+  let descriptor: number
+  try {
+    descriptor = config_open(file, config_file_flags)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? { kind: 'missing' } : { kind: 'refused' }
+  }
+  try {
+    const stat = config_file_stat(descriptor, file)
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_max) return { kind: 'refused' }
+    const text = file_config_contents(descriptor, bytes_max)
+    return { kind: 'text', text, mode: stat.mode & 0o777 }
+  } catch {
+    return { kind: 'refused' }
+  } finally {
+    config_close(descriptor)
+  }
+}
+
 // The person's prompt, or none: no file, an empty one, and one that cannot be read are none.
 export function prompt_read(file = prompt_config_path()): string | null {
   assert(path.isAbsolute(file), 'the prompt is read from a definite place')
-
-  try {
-    const text = fs.readFileSync(file, 'utf8').trim().slice(0, prompt_chars_max)
-    assert(text.length <= prompt_chars_max, 'a prompt read is bounded')
-    return text === '' ? null : text
-  } catch {
-    return null
-  }
+  const kept = file_config_read(file, config_bytes_max)
+  if (kept.kind !== 'text') return null
+  const text = kept.text.trim().slice(0, prompt_chars_max)
+  assert(text.length <= prompt_chars_max, 'a prompt read is bounded')
+  return text === '' ? null : text
 }
 
 const home = (folder: string) =>
@@ -88,17 +147,11 @@ const home = (folder: string) =>
 // Every agent the file names, in its order, or why the file cannot be used. No file is no agents.
 export function agents_read(file = agents_config_path()): AgentConfig[] | { error: string } {
   assert(path.isAbsolute(file), 'the agents file is read from a definite place')
-  let text: string
+  const kept = file_config_read(file, config_bytes_max)
+  if (kept.kind === 'missing') return []
+  if (kept.kind === 'refused') return { error: `Cannot read ${file}.` }
 
-  try {
-    text = fs.readFileSync(file, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-
-    return { error: `Cannot read ${file}.` }
-  }
-
-  const agents = agents_parse(text)
+  const agents = agents_parse(kept.text)
   assert(!Array.isArray(agents) || agents.length <= agents_max, 'the agents read are few')
   return agents
 }
@@ -537,20 +590,20 @@ function agents_save(file: string, change: (text: string) => string | null): boo
   assert(path.isAbsolute(file), 'the agents file is written in a definite place')
 
   try {
-    const text = fs.readFileSync(file, 'utf8')
-    const changed = change(text)
+    const kept = file_config_read(file, config_bytes_max)
+    if (kept.kind !== 'text') return false
+    const changed = change(kept.text)
 
     if (changed === null) return false
 
-    if (changed === text) return true
+    if (changed === kept.text) return true
 
     assert(Array.isArray(agents_parse(changed)), 'what is written reads as agents')
 
     // Written whole beside it, then moved over it, so a reader never sees half a file.
-    const mode = fs.statSync(file).mode & 0o777
     const temporary = `${file}.${randomBytes(8).toString('hex')}.set`
     try {
-      fs.writeFileSync(temporary, changed, { mode, flag: 'wx' })
+      fs.writeFileSync(temporary, changed, { mode: kept.mode, flag: 'wx' })
       file_forced(temporary)
       fs.renameSync(temporary, file)
       folder_forced(path.dirname(file))
