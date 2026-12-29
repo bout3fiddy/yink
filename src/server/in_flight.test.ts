@@ -403,15 +403,15 @@ const kinds: Record<string, Kind> = {
     query: () => `q=${Bun.randomUUIDv7()}`,
   },
   'a GIF taken': { path: '/api/gifs/file', query: () => 'id=cat1' },
-  'a GIF to put in words': {
-    path: '/api/gifs/words',
-    body: () => ({ sheet: frame, cells: [{ x: 0, y: 0, width: 2, height: 2 }] }),
+  'a GIF held': {
+    path: '/api/gifs/held',
+    body: () => ({ sheet: frame }),
   },
-  'a GIF from Giphy to put in words': {
-    path: '/api/gifs/words',
+  'a GIF from Giphy held': {
+    path: '/api/gifs/held',
     // One taken before is not fetched again.
     body: () => ({ giphy: {
-      id: Bun.randomUUIDv7().replaceAll('-', ''), searched: 'cat', title: '', alt: '',
+      id: Bun.randomUUIDv7().replaceAll('-', ''), searched: 'cat', title: '',
     } }),
   },
   'words to every agent': { path: '/api/settings/prompt', body: () => ({ text: 'Be brief.' }) },

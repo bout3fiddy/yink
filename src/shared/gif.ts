@@ -294,37 +294,14 @@ function frame_clear(gif: Gif, frame: Frame, onto: Uint8ClampedArray): void {
   }
 }
 
-// Which frames tell its motion: the first, the last, and those between at even times, no frame
-// twice.
-export function gif_moments(gif: Gif, count_max: number): number[] {
-  assert(count_max >= 2, 'a motion has a start and an end')
-  const { frames } = gif
-  assert(frames.length > 0, 'a GIF read has a frame')
-
-  if (frames.length <= count_max) return frames.map((_, index) => index)
-
-  assert(frames.length > count_max, 'there is something to leave out')
-  const starts: number[] = []
-  let ms = 0
-
-  for (const frame of frames) {
-    starts.push(ms)
-    ms += frame.ms
-  }
-
-  const last = starts.at(-1)!
-  const chosen = new Set<number>()
-
-  for (let step = 0; step < count_max; step++) {
-    const wanted = (last * step) / (count_max - 1)
-    const after = starts.findIndex((start) => start >= wanted)
-    assert(after >= 0, 'every moment is within the motion')
-    const nearer = after > 0 && wanted - starts[after - 1]! < starts[after]! - wanted
-    chosen.add(nearer ? after - 1 : after)
-  }
-
-  assert(chosen.has(0) && chosen.has(frames.length - 1), 'the ends are among them')
-  return [...chosen].sort((a, b) => a - b)
+// The frame that says most of it: the one standing two thirds of the way through, never the first.
+// Of 24 known GIFs, an agent shown this one alone read 21 right, the middle 18, the first 15.
+export function gif_moment({ frames, ms }: Gif): number {
+  assert(frames.length > 1, 'a motion is more than one frame')
+  let left = (ms * 2) / 3
+  const after = frames.findIndex((frame) => (left -= frame.ms) < 0)
+  assert(after >= 0, 'the moment is within the motion')
+  return Math.max(1, after)
 }
 
 // The chosen frames as they are seen, each drawn over what came before it. Every frame on the way

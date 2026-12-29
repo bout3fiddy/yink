@@ -1,5 +1,5 @@
-// The picture an agent is given of a GIF: drawn the same each time, its frames in order, and kept
-// a while under its name.
+// The picture an agent is given of a GIF: one frame of it, drawn the same each time, and kept a
+// while under its name.
 
 import { expect, test } from 'bun:test'
 import { crop_bytes_max } from '../shared/chat_crop'
@@ -8,7 +8,7 @@ import { gif_sheet } from '../shared/gif_sheet'
 import { picture_name } from '../shared/gifs'
 import { time_real } from '../shared/time'
 import { crop_decode } from './crop_images'
-import { gif_frames_cut, gif_sheet_made, GifSheets, type Sheet } from './gif_sheets'
+import { gif_sheet_made, GifSheets, type Sheet } from './gif_sheets'
 import { png_decode, png_encode, png_encode_apart, type Pixels } from './png_scale'
 
 const colours = [1, 2, 3]
@@ -17,7 +17,7 @@ const moving = new Uint8Array(gif_made(120, 80, colours.map((fill) => ({ ms: 400
 const colour_at = ({ width, rgba }: Pixels, x: number, y: number) =>
   [...rgba.subarray(4 * (y * width + x), 4 * (y * width + x) + 3)]
 
-test('a GIF is drawn as its frames in order, and always as the same picture', async () => {
+test('a GIF is drawn as one frame under its heading, and always as the same picture', async () => {
   const sheet = (await gif_sheet_made(moving, time_real))!
   const again = (await gif_sheet_made(moving, time_real))!
   expect(again.png).toBe(sheet.png)
@@ -28,13 +28,13 @@ test('a GIF is drawn as its frames in order, and always as the same picture', as
   expect(crop_decode({ session, width, height, png }, session)).not.toBeNull()
 
   const pixels = png_decode(Buffer.from(png, 'base64'))!
-  const { cells } = gif_sheet(120, 80, 3, 256)
-  const seen = cells.map(({ x, y, ...cell }) =>
-    colour_at(pixels, x + (cell.width >> 1), y + (cell.height >> 1)))
-  expect(seen).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]])
-  expect(sheet.frames).toHaveLength(3)
-  // Its heading and its moments are written over them, in dark on white.
-  const dark = Array.from({ length: cells[0]!.y * width }, (_, at) => pixels.rgba[4 * at]!)
+  const { frame } = gif_sheet(120, 80)
+  const corners = [[0, 0], [frame.width - 1, frame.height - 1]] as const
+  for (const [x, y] of corners) {
+    expect(colour_at(pixels, frame.x + x, frame.y + y)).toEqual([0, 0, 255])
+  }
+  // What it is stands over it, in dark on white.
+  const dark = Array.from({ length: frame.y * width }, (_, at) => pixels.rgba[4 * at]!)
     .filter((value) => value < 60)
   expect(dark.length).toBeGreaterThan(300)
 })
@@ -55,19 +55,8 @@ test('a picture written between other work is the same picture', async () => {
   expect(apart.byteLength).toBeLessThan(crop_bytes_max)
 })
 
-test('frames are cut out of a picture where they are, and never beyond it', () => {
-  const rgba = new Uint8Array(4 * 4 * 2).fill(255)
-  rgba.set([255, 0, 0, 255], 4 * 2)
-  const png = png_encode({ width: 4, height: 2, rgba })
-  const [cut] = gif_frames_cut(png, [{ x: 2, y: 0, width: 2, height: 2 }])!
-  expect(colour_at(png_decode(cut!)!, 0, 0)).toEqual([255, 0, 0])
-  for (const cells of [null, [], [{ x: 3, y: 0, width: 2, height: 2 }], [{ x: 0 }]]) {
-    expect(gif_frames_cut(png, cells)).toBeNull()
-  }
-})
-
 const sheet_named = (png: string): Sheet =>
-  ({ name: picture_name(png), width: 1, height: 1, png, frames: [new Uint8Array(1)] })
+  ({ name: picture_name(png), width: 1, height: 1, png })
 
 test('a few are kept, the oldest let go first, each under its own name', async () => {
   const sheets = new GifSheets()

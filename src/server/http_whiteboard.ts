@@ -61,7 +61,7 @@ import {
   question_valid,
   type BoardEvent,
 } from '../shared/whiteboard'
-import { gifs_path, picture_name } from '../shared/gifs'
+import { gifs_path } from '../shared/gifs'
 import { ask_waits_on_asker, type AgentPlace } from './ask_waits'
 import { wake_route } from './http_wake'
 import type { BoardWake } from './board_wake'
@@ -73,8 +73,7 @@ import { feature_closed } from './http_features'
 import { giphy_sheet } from './http_gifs'
 import { settings_home } from './http_settings'
 import {
-  body_admit, body_discard, body_grant, body_read, body_revoked, body_wait, json_error,
-  lookup_error,
+  body_admit, body_discard, body_grant, body_read, body_revoked, json_error, lookup_error,
 } from './http_body'
 import { json_no_store, listener_names } from './http_sessions'
 import { agent_header_claimed } from './http_todos'
@@ -448,16 +447,16 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   }
 
   if (request.method === 'GET' && (action === 'poll' || action === native_route_scene)) {
-    return host_read(scoped, member, owner, () => !wake?.owns(session, member.id))
+    return host_read(scoped, member, owner)
   }
 
   await body_discard(request)
   return json_error(404, 'unknown_route', 'No such whiteboard operation.')
 }
 
-async function host_read(
-  scoped: ScopedRequest, member: BoardMember, owner: string, current: () => boolean,
-): Promise<Response> {
+function host_read(
+  scoped: ScopedRequest, member: BoardMember, owner: string,
+): Response | Promise<Response> {
   const { action, url, request, registry, session } = scoped
   const lookup = registry.board(session)
 
@@ -477,19 +476,6 @@ async function host_read(
 
   if (!pictures_deliverable(pictures_level(request.headers), waiting)) {
     return json_error(409, 'upgrade_required', 'Update the host to receive cropped images.')
-  }
-
-  // A GIF just sent is given with its words, once they are there or were waited for long enough.
-  const words = gif_words.coming(waiting)
-
-  if (words !== null) {
-    await body_wait(request, words)
-    const denied = body_revoked(request)
-    if (denied !== null) return denied
-
-    if (!current()) return json_error(409, 'wake_enabled', 'Disable daemon wake first.')
-
-    return host_read(scoped, member, owner, current)
   }
 
   return poll_route(url, board, owner, registry.managed(session) ? member : undefined)
@@ -930,10 +916,7 @@ async function crop_submit_route(visit: ScopedRequest, current: () => boolean) {
   const lookup = registry.board(session)
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  // Tied to its words before the message is, and sent on once they are there.
-  assert(read.pictures.length <= pictures_count_max, 'a message carries a few pictures')
-  const words = gif_words.taken(read.pictures, registry.clock())
-  return event_submit(read.named, lookup.board, registry, read.agent_sent, read.decoded, words)
+  return event_submit(read.named, lookup.board, registry, read.agent_sent, read.decoded)
 }
 
 async function crop_body(visit: ScopedRequest): Promise<unknown> {
@@ -986,7 +969,7 @@ async function gifs_placed(
     if (sheet === null) return null
 
     const { width, height } = sheet
-    drafts.push({ session, width, height, png: sheet.png })
+    drafts.push({ session, width, height, png: sheet.png, ...(giphy !== undefined && { giphy }) })
     length += sheet.png.length
     named += 1
   }
@@ -1007,7 +990,6 @@ type CropRead = {
   readonly named: Record<string, unknown>
   readonly agent_sent: boolean
   readonly decoded: Carried
-  readonly pictures: readonly { readonly name: string; readonly sha256: string }[]
 }
 
 // Nothing here waits: what is decoded is this message alone, whatever else arrives.
@@ -1048,18 +1030,7 @@ function crop_read(visit: ScopedRequest, value: Record<string, unknown>): CropRe
   assert(!('crop' in named), 'pictures go beside what is said of them')
   assert(!spoken || decoded.png === heard?.png, 'a recording is carried first')
   const agent_sent = body_grant(request)?.kind === 'agent' || agent_header_claimed(request, key)
-  return { named, agent_sent, decoded, pictures: shown ? pictures_named(shown) : [] }
-}
-
-// The pictures of a message, each by the name its page gave it and by its sha256.
-function pictures_named(shown: {
-  readonly ref: CropRef; readonly png: string; readonly crops?: CropRef[]; readonly more?: string[]
-}): CropRead['pictures'] {
-  const refs = [shown.ref, ...(shown.crops ?? [])]
-  const pngs = [shown.png, ...(shown.more ?? [])]
-  assert(refs.length === pngs.length, 'every picture has its pixels')
-  assert(refs.length <= pictures_count_max, 'a message carries a few pictures')
-  return refs.map(({ sha256 }, at) => ({ name: picture_name(pngs[at]!), sha256 }))
+  return { named, agent_sent, decoded }
 }
 
 const video_missing = 'The computer no longer has this video. Remove it and choose it again.'
@@ -1093,11 +1064,10 @@ function pictures_decode(crop: unknown, crops: unknown, session: string) {
   assert(more.length < pictures_count_max, 'a message carries a few pictures')
   assert(more.length === rest.length, 'every picture sent was read')
 
-  // Giphy was away: of its GIF there is this one frame, and how it was found.
+  // How a GIF from Giphy was found goes with its picture to the agent.
   for (const [at, one] of [crop, ...rest].entries()) {
     const { giphy } = one as CropDraft
-    const { png } = [first, ...more][at]!
-    if (giphy) gif_words.ask(picture_name(png), giphy, [Buffer.from(png, 'base64')])
+    if (giphy) gif_words.keep([first, ...more][at]!.ref.sha256, giphy)
   }
 
   return {
@@ -1163,7 +1133,6 @@ function event_submit(
   registry: BoardRegistry,
   agent_sent: boolean,
   crop?: Carried,
-  words: Promise<void> | null = null,
 ) {
   const session = board.session
   const { sketch_hash: hash, include_sketch, request_id, text } = value ?? {}
@@ -1217,25 +1186,22 @@ function event_submit(
   const { png, picture, more } = crop ?? {}
   const event = board.queue_event(pinned, fields_sent, png, shared, picture, more)
   if (typeof event !== 'string') {
-    queued(registry, event, { session, request_id, page }, crop, words)
+    queued(registry, event, { session, request_id, page }, crop)
   }
   return event_response(event, sketch, hash, request_id, text)
 }
 
-// A request the board took: agents waiting are told, once the words of its GIFs are there or were
-// waited for long enough, and the person is answered before that. A recording is kept for a while
-// on this Mac, to tune when to send by itself.
+// A request the board took: agents waiting are told. A recording is kept for a while on this Mac,
+// to tune when to send by itself.
 function queued(
   registry: BoardRegistry,
   event: { readonly unpolled?: boolean; readonly request_id?: string },
   named: { readonly session: string; readonly request_id: string; readonly page?: string },
   crop: Carried | undefined,
-  words: Promise<void> | null,
 ): void {
   const { session, request_id, page } = named
   assert(session.length > 0 && request_id.length > 0, 'a request taken is named on its board')
-  if (event.unpolled && words === null) registry.requests_ready(session)
-  else if (event.unpolled) void words?.then(() => registry.requests_ready(session))
+  if (event.unpolled) registry.requests_ready(session)
 
   const voice = crop?.voice
   if (voice === undefined || crop?.png === undefined) return

@@ -11,12 +11,11 @@ import { png_header } from '../shared/chat_crop'
 import { film_length } from './chat_film'
 import type { Mine } from './chat_thread'
 import { use_dialog } from './confirm_delete'
-import { gif_whole } from './gif_held'
 import { gif_length } from '../shared/gif_sheet'
 import { gif_file } from '../shared/gifs'
 import { GifMoving } from './motion'
 import { icon_film } from './icons'
-import { gif_urls, use_media, type Shown, type ShownGif } from './media_kept'
+import { use_media, type Shown, type ShownGif } from './media_kept'
 import { film_key, type Thumbs } from './picture_thumbs'
 import './chat_media.css'
 import { Button } from './button'
@@ -295,60 +294,30 @@ function Strip({ pictures, start }: { pictures: readonly Seen[]; start: number }
   )
 }
 
-type Playing = Exclude<ShownGif, { giphy: string }> & { width: number; height: number }
-
-// A GIF from Giphy is read whole once it is opened, for the moments its agent was given.
-function use_playing(gif: ShownGif, width: number, height: number): Playing | null {
-  const giphy = 'giphy' in gif ? gif.giphy : null
-  const [read, read_set] = useState<Playing | null>(null)
-  useEffect(() => {
-    if (giphy === null) return
-
-    const gone = new AbortController()
-    const urls: string[] = []
-    void gif_whole(giphy, gone.signal).then((whole) => {
-      if (whole === null || gone.signal.aborted) return
-
-      const shown = gif_urls(whole, (blob) => urls[urls.push(URL.createObjectURL(blob)) - 1]!)
-      read_set({ ...shown, width: whole.width, height: whole.height })
-    })
-    return () => {
-      gone.abort()
-      urls.forEach((url) => URL.revokeObjectURL(url))
-    }
-  }, [giphy])
-  return 'giphy' in gif ? read : { ...gif, width, height }
-}
-
 type PlayedProps = { gif: ShownGif; still: string; width: number; height: number }
+type Size = { width: number; height: number }
 
-// The GIF playing, and under it the moments of it its agent was given, in order.
+// The GIF playing. One from Giphy comes whole once it is opened, and its still stands meanwhile.
 function GifPlayed({ gif, still, width, height }: PlayedProps) {
-  const playing = use_playing(gif, width, height)
+  const whole = 'giphy' in gif ? gif_file(gif.giphy, 'whole') : null
+  const [come, come_set] = useState<Size | null>(null)
+  useEffect(() => {
+    if (whole === null) return
 
-  if (playing === null) {
-    return (
-      <div className="viewer__gif">
-        <img src={still} width={width} height={height} alt="GIF" />
-      </div>
-    )
-  }
-
-  const { url, seconds, frames } = playing
-  const size = { width: playing.width, height: playing.height }
-  return (
-    <div className="viewer__gif">
-      <img src={url} {...size} alt={`GIF, ${gif_length(seconds)}`} />
-      <ol className="viewer__frames" aria-label="What its agent sees">
-        {frames.map((one) => (
-          <li key={one.at_ms}>
-            <img src={one.url} alt="" />
-            {(one.at_ms / 1000).toFixed(1)}
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
+    let gone = false
+    const image = new Image()
+    image.src = whole
+    void image.decode().then(() => {
+      if (!gone) come_set({ width: image.naturalWidth, height: image.naturalHeight })
+    }, () => {})
+    return () => {
+      gone = true
+    }
+  }, [whole])
+  const shown = 'giphy' in gif
+    ? { src: come === null ? still : whole!, alt: 'GIF', ...(come ?? { width, height }) }
+    : { src: gif.url, alt: `GIF, ${gif_length(gif.seconds)}`, width, height }
+  return <img {...shown} />
 }
 
 // The video plays at once, where the browser lets it: else its own play button starts it.

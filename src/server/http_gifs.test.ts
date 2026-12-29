@@ -20,7 +20,6 @@ import { server_start, static_files_load } from './http'
 import { gifs_found } from './http_gifs'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
-import { png_decode } from './png_scale'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-gifs-'))
 const statics = path.join(directory, 'static')
@@ -231,58 +230,43 @@ test('what is found is checked: ids, shapes, count and doubles', () => {
   for (const value of [null, {}, { data: 'x' }, []]) expect(gifs_found(value)).toEqual([])
 })
 
-test('what Giphy says a GIF shows comes with it, on one plain line', () => {
-  const alt_text = 'A cat\n "dances"\u202e   by the  sea. ' + 'x'.repeat(400)
-  const [found] = gifs_found({ data: [{ ...cat, alt_text }] })
-  expect(found!.alt).toStartWith("A cat 'dances' by the sea. xxx")
-  expect([...found!.alt!]).toHaveLength(240)
-  expect(gifs_found({ data: [{ ...cat, alt_text: ' ' }] })[0]).not.toHaveProperty('alt')
-})
-
-const words = (body: unknown) => fetch(`${origin}/api/gifs/words`, {
+const held = (body: unknown) => fetch(`${origin}/api/gifs/held`, {
   method: 'POST',
   headers: { 'content-type': 'application/json', ...mac },
   body: JSON.stringify(body),
 })
 
-test('a GIF chosen is taken as a picture of its frames, and nothing else is', async () => {
+test('a GIF chosen is taken as its picture, and nothing else is', async () => {
   const session = 'a'.repeat(16)
   const picture = (edge: number, bytes: string) =>
     ({ session, width: edge, height: edge, png: bytes })
   const small = Buffer.from(png(prng_named(1, 'gif'), 2, 2)).toString('base64')
-  const cell = { x: 0, y: 0, width: 2, height: 2 }
-  const good = { sheet: picture(2, small), cells: [cell] }
-  expect(await code(await words(good))).toEqual([200, 'gif_taken'])
-  const held = await gif_sheets.held(picture_name(small))
-  expect(held).toMatchObject({ width: 2, height: 2, png: small })
-  expect(png_decode(held!.frames[0]!)).toMatchObject({ width: 2, height: 2 })
-  const odd = [
-    null, {}, { ...good, sheet: null }, { ...good, sheet: { ...good.sheet, width: 3 } },
-    { ...good, cells: [] }, { ...good, cells: [null] }, { ...good, cells: Array(5).fill(cell) },
-    ...[{ x: 1 }, { y: -1 }, { width: 0 }, { width: 3 }, { height: 1.5 }, { height: '2' }]
-      .map((bad) => ({ ...good, cells: [{ ...cell, ...bad }] })),
-  ]
-  for (const body of odd) expect(await code(await words(body))).toEqual([400, 'invalid_gif'])
-  expect(await code(await get('/words'))).toEqual([405, 'method_not_allowed'])
+  const good = { sheet: picture(2, small) }
+  expect(await code(await held(good))).toEqual([200, 'gif_taken'])
+  expect(await gif_sheets.held(picture_name(small)))
+    .toMatchObject({ width: 2, height: 2, png: small })
+  const odd = [null, {}, { sheet: null }, { sheet: picture(3, small) }, { sheet: picture(2, 'x') }]
+  for (const body of odd) expect(await code(await held(body))).toEqual([400, 'invalid_gif'])
+  expect(await code(await get('/held'))).toEqual([405, 'method_not_allowed'])
 })
 
 test('one from Giphy is fetched once by its id, and drawn here', async () => {
-  const giphy = { id: 'once1', searched: 'cat', title: 'Cat', alt: '' }
-  expect(await code(await words({ giphy }))).toEqual([200, 'gif_taken'])
-  expect(await code(await words({ giphy: { ...giphy, searched: 'dog' } })))
+  const giphy = { id: 'once1', searched: 'cat', title: 'Cat' }
+  expect(await code(await held({ giphy }))).toEqual([200, 'gif_taken'])
+  expect(await code(await held({ giphy: { ...giphy, searched: 'dog' } })))
     .toEqual([200, 'gif_taken'])
   expect(asked).toEqual(['/media/once1/giphy-downsized.gif'])
 
   const odd = [null, {}, { id: 'once1' }, { ...giphy, id: '../x' }, { ...giphy, more: '' },
     { ...giphy, title: 'x'.repeat(513) }]
   for (const one of odd) {
-    expect(await code(await words({ giphy: one }))).toEqual([400, 'invalid_id'])
+    expect(await code(await held({ giphy: one }))).toEqual([400, 'invalid_id'])
   }
 
   // Not there now, it is asked for again the next time.
   answer = () => new Response('', { status: 500 })
   const later = { ...giphy, id: 'later1' }
-  const ask = async () => await code(await words({ giphy: later }))
+  const ask = async () => await code(await held({ giphy: later }))
   expect(await ask()).toEqual([502, 'giphy_away'])
   answer = () => new Response(moving)
   expect(await ask()).toEqual([200, 'gif_taken'])

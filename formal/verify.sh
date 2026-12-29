@@ -794,10 +794,6 @@ mutate Gifs StaleShows Forward
 mutate Gifs LateHolds Asked
 mutate Gifs TwoTaken Once
 
-check GifWords GifWords pass
-mutate GifWords WaitsForever Goes
-mutate GifWords TellsNewest Own
-
 check GifSent GifSent pass
 mutate GifSent NoFallback Ends
 mutate GifSent NameUnsure Sure

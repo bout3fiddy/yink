@@ -50,7 +50,6 @@ export function gifs_read(value: unknown): GifFound[] | null {
       typeof one?.id === 'string' &&
       gif_id_pattern.test(one.id) &&
       typeof one.title === 'string' &&
-      (one.alt === undefined || typeof one.alt === 'string') &&
       size(one.width) &&
       size(one.height),
   )
@@ -241,13 +240,13 @@ function Tiles({ searched, gifs, take }: TilesProps) {
   const [missed, missed_set] = useState(false)
   const taking = useRef(false)
   const columns = useMemo(() => gif_columns(gifs), [gifs])
-  const press = async ({ id, title, alt = '' }: GifFound, image: HTMLImageElement | null) => {
+  const press = async ({ id, title }: GifFound, image: HTMLImageElement | null) => {
     // One press takes one GIF: a second waits for nothing, as the panel is on its way out.
     if (taking.current || image === null) return
 
     taking.current = true
     missed_set(false)
-    const taken = await take(image, { id, searched, title, alt })
+    const taken = await take(image, { id, searched, title })
     taking.current = taken
     missed_set(!taken)
   }

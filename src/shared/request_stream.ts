@@ -32,7 +32,7 @@ assert(
 export const stream_detached = 4403
 export const stream_busy = 4409
 
-// `gifs` is what is known in words of the GIFs among its pictures.
+// `gifs` is how the GIFs among its pictures were found.
 // `thinking` is the level the person chose for the agent, when it is not the one it works at.
 export function request_frame(
   session: string,

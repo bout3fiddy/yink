@@ -1,5 +1,5 @@
 // A GIF in a message: chosen on the iPad it plays above the words and in the thread, and the
-// agent is given its frames in order as one picture. Found on Giphy, it goes the same way.
+// agent is given one frame of it. Found on Giphy, it goes the same way.
 // It is on by default. Switched off, a GIF is a still picture and nothing offers to find one.
 
 import { expect, test, type Page } from './journey'
@@ -64,7 +64,7 @@ function colours_across(png: Uint8Array) {
   return met
 }
 
-test('a GIF plays in the chat, and its agent is given the frames in order', async ({
+test('a GIF plays in the chat, and its agent is given one frame of it', async ({
   browser,
   browserName,
 }) => {
@@ -107,7 +107,6 @@ test('a GIF plays in the chat, and its agent is given the frames in order', asyn
     }
     await tile.click()
     const viewer = ipad.getByRole('dialog', { name: 'Pictures' })
-    await expect(viewer.getByRole('listitem')).toHaveText(['0.0', '0.4', '0.8'])
     await expect(viewer.getByRole('img', { name: 'GIF, 1.2 s' })).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('opened.png') })
     await ipad.keyboard.press('Escape')
@@ -118,7 +117,7 @@ test('a GIF plays in the chat, and its agent is given the frames in order', asyn
     const out = path.join(path.dirname(file), 'gif.png')
     expect(bound('crop', '--event', event.id, '--out', out)).toMatchObject({ status: 'success' })
     fs.copyFileSync(out, test.info().outputPath('agent.png'))
-    expect(colours_across(fs.readFileSync(out))).toEqual(['red', 'green', 'blue'])
+    expect(colours_across(fs.readFileSync(out))).toEqual(['blue'])
   })
 })
 
@@ -130,8 +129,8 @@ test('a GIF is found by its words and put in the message with one press', async 
     await ipad.route(/\/api\/gifs(?:[/?]|$)/, async (route) => {
       const url = new URL(route.request().url())
 
-      // The words of the GIF taken go to the board itself.
-      if (url.pathname.endsWith('/words')) return route.continue()
+      // The GIF taken goes to the board itself.
+      if (url.pathname.endsWith('/held')) return route.continue()
       if (url.pathname.endsWith('/key')) {
         keyed = true
         return route.fulfill({ json: { status: 'success', code: 'key_kept' } })
@@ -149,7 +148,6 @@ test('a GIF is found by its words and put in the message with one press', async 
       const heights = words === 'nothing' ? [] : [120, 200, 160, 120, 200]
       const found = heights.map((height, index) => ({
         id: `gif${index}`, width: 200, height, title: `${words || 'liked'} ${index}`,
-        alt: 'Someone waves.',
       }))
       return route.fulfill({ json: { found } })
     })
@@ -217,26 +215,26 @@ test('a GIF is found by its words and put in the message with one press', async 
     await chat_open(ipad)
     await expect(held.locator('img')).toHaveAttribute('src', /id=gif2&look=tile/)
 
-    // Its agent is told in words how it was found, beside the picture of its frames.
+    // Its agent is told in words how it was found, beside its picture.
     await send_button(ipad).click()
     await expect.poll(() => bound('poll').events.length).toBe(1)
     const [event] = bound('poll').events
     expect(event.gifs).toMatchObject([
-      { picture: 1, searched: 'wave', title: 'wave 2', alt: 'Someone waves.' },
+      { picture: 1, searched: 'wave', title: 'wave 2' },
     ])
     expect(event).not.toHaveProperty('text')
 
-    // The computer fetched it itself, once, and its agent has the frames in order.
+    // The computer fetched it itself, once, and its agent has one frame of it.
     expect(giphy_asked).toEqual(['/media/gif2/giphy-downsized.gif'])
     const out = path.join(path.dirname(file), 'found.png')
     expect(bound('crop', '--event', event.id, '--out', out)).toMatchObject({ status: 'success' })
     fs.copyFileSync(out, test.info().outputPath('agent.png'))
-    expect(colours_across(fs.readFileSync(out))).toEqual(['red', 'green', 'blue'])
+    expect(colours_across(fs.readFileSync(out))).toEqual(['blue'])
 
-    // Opened, it plays whole over the moments its agent was given.
+    // Opened, it plays whole.
     await ipad.getByRole('button', { name: 'Open GIF' }).click()
     const viewer = ipad.getByRole('dialog', { name: 'Pictures' })
-    await expect(viewer.getByRole('listitem')).toHaveText(['0.0', '0.4', '0.8'])
+    await expect(viewer.getByRole('img', { name: 'GIF' })).toHaveAttribute('src', /look=whole/)
   })
 })
 
@@ -294,7 +292,7 @@ test('a GIF from Giphy still goes when Giphy is away', async ({ browser }) => {
       new URL(route.request().url()).pathname.endsWith('/file')
         ? route.fulfill({ contentType: 'image/gif', body: moving })
         : route.fulfill({ json: { found: [
-          { id: 'away1', width: 120, height: 80, title: 'Wave', alt: '' },
+          { id: 'away1', width: 120, height: 80, title: 'Wave' },
         ] } }))
     giphy_away = true
     await chat_open(ipad)

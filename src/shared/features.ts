@@ -51,8 +51,8 @@ export const features = {
     commands: [],
     places: [],
   },
-  // A GIF in a message (client/gif_held.ts): it plays in the chat, and its agent is given its
-  // frames in order as one picture. Find a GIF searches Giphy through this computer, with the
+  // A GIF in a message (client/gif_held.ts): it plays in the chat, and its agent is given one
+  // frame of it. Find a GIF searches Giphy through this computer, with the
   // person's own key (server/http_gifs.ts). Off, a GIF is a still picture, as it always was.
   gifs: {
     on: true,

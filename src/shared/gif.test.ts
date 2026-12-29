@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { gif_moments, gif_pictures, gif_read, gif_signed, pixels_shrunk } from './gif'
+import { gif_moment, gif_pictures, gif_read, gif_signed, pixels_shrunk } from './gif'
 import { gif_made } from './gif_fixture'
 
 const red = 1
@@ -59,11 +59,13 @@ describe('a GIF read', () => {
   })
 })
 
-test('the moments chosen keep both ends and are even in time', () => {
-  const gif = gif_read(gif_made(1, 1, Array.from({ length: 25 }, () => ({ ms: 40, fill: red }))))!
-  expect(gif_moments(gif, 9)).toEqual([0, 3, 6, 9, 12, 15, 18, 21, 24])
-  const slow = [1000, 20, 20, 20].map((ms) => ({ ms, fill: red }))
-  expect(gif_moments(gif_read(gif_made(1, 1, slow))!, 3)).toEqual([0, 1, 3])
+test('the frame chosen stands two thirds of the way through, and is never the first', () => {
+  const at = (...ms: number[]) =>
+    gif_moment(gif_read(gif_made(1, 1, ms.map((one) => ({ ms: one, fill: red }))))!)
+  expect(at(...Array.from({ length: 24 }, () => 40))).toBe(16)
+  expect(at(100, 100)).toBe(1)
+  expect(at(1000, 20, 20, 20)).toBe(1)
+  expect(at(20, 20, 20, 1000)).toBe(3)
 })
 
 test('pixels made fewer are the mean of what they stand for, and clear ones count for none', () => {

@@ -113,11 +113,6 @@ export class RequestListener {
 
       if (!pictures_deliverable(this.pictures, eligible)) return this.stop(peer, 1002)
 
-      // One whose GIF is still being put in words is told of once it is, or was long enough.
-      const next = eligible.find((event) => !this.seen.has(event.id))
-
-      if (next && gif_words.coming([next])) return
-
       const sent = room.board.events.stream_send(this.seen, claim, (event) => {
         assert(!this.seen.has(event.id), 'a live connection never repeats a request')
         assert(this.seen.size < events_count_max, 'there is space for this pending request')

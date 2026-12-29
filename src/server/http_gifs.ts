@@ -11,13 +11,12 @@ import { gif_bytes_max, gif_signed } from '../shared/gif'
 import { crop_base64_max } from '../shared/chat_crop'
 import { gif_giphy_valid, gif_id_pattern, type GifGiphy } from '../shared/gif_giphy'
 import {
-  gif_query_chars_max, gif_words_clean, gifs_found_max, gifs_path, picture_name, type GifFound,
+  gif_query_chars_max, gifs_found_max, gifs_path, picture_name, type GifFound,
   type GifLooked,
 } from '../shared/gifs'
 import type { Time } from '../shared/time'
 import { crop_decode } from './crop_images'
-import { gif_frames_cut, gif_sheet_made, gif_sheets, type Sheet } from './gif_sheets'
-import { gif_words } from './gif_words'
+import { gif_sheet_made, gif_sheets, type Sheet } from './gif_sheets'
 import {
   body_discard, body_read, body_revoked, body_timeout, body_wait, json_error,
 } from './http_body'
@@ -25,9 +24,9 @@ import { json_no_store } from './http_sessions'
 
 const path_key = '/api/gifs/key'
 const path_file = '/api/gifs/file'
-const path_words = '/api/gifs/words'
-export const gifs_paths = [gifs_path, path_key, path_file, path_words]
-const paths_posted = [path_key, path_words]
+const path_held = '/api/gifs/held'
+export const gifs_paths = [gifs_path, path_key, path_file, path_held]
+const paths_posted = [path_key, path_held]
 
 const request_bytes_max = 4 * 1024
 const answer_bytes_max = 2 * 1024 * 1024
@@ -61,11 +60,11 @@ export async function gifs_route(request: Request, url: URL, asker: Asker): Prom
 
   if (posted !== paths_posted.includes(url.pathname) || (!posted && request.method !== 'GET')) {
     await body_discard(request)
-    return json_error(405, 'method_not_allowed', 'POST a key or a GIF for words. GET the rest.')
+    return json_error(405, 'method_not_allowed', 'POST a key or a GIF held. GET the rest.')
   }
 
   try {
-    if (url.pathname === path_words) return await words_ask(request, asker.time)
+    if (url.pathname === path_held) return await held_ask(request, asker.time)
     if (posted) return await key_keep(request, asker)
     if (url.pathname === path_file) return await file(request, url, asker.time)
     return await search(request, url, asker.time)
@@ -148,15 +147,15 @@ async function key_keep(request: Request, asker: Asker): Promise<Response> {
 }
 
 // A GIF a page holds for a message, told as it is chosen so that the message only names it:
-// `{"giphy"}` by its id on Giphy, which this computer then fetches, or `{"sheet", "cells"}` as the
-// picture of its frames, with where each is. The words for its agent are begun with it.
-async function words_ask(request: Request, time: Time): Promise<Response> {
+// `{"giphy"}` by its id on Giphy, which this computer then fetches, or `{"sheet"}` as the picture
+// sent in its place.
+async function held_ask(request: Request, time: Time): Promise<Response> {
   assert(request.method === 'POST', 'a GIF is sent')
   const body = await body_read(request, crop_base64_max + request_bytes_max)
 
   if (!body.ok) return body.response
 
-  const { giphy, sheet, cells } = (body.value ?? {}) as Record<string, unknown>
+  const { giphy, sheet } = (body.value ?? {}) as Record<string, unknown>
   const taken = () => json_no_store({ status: 'success', code: 'gif_taken' })
 
   if (giphy !== undefined) {
@@ -167,35 +166,26 @@ async function words_ask(request: Request, time: Time): Promise<Response> {
   }
 
   const picture = crop_decode(sheet, String((sheet as { session?: unknown } | null)?.session))
-  const frames = picture && gif_frames_cut(Buffer.from(picture.png, 'base64'), cells)
 
-  if (!picture || !frames) {
-    return json_error(400, 'invalid_gif', 'Send the frames of one GIF on a picture.')
-  }
+  if (!picture) return json_error(400, 'invalid_gif', 'Send the picture of one GIF.')
 
   const { ref: { width, height }, png } = picture
-  const name = picture_name(png)
-  gif_sheets.hold({ name, width, height, png, frames })
-  gif_words.ask(name, {}, frames)
-  assert(frames.length > 0, 'it is put in words from its frames')
+  gif_sheets.hold({ name: picture_name(png), width, height, png })
   return taken()
 }
 
-// The picture of a GIF from Giphy, with its words begun; null when Giphy does not give it.
+// The picture of a GIF from Giphy; null when Giphy does not give it.
 export async function giphy_sheet(
   request: Request, giphy: GifGiphy, time: Time,
 ): Promise<Sheet | null> {
   assert(gif_giphy_valid(giphy), 'a GIF is named by a plain id')
-  const { id, ...from } = giphy
+  const { id } = giphy
   const sheet = await gif_sheets.giphy(id, async () => {
     const answer = await look_told(request, id, looks.whole, time)
     if (answer === null || answer.status !== 200 || !gif_signed(answer.bytes)) return null
     return gif_sheet_made(answer.bytes, time)
   })
-  if (sheet === null) return null
-
-  assert(sheet.frames.length > 0, 'it is put in words from its frames')
-  gif_words.ask(sheet.name, from, sheet.frames)
+  assert(sheet === null || sheet.png.length > 0, 'a picture has its pixels')
   return sheet
 }
 
@@ -214,7 +204,7 @@ export function gifs_found(value: unknown): GifFound[] {
   const found: GifFound[] = []
 
   for (const one of data.slice(0, gifs_found_max)) {
-    const { id, title, alt_text, images } = (one ?? {}) as Record<string, unknown>
+    const { id, title, images } = (one ?? {}) as Record<string, unknown>
     const { width, height } = ((images as Record<string, unknown> | undefined)?.fixed_width ??
       {}) as Record<string, unknown>
     const shape = { width: whole(width), height: whole(height) }
@@ -224,8 +214,7 @@ export function gifs_found(value: unknown): GifFound[] {
 
     // Giphy ends a title with the word, and often with whose it is.
     const words = typeof title === 'string' ? title.replace(/\s*\bGIF\b.*$/i, '').trim() : ''
-    const alt = gif_words_clean(alt_text, 'alt')
-    found.push({ id, ...shape, title: words.slice(0, 80) || 'GIF', ...(alt && { alt }) })
+    found.push({ id, ...shape, title: words.slice(0, 80) || 'GIF' })
   }
 
   assert(found.length <= gifs_found_max, 'what is found is bounded')

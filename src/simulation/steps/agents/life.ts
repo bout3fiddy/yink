@@ -321,10 +321,8 @@ const agents_shown: Step = {
     // Some of them stand for a GIF: the page sends it ahead, and the message only names it.
     let first: object = crop!
     if (prng.chance(0.4)) {
-      const { ok, status, json } = await browser.ask('/api/gifs/words', { json: {
-        sheet: crop, cells: [{ x: 0, y: 0, width: crop!.width, height: crop!.height }],
-      } })
-      world.note(`a GIF to put in words: ${status} ${json?.code ?? ''}`)
+      const { ok, status, json } = await browser.ask('/api/gifs/held', { json: { sheet: crop } })
+      world.note(`a GIF held: ${status} ${json?.code ?? ''}`)
       if (ok) first = { session: board, held: picture_name(crop!.png) }
     }
     const well = untroubled(world)

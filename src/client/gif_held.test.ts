@@ -1,35 +1,20 @@
 import { expect, test } from 'bun:test'
 import { crop_dimensions_valid } from '../shared/chat_crop'
-import { gif_length, gif_sheet, moments_seen } from '../shared/gif_sheet'
+import { gif_length, gif_sheet, label_px } from '../shared/gif_sheet'
 import { pixels_plain } from '../shared/gif'
 import { gif_columns, gifs_read } from './gif_search'
 
-test('the frames of any GIF are laid in order, apart, within what a message carries', () => {
+test('the frame of any GIF is whole, under its heading, within what a message carries', () => {
   const sizes = [[1, 1], [16, 16], [480, 270], [270, 480], [2000, 2000], [4000, 60], [60, 4000]]
 
   for (const [width, height] of sizes as [number, number][]) {
-    for (let count = 2; count <= 9; count++) {
-      for (const shrink of [1, 0.4, 0.05]) {
-        const { cells, ...sheet } = gif_sheet(width, height, count, 480, shrink)
-        expect(crop_dimensions_valid(sheet.width, sheet.height)).toBe(true)
-        expect(cells).toHaveLength(count)
-
-        for (const [index, cell] of cells.entries()) {
-          expect(cell.x + cell.width).toBeLessThanOrEqual(sheet.width)
-          expect(cell.y + cell.height).toBeLessThanOrEqual(sheet.height)
-          const next = cells[index + 1]
-          if (!next) continue
-
-          const beside = next.y === cell.y && next.x >= cell.x + cell.width
-          expect(beside || next.y > cell.y + cell.height).toBe(true)
-        }
-      }
-    }
+    const { frame, ...sheet } = gif_sheet(width, height)
+    expect(crop_dimensions_valid(sheet.width, sheet.height)).toBe(true)
+    expect(Math.max(frame.width, frame.height)).toBeLessThanOrEqual(320)
+    expect(frame.x + frame.width).toBeLessThanOrEqual(sheet.width)
+    expect(frame.y + frame.height).toBe(sheet.height)
+    expect(frame.y).toBe(2 * label_px)
   }
-})
-
-test('the moments looked at are spread out, the first among them', () => {
-  expect([1, 3, 4, 9].map(moments_seen)).toEqual([[0], [0, 1, 2], [0, 1, 2, 3], [0, 2, 4, 6]])
 })
 
 test('fewer shades keep black, white and full colours, and what is clear is white', () => {
