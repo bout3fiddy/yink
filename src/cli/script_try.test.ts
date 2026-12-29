@@ -674,3 +674,76 @@ test('a shape a script adds can have its props or text changed afterwards', () =
     type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'changed' }] }],
   })
 })
+
+
+test('a living sketch scene carries role outlines in page coordinates', () => {
+  const outlined = shape('shape:outlined', 100)
+  outlined.rotation = Math.PI / 2
+  const drawing = drawing_of([page, outlined])
+  const source = 'board.on("scene", () => {})'
+  const scene = drawing.sketch_scene({
+    source,
+    action: 'Play',
+    roles: new Map([[outlined.id, 'Pad']]),
+    controls: new Set(['Pad']),
+    starts: new Set(),
+    writable: new Set(),
+    gather: new Map(),
+  })[0]!
+  expect(scene.paths).toHaveLength(1)
+  expect(scene.paths[0]).toMatchObject({ closed: true, width: 6.25 })
+  expect(scene.paths[0].points.slice(0, 2)).toEqual([
+    { x: 100, y: 100 },
+    { x: 100, y: 180 },
+  ])
+})
+
+test('a living sketch keeps a role whose outline cannot be read', async () => {
+  const invalid = shape('shape:invalid', 0)
+  invalid.props.geo = 'banana'
+  const source = `board.on('scene', (s) => board.label(s[0].id, s[0].paths.length))`
+  const sketch = {
+    source, action: 'Play', roles: new Map<string, string>([[invalid.id, 'Pad']]),
+    controls: new Set(['Pad']), starts: new Set<string>(), writable: new Set<string>(),
+    gather: new Map<string, string>(),
+  }
+  const tried = await script_try(drawing_of([page, invalid]), source, [], 0.2, sketch)
+  expect(tried.errors).toEqual([])
+  expect(tried.calls).toContainEqual(
+    expect.objectContaining({ kind: 'label', id: invalid.id, text: '0' }),
+  )
+})
+
+test('only gathered marks are omitted past the outline point budget', async () => {
+  const points = Object.fromEntries(Array.from({ length: 9000 }, (_, n) => {
+    const index = String(n).padStart(5, '0')
+    return [index, { id: index, index, x: n, y: 0 }]
+  }))
+  const mark = {
+    ...shape('shape:mark', 0),
+    id: 'shape:mark',
+    type: 'line',
+    props: { ...line_props, points },
+  }
+  const source = `board.on('scene', (s) =>
+    board.label('shape:area', s.map((one) => one.id).join(',')))`
+  const sketch = {
+    source, action: 'Play', roles: new Map<string, string>([[mark.id, 'Line']]),
+    controls: new Set<string>(), starts: new Set<string>(), writable: new Set<string>(),
+    gather: new Map<string, string>(),
+  }
+  const tried = await script_try(drawing_of([page, mark]), source, [], 0.2, sketch)
+  expect(tried.errors).toEqual([{ ms: 0, message: 'Choose a smaller drawing.' }])
+  const area = shape('shape:area', 0)
+  area.props.w = 10000
+  const gathering = drawing_of([page, area, mark])
+  const gathered = gathering.sketch_gathered({
+    ...sketch, roles: new Map([[area.id, 'Frame']]), gather: new Map([['Line', 'Frame']]),
+  }, 'shape:owner')
+  expect(gathered.roles.size).toBe(2)
+  const included = await script_try(gathering, source, [], 0.2, gathered)
+  expect(included.errors).toEqual([])
+  expect(included.calls).toContainEqual(
+    expect.objectContaining({ kind: 'label', id: area.id, text: area.id }),
+  )
+})

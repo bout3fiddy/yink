@@ -15,10 +15,25 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { parseArgs } from 'node:util'
 import { createTLSchema, toRichText } from '@tldraw/tlschema'
+import {
+  DEFAULT_THEME,
+  DrawShapeUtil,
+  GeoShapeUtil,
+  HighlightShapeUtil,
+  LineShapeUtil,
+  Mat,
+  PathBuilder,
+  type Editor,
+  type Geometry2d,
+  type ShapeUtil,
+  type TLGeoShape,
+  type TLShape,
+} from 'tldraw'
 import { getIndicesAbove, type IndexKey } from '@tldraw/utils'
-import '../shared/card_geo' // the card is a geo value the schema here reads
+// the card is a geo value the schema here reads
+import { card_corner, card_geo as card, card_pull } from '../shared/card_geo'
 import { assert } from '../shared/assert'
-import { record_ink_problem } from '../shared/ink_points'
+import { record_ink_problem, record_packed } from '../shared/ink_points'
 import { shape_extent, type Extent } from '../shared/board_block'
 import {
   budget_full,
@@ -58,6 +73,7 @@ import type { RoomView, SceneRecord } from '../server/native_room_view'
 import { scene_request_parse } from '../server/native_scene_request'
 
 type Json = Record<string, any>
+type NamedSketch = Sketch & { readonly named?: readonly string[] }
 
 export const try_seconds_default = 5
 export const try_seconds_max = 60
@@ -67,6 +83,7 @@ const frame_ms = 1000 / 60
 // words of so many shapes at once.
 const scene_settle_ms = 60
 const labels_max = 64
+const sketch_points_max = 8192
 
 // One call into the program may take this long, in the Mac's own time, and a run this many
 // turns of timers, frames, touches and answers. A program past either is stopped, as one that
@@ -223,6 +240,8 @@ export class Drawing {
 
   // Bound shapes of a living sketch, matching client/sketch_run.ts scene().
   sketch_scene(sketch: Sketch): Json[] {
+    let left = sketch_points_max
+    const named = new Set((sketch as NamedSketch).named ?? sketch.roles.keys())
     const on_page = [...this.records.values()].filter(
       (record) => record.typeName === 'shape' && this.shown(record.id, new Set()),
     )
@@ -243,10 +262,19 @@ export class Drawing {
             .filter((b) => b.fromId === id && sketch.roles.has(String(b.toId)))
             .map((b) => ({ terminal: b.props?.terminal, id: b.toId }))
         : []
+      const outline = outline_of(this.records, id)
+      const used = outline?.points.length ?? 0
+      if (used > left && !named.has(id)) return []
+      left -= used
+      if (left < 0) throw new Error('Choose a smaller drawing.')
+      const paths = outline === null ? [] : [{
+        points: outline.points.map(({ x, y }) => ({ x, y })), width: outline.width,
+        closed: outline.closed,
+      }]
       const [e, f] = [number_of(shape.x), number_of(shape.y)]
       return [{
         role, id, type: String(shape.type), x: e, y: f, w, h, bounds,
-        rotation: number_of(shape.rotation), text: text_of(shape), paths: [], links,
+        rotation: number_of(shape.rotation), text: text_of(shape), paths, links,
         transform: { a: 1, b: 0, c: 0, d: 1, e, f }, parent: String(shape.parentId),
       }]
     })
@@ -254,7 +282,7 @@ export class Drawing {
 
   // The sketch with the marks it gathers from this drawing, as client/sketch_run.ts gathers
   // them: finished shapes of the page, outside the sketch, centred inside an area role.
-  sketch_gathered(sketch: Sketch, owner: string): Sketch {
+  sketch_gathered(sketch: Sketch, owner: string): NamedSketch {
     if (!sketch.gather.size) return sketch
     const shapes = [...this.records.values()].filter(
       (record) => record.typeName === 'shape' && this.shown(record.id, new Set()),
@@ -282,7 +310,11 @@ export class Drawing {
         return { id: String(shape.id), cx, cy }
       })
     const gathered = sketch_gathered(sketch, areas, marks)
-    return { ...sketch, roles: new Map([...sketch.roles, ...gathered]) }
+    return {
+      ...sketch,
+      roles: new Map([...sketch.roles, ...gathered]),
+      named: [...sketch.roles.keys()],
+    }
   }
 
   bounds_of(shape: Json, children: ReadonlyMap<string, Json[]>) {
@@ -425,6 +457,74 @@ export class Drawing {
       meta: {},
     })
   }
+}
+
+const pen_widths: Record<string, number> = { s: 2, m: 3.5, l: 5, xl: 10 }
+
+function outline_width(shape: TLShape): number {
+  const props = shape.props as { size?: unknown; scale?: unknown }
+  const size = typeof props.size === 'string' ? (pen_widths[props.size] ?? 2) : 2
+  const scale = typeof props.scale === 'number' && props.scale > 0 ? props.scale : 1
+  return 1 + 1.5 * size * scale
+}
+
+function card_path(w: number, h: number, shape: TLGeoShape) {
+  assert(w >= 1 && h >= 1, 'tldraw clamps a geo shape to at least one unit')
+  const r = Math.min(card_corner * shape.props.scale, w / 2, h / 2)
+  const c = r * (1 - card_pull)
+  const isFilled = shape.props.fill !== 'none'
+  return new PathBuilder()
+    .moveTo(r, 0, { geometry: { isFilled } }).lineTo(w - r, 0)
+    .cubicBezierTo(w, r, w - c, 0, w, c).lineTo(w, h - r)
+    .cubicBezierTo(w - r, h, w, h - c, w - c, h).lineTo(r, h)
+    .cubicBezierTo(0, h - r, c, h, 0, h - c).lineTo(0, r)
+    .cubicBezierTo(r, 0, 0, c, c, 0).close()
+}
+
+const OutlineGeoShapeUtil = GeoShapeUtil.configure({
+  customGeoTypes: { [card]: { getPath: card_path, snapType: 'polygon', icon: 'geo-rectangle' } },
+})
+
+const outline_editor = {
+  getCurrentTheme: () => DEFAULT_THEME, getColorMode: () => 'light',
+} as unknown as Editor
+
+const outline_utils = new Map<string, ShapeUtil<any>>([
+  ['draw', new DrawShapeUtil(outline_editor)], ['line', new LineShapeUtil(outline_editor)],
+  ['highlight', new HighlightShapeUtil(outline_editor)],
+  ['geo', new OutlineGeoShapeUtil(outline_editor)],
+])
+
+function outline_of(records: ReadonlyMap<string, Json>, id: string) {
+  const held = records.get(id)
+  const util = outline_utils.get(String(held?.type))
+  if (!held || !util) return null
+  const shape = record_packed({
+    ...held, props: { ...util.getDefaultProps(), ...held.props },
+  }) as TLShape
+  let geometry: Geometry2d
+  try {
+    geometry = util.getGeometry(shape.type === 'geo'
+      ? { ...shape, props: { ...shape.props, richText: toRichText('') } }
+      : shape)
+  } catch {
+    return null
+  }
+  if (geometry.vertices.length === 0) return null
+  const family: Json[] = []
+  for (let at = records.get(id); at?.typeName === 'shape' && family.length < records.size;
+    at = records.get(at.parentId)) family.push(at)
+  const transform = family.reverse().reduce<Mat>(
+    (parent, one) => Mat.Compose(
+      parent,
+      Mat.Identity()
+        .translate(number_of(one.x), number_of(one.y))
+        .rotate(number_of(one.rotation)),
+    ),
+    Mat.Identity(),
+  )
+  const points = Mat.applyToPoints(transform, geometry.vertices)
+  return { points, width: outline_width(shape), closed: geometry.isClosed }
 }
 
 // tldraw's own check of a shape, with the board's card known to it.
@@ -819,10 +919,14 @@ class Run {
   }
 
   private scene_tell(): void {
-    const detail = this.sketch
-      ? this.drawing.sketch_scene(this.sketch)
-      : this.drawing.scene(this.hidden)
-    this.tell({ kind: 'event', name: 'scene', detail })
+    try {
+      const detail = this.sketch
+        ? this.drawing.sketch_scene(this.sketch)
+        : this.drawing.scene(this.hidden)
+      this.tell({ kind: 'event', name: 'scene', detail })
+    } catch (error) {
+      this.fail(message_of(error))
+    }
   }
 
   // What the program sent. A screen reads it with `script_request_read`, and so does this.
@@ -1074,6 +1178,7 @@ class Run {
 }
 
 type EncodedSketch = {
+  readonly named: string[]
   readonly source: string
   readonly action: string
   readonly roles: [string, string][]
@@ -1094,9 +1199,10 @@ type ChildInput = {
 
 type ChildResult = { readonly tried: Tried; readonly records: [string, Json][] }
 
-function sketch_encode(sketch: Sketch | null): EncodedSketch | null {
+function sketch_encode(sketch: NamedSketch | null): EncodedSketch | null {
   if (sketch === null) return null
   return {
+    named: [...(sketch.named ?? sketch.roles.keys())],
     source: sketch.source,
     action: sketch.action,
     roles: [...sketch.roles],
@@ -1107,9 +1213,10 @@ function sketch_encode(sketch: Sketch | null): EncodedSketch | null {
   }
 }
 
-function sketch_decode(sketch: EncodedSketch | null): Sketch | null {
+function sketch_decode(sketch: EncodedSketch | null): NamedSketch | null {
   if (sketch === null) return null
   return {
+    named: sketch.named,
     source: sketch.source,
     action: sketch.action,
     roles: new Map(sketch.roles),
@@ -1231,7 +1338,7 @@ export async function script_try(
   source: string,
   touches: readonly Touch[],
   seconds: number,
-  sketch: Sketch | null = null,
+  sketch: NamedSketch | null = null,
 ): Promise<Tried> {
   assert(seconds > 0 && seconds <= try_seconds_max, 'a try is bounded in time')
   assert(touches.length <= touches_max, 'a try has a bounded number of touches')
