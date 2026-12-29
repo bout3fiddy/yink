@@ -149,3 +149,55 @@ test('an agent edit keeps the stamp the room gave a guest shape', async () => {
     registry.close()
   }
 })
+
+test('an agent edit cannot forge a guest stamp on an added shape', async () => {
+  const { createTLSchema } = await import('@tldraw/tlschema')
+  const { shape_guest_stamp } = await import('../shared/multiplayer')
+  const { registry, session, token } = await linked()
+  try {
+    const run = (action: string, body?: unknown) => whiteboard_route(
+      request(`${action}?session=${session}`, token, body), registry, session, key, true,
+    )
+    const scene = async () => {
+      const answer = await run('native/scene')
+      expect(answer.status).toBe(200)
+      return (await answer.json()) as {
+        base_sequence: number
+        records: { id: string; typeName: string }[]
+      }
+    }
+    const first = await scene()
+    const page = first.records.find((record) => record.typeName === 'page')!
+    const added = await run('native/edit', {
+      request_id: 'forge_guest_0001',
+      base_sequence: first.base_sequence,
+      adds: [{ ...guest_box('shape:new-forged', page.id), meta: { guest } }],
+      updates: [],
+      deletes: [],
+    })
+    expect(added.status).toBe(200)
+    const minted = (await added.json()) as { minted: { id: string }[] }
+    const shape_id = minted.minted[0]!.id
+    const second = await scene()
+    expect(second.records.some((record) => record.id === shape_id)).toBe(true)
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw new Error('board')
+    const board = lookup.board
+    const ink = board.shapes().find((shape) => shape.id === shape_id)
+    expect(ink).toBeDefined()
+    expect(shape_guest_stamp(ink)).toBeNull()
+    const socket = { readyState: 1, send() {}, close() { this.readyState = 3 } }
+    expect(board.session_open('guest-forge', 'draw', socket as never, guest)).toBe(true)
+    board.session_message('guest-forge', socket as never, JSON.stringify({
+      type: 'connect', connectRequestId: 'guest-forge', lastServerClock: 0, protocolVersion: 8,
+      schema: createTLSchema().serialize(),
+    }))
+    board.session_message('guest-forge', socket as never, JSON.stringify({
+      type: 'push', clientClock: 1, diff: { [shape_id]: ['put', { ...ink, x: 99 }] },
+    }))
+    const after = board.shapes().find((shape) => shape.id === shape_id)!
+    expect((after as unknown as { x?: unknown }).x).toBe(10)
+  } finally {
+    registry.close()
+  }
+})

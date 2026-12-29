@@ -9,6 +9,7 @@ import { path_canvas_video } from './canvas_video'
 import { path_sync } from './constants'
 import { path_picture } from './board_picture'
 import { whiteboard_path } from './whiteboard'
+import { scene_minted_pattern } from './native_scene'
 
 export const path_multiplayer = '/api/multiplayer'
 export const guest_cookie_secure = '__Host-tldraw-sync-guest'
@@ -117,6 +118,8 @@ export function guest_name_clean(
 export function shape_guest_stamp(record: unknown): GuestStamp | null {
   assert(guest_meta_key.length > 0, 'the guest provenance key is named')
   if (record === null || typeof record !== 'object') return null
+  const record_id = (record as { id?: unknown }).id
+  if (typeof record_id === 'string' && scene_minted_pattern.test(record_id)) return null
   const meta = (record as { meta?: unknown }).meta
   if (meta === null || typeof meta !== 'object') return null
   const stamp = (meta as Record<string, unknown>)[guest_meta_key]

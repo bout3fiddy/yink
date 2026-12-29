@@ -10,7 +10,7 @@ import {
   canvas_video_asset_id, canvas_video_hash, canvas_video_playable, mp4_picture_size,
 } from '../shared/canvas_video'
 import { video_hash_pattern, video_kept_valid } from '../shared/chat_video'
-import { shape_is_guest } from '../shared/multiplayer'
+import { guest_meta_key, shape_is_guest } from '../shared/multiplayer'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_read, body_revoked, body_wait, json_error, lookup_error } from './http_body'
@@ -93,6 +93,8 @@ export async function canvas_video_get_route(
   const pdf = url.pathname === path_pdf
   const shown = board.shapes().some((shape) => {
     if (shape_is_guest(shape)) return false
+    const meta = (shape as { meta?: unknown }).meta
+    if (typeof meta === 'object' && meta !== null && guest_meta_key in meta) return false
     return (pdf ? pdf_hash(shape) : canvas_video_hash(shape)) === hash
   })
   const video = shown ? (pdf ? board.videos.pdf(hash) : board.video_shown(hash)) : null
