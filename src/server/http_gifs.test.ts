@@ -271,3 +271,13 @@ test('one from Giphy is fetched once by its id, and drawn here', async () => {
   answer = () => new Response(moving)
   expect(await ask()).toEqual([200, 'gif_taken'])
 })
+
+test('a long Giphy title is cut with a sign within the space allowed', () => {
+  const fits = 'a'.repeat(79) + '😀'
+  expect(gifs_found({ data: [{ ...cat, title: fits }] })[0]!.title).toBe(fits)
+
+  const shown = gifs_found({ data: [{ ...cat, title: `${fits} and more` }] })[0]!.title
+  expect([...shown].length).toBe(80)
+  expect(shown.endsWith('…')).toBe(true)
+  expect([...shown].every((character) => character !== '\ufffd')).toBe(true)
+})

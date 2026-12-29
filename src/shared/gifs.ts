@@ -5,6 +5,7 @@ import { assert } from './assert'
 import { pictures_count_max } from './chat_crop'
 import { text_hash } from './document_hash'
 import { gif_id_pattern, type GifFrom } from './gif_giphy'
+import { clipped } from './run_outcome'
 
 export const gifs_path = '/api/gifs'
 export const gifs_found_max = 30
@@ -49,7 +50,7 @@ export function gif_words_clean(value: unknown, word: GifWord): string {
   const line = value.slice(0, 4096).replace(/\s+/gu, ' ').replace(unshown, '')
   const plain = line.replace(/["“”]/gu, "'").replace(/ +/gu, ' ').trim()
   assert(!plain.includes('"') && !plain.includes('\n'), 'words stay in their quotes')
-  const words = [...plain].slice(0, gif_words_max[word]).join('').trim()
+  const words = clipped(plain, gif_words_max[word]).trim()
   assert([...words].length <= gif_words_max[word], 'what is told is bounded')
   return words
 }

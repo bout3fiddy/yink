@@ -14,6 +14,7 @@ import {
   gif_query_chars_max, gifs_found_max, gifs_path, picture_name, type GifFound,
   type GifLooked,
 } from '../shared/gifs'
+import { clipped } from '../shared/run_outcome'
 import type { Time } from '../shared/time'
 import { crop_decode } from './crop_images'
 import { gif_sheet_made, gif_sheets, type Sheet } from './gif_sheets'
@@ -214,7 +215,7 @@ export function gifs_found(value: unknown): GifFound[] {
 
     // Giphy ends a title with the word, and often with whose it is.
     const words = typeof title === 'string' ? title.replace(/\s*\bGIF\b.*$/i, '').trim() : ''
-    found.push({ id, ...shape, title: words.slice(0, 80) || 'GIF' })
+    found.push({ id, ...shape, title: clipped(words, 80) || 'GIF' })
   }
 
   assert(found.length <= gifs_found_max, 'what is found is bounded')
