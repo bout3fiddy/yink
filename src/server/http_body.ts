@@ -13,7 +13,18 @@ export function lookup_error(lookup: BoardLookupFailure): Response {
   }
 
   assert(lookup.kind === 'damaged', 'every lookup failure is handled')
-  return json_error(503, 'storage_damaged', `${lookup.message} Nothing was overwritten.`)
+  const cause = storage_cause(lookup.message)
+  return json_error(503, 'storage_damaged', `${cause}. Nothing was overwritten. Restore the board `
+    + 'saved data from a backup, or delete the board and start a new one.')
+}
+
+const storage_cause_max = 240
+
+function storage_cause(message: string): string {
+  const reason = message.replace(/\s+/gu, ' ').trim().replace(/\.+$/u, '')
+
+  if (reason === '' || reason.length > storage_cause_max) return 'The board saved data is damaged'
+  return reason
 }
 
 export function json_error(
