@@ -897,3 +897,73 @@ test('the update record and lock are not read through a link', () =>
     fs.linkSync(outside, path.join(data, 'update.json'))
     expect(update_record_read(data)).toBeNull()
   }))
+
+test('a kept release whose manifest is a link or a second name is not kept', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-release-link-')))
+  try {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, 'home')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    const manifest = JSON.stringify({ name: 'yink', version: '1.13.0' })
+    const make = (name: string, html = '<!doctype html>\n') => {
+      const folder = path.join(home, 'releases', name)
+      for (const sub of ['lib', 'dist']) fs.mkdirSync(path.join(folder, sub), { recursive: true })
+      fs.writeFileSync(path.join(folder, 'package.json'), manifest)
+      fs.writeFileSync(path.join(folder, 'lib', 'yink.mjs'), 'export {}\n')
+      fs.writeFileSync(path.join(folder, 'dist', 'index.html'), html)
+      return folder
+    }
+    const link_in = (folder: string, rel: string, target: string) => {
+      const child = path.join(folder, rel)
+      fs.rmSync(child, { recursive: true, force: true })
+      fs.symlinkSync(target, child, 'dir')
+    }
+    const outside = (name: string, file: string, body: string) => {
+      const dir = path.join(root, name)
+      fs.mkdirSync(dir)
+      fs.writeFileSync(path.join(dir, file), body)
+      return dir
+    }
+    for (const name of ['one', 'two']) fs.writeFileSync(path.join(root, `${name}.json`), manifest)
+    link_in(make('1.13.0.sym000'), 'package.json', path.join(root, 'one.json'))
+    const hard = path.join(make('1.13.0.hard00'), 'package.json')
+    fs.rmSync(hard, { force: true })
+    fs.linkSync(path.join(root, 'two.json'), hard)
+    make('1.13.0.kept00')
+    make('1.13.0.empt00', '')
+    make('1.13.0.blkn00', '   \n')
+    link_in(make('1.13.0.lib000'), 'lib', outside('outside-lib', 'yink.mjs', 'x\n'))
+    link_in(make('1.13.0.dst000'), 'dist', outside('outside-dist', 'index.html', 'x\n'))
+    const ass = make('1.13.0.ass000', '<script src="/assets/app.js"></script>\n')
+    link_in(ass, 'dist/assets', outside('outside-assets', 'app.js', 'x\n'))
+    const body = '#!/bin/sh\nls -A "$YINK_HOME/releases" > "$MARK"\nexit 0\n'
+    fs.writeFileSync(path.join(root, 'install.sh'), body, { mode: 0o700 })
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: path.join(home, 'data'),
+          MARK: path.join(root, 'seen'),
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(path.join(root, 'install.sh')).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    const names = fs.readFileSync(path.join(root, 'seen'), 'utf8').split('\n')
+    expect(names).toContain('1.13.0.kept00')
+    for (const gone of ['sym000', 'hard00', 'lib000', 'dst000', 'ass000', 'empt00', 'blkn00']) {
+      expect(names).not.toContain(`1.13.0.${gone}`)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)

@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import package_json from '../../package.json'
 import {
   install_home,
@@ -369,24 +370,36 @@ function legacy_context_link(home: string, directory: string, latest: string): v
   fs.symlinkSync(context, link, 'dir')
 }
 
+function plain_file_stat(file: string): boolean {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  return stat !== undefined && stat.isFile() && stat.nlink === 1 && stat.size > 0
+}
+
+function plain_dir_stat(folder: string, name: string): boolean {
+  const stat = fs.lstatSync(path.join(folder, name), { throwIfNoEntry: false })
+  return stat !== undefined && stat.isDirectory()
+}
+
 function kept_release_whole(folder: string, version: string): boolean {
   try {
-    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')) as {
+    const manifest = file_text_read(path.join(folder, 'package.json'), 64 * 1024)
+    if (manifest === null) return false
+    const saved = JSON.parse(manifest) as {
       readonly name?: unknown
       readonly version?: unknown
     }
     if (saved.name !== 'yink' && saved.name !== 'tldraw-sync') return false
     if (saved.version !== version) return false
     const command = saved.name === 'yink' ? 'yink.mjs' : 'tldraw-sync.mjs'
-    const files = [path.join(folder, 'lib', command), path.join(folder, 'dist', 'index.html')]
-    for (const file of files) {
-      const stat = fs.statSync(file, { throwIfNoEntry: false })
-      if (stat === undefined || !stat.isFile() || stat.size === 0) return false
-    }
-    const html = fs.readFileSync(path.join(folder, 'dist', 'index.html'), 'utf8')
+    if (!plain_dir_stat(folder, 'lib')) return false
+    if (!plain_file_stat(path.join(folder, 'lib', command))) return false
+    if (!plain_dir_stat(folder, 'dist')) return false
+    const html = file_text_read(path.join(folder, 'dist', 'index.html'), 1024 * 1024)
+    if (html === null || html.trim() === '') return false
+    if (!(html.match(/\/assets\/[A-Za-z0-9._~@+-]+/g) ?? []).length) return true
+    if (!plain_dir_stat(path.join(folder, 'dist'), 'assets')) return false
     for (const asset of html.match(/\/assets\/[A-Za-z0-9._~@+-]+/g) ?? []) {
-      const stat = fs.statSync(path.join(folder, 'dist', asset), { throwIfNoEntry: false })
-      if (stat === undefined || !stat.isFile() || stat.size === 0) return false
+      if (!plain_file_stat(path.join(folder, 'dist', asset))) return false
     }
     return true
   } catch {
@@ -396,14 +409,13 @@ function kept_release_whole(folder: string, version: string): boolean {
 
 function stage_owner_alive(folder: string): boolean {
   try {
-    const file = path.join(folder, '.staging')
-    const stat = fs.statSync(file, { throwIfNoEntry: false })
-    if (stat === undefined || !stat.isFile()) return false
-    const text = fs.readFileSync(file, 'utf8').trim()
-    const space = text.search(/\s/u)
+    const text = file_text_read(path.join(folder, '.staging'), 256)
+    if (text === null) return false
+    const trimmed = text.trim()
+    const space = trimmed.search(/\s/u)
     if (space <= 0) return false
-    const pid_text = text.slice(0, space)
-    const started = text.slice(space).trim()
+    const pid_text = trimmed.slice(0, space)
+    const started = trimmed.slice(space).trim()
     if (!/^\d+$/.test(pid_text) || started === '') return false
     const live = process_started(Number(pid_text), true)
     if (live === null) return false
@@ -428,7 +440,9 @@ function kept_release_discard(home: string, version: string): void {
   const releases = path.join(home, 'releases')
   const prefix = `${version}.`
   const suffix_chars = 6
-  const entries = fs.existsSync(releases) ? fs.readdirSync(releases) : []
+  const root = fs.lstatSync(releases, { throwIfNoEntry: false })
+  if (root === undefined || !root.isDirectory()) return
+  const entries = fs.readdirSync(releases)
   const folders: string[] = []
   for (const entry of entries) {
     if (!entry.startsWith(prefix) || entry.length !== prefix.length + suffix_chars) continue
@@ -615,10 +629,7 @@ async function install_fetch(url: string): Promise<string | null> {
   try {
     let text: string | null
     if (url.startsWith('file://')) {
-      const file = new URL(url)
-      const stat = fs.statSync(file, { throwIfNoEntry: false })
-      if (stat === undefined || !stat.isFile() || stat.size > install_script_bytes_max) return null
-      text = fs.readFileSync(file, 'utf8')
+      text = file_text_read(fileURLToPath(new URL(url)), install_script_bytes_max)
     } else {
       const parsed = new URL(url)
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null
