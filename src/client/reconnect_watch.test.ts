@@ -317,3 +317,35 @@ test('a listener that throws leaves the connection to be made again', () => {
   expect(restarts).toBeGreaterThan(0)
   stop()
 })
+
+test('successive wake events keep one deadline for an unanswered connection', () => {
+  const { state, set, back, pass, stop } = rig('offline')
+  set('online')
+
+  // A wake just before the deadline does not move it.
+  back()
+  pass(alive_ms - 1)
+  back()
+  pass(1)
+  expect(state.restarts).toBe(1)
+  expect(state.status).toBe('offline')
+
+  // A check left out of sight is short again when the page is back.
+  set('online')
+  back()
+  state.seen = false
+  pass(alive_ms)
+  back()
+  pass(alive_ms)
+  expect(state.restarts).toBe(2)
+
+  // Wakes that keep coming are met once, not once per wake.
+  set('online')
+  back()
+  for (let wake = 0; wake < 6; wake++) {
+    pass(2_000)
+    back()
+  }
+  expect(state.restarts).toBe(3)
+  stop()
+})

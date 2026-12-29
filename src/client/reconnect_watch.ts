@@ -127,7 +127,7 @@ class Watch {
   private wait_ms = stuck_first_ms
   private answer_ms = unanswered_first_ms
 
-  private phase: 'offline' | 'awaiting' | 'answered' | 'probing' | 'refused'
+  private phase: 'offline' | 'awaiting' | 'checking' | 'answered' | 'probing' | 'refused'
 
   // One wait at a time: for a connection, for its first answer, or for a sign of life.
   private call_off: (() => void) | null = null
@@ -175,8 +175,11 @@ class Watch {
 
     if (status !== 'online') return
 
-    if (this.phase === 'awaiting') return this.arm(this.unanswered, alive_ms)
-    if (this.phase === 'probing') return
+    if (this.phase === 'awaiting') {
+      this.phase = 'checking'
+      return this.arm(this.unanswered, alive_ms)
+    }
+    if (this.phase === 'probing' || this.phase === 'checking') return
     this.phase = 'probing'
 
     this.arm(this.silent, alive_ms)
@@ -218,9 +221,14 @@ class Watch {
     const { answer_ms } = this
     assert(answer_ms >= unanswered_first_ms && answer_ms <= unanswered_max_ms, 'a bounded wait')
 
-    if (this.socket.connectionStatus !== 'online' || this.phase !== 'awaiting') return
+    if (this.socket.connectionStatus !== 'online') return
+    if (this.phase !== 'awaiting' && this.phase !== 'checking') return
 
-    if (!this.visible()) return this.arm(this.unanswered, answer_ms)
+    // Out of sight the check is left until the page is back, as any other wait is.
+    if (!this.visible()) {
+      this.phase = 'awaiting'
+      return this.arm(this.unanswered, answer_ms)
+    }
 
     this.answer_ms = Math.min(unanswered_max_ms, answer_ms * 2)
     this.socket.restart()
