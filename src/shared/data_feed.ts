@@ -251,7 +251,7 @@ export function compile_readonly_sql(
     if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
       const q = scan_quoted(raw_sql, i, ch)
       out += q.text
-      clean += ch === "'" ? "''" : q.text
+      clean += ch === "'" ? "''" : ch === '"' ? '""' : ch === '`' ? '``' : '[]'
       i = q.next
       continue
     }

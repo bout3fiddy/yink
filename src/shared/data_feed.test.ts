@@ -96,3 +96,30 @@ test('malformed bound metadata is not read as a drawable stone', async () => {
     expect(data_bound_read(meta)).toBeNull()
   }
 })
+
+test('a keyword inside a quoted token is never read as an executable keyword', () => {
+  const db = new Database(':memory:')
+  db.exec('CREATE TABLE k ("update" INTEGER, "delete" INTEGER, "create" INTEGER, label TEXT);')
+  db.exec("INSERT INTO k VALUES (7, 9, 3, 'plain');")
+  try {
+    const compiled = compile_readonly_sql(
+      'SELECT "update" AS a, [delete] AS b, `create` AS c FROM k WHERE label = :label',
+      { label: 'plain' },
+    )
+    expect(compiled.ok).toBe(true)
+    if (compiled.ok) {
+      expect(compiled.sql.trim()).toBe(
+        'SELECT "update" AS a, [delete] AS b, `create` AS c FROM k WHERE label = ?',
+      )
+      expect(db.query(compiled.sql).all(...compiled.args)).toEqual([{ a: 7, b: 9, c: 3 }])
+    }
+    expect(run_feed_sql("SELECT label FROM t WHERE label = 'update'")).toEqual({
+      ok: true,
+      rows: [],
+    })
+    expect(compile_readonly_sql('DELETE FROM k').ok).toBe(false)
+    expect(compile_readonly_sql("SELECT load_extension('x') FROM k").ok).toBe(false)
+  } finally {
+    db.close()
+  }
+})
