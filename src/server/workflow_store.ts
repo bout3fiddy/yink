@@ -57,6 +57,7 @@ import {
   workflow_same_model,
   workflows_board_removed,
   workflows_empty,
+  workflows_restored,
   workflows_state_bytes_max,
   workflows_state_valid,
   workflow_thinking_valid,
@@ -189,9 +190,12 @@ function workflow_stored_clean(value: unknown): unknown {
 }
 
 function workflows_stored_clean(value: unknown): unknown {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const restored = workflows_restored(value)
+  if (restored === null || typeof restored !== 'object' || Array.isArray(restored)) {
+    return restored
+  }
 
-  const state = value as Partial<WorkflowState>
+  const state = restored as Partial<WorkflowState>
   const cleaned = {
     ...state,
     ...(Array.isArray(state.workflows)

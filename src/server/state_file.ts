@@ -10,6 +10,7 @@ import {
   type EnvelopeKind,
 } from './storage'
 import type { FileName } from './storage'
+import { workflows_saved } from '../shared/workflows'
 
 export type StateFile<T> = {
   readonly name: FileName
@@ -50,7 +51,8 @@ export function state_file_read<T>(disk: Disk, file: StateFile<T>): T | null {
 
 export function state_file_write<T>(disk: Disk, file: StateFile<T>, state: T): void {
   assert(file.valid(state), 'only a valid state reaches the disk')
-  const payload = new TextEncoder().encode(JSON.stringify(state))
+  const saved = file.kind === 'workflows' ? workflows_saved(state) : state
+  const payload = new TextEncoder().encode(JSON.stringify(saved))
   const bytes = envelope_encode({ kind: file.kind, label: '-', payload })
 
   if (bytes.byteLength > file.bytes_max) throw new StorageError(`${file.name} is full.`)

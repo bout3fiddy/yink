@@ -257,3 +257,63 @@ test('the agent of a run ends a workflow that runs until it is done, once', () =
   const text_longest = workflow_request_text({ ...longest, done_means: 'm'.repeat(120) })
   expect(text_longest.length).toBeLessThanOrEqual(4000)
 })
+
+test('a saved workflow keeps old releases readable and its extra schedule', async () => {
+  const { envelope_decode, envelope_encode } = await import('../server/storage')
+  const { state_file_write } = await import('../server/state_file')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { workflows_state_bytes_max } = await import('./workflows')
+  const { workflows_read } = await import('../server/workflow_store')
+  const schedule = {
+    days: [1] as const,
+    minute: 540,
+    due_ms: 5,
+    on: true,
+    from: null,
+    until: null,
+    also: [900],
+    done: { at_ms: null, why: null },
+  }
+  const made = workflow_add(
+    workflows_empty(),
+    { id: wid(1), name: 'Check', board, recipe: 'Do it.', schedule },
+    1,
+  )
+  expect(made.ok).toBe(true)
+  if (!made.ok) return
+  const done = workflow_done(made.state, wid(1), 'All done.', 7)
+  expect(done.ok).toBe(true)
+  if (!done.ok) return
+  const disk = new SimulatedDisk()
+  const file = {
+    name: 'workflows.state' as const,
+    kind: 'workflows' as const,
+    bytes_max: workflows_state_bytes_max,
+    valid: workflows_state_valid,
+  }
+  state_file_write(disk, file, done.state)
+  const saved = envelope_decode(disk.read('workflows.state')!, 'workflows')
+  expect(saved.ok).toBe(true)
+  if (!saved.ok) return
+  const payload = JSON.parse(new TextDecoder().decode(saved.envelope.payload)) as {
+    workflows: { schedule: Record<string, unknown> }[]
+  }
+  expect(Object.keys(payload.workflows[0]!.schedule).sort()).toEqual([
+    'days', 'due_ms', 'from', 'minute', 'on', 'until',
+  ])
+  const read = workflows_read(disk)
+  expect(read.workflows[0]!.schedule).toMatchObject({
+    also: [900],
+    done: { at_ms: 7, why: 'All done.' },
+  })
+  payload.workflows[0]!.schedule.minute = 600
+  disk.write_atomic('workflows.state', envelope_encode({
+    kind: 'workflows',
+    label: '-',
+    payload: new TextEncoder().encode(JSON.stringify(payload)),
+  }))
+  const changed = workflows_read(disk)
+  expect(changed.workflows[0]!.schedule).toMatchObject({ minute: 600 })
+  expect(changed.workflows[0]!.schedule?.also).toBeUndefined()
+  expect(changed.workflows[0]!.schedule?.done).toBeUndefined()
+})

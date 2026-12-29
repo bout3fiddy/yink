@@ -52,6 +52,12 @@ assert(
   'a request to add the longest workflow fits its body',
 )
 
+type ScheduleExtra = {
+  readonly base: string
+  readonly also?: readonly number[]
+  readonly done?: ScheduleDone
+}
+
 export type Workflow = {
   readonly id: string
   readonly name: string
@@ -60,6 +66,7 @@ export type Workflow = {
 
   // Played by hand always; on this schedule too when it has one.
   readonly schedule: Schedule | null
+  readonly schedule_extra?: ScheduleExtra
   readonly created_at_ms: number
 
   // The model and level its runs use, each by a fresh agent of that kind started for the run.
@@ -509,11 +516,79 @@ export function workflow_thinking_valid(value: unknown): value is WorkflowThinki
   )
 }
 
+function schedule_base(schedule: Schedule): string {
+  return JSON.stringify([schedule.days, schedule.minute, schedule.from, schedule.until])
+}
+
+function schedule_extra_of(schedule: Schedule): ScheduleExtra | null {
+  if (schedule.also === undefined && schedule.done === undefined) return null
+  return {
+    base: schedule_base(schedule),
+    ...(schedule.also !== undefined && { also: schedule.also }),
+    ...(schedule.done !== undefined && { done: schedule.done }),
+  }
+}
+
+function schedule_folded(schedule: unknown, extra: unknown): unknown {
+  if (
+    schedule === null ||
+    typeof schedule !== 'object' ||
+    Array.isArray(schedule) ||
+    extra === null ||
+    typeof extra !== 'object' ||
+    Array.isArray(extra)
+  ) return schedule
+
+  const inline = schedule as Schedule
+  if (inline.also !== undefined || inline.done !== undefined) return schedule
+  const stored = extra as Partial<ScheduleExtra>
+  if (stored.base !== schedule_base(inline)) return schedule
+  const { base: _base, ...rest } = stored
+  return { ...inline, ...rest }
+}
+
+function workflow_saved(workflow: Workflow): Workflow {
+  const schedule = workflow.schedule
+  if (schedule === null) return workflow
+  const extra = schedule_extra_of(schedule)
+  if (extra === null) return workflow
+  const { also: _also, done: _done, ...base } = schedule
+  return { ...workflow, schedule: base, schedule_extra: extra }
+}
+
+export function workflows_saved(value: unknown): unknown {
+  assert(workflows_state_valid(value), 'only a whole workflow state is saved')
+  const state = value as WorkflowState
+  const workflows = state.workflows.map(workflow_saved)
+  return workflows.some((workflow, i) => workflow !== state.workflows[i])
+    ? { ...state, workflows }
+    : state
+}
+
+export function workflows_restored(value: unknown): unknown {
+  const state = value as Partial<WorkflowState> | null
+  if (state === null || typeof state !== 'object' || Array.isArray(state)) return value
+  if (!Array.isArray(state.workflows)) return value
+
+  let changed = false
+  const workflows = state.workflows.map((raw) => {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw
+    const workflow = raw as Partial<Workflow>
+    if (!('schedule_extra' in workflow)) return raw
+    changed = true
+    const { schedule_extra: extra, ...rest } = workflow
+    const schedule = schedule_folded(rest.schedule, extra)
+    return schedule === rest.schedule ? rest : { ...rest, schedule }
+  })
+  return changed ? { ...state, workflows } : value
+}
+
 function workflow_valid(value: unknown): value is Workflow {
   const w = value as Partial<Workflow> | null
 
   if (w === null || typeof w !== 'object') return false
 
+  const schedule = schedule_folded(w.schedule, w.schedule_extra)
   return (
     typeof w.id === 'string' &&
     workflow_id_pattern.test(w.id) &&
@@ -521,7 +596,7 @@ function workflow_valid(value: unknown): value is Workflow {
     typeof w.board === 'string' &&
     board_id_pattern.test(w.board) &&
     workflow_recipe_clean(w.recipe) === w.recipe &&
-    (w.schedule === null || schedule_valid(w.schedule)) &&
+    (schedule === null || schedule_valid(schedule)) &&
     (w.thinking === undefined || w.thinking === null || workflow_thinking_valid(w.thinking)) &&
     (w.fallback === undefined || w.fallback === null || workflow_thinking_valid(w.fallback)) &&
     !workflow_same_model(w.thinking, w.fallback) &&
