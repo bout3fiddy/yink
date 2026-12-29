@@ -961,3 +961,36 @@ test('a cut short or NUL-filled UPnP answer grants no way and clears no debt', a
     expect(making.kept).toBe('[]')
   }
 })
+
+test('a UPnP place that faults under 200 is passed over for the next', async () => {
+  const service = upnp_services[1]
+  const gateway = '192.168.1.1'
+  const first = `http://${gateway}:5000/root.xml`
+  const second = `http://${gateway}:5001/root.xml`
+  const control = `http://${gateway}:5000/ctl`
+  const fault = '<s:Fault><detail><UPnPError>' +
+    '<errorCode>401</errorCode></UPnPError></detail></s:Fault>'
+  const router = new Router(['upnp'])
+  const deps = router.deps()
+  const search: typeof deps.search = async (_gateway, bytes) => {
+    if (!new TextDecoder().decode(bytes).includes(`ST: ${service}`)) return []
+    return [
+      `HTTP/1.1 200 OK\r\nLOCATION: ${first}\r\nST: ${service}\r\n\r\n`,
+      `HTTP/1.1 200 OK\r\nLOCATION: ${second}\r\nST: ${service}\r\n\r\n`,
+    ]
+  }
+  const description = (port: number) => `<root><service><serviceType>${service}` +
+    `</serviceType><controlURL>http://${gateway}:${port}/ctl</controlURL></service></root>`
+  const fetch: typeof deps.fetch = async (url, init) => {
+    const at = new URL(url)
+    if (init.method === 'GET' && at.href === first) return new Response(description(5000))
+    if (init.method === 'GET' && at.href === second) return new Response(description(5001))
+    if (init.method === 'POST' && at.href === control) {
+      return new Response(fault, { status: 200 })
+    }
+    return deps.fetch(url, init)
+  }
+  const map = new PortMap({ ...deps, search, fetch })
+  await map.look()
+  expect(map.known).toBe(true)
+})

@@ -282,7 +282,9 @@ export class PortMap {
         if (control === null) continue
         const orders = { route, control: control.url.href, service: control.service }
         const heard = await this.order(orders, 'GetExternalIPAddress', {})
-        const said = heard === null || heard.status !== 200 ? null : heard.text
+        const said = heard === null || heard.status !== 200 || upnp_fault(heard.text)
+          ? null
+          : heard.text
         const address = said === null ? null : upnp_address_read(said)
         if (address !== null) return { by: 'upnp', address, ...orders }
         assert(new URL(orders.control).hostname === route.gateway, 'orders went to the router')
