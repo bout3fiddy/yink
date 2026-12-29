@@ -4,7 +4,11 @@
 // say it for a board that has no such line yet.
 
 import { assert } from './assert'
-import { latest_text, latest_text_length_max } from './board_latest'
+import {
+  latest_text,
+  latest_text_length_max,
+  latest_text_unplain_pattern,
+} from './board_latest'
 import { page_name_clean } from './page_name'
 
 // A card names a few pages and counts the rest.
@@ -49,6 +53,7 @@ export function about_valid(value: unknown): value is BoardAbout {
     typeof about === 'string' &&
     about.length <= 4 * latest_text_length_max &&
     !about.includes('\n') &&
+    !latest_text_unplain_pattern.test(about) &&
     Number.isSafeInteger(pages) &&
     pages! >= 0 &&
     pages! <= about_pages_count_max &&

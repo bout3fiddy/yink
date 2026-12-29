@@ -58,6 +58,13 @@ export type LatestSaid = AnswerSaid & { readonly text: string; readonly created_
 
 const marker_pattern = /^(?:#{1,6}\s+|[-*>]\s+)/u
 const markers_max = 4
+export const latest_text_unplain_pattern =
+  /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
+const latest_text_hidden = new RegExp(
+  '[\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\p{Bidi_Control}' +
+    '\\u{e0000}-\\u{e007f}\\p{Cs}]+',
+  'gu',
+)
 
 // A line without the marks that open it in markdown: a heading, a list item, a quotation,
 // and bold, whose closing mark goes with its opening one. A line that is only marks is kept.
@@ -104,7 +111,7 @@ export function latest_text(answer: string): string {
   const pinned = answer_pinned(reply)
   const lead = pinned === null ? reply : pinned.lead
   const words = pinned !== null && lead.trim() === '' ? pinned.comments[0]!.text : lead
-  const lines = words.split('\n').map((line) => line.replace(/[\s\x00-\x1f\x7f]+/gu, ' ').trim())
+  const lines = words.split('\n').map((line) => line.replace(latest_text_hidden, ' ').trim())
   const text = line_cut(line_plain(lines.find((line) => line !== '') ?? ''))
   assert(Array.from(text).length <= latest_text_length_max, 'the opening words are bounded')
   assert(!text.includes('\n') && text === text.trim(), 'the opening words are one line')
@@ -188,6 +195,7 @@ export const entry_valid = (value: unknown): value is LatestEntry => {
     typeof entry.text === 'string' &&
     Array.from(entry.text).length <= latest_text_length_max &&
     !entry.text.includes('\n') &&
+    !latest_text_unplain_pattern.test(entry.text) &&
     (entry.page === null || (typeof entry.page === 'string' && page_id_pattern.test(entry.page))) &&
     (entry.page_name === null ||
       (entry.page !== null &&

@@ -4,7 +4,7 @@
 // it said last. What an agent is doing is said in its own latest words, one short line.
 
 import { assert } from './assert'
-import { latest_text, latest_text_length_max } from './board_latest'
+import { latest_text, latest_text_length_max, latest_text_unplain_pattern } from './board_latest'
 import {
   chats_by_id,
   member_chat,
@@ -170,6 +170,7 @@ const agent_valid = (value: unknown): value is AgentNow => {
     typeof agent.text === 'string' &&
     agent.text.length <= 4 * latest_text_length_max &&
     !agent.text.includes('\n') &&
+    !latest_text_unplain_pattern.test(agent.text) &&
     (agent.page === null || (typeof agent.page === 'string' && page_id_pattern.test(agent.page))) &&
     (agent.page_name === null ||
       (agent.page !== null &&

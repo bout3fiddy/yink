@@ -6,11 +6,13 @@
 // tasks running, the host reads that list, and tells the board how many there are.
 
 import { assert } from './assert'
-import { latest_text } from './board_latest'
+import { latest_text, latest_text_unplain_pattern } from './board_latest'
 import type { AgentNow } from './board_agents_now'
 
 export const helpers_max = 64
 const helper_text_length_max = 200
+const helper_text_hidden =
+  /[\s\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]+/gu
 
 // One helper at work, as the agent's program names it.
 export type Helper = {
@@ -81,7 +83,7 @@ export function helpers_report(helpers: readonly Helper[], own_ms: number | null
   const newest = helpers.reduce((a, b) => (b.since_ms >= a.since_ms ? b : a))
   const report = {
     helpers: helpers.length,
-    text: Array.from(newest.text.replace(/\s+/gu, ' ').trim())
+    text: Array.from(newest.text.replace(helper_text_hidden, ' ').trim())
       .slice(0, helper_text_length_max)
       .join(''),
     since_ms: Math.min(...helpers.map((one) => one.since_ms)),
@@ -103,6 +105,7 @@ export function helpers_valid(value: unknown): value is HelpersReport {
     (helpers as number) <= helpers_max &&
     typeof text === 'string' &&
     Array.from(text).length <= helper_text_length_max &&
+    !latest_text_unplain_pattern.test(text) &&
     Number.isSafeInteger(since_ms) &&
     (since_ms as number) >= 0 &&
     typeof own_turn === 'boolean'

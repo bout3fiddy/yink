@@ -232,3 +232,20 @@ test('a page accepts a well-made answer and refuses any other', () => {
     }),
   ).toBe(false)
 })
+
+test('latest words and entries keep hidden marks out while ordinary writing stays', () => {
+  const marks = ['\u202e', '\u2066', '\u{e0041}', '\x9b', '\ud800']
+  for (const mark of marks) {
+    const text = latest_text(`Draft${mark}the vision`)
+    expect(text).not.toMatch(/[\x00-\x1f\x7f-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u)
+  }
+  expect(latest_text('Draft\u202ethe vision\u{e0041} now')).toBe('Draft the vision now')
+  expect(latest_text('العربية and 👩‍💻')).toBe('العربية and 👩‍💻')
+  const good = { entries: [entry(board, 1, 4)], boards: [{ id: board, at_ms: 4 }] }
+  expect(latest_valid(good)).toBe(true)
+  const hidden = {
+    ...good,
+    entries: [{ ...good.entries[0]!, text: 'Draft\u202ethe vision' }],
+  }
+  expect(latest_valid(hidden)).toBe(false)
+})
