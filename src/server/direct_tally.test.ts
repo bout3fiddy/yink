@@ -168,3 +168,18 @@ test('the first retained failure dates recovery, including retries and handshake
   expect(peers.history(device, [], up)).toBe(true)
   expect(events.at(-1)).toEqual({ device, what: 'device', attempt: up })
 })
+
+test('a tally behind a link is not read, and a link is never written through', () => {
+  const at = directory()
+  const outside = path.join(at, 'outside.json')
+  fs.writeFileSync(outside, '{"opened": 7}')
+  fs.symlinkSync(outside, path.join(at, tally_name))
+  expect(tally_read(at)).toEqual({
+    opened: 0, web_only: 0, no_way_between: 0, turned_away: 0, computer_unseen: 0,
+    pages_full: 0, browser_cannot: 0,
+  })
+  tally_keep(at, () => undefined)('opened')
+  expect(fs.readFileSync(outside, 'utf8')).toBe('{"opened": 7}')
+  expect(fs.lstatSync(path.join(at, tally_name)).isSymbolicLink()).toBe(false)
+  expect(tally_read(at).opened).toBe(1)
+})
