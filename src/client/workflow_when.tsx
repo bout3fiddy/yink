@@ -361,6 +361,9 @@ function use_saved_on_leave(
   useEffect(() => () => leave(), [])
   return {
     track: (key: string, write: ScheduleWrite) => () => {
+      const newest = attempts.current.at(-1)?.order ?? 0
+      const newer = newest > 0 && (begun.get(id) ?? 0) > newest
+      if (newer) return Promise.resolve({ ok: true })
       const chosen = track_choice(key, write, latest.current, attempts.current)
       if (chosen === null) return Promise.resolve({ ok: true })
       flags.current.stale = null

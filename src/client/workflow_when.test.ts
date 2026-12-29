@@ -399,3 +399,80 @@ test('a lost switch answer is put right when the sheet is put away', async () =>
     env.restore()
   }
 })
+
+function press_back(root: ReturnType<typeof createRoot>) {
+  const found: (() => void)[] = []
+  const walk = (node: ReturnType<typeof root_container>) => {
+    const key = Object.keys(node).find((name) => name.startsWith('__reactProps$'))
+    const props = key ? (node as unknown as Record<string, { onClick?: () => void }>)[key]! : null
+    const where = (node as unknown as { attributes: Record<string, string> }).attributes
+    if (props?.onClick && where['aria-label'] === 'Back') found.push(props.onClick)
+    node.childNodes.forEach(walk)
+  }
+  walk(root_container(root))
+  return act(async () => found.at(-1)!())
+}
+
+// A person whose Done is still unanswered puts the sheet away, and the same workflow's When sheet
+// is later left with those settings: the retired panel's queued Back save must not answer again.
+test('a queued Back save from a retired panel yields to a save begun after it', async () => {
+  const env = browser_install()
+  stub(env)
+  const wf = { ...workflow, id: '000000000000000f' }
+  let weekends = 0
+  let posts = 0
+  let answer: () => void = () => {}
+  const held = new Promise<Response>((_, reject) => {
+    answer = () => reject(new TypeError('offline'))
+  })
+  const fetch0 = globalThis.fetch
+  const resize0 = globalThis.ResizeObserver
+  globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({})
+    posts += 1
+    if (posts === 1) return held
+    const asked = JSON.parse(String(init.body)) as { schedule?: { days: number[] } }
+    if (asked.schedule?.days.join() === '0,6') weekends += 1
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const sheet = (open: boolean) =>
+    createElement(WhenChoices, {
+      workflow: wf,
+      sheet: { open, close() {}, pull: false, away() {}, turned: false, line: null },
+      done() {},
+    })
+  const roots: ReturnType<typeof createRoot>[] = []
+  const opened = async (open: boolean) => {
+    const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+    roots.push(root)
+    await act(async () => root.render(sheet(open)))
+    return root
+  }
+  try {
+    const first = await opened(true)
+    await press(first, 'On a schedule')
+    await press(first, 'weekday')
+    await press(first, 'Weekends')
+    await press(first, 'Done')
+    await press_back(first)
+    await act(async () => first.render(sheet(false)))
+    roots.pop()
+    await act(async () => first.unmount())
+    const second = await opened(true)
+    await press(second, 'On a schedule')
+    await press(second, 'weekday')
+    await press(second, 'Weekends')
+    await act(async () => second.render(sheet(false)))
+    await act(async () => {
+      answer()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(weekends).toBe(1)
+  } finally {
+    for (const root of roots) await act(async () => root.unmount())
+    globalThis.fetch = fetch0
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})
