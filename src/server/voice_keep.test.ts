@@ -645,3 +645,56 @@ test('a cut-short standalone recording is not migrated as whole', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('voice notes stay out of linked files and day folders', async () => {
+  const directory = folder()
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-links-'))
+  try {
+    const keep = (log: (line: string) => void = () => undefined) =>
+      new VoiceKeep({ directory, now_ms: () => now, log })
+    const day = path.join(directory, telemetry_day(now))
+    const notes = path.join(day, 'notes.jsonl')
+    const a = note('a'.repeat(64))
+    const b = note('b'.repeat(64))
+    const c = note('c'.repeat(64))
+    const d = note('d'.repeat(64))
+    const first = keep()
+    expect(first.keep(a)).toBe(true)
+    await first.settled()
+
+    const outside = path.join(root, 'outside.jsonl')
+    fs.copyFileSync(notes, outside)
+    const initial = fs.readFileSync(outside, 'utf8')
+    fs.unlinkSync(notes)
+    fs.symlinkSync(outside, notes)
+    const second = keep()
+    expect(second.keep(b)).toBe(true)
+    await second.settled()
+    expect(fs.readFileSync(outside, 'utf8')).toBe(initial)
+    expect(fs.lstatSync(notes).isSymbolicLink()).toBe(false)
+
+    const own = path.join(root, 'own.jsonl')
+    fs.copyFileSync(notes, own)
+    const before_link = fs.readFileSync(own, 'utf8')
+    fs.unlinkSync(notes)
+    fs.linkSync(own, notes)
+    const third = keep()
+    expect(third.keep(c)).toBe(true)
+    await third.settled()
+    expect(fs.readFileSync(own, 'utf8')).toBe(before_link)
+    expect(fs.statSync(notes).nlink).toBe(1)
+
+    fs.renameSync(day, path.join(root, 'saved'))
+    const elsewhere = path.join(root, 'elsewhere')
+    fs.mkdirSync(elsewhere)
+    fs.writeFileSync(path.join(elsewhere, 'notes.jsonl'), 'outside\n')
+    fs.symlinkSync(elsewhere, day)
+    expect(third.keep(d)).toBe(true)
+    await third.settled()
+    expect(fs.readdirSync(elsewhere)).toEqual(['notes.jsonl'])
+    expect(fs.readFileSync(path.join(elsewhere, 'notes.jsonl'), 'utf8')).toBe('outside\n')
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

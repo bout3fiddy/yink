@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { assert, AssertionError } from '../shared/assert'
 import type { Sqlite } from '../runtime/sqlite'
 import {
@@ -23,6 +24,7 @@ import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { follow_file_bytes_max } from '../shared/follow_state'
 import { picture_hash_pattern } from '../shared/board_picture'
 import { video_hash_pattern, video_head_bytes } from '../shared/chat_video'
+import { folder_held } from '../cli/context_files'
 import { asks_kept_max } from '../shared/board_asks'
 
 // A board's pictures and videos are sealed whole in the shared blob store (`blob_store.ts`),
@@ -985,6 +987,53 @@ const stat_view = (stat: fs.Stats): FileStat => ({
   mtime_ms: stat.mtimeMs,
 })
 
+const folder_open_flags =
+  fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW |
+  (fs.constants.O_NONBLOCK ?? 0)
+
+export function folder_canonical(folder: string): string {
+  let current = path.resolve(folder)
+  const missing: string[] = []
+  while (!fs.existsSync(current)) {
+    missing.unshift(path.basename(current))
+    current = path.dirname(current)
+  }
+  return path.join(fs.realpathSync(current), ...missing)
+}
+
+export async function folder_hold(
+  folder: string, create: boolean,
+): Promise<{ readonly held: string; readonly close: () => void } | null> {
+  assert(path.isAbsolute(folder), 'a held folder is named by its absolute path')
+  const target = path.resolve(folder)
+  const root = path.parse(target).root
+  let current = root
+  let fd = fs.openSync(root, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
+  let held = folder_held(fd, root)
+  try {
+    for (const part of target.slice(root.length).split(path.sep).filter(Boolean)) {
+      const next = path.join(held, part)
+      try {
+        if (create) await blob_files.mkdir_async(next)
+        const opened = fs.openSync(next, folder_open_flags)
+        fs.closeSync(fd)
+        fd = opened
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (create || (code !== 'ENOENT' && code !== 'ENOTDIR')) throw error
+        fs.closeSync(fd)
+        return null
+      }
+      current = path.join(current, part)
+      held = folder_held(fd, current)
+    }
+    return { held, close: () => fs.closeSync(fd) }
+  } catch (error) {
+    fs.closeSync(fd)
+    throw error
+  }
+}
+
 // File-system port for the sealed blob store and voice keeper: every raw fs call lives here.
 export const blob_files = {
   lstat_sync: (file: string): FileStat | null => {
@@ -1024,11 +1073,15 @@ export const blob_files = {
   readdir_sync: (dir: string): string[] => fs.readdirSync(dir),
   readdir_async: (dir: string): Promise<string[]> => fs.promises.readdir(dir),
   read_bytes_sync: (file: string): Uint8Array => new Uint8Array(fs.readFileSync(file)),
-  read_text_async: (file: string): Promise<string> => fs.promises.readFile(file, 'utf8'),
+  read_text_async: (file: string, shown: string): Promise<string> =>
+    fs.promises.readFile(Object.assign(pathToFileURL(file), { toString: () => shown }), {
+      encoding: 'utf8',
+      flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0),
+    }),
   write_text_async: async (file: string, text: string): Promise<void> => {
     const temporary = `${file}.tmp`
     try {
-      fs.rmSync(temporary, { force: true })
+      fs.rmSync(temporary, { force: true, recursive: true })
       await fs.promises.writeFile(temporary, text, { flag: 'wx', mode: 0o600 })
       const descriptor = fs.openSync(temporary, 'r+')
       try {
@@ -1038,12 +1091,22 @@ export const blob_files = {
       }
       await fs.promises.rename(temporary, file)
     } finally {
-      fs.rmSync(temporary, { force: true })
+      fs.rmSync(temporary, { force: true, recursive: true })
     }
     directory_sync(path.dirname(file))
   },
-  append_text_async: (file: string, text: string): Promise<void> =>
-    fs.promises.appendFile(file, text, { mode: 0o600 }),
+  append_text_async: async (file: string, text: string): Promise<void> => {
+    const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT |
+      fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0)
+    const handle = await fs.promises.open(file, flags, 0o600)
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error('notes are not an ordinary file')
+      await handle.writeFile(text)
+    } finally {
+      await handle.close()
+    }
+  },
   rm_sync: (target: string, recursive = false): void =>
     fs.rmSync(target, { recursive, force: true }),
   rm_async: (target: string, recursive = false): Promise<void> =>
