@@ -1456,3 +1456,26 @@ test('old saved profile name with a bidi mark keeps its name on upgrade', async 
     store.close()
   }
 })
+
+test('a damaged ways mirror is rebuilt for the previous release', async () => {
+  const { HomeFile, home_ports_max } = await load_home_file()
+  const seeded = HomeFile.open(data_dir)
+  seeded.port_owe(sample_way(50_000), 1_000)
+  const owed = seeded.ports_list()
+  seeded.close()
+
+  const file = path.join(data_dir, ways_file)
+  const whole = fs.readFileSync(file)
+  const damaged = [whole.subarray(0, Math.floor(whole.length / 2)), Buffer.from('{"owed":0}')]
+  for (const bytes of damaged) {
+    fs.writeFileSync(file, bytes)
+    const repaired = HomeFile.open(data_dir)
+    try {
+      expect(repaired.ports_list()).toEqual(owed)
+      const mirrored = ways_read(fs.readFileSync(file, 'utf8'), home_ports_max)
+      expect(mirrored.map((way) => [way.port, way.since_ms])).toEqual([[50_000, 1_000]])
+    } finally {
+      repaired.close()
+    }
+  }
+})

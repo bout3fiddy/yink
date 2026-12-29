@@ -256,7 +256,15 @@ export class HomeFile {
       const bytes = mirror_read(directory, name)
       const stamp = stamp_of(bytes)
       if (stamp === stamps.get(name)) continue
-      if (name === 'ways_open.json' && stamps.has(name) && ways_cut_short(bytes)) continue
+      if (name === 'ways_open.json' && stamps.has(name) && ways_cut_short(bytes)) {
+        const ports = this.ports_list()
+        const repaired = Buffer.from(JSON.stringify(ports.map(({ way, since_ms }) =>
+          ({ ...way, since_ms }))))
+        mirror_write(directory, name, repaired)
+        const stamp = stamp_of(repaired)
+        if (stamp !== stamps.get(name)) changes.push({ data: { name, ports }, stamp })
+        continue
+      }
 
       let data: Data
       if (name === 'devices.registry') {
