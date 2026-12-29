@@ -923,3 +923,41 @@ test('a router that stops answering is looked for every minute until it answers'
   await map.look()
   expect(map.known).toBe(true)
 })
+
+test('a cut short or NUL-filled UPnP answer grants no way and clears no debt', async () => {
+  for (const body of ['', '<s:Envelope><s:Body>', '<s:Envelope>\0</s:Envelope>']) {
+    const router = new Router(['upnp'])
+    const fallen = new PortMap(router.deps())
+    await fallen.look()
+    expect(await fallen.open(50_000, seen)).not.toBeNull()
+    const deps = router.deps()
+    const started = new PortMap({
+      ...deps,
+      fetch: async (url, init) =>
+        String(init.body).includes('DeletePortMapping')
+          ? new Response(body, { status: 200 })
+          : deps.fetch(url, init),
+    })
+    await started.recover()
+    expect(router.ways.has(50_000)).toBe(true)
+    expect(JSON.parse(router.kept!)).toHaveLength(1)
+    await started.close_all()
+
+    const making = new Router(['upnp'])
+    const made = making.deps()
+    const map = new PortMap({
+      ...made,
+      fetch: async (url, init) => {
+        const answer = await made.fetch(url, init)
+        return String(init.body).includes('AddPortMapping')
+          ? new Response(body, { status: 200 })
+          : answer
+      },
+    })
+    await map.look()
+    expect(await map.open(50_000, seen)).toBeNull()
+    await map.close_all()
+    expect(making.ways.size).toBe(0)
+    expect(making.kept).toBe('[]')
+  }
+})

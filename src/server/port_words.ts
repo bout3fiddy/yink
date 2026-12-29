@@ -256,9 +256,41 @@ export function upnp_fault(answer: string): boolean {
   assert(typeof answer === 'string', 'an answer is text')
   if (answer.length > 512 * 1024) return true
   const plain = upnp_plain(answer)
-  const fault = upnp_fault_pattern.test(plain) || upnp_error_pattern.test(plain)
-  assert(typeof fault === 'boolean', 'fault detection is a boolean')
-  return fault
+  return upnp_fault_pattern.test(plain) || upnp_error_pattern.test(plain)
+}
+
+export function upnp_clean(answer: string): boolean {
+  assert(typeof answer === 'string', 'an answer is text')
+  if (answer.length > 512 * 1024) return false
+  const plain = upnp_plain(answer)
+  return upnp_complete(plain) && !upnp_fault(plain)
+}
+
+function upnp_complete(answer: string): boolean {
+  assert(typeof answer === 'string', 'an answer is text')
+  if (answer.includes('\0')) return false
+  const tags = /<\?[^<>]*\?>|<![^<>]*>|<(\/)?([A-Za-z_][\w.:-]*)(?:\s[^<>]*?)?(\/)?>/g
+  const open: string[] = []
+  let elements = 0
+  let at = 0
+  for (const found of answer.matchAll(tags)) {
+    if (at === 0 && open.length === 0 && answer.slice(0, found.index).trim() !== '') return false
+    if (open.length === 0 && answer.slice(at, found.index).trim() !== '') return false
+    assert(found.index !== undefined, 'a tag found has its place in the answer')
+    at = found.index + found[0].length
+    const name = found[2]
+    if (name === undefined) continue
+    if (found[1] === '/') {
+      if (open.pop() !== name) return false
+    } else {
+      elements += 1
+      if (found[3] !== '/') open.push(name)
+    }
+  }
+  assert(elements >= open.length, 'every element left open was counted')
+  assert(at <= answer.length, 'tags read no farther than the answer')
+  if (open.length > 0 || elements === 0) return false
+  return answer.slice(at).trim() === '' && !/[<>]/.test(answer.replace(tags, ''))
 }
 
 // The router's address outside, from its answer to GetExternalIPAddress.
