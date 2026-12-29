@@ -149,7 +149,11 @@ export function update_in_flight(
   record: UpdateRecord | null,
   now_ms = Date.now(),
 ): record is UpdateRecord & { readonly state: 'updating' } {
-  return record?.state === 'updating' && now_ms - record.at_ms < updating_ms_max
+  return (
+    record?.state === 'updating' &&
+    now_ms >= record.at_ms &&
+    now_ms - record.at_ms < updating_ms_max
+  )
 }
 
 export function update_record_write(record: UpdateRecord, directory = data_directory()): void {
@@ -229,12 +233,37 @@ export function process_started(pid: number, local = false): string | null {
   }
 }
 
+function process_elapsed_ms(pid: number): number | null {
+  if (!Number.isInteger(pid) || pid <= 0) return null
+  try {
+    const ps_path = process.env.PATH ? `${process.env.PATH}:/usr/bin:/bin` : '/usr/bin:/bin'
+    const text = execFileSync('ps', ['-p', `${pid}`, '-o', 'etime='], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, LC_ALL: 'C', PATH: ps_path },
+    }).trim()
+    const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(text)
+    if (match === null) return null
+    const days = Number(match[1] ?? 0)
+    const hours = Number(match[2] ?? 0)
+    const minutes = Number(match[3])
+    const seconds = Number(match[4])
+    return (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000
+  } catch {
+    return null
+  }
+}
+
 function lock_live(file: string, lock: UpdateLock, now_ms: number): boolean {
   if (lock.pid === process.pid) return held_locks.get(file) === lock.token
   if (lock.started !== undefined) return process_started(lock.pid) === lock.started
   // Legacy locks without a process start identity get one handoff window to finish; beyond it,
   // an unrelated process that reused the PID must not block updates indefinitely.
-  return process_alive(lock.pid) && now_ms - lock.at_ms < updating_ms_max
+  if (!process_alive(lock.pid)) return false
+  const age_ms = now_ms - lock.at_ms
+  if (age_ms >= 0) return age_ms < updating_ms_max
+  const elapsed_ms = process_elapsed_ms(lock.pid)
+  return elapsed_ms === null || elapsed_ms < updating_ms_max
 }
 
 export function update_lock_active(

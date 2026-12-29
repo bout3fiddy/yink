@@ -12,6 +12,7 @@ import {
   update_record_read,
   update_record_write,
   update_refused,
+  updating_ms_max,
   version_here,
   version_latest,
   version_newer,
@@ -74,20 +75,28 @@ export function update_answer(
   assert(known === null || version_valid(known), 'a release has a version of three numbers')
   const base = { version: version_here, latest: known, refused, from: null, words: null }
   const age_ms = record === null ? Infinity : now_ms - record.at_ms
+  const aged = age_ms >= 0
   assert(record === null || version_valid(record.to), 'an update goes to a release')
 
   if (update_in_flight(record, now_ms) && record.to !== version_here) {
     return { ...base, latest: record.to, state: 'updating' }
   }
 
-  if (record !== null && record.to === version_here && age_ms < done_shown_ms) {
+  if (aged && record !== null && record.to === version_here && age_ms < done_shown_ms) {
     return { ...base, state: 'done', from: record.from }
   }
 
   const stuck = record?.state === 'updating'
   const failed = record?.state === 'failed' || stuck
 
-  if (record !== null && failed && record.from === version_here && age_ms < failed_shown_ms) {
+  const recent = stuck ? age_ms > -updating_ms_max : aged
+  if (
+    record !== null &&
+    failed &&
+    record.from === version_here &&
+    recent &&
+    age_ms < failed_shown_ms
+  ) {
     const words = stuck
       ? 'The update did not finish.'
       : (record.words ?? 'The update did not finish.')

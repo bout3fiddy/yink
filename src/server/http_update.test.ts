@@ -471,3 +471,22 @@ test('a record that reached the running version is done, not updating', () => {
     'idle',
   )
 })
+
+test('a future stamped update record does not stretch its shown windows', () => {
+  const going = { state: 'updating', from: version_here, to: '9.9.9' } as const
+  expect(update_answer({ ...going, at_ms: at(-2) }, '9.9.9', null, now_ms)).toMatchObject({
+    state: 'failed',
+    words: 'The update did not finish.',
+  })
+  expect(update_answer({ ...going, at_ms: at(-2 * 24 * 60) }, '9.9.9', null, now_ms).state).toBe(
+    'idle',
+  )
+  const done = { state: 'done', from: '0.0.1', to: version_here } as const
+  expect(
+    update_answer({ ...done, at_ms: at(-2 * 24 * 60) }, version_here, null, now_ms).state,
+  ).toBe('idle')
+  const failed = { ...going, state: 'failed', words: 'The download stopped.' } as const
+  expect(
+    update_answer({ ...failed, at_ms: at(-2 * 24 * 60) }, '9.9.9', null, now_ms).state,
+  ).toBe('idle')
+})
