@@ -220,6 +220,10 @@ export async function session_delete_route(request: Request, registry: BoardRegi
 
   const session = registry.find(id)
 
+  if (value && 'name' in value && value.name !== null && typeof value.name !== 'string') {
+    return json_error(400, 'invalid_name', 'Send the name the board was listed with.')
+  }
+
   if (session && value && 'name' in value && session.name !== value.name) {
     return json_error(409, 'name_changed', 'The board was renamed. Check the name and try again.')
   }

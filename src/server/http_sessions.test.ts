@@ -348,3 +348,19 @@ test('a namer header tells the board whose name it carries', async () => {
   expect((await json(await post('/api/sessions', { name: 'Plain' }))).session)
     .toMatchObject({ named_by: 'person' })
 })
+
+test('deleting a board with a non-string name is refused as invalid, not renamed', async () => {
+  const endpoint = '/api/sessions/delete'
+  const id = await board_new('Confirm')
+  for (const name of [123, true, [], {}]) {
+    const malformed = await post(endpoint, { session: id, name })
+    expect(malformed.status).toBe(400)
+    expect(await json(malformed)).toMatchObject({ code: 'invalid_name' })
+  }
+  expect(await get(`/api/status?session=${id}`)).toMatchObject({ session_name: 'Confirm' })
+  expect((await post(endpoint, { session: id, name: 'Old' })).status).toBe(409)
+  expect((await post(endpoint, { session: id, name: null })).status).toBe(409)
+  expect(await json(await post(endpoint, { session: id, name: 'Confirm' }))).toEqual({
+    deleted: id,
+  })
+})
