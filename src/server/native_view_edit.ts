@@ -27,6 +27,7 @@ export function controls_edit_read(value: unknown): ControlsEdit | string {
   if (reader.problem) return `${reader.problem.path}: ${reader.problem.message}`
 
   assert(controls.length === source.controls.length, 'the edit retains every supplied control')
+  assert(controls.length < native_view_controls_bytes_max, 'every control took bytes')
   return { controls: scene_controls_write(controls), base_hash: hash }
 }
 

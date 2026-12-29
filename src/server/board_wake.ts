@@ -62,6 +62,8 @@ export class BoardWake {
       assert(slot !== null, 'startup has exclusive access to restored listener slots')
       this.schedule(slot)
     }
+
+    assert(this.slots.size === current.length, 'every current registration is restored')
   }
 
   private scope(session: string, member = 'initial') {
@@ -77,7 +79,10 @@ export class BoardWake {
   }
 
   owns(session: string, member = 'initial') {
-    return this.slots.has(wake_lane({ session, member }))
+    const slot = this.slots.get(wake_lane({ session, member }))
+    assert(!slot || slot.saved.session === session, 'a lane belongs to one board')
+    assert(!slot || (slot.saved.member ?? 'initial') === member, 'a lane belongs to one member')
+    return slot !== undefined
   }
 
   enable(board: Board, receiver: string, member = 'initial') {
@@ -116,6 +121,8 @@ export class BoardWake {
     })
 
     if (!slot) return 'Close the current listener first.'
+
+    assert(this.slots.size + retiring <= wake_slots, 'retiring dispatches keep their slots')
 
     try {
       this.save(slot, slot.saved)
@@ -228,6 +235,7 @@ export class BoardWake {
       records.push(next)
     }
 
+    assert(records.length <= this.slots.size, 'a commit never adds a registration')
     wake_save(this.env.disk, records)
 
     if (next) slot.saved = next
@@ -263,6 +271,7 @@ export class BoardWake {
     const { last_error, tries } = slot.saved
     assert(!this.closed, 'shutdown cannot schedule a new dispatch')
     const retry = last_error === 'not_started:unavailable'
+    assert(!retry || (tries >= 1 && tries <= tries_max), 'a retry waits a bounded time')
 
     // A stopped attempt can release the lane on a journal change or restart.
     // The timer only inspects an uncertain attempt. It cannot dispatch it again.
@@ -415,6 +424,7 @@ export class BoardWake {
   }
 
   private recover_attempt(slot: Slot, board: Board): 'not_started' | 'settled' | 'uncertain' {
+    assert(slot.saved.attempt !== null, 'only a fenced attempt is recovered')
     const event = board.events.chat().events.find((item) => item.id === slot.saved.attempt)
     const member = slot.saved.member ?? 'initial'
 
@@ -427,9 +437,12 @@ export class BoardWake {
 
     if (this.ended(slot, board)) return 'settled'
 
+    assert(event !== undefined, 'an uncertain attempt is still in the journal')
+
     if (slot.saved.last_error === null) {
       this.save(slot, { ...slot.saved, last_error: 'uncertain:restart' })
     }
+    assert(slot.saved.last_error !== null, 'an uncertain attempt says why')
     return 'uncertain'
   }
 

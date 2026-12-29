@@ -118,6 +118,7 @@ function asks_read(block: readonly string[]): readonly YesAsk[] | null {
   }
 
   assert(asks.length === lines.length, 'every line is a question')
+  assert(new Set(asks.map((ask) => ask.text)).size === asks.length, 'no question is asked twice')
   return asks
 }
 
@@ -213,6 +214,7 @@ const drawn_of = (lines: readonly string[]): boolean[] => {
     at += 1
   }
 
+  assert(at === lines.length, 'the lines are read to the last')
   assert(drawn.length === lines.length, 'every line is drawn or words')
   return drawn
 }
@@ -387,6 +389,8 @@ function marks_plain(text: string, whole: boolean, label: boolean): string {
 
     if (read === null) at += 1
     else {
+      assert(read.end > at, 'a mark read moves the reading on')
+      assert(read.end <= text.length, 'a mark ends within its text')
       out += text.slice(start, at)
 
       if (char === '*') out += marks_plain(read.words, whole, label)
@@ -473,6 +477,7 @@ export function yes_reply(asks: readonly YesAsk[], picks: YesPicks): string {
     pick === null ? [] : [reply_line(asks, index, pick)],
   )
   assert(lines.length <= asks.length, 'a question is answered once')
+  assert(yes_picks_some(picks) === (lines.length > 0), 'words are said for what was picked')
   return lines.join('\n')
 }
 
@@ -485,8 +490,9 @@ export function yes_replied(asks: readonly YesAsk[], text: string): YesReplied |
   assert(typeof text === 'string', 'a reply is text')
   const picks: (number | null)[] = asks.map(() => null)
   const rest: string[] = []
+  const lines = text.split('\n')
 
-  for (const line of text.split('\n')) {
+  for (const line of lines) {
     const index = asks.findIndex(
       (ask, at) => picks[at] === null && pick_read(asks, ask, at, line) !== null,
     )
@@ -494,6 +500,9 @@ export function yes_replied(asks: readonly YesAsk[], text: string): YesReplied |
     if (index < 0) rest.push(line)
     else picks[index] = pick_read(asks, asks[index]!, index, line)
   }
+
+  const picked = picks.filter((pick) => pick !== null).length
+  assert(picked + rest.length === lines.length, 'a line is a pick or is kept')
 
   if (!yes_picks_some(picks)) return null
 

@@ -82,6 +82,7 @@ export function pairing_guest(
   if (address === null) return pairing_board(pairing, page)
 
   assert(address !== hostname, 'a number is not a Bonjour name')
+  assert(address_private_pattern.test(address), 'a guest comes by a number of the home network')
   return pairing_encode(`http://${address}${port && `:${port}`}${page}`)
 }
 

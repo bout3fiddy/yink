@@ -151,6 +151,7 @@ export function guest_from_request(
     ...preferred.filter((name) => names.includes(name)),
     ...names.filter((name) => !preferred.includes(name)),
   ]
+  assert(ordered.length === names.length, 'every guest cookie is tried once')
   const candidates = [
     relay ? null : request.headers.get(guest_header),
     ...ordered.map((name) => guest_cookie_read(cookies, name)),
@@ -184,15 +185,22 @@ const guest_cookie_line = (name: string, token: string, secure: boolean): string
   const age_s = Math.floor(guest_ttl_ms / 1000)
   assert(!name.startsWith('__Host-') || secure, 'a __Host- guest cookie requires https')
   const secure_attr = secure ? '; Secure' : ''
-  return `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age_s}${secure_attr}`
+  const line = `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age_s}${secure_attr}`
+  assert(guest_cookie_read(line, name) === token, 'a guest cookie reads back as written')
+  return line
 }
 
 export function guest_cookie_header(token: string, board: string, secure: boolean): string {
-  return guest_cookie_line(guest_cookie_name(board, secure), token, secure)
+  const line = guest_cookie_line(guest_cookie_name(board, secure), token, secure)
+  assert(guest_cookie_names(line, secure).length === 1, 'the gate finds the cookie it sets')
+  return line
 }
 
 export function guest_cookie_legacy_header(token: string, secure: boolean): string {
-  return guest_cookie_line(secure ? guest_cookie_secure : guest_cookie_plain, token, secure)
+  const name = secure ? guest_cookie_secure : guest_cookie_plain
+  const line = guest_cookie_line(name, token, secure)
+  assert(guest_cookie_names(line, secure).length === 1, 'the gate finds the older name as well')
+  return line
 }
 
 export function guest_cookie_clear(board: string, secure: boolean): string {

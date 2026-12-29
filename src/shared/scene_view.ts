@@ -118,6 +118,8 @@ function groups_keep(
 
   for (const element of elements) depths.set(element.id, depth_of(element, by_id))
 
+  assert(depths.size === elements.length, 'every element has its depth')
+
   for (let depth = scene_depth_max; depth >= 0; depth -= 1) {
     for (const element of elements) {
       if (depths.get(element.id) !== depth || !visible.has(element.id)) continue

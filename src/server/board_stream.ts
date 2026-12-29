@@ -44,6 +44,7 @@ export class BoardStream {
 
   opened(): boolean {
     assert(this.listeners.size <= stream_listeners_max, 'listeners are bounded')
+    assert(this.state !== null || this.takers.size === 0, 'a closed stream notes no board')
     return this.state !== null
   }
 
@@ -92,6 +93,7 @@ export class BoardStream {
 
     if (next === this.state) return 0
 
+    assert(next.started_at_ms === this.state.started_at_ms, 'a stream keeps its beginning')
     state_file_write(this.disk, file, next)
     const added = next.next_seq - this.state.next_seq
     this.state = next
@@ -117,6 +119,7 @@ export class BoardStream {
 
     if (next === this.state) return
 
+    assert(next.next_seq === this.state.next_seq, 'forgetting a board says nothing new')
     state_file_write(this.disk, file, next)
     this.state = next
     assert(this.state.noted[board] === undefined, 'a removed board is forgotten')

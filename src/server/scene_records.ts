@@ -132,6 +132,8 @@ function origins_place(
     if (element.type !== 'group') origins.set(element.id, leaf_origin(element, by_id))
   }
 
+  assert(depths.size === elements.length, 'every element has one depth')
+
   for (let depth = scene_depth_max; depth >= 0; depth -= 1) {
     for (const group of elements) {
       if (group.type !== 'group' || depths.get(group.id) !== depth) continue
@@ -211,6 +213,7 @@ function end_point(end: SceneEnd, by_id: ReadonlyMap<string, SceneElement>): Sce
   }
 
   assert(Number.isFinite(x0) && Number.isFinite(y1), 'a path or stroke has points')
+  assert(x0 <= x1 && y0 <= y1, 'the outline is measured from its left and top')
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }
 }
 
@@ -294,6 +297,7 @@ function line_props(element: ScenePath) {
     points[key] = { id: key, index: key, x: point.x - first.x, y: point.y - first.y }
   }
 
+  assert(Object.keys(points).length === element.points.length, 'no two points share a key')
   return {
     color: element.color,
     dash: element.dash,

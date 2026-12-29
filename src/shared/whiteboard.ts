@@ -365,6 +365,7 @@ export function work_steps_added(
   const next = [...(steps ?? []), { at_ms: Math.max(now_ms, last_ms), text }]
   const kept = next.slice(-work_steps_max)
   assert(work_steps_valid(kept), 'kept steps are in order and bounded')
+  assert(kept.at(-1)!.text === text, 'the newest step is kept')
   return kept
 }
 
@@ -493,6 +494,7 @@ export function event_request_complete(request: EventRequest): boolean {
     if (request.viewing_page === undefined || !request_page_name_valid(request.viewing_page_name)) {
       return false
     }
+    assert(request.viewing_board !== undefined, 'a viewed page is named only with its board')
   }
 
   const alone = !request.selection && request.include_sketch === false
@@ -526,6 +528,7 @@ export function event_request_complete(request: EventRequest): boolean {
 
   if (request.include_sketch !== false) return true
 
+  assert(alone, 'words left alone go without a sketch or a selection')
   return typeof request.text === 'string' && request.text.trim().length > 0
 }
 
@@ -550,4 +553,11 @@ export function event_kind_retired(kind: unknown): boolean {
 assert(Number.isInteger(whiteboard_protocol) && whiteboard_protocol > 0, 'a protocol is counted')
 assert(retired_message.length <= message_length_max, 'the retirement notice fits a row')
 assert(reply_text_valid(retired_message), 'the retirement notice is a valid answer')
+assert(reply_text_valid(stopped_message), 'what a stopped request says is a valid answer')
+assert(reply_text_valid(carried_message), 'what a carried request says is a valid answer')
+assert(words_short(recovery_question.text, 80), 'the recovery question may be asked')
+assert(
+  recovery_question.choices.every((choice) => words_short(choice, 24)),
+  'each choice of the recovery question may be shown',
+)
 assert(text_code_points_max * 4 <= reply_size_bytes_max, 'any valid answer fits in its bytes')

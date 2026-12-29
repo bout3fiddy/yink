@@ -54,6 +54,7 @@ export async function route_read(platform: string = process.platform): Promise<R
   if (gateway === null) return null
   const local = await local_toward(gateway)
   if (local === null) return null
+  assert(ipv4.test(local), 'a route has an IPv4 address at both ends')
   const mac = mac_read(
     platform === 'darwin'
       ? await said('/usr/sbin/arp', ['-n', gateway])
@@ -142,6 +143,7 @@ function search_at(
       socket.removeAllListeners()
       socket.on('error', () => undefined)
       socket.close()
+      assert(answers.length <= answers_max, 'a search hears a few answers')
       done(answers)
     }
     const timer = time.timeout_set(end, wait_ms)

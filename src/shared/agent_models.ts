@@ -70,7 +70,10 @@ function thinkers_valid(value: unknown): value is Thinkers {
   }
 
   const valid = models.every(thinker_valid)
-  return valid && models.some((model: Thinker) => model.id === chosen)
+  const offered = valid && models.some((model: Thinker) => model.id === chosen)
+  const named = typeof chosen === 'string' && model_pattern.test(chosen)
+  assert(!offered || named, 'the model it starts with has a plain name')
+  return offered
 }
 
 function thinker_valid(value: unknown): value is Thinker {

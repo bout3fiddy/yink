@@ -204,6 +204,7 @@ export function schedule_date_valid(value: unknown): value is ScheduleDate {
 
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
   const date = new Date(Date.UTC(year, month - 1, day))
+  assert(!Number.isNaN(date.getTime()), 'a year of four digits is within what a clock counts')
   return (
     date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   )

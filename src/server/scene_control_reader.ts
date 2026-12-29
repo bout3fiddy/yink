@@ -66,6 +66,7 @@ function metadata_fits(reader: JsonReader, value: unknown, path: string, bytes_m
   }
 
   reader.fail(path, `Expected JSON of at most ${bytes_max} UTF-8 bytes.`)
+  assert(reader.problem !== null, 'metadata that does not fit is refused')
   return false
 }
 
@@ -96,6 +97,10 @@ function controls_read(
   assert(controls.length <= controls_max, 'controls are bounded')
   assert(ids.size === controls.length || reader.problem !== null, 'accepted ids are unique')
   assert(controls.length === items.length, 'no declaration is dropped')
+  assert(
+    reader.problem !== null || controls.every((control) => control.options.length >= 2),
+    'an accepted control has a choice to make',
+  )
   return controls
 }
 
@@ -204,9 +209,14 @@ export function conditions_read(
   }
 
   assert(conditions.length <= count_max, 'conditions are bounded')
+  assert(conditions.length >= 1 || reader.problem !== null, 'conditions given are kept or refused')
   assert(
     conditions.every((condition) => condition.values.length <= values_max),
     'the values of a condition are bounded',
+  )
+  assert(
+    reader.problem !== null || conditions.every((condition) => condition.values.length >= 1),
+    'an accepted condition can hold',
   )
   return conditions
 }
@@ -255,6 +265,10 @@ export function native_mark_read(
   }
 
   assert(reader.problem !== null || when.length <= index.size, 'one predicate per declared control')
+  assert(
+    reader.problem !== null || tap === null || index.has(tap.control),
+    'an accepted tap sets a declared control',
+  )
   return { when, tap }
 }
 

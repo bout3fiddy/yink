@@ -74,6 +74,7 @@ export async function video_put_route(
 function video_put_refusal(request: Request, declared: number, pdf: boolean): Response | null {
   const type = request.headers.get('content-type') ?? ''
   assert(video_bytes_max > video_head_bytes, 'a video is longer than its first bytes')
+  assert(Number.isSafeInteger(megabytes), 'the bound is told in whole megabytes')
 
   if (pdf ? type !== pdf_type : !type.startsWith('video/')) {
     return pdf ? json_error(415, 'not_pdf', 'Send a PDF.') :
@@ -122,6 +123,10 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
       return json_error(415, 'not_pdf', 'Send a PDF file.')
     }
     if (received.kind !== 'whole') return received.kind === 'not_video' ? not_video() : broken()
+
+    const { bytes, type } = received.video
+    assert(bytes === declared, 'a whole video has the length it declared')
+    assert(!arrival.pdf || type === pdf_type, 'a PDF upload keeps nothing but a PDF')
 
     if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
@@ -212,6 +217,8 @@ async function video_receive(
   }
 
   if (probe.kind !== 'writing') return { kind: 'not_video' }
+
+  assert(bytes >= video_head_bytes, 'a container is known only from a whole head')
 
   if (bytes !== declared) return { kind: 'broken' }
 

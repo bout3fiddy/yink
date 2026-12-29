@@ -23,12 +23,14 @@ export class HttpWork {
 
   run(handle: () => Route, request?: Request): Route {
     assert(this.pending <= requests_max, 'requests at work are bounded')
+    assert(this.joining >= this.pending, 'shutdown joins every request at work')
     return this.counted(handle, false, request)
   }
 
   // A question a page's held connection carries, in its own room.
   held_run(handle: () => Route, request?: Request): Route {
     assert(this.held <= held_waiting_max, 'held questions at work are bounded')
+    assert(this.joining >= this.held, 'shutdown joins every held question')
     return this.counted(handle, true, request)
   }
 

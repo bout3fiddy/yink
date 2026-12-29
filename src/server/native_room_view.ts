@@ -108,6 +108,7 @@ export function room_view_create(snapshot: RoomSnapshotLike, room_epoch: string)
 
   const view: RoomView = { room_epoch, clock, document_clock, documents, tombstones }
   assert(view.documents.size === snapshot.documents.length, 'every document is indexed once')
+  assert(view.tombstones.size <= room_tombstones_max, 'the deletions of a view are bounded')
   return { ok: true, view }
 }
 

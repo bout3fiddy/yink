@@ -39,8 +39,10 @@ export function shots_save({ disk, session }: ShotFile, shots: ReadonlyMap<strin
     parts.push(header, bytes)
   }
   assert(size <= previews_bytes_max, 'the board fits its saved picture budget')
+  assert(parts.length % 2 === 1, 'each picture follows its own header')
   const payload = Buffer.concat(parts, size)
   const file = envelope_encode({ kind: 'previews', label: '1', payload })
+  assert(file.length > payload.length, 'the pictures are saved behind their checksum')
   try {
     disk.write_atomic('pages.cache', file)
   } catch (error) {

@@ -48,6 +48,7 @@ export function wake_frame(session: string, event: BoardEvent) {
 }
 
 function response(bytes: Buffer, session: string, id: string): WakeResult {
+  assert(bytes.length <= wake_frame_bytes_max, 'an answer fits the frame kept for it')
   const invalid = { kind: 'uncertain', reason: 'output' } as const
 
   if (bytes.indexOf(10) !== bytes.length - 1 || !bytes.length) return invalid

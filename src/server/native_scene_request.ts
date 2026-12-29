@@ -88,6 +88,8 @@ export function scene_request_parse(value: unknown): SceneRequestParse {
   }
   references_validate(reading, request)
 
+  assert(errors.length <= request_errors_max, 'the errors told are bounded')
+
   if (errors.length > 0) return { ok: false, errors }
 
   assert(reading.bytes <= scene_request_bytes_max, 'the request is within its byte bound')
@@ -341,6 +343,7 @@ function data_field_problem(record: SceneRecord): string | null {
     }
   }
   const problem = data_meta_problem(meta)
+  assert(problem === null || obj !== null, 'only metadata that is an object can be wrong')
   return problem === null ? null : `${record.id} ${problem.replace(/\.+$/, '')}`
 }
 
@@ -407,6 +410,7 @@ function value_structure_problem(value: unknown): string | null {
   }
 
   assert(values_count >= 1, 'the record itself was visited')
+  assert(values_count <= record_values_max, 'a sound record holds a bounded number of values')
   return null
 }
 

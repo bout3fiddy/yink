@@ -333,6 +333,7 @@ function headers_read(value: unknown): Header[] | null {
     headers.push([name.toLowerCase(), text])
   }
 
+  assert(headers.length === value.length, 'every header is read')
   assert(headers.length <= headers_count_max, 'headers are few')
   assert(headers.every(([name]) => name === name.toLowerCase()), 'header names are lower case')
   return headers
@@ -349,6 +350,7 @@ export function reason_cut(reason: string): string {
   let cut = reason.slice(0, 123)
   while (new TextEncoder().encode(cut).length > 123) cut = cut.slice(0, -1)
   assert(new TextEncoder().encode(cut).length <= 123, 'a reason fits its frame')
+  assert(reason.startsWith(cut), 'a reason is cut only at its end')
   return cut
 }
 

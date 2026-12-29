@@ -75,6 +75,7 @@ export function png_pixels_only(png: Uint8Array): Uint8Array | null {
 
   if (!ended) return null
 
+  assert(kept.length >= 2, 'the signature and the end at least are kept')
   const pixels = new Uint8Array(length)
   let offset = 0
 
@@ -84,5 +85,6 @@ export function png_pixels_only(png: Uint8Array): Uint8Array | null {
   }
 
   assert(offset === length && length <= png.byteLength, 'nothing was added to the picture')
+  assert(png_signed(pixels), 'what is kept is still a PNG')
   return pixels
 }

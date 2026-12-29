@@ -70,6 +70,7 @@ export function chat_page(
 ): string | null {
   assert(chat.length > 0, 'a chat is named')
   const page = places.last.get(chat) ?? null
+  assert(page === null || places.first.has(chat), 'a chat with a last page has a first')
   return page !== null && pages.has(page) ? page : null
 }
 

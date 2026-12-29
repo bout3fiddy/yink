@@ -152,7 +152,9 @@ export function telemetry_batch_parse(value: unknown, now_ms: number): Telemetry
   const refused = records.length - kept.length
   assert(kept.length <= telemetry_batch_records_max, 'a batch is bounded')
   assert(refused >= 0, 'no more are kept than were sent')
-  return { records: kept, dropped: Math.min(sent_dropped, count_max) + refused }
+  const lost = Math.min(sent_dropped, count_max) + refused
+  assert(lost <= count_max + telemetry_batch_records_max, 'the count dropped is bounded')
+  return { records: kept, dropped: lost }
 }
 
 export function device_kind(agent: string, touch_points: number): TelemetryDevice {

@@ -49,6 +49,7 @@ export class PageShots {
     // An edit may have followed the last request or upload.
     const count = this.held.size ? this.hashes().size : 0
     assert(this.held.size <= count, 'only pages still drawn are saved')
+    assert(this.held.size <= page_shots_count_max, 'the pictures saved are bounded')
     if (this.changed) shots_save(this.source.file(), this.held)
     this.changed = false
   }
@@ -84,6 +85,7 @@ export class PageShots {
     }
 
     assert(Object.keys(fresh).length <= this.held.size, 'only held pictures are fresh')
+    assert(Object.keys(fresh).length <= hashes.size, 'only pages drawn now have a fresh picture')
     return fresh
   }
 
@@ -106,6 +108,7 @@ export class PageShots {
     assert(bytes.byteLength <= page_shot_bytes_max, 'a picture is bounded before it comes here')
     this.restore()
     const result = this.admit(page, hash, bytes)
+    assert(result !== 'kept' || this.held.get(page)?.hash === hash, 'a kept picture is held')
     if (result === 'kept') this.changed = true
     return result
   }
@@ -123,6 +126,7 @@ export class PageShots {
 
     if (!this.held.has(page) && this.held.size >= page_shots_count_max) return 'refused'
 
+    assert(bytes.byteLength <= page_shot_bytes_max, 'only a bounded picture is held')
     this.held.set(page, { hash, bytes })
     assert(this.held.size <= Math.min(hashes.size, page_shots_count_max), 'one for each page')
     return 'kept'

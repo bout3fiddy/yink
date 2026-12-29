@@ -177,7 +177,9 @@ export async function session_create_route(
     return json_error(409, 'sessions_full', message)
   }
 
+  const named_by = name === null ? null : namer
   assert(result.session.name === name, 'the new board has the name asked for')
+  assert(result.session.named_by === named_by, 'only a board with a name has a namer')
   return json_no_store({ session: result.session })
 }
 
@@ -209,6 +211,7 @@ export async function session_rename_route(
   }
 
   assert(result.session.named_by === namer, 'a rename keeps the namer that made it')
+  assert(result.session.id === id, 'only the board named in the request is renamed')
   return json_no_store({ session: result.session })
 }
 

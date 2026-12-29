@@ -33,7 +33,9 @@ const path_pattern = /^(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}){1,8}$/
 // Whether a file the build made is part of the app.
 export function app_path(path: string): boolean {
   assert(typeof path === 'string', 'a path is text')
-  return path.length <= 512 && path_pattern.test(path) && !/\.(gz|br)$/.test(path)
+  const ours = path.length <= 512 && path_pattern.test(path) && !/\.(gz|br)$/.test(path)
+  assert(!ours || !path.includes('/.'), 'no part of the app is hidden or leads up')
+  return ours
 }
 
 // The app's files out of what the build made, in one order: by path.
@@ -101,6 +103,8 @@ export function app_pack_decode(bytes: Uint8Array): AppFile[] | null {
     at += length
   }
 
+  assert(files.length === index.length, 'every file listed is read')
+
   if (at !== bytes.length || files.length === 0) return null
   if (!files.every((f, i) => i === 0 || files[i - 1]!.path < f.path)) return null
   assert(files.length <= app_files_max, 'a pack read holds a bounded app')
@@ -125,6 +129,8 @@ function index_read(bytes: Uint8Array): [string, number][] | null {
     if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) return null
     index.push([path, length])
   }
+
+  assert(index.length === value.length, 'every entry of the index is read')
   return index
 }
 
@@ -157,6 +163,7 @@ export const app_types: Readonly<Record<string, string>> = {
 export function app_type(path: string): string {
   const dot = path.lastIndexOf('.')
   const ending = dot > path.lastIndexOf('/') ? path.slice(dot).toLowerCase() : ''
+  assert(!ending.includes('/'), 'an ending is of the file, not of a folder')
   return app_types[ending] ?? 'application/octet-stream'
 }
 

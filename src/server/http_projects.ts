@@ -162,6 +162,7 @@ function order(fields: Record<string, unknown>, registry: BoardRegistry): Respon
 
   assert(result === 'ordered', 'an order is recorded or refused')
   assert(project === null || registry.project_find(project) !== null, 'the project stays')
+  assert(new Set(boards).size === boards.length, 'each board has one place in an order')
   return json_no_store({ project, boards })
 }
 
@@ -216,6 +217,7 @@ function project_move(
 
   assert(result.kind === 'project', 'a move is made or refused')
   assert((result.project.parent ?? null) === to, 'the project is where it was sent')
+  assert(result.project.id === id, 'the project moved is the one named')
   return json_no_store({ project: result.project })
 }
 
@@ -249,6 +251,8 @@ function move(fields: Record<string, unknown>, registry: BoardRegistry): Respons
 
   assert((result.project?.id ?? null) === to, 'the board is where it was sent')
   assert(registry.find(session) !== null, 'a moved board is still listed')
+  const held = result.project === null || result.project.boards.includes(session)
+  assert(held, 'the project a board is sent to lists it')
   return json_no_store({ session, project: result.project })
 }
 

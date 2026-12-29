@@ -122,6 +122,7 @@ export function project_path(projects: readonly BoardProject[], id: string): Boa
   }
 
   assert(path.length <= project_depth_max + 1, 'a path is bounded')
+  assert(path.length === 0 || path.at(-1)!.id === id, 'a path ends at the project asked for')
   return path
 }
 
@@ -178,6 +179,7 @@ export function boards_loose(
   const placed = arranged.flatMap((id) => loose.filter((session) => session.id === id))
   const listed = [...loose.filter((session) => !arranged.includes(session.id)), ...placed]
   assert(listed.length === loose.length, 'every loose board is listed once')
+  assert(listed.every((session) => !filed.has(session.id)), 'no filed board is loose')
   return listed
 }
 
@@ -214,6 +216,8 @@ export function projects_consistent(
     }
   }
 
+  assert(seen.size === projects.length, 'each project was seen once')
+  assert(!filed.has(board_default_id), 'the first board is filed nowhere')
   return projects.every((project) => parents_reach_top(projects, project, seen))
 }
 
@@ -275,6 +279,7 @@ export function board_placed(
   const loose = filing.loose.filter((board) => board !== session)
   const there = to === null ? loose : projects.find((project) => project.id === to)?.boards
   assert(there !== undefined, 'a board is placed in a listed project')
+  assert(!there.includes(session), 'a board leaves where it was before it is placed')
   assert(Number.isInteger(index) && index >= 0 && index <= there.length, 'a place in the list')
   const placed = [...there.slice(0, index), session, ...there.slice(index)]
   const next: Filing =
@@ -301,6 +306,7 @@ export function project_fits(
 
   if (projects_within(projects, id).has(to)) return false
 
+  assert(to !== id, 'no project fits in itself')
   return project_path(projects, to).length + project_height(projects, id) <= project_depth_max
 }
 

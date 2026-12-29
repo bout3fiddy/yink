@@ -154,6 +154,7 @@ export class RelayClient {
     const wait = this.backoff_ms * (0.8 + Math.random() * 0.4)
     this.backoff_ms = Math.min(this.backoff_ms * 2, backoff_ms_max)
     assert(this.backoff_ms >= backoff_ms_min && this.backoff_ms <= backoff_ms_max, 'a bounded wait')
+    assert(wait > 0 && wait < 2 * backoff_ms_max, 'the wait itself stays near its bound')
     const retry = this.time.timeout_set(() => {
       const call = this.connection
       if (call.phase !== 'backoff' || call.retry !== retry) return

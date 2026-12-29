@@ -161,6 +161,7 @@ export async function mp4_picture_size(
     }
 
     at += box.size
+    assert(at <= bytes, 'a box ends within its file')
   }
 
   return null
@@ -215,6 +216,7 @@ function movie_size(movie: Uint8Array, from: number, to: number) {
     }
 
     at += box.size
+    assert(at <= to, 'a box ends within its movie')
   }
 
   return null
@@ -231,6 +233,7 @@ function track_size(movie: Uint8Array, from: number, to: number) {
     if (box.type === 'tkhd') return header_size(movie, at, box)
 
     at += box.size
+    assert(at <= to, 'a box ends within its track')
   }
 
   return null

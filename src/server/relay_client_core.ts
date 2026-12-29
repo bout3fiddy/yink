@@ -11,6 +11,7 @@ import {
   frame_encode,
   headers_crossing,
   live_message_bytes_max,
+  live_message_pieces_max,
   live_message_take,
   piece_bytes_max,
   close_code_ok,
@@ -242,6 +243,8 @@ export class RelayClientCore {
       const more = at + step < bytes.length
       actions.push(handshake({ type: frame.ws_data, id, binary, more, bytes: piece }))
     }
+    assert(actions.length === Math.max(1, Math.ceil(bytes.length / step)), 'every byte is sent')
+    assert(actions.length <= live_message_pieces_max, 'the far side holds this many pieces')
     return actions
   }
 

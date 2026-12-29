@@ -104,9 +104,11 @@ export async function attach_route(
   if (action === 'inspect') {
     if (registry.takeover_managed(session, owner)) return managed()
     const snapshot = registry.inspect_deliveries(key, session, owner)
+    assert(!snapshot || snapshot.public.session === session, 'only the board asked for is shown')
     return snapshot ? json_no_store({ ...snapshot.public, workflow_version: 1 }) : unavailable()
   }
 
+  assert(!stage_target || stage_target === session, 'a stage moves only its own board')
   return commit_attach(registry, key, session, owner, fields, prepare, stage_target !== undefined)
 }
 

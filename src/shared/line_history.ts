@@ -78,5 +78,6 @@ export function attempt_read(raw: unknown, now: number): Attempt | null {
   if (typeof meeting !== 'string' || (meeting !== '' && !/^[0-9a-f]{8}$/.test(meeting))) return null
   if (![sent, got, heard].every((n) => n === null || bounded(n, 1_000_000))) return null
   const speed = speed_read(raw as Attempt)
+  assert((speed.came === undefined) === (speed.came_ms === undefined), 'an arrival has its time')
   return { start, ms, dev, stage, why, status, meeting, sent, got, heard, ...speed }
 }

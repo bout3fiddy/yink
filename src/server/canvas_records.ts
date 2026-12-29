@@ -65,7 +65,9 @@ export function index_key_within(index: string, place: number): string {
   const base = index_digits.length
   assert(index.length >= 2, 'an index key has a head and a digit')
   assert(Number.isInteger(place) && place >= 0 && place < base * base, 'a place fits two digits')
-  return `${index}${index_digits[Math.floor(place / base)]}${index_digits[place % base]}V`
+  const key = `${index}${index_digits[Math.floor(place / base)]}${index_digits[place % base]}V`
+  assert(key.length === index.length + 3, 'a key within adds two digits and a closing letter')
+  return key
 }
 
 // `quiet` is for input that may simply be wrong, such as a saved record being read: there a
@@ -220,6 +222,7 @@ export function canvas_records_problem(records: readonly CanvasRecord[]): Proble
     if (record.typeName === 'shape') shapes.set(record.id, record as unknown as Json)
   }
 
+  assert(ids.size === records.length, 'every record has an id of its own')
   const structure = structure_problem(records as unknown as readonly Json[], shapes)
   assert(shapes.size <= records.length, 'shapes are some of the records')
   assert(structure === null || structure.message.endsWith('.'), 'a problem is a sentence')

@@ -164,3 +164,6 @@ export function agent_with_helpers(
   assert(working.board === agent.board && working.id === agent.id, 'the same agent')
   return working
 }
+
+assert(helpers_valid(helpers_none), 'a report of no helpers is one the board takes')
+assert(!helpers_at_work(helpers_none), 'no helpers and no turn is no work')

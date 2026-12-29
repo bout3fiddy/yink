@@ -98,6 +98,7 @@ export function latest_response(
   const starts_ms = day_starts(now_ms)
   let opens = 0
   assert(all.length <= board_sessions_count_max, 'sessions are bounded')
+  assert(board === null || seen.length <= 1, 'one bound to a board reads that board alone')
 
   for (const { id, created_at_ms } of seen) {
     let summary = registry.summary(id)

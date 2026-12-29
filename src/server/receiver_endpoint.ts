@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { assert } from '../shared/assert'
 import { wake_receiver_valid } from '../shared/wake'
 
 // Trust the login home, not a caller-supplied directory, URL or executable. Only the receiver
@@ -22,6 +23,7 @@ export function receiver_path(name: string, create = false) {
 
   const directory = path.join(home, '.board-rx')
   const socket = path.join(directory, `${name}.sock`)
+  assert(path.dirname(socket) === directory, 'a name cannot leave the private directory')
 
   // Darwin sockaddr_un.sun_path holds 104 bytes including the terminator.
   if (Buffer.byteLength(socket) > 103) throw Error('Socket path exceeds 103 bytes.')
@@ -39,6 +41,7 @@ export function receiver_path(name: string, create = false) {
 
 export function receiver_endpoint(name: string) {
   const socket = receiver_path(name)
+  assert(path.basename(socket) === `${name}.sock`, 'the endpoint is the receiver asked for')
   const stat = fs.lstatSync(socket)
 
   if (!stat.isSocket() || stat.uid !== process.getuid!() || (stat.mode & 0o777) !== 0o600) {

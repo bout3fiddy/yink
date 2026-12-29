@@ -55,6 +55,7 @@ export function comment_text_clean(raw: string): string {
     .replace(/\s+/gu, ' ')
   const cut = [...plain.trim()].slice(0, comment_length_max).join('').trim()
   assert(request_text_valid(cut), 'a cleaned comment may be sent')
+  assert(cut.length <= 2 * comment_length_max, 'a cleaned comment is short')
   return cut
 }
 
@@ -111,6 +112,7 @@ export function comment_valid(value: unknown): value is ShapeComment {
 
   if (comment.line !== undefined && !line_valid(comment.line, comment.ids)) return false
 
+  assert(comment.ids.length > 0 && comment.ids.length <= selection_count_max, 'a few shapes')
   return comment.text !== '' && comment_text_clean(comment.text) === comment.text
 }
 
@@ -177,6 +179,7 @@ export function comments_parse(text: string): ShapeComment[] | null {
     comments.push(comment)
   }
 
+  assert(comments.length === lines.length, 'every line is one comment')
   assert(comments_text(comments) === text, 'a parsed message is written back the same')
   return comments
 }
@@ -209,6 +212,7 @@ export function place_link_comment(
   const names = named.split(' ')
   const board = names[0]!.startsWith(board_mark) ? names[0]!.slice(board_mark.length) : null
   const ids = [...new Set(board === null ? names : names.slice(1))].sort()
+  assert(ids.length > 0 && ids.length <= selection_count_max, 'a link names a few shapes')
   const text = comment_text_clean(words)
 
   if (text === '') return null

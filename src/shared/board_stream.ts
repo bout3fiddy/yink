@@ -116,6 +116,7 @@ export function stream_observe(
     next.entries.every((entry, i) => i === 0 || entry.seq > next.entries[i - 1]!.seq),
     'ordered',
   )
+  assert((next.entries.at(-1)?.seq ?? 0) < next.next_seq, 'the next number is not yet used')
   return next
 }
 
@@ -126,6 +127,10 @@ export function stream_board_forget(state: StreamState, board: string): StreamSt
 
   const { [board]: _, ...noted } = state.noted
   assert(noted[board] === undefined, 'the board is forgotten')
+  assert(
+    Object.keys(noted).length === Object.keys(state.noted).length - 1,
+    'the other boards stay noted',
+  )
   return { ...state, noted }
 }
 
@@ -148,6 +153,7 @@ export function stream_after(
   assert(Number.isSafeInteger(count) && count > 0, 'a read asks for some')
   assert(board === undefined || board_id_pattern.test(board), 'a board filter names a board')
   const oldest = state.entries[0]?.seq ?? state.next_seq
+  assert(oldest <= state.next_seq, 'the oldest entry kept is not past the newest')
   const entries = state.entries
     .filter((entry) => entry.seq > cursor && (board === undefined || entry.board === board))
     .slice(0, count)

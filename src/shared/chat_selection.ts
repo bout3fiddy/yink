@@ -96,6 +96,7 @@ export function selection_delivery_valid(
 
   try {
     const records = selection_read(selection.ids, () => shapes[index++])
+    assert(typeof records === 'string' || index === shapes.length, 'a selection is read whole')
     return typeof records !== 'string' && document_hash(records) === selection.hash
   } catch (error) {
 

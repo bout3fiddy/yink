@@ -127,6 +127,7 @@ export const page_guard_headers = {
 export function pair_page(spent: boolean): Response {
   assert(typeof spent === 'boolean', 'a code was spent or there was none')
   assert(!cookie_restore.includes('</script'), 'the script cannot end its own element')
+  assert(!kept_forget.includes('</script'), 'nor can the script before it')
   const words = spent
     ? 'That code was used up or is too old. Show the code on your computer again, ' +
       'and scan it once more.'

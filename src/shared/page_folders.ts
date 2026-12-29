@@ -183,6 +183,7 @@ export function page_meta_filed(
   if (filing.folder === null) delete next[page_folder_key]
   else next[page_folder_key] = filing.folder
 
+  assert((page_folder_key in next) === (filing.folder !== null), 'the top names no folder')
   return next
 }
 

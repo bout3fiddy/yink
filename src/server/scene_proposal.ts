@@ -155,7 +155,9 @@ export function scene_parse(input: unknown): SceneParsed {
   if (reader.problem !== null) return { ok: false, ...reader.problem }
 
   assert(elements.length <= proposal_shapes_count_max, 'a valid scene is bounded')
+  assert(format === scene_format, 'a valid scene is of the format read here')
   assert(board_id_pattern.test(session), 'a valid scene names its board')
+  assert(document_hash_pattern.test(header.snapshot), 'a valid scene names its snapshot')
   return { ok: true, proposal: { ...header, session, basis, controls, elements } }
 }
 
@@ -327,6 +329,7 @@ function text_read(reader: JsonReader, source: Json, path: string, common: Commo
   const align = reader.choice(source, 'align', path, scene_text_aligns, false)
   assert(w === null || w >= 1, 'a read width is positive')
   assert(text.length <= proposal_text_length_max, 'read text is bounded')
+  assert(text.trim().length > 0 || reader.problem !== null, 'empty text was refused')
   return { type: 'text', ...common, x, y, text, w, color, size, font, align }
 }
 
@@ -350,6 +353,8 @@ function geo_read(reader: JsonReader, source: Json, path: string, common: Common
   const align = reader.choice(source, 'align', path, scene_label_aligns, false)
   const vertical_align = reader.choice(source, 'vertical_align', path, scene_label_aligns, false)
   assert(w >= 1 && h >= 1, 'a read shape has an area')
+  const extent_max = proposal_extent_units_max
+  assert(w <= extent_max && h <= extent_max, 'a read shape is bounded')
   assert(scene_geos.includes(geo), 'a read geometry is one tldraw draws')
   const style = { color, label_color, fill, dash, size, font, align, vertical_align }
   return { type: 'geo', ...common, geo, x, y, w, h, text, ...style }
@@ -388,6 +393,7 @@ function path_read(reader: JsonReader, source: Json, path: string, common: Commo
   const size = reader.choice(source, 'size', path, scene_sizes, false)
   assert(points.length <= count_max, 'a path is bounded')
   assert(points.length !== 1, 'a read path joins points, or was refused')
+  assert(points.length > 0 || reader.problem !== null, 'a path without points was refused')
   return { type: 'path', ...common, points, curved, color, dash, size }
 }
 
@@ -399,6 +405,7 @@ function stroke_read(reader: JsonReader, source: Json, path: string, common: Com
   const dash = reader.choice(source, 'dash', path, scene_dashes, false)
   const size = reader.choice(source, 'size', path, scene_sizes, false)
   assert(points.length <= ink_points_count_max, 'a stroke is bounded')
+  assert(points.length > 0 || reader.problem !== null, 'a stroke without points was refused')
   assert(scene_fills.includes(fill), 'a read fill is one tldraw draws')
   return { type: 'stroke', ...common, points, closed, color, fill, dash, size }
 }
@@ -415,6 +422,8 @@ function end_read(reader: JsonReader, source: Json, key: 'from' | 'to', path: st
     }
 
     const anchor = anchored ? pair_read(reader, anchor_value, `${path}.${key}_anchor`, 0, 1) : null
+    assert(anchor === null || (anchor.x >= 0 && anchor.x <= 1), 'an anchor is within the width')
+    assert(anchor === null || (anchor.y >= 0 && anchor.y <= 1), 'an anchor is within the height')
     return { kind: 'element', id: value, anchor }
   }
 
@@ -453,6 +462,7 @@ function arrow_read(reader: JsonReader, source: Json, path: string, common: Comm
   const arrowhead_end = reader.choice(heads, 'arrowhead_end', path, scene_arrowheads, false)
   assert(scene_routes.includes(route), 'a route is known')
   assert(Math.abs(bend) <= bend_max, 'a read bend is bounded')
+  assert(route === 'arc' || bend === 0 || reader.problem !== null, 'only an arc bends')
   const style = { color, label_color, dash, size, font, route, bend }
   return { type: 'arrow', ...common, from, to, text, ...style, arrowhead_start, arrowhead_end }
 }
@@ -489,6 +499,7 @@ function sketch_read(
   const position = placed && placed_down ? position_read(reader, source, path) : null
   const base = { type: 'sketch' as const, ...common, strokes }
   assert(strokes.length <= scene_stroke_ids_count_max, 'stroke ids are bounded')
+  assert(strokes.length > 0 || reader.problem !== null, 'a sketch of no strokes was refused')
   assert(position === null || (placed && placed_down), 'a read position was given whole')
 
   if (mode === 'named') {
@@ -522,6 +533,10 @@ function sketch_held_read(
 
   const ink = ink_strokes_read(reader, source.ink, `${path}.ink`, base.strokes.length)
   assert(ink.length <= base.strokes.length, 'at most one held stroke for each id')
+  assert(
+    ink.length === base.strokes.length || reader.problem !== null,
+    'every id has its held stroke, or was refused',
+  )
   assert(w >= 1 && h >= 1, 'a held box has an area')
   const { x, y } = position ?? { x: 0, y: 0 }
   return { ...base, x, y, w, h, source_hash, ink }
@@ -541,6 +556,7 @@ function elements_check(reader: JsonReader, elements: readonly SceneElement[]): 
   nesting_check(reader, elements, by_id)
   arrows_check(reader, elements, by_id)
   totals_check(reader, elements)
+  assert(by_id.size === elements.length || reader.problem !== null, 'accepted ids are unique')
   assert(by_id.size <= elements.length, 'ids are a subset of the elements')
 }
 
@@ -574,6 +590,8 @@ function nesting_check(
       parent = group.parent
       depth += 1
     }
+
+    assert(depth <= scene_depth_max + 1, 'the walk stops one group past the limit')
 
     if (depth > scene_depth_max) {
       const message = `Groups nest at most ${scene_depth_max} deep and never hold themselves.`
@@ -705,6 +723,10 @@ function element_write(element: SceneElement, with_ink: boolean): Json {
 
   assert(written.type === element.type && written.id === element.id, 'the element is written')
   assert(element.on_tap !== null || written.on_tap === undefined, 'no tap is written as none')
+  assert(
+    element.visible_when.length > 0 || written.visible_when === undefined,
+    'no condition is written as none',
+  )
   return written
 }
 

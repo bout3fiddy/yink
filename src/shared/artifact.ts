@@ -12,6 +12,7 @@ export function artifact_name(value: unknown, hash: string, extension: string): 
   const raw = typeof value === 'string' ? value.split(/[\\/]/).pop()! : ''
   const clean = raw.replace(/\.[^.]*$/, '').replace(/[^\p{L}\p{M}\p{N} _()-]/gu, '_')
   const stem = [...clean.trim()].slice(0, 60).join('') || 'Yink-' + hash.slice(0, 10)
+  assert(!/[./\\]/.test(stem), 'a stem has no path and no extension of its own')
   return stem + '.' + extension
 }
 

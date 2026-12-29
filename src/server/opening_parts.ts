@@ -66,6 +66,7 @@ function lead_of(lead: Map<string, string>, id: string): string {
     walk = next
   }
 
+  assert(lead.get(id) === at, 'a walked path is shortened to its end')
   return at
 }
 
@@ -95,6 +96,7 @@ function edges(shapes: readonly Shape[]): string[] {
   }
 
   assert(top.size === bottom.size, 'every parent has a top and a bottom')
+  assert(top.size <= shapes.length, 'a parent is counted only for a shape it holds')
   return [...top.values(), ...bottom.values()].map((shape) => shape.id)
 }
 
@@ -207,6 +209,8 @@ export function opening_split(diff: OpenDiff, kept?: string): OpeningSplit | nul
       records = 0
     }
   }
+
+  assert(records < batch_records, 'a full batch was cut as it filled')
 
   if (records > 0) rest.push(batch)
 

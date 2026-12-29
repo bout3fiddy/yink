@@ -46,6 +46,7 @@ export function profile_name_write(
   const clearing = raw === null || (typeof raw === 'string' && raw.trim() === '')
   const name = clearing ? '' : person_name_clean(raw)
   if (name === null) return null
+  assert(clearing === (name === ''), 'a name is empty only when it is cleared')
   const file = typeof store === 'string' ? HomeFile.open(store, { home }) : store
   try {
     if (!file) mirror_write(home, 'profile.json', profile_bytes(name))

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { crc32, inflateSync } from 'node:zlib'
 import { assert } from '../shared/assert'
 import {
+  base64_length,
   crop_base64_max,
   crop_bytes_max,
   crop_draft_valid,
@@ -84,6 +85,7 @@ export function crop_decode(value: unknown, session: string) {
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const ref: CropRef = { session, width, height, bytes: bytes.length, sha256 }
   assert(ref.bytes <= crop_bytes_max, 'only a bounded payload follows a crop reference')
+  assert(value.png.length === base64_length(ref.bytes), 'its bytes tell the room a picture takes')
   return { ref, png: value.png }
 }
 
@@ -103,6 +105,7 @@ export function voice_decode(value: unknown, session: string) {
   const drawn = { ...(peaks && { peaks }), ...(early && { early }), ...(raw && { raw }) }
   const ref: VoiceRef = { session, type, seconds, ...drawn, bytes: bytes.length, sha256 }
   assert(voice_ref_valid(ref, session), 'only a bounded recording follows its reference')
+  assert(value.audio.length === base64_length(ref.bytes), 'its bytes tell the room it takes')
   return { ref, png: value.audio }
 }
 
@@ -201,6 +204,7 @@ export function crop_images_read(value: unknown, events: BoardEvent[]): CropImag
   }
 
   assert(images.size <= events.length * (1 + pictures_count_max), 'only an event owns pixels')
+  assert(crop_log_size(images) <= total, 'every kept picture was counted')
   return images
 }
 

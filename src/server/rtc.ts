@@ -205,6 +205,7 @@ export class RustPeer implements Peer {
       const size = this.bytes.readUInt32BE(1)
       const type = this.bytes[0]!
       if (!allowed(type, size, this.whole_frames, true)) return this.failed()
+      assert(size <= whole_bytes_max, 'a frame waited for has a bounded length')
       if (this.bytes.length < size + 5) return
       const payload = this.bytes.subarray(5, 5 + size)
       this.bytes = this.bytes.subarray(5 + size)
@@ -232,6 +233,7 @@ export class RustPeer implements Peer {
       return true
     }
     if (meeting.phase !== 'answered' || type < 1 || type > 6) return false
+    assert((type <= 2) === (payload.length > 0), 'only a message carries bytes')
     const id = type % 2 === 1 ? 1 : 2
     const lane = this.lanes.get(id)
     if (type === 3 || type === 4) {

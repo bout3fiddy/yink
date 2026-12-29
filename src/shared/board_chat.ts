@@ -308,6 +308,7 @@ export function asked_item(
   }
   assert(asked_item_valid(item), 'the board serves only what a reader accepts')
   assert(item.reply === null || terminal, 'an answer is shown only once it is given')
+  assert((item.from === undefined) === (item.by_chat !== undefined), 'a chat is of this board')
   return item
 }
 
@@ -432,4 +433,5 @@ export function chat_item_valid(value: unknown): value is ChatItem {
 }
 
 assert(count_valid(1)(1) && !count_valid(1)(0), 'an answer is counted from one')
+assert(count_valid(0)(count_max - 1) && !count_valid(0)(count_max), 'a count has an end')
 assert(!chat_item_valid(null), 'nothing is not a message')

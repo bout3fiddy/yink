@@ -81,6 +81,7 @@ export function edit_filled(
   defaults: EditDefaults | null,
 ): EditFilled {
   assert(request.adds.length <= scene_operations_max, 'adds are bounded')
+  assert(request.updates.length <= scene_operations_max, 'updates are bounded')
 
   const unplaced = ({ typeName, index, parentId }: SceneRecord) =>
     (typeName === 'shape' && (index === undefined || parentId === undefined)) ||
@@ -197,6 +198,8 @@ function page_placed(
 
   if (typeof index === 'string' && (top === null || index > top)) room.tops.set(pages_top, index)
 
+  const highest = room.tops.get(pages_top)
+  assert(typeof index !== 'string' || highest! >= index, 'the top is at or above each page')
   return { ...record, ...(index !== undefined && { index }) }
 }
 

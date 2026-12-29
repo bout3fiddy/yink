@@ -158,6 +158,7 @@ export function view_state_read(controls: readonly SceneControl[], value: unknow
       return { ok: false, path: `state.${key}`, message: `Expected one of: ${values}.` }
     }
 
+    assert(Object.hasOwn(state, key), 'a known control has a value at rest')
     state[key] = chosen
   }
 

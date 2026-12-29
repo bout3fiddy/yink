@@ -46,6 +46,7 @@ export function found_read(candidate: string): Found | null {
 
   const address = words[4]!
   const type = words[at + 1]!
+  assert(address !== '' && type !== '', 'a candidate read has an address and a type')
   const kind = type === 'host' ? 'host' : type === 'srflx' || type === 'prflx' ? 'outside' : 'other'
   // A name stands for an address the browser keeps to itself: of which family is not said.
   const v6 = address.includes(':')

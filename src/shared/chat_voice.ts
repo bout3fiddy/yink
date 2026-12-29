@@ -82,6 +82,7 @@ export function voice_peaks(levels: readonly number[]): number[] {
   const peaks = Array.from({ length: count }, (_, index) => {
     const from = Math.floor((index * levels.length) / count)
     const to = Math.max(from + 1, Math.floor(((index + 1) * levels.length) / count))
+    assert(from < to && to <= levels.length, 'each step hears a stretch of the recording')
     const loudest = Math.max(...levels.slice(from, to))
     return Math.round(Math.min(1, Math.max(0, loudest)) * voice_peak_max)
   })

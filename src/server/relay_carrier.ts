@@ -349,6 +349,9 @@ export function headers_local(
   }
   if (length !== null) kept.push([relay_length_header, String(length)])
   assert(kept.every(([name]) => name !== 'content-length'), 'the length goes by its own name')
+  assert(kept.length <= headers.length + 1, 'only the length is added')
+  const own = kept.filter(([name]) => name.startsWith('x-relay-'))
+  assert(own.length === (length === null ? 0 : 1), "no relay name but this side's length passes")
   return kept
 }
 

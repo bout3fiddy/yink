@@ -85,6 +85,7 @@ function listing(
   }
   assert(listed.name !== '' && listed.name.length <= thinker_name_max, 'a model is named briefly')
   assert(listed.about.length <= thinker_about_max, 'what a model is for is said briefly')
+  assert(efforts.length <= effort_order.length, 'each level a model offers is named once')
   return listed
 }
 
@@ -105,6 +106,7 @@ export function claude_listed(models: unknown): Listed | null {
   const usual = named.find((entry) => entry.resolvedModel === usual_model)?.value
   const said = listed_with(listed, usual)
   assert(said === null || said.usual !== 'default', "Claude Code's alias is no model of its own")
+  assert(said !== null || listed.every((model) => model.apart), 'no offer means none is offered')
   return said
 }
 
@@ -126,6 +128,7 @@ export function codex_listed(list: unknown, configured: unknown) {
   const own = listed.some((model) => model.id === configured) ? configured : undefined
   const said = listed_with(listed, own ?? entries.find((entry) => entry.isDefault === true)?.model)
   assert(said === null || own === undefined || said.usual === own, 'Codex uses what it is set to')
+  assert(said !== null || own === undefined, 'a model set and listed is an offer')
   return said
 }
 
@@ -198,6 +201,7 @@ function picker_models(listed: Listed, shown: Listing[], chosen: string, thinkin
     })
   }
   assert(models.length <= shown.length, 'grouping adds no models')
+  assert(seen.size <= models.length, 'each family seen is offered')
   return models
 }
 

@@ -125,6 +125,7 @@ export class VoiceKeep {
         const again = this.seen.get(key)!
         this.seen.delete(key)
         this.queued_bytes -= bytes
+        assert(this.queued_bytes >= 0, 'only what was queued is given back')
         for (let i = 0; failed && i < again; i += 1) this.keep(note)
       })
     assert(this.queued_bytes <= voice_queued_bytes_max, 'the queue is bounded')
@@ -384,6 +385,7 @@ async function reconcile_voice_days(
       additions.push({ day: d, line, charged, sha256, shown, created: false })
     }
   }
+  assert(additions.length <= seen.size, 'a sound is added once')
   await voice_additions_commit(index, blobs_dir, has_table, cutoff, pruned, additions)
   if (pruned.size > 0) blob_sweep_all(index, blobs_dir)
   assert(Boolean(index.prepare(has_notes).get()), 'reconciled notes table exists')
@@ -399,6 +401,7 @@ async function voice_additions_commit(
 ): Promise<void> {
   assert(path.isAbsolute(blobs_dir), 'committed additions target an absolute blobs dir')
   assert(additions.every((item) => blob_sha_pattern.test(item.sha256)), 'additions name sha256s')
+  assert(has_table || pruned.size === 0, 'only rows that were there can have lost their day')
   const held: string[] = []
   let committed = false
   try {
@@ -412,6 +415,7 @@ async function voice_additions_commit(
       }
       directory_sync(blobs_dir)
     }
+    assert(held.length === additions.length, 'each sound is held until its row is in')
     if (!has_table || pruned.size > 0 || additions.length > 0) {
       sqlite_write(index, () => {
         if (!has_table) index.exec(schema)
@@ -481,6 +485,7 @@ export async function voice_prune(
   const cutoff = days_before(today, voice_days_kept - 1)
   // Today is counted as full, as it may yet be: what it holds already is part of that.
   const today_bytes = sizes.pop()!
+  assert(sizes.length === days.length, 'each day before today was measured')
   let kept_bytes = sizes.reduce((a, b) => a + b, Math.max(today_bytes, voice_day_bytes_max))
   const kept = new Set(days)
   let gone = 0
@@ -498,6 +503,7 @@ export async function voice_prune(
   const first = days[gone] ?? today
   assert(days.every((day) => day < today), 'today is never pruned')
   assert(first <= today, "today's rows stay")
+  assert(kept_bytes >= voice_day_bytes_max, 'today stays counted as full')
   voice_indexes_prune(directory, blob_root, today, kept, open_index)
 }
 
@@ -510,6 +516,7 @@ function voice_indexes_prune(
 ): void {
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
   const legacy_db = blob_root === undefined ? null : path.join(directory, 'notes.sqlite')
+  assert(!kept.has(today), 'only days before today are kept or dropped')
   const legacy_blobs = path.join(directory, blob_directory)
   const same_blobs = path.resolve(blobs_dir) === path.resolve(legacy_blobs)
   let index: Sqlite | null = null

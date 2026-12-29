@@ -160,6 +160,9 @@ export function header_read(reader: JsonReader, root: Json, path: string): Heade
   assert(summary.length <= proposal_summary_length_max, 'a summary is bounded')
   const session = header_session_read(reader, root, path)
   const title = header_title_read(reader, root, path)
+  const refused = reader.problem !== null
+  assert(refused || document_hash_pattern.test(snapshot), 'a header taken names its snapshot')
+  assert(refused || Number.isInteger(base_revision), 'a header taken has a whole revision')
   return { snapshot, base_revision, agent, summary, session, title }
 }
 
@@ -175,6 +178,7 @@ function header_session_read(reader: JsonReader, root: Json, path: string): stri
   }
 
   assert(session.length > 0, 'a read session is not empty')
+  assert(session === root.session, 'a session is read as it was sent')
   return session
 }
 
@@ -190,5 +194,6 @@ function header_title_read(reader: JsonReader, root: Json, path: string): string
   }
 
   assert(title.length <= board_title_length_max, 'a read title is bounded')
+  assert(!title.includes('\n'), 'a read title is one line')
   return title
 }

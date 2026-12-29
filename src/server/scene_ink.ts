@@ -65,7 +65,9 @@ function probe_record(stroke: InkStroke): TLRecord {
   const placed = { id: 'probe', index: 'a0', parent_id: cleaned_page_id, x: 0, y: 0 }
   const meta = { sketch_stroke: 'shape:probe', sketch_hash: '0'.repeat(16) }
   assert(document_hash_pattern.test(meta.sketch_hash), 'a probe has a well-formed source')
-  return ink_record(stroke, 0, placed, meta)
+  const record = ink_record(stroke, 0, placed, meta)
+  assert(record.typeName === 'shape', 'a probe is judged as a shape')
+  return record
 }
 
 export function ink_points_count(elements: readonly SceneElement[]): number {

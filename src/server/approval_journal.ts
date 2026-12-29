@@ -166,6 +166,8 @@ function events_read_rows(db: Sqlite, limit: number, size_start: number) {
     events.push(JSON.parse(entry) as JournalEvent)
   }
   assert(events.length <= events_count_max, 'read events fit the journal bound')
+  assert(size >= size_start, 'reading rows only uses up the budget')
+  assert(size <= limit, 'read events fit the byte budget')
   return { events, size }
 }
 
@@ -203,6 +205,9 @@ export function journal_board_read(db: Sqlite, limit: number): Uint8Array {
     if (size > limit) throw Error('Oversized journal.')
     messages.push(JSON.parse(entry) as JournalMessage)
   }
+
+  assert(crops.size <= crop_entries_max, 'read crops fit the journal bound')
+  assert(messages.length <= agent_messages_max, 'read messages fit the journal bound')
 
   const chat_retired = row.chat_retired as number | null
   if ((messages.length > 0) !== (chat_retired !== null)) {
@@ -298,6 +303,7 @@ function ordered_rows_sync(
     }
   }
 
+  assert(!preserved || positions.length === items.length, 'every row kept in place has a position')
   const add = db.prepare(`INSERT INTO ${table} VALUES(?, ?, ?)`)
   const edit = db.prepare(`UPDATE ${table} SET position = ?, ${value} = ? WHERE ${key} = ?`)
   for (const [index, [id, body]] of items.entries()) {

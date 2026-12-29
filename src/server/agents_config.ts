@@ -97,7 +97,9 @@ export function agents_read(file = agents_config_path()): AgentConfig[] | { erro
     return { error: `Cannot read ${file}.` }
   }
 
-  return agents_parse(text)
+  const agents = agents_parse(text)
+  assert(!Array.isArray(agents) || agents.length <= agents_max, 'the agents read are few')
+  return agents
 }
 
 // The first of an agent's models that is not the name of one, said as the file's error.
@@ -177,6 +179,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
     'every agent has a command',
   )
   assert(new Set(agents.map((a) => a.name)).size === agents.length, 'each name is one agent')
+  assert(agents.length === Object.keys(parsed).length, 'every table is read as an agent')
   return agents
 }
 
@@ -399,6 +402,10 @@ export function codex_drawer_thread(
   assert(agent.drawer !== undefined, 'only an agent with a drawer starts one')
   assert(path.isAbsolute(cwd), 'the drawer works in a definite folder')
   const asking = codex_asking[agent.permissions]
+  assert(
+    (asking.approval === 'never') === (agent.permissions === 'never-ask'),
+    'it skips asking only when told to',
+  )
   return { cwd, instructions, ...asking, model: agent.drawer, effort: 'low', ephemeral: true }
 }
 
