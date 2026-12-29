@@ -94,3 +94,35 @@ test('a key ends the day after the day it names, unless it is perpetual', () => 
     expect(license_end_ms(odd)).toBeNull()
   }
 })
+
+// The key file is read through an O_NOFOLLOW descriptor: a link, a second name or a pipe put in
+// its place must never be read as the person's key, and an ordinary file is read as before.
+test('a linked or piped key file is not read, an ordinary one is', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'license-links-'))
+  const outside = path.join(root, 'outside-key.txt')
+  const key = 'tldraw-2026-12-01/WyJhYmMiXQ.sig+/='
+  const file = path.join(root, license_file)
+
+  try {
+    fs.writeFileSync(outside, key)
+
+    fs.symlinkSync(outside, file)
+    expect(license_read(root, {})).toBe(license_ours)
+    fs.unlinkSync(file)
+
+    fs.linkSync(outside, file)
+    expect(license_read(root, {})).toBe(license_ours)
+    fs.unlinkSync(file)
+
+    expect(license_read(root, {})).toBe(license_ours)
+
+    fs.writeFileSync(file, ` ${key}\n`)
+    expect(license_read(root, {})).toBe(key)
+
+    fs.unlinkSync(file)
+    fs.writeFileSync(file, 'x'.repeat(4097))
+    expect(license_read(root, {})).toBe(license_ours)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

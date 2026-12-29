@@ -861,6 +861,33 @@ function key_read(file: string): Uint8Array | null {
   }
 }
 
+// Opens a small private file for reading through an O_NOFOLLOW, O_NONBLOCK descriptor, never by
+// path, so a link or a pipe at the name cannot be followed; null when it cannot be opened.
+export function file_open_private(file: string): number | null {
+  assert(path.isAbsolute(file), 'the private file is named in full')
+  try {
+    return fs.openSync(
+      file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+    )
+  } catch {
+    return null
+  }
+}
+
+// Reads at most bytes_max bytes from an open descriptor, so a file that grew since it was checked
+// cannot overflow the bound.
+export function file_text_read(descriptor: number, bytes_max: number): string {
+  assert(bytes_max > 0, 'the byte bound is positive')
+  const buffer = Buffer.alloc(bytes_max)
+  let size = 0
+  while (size < buffer.length) {
+    const read = fs.readSync(descriptor, buffer, size, buffer.length - size, null)
+    if (read <= 0) break
+    size += read
+  }
+  return buffer.subarray(0, size).toString('utf8')
+}
+
 // Without this, the rename itself may not survive a power cut.
 export function directory_sync(directory: string): void {
   assert(fs.statSync(directory).isDirectory(), 'the data directory is a directory')

@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { file_open_private, file_text_read } from './storage'
 import { license_ours, license_valid } from '../shared/canvas_license_key'
 
 export { license_bind, license_ours, license_valid } from '../shared/canvas_license_key'
@@ -48,19 +49,22 @@ export function license_read(directory: string, env = process.env): string {
   return license_valid(key) ? key : license_ours
 }
 
-// The key kept beside the boards, or nothing when there is none or it is far too long for one.
+// The key kept beside the boards, or nothing when there is none, it is not an ordinary file of
+// its own with a single name, or it is far too long for one. The descriptor is checked after it
+// is opened, so a link or a pipe put at the name is never read.
 function license_kept(directory: string): string {
   assert(license_bytes_max < 65536, 'a key fits the entry page')
-  const file = path.join(directory, license_file)
+  const descriptor = file_open_private(path.join(directory, license_file))
+  if (descriptor === null) return ''
 
   try {
-    if (fs.statSync(file).size > license_bytes_max) return ''
-
-    return license_clean(fs.readFileSync(file, 'utf8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-
-    return ''
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > license_bytes_max) return ''
+    if (uid !== undefined && stat.uid !== uid) return ''
+    return license_clean(file_text_read(descriptor, license_bytes_max))
+  } finally {
+    fs.closeSync(descriptor)
   }
 }
 
