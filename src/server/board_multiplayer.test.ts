@@ -238,20 +238,6 @@ test('a saved board repairs refused marks in chat and draft text', () => {
           author_name: 'Owner', text: flags, created_at_ms: 6,
         },
       },
-      {
-        order: 3,
-        message: {
-          id: 'message-3', author_kind: 'guest', author_id: 'guest-1',
-          author_name: 'Sam', text: 'One\u200FTwo\u200EThree', created_at_ms: 7,
-        },
-      },
-      {
-        order: 4,
-        message: {
-          id: 'message-4', author_kind: 'guest', author_id: 'guest-1',
-          author_name: 'Sam', text: 'שלום\u200Eעולם\u200F', created_at_ms: 8,
-        },
-      },
     ],
     drafts: [
       draft('draft-agent', { agent: 'Bir\u200fch' }),
@@ -287,10 +273,31 @@ test('a saved board repairs refused marks in chat and draft text', () => {
   expect(drafts.find((one: { id: string }) => one.id === 'draft-extracted').extracted_texts)
     .toEqual(['line', 'ok'])
   const messages = loaded.list_messages()
-  expect(messages.map((one: { text: string }) => one.text)).toEqual([
-    'HelloSam', flags, 'OneTwoThree', 'שלום\u200Eעולם\u200F',
-  ])
+  expect(messages.map((one: { text: string }) => one.text)).toEqual(['HelloSam', flags])
   expect(messages[0]?.author_name).toBe('Sam')
+})
+
+test('a saved board keeps a guest\'s direction marks only in right-to-left chat', () => {
+  const { SimulatedDisk } = require('../simulation/simulated_disk')
+  const { envelope_encode } = require('./storage')
+  const { BoardMultiplayer } = require('./board_multiplayer')
+  const disk = new SimulatedDisk()
+  const rtl = 'שלום\u200Eעולם\u200F'
+  const messages = ['One\u200FTwo\u200EThree', rtl].map((text, at) => ({
+    order: at + 1,
+    message: {
+      id: `message-${at + 1}`, author_kind: 'guest', author_id: 'guest-1',
+      author_name: 'Sam', text, created_at_ms: at + 1,
+    },
+  }))
+  const payload = new TextEncoder().encode(JSON.stringify({ changes: 1, messages, drafts: [] }))
+  disk.write_atomic(
+    'multiplayer.state',
+    envelope_encode({ kind: 'multiplayer', label: '-', payload }),
+  )
+  const loaded = new BoardMultiplayer(new VirtualTime(), disk)
+  expect(loaded.list_messages().map((one: { text: string }) => one.text))
+    .toEqual(['OneTwoThree', rtl])
 })
 
 test('a saved board with blank-only chat or draft text still opens', () => {
