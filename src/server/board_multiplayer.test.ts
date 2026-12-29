@@ -410,3 +410,22 @@ test('a retried guest ask is stored once under its request key', () => {
   expect(thrown).toBe(true)
   expect(typeof failing.draft_create({ ...ask, request_id: key })).toBe('object')
 })
+
+test('a saved chat post survives the next post after an unconfirmed write', () => {
+  const { SimulatedDisk } = require('../simulation/simulated_disk')
+  const { BoardMultiplayer } = require('./board_multiplayer')
+  const { StorageError } = require('./storage')
+  const disk = new SimulatedDisk()
+  const time = new VirtualTime()
+  const chat = new BoardMultiplayer(time, disk)
+  expect(chat.post_message('owner', null, 'Owner', 'first')).not.toBeNull()
+  disk.on_write = (name: string) => {
+    if (name === 'multiplayer.state') throw new StorageError('directory sync failed')
+  }
+  expect(() => chat.post_message('owner', null, 'Owner', 'second')).toThrow(StorageError)
+  disk.on_write = undefined
+  expect(chat.post_message('owner', null, 'Owner', 'third')).not.toBeNull()
+  expect(chat.list_messages().map((one: { text: string }) => one.text)).toEqual([
+    'first', 'second', 'third',
+  ])
+})

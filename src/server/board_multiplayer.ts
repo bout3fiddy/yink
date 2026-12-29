@@ -303,11 +303,20 @@ function shape_sanitized(record: DocumentRecord): DocumentRecord {
   return copy
 }
 
+function draft_input_valid(input: DraftCreateInput): boolean {
+  assert(typeof input.guest_id === 'string', 'a draft names its guest')
+  if (!plain_words_valid(input.text)) return false
+  if (input.agent !== null &&
+      (!member_label_valid(input.agent) || !plain_words_valid(input.agent))) return false
+  return input.shapes.length <= guest_draft_shapes_max
+}
+
 export class BoardMultiplayer {
   private messages: MessageEntry[] = []
   private drafts: FrozenDraft[] = []
   private spent_asks: readonly SpentAsk[] = []
   private changes_count = 0
+  private stale = false
   private readonly order_epoch: string
 
   constructor(private readonly time: Time = time_real, private readonly disk?: Disk) {
@@ -323,7 +332,32 @@ export class BoardMultiplayer {
   }
 
   get changes(): number {
+    this.ready()
     return this.changes_count
+  }
+
+  private ready(): void {
+    assert(typeof this.stale === 'boolean', 'a stored board is fresh or stale')
+    if (this.stale) this.reload()
+  }
+
+  private reload(): void {
+    assert(this.disk !== undefined, 'only a stored board reloads from disk')
+    const saved = state_file_read(this.disk, multiplayer_state)
+    this.stale = false
+    if (saved === null) {
+      this.messages = []
+      this.drafts = []
+      this.spent_asks = []
+      this.changes_count = 0
+      return
+    }
+    const current = saved.order_epoch === this.order_epoch
+    this.messages = saved.messages.map((entry) => (current ? { ...entry } : { ...entry, order: 0 }))
+    this.drafts = saved.drafts.map((draft) => ({ ...draft }))
+    this.spent_asks = saved.spent_asks ?? []
+    this.changes_count = saved.changes
+    assert(this.messages.length <= guest_chat_messages_max, 'reloaded chat is bounded')
   }
 
   private orders_rebased(current: boolean): void {
@@ -346,9 +380,15 @@ export class BoardMultiplayer {
     assert(changes >= this.changes_count, 'changes never go back')
     if (this.disk !== undefined) {
       const kept = drafts.filter((draft) => draft.state !== 'accepted')
-      state_file_write(this.disk, multiplayer_state, {
-        messages, drafts: kept, changes, order_epoch: this.order_epoch, spent_asks: spent,
-      })
+      try {
+        state_file_write(this.disk, multiplayer_state, {
+          messages, drafts: kept, changes, order_epoch: this.order_epoch, spent_asks: spent,
+        })
+      } catch (error) {
+        this.stale = true
+        try { this.reload() } catch {}
+        throw error
+      }
     }
     this.messages = messages
     this.drafts = drafts
@@ -362,6 +402,7 @@ export class BoardMultiplayer {
     author_name: string,
     text: string,
   ): PeopleMessage | null {
+    this.ready()
     const now_ms = this.time.now_ms()
     assert(Number.isFinite(now_ms) && now_ms >= 0, 'message carries a timestamp')
     if (!people_words_valid(text, author_kind)) return null
@@ -396,6 +437,7 @@ export class BoardMultiplayer {
 
   // Admission and messages share one sequence, even when their dates are identical.
   list_messages(after_order = -1): PeopleMessage[] {
+    this.ready()
     assert(Number.isSafeInteger(after_order) && after_order >= -1, 'valid admission order')
     const shown = this.messages.filter((m) => m.order > after_order).map((m) => m.message)
     assert(shown.length <= guest_chat_messages_max, 'listed messages stay bounded')
@@ -407,15 +449,9 @@ export class BoardMultiplayer {
   draft_create(
     input: DraftCreateInput,
   ): FrozenDraft | 'invalid' | 'forbidden_shape' | 'full' | 'conflict' | 'spent' {
+    this.ready()
     assert(Number.isFinite(input.now_ms) && input.now_ms >= 0, 'draft has a timestamp')
-    if (!plain_words_valid(input.text)) return 'invalid'
-    if (
-      input.agent !== null &&
-      (!member_label_valid(input.agent) || !plain_words_valid(input.agent))
-    ) {
-      return 'invalid'
-    }
-    if (input.shapes.length > guest_draft_shapes_max) return 'invalid'
+    if (!draft_input_valid(input)) return 'invalid'
 
     const keyed = typeof input.request_id === 'string' ? input.request_id : null
     const held = keyed === null ? undefined : this.drafts.find((one) =>
@@ -476,6 +512,7 @@ export class BoardMultiplayer {
   }
 
   draft_cancel(draft_id: string, guest_id: string): boolean {
+    this.ready()
     assert(draft_id.length > 0 && guest_id.length > 0, 'cancel names draft and guest')
     const at = this.drafts.findIndex(
       (d) => d.id === draft_id && d.guest_id === guest_id && d.state === 'pending',
@@ -494,6 +531,7 @@ export class BoardMultiplayer {
     action: 'accept' | 'dismiss',
     edited_text?: unknown,
   ): DraftDecision {
+    this.ready()
     assert(action === 'accept' || action === 'dismiss', 'decision is accept or dismiss')
     const at = this.drafts.findIndex((d) => d.id === draft_id)
     if (at < 0) return { ok: false, code: 'missing' }
@@ -518,6 +556,7 @@ export class BoardMultiplayer {
   }
 
   draft_retired(draft_id: string): void {
+    this.ready()
     assert(draft_id.length > 0, 'a retired approval names its draft')
     const at = this.drafts.findIndex((draft) => draft.id === draft_id)
     if (at < 0) return
@@ -534,9 +573,10 @@ export class BoardMultiplayer {
   // Validation leaves the pending entry in place. Publish only after the
   // journal commits, so a failed enqueue needs no compensating mutation.
   draft_committed(draft_id: string): void {
+    this.ready()
     const at = this.drafts.findIndex((draft) => draft.id === draft_id)
     const draft = this.drafts[at]
-    assert(draft !== undefined, 'a synchronous approval keeps its draft')
+    if (draft === undefined) return
     assert(draft.state === 'pending', 'an approval commits once')
     const next = this.drafts.map((entry, index) =>
       index === at ? { ...draft, state: 'accepted' as const } : entry)
@@ -547,6 +587,7 @@ export class BoardMultiplayer {
   // failed write between the two reloads a settled draft as pending or dismissed. The journal
   // wins: wherever it already approved this draft, the draft settles as accepted here.
   draft_approved(draft_id: string): void {
+    this.ready()
     assert(draft_id.length > 0, 'an approved draft is named')
     const at = this.drafts.findIndex((draft) => draft.id === draft_id)
     const draft = this.drafts[at]
@@ -559,6 +600,7 @@ export class BoardMultiplayer {
   }
 
   list_drafts(guest_id: string | null = null): GuestDraftView[] {
+    this.ready()
     assert(guest_id === null || guest_id.length > 0, 'optional guest filter is non-empty')
     const matching =
       guest_id === null ? this.drafts : this.drafts.filter((d) => d.guest_id === guest_id)
