@@ -167,7 +167,8 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
     deduped?: boolean
     existing?: TodoItem[]
   }
-  if (answer.status !== 200 || (body.item === undefined && body.deduped !== true)) {
+  if (answer.status >= 500) return unconfirmed('yink todo-list --json')
+  if (answer.status !== 200) {
     return failure(
       body.error ?? 'suggest_refused',
       body.message ?? 'Could not suggest that to-do.',
@@ -175,6 +176,9 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
       1,
       body.existing !== undefined ? { existing: body.existing } : undefined,
     )
+  }
+  if (body.item === undefined && body.deduped !== true) {
+    return unconfirmed('yink todo-list --json')
   }
   if (body.item === undefined) {
     return success('todo_suggested', `Updated: ${title}`, '', { deduped: true })
@@ -236,11 +240,15 @@ export async function todo_add(options: Options): Promise<Outcome> {
     item?: TodoItem
     deduped?: boolean
   }
-  if (answer.status !== 200 || (body.item === undefined && body.deduped !== true)) {
+  if (answer.status >= 500) return unconfirmed('yink todo-list --json')
+  if (answer.status !== 200) {
     return failure(body.error ?? 'add_refused', body.message ?? 'Could not add that to-do.', {
       action: 'fix_usage',
       command: help_of(command),
     })
+  }
+  if (body.item === undefined && body.deduped !== true) {
+    return unconfirmed('yink todo-list --json')
   }
   if (body.item === undefined) {
     return success('todo_added', `Added: ${title}`, '', { deduped: true })
