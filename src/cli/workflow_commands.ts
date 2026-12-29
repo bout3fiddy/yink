@@ -276,9 +276,44 @@ async function post(options: Options, command: string, body: Record<string, unkn
 
   if (answer === null) return unconfirmed('yink workflow-list --json')
 
-  if (answer.status !== 200) return refused(answer, command, 'The board refused that.')
+  if (answer.status !== 200) {
+    const refusal_statuses = [400, 403, 404, 409, 411, 412, 413, 415, 429]
+    if (answer.status >= 500 || !refusal_statuses.includes(answer.status)) {
+      return unconfirmed('yink workflow-list --json')
+    }
+    return refused(answer, command, 'The board refused that.')
+  }
+
+  if (!write_confirmed(body, answer.body)) return unconfirmed('yink workflow-list --json')
 
   return answer.body
+}
+
+function write_confirmed(
+  request: Record<string, unknown>,
+  answer: Record<string, unknown>,
+): boolean {
+  const value = request.action === 'remove'
+    ? answer.state
+    : request.action === 'play' || request.action === 'stop'
+      ? answer.run
+      : answer.workflow
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  if (request.action === 'remove') return true
+
+  const result = value as Record<string, unknown>
+  if (typeof result.id !== 'string' || !workflow_id_pattern.test(result.id)) return false
+  if (request.action === 'stop') return result.id === request.run
+  if (request.action === 'play') return result.workflow === request.id
+  if (typeof result.name !== 'string') return false
+  if (request.action === 'change' && result.id !== request.id) return false
+  if (request.action !== 'done') return true
+  if (result.id !== request.id || result.schedule === null || typeof result.schedule !== 'object') {
+    return false
+  }
+  const done = (result.schedule as Record<string, unknown>).done
+  return done !== null && typeof done === 'object' &&
+    typeof (done as Record<string, unknown>).at_ms === 'number'
 }
 
 export async function workflow_add(options: Options): Promise<Outcome> {

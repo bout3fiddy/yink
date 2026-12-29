@@ -73,3 +73,74 @@ test('the list header names one workflow as one workflow and many as many', asyn
   expect(none.kind).toBe('success')
   if (none.kind === 'success') expect(none.human.split('\n')[0]).toBe('0 workflows:')
 })
+
+test('a write answer that does not show what was saved says to check what was kept', async () => {
+  const setup = (fail: 'cut' | 'storage' | 'generation') => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-write-'))
+    process.env.BOARD_DATA_DIR = directory
+    fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
+    const refusal = (status: number, code: string) => Response.json(
+      {
+        code,
+        message: status === 412 ? 'Reload the board or refresh its host binding.' : 'Broken.',
+      },
+      { status },
+    )
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url)
+        if (url.pathname === '/api/status') {
+          return Response.json({
+            app: 'tldraw-sync', pid: process.pid, protocol: 4, port: Number(url.port),
+            session: null, stage_connected: false,
+            draw_url: 'http://127.0.0.1/', stage_url: 'http://127.0.0.1/',
+          })
+        }
+        if (request.method === 'GET') {
+          return Response.json({ version: 0, cursor: 0, workflows: [workflow], runs: [] })
+        }
+        if (fail === 'generation') return refusal(412, 'generation_changed')
+        if (fail === 'storage') return refusal(503, 'storage_failure')
+        return new Response('{"work',
+          { status: 200, headers: { 'content-type': 'application/json' } })
+      },
+    })
+    cleanups.push(() => {
+      server.stop(true)
+      fs.rmSync(directory, { recursive: true, force: true })
+    })
+    fs.writeFileSync(path.join(directory, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: server.port }))
+  }
+  const { workflow_command } = await import('./workflow_commands')
+  const writes = [
+    ['workflow-add', { board: 'default', name: 'Tidy', recipe: 'Sort.' }],
+    ['workflow-change', { id: workflow.id, recipe: 'Sort.' }],
+    ['workflow-play', { id: workflow.id }],
+    ['workflow-stop', { run: workflow.id }],
+    ['workflow-done', { id: workflow.id, why: 'Finished.' }],
+    ['workflow-remove', { id: workflow.id }],
+  ] as const
+  const modes = [
+    ['cut', 'save_unconfirmed'],
+    ['storage', 'save_unconfirmed'],
+    ['generation', 'generation_changed'],
+  ] as const
+  for (const [fail, said] of modes) {
+    setup(fail)
+    for (const [command, options] of writes) {
+      let outcome = null
+      try {
+        outcome = await workflow_command(command, { binding: undefined, ...options } as Options)
+      } catch {
+        outcome = null
+      }
+      expect(outcome).toMatchObject({ kind: 'failure', code: said })
+      if (said === 'save_unconfirmed' && outcome?.kind === 'failure') {
+        expect(outcome.next_action).toMatchObject({ action: 'ask_human' })
+      }
+    }
+  }
+})
