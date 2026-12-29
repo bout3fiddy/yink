@@ -933,6 +933,15 @@ function sketch_route(request: Request, target: string | null, options: ServerOp
   })
 }
 
+const board_storage_error = (method: string) =>
+  json_error(
+    503,
+    'storage_failure',
+    method === 'GET'
+      ? 'Board operation failed. Check storage and retry.'
+      : 'Save unconfirmed. Check the board before trying again.',
+  )
+
 function board_route(
   request: Request,
   url: URL,
@@ -961,7 +970,7 @@ function board_route(
     return result.catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
 
-      return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')
+      return board_storage_error(request.method)
     })
   }
 

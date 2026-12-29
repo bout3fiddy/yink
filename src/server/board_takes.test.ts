@@ -522,3 +522,19 @@ test('an owner recording leaves a guest sound waiting to be heard', () => {
     'closed',
   ])
 })
+
+test('a take change after an unconfirmed write preserves the piece that landed', () => {
+  const { disk, open } = board()
+  const takes = open()
+  takes.hear_next()
+  expect(takes.piece(piece(1, 0))).toBe('kept')
+
+  disk.on_write = (name) => {
+    if (name === 'takes.state') throw new SimulatedCrash()
+  }
+  expect(() => takes.piece(piece(1, 1, { closed: true }))).toThrow(SimulatedCrash)
+  disk.on_write = undefined
+
+  expect(takes.stop(id(1), 2000)).toBe('kept')
+  expect(open().hear_next()?.pieces).toBe(2)
+})

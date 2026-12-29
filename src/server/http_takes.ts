@@ -4,7 +4,7 @@
 // with its binding, is handed sound to hear and says what it heard, and an agent reads a take
 // a person sent it. The board keeps the sound and the words and makes neither.
 
-import { assert } from '../shared/assert'
+import { AssertionError, assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import { record_plain } from '../shared/ink_points'
 import { shape_is_guest } from '../shared/multiplayer'
@@ -49,6 +49,16 @@ function refused(outcome: keyof typeof refusals): Response {
 
 const settled = (outcome: 'kept' | keyof typeof refusals) =>
   outcome === 'kept' ? json_no_store({ kept: true }) : refused(outcome)
+
+function take_write<T>(live: Board, write: () => T): T {
+  try {
+    return write()
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    live.takes_words_keep()
+    throw error
+  }
+}
 
 const guest_ended = () => json_error(401, 'guest_ended', 'Your guest session ended.')
 
@@ -121,7 +131,7 @@ export async function take_page_route(
   }
 
   if (piece) {
-    const outcome = live.takes.piece(body.value, guest_id)
+    const outcome = take_write(live, () => live.takes.piece(body.value, guest_id))
 
     // Placing a piece can trim the board's waiting sound and so settle a phrase's words, or
     // end a phrase: a message queued just before it can then be given the words said.
@@ -141,7 +151,7 @@ export async function take_page_route(
 
   if (discard !== undefined) return refused('invalid')
 
-  const stopped = live.takes.stop(take, length_ms as number, guest_id)
+  const stopped = take_write(live, () => live.takes.stop(take, length_ms as number, guest_id))
 
   // Stopping can settle the take's last phrases, so a message queued just before it can now
   // be given the words said.
@@ -224,7 +234,9 @@ export async function take_host_route(
 
   // A listener started before it said whether it heard the whole is taken at its count.
   const of_whole = whole ?? true
-  const outcome = live.takes.heard(take, phrase as number, pieces as number, words, of_whole)
+  const outcome = take_write(live, () =>
+    live.takes.heard(take, phrase as number, pieces as number, words, of_whole),
+  )
 
   if (outcome === 'kept') live.takes_words_keep()
 

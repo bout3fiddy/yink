@@ -93,6 +93,14 @@ const kept_bytes = (phrase: Kept) => phrase.audio.reduce((sum, piece) => sum + p
 const quiet = ({ type: _t, audio: _a, pieces: _p, bytes: _b, last: _l, deaf: _d, ...p }: Kept) =>
   p
 const take_json_bytes = (take: TakeKept) => JSON.stringify(take.phrases.map(quiet)).length
+const waiting_keys = (takes: readonly TakeKept[]) => {
+  assert(takes.every((take) => take_id_pattern.test(take.id)), 'waiting sound is of named takes')
+  return new Set(
+    takes.flatMap((take) =>
+      take.phrases.flatMap((phrase) => (phrase.audio.length > 0 ? [key(take.id, phrase.n)] : [])),
+    ),
+  )
+}
 
 // The take with this piece in its place, or why it has none. A piece begins the next phrase
 // or goes on with the one being said; the piece just kept, sent again, is kept already.
@@ -334,7 +342,21 @@ export class BoardTakes {
     if (this.takes === null) {
       const saved = takes_read(this.disk.read(file))
       this.takes = saved.takes
-      for (const id of saved.dropped) this.dropped.add(id)
+      this.dropped = new Set(saved.dropped)
+      const waiting = waiting_keys(saved.takes)
+
+      for (const name of this.delivered.keys()) {
+        if (!waiting.has(name)) this.delivered.delete(name)
+      }
+
+      for (const id of [...this.pieced_ms.keys()]) {
+        if (!saved.takes.some((take) => take.id === id)) this.pieced_ms.delete(id)
+      }
+
+      assert(
+        [...this.delivered.keys()].every((name) => waiting.has(name)),
+        'words so far are kept only for sound waiting to be heard',
+      )
     }
 
     assert(this.takes.length <= takes_kept_max, 'a board keeps a few takes')
@@ -353,15 +375,16 @@ export class BoardTakes {
     const saved = dropped.size === 0 ? { takes: next } : { takes: next, dropped: [...dropped] }
     const payload = new TextEncoder().encode(JSON.stringify(saved))
     assert(payload.length <= takes_file_bytes_max - 1024, 'the takes fit their file')
-    this.disk.write_atomic(file, envelope_encode({ kind: 'takes', label: '-', payload }))
+    try {
+      this.disk.write_atomic(file, envelope_encode({ kind: 'takes', label: '-', payload }))
+    } catch (error) {
+      this.takes = null
+      throw error
+    }
     this.takes = next
     this.dropped = dropped
     if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.elapsed_ms)
-    const waiting = new Set(
-      next.flatMap((take) =>
-        take.phrases.flatMap((p) => (p.audio.length > 0 ? [key(take.id, p.n)] : [])),
-      ),
-    )
+    const waiting = waiting_keys(next)
 
     for (const name of this.delivered.keys()) {
       if (!waiting.has(name)) this.delivered.delete(name)
