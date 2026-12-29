@@ -264,3 +264,59 @@ test('an ask whose reply is lost or cut says the board may already have it', asy
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('a lost takeover reply says the takeover may already be saved', async () => {
+  const base = temp_dir('attach-lost-')
+  const data = path.join(base, 'data')
+  const out = path.join(base, 'new.binding')
+  let port = 0
+  let attach_status = 200
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session: null,
+        native_only: true, protocol: 4,
+      }))
+      return
+    }
+    if (url.pathname === '/api/whiteboard/attach' && attach_status === 200) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"session":')
+      return
+    }
+    res.statusCode = attach_status
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify(
+      attach_status === 200
+        ? { session, owner: 'NewOwner', token: 'b'.repeat(64) }
+        : { code: 'assignment_changed', message: 'Inspect the assignment again.' },
+    ))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(path.join(data, 'whiteboard.key'), 'a'.repeat(64), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    const cut = await whiteboard('whiteboard-attach', opts({
+      target: session, owner: 'NewOwner', revision: 'a'.repeat(64), out,
+    }))
+    expect(cut).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+    const said = JSON.stringify(cut)
+    expect(said).toMatch(/may already be saved/i)
+    expect(said).toMatch(/whiteboard-inspect/i)
+    expect(said).toMatch(/before trying again/i)
+
+    attach_status = 409
+    const refused = await whiteboard('whiteboard-attach', opts({
+      target: session, owner: 'NewOwner', revision: 'a'.repeat(64), out,
+    }))
+    expect(refused).toMatchObject({ kind: 'failure', code: 'assignment_changed' })
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

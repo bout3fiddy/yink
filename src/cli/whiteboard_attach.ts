@@ -11,7 +11,7 @@ import {
 import { api_request, board_find, type ApiAnswer } from './board_client'
 import { delivery_summary, takeover_plan } from '../shared/takeover'
 import { data_directory } from './board_process'
-import { daemon_upgrade, not_running, type Options } from './commands'
+import { daemon_upgrade, not_running, unconfirmed, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_directory, binding_install } from './whiteboard_file'
 import { machine_headers } from './whiteboard_scope'
@@ -96,15 +96,21 @@ export async function select_existing(action: 'inspect' | 'attach', options: Opt
     { ...machine_headers(), ...generation_headers(generation) },
   )
 
+  const check = `yink whiteboard-inspect --owner ${owner} --target ${session}`
+
+  if (action === 'attach' && (answer.kind !== 'answer' || answer.status >= 500)) {
+    return unconfirmed(check)
+  }
+
   if (answer.kind !== 'answer' || answer.status !== 200) return refused(answer)
 
   const data = answer.body
 
-  if (data.session !== session) return invalid()
+  if (data.session !== session) return action === 'attach' ? unconfirmed(check) : invalid()
 
   if (action === 'inspect') return inspected(session, data)
 
-  return installed(session, owner, out, generation, data)
+  return installed(session, owner, out, generation, data, check)
 }
 
 function refused(answer: ApiAnswer) {
@@ -133,6 +139,7 @@ function installed(
   out: string | null,
   generation: string | undefined,
   data: Record<string, unknown>,
+  check: string,
 ) {
   const { token } = data
 
@@ -143,7 +150,7 @@ function installed(
     typeof token !== 'string' ||
     !credential_pattern.test(token)
   )
-    return invalid()
+    return unconfirmed(check)
 
   try {
     binding_install(out, { session, owner, token, ...(generation ? { generation } : {}) })
