@@ -598,3 +598,67 @@ test('a refused draft clear drops the pending draft of this tab', async () => {
     restore()
   }
 })
+
+test('a cancelled lost draft write does not replay over newer remote text', async () => {
+  const hub = new FollowHub()
+  let server = follow_empty()
+  const held = Promise.withResolvers<Response>()
+  const reads: Array<ReturnType<typeof Promise.withResolvers<Response>>> = []
+  const posted: string[] = []
+  let local = ''
+  let initial = true
+  const restore = install(async (_url, init) => {
+    if (init?.method === 'POST') {
+      const raw = String(init.body)
+      const patch = JSON.parse(raw)
+      posted.push(patch.text)
+      if (local === '') {
+        local = raw
+        return held.promise
+      }
+      server = follow_apply(server, patch).state
+      return Response.json({ state: server })
+    }
+    if (initial) {
+      initial = false
+      return Response.json(server)
+    }
+    const next = Promise.withResolvers<Response>()
+    reads.push(next)
+    return next.promise
+  })
+  const stop = hub.on_draft(({ board, chat }) => hub.cancel_draft(board, chat))
+  try {
+    hub.enable(true)
+    await microtasks_drain()
+    hub.push_draft('default', null, 'typed here')
+    await Bun.sleep(260)
+    expect(posted).toEqual(['typed here'])
+    expect(server.drafts.default).toBeUndefined()
+
+    server = follow_apply(server, {
+      kind: 'draft',
+      board: 'default',
+      text: 'remote words',
+      writer: 'tab_other_writer',
+    }).state
+    reads.shift()!.resolve(Response.json(server))
+    await microtasks_drain()
+    expect(hub.latest()?.drafts.default?.text).toBe('remote words')
+
+    const late = follow_apply(server, JSON.parse(local)).state
+    expect(late.drafts.default?.text).toBe('remote words')
+    server = late
+    held.reject(new TypeError('lost reply'))
+    await microtasks_drain()
+    await Bun.sleep(60)
+    reads.shift()!.resolve(Response.json(server))
+    await microtasks_drain()
+    await Bun.sleep(10)
+    expect(server.drafts.default?.text).toBe('remote words')
+  } finally {
+    stop()
+    hub.enable(false)
+    restore()
+  }
+})

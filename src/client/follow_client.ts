@@ -149,11 +149,19 @@ export class FollowHub {
   private readonly local_page_turn_listeners = new Set<LocalPageTurnListener>()
 
   private readonly queue: FollowPatch[] = []
-  private writing: { patch: FollowPatch; watch: Watch; cleared: boolean; baseline: number } | null =
-    null
+  private writing: {
+    patch: FollowPatch
+    watch: Watch
+    cleared: boolean
+    baseline: number
+    replacement: string | null
+  } | null = null
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
   private readonly failed_drafts = new Map<string, FollowDraftPatch>()
-  private readonly cleared_drafts = new Map<string, number>()
+  private readonly cleared_drafts = new Map<
+    string,
+    { baseline: number; replacement: string | null }
+  >()
   private readonly failed_reads = new Map<string, FollowReadPatch>()
   private failed_place: FollowPlacePatch | null = null
 
@@ -175,11 +183,11 @@ export class FollowHub {
     const key = follow_draft_key(board, chat)
     const entry = this.state?.drafts[key]
     if (entry === undefined || entry.writer === this.writer || entry.text === sent) return true
-    this.drop_draft(key)
+    this.drop_draft(key, entry.text)
     return false
   }
 
-  private drop_draft(key: string): void {
+  private drop_draft(key: string, replacement: string | null = null): void {
     const pending = this.drafts.get(key)
     if (pending !== undefined) {
       window.clearTimeout(pending.timer)
@@ -198,40 +206,79 @@ export class FollowHub {
     ) {
       writing.cleared = true
       writing.baseline = this.state?.drafts[key]?.seq ?? 0
+      writing.replacement = replacement
     }
   }
 
-  private remember_cleared(patch: FollowDraftPatch, baseline: number): void {
+  private remember_cleared(
+    patch: FollowDraftPatch,
+    baseline: number,
+    replacement: string | null,
+  ): void {
     const key = follow_draft_key(patch.board, patch.chat)
     this.cleared_drafts.delete(key)
-    this.cleared_drafts.set(key, baseline)
+    this.cleared_drafts.set(key, { baseline, replacement })
     if (this.cleared_drafts.size > follow_drafts_max) {
       const oldest = this.cleared_drafts.keys().next().value
       if (oldest !== undefined) this.cleared_drafts.delete(oldest)
     }
     assert(this.cleared_drafts.size <= follow_drafts_max, 'cleared drafts stay bounded')
+    if (this.state !== null) this.clear_landed_drafts(this.state)
   }
 
   private clear_landed_drafts(next: FollowState): void {
-    for (const [key, baseline] of [...this.cleared_drafts]) {
+    for (const [key, record] of [...this.cleared_drafts]) {
       const entry = next.drafts[key]
       if (entry === undefined || entry.text === '') {
         this.cleared_drafts.delete(key)
         continue
       }
-      if (entry.seq <= baseline) continue
+      if (entry.seq <= record.baseline) continue
+      if (entry.writer !== this.writer) {
+        if (record.replacement === null) {
+          this.cleared_drafts.delete(key)
+          continue
+        }
+        record.baseline = entry.seq
+        record.replacement = entry.text
+        continue
+      }
       this.cleared_drafts.delete(key)
-      if (entry.writer !== this.writer) continue
       const { board, chat } = draft_key_split(key)
-      this.push_draft(board, chat, '', entry.text)
+      this.draft_now(board, chat, record.replacement ?? '', entry.text)
     }
   }
 
-  private clear_sent_draft(patch: FollowDraftPatch): void {
+  private clear_sent_draft(patch: FollowDraftPatch, replacement: string | null): void {
     const key = follow_draft_key(patch.board, patch.chat)
     const entry = this.state?.drafts[key]
     if (entry === undefined || entry.text === '' || entry.writer !== this.writer) return
-    this.push_draft(patch.board, patch.chat, '', entry.text)
+    const text = replacement ?? ''
+    if (entry.text === text) return
+    this.draft_now(patch.board, patch.chat ?? null, text, entry.text)
+  }
+
+  private draft_now(board: string, chat: string | null, text: string, expected_text: string): void {
+    if (!this.watch) return
+    const key = follow_draft_key(board, chat)
+    this.cleared_drafts.delete(key)
+    const pending = this.drafts.get(key)
+    if (pending !== undefined) window.clearTimeout(pending.timer)
+    this.drafts.delete(key)
+    const writing = this.writing
+    if (
+      writing?.patch.kind === 'draft' &&
+      follow_draft_key(writing.patch.board, writing.patch.chat) === key
+    ) writing.cleared = false
+    this.enqueue({
+      kind: 'draft',
+      board,
+      ...(chat ? { chat } : {}),
+      text,
+      writer: this.writer,
+      expected_text,
+      expected_seq: this.state?.drafts[key]?.seq ?? 0,
+    })
   }
 
   // An editor can mount between a click and its acknowledgement. It must
@@ -331,6 +378,7 @@ export class FollowHub {
       ...(chat ? { chat } : {}),
       text,
       writer: this.writer,
+      expected_seq: this.state?.drafts[key]?.seq ?? 0,
       ...(expected_text !== undefined ? { expected_text } : {}),
     }
     if (text === '') {
@@ -348,17 +396,10 @@ export class FollowHub {
 
   cancel_draft(board: string, chat: string | null | undefined): void {
     const key = follow_draft_key(board, chat)
-    const pending = this.drafts.get(key)
-    if (pending) window.clearTimeout(pending.timer)
-    this.drafts.delete(key)
-    this.failed_drafts.delete(key)
-    for (let index = this.queue.length - 1; index >= 0; index -= 1) {
-      const item = this.queue[index]
-      if (item === undefined) continue
-      if (item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key) {
-        this.queue.splice(index, 1)
-      }
-    }
+    const entry = this.state?.drafts[key]
+    const replacement =
+      entry !== undefined && entry.writer !== this.writer && entry.text !== '' ? entry.text : null
+    this.drop_draft(key, replacement)
   }
 
   private stop(): void {
@@ -406,7 +447,7 @@ export class FollowHub {
     while (this.watch && !this.writing && this.queue.length > 0) {
       const patch = this.queue.shift()!
       const watch = this.watch
-      const writing = { patch, watch, cleared: false, baseline: 0 }
+      const writing = { patch, watch, cleared: false, baseline: 0, replacement: null }
       this.writing = writing
       let sent: PostResult = 'lost'
       try {
@@ -417,8 +458,8 @@ export class FollowHub {
       }
       if (writing.cleared && patch.kind === 'draft') {
         if (this.watch === watch) {
-          if (sent === 'sent') this.clear_sent_draft(patch)
-          else this.remember_cleared(patch, writing.baseline)
+          if (sent === 'sent') this.clear_sent_draft(patch, writing.replacement)
+          else this.remember_cleared(patch, writing.baseline, writing.replacement)
         }
         continue
       }

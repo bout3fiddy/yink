@@ -79,6 +79,7 @@ export type FollowDraftPatch = {
   readonly text: string
   readonly writer: string
   readonly expected_text?: string
+  readonly expected_seq?: number
 }
 
 export type FollowPatch = FollowPlacePatch | FollowReadPatch | FollowDraftPatch
@@ -263,7 +264,8 @@ function draft_patch_valid(patch: Record<string, unknown>): boolean {
     patch.expected_text === undefined ||
     (typeof patch.expected_text === 'string' &&
       patch.expected_text.length <= follow_text_length_max)
-  const ok = board_ok && chat_ok && text_ok && expected_ok
+  const seq_ok = patch.expected_seq === undefined || count_valid(patch.expected_seq)
+  const ok = board_ok && chat_ok && text_ok && expected_ok && seq_ok
   assert(!ok || text_ok, 'valid draft patch has bounded text')
   return ok
 }
@@ -376,10 +378,10 @@ function apply_draft(state: FollowState, patch: FollowDraftPatch): {
   const key = follow_draft_key(patch.board, patch.chat)
   const prev = state.drafts[key]
   if (
-    patch.expected_text !== undefined &&
     prev !== undefined &&
     prev.writer !== patch.writer &&
-    prev.text !== patch.expected_text
+    ((patch.expected_text !== undefined && prev.text !== patch.expected_text) ||
+      (patch.expected_seq !== undefined && prev.seq > patch.expected_seq))
   ) return { state, changed: false }
   if (prev === undefined && patch.text === '') return { state, changed: false }
   if (prev !== undefined && prev.text === patch.text) return { state, changed: false }
