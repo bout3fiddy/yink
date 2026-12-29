@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
+import { private_folder_ensure } from './feed_fs'
 
 export const settings_file_name = 'settings.json'
 
@@ -86,7 +87,7 @@ export function settings_write(file: string, values: Readonly<Record<string, str
     .slice(0, settings_entries_max)
   const body = JSON.stringify(Object.fromEntries(entries), null, 2) + '\n'
   const folder = path.dirname(file)
-  fs.mkdirSync(folder, { recursive: true })
+  private_folder_ensure(folder)
   const partial = `${file}.${process.pid}.partial`
   temporary_remove(partial)
   try {

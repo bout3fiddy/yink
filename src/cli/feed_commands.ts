@@ -7,6 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { feed_dir_ensure } from '../runtime/feed_fs'
 import { sqlite_open_readonly, sqlite_work_run, type Sqlite } from '../runtime/sqlite'
 import {
   compile_readonly_sql,
@@ -249,7 +250,7 @@ export function feed_path(options: FeedOptions): Outcome {
   }
   const dir = feeds_dir()
   try {
-    fs.mkdirSync(dir, { recursive: true })
+    feed_dir_ensure(dir)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return failure('feed_error', sentence(`Could not create feeds directory ${dir}: ${msg}`), {

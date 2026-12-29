@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert } from '../shared/assert'
 import { run_sync } from '../runtime/runtime'
+import { private_folder_ensure } from '../runtime/feed_fs'
 import { install_home } from '../runtime/yink_env'
 
 // The command runs from any folder, through a link; every path is relative to its folder: the
@@ -221,7 +222,7 @@ export type Spawned =
 // Starts `serve` in a process of its own that outlives this one. Its output goes to a log.
 export function server_spawn(port: number, directory: string): Spawned {
   assert(Number.isInteger(port) && port > 0, 'a background board has a definite port')
-  fs.mkdirSync(directory, { recursive: true })
+  private_folder_ensure(directory)
   const log = fs.openSync(log_file(directory), 'w')
   const child = spawn(process.execPath, [cli_entry, 'serve', '--port', String(port)], {
     cwd: home_root,

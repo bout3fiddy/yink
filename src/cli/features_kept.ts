@@ -14,6 +14,7 @@ import {
   type Feature,
   type Switched,
 } from '../shared/features'
+import { private_folder_ensure } from '../runtime/feed_fs'
 import { text_write } from './context_files'
 
 export function features_file(home: string): string {
@@ -65,7 +66,7 @@ export const feature_is_on = (name: Feature, home: string | null) =>
 export function feature_switch(home: string, name: Feature, on: boolean): boolean {
   assert(feature_names.includes(name), 'a feature switched is on the list')
   const switched = { ...features_switched(home), [name]: on }
-  fs.mkdirSync(home, { recursive: true })
+  private_folder_ensure(home)
   text_write(features_file(home), `${JSON.stringify(switched, null, 2)}\n`)
   const read = features_switched(home)
   if (read[name] !== on) throw new Error('the switch did not read back')

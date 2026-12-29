@@ -12,10 +12,42 @@ export type FeedDirWatch = {
   close(): void
 }
 
+export function private_folder_ensure(directory: string): void {
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  const { O_RDONLY, O_DIRECTORY } = fs.constants
+  const descriptor = fs.openSync(directory, O_RDONLY | O_DIRECTORY)
+  try {
+    const stat = fs.fstatSync(descriptor)
+    if (!stat.isDirectory()) {
+      throw new Error(`${directory} is not an ordinary folder.`)
+    }
+    const uid = process.getuid?.()
+    if (uid !== undefined && stat.uid === uid && (stat.mode & 0o077) !== 0) {
+      fs.chmodSync(directory, 0o700)
+    }
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
 export function feed_dir_ensure(directory: string): void {
-  fs.mkdirSync(directory, { recursive: true })
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   if (!fs.lstatSync(directory).isDirectory()) {
     throw new Error(`${directory} is not an ordinary folder.`)
+  }
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants
+  const descriptor = fs.openSync(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+  try {
+    const stat = fs.fstatSync(descriptor)
+    const uid = process.getuid?.()
+    if (uid === undefined) return
+    if (stat.uid === uid) {
+      if ((stat.mode & 0o077) !== 0) fs.chmodSync(directory, 0o700)
+    } else if ((stat.mode & 0o077) !== 0) {
+      throw new Error(`${directory} is not private.`)
+    }
+  } finally {
+    fs.closeSync(descriptor)
   }
 }
 

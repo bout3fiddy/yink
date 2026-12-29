@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { private_folder_ensure } from '../runtime/feed_fs'
 import { process_arguments } from '../runtime/runtime'
 import { file_create_exclusive, file_remove } from './storage'
 
@@ -80,7 +81,8 @@ export function server_state_read(
 export function server_state_claim(data_directory: string, state: ServerState): Claim {
   assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
   assert(state.pid === process.pid, 'a process claims only for itself')
-  fs.mkdirSync(data_directory, { recursive: true })
+  fs.mkdirSync(data_directory, { recursive: true, mode: 0o700 })
+  private_folder_ensure(data_directory)
   const file = path.join(data_directory, state_file_name)
 
   // Each failed attempt removes a stale file, so a second attempt normally succeeds. More
