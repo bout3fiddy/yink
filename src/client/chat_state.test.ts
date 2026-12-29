@@ -636,3 +636,62 @@ test('a confirmed aside reply keeps words typed while it was uncertain', async (
     env.restore()
   }
 })
+
+test('a settling Yes keeps newer field words from another device', async () => {
+  const { aside_settle } = await import('./chat_state')
+  const { draft_empty } = await import('./chat_delivery')
+  const slots = await import('./composer_slots')
+  const { follow_hub } = await import('./follow_client')
+  const { follow_apply, follow_draft_key, follow_empty } = await import('../shared/follow_state')
+  const { event_kinds } = await import('../shared/whiteboard')
+  const session = 'abcdabcdabcdabcd'
+  const chat = 'm-0123456789abcdef-1'
+  const request: import('./chat_delivery').Send = {
+    kind: event_kinds[0], request_id: '00000000-0000-7000-8000-000000000000',
+    include_sketch: false, text: 'Yes', yes_lines: { at: 0, text: 'Yes' },
+  }
+  const env = draft_browser_install()
+  const fetch_before = globalThis.fetch
+  const key = follow_draft_key(session, chat)
+  let server = follow_apply(follow_hub.latest() ?? follow_empty(), {
+    kind: 'draft', board: session, chat, text: 'Yes later', writer: 'tab_device_b',
+  }).state
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json(server)
+    const applied = follow_apply(server, JSON.parse(String(init.body)))
+    if (applied.changed) server = applied.state
+    return Response.json({ state: server })
+  }) as typeof fetch
+  const stop = follow_hub.on_draft(({ board, chat, text }, initial) =>
+    slots.draft_remote_apply(board, chat, text, initial),
+  )
+  const slot = slots.slot_get(session, chat)
+  try {
+    slots.slot_keep(slot, {
+      ...draft_empty, chat, text: 'Yes', yes_field: 'Yes', pending: request, aside: true,
+    }, {}, false)
+    slots.slot_set(slot, { busy: true })
+    follow_hub.enable(true)
+    for (let turn = 0; turn < 200 && follow_hub.latest()?.drafts[key]?.text !== 'Yes later';
+      turn += 1) await Bun.sleep(2)
+    expect(slot.view.draft.text).toBe('Yes')
+    aside_settle({
+      slot,
+      props: { session, online: true, linked: true, editor: null, chat: { refresh: () => {} } },
+    }, request, {
+      ok: true,
+      receipt: { id: 'event-1', state: 'queued', created_at_ms: 1, sketch_hash: '0'.repeat(64) },
+    })
+    for (let turn = 0; turn < 100 && server.drafts[key]?.text !== ''; turn += 1)
+      await Bun.sleep(5)
+    expect(slot.view.draft.text).toBe('')
+    expect(server.drafts[key]?.text).toBe('Yes later')
+  } finally {
+    stop()
+    follow_hub.enable(false)
+    slots.slot_set(slot, { busy: false })
+    slots.slot_release(slot)
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})
