@@ -346,3 +346,42 @@ test('invalid workflow keys name their format and valid keys still work', async 
   expect(bad_play).toMatchObject({ code: 'invalid_key' })
   expect(bad_play.message).toContain('1 to 64')
 })
+
+test('a bad workflow binding file fails as invalid_binding with a fix', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-binding-'))
+  process.env.BOARD_DATA_DIR = directory
+  const malformed = path.join(directory, 'malformed.binding')
+  const missing = path.join(directory, 'missing.binding')
+  fs.writeFileSync(malformed, 'not json', { mode: 0o600 })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/status') {
+        return Response.json({
+          app: 'tldraw-sync', pid: process.pid, port: Number(url.port), protocol: 4,
+          session: null, draw_url: 'http://127.0.0.1/', stage_url: 'http://127.0.0.1/',
+          stage_connected: false,
+        })
+      }
+      return Response.json({ version: 0, cursor: 0, workflows: [], runs: [] })
+    },
+  })
+  cleanups.push(() => {
+    server.stop(true)
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  fs.writeFileSync(
+    path.join(directory, 'server.json'),
+    JSON.stringify({ pid: process.pid, port: server.port }),
+  )
+  for (const binding of [malformed, missing]) {
+    const outcome = await workflow_list({ binding, board: undefined } as Options)
+    expect(outcome.kind).toBe('failure')
+    if (outcome.kind === 'failure') {
+      expect(outcome.code).toBe('invalid_binding')
+      expect(outcome.next_action).toMatchObject({ action: 'ask_human' })
+    }
+  }
+})

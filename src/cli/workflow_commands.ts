@@ -49,7 +49,7 @@ const not_running = () =>
     command: 'yink start',
   })
 
-async function asked_as(options: Options, command: string): Promise<Asked | Outcome> {
+async function asked_as(options: Options): Promise<Asked | Outcome> {
   const found = await board_find(data_directory())
 
   if (found.kind === 'not_responding') {
@@ -80,7 +80,10 @@ async function asked_as(options: Options, command: string): Promise<Asked | Outc
           ? error.message
           : 'Invalid binding file.'
     const message = raw.endsWith('.') ? raw : `${raw}.`
-    return usage(command, message)
+    return failure('invalid_binding', message, {
+      action: 'ask_human',
+      message: 'Check the binding path and use a private binding file.',
+    })
   }
 }
 
@@ -143,7 +146,7 @@ function line_of(workflow: Workflow, state: WorkflowState): string {
 }
 
 export async function workflow_list(options: Options): Promise<Outcome> {
-  const asked = await asked_as(options, 'workflow-list')
+  const asked = await asked_as(options)
 
   if ('kind' in asked) return asked
 
@@ -267,7 +270,7 @@ function fields_of(
 }
 
 async function post(options: Options, command: string, body: Record<string, unknown>) {
-  const asked = await asked_as(options, command)
+  const asked = await asked_as(options)
 
   if ('kind' in asked) return asked
 
@@ -394,7 +397,7 @@ export async function workflow_change(options: Options): Promise<Outcome> {
 }
 
 async function workflow_kept(options: Options, command: string, id: string) {
-  const asked = await asked_as(options, command)
+  const asked = await asked_as(options)
 
   if ('kind' in asked) return asked
 
