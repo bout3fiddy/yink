@@ -400,6 +400,8 @@ export class HomeFile {
       let mirrored = false
       try {
         mirrored = stamp_of(mirror_read(directory, name)) === stamp_of(bytes)
+      } catch (cause) {
+        if (cause instanceof AssertionError) throw cause
       } finally {
         if (!mirrored) {
           // A second fault must not let a later write mirror the refused change.
@@ -418,7 +420,7 @@ export class HomeFile {
         }
       }
       if (mirrored) return
-      throw error
+      throw new StorageError(`Cannot write ${name}. Check storage and retry.`, { cause: error })
     }
   }
 

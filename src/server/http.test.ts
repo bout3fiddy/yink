@@ -893,3 +893,74 @@ test('a built app folder that is itself a link is not read', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a device pairing refused by the disk is answered as a storage error', async () => {
+  const { Devices } = await import('./devices')
+  const { HomeFile } = await import('./home_file')
+  const { agents_serve } = await import('./http_agents')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'device-pair-disk-'))
+  const data = path.join(root, 'data')
+  fs.mkdirSync(data)
+  const store = HomeFile.open(data)
+  fs.mkdirSync(path.join(data, 'devices.registry.tmp'))
+  const devices = Devices.open(store)
+  agents_serve(devices)
+  const own = BoardRegistry.open(registry_environment_simulated(time_real))
+  const serving = await server_start({
+    registry: own,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key: '01'.repeat(32),
+    static_files: static_files_load(directory),
+    pairing: pairing_create('test.local', 5173),
+    home_file: store,
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  try {
+    const at = `http://127.0.0.1:${serving.port}`
+    const payload = JSON.stringify({ code: devices.code() })
+    const request = new Request(`${at}/api/devices/pair`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: at,
+        'content-length': String(Buffer.byteLength(payload)),
+      },
+      body: payload,
+    })
+    const fetcher = serving as unknown as { fetch: (request: Request) => Promise<Response> }
+    const reply = await fetcher.fetch(request).catch(() => null)
+    expect(reply?.status).toBe(503)
+    expect(reply?.headers.get('content-type')).toContain('application/json')
+    const body = (await reply!.json()) as { code?: string; message?: string }
+    expect(body.code).toBe('storage_failure')
+    expect(body.message).toContain('Check storage and retry.')
+
+    fs.rmdirSync(path.join(data, 'devices.registry.tmp'))
+    fs.rmSync(path.join(data, 'devices.registry'), { force: true })
+    fs.mkdirSync(path.join(data, 'devices.registry'))
+    const second_payload = JSON.stringify({ code: devices.code() })
+    const second_request = new Request(`${at}/api/devices/pair`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: at,
+        'content-length': String(Buffer.byteLength(second_payload)),
+      },
+      body: second_payload,
+    })
+    const second = await fetcher.fetch(second_request).catch(() => null)
+    expect(second?.status).toBe(503)
+    expect(await second!.json()).toMatchObject({
+      code: 'storage_failure',
+      message: 'Cannot write devices.registry. Check storage and retry.',
+    })
+  } finally {
+    serving.stop(true)
+    own.destroy()
+    store.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

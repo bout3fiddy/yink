@@ -108,7 +108,6 @@ import {
   sessions_list_response,
 } from './http_sessions'
 import { path_latest } from '../shared/board_latest'
-import { HomeFileBroken } from './home_file'
 import { latest_route } from './http_latest'
 import { news_get } from './http_news'
 import { project_paths, projects_route } from './http_projects'
@@ -153,7 +152,7 @@ import { telemetry_route } from './http_telemetry'
 import { telemetry_path } from '../shared/telemetry'
 import { feed_route, is_feed_path } from './http_feeds'
 import type { SqliteFeedStore } from './sqlite_feed'
-import { directory_ordinary, file_bytes_read, file_open_owned } from './storage'
+import { directory_ordinary, file_bytes_read, file_open_owned, StorageError } from './storage'
 import type { TelemetryStore } from './telemetry_store'
 import { voice_keep_current, voice_keep_install, type VoiceKeep } from './voice_keep'
 import { update_path, update_route } from './http_update'
@@ -405,12 +404,12 @@ function answer_create(
     const answered = carried ? work.held_run(routed, request) : work.run(routed, request)
     if (!(answered instanceof Promise)) return answered
     return answered.catch((error: unknown) => {
-      if (error instanceof HomeFileBroken) {
+      if (error instanceof StorageError) {
         return json_error(503, 'storage_failure', error.message)
       }
       throw error
     })
-  }, (error: unknown) => error instanceof HomeFileBroken
+  }, (error: unknown) => error instanceof StorageError
     ? json_error(503, 'storage_failure', error.message)
     : text(500, 'Internal error.'))
   const held = dispatch(true)
