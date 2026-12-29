@@ -41,6 +41,7 @@ type Invite = {
   readonly digest: string
   readonly board: string
   readonly until_elapsed_ms: number
+  readonly until_ms: number
 }
 
 type Knock = {
@@ -81,13 +82,6 @@ export class Guests {
   private on_revoke_cb: ((guest_id: string) => void) | null = null
 
   constructor(readonly time: Time = time_real) {}
-
-  private wall_deadline(until_elapsed_ms: number): number {
-    const remaining = until_elapsed_ms - elapsed_monotonic_ms(this.time)
-    const date = Math.floor(this.time.now_ms()) + remaining
-    assert(Number.isSafeInteger(date), 'an expiry is a whole wall date')
-    return date
-  }
 
   private describe(guest: ActiveGuest): GuestSession {
     const { id, board, name, admitted_ms, admitted_order } = guest
@@ -146,11 +140,12 @@ export class Guests {
 
   sweep(): number {
     const elapsed = elapsed_monotonic_ms(this.time)
+    const wall_ms = Math.floor(this.time.now_ms())
     assert(Number.isSafeInteger(elapsed) && elapsed >= 0, 'expiry uses an elapsed reading')
     let changed = false
 
     for (const [code, inv] of this.invites) {
-      if (inv.until_elapsed_ms <= elapsed) {
+      if (inv.until_elapsed_ms <= elapsed && inv.until_ms <= wall_ms) {
         this.invites.delete(code)
         changed = true
       }
@@ -181,10 +176,15 @@ export class Guests {
     const code = randomBytes(16).toString('hex')
     const now_ms = elapsed_monotonic_ms(this.time)
     const until_elapsed_ms = now_ms + invite_ttl_ms
+    const wall_ms = Math.floor(this.time.now_ms())
+    const until_ms = wall_ms + invite_ttl_ms
+    assert(Number.isSafeInteger(until_ms), 'an expiry is a whole wall date')
     assert(!this.invites.has(code), 'a new code cannot replace another invitation')
-    this.invites.set(code, { code, digest: sha256(code), board, until_elapsed_ms })
+    this.invites.set(code, {
+      code, digest: sha256(code), board, until_elapsed_ms, until_ms,
+    })
     this.on_change_cb?.()
-    return { code, expires_ms: this.wall_deadline(until_elapsed_ms) }
+    return { code, expires_ms: until_ms }
   }
 
   // Look up an unspent invite code to display the Knock screen (does not spend the code).
@@ -192,8 +192,7 @@ export class Guests {
     if (typeof code !== 'string' || !code_pattern.test(code)) return null
     const at = this.sweep()
     const invite = this.invites.get(code)
-    assert(!invite || invite.until_elapsed_ms > at, 'only a fresh invite reveals the board')
-    return invite?.board ?? null
+    return invite !== undefined && invite.until_elapsed_ms > at ? invite.board : null
   }
 
   // Spend a 1-time invite code to open a Knock waiting for the owner's Admit tap.
@@ -203,11 +202,11 @@ export class Guests {
     agent_names: readonly string[],
     owner_name: string | null,
   ): KnockStarted | 'invalid_code' | 'invalid_name' | 'full' {
-    this.sweep()
+    const at = this.sweep()
 
     if (typeof code !== 'string' || !code_pattern.test(code)) return 'invalid_code'
     const invite = this.invites.get(code)
-    if (invite === undefined) return 'invalid_code'
+    if (invite === undefined || invite.until_elapsed_ms <= at) return 'invalid_code'
 
     const name = guest_name_clean(raw_name, agent_names, owner_name)
     if (name === null) return 'invalid_name'
@@ -405,18 +404,17 @@ export class Guests {
     this.sweep()
     const listed = [...this.invites.values()]
       .filter((inv) => inv.board === board)
-      .map((inv) => ({ code: inv.code, expires_ms: this.wall_deadline(inv.until_elapsed_ms) }))
+      .map((inv) => ({ code: inv.code, expires_ms: inv.until_ms }))
     assert(listed.length <= invites_per_board_max, 'active invites per board stay bounded')
     return listed
   }
 
   admitted_digests(): { tokens: string[]; codes: [string, number][] } {
-    this.sweep()
+    const at = this.sweep()
     const tokens = [...this.active.values()].map((guest) => guest.digest)
-    const codes: [string, number][] = [...this.invites.values()].map((inv) => [
-      inv.digest,
-      this.wall_deadline(inv.until_elapsed_ms),
-    ])
+    const codes: [string, number][] = [...this.invites.values()]
+      .filter((inv) => inv.until_elapsed_ms > at)
+      .map((inv) => [inv.digest, inv.until_ms])
     assert(tokens.length <= guests_total_max, 'guest digests are bounded')
     return { tokens, codes }
   }

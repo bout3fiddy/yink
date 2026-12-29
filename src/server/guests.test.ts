@@ -146,3 +146,24 @@ describe('owner display name storage (profile.ts)', () => {
     expect(profile_name_read(home)).toBeNull()
   })
 })
+
+test('an unchanged invite keeps its expiry date across wall clock readings', () => {
+  const time = new VirtualTime()
+  const guests = new Guests(time)
+  const invite = guests.invite_create(board_a)
+  const first = guests.invites_active(board_a)
+  expect(first).toEqual([invite])
+
+  time.wall_step(1)
+  expect(guests.invites_active(board_a)).toEqual(first)
+
+  time.wall_step(-60 * 60_000)
+  expect(guests.invites_active(board_a)).toEqual(first)
+  time.advance(invite_ttl_ms)
+  expect(guests.invite_board(invite.code)).toBeNull()
+  expect(guests.knock(invite.code, 'Sam', [], null)).toBe('invalid_code')
+  expect(guests.invites_active(board_a)).toEqual(first)
+  expect(guests.admitted_digests().codes).toEqual([])
+  time.wall_step(60 * 60_000)
+  expect(guests.invites_active(board_a)).toEqual([])
+})
