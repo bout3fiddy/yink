@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
@@ -6,6 +6,9 @@ import { files_checked, line_columns_max, lines_long } from './dev/format'
 
 const function_lines_max = 70
 const assertions_per_function_min = 2
+const whole_code_read_ms_max = 60_000
+
+setDefaultTimeout(whole_code_read_ms_max)
 
 const root = path.resolve(import.meta.dir)
 const files = [...new Bun.Glob('**/*.{ts,tsx,css}').scanSync(root)].sort()
