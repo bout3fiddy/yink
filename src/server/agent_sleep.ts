@@ -6,6 +6,7 @@ import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
 import { file_read_bounded } from '../cli/proposal_reader'
+import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
 import { binding_read } from '../cli/whiteboard_file'
 import { port_file } from '../cli/drawer_port'
 import { assert, AssertionError } from '../shared/assert'
@@ -100,8 +101,15 @@ export function sleep_write(binding_file: string, record: SleepRecord) {
   const fresh = `${file}.${process.pid}.tmp`
   const text = JSON.stringify(record)
   assert(text.length <= record_bytes_max, 'a record is small enough to be read back')
-  fs.writeFileSync(fresh, text, { mode: 0o600 })
-  fs.renameSync(fresh, file)
+  temporary_remove(fresh)
+  try {
+    fs.writeFileSync(fresh, text, { mode: 0o600, flag: 'wx' })
+    file_forced(fresh)
+    fs.renameSync(fresh, file)
+    folder_forced(path.dirname(file))
+  } finally {
+    temporary_remove(fresh)
+  }
 }
 
 type SleepRead =
