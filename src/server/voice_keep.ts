@@ -16,7 +16,7 @@ import {
   blob_index_version, blob_link_once_async, blob_publish_async, blob_release, blob_sha_pattern,
   blob_sweep_all, blob_sweep_one,
 } from './blob_store'
-import { blob_files, directory_sync } from './storage'
+import { blob_files, directory_sync, file_sha256_sync } from './storage'
 import { telemetry_day, telemetry_days_kept } from './telemetry_store'
 
 export const voice_days_kept = telemetry_days_kept
@@ -169,7 +169,9 @@ export class VoiceKeep {
     const index = this.index ?? await index_open(directory, blob_root)
     try {
       await voice_prune(directory, day, log, blob_root, index)
-      await reconcile_voice_days(index, directory, blobs_dir, day, mirror)
+      await reconcile_voice_days(
+        index, directory, blobs_dir, day, mirror, blob_root !== undefined,
+      )
       await blob_files.mkdir_async(folder, true)
 
       const rows = index.prepare(
@@ -276,6 +278,62 @@ async function index_open(directory: string, blob_root?: string): Promise<Sqlite
   }
 }
 
+function voice_file_complete(file: string, sha256: string, bytes: number): boolean {
+  const stat = blob_files.lstat_sync(file)
+  if (!stat?.is_file || stat.size !== bytes) return false
+  const checked = file_sha256_sync(file, bytes)
+  return checked.bytes === bytes && checked.sha256 === sha256
+}
+
+type VoiceMigration = {
+  day: string
+  line: string
+  charged: number
+  target: string
+  shown: string
+}
+
+async function migrate_import(
+  rows: Record<string, unknown>[],
+  directory: string,
+  blobs_dir: string,
+  held: string[],
+): Promise<{ imported: VoiceMigration[]; damaged: boolean }> {
+  const imported: VoiceMigration[] = []
+  let damaged = false
+  for (const row of rows) {
+    const day = String(row.day)
+    const file = String(row.file)
+    const sha256 = String(row.sha256)
+    const bytes = Number(row.bytes)
+    if (!blob_sha_pattern.test(sha256) || !file || path.basename(file) !== file ||
+        !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > voice_day_bytes_max) {
+      damaged = true
+      continue
+    }
+    const target = path.join(blobs_dir, sha256)
+    const shown = path.join(directory, day, file)
+    const old_blob = path.join(directory, blob_directory, sha256)
+    const source = [old_blob, shown].find((candidate) =>
+      voice_file_complete(candidate, sha256, bytes))
+    if (source === undefined) {
+      damaged = true
+      continue
+    }
+    blob_hold(target)
+    held.push(target)
+    await blob_link_once_async(source, target)
+    if (!voice_file_complete(target, sha256, bytes)) {
+      damaged = true
+      continue
+    }
+    imported.push({
+      day, line: String(row.line), charged: Number(row.charged), target, shown,
+    })
+  }
+  return { imported, damaged }
+}
+
 async function migrate_standalone(
   index: Sqlite, directory: string, blobs_dir: string,
 ): Promise<boolean> {
@@ -286,30 +344,18 @@ async function migrate_standalone(
   let rows: Record<string, unknown>[]
   try {
     if (!old.prepare(has_notes).get()) return false
-    rows = old.prepare('SELECT day, line, charged, file, sha256 FROM notes ORDER BY rowid').all()
+    rows = old.prepare(
+      'SELECT day, line, charged, file, sha256, bytes FROM notes ORDER BY rowid',
+    ).all()
   } finally {
     old.close()
   }
   await blob_files.mkdir_async(blobs_dir, true)
-  const imported: { day: string; line: string; charged: number; target: string; shown: string }[] =
-    []
   const held: string[] = []
+  let imported: VoiceMigration[]
+  let damaged: boolean
   try {
-    for (const row of rows) {
-      const day = String(row.day)
-      const file = String(row.file)
-      const sha256 = String(row.sha256)
-      if (!blob_sha_pattern.test(sha256)) continue
-      const target = path.join(blobs_dir, sha256)
-      const shown = path.join(directory, day, file)
-      const old_blob = path.join(directory, blob_directory, sha256)
-      const source = blob_files.lstat_sync(old_blob)?.is_file ? old_blob : shown
-      if (!blob_files.lstat_sync(source)?.is_file) continue
-      blob_hold(target)
-      held.push(target)
-      await blob_link_once_async(source, target)
-      imported.push({ day, line: String(row.line), charged: Number(row.charged), target, shown })
-    }
+    ({ imported, damaged } = await migrate_import(rows, directory, blobs_dir, held))
     if (imported.length > 0) directory_sync(blobs_dir)
     sqlite_write(index, () => {
       index.exec(schema)
@@ -324,11 +370,13 @@ async function migrate_standalone(
       await blob_hardlink_async(item.target, item.shown)
     }
   }
-  if (path.resolve(directory, blob_directory) !== path.resolve(blobs_dir)) {
-    await blob_files.rm_async(path.join(directory, blob_directory), true)
-  }
-  for (const suffix of ['', '-wal', '-shm', '-journal']) {
-    await blob_files.rm_async(old_file + suffix)
+  if (!damaged) {
+    if (path.resolve(directory, blob_directory) !== path.resolve(blobs_dir)) {
+      await blob_files.rm_async(path.join(directory, blob_directory), true)
+    }
+    for (const suffix of ['', '-wal', '-shm', '-journal']) {
+      await blob_files.rm_async(old_file + suffix)
+    }
   }
   assert(Boolean(index.prepare(has_notes).get()), 'migrated notes table is committed')
   return true
@@ -343,10 +391,22 @@ type VoiceAddition = {
   created: boolean
 }
 
+function voice_addition_whole(
+  shown: string, target: string, sha256: string, bytes: number, verified: boolean,
+): boolean {
+  const stat = blob_files.lstat_sync(shown)
+  if (!stat?.is_file || stat.size !== bytes) return false
+  if (!verified) return true
+  if (!voice_file_complete(shown, sha256, bytes)) return false
+  const existing = blob_files.lstat_sync(target)
+  return existing === null || voice_file_complete(target, sha256, bytes)
+}
+
 // Reconcile kept day folders against the index: drop rows whose entire day folder was pruned,
 // keep committed rows whose notes.jsonl alone disappeared, and import whole 1.13.0 additions.
 async function reconcile_voice_days(
   index: Sqlite, directory: string, blobs_dir: string, today: string, mirror: string,
+  verified: boolean,
 ): Promise<void> {
   assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'reconcile paths are absolute')
   assert(day_pattern.test(today), 'reconciled day is named by its date')
@@ -378,8 +438,8 @@ async function reconcile_voice_days(
       if (typeof sha256 !== 'string' || !blob_sha_pattern.test(sha256) || seen.has(sha256)) continue
       if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0) continue
       const shown = path.join(directory, d, file)
-      const stat = blob_files.lstat_sync(shown)
-      if (!stat?.is_file || stat.size !== bytes) continue
+      const target = path.join(blobs_dir, sha256)
+      if (!voice_addition_whole(shown, target, sha256, bytes, verified)) continue
       seen.add(sha256)
       const charged = bytes + Buffer.byteLength(line) + 1
       additions.push({ day: d, line, charged, sha256, shown, created: false })

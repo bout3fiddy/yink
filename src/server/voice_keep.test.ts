@@ -608,3 +608,40 @@ test('reopening keeps today’s replayed note when pruning its older copy', asyn
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a cut-short standalone recording is not migrated as whole', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-migrate-'))
+  const directory = path.join(root, 'telemetry', 'voice')
+  const audio = new Uint8Array(64)
+  audio.set([0x1a, 0x45, 0xdf, 0xa3])
+  const sha256 = createHash('sha256').update(audio).digest('hex')
+  const session = '14e353d61400000b'
+  const first = {
+    session, request_id: '01a2842e-0f13-7f76-89f9-000000000001', at_ms: now, audio,
+    ref: { session, type: 'audio/webm' as const, seconds: 2.5, bytes: audio.length, sha256 },
+  }
+  try {
+    const standalone = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(standalone.keep(first)).toBe(true)
+    await standalone.settled()
+    const wrong = Buffer.from(audio)
+    wrong.fill(0xff, 0, 1)
+    fs.writeFileSync(path.join(directory, 'blobs', sha256), wrong)
+    const host = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    const next = new Uint8Array(audio.length + 1).fill(1)
+    const next_sha = createHash('sha256').update(next).digest('hex')
+    expect(host.keep({
+      session, request_id: '01a2842e-0f13-7f76-89f9-000000000002', at_ms: now, audio: next,
+      ref: { session, type: 'audio/webm', seconds: 2.5, bytes: next.length, sha256: next_sha },
+    })).toBe(true)
+    await host.settled()
+    expect(host.keep(first)).toBe(true)
+    await host.settled()
+    expect(fs.readFileSync(path.join(root, 'blobs', sha256))).toEqual(Buffer.from(audio))
+    expect(fs.existsSync(path.join(directory, 'notes.sqlite'))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
