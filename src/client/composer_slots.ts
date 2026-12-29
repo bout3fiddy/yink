@@ -500,9 +500,13 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
   const quiet = board.view.readable && !board.view.busy
   const held = draft_written(draft) || draft.pending !== null
 
-  if (!quiet || !held) return slot_release(board)
+  if (!quiet || !held) {
+    if (quiet && !held) film_carried(session, opening)
+    return slot_release(board)
+  }
 
   let moved = false
+  let carried = false
   const homes = draft_homes(draft, joined, opening)
   if (homes.message !== null) {
     const home = slot_get(session, homes.message)
@@ -515,6 +519,7 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
 
     if (joined !== null && base !== null && move_part(board, left, home, joined, base)) {
       film_carried(session, homes.message)
+      carried = true
       follow_hub.push_draft(session, homes.message, home.view.draft.text)
       moved = true
     }
@@ -532,6 +537,7 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
     slot_release(home)
   }
 
+  if (!carried && homes.message === null) film_carried(session, opening)
   const emptied = moved && board.view.draft.text === ''
   slot_release(board)
   if (emptied) follow_hub.push_draft(session, null, '')

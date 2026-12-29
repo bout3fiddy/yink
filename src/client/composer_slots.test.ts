@@ -688,3 +688,73 @@ test('a new request from another tab survives an older request settling', async 
   const reloaded = await load('fresh-settle-reloaded')
   expect(reloaded.slot_get(session, moss.id).view.draft.pending).toEqual(fresh)
 })
+
+test('a video on its way follows the board into its first chat without words', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { Window } = await import('happy-dom')
+  const { use_film } = await import('./chat_film')
+  class FakeXHR {
+    responseType = ''
+    upload: { onprogress: null | ((event: unknown) => void) } = { onprogress: null }
+    open() {}
+    setRequestHeader() {}
+    send() {}
+    abort() {}
+  }
+  const win = new Window({ url: 'https://example/' })
+  Object.assign(win as unknown as object, { setTimeout: () => 0, clearTimeout: () => {} })
+  const make = win.document.createElement.bind(win.document)
+  win.document.createElement = ((tag: string) => {
+    const node = make(tag)
+    if (tag === 'video') {
+      Object.assign(node, {
+        load: () => node.dispatchEvent(new win.Event('error')),
+        pause() {},
+      })
+    }
+    return node
+  }) as typeof win.document.createElement
+  const values: Record<string, unknown> = {
+    window: win, document: win.document, navigator: win.navigator,
+    HTMLElement: win.HTMLElement, Element: win.Element, IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  const saved = Object.entries(values).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'XMLHttpRequest')
+  Object.defineProperty(globalThis, 'XMLHttpRequest', { configurable: true, value: FakeXHR })
+  let chat: string | undefined = undefined
+  let film: { choose: (file: File) => void } | null = null
+  const seen: { arriving: string | null | undefined } = { arriving: null }
+  function Host() {
+    const shown = use_film(session, chat, () => true, () => {}, () => {})
+    film = shown
+    seen.arriving = shown.arriving?.state
+    return null
+  }
+  const root = createRoot(win.document.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(Host)))
+    const file = new File([new Uint8Array([1, 2, 3])], 'take.mp4', { type: 'video/mp4' })
+    await act(async () => film!.choose(file))
+    expect(seen.arriving).toBe('arriving')
+    await act(async () => {
+      board_draft_split(session, joined, moss.id)
+      chat = moss.id
+      root.render(createElement(Host))
+    })
+    expect(seen.arriving).toBe('arriving')
+  } finally {
+    await act(async () => root.unmount())
+    if (before) Object.defineProperty(globalThis, 'XMLHttpRequest', before)
+    else Reflect.deleteProperty(globalThis, 'XMLHttpRequest')
+    for (const [key, prior] of [...saved].reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    win.close()
+  }
+})
