@@ -388,3 +388,57 @@ test('pair and unpair name a board process that holds the folder without answeri
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('install, pair and unpair --json report a missing board as one JSON failure', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-json-')))
+  const config = path.join(root, 'config')
+  const config_dir = path.join(config, 'tldraw-sync')
+  const data = path.join(root, 'data')
+  fs.mkdirSync(config_dir, { recursive: true, mode: 0o700 })
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(
+    path.join(config_dir, 'agents.toml'),
+    '[Claude]\nstart = "sh"\npermissions = "ask"\nfolder = "~"\n',
+    { mode: 0o600 },
+  )
+  fs.writeFileSync(path.join(config_dir, 'voice.toml'), 'hear = "here"\n', { mode: 0o600 })
+  fs.writeFileSync(
+    path.join(data, 'https.name'),
+    `${JSON.stringify({ name: 'abcdefghijkl.yink.app', secret: 'a'.repeat(64) })}\n`,
+    { mode: 0o600 },
+  )
+
+  try {
+    for (const command of ['install', 'pair', 'unpair']) {
+      const child = Bun.spawn(
+        [process.execPath, path.join(import.meta.dir, 'main.ts'), command, '--json'],
+        {
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: config,
+            BOARD_DATA_DIR: data,
+            PATH: '/usr/bin:/bin',
+          },
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
+      const stdout = await new Response(child.stdout).text()
+      const code = await child.exited
+      let printed: unknown = null
+      try {
+        printed = JSON.parse(stdout)
+      } catch {}
+      expect(printed).toMatchObject({
+        status: 'failure',
+        code: 'not_running',
+        next_action: { action: 'run', command: 'yink start' },
+      })
+      expect(code).not.toBe(0)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

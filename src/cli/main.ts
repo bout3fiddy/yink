@@ -261,9 +261,9 @@ async function dispatch(command: Command, rest: string[], mode: OutputMode): Pro
 
   if (command === 'update') return (await import('./update')).update_main(rest)
 
-  if (command === 'pair') return (await import('./install')).pair_main()
+  if (command === 'pair') return (await import('./install')).pair_main(mode)
 
-  if (command === 'unpair') return (await import('./install')).unpair_main()
+  if (command === 'unpair') return (await import('./install')).unpair_main(mode)
 
   if (command === 'whiteboard-next') {
     const { next_main } = await import('./listen_spool')

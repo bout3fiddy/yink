@@ -37,9 +37,18 @@ import {
 } from './install_voice'
 import { machine_word } from './machine_word'
 import { file_forced } from './context_files'
-import { failure, outcome_print, progress_print, type Outcome, type OutputMode } from './output'
+import {
+  failure,
+  outcome_print,
+  progress_print,
+  success,
+  type Outcome,
+  type OutputMode,
+} from './output'
 
-const say = progress_print
+function say_for(mode: OutputMode): (line: string) => void {
+  return mode === 'human' ? progress_print : () => {}
+}
 
 // Which of the agents' programs are on PATH.
 function program_which(program: string): string | null {
@@ -106,6 +115,7 @@ function output_mode(args: string[]): OutputMode {
 
 export async function install_main(args: string[]): Promise<number> {
   const mode = output_mode(args)
+  const say = say_for(mode)
   const parsed = args_parse(args)
 
   if ('outcome' in parsed) return outcome_print(parsed.outcome, mode)
@@ -157,10 +167,10 @@ export async function install_main(args: string[]): Promise<number> {
     say(`  ! ${agent.name} needs ${program}: ${program_hint(program)}`)
   }
 
-  await voice_install(voice_given)
-  await https_install()
+  await voice_install(voice_given, say)
+  await https_install(say)
   say('')
-  return pair_main()
+  return pair_main(mode)
 }
 
 function agents_refused(why: string, mode: OutputMode): 1 {
@@ -228,7 +238,10 @@ function permissions_choose(): Permissions {
 }
 
 // Where recordings become words, asked only where hearing them here is slow, and only once.
-async function voice_install(given: Voice | null): Promise<void> {
+async function voice_install(
+  given: Voice | null,
+  say: (line: string) => void,
+): Promise<void> {
   if (transcriber() === null) return
 
   const file = voice_config_path()
@@ -252,7 +265,7 @@ async function voice_install(given: Voice | null): Promise<void> {
 }
 
 // The identity, and the wait for its handshake server, against the running board if there is one.
-async function https_install(): Promise<void> {
+async function https_install(say: (line: string) => void): Promise<void> {
   const directory = data_directory()
   const found = await board_find(directory)
   const port = found.kind === 'running' ? found.status.port : null
@@ -284,61 +297,76 @@ function transcriber(): string | null {
   return fs.existsSync(program) ? program : null
 }
 
-function board_not_ready(found: Found): number | null {
+function board_not_ready(found: Found): Outcome | null {
   if (found.kind === 'running') return null
   if (found.kind === 'not_responding') {
     const { pid, port } = found.state
-    process.stderr.write(
-      `not_responding: a board process (pid ${pid}) holds port ${port} but does not answer. ` +
-        `Stop process ${pid}, then run yink start\n`,
+    return failure(
+      'not_responding',
+      `A board process (pid ${pid}) holds port ${port} but does not answer.`,
+      { action: 'ask_human', message: `Stop process ${pid}, then run yink start.` },
     )
-    return 1
   }
-  process.stderr.write('not_running: start the board first: yink start\n')
-  return 1
+  return failure('not_running', 'The board is not running.', {
+    action: 'run',
+    command: 'yink start',
+  })
 }
 
 // `yink unpair`: every paired device forgotten, on every network at once. The handshake
 // server is told by the running board (relay_client.ts), with nothing for this command to do.
-export async function unpair_main(): Promise<number> {
+export async function unpair_main(mode: OutputMode = 'human'): Promise<number> {
   const found = await board_find(data_directory())
   const not_ready = board_not_ready(found)
 
-  if (not_ready !== null) return not_ready
+  if (not_ready !== null) return outcome_print(not_ready, mode)
   assert(found.kind === 'running', 'a ready board is running')
 
   const port = found.status.port
   const answer = await api_request(port, '/api/devices/forget', '{}', machine_headers())
 
   if (answer.kind === 'answer' && answer.status === 200 && answer.body.code === 'forgotten') {
-    say('Every device is forgotten. Pair each of yours again: yink pair')
-    return 0
+    return outcome_print(
+      success(
+        'devices_forgotten',
+        'Every device is forgotten. Pair each of yours again: yink pair',
+        '',
+        {},
+      ),
+      mode,
+    )
   }
 
-  if (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500) {
-    process.stderr.write('unpair_refused: the board did not forget them; restart it and retry\n')
-    return 1
+  const refused = (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500) ||
+    (answer.kind === 'unreachable' && !answer.sent)
+
+  if (refused) {
+    return outcome_print(
+      failure('unpair_refused', 'The board did not forget them.', {
+        action: 'ask_human',
+        message: 'Restart the board, then try again.',
+      }),
+      mode,
+    )
   }
 
-  if (answer.kind === 'unreachable' && !answer.sent) {
-    process.stderr.write('unpair_refused: the board did not forget them; restart it and retry\n')
-    return 1
-  }
-
-  process.stderr.write(
-    'unpair_unconfirmed: the board did not confirm the change, which may already be saved. ' +
-      'Check the paired devices before trying again.\n',
+  return outcome_print(
+    failure(
+      'unpair_unconfirmed',
+      'The board did not confirm the change, which may already be saved.',
+      { action: 'ask_human', message: 'Check the paired devices before trying again.' },
+    ),
+    mode,
   )
-  return 1
 }
 
 // `yink pair`: a one-time code for one of the person's devices, as an address to open
 // there. Opened within ten minutes, it lets that device start, end and allow agents.
-export async function pair_main(): Promise<number> {
+export async function pair_main(mode: OutputMode = 'human'): Promise<number> {
   const found = await board_find(data_directory())
   const not_ready = board_not_ready(found)
 
-  if (not_ready !== null) return not_ready
+  if (not_ready !== null) return outcome_print(not_ready, mode)
   assert(found.kind === 'running', 'a ready board is running')
 
   const answer = await api_request(found.status.port, '/api/devices/code', '{}', machine_headers())
@@ -349,16 +377,23 @@ export async function pair_main(): Promise<number> {
       ? answer.status >= 400 && answer.status < 500
       : !answer.sent
     if (refused) {
-      process.stderr.write(
-        'pair_refused: the board did not give a code; restart it and try again\n',
+      return outcome_print(
+        failure('pair_refused', 'The board did not give a pairing code.', {
+          action: 'ask_human',
+          message: 'Restart the board, then try again.',
+        }),
+        mode,
       )
-      return 1
     }
-    process.stderr.write(
-      'pair_unconfirmed: the board did not confirm the request; a code may already have been ' +
-        'made and may already be saved. Check the pairing code before trying again.\n',
+    return outcome_print(
+      failure(
+        'pair_unconfirmed',
+        'The board did not confirm the request; a code may already have been made and may ' +
+          'already be saved.',
+        { action: 'ask_human', message: 'Check the pairing code before trying again.' },
+      ),
+      mode,
     )
-    return 1
   }
 
   // The address the Mac's own stage shows first is where the device reaches this Mac; it opens
@@ -374,9 +409,11 @@ export async function pair_main(): Promise<number> {
   const urls = [shown.kind === 'answer' ? shown.body.url : null, found.status.draw_url]
   const reached = urls.find((url): url is string => typeof url === 'string' && URL.canParse(url))!
   const pairing = pairing_device(`${new URL(reached).origin}${path_draw}`, code)
-  say('  Scan this with your phone or tablet camera, or open the address on it, within ten')
-  say('  minutes. Add the page it opens to the Home Screen and the icon is paired too:')
-  say(pairing_terminal(pairing))
-  say(`  ${pairing.url}`)
-  return 0
+  const human = [
+    '  Scan this with your phone or tablet camera, or open the address on it, within ten',
+    '  minutes. Add the page it opens to the Home Screen and the icon is paired too:',
+    pairing_terminal(pairing),
+    `  ${pairing.url}`,
+  ].join('\n')
+  return outcome_print(success('pairing', human, pairing.url, { url: pairing.url }), mode)
 }
