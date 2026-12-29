@@ -116,8 +116,9 @@ type Speaks = { readonly route: Route; readonly address: string | null } & (
 )
 
 // What a router made of an asking: a way (none left, for a giving back), a refusal in so many
-// words, or null when nothing was heard and what it did is not known.
-type Answered = Mapped | 'refused' | null
+// words, 'unclear' when it answered without standing by the asking, or null when nothing was
+// heard and what it did is not known.
+type Answered = Mapped | 'refused' | 'unclear' | null
 
 export type Way = {
   // Where a device outside sends to reach the computer's port `internal`.
@@ -150,7 +151,7 @@ type Cleanup =
   | { phase: 'scheduled'; timer: TimerHandle }
 
 // Left: owed from before this start, when the router may have given its port to another since.
-type Owed = { phase: 'pending' | 'releasing'; since_ms: number; left?: true }
+type Owed = { phase: 'pending' | 'releasing'; since_ms: number; left?: true; check?: true }
 
 export class PortMap {
   private discovery: Discovery = { phase: 'unknown', via: null }
@@ -278,13 +279,15 @@ export class PortMap {
       const read = [...new Set(places.filter((href) => href !== null))].slice(0, 4)
       for (const at of read.map((href) => new URL(href))) {
         const described = await this.read(at.href, { method: 'GET' })
-        const control = described?.status === 200 ? upnp_control(described.text, at) : null
+        const body = described !== null && described.status === 200 ? described.text : null
+        const control = body === null ? null : upnp_control(body, at)
         if (control === null) continue
         const orders = { route, control: control.url.href, service: control.service }
         const heard = await this.order(orders, 'GetExternalIPAddress', {})
-        const said = heard === null || heard.status !== 200 || upnp_fault(heard.text)
-          ? null
-          : heard.text
+        const said =
+          heard === null || heard.text === null || heard.status !== 200 || upnp_fault(heard.text)
+            ? null
+            : heard.text
         const address = said === null ? null : upnp_address_read(said)
         if (address !== null) return { by: 'upnp', address, ...orders }
         assert(new URL(orders.control).hostname === route.gateway, 'orders went to the router')
@@ -352,6 +355,10 @@ export class PortMap {
       // Said no in so many words: there is nothing of this computer's to give back, and the
       // port may be another's.
       this.release(way)
+      return null
+    }
+    if (got === 'unclear') {
+      this.owe(way, true)
       return null
     }
     const at = got?.address ?? way.via.address
@@ -454,7 +461,7 @@ export class PortMap {
       if (this.owed.has(way)) this.owe(way)
       return false
     }
-    if (got === null || got === 'refused') return false
+    if (got === null || got === 'refused' || got === 'unclear') return false
     if (got.port !== way.port || got.lifetime_s === 0) return false
     if ((got.address ?? way.address) !== way.address) return false
     const renew_ms = Math.max(1, Math.min(got.lifetime_s, life_s)) * 500
@@ -473,10 +480,12 @@ export class PortMap {
   }
 
   // `way` is owed back from now, and offered back at once.
-  private owe(way: Way): Promise<void> {
+  private owe(way: Way, check = false): Promise<void> {
     assert(!this.open_ways.has(way) && !this.asking.has(way), 'what is owed is no longer held')
     assert(!this.deps.ports || this.ids.has(way), 'closing keeps the same durable row')
-    this.owed.set(way, { phase: 'pending', since_ms: this.deps.time.elapsed_ms() })
+    const owed: Owed = { phase: 'pending', since_ms: this.deps.time.elapsed_ms() }
+    if (check) owed.check = true
+    this.owed.set(way, owed)
     this.keep((ports) => ports.port_touch(this.id(way), way.port, this.deps.time.now_ms()))
     const route = this.deps.route().catch(() => null)
     const given = this.waited(route.then((now) => this.give_back(way, now)))
@@ -504,12 +513,14 @@ export class PortMap {
     if (owed?.phase !== 'pending') return
     if (shared_any(way, [...this.open_ways, ...this.asking])) return
     owed.phase = 'releasing'
-    const asked = this.map(way.via, way.nonce, way.internal, way.port, 0, owed.left === true)
+    const look_first = owed.left === true || owed.check === true
+    const asked = this.map(way.via, way.nonce, way.internal, way.port, 0, look_first)
     const got = await asked.catch(() => null)
     // A renewal that completed after close can have made this way anew.
     if (this.owed.get(way) !== owed) return
     const renewing = this.renewing.get(way) === 'asked'
-    if (got === null || got === 'refused' || got.lifetime_s !== 0 || renewing) {
+    const told = got !== null && got !== 'refused' && got !== 'unclear'
+    if (!told || got.lifetime_s !== 0 || renewing) {
       owed.phase = 'pending'
       return
     }
@@ -731,7 +742,7 @@ export class PortMap {
     const port = { NewRemoteHost: '', NewExternalPort: external, NewProtocol: 'UDP' }
     if (life_s === 0 && left) {
       const held = await this.order(via, 'GetSpecificPortMappingEntry', port)
-      if (held === null) return null
+      if (held === null || held.text === null) return null
       // A fault may come with 200: only "no such way" or another's name lets the debt go (#154).
       const said = held.status === 200 && upnp_clean(held.text)
       const whose = said ? upnp_mapping_read(held.text, via.route.local, internal) : null
@@ -742,7 +753,7 @@ export class PortMap {
     }
     if (life_s === 0) {
       const gone = await this.order(via, 'DeletePortMapping', port)
-      if (gone === null) return null
+      if (gone === null || gone.text === null) return null
       // A fault may come with 200: only a clean 200 or "no such way" lets the debt go (#163).
       const none =
         (gone.status === 200 && upnp_clean(gone.text)) || upnp_error_code(gone.text) === 714
@@ -757,9 +768,11 @@ export class PortMap {
       NewLeaseDuration: life_s,
     })
     if (made === null) return null
-    if (made.status !== 200) return 'refused'
-    if (!upnp_clean(made.text)) return upnp_fault(made.text) ? 'refused' : null
-    return { port: external, lifetime_s: life_s, address: null }
+    if (made.text !== null && upnp_fault(made.text)) return 'refused'
+    if (made.status === 200 && made.text !== null && upnp_clean(made.text)) {
+      return { port: external, lifetime_s: life_s, address: null }
+    }
+    return 'unclear'
   }
 
   private order(
@@ -772,23 +785,27 @@ export class PortMap {
     return this.read(via.control, { method: 'POST', headers, body }, order_wait_ms)
   }
 
-  // What the router says at an address of its own, or null: nothing, or too much. It is asked
-  // to say it plainly, and read a piece at a time: no more is taken in than the bound, however
-  // it was packed or however long it goes on.
+  // What the router says at an address of its own, or null when nothing was heard of it. An
+  // answer is read a piece at a time, no more than the bound, however it was packed or however
+  // long it goes on: a body that may not be read leaves it with its status and no text.
   private async read(url: string, init: RequestInit, wait_ms = http_wait_ms): Promise<Said | null> {
     assert(url.startsWith('http://'), 'a router is read over plain http, at home')
     assert(init.method === 'GET' || init.method === 'POST', 'read, or given an order')
     const abort = new AbortController()
     const timer = this.deps.time.timeout_set(() => abort.abort(), wait_ms)
+    let answered: Said | null = null
     try {
       const headers = { ...(init.headers as Record<string, string>), 'accept-encoding': 'identity' }
       const plain = { ...init, headers, signal: abort.signal, redirect: 'error' as const }
       const answer = await this.deps.fetch(url, { ...plain, decompress: false } as RequestInit)
-      if (answer.body === null || answer.headers.has('content-encoding')) return null
-      const text = await text_bounded(answer.body, answer_bytes_max)
-      return text === null ? null : { status: answer.status, text }
+      answered = { status: answer.status, text: null }
+      const body = answer.body
+      const said = body === null || answer.headers.has('content-encoding')
+        ? null
+        : await text_bounded(body, answer_bytes_max)
+      return { status: answer.status, text: said }
     } catch {
-      return null
+      return answered
     } finally {
       this.deps.time.timeout_clear(timer)
       abort.abort()
@@ -797,7 +814,7 @@ export class PortMap {
 }
 
 // What a router said over http, and whether it said so gladly.
-type Said = { readonly status: number; readonly text: string }
+type Said = { readonly status: number; readonly text: string | null }
 
 // Whether the router this computer leaves by now is the one it left by then.
 const router_same = (now: Route, then: Route) =>

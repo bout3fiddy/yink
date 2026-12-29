@@ -1027,3 +1027,78 @@ test('a refused port does not hide the router from other ports', async () => {
     expect(await map.open(50_003, seen)).not.toBeNull()
   }
 })
+
+test('a way is owed back when UPnP answers without a clean success or a fault', async () => {
+  const wrong = new Router(['upnp'])
+  const said = wrong.deps()
+  const status = new PortMap({
+    ...said,
+    fetch: async (url, init) => {
+      const answer = await said.fetch(url, init)
+      return String(init.body).includes('AddPortMapping')
+        ? new Response(await answer.text(), { status: 404 })
+        : answer
+    },
+  })
+  await status.look()
+  expect(await status.open(50_000, seen)).toBeNull()
+  expect(status.known).toBe(true)
+  expect(wrong.ways.has(50_000)).toBe(true)
+  await status.close_all()
+  expect(wrong.ways.size).toBe(0)
+  expect(wrong.kept).toBe('[]')
+
+  for (const answer of [
+    new Response('<errorCode>718</errorCode>', { status: 500 }),
+    new Response(null, { status: 204 }),
+    new Response('', { status: 200 }),
+    new Response('x'.repeat(600 * 1024), { status: 200 }),
+  ]) {
+    const busy = new Router(['upnp'])
+    busy.ways.set(50_000, { internal: 9, nonce: 'another' })
+    const rough = busy.deps()
+    const page = new PortMap({
+      ...rough,
+      fetch: async (url, init) =>
+        String(init.body).includes('AddPortMapping') ? answer : rough.fetch(url, init),
+    })
+    await page.look()
+    expect(await page.open(50_000, seen)).toBeNull()
+    expect(page.known).toBe(true)
+    await page.close_all()
+    expect(busy.ways.has(50_000)).toBe(true)
+    expect(busy.asked.filter((ask) => ask.endsWith(' 0'))).toEqual([])
+    expect(busy.kept).toBe('[]')
+  }
+})
+
+test('a place whose control answer cannot be read is passed over for the next', async () => {
+  const service = upnp_services[1]
+  const gateway = '192.168.1.1'
+  const first = `http://${gateway}:5000/root.xml`
+  const second = `http://${gateway}:5001/root.xml`
+  const control = `http://${gateway}:5000/ctl`
+  const router = new Router(['upnp'])
+  const deps = router.deps()
+  const search: typeof deps.search = async (_gateway, bytes) =>
+    new TextDecoder().decode(bytes).includes(`ST: ${service}`)
+      ? [
+          `HTTP/1.1 200 OK\r\nLOCATION: ${first}\r\nST: ${service}\r\n\r\n`,
+          `HTTP/1.1 200 OK\r\nLOCATION: ${second}\r\nST: ${service}\r\n\r\n`,
+        ]
+      : []
+  const description = (port: number) => `<root><service><serviceType>${service}` +
+    `</serviceType><controlURL>http://${gateway}:${port}/ctl</controlURL></service></root>`
+  const fetch: typeof deps.fetch = async (url, init) => {
+    const at = new URL(url)
+    if (init.method === 'GET' && at.href === first) return new Response(description(5000))
+    if (init.method === 'GET' && at.href === second) return new Response(description(5001))
+    if (init.method === 'POST' && at.href === control) {
+      return new Response('x'.repeat(600 * 1024), { status: 200 })
+    }
+    return deps.fetch(url, init)
+  }
+  const map = new PortMap({ ...deps, search, fetch })
+  await map.look()
+  expect(map.known).toBe(true)
+})
