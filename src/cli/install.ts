@@ -37,7 +37,7 @@ import {
 } from './install_voice'
 import { machine_word } from './machine_word'
 import { file_forced } from './context_files'
-import { progress_print } from './output'
+import { failure, outcome_print, progress_print, type Outcome, type OutputMode } from './output'
 
 const say = progress_print
 
@@ -68,27 +68,55 @@ function folder_shown(given: string): string {
   return folder
 }
 
-export async function install_main(args: string[]): Promise<number> {
-  let values
+const install_help = 'yink install --help'
 
+function usage(message: string): Outcome {
+  return failure('usage_error', message, { action: 'fix_usage', command: install_help })
+}
+
+type InstallValues = { permissions?: string; folder?: string; voice?: string }
+
+function args_parse(args: string[]): { values: InstallValues } | { outcome: Outcome } {
   try {
-    values = parseArgs({
+    const values = parseArgs({
       args,
       options: {
         permissions: { type: 'string' },
         folder: { type: 'string' },
         voice: { type: 'string' },
+        json: { type: 'boolean' },
+        quiet: { type: 'boolean', short: 'q' },
+        help: { type: 'boolean', short: 'h' },
       },
-    }).values
-  } catch {
-    values = { permissions: 'none' }
+      allowPositionals: false,
+      strict: true,
+    }).values as InstallValues
+    return { values }
+  } catch (error) {
+    const message = (error as Error).message.replace(/\.?$/, '.')
+    return { outcome: usage(message) }
   }
+}
+
+function output_mode(args: string[]): OutputMode {
+  if (args.includes('--json')) return 'json'
+  if (args.includes('--quiet') || args.includes('-q')) return 'quiet'
+  return 'human'
+}
+
+export async function install_main(args: string[]): Promise<number> {
+  const mode = output_mode(args)
+  const parsed = args_parse(args)
+
+  if ('outcome' in parsed) return outcome_print(parsed.outcome, mode)
+
+  const values = parsed.values
 
   const given = (values.permissions ?? null) as Permissions | null
 
   if (given !== null && !permissions_modes.includes(given)) {
-    process.stderr.write(`usage_error: --permissions is one of ${permissions_modes.join(', ')}\n`)
-    return 2
+    const message = `--permissions is one of ${permissions_modes.join(', ')}.`
+    return outcome_print(usage(message), mode)
   }
 
   // Where to hear, as the one-line install asked it before anything ran: a service's key comes
@@ -96,11 +124,8 @@ export async function install_main(args: string[]): Promise<number> {
   const voice_given = voice_from(values.voice, process.env.TLDRAW_SYNC_VOICE_KEY)
 
   if (voice_given === 'refused') {
-    process.stderr.write(
-      'usage_error: --voice is here, openai or groq, a service with its key in ' +
-        'YINK_VOICE_KEY\n',
-    )
-    return 2
+    const message = '--voice is here, openai or groq, a service with its key in YINK_VOICE_KEY.'
+    return outcome_print(usage(message), mode)
   }
 
   const shown = folder_shown(values.folder ?? '~')
@@ -119,8 +144,10 @@ export async function install_main(args: string[]): Promise<number> {
 
   const agents = agents_read(file)
 
-  if (!Array.isArray(agents)) return agents_refused(agents.error)
-  if (agents.length === 0) return agents_refused(`${file} names no agents; delete it and rerun`)
+  if (!Array.isArray(agents)) return agents_refused(agents.error, mode)
+  if (agents.length === 0) {
+    return agents_refused(`${file} names no agents; delete it and rerun`, mode)
+  }
 
   say(`  ✓ ${agents_line(agents, setup === 'existing' ? file : null)}`)
 
@@ -136,8 +163,12 @@ export async function install_main(args: string[]): Promise<number> {
   return pair_main()
 }
 
-function agents_refused(why: string): 1 {
-  process.stderr.write(`agents_config: ${why}\n`)
+function agents_refused(why: string, mode: OutputMode): 1 {
+  const message = `agents_config: ${why.replace(/\.?$/, '.')}`
+  outcome_print(
+    failure('agents_config', message, { action: 'fix_usage', command: install_help }, 1),
+    mode,
+  )
   return 1
 }
 

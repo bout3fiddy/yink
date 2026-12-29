@@ -325,3 +325,20 @@ test('pair whose code reply is lost says to check before trying again', async ()
     expect(stderr).toMatch(/check .*before trying again/i)
   }
 })
+
+test('a bad install option names its cause and how to recover', async () => {
+  const cases = [
+    ['--permissions', 'ask', '--bogus'],
+    ['--permissions', 'ask', '--folder'],
+    ['--permissions', 'sometimes'],
+    ['--voice', 'openai'],
+  ]
+  for (const args of cases) {
+    const out = await with_install_home(null, () => install_main(args))
+    expect(out.code).toBe(1)
+    expect(out.stderr).toContain('Next: see yink install --help')
+    if (args.includes('--bogus') || args.includes('--folder') || args.includes('--voice')) {
+      expect(out.stderr).not.toContain('--permissions is one of')
+    }
+  }
+})
