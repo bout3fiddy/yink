@@ -6,14 +6,32 @@ import { Resume, type SavedOpenings } from './sync_resume'
 import type { Header } from '../shared/relay_frames'
 
 const waiting = new Map<string, SyncJoin>()
+const taken = new WeakMap<URL, SyncJoin>()
 type Message = Record<string, unknown>
-type State = 'waiting' | 'offered' | 'plain' | { id: string }
+type State = 'waiting' | 'offered' | 'carried' | 'plain' | { id: string }
 
 export function join_take(url: URL, saved?: SavedOpenings): Header | null {
   const visit = waiting.get(url.href)
   const offer = visit?.take() ?? null
-  if (offer && visit && saved) visit.remember(url, saved)
+  if (offer && visit) {
+    taken.set(url, visit)
+    if (saved) visit.remember(url, saved)
+  }
   return offer
+}
+
+export function join_delivered(url: URL): void {
+  const visit = taken.get(url)
+  if (!visit) return
+  taken.delete(url)
+  visit.delivered()
+}
+
+export function join_missed(url: URL): void {
+  const visit = taken.get(url)
+  if (!visit) return
+  taken.delete(url)
+  visit.missed()
 }
 
 export class SyncJoin {
@@ -53,9 +71,17 @@ export class SyncJoin {
     this.state = 'plain'
   }
 
+  delivered(): void {
+    if (this.state === 'offered') this.state = 'carried'
+  }
+
+  missed(): void {
+    if (this.state === 'offered') this.stop()
+  }
+
   send(request: Message): 'send' | 'sent' | 'restart' {
     if (request.type !== 'connect') return 'send'
-    const offered = this.state === 'offered'
+    const offered = this.state === 'offered' || this.state === 'carried'
     this.stop()
     if (!offered) return 'send'
     if (request.lastServerClock !== -1 || request.protocolVersion !== this.version ||

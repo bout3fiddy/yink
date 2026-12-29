@@ -50,3 +50,18 @@ test('a different schema, clock or protocol must reconnect without the early off
     expect(visit.send(connect)).toBe('send')
   }
 })
+
+test('an offer whose socket never opened does not swallow the next connect', async () => {
+  const { ClientSocket } = await import('../simulation/simulated_client')
+  const { StagedSocket } = await import('./staged_socket')
+  const url = address('lost')
+  const visit = start(url)
+  expect(join_take(url)).not.toBeNull()
+  const sent: object[] = []
+  const inner = new ClientSocket((message) => sent.push(message), () => {})
+  const staged = new StagedSocket(inner, () => () => {}, { set() {} }, visit)
+  inner.status_set('online')
+  staged.sendMessage(connect)
+  expect(sent).toEqual([connect])
+  staged.close()
+})

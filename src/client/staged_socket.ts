@@ -95,7 +95,8 @@ export class StagedSocket implements Socket {
 
     // Nothing is told to a client that is not connected: what waited is asked for again.
     const unwatched = inner.onStatusChange((event) => {
-      if (event.status !== 'online') this.cancel()
+      if (event.status === 'online') this.join?.missed()
+      else this.cancel()
     })
     this.stop = () => {
       unheard()

@@ -28,7 +28,7 @@ import {
 } from '../shared/relay_frames'
 import { VisitorCore, type Opened, type VisitorAction } from '../shared/relay_visitor'
 import { SavedOpenings } from './sync_resume'
-import { join_take } from './sync_join'
+import { join_delivered, join_missed, join_take } from './sync_join'
 import { SyncInbox } from './sync_inbox'
 
 let elapsed_safe_ms = 0
@@ -91,6 +91,7 @@ export class PageLine {
   private readonly lanes = new Lanes()
   private readonly asked = new Map<number, Asked>()
   private readonly sockets = new Map<number, DirectSocket>()
+  private readonly joined = new Map<number, URL>()
   private readonly now_ms: () => number
   private heard_ms: number
   private heard_count = 0
@@ -302,33 +303,46 @@ export class PageLine {
     const packed = url.pathname === path_sync &&
       url.searchParams.get(sync_gzip_param) !== '1' && typeof DecompressionStream === 'function'
     if (packed) headers.push([sync_encoding_header, 'gzip'])
-    if (this.deps.join && url.pathname === path_sync && !list.length) {
+    const make = !this.over && !this.full && this.waiting.size === 0
+    let joined: URL | null = null
+    if (make && this.deps.join && url.pathname === path_sync && !list.length) {
       const offer = join_take(url, this.saved)
-      if (offer) headers.push(offer)
+      if (offer) {
+        headers.push(offer)
+        joined = url
+      }
     }
-    const opened =
-      this.over || this.full || this.waiting.size > 0
-        ? null
-        : this.core.live(url.pathname + url.search, headers)
+    const opened = make ? this.core.live(url.pathname + url.search, headers) : null
     const socket = new DirectSocket(href, {
       packed,
       say: (data) => opened !== null && this.act(this.core.say(opened.id, data)),
       close: (code, reason) => {
         if (opened === null || !this.sockets.delete(opened.id)) return false
+        this.settle_joined(opened.id, false)
         this.act(this.core.gone(opened.id, code, reason))
         return true
       },
     })
 
     if (opened === null) {
+      if (joined !== null) join_missed(joined)
       // As a WebSocket that could not connect: it closes, after its maker has listened.
       queueMicrotask(() => socket.shut(1006, ''))
       return socket
     }
 
+    if (joined !== null) this.joined.set(opened.id, joined)
     this.sockets.set(opened.id, socket)
     this.act(opened.actions)
     return socket
+  }
+
+  private settle_joined(id: number, opened: boolean): void {
+    const url = this.joined.get(id)
+    if (url === undefined) return
+    this.joined.delete(id)
+    if (opened) join_delivered(url)
+    else join_missed(url)
   }
 
   private wait_once(signal: AbortSignal): Promise<boolean> {
@@ -396,12 +410,14 @@ export class PageLine {
         this.asked.delete(a.id)
         return this.fail(asked, new TypeError('The request failed on the line.'))
       case 'accept':
+        this.settle_joined(a.id, true)
         return socket?.opened(a.protocol)
       case 'live':
         return socket?.told(a.data)
       case 'shut':
         if (socket === undefined) return
         this.sockets.delete(a.id)
+        this.settle_joined(a.id, false)
         return socket.shut(a.code, a.reason)
     }
   }
