@@ -15,11 +15,30 @@ export function giphy_config_path(): string {
 }
 
 export function giphy_key(): string | null {
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  let descriptor: number | null = null
+
   try {
-    const { key } = toml_parse(fs.readFileSync(giphy_config_path(), 'utf8'))
+    descriptor = fs.openSync(giphy_config_path(), flags)
+    const stat = fs.fstatSync(descriptor)
+
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4096) return null
+
+    const bytes = Buffer.alloc(stat.size)
+    const count = fs.readSync(descriptor, bytes, 0, bytes.length, 0)
+
+    if (count !== bytes.length) return null
+
+    const { key } = toml_parse(bytes.toString('utf8'))
     return typeof key === 'string' && key_plain(key) ? key : null
   } catch {
     return null
+  } finally {
+    if (descriptor !== null) {
+      try {
+        fs.closeSync(descriptor)
+      } catch {}
+    }
   }
 }
 
