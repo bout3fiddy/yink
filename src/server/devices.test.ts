@@ -447,3 +447,26 @@ test('a failed directory sync does not bring a forgotten device back', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('an old saved device name that was only refused signs opens as Device', () => {
+  const disk = new SimulatedDisk()
+  registry_write(disk, [
+    { digest: sha('a'.repeat(64)), name: 'iPad', paired_ms: 1000, seen_ms: 1000 },
+    { digest: sha('b'.repeat(64)), name: '\u200f', paired_ms: 2000, seen_ms: 2000 },
+    { digest: sha('c'.repeat(64)), name: '\u{e0001}', paired_ms: 3000, seen_ms: 3000 },
+    { digest: sha('d'.repeat(64)), name: '\udb40\u200f\udc00', paired_ms: 4000, seen_ms: 4000 },
+  ])
+  let names: string[] | null = null
+  try {
+    names = Devices.open(disk).list(null).map((device) => device.name)
+  } catch {
+    names = null
+  }
+  expect(names).toEqual(['Device', 'Device', 'Device', 'iPad'])
+
+  for (const name of [' \u200f ', `${' '.repeat(100)}\u200f`, `${'a'.repeat(25)}\u200f`]) {
+    const damaged = new SimulatedDisk()
+    registry_write(damaged, [{ digest: sha('e'.repeat(64)), name, paired_ms: 10, seen_ms: 10 }])
+    expect(() => Devices.open(damaged)).toThrow(StorageError)
+  }
+})

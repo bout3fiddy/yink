@@ -68,11 +68,21 @@ export function board_name_clean(value: unknown, length_max: number): string | n
 export function board_name_saved(value: unknown, length_max: number): string | null {
   assert(length_max > 0, 'a name limit is positive')
   if (typeof value !== 'string') return null
-  const saved = value.replace(unplain_name_strip, '')
+  const canonical =
+    value.length <= length_max &&
+    value === value.trim() &&
+    value === value.replace(/\s+/g, ' ')
+  if (!canonical) return null
+  let saved = value
+  let stripped = saved.replace(unplain_name_strip, '')
+  while (stripped !== saved) {
+    saved = stripped
+    stripped = saved.replace(unplain_name_strip, '')
+  }
   assert(!refused_name_pattern.test(saved), 'no refused sign survives cleaning')
   const clean = board_name_clean(saved, length_max)
   if (saved === value && clean !== value) return board_name_blank(value, length_max) ? '' : null
-  return clean ?? (board_name_blank(saved, length_max) ? '' : null)
+  return clean ?? (!unplain_name_pattern.test(saved) && !text_shows_words(saved) ? '' : null)
 }
 
 export function board_name_blank(value: unknown, length_max: number): boolean {
