@@ -499,7 +499,8 @@ function image_save(
 export async function serve(options: Options): Promise<Outcome> {
   const directory = data_directory()
   const found = await board_find(directory)
-  if (found.kind !== 'not_running') {
+  if (found.kind === 'not_responding') return not_running(found)
+  if (found.kind === 'running') {
     return failure('already_running', 'A board is already running for this data directory.',
       { action: 'run', command: command_stop })
   }
@@ -516,6 +517,8 @@ export async function serve(options: Options): Promise<Outcome> {
   const { pairing_terminal } = await import('../server/pairing')
   const result = await server_run({ port, data_directory: directory, static_directory })
   if (result.kind === 'held') {
+    const held = await board_find(directory)
+    if (held.kind === 'not_responding') return not_running(held)
     return failure('already_running', `A board (pid ${result.state.pid}) is already running.`,
       { action: 'run', command: command_stop })
   }

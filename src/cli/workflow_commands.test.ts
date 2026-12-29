@@ -192,3 +192,44 @@ test('a cut 200 board reply is an invalid response failure', async () => {
   const todos = await outcome_of(() => todo_list({ project: undefined } as Options))
   expect(todos).toMatchObject({ kind: 'failure', code: 'invalid_response' })
 })
+
+test('serve names a live board process that holds the folder without answering', async () => {
+  const net = await import('node:net')
+  const { process_is_board } = await import('../server/server_state')
+  const { board_find } = await import('./board_client')
+  const { serve } = await import('./commands')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-stuck-'))
+  const script = path.join(directory, 'yink.mjs')
+  fs.writeFileSync(script, 'setInterval(() => {}, 1000)\n', { mode: 0o600 })
+  const child = Bun.spawn([process.execPath, script, 'serve'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  })
+  const server = net.createServer((socket) => socket.destroy())
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  cleanups.push(() => {
+    child.kill()
+    server.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  for (let tries = 0; tries < 200 && !process_is_board(child.pid); tries++) await Bun.sleep(10)
+  fs.writeFileSync(
+    path.join(directory, 'server.json'),
+    JSON.stringify({ pid: child.pid, port }),
+    { mode: 0o600 },
+  )
+  process.env.BOARD_DATA_DIR = directory
+  expect((await board_find(directory)).kind).toBe('not_responding')
+  const outcome = await serve({ binding: undefined } as Options)
+  expect(outcome).toMatchObject({
+    kind: 'failure',
+    code: 'not_responding',
+    next_action: {
+      action: 'ask_human',
+      message: `Stop process ${child.pid}, then run yink start.`,
+    },
+  })
+  if (outcome.kind === 'failure') expect(outcome.message).toContain(String(child.pid))
+})
