@@ -152,3 +152,28 @@ test('a renewed video on one board leaves the other board dated as before', asyn
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a whole mirror keeps the picture when the stored blob is damaged', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'repaired-blob-'))
+  try {
+    const bytes = Buffer.from('a whole picture whose stored blob was damaged')
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    const home = disk_open(root)
+    home.picture_write(sha, bytes)
+    const mirror = path.join(root, 'pictures', sha)
+    const blob = path.join(root, 'blobs', sha)
+    fs.rmSync(mirror)
+    fs.writeFileSync(mirror, bytes)
+    const damaged = Buffer.from(bytes)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(blob, damaged)
+
+    const reopened = disk_open(root)
+    expect(Buffer.from(reopened.picture_read(sha) ?? [])).toEqual(bytes)
+    expect(fs.readFileSync(blob)).toEqual(bytes)
+    expect(fs.readFileSync(mirror)).toEqual(bytes)
+    expect(fs.statSync(blob).ino).toBe(fs.statSync(mirror).ino)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
