@@ -452,3 +452,37 @@ test('a question asked of a board with no added agents reaches a read with no cl
   expect(reopened.asked_by(id(2), sorrel.id, '0000000000000002'))
     .toMatchObject({ state: 'updated', message: 'Forty-eight.' })
 })
+
+test('a tick that landed unconfirmed is not erased by ticking another old ask', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { asks_kept_write } = await import('./board_asks_kept')
+  const { BoardEvents } = await import('./board_events')
+  const { StorageError } = await import('./storage')
+  const kept = (last: string, title: string) => ({
+    id: `00000000-0000-0000-0000-00000000000${last}`,
+    title,
+    who: null,
+    page: null,
+    page_name: null,
+    at_ms: 1000,
+    ended_ms: 2000,
+    closed: false,
+    checked_at_ms: null,
+  })
+  const first = kept('a', 'First')
+  const second = kept('b', 'Second')
+  const disk = new SimulatedDisk()
+  asks_kept_write(disk, [first, second])
+  const events = BoardEvents.open(disk)
+
+  disk.on_write = (name) => {
+    if (name === 'asks.state') throw new StorageError('directory sync failed')
+  }
+  expect(() => events.check(first.id, true, 3000)).toThrow(StorageError)
+  disk.on_write = undefined
+
+  events.check(second.id, true, 4000)
+  const kept_after = BoardEvents.open(disk).asks_kept()
+  expect(kept_after.find((one) => one.id === first.id)?.checked_at_ms).toBe(3000)
+  expect(kept_after.find((one) => one.id === second.id)?.checked_at_ms).toBe(4000)
+})

@@ -1328,7 +1328,16 @@ export class BoardEvents {
     assert((ticked.checked_at_ms !== null) === checked, 'the tick is as asked')
     const next = this.kept!.map((one) => (one === prior ? ticked : one))
     assert(next.length === this.kept!.length, 'a tick never removes an ask')
-    asks_kept_write(this.disk, next)
+    try {
+      asks_kept_write(this.disk, next)
+    } catch (error) {
+      try {
+        this.kept = asks_kept_read(this.disk)
+      } catch {
+        this.kept = null
+      }
+      throw error
+    }
     this.kept = next
     this.changed()
     return ticked
