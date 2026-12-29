@@ -344,3 +344,68 @@ test('saved workflow names with hidden signs open repaired', async () => {
     expect(workflow_mark_valid(mark)).toBe(true)
   }
 })
+
+
+test('a renamed workflow retitles its kept run ask wherever its runs have gone', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { envelope_encode } = await import('./storage')
+  const { BoardEvents } = await import('./board_events')
+  const hash = 'a'.repeat(16)
+  const alpha = { id: '0123456789abcdef', name: 'Alpha' }
+  const omega = { id: 'fedcba9876543210', name: 'Omega' }
+  const event_id = (n: number) => n.toString(16).padStart(36, '0')
+  let sent = 0
+  const key = () => {
+    const stamp = (++sent).toString(16).padStart(12, '0')
+    return `${stamp.slice(0, 8)}-${stamp.slice(8)}-7000-8000-${stamp}`
+  }
+  const asks = JSON.stringify({
+    asks: [{
+      id: event_id(90000), title: 'Kept by an older version', who: null, page: null,
+      page_name: null, at_ms: 1, ended_ms: 2, closed: false, checked_at_ms: null,
+      workflow: true,
+    }],
+  })
+  const disk = new SimulatedDisk()
+  disk.write_atomic('asks.state', envelope_encode({
+    kind: 'asks', label: '-', payload: new TextEncoder().encode(asks),
+  }))
+  const events = BoardEvents.open(disk)
+  const run_kept = (mark: { id: string; name: string }, n: number) => {
+    const queued = events.queue('sketch_notify', hash, 1000 + n, event_id(n), {
+      request_id: key(),
+      text: `Run the workflow ${mark.name} once, on your own, and report back.`,
+      include_sketch: false,
+      workflow: mark,
+    })
+    if (typeof queued === 'string') throw new Error(queued)
+    events.stop(queued.id, 5000 + n)
+    for (let fill = 0; fill <= events_count_max; fill++) {
+      const stamped = 9000 + fill
+      const more = events.queue('sketch_notify', hash, stamped, event_id(1000 * n + fill), {
+        request_id: key(), text: `fill ${fill}`, include_sketch: false,
+      })
+      if (typeof more === 'string') throw new Error(more)
+      events.stop(more.id, stamped + 1)
+    }
+    const kept = events.asks_kept().find((one) => one.id === queued.id)
+    if (kept === undefined) throw new Error('the run ask was not kept')
+    return kept.id
+  }
+  const title = (id: string) => events.asks_kept().find((one) => one.id === id)?.title
+
+  const alpha_run = run_kept(alpha, 1)
+  const omega_run = run_kept(omega, 2)
+
+  events.workflow_renamed(alpha.id, [alpha_run], 'Amber')
+  expect(title(alpha_run)).toBe('Amber')
+  events.workflow_renamed(alpha.id, [], 'Azure')
+  expect(title(alpha_run)).toBe('Azure')
+  events.workflow_renamed(omega.id, [], 'Orange')
+  expect(title(omega_run)).toBe('Orange')
+  const older = events.asks_kept().find((one) => one.id === event_id(90000))
+  expect(older).toMatchObject({ title: 'Kept by an older version', workflow: true })
+  expect(older?.workflow_id).toBeUndefined()
+  expect(BoardEvents.open(disk).asks_kept().find((one) => one.id === alpha_run))
+    .toMatchObject({ title: 'Azure', workflow_id: alpha.id })
+})

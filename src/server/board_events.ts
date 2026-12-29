@@ -552,11 +552,14 @@ export class BoardEvents {
     let kept: readonly AskKept[] | undefined
 
     if (held !== null) {
-      const named = held.map((one) =>
-        one.workflow === true && events.includes(one.id) && one.title !== titled
-          ? { ...one, title: titled }
-          : one,
-      )
+      const named = held.map((one) => {
+        if (one.workflow !== true) return one
+        const mine = one.workflow_id === id ||
+          (one.workflow_id === undefined && events.includes(one.id))
+        if (!mine) return one
+        const retitled = one.title === titled ? one : { ...one, title: titled }
+        return retitled.workflow_id === id ? retitled : { ...retitled, workflow_id: id }
+      })
       if (named.some((one, i) => one !== held[i])) kept = named
     }
 

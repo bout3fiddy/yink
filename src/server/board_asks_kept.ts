@@ -11,6 +11,7 @@ import {
   type AskKept,
 } from '../shared/board_asks'
 import { title_saved } from '../shared/agent_marks'
+import { workflow_id_pattern } from '../shared/workflows'
 import { board_name_saved } from '../shared/board_session'
 import { page_name_saved, page_name_stored_valid } from '../shared/page_name'
 import type { BoardEvent } from '../shared/whiteboard'
@@ -74,6 +75,9 @@ function ask_kept_saved(value: unknown): unknown {
     cleaned.who = who === null || who.length === 0 ? null : who
   }
   if (typeof kept.title === 'string') cleaned.title = title_saved(kept.title) ?? 'A drawing'
+  if (kept.workflow_id !== undefined && !workflow_id_pattern.test(kept.workflow_id)) {
+    delete cleaned.workflow_id
+  }
   if (typeof kept.page_name === 'string') {
     const stored = kept.page_name.replace(refused_marks, '')
     const page = page_name_stored_valid(stored) ? stored : page_name_saved(stored)

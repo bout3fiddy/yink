@@ -18,6 +18,7 @@ import { page_id_pattern, take_words, takes_named } from './take'
 import {
   carried_message, event_state_terminal, turn_valid, type BoardEvent, type Turn,
 } from './whiteboard'
+import { workflow_id_pattern } from './workflows'
 
 // Working: an agent has it. Attention: the agent asks the person something on it. Check: it is
 // answered and waits for the person to look. Done: looked at, stopped, or carried on by the
@@ -131,6 +132,7 @@ export type AskKept = {
   readonly closed: boolean
   readonly checked_at_ms: number | null
   readonly workflow?: true
+  readonly workflow_id?: string
 }
 
 // A board keeps this many asks, the newest: years of a busy board's asks.
@@ -145,6 +147,7 @@ export function ask_kept(event: BoardEvent): AskKept {
   const { who_id: _, ...named } = ask_named(event)
   const kept: AskKept = {
     ...named,
+    ...(event.workflow && { workflow_id: event.workflow.id }),
     ended_ms: event.answered_at_ms ?? event.created_at_ms,
     closed:
       event.stopped === true || event.interrupted === true || event.turn?.part === 'stopped' ||
@@ -205,7 +208,7 @@ const ask_yes_valid = (value: unknown): value is AskYes => {
 function kept_ask(board: string, kept: AskKept, tracked_from_ms: number): Ask {
   assert(board_id_pattern.test(board), 'asks are of a board')
   assert(ask_kept_valid(kept), 'a kept ask was checked when read')
-  const { closed: _, checked_at_ms: __, ...rest } = kept
+  const { closed: _, checked_at_ms: __, workflow_id: _wid, ...rest } = kept
   const page_name = rest.page_name === null ? null : page_name_saved(rest.page_name)
   assert(page_name === null || page_name_clean(page_name) === page_name, 'a shown name is clean')
   return {
@@ -437,7 +440,9 @@ export const ask_kept_valid = (value: unknown): value is AskKept => {
     !!kept &&
     typeof kept === 'object' &&
     Object.keys(kept).length ===
-      9 + (kept.turn ? 1 : 0) + (kept.workflow ? 1 : 0) + (kept.who_id !== undefined ? 1 : 0) &&
+      9 + (kept.turn ? 1 : 0) + (kept.workflow ? 1 : 0) + (kept.who_id !== undefined ? 1 : 0) +
+      (kept.workflow_id !== undefined ? 1 : 0) &&
+    (kept.workflow_id === undefined || workflow_id_pattern.test(kept.workflow_id)) &&
     (kept.page_name === null ||
       (kept.page !== null &&
         page_name_stored_valid(kept.page_name))) &&
