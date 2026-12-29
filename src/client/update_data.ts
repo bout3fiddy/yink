@@ -93,22 +93,69 @@ export function update_waits(update: Update | null): boolean {
   return release_newer(update.latest, update.version) && update.state !== 'updating'
 }
 
+function ask_update(
+  here: AbortSignal,
+  fresh: boolean,
+  got: (read: Update) => void,
+  missed: () => void,
+) {
+  let polls = 0
+  let timer: number | null = null
+  let asking = false
+  const stop = () => {
+    if (timer !== null) window.clearInterval(timer)
+    timer = null
+  }
+  const ask = () => {
+    if (asking || here.aborted) return
+    asking = true
+    void update_read(fresh, here).then((read) => {
+      asking = false
+      if (here.aborted) return
+      if (read !== null) {
+        stop()
+        got(read)
+        return
+      }
+      polls += 1
+      if (polls >= updating_asks_max) {
+        stop()
+        missed()
+        return
+      }
+      if (timer === null) timer = window.setInterval(ask, updating_ask_ms)
+    })
+  }
+  ask()
+  return stop
+}
+
+function use_update_read(
+  attempt: number,
+  screen: { current: AbortSignal | null },
+  update_set: (read: Update) => void,
+) {
+  const [failed, failed_set] = useState(false)
+  use_visible_visit((here) => {
+    screen.current = here
+    failed_set(false)
+    const stop = ask_update(here, true, update_set, () => failed_set(true))
+    return () => {
+      stop()
+      screen.current = null
+    }
+  }, [attempt])
+  return failed
+}
+
 // What Settings shows of updating, and the press that starts it. Once updating, it asks until
 // the board answers on another version, then loads the page anew, the new version's.
 export function use_update() {
   const [update, update_set] = useState<Update | null>(null)
   const [refusal, refusal_set] = useState<string | null>(null)
-
+  const [attempt, attempt_set] = useState(0)
   const screen = useRef<AbortSignal | null>(null)
-  use_visible_visit((here) => {
-    screen.current = here
-    void update_read(true, here).then((read) => {
-      if (!here.aborted) update_set(read)
-    })
-    return () => {
-      screen.current = null
-    }
-  }, [])
+  const check_failed = use_update_read(attempt, screen, update_set)
 
   const updating = update?.state === 'updating'
   const before = update?.version ?? null
@@ -160,7 +207,8 @@ export function use_update() {
     if (here.aborted) return
     update_set((now) => read ?? (now === null ? now : { ...now, state: 'updating' }))
   }, [])
-  return { update, refusal, start }
+  const retry = useCallback(() => attempt_set((count) => count + 1), [])
+  return { update, refusal, start, check_failed, retry }
 }
 
 // Home and the list show the same dot. A completed answer belongs to this Mac
@@ -176,9 +224,7 @@ export function use_update_waiting(shown: boolean): boolean {
     }
     if (known !== null) return
 
-    void update_read(false, here).then((read) => {
-      if (!here.aborted && read !== null) known_set(update_waits(read))
-    })
+    return ask_update(here, false, (read) => known_set(update_waits(read)), () => {})
   }, [shown, known])
   return known ?? false
 }

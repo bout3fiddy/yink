@@ -406,8 +406,25 @@ function KeepRow({ kept, onKept }: { kept: boolean; onKept: () => void }) {
 // A newer release, and the press that updates the Mac to it; while it updates, what it is doing;
 // after, that it did, or why it did not. Nothing at all when this Mac is on the latest.
 function UpdateRow() {
-  const { update, refusal, start } = use_update()
+  const { update, refusal, start, check_failed, retry } = use_update()
   const said = update_said(update, refusal)
+
+  if (said === null && check_failed) {
+    return (
+      <Button
+        kind="row"
+        className="settings__row settings__update"
+        data-state="ready"
+        onClick={retry}
+      >
+        <span className="settings__row-icon">{icon_update}</span>
+        <span className="settings__update-words">
+          <span className="settings__update-name">Could not check for updates</span>
+          <span className="settings__update-note">Tap to try again.</span>
+        </span>
+      </Button>
+    )
+  }
 
   if (said === null) return null
 
