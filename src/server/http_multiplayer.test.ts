@@ -421,3 +421,59 @@ test('a sole agent ask stays with that agent when another joins', async () => {
     'Please review this',
   ])
 })
+
+test('a refused draft decision names what the owner must correct', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const birch = registry.change_members(machine_key, id, 'Birch')
+  if (typeof birch === 'string' || birch.member === null) throw new Error('member add failed')
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  const draft = lookup.board.multiplayer.draft_create({
+    guest_id: 'guest-sam',
+    guest_name: 'Sam',
+    agent: 'Birch',
+    text: 'Please review this',
+    shapes: [],
+    now_ms: 1,
+  })
+  if (typeof draft === 'string') throw new Error('draft create failed')
+
+  const bad_text = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: draft.bundle_hash,
+    action: 'accept',
+    edited_text: 'bad\u0001text',
+  })
+  expect(bad_text.status).toBe(400)
+  const bad_body = (await bad_text.json()) as { code?: string; message?: string }
+  expect(bad_body.code).toBe('invalid_text')
+  expect(bad_body.message).toMatch(/plain|text|words/i)
+
+  const stale = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: 'other-hash',
+    action: 'accept',
+  })
+  expect(stale.status).toBe(409)
+  const stale_body = (await stale.json()) as { code?: string; message?: string }
+  expect(stale_body.code).toBe('stale_hash')
+  expect(stale_body.message).toMatch(/changed|review|again/i)
+
+  const dismissed = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: draft.bundle_hash,
+    action: 'dismiss',
+  })
+  expect(dismissed.status).toBe(200)
+  const settled = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: draft.bundle_hash,
+    action: 'dismiss',
+  })
+  expect(settled.status).toBe(409)
+  const settled_body = (await settled.json()) as { code?: string; message?: string }
+  expect(settled_body.code).toBe('settled')
+  expect(settled_body.message).toMatch(/already|decided/i)
+})

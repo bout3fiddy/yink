@@ -9,6 +9,7 @@ import {
 } from '../shared/board_session'
 import {
   guest_draft_shapes_max,
+  guest_message_length_max,
   path_multiplayer,
   person_name_length_max,
   shape_is_guest,
@@ -526,7 +527,15 @@ async function draft_decide_route(
   const decided = lookup.board.multiplayer.draft_decide(draft_id, bundle_hash, action, edited_text)
   if (!decided.ok) {
     const status = decided.code === 'missing' ? 404 : decided.code === 'invalid_text' ? 400 : 409
-    return json_error(status, decided.code, 'Could not apply decision to this draft.')
+    let message = 'No such draft is waiting on this board.'
+    if (decided.code === 'settled') message = 'This draft was already decided.'
+    if (decided.code === 'stale_hash') {
+      message = 'The draft changed. Review it again before deciding.'
+    }
+    if (decided.code === 'invalid_text') {
+      message = `Use plain, non-empty text up to ${guest_message_length_max} Unicode characters.`
+    }
+    return json_error(status, decided.code, message)
   }
   if (decided.state === 'dismissed') {
     return json_no_store({ status: 'dismissed', draft_id })
