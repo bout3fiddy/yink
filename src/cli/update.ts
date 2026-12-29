@@ -20,7 +20,7 @@ import {
 } from '../runtime/yink_env'
 import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
-import { install_script_durable } from './context_files'
+import { file_text_read, install_script_durable } from './context_files'
 import { cli_entry, data_directory, repo_root } from './board_process'
 
 const releases_latest = 'https://github.com/bout3fiddy/yink/releases/latest'
@@ -128,12 +128,9 @@ export type UpdateRecord = {
 
 export function update_record_read(directory = data_directory()): UpdateRecord | null {
   try {
-    const file = path.join(directory, record_file)
-    const stat = fs.statSync(file, { throwIfNoEntry: false })
-
-    if (stat === undefined || !stat.isFile() || stat.size > record_bytes_max) return null
-
-    const value = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<UpdateRecord>
+    const text = file_text_read(path.join(directory, record_file), record_bytes_max)
+    if (text === null) return null
+    const value = JSON.parse(text) as Partial<UpdateRecord>
     const states = ['updating', 'failed', 'done']
     const whole =
       states.includes(value.state as string) &&
@@ -189,9 +186,9 @@ function lock_path(directory: string): string {
 
 function lock_read(file: string): UpdateLock | null {
   try {
-    const stat = fs.statSync(file, { throwIfNoEntry: false })
-    if (stat === undefined || !stat.isFile() || stat.size > record_bytes_max) return null
-    const value = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<UpdateLock>
+    const text = file_text_read(file, record_bytes_max)
+    if (text === null) return null
+    const value = JSON.parse(text) as Partial<UpdateLock>
     const valid =
       Number.isInteger(value.pid) &&
       (value.pid as number) > 0 &&
@@ -262,12 +259,10 @@ export function update_record_or_lock(
 function reclaim_stale(reclaim: string, now_ms: number): boolean {
   const stat = fs.statSync(reclaim, { throwIfNoEntry: false })
   if (stat === undefined) return true
-  try {
-    const pid = Number(fs.readFileSync(reclaim, 'utf8').trim())
-    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !process_alive(pid)) {
-      return true
-    }
-  } catch {
+  const text = file_text_read(reclaim, record_bytes_max)
+  if (text === null) return true
+  const pid = Number(text.trim())
+  if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !process_alive(pid)) {
     return true
   }
   return now_ms - stat.mtimeMs >= updating_ms_max

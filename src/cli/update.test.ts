@@ -871,3 +871,29 @@ test('a leftover record for the running version does not block a CLI update', ()
       },
     ),
   ))
+
+test('the update record and lock are not read through a link', () =>
+  with_root((root) => {
+    const data = path.join(root, 'data')
+    const outside = path.join(root, 'outside.json')
+    fs.mkdirSync(data)
+    fs.writeFileSync(
+      outside,
+      JSON.stringify({ pid: process.pid, token: 'abc', to: '99.0.0', at_ms: Date.now() }),
+    )
+    fs.symlinkSync(outside, path.join(data, 'update.lock'))
+    expect(update_record_or_lock(data)).toBeNull()
+    fs.rmSync(path.join(data, 'update.lock'))
+    fs.linkSync(outside, path.join(data, 'update.lock'))
+    expect(update_record_or_lock(data)).toBeNull()
+    fs.rmSync(path.join(data, 'update.lock'))
+    fs.writeFileSync(
+      outside,
+      JSON.stringify({ state: 'failed', from: '1.0.0', to: '9.9.9', at_ms: Date.now() }),
+    )
+    fs.symlinkSync(outside, path.join(data, 'update.json'))
+    expect(update_record_read(data)).toBeNull()
+    fs.rmSync(path.join(data, 'update.json'))
+    fs.linkSync(outside, path.join(data, 'update.json'))
+    expect(update_record_read(data)).toBeNull()
+  }))
