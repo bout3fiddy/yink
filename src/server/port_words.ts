@@ -67,11 +67,24 @@ export function pmp_map_ask(internal: number, external: number, lifetime_s: numb
 }
 
 export function pmp_map_read(bytes: Uint8Array, internal: number): Mapped | null {
+  assert(bytes instanceof Uint8Array, 'an answer is bytes')
+  const got = pmp_map_answer(bytes, internal)
+  return got === 'refused' ? null : got
+}
+
+export function pmp_map_answer(
+  bytes: Uint8Array,
+  internal: number,
+): Mapped | 'refused' | null {
   assert(port_ok(internal), 'an answer is read for the port asked of')
   assert(bytes instanceof Uint8Array, 'an answer is bytes')
   if (bytes.length !== 16 || bytes[0] !== 0 || bytes[1] !== 129) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (view.getUint16(2) !== 0 || view.getUint16(8) !== internal) return null
+  if (view.getUint16(2) !== 0) {
+    const port = view.getUint16(8)
+    return port === 0 || port === internal ? 'refused' : null
+  }
+  if (view.getUint16(8) !== internal) return null
   const port = view.getUint16(10)
   const lifetime_s = view.getUint32(12)
   // A port given back is answered with none, for no time.
@@ -129,11 +142,31 @@ export function pcp_map_read(
   nonce: Uint8Array,
   internal: number,
 ): Mapped | null {
+  assert(bytes instanceof Uint8Array, 'an answer is bytes')
+  const got = pcp_map_answer(bytes, nonce, internal)
+  return got === 'refused' ? null : got
+}
+
+export function pcp_map_answer(
+  bytes: Uint8Array,
+  nonce: Uint8Array,
+  internal: number,
+): Mapped | 'refused' | null {
   assert(nonce.length === 12, 'a nonce is twelve bytes')
   assert(port_ok(internal), 'an answer is read for the port asked of')
-  if (bytes.length < 60 || bytes.length > 1100 || bytes[0] !== 2 || bytes[1] !== 129) return null
+  if (bytes.length < 24 || bytes.length > 1100 || bytes[0] !== 2 || bytes[1] !== 129) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (bytes[3] !== 0 || bytes[36] !== 17 || view.getUint16(40) !== internal) return null
+  if (bytes[3] !== 0) {
+    if (bytes.length === 24) return 'refused'
+    if (bytes.length < 60) return null
+    const silent_nonce = bytes.subarray(24, 36).every((byte) => byte === 0)
+    if (!silent_nonce && !nonce.every((byte, at) => bytes[24 + at] === byte)) return null
+    if (bytes[36] !== 0 && bytes[36] !== 17) return null
+    const port = view.getUint16(40)
+    if (port !== 0 && port !== internal) return null
+    return 'refused'
+  }
+  if (bytes.length < 60 || bytes[36] !== 17 || view.getUint16(40) !== internal) return null
   if (!nonce.every((byte, at) => bytes[24 + at] === byte)) return null
   const lifetime_s = view.getUint32(4)
   const port = view.getUint16(42)

@@ -24,11 +24,11 @@ import {
   pcp_announce_ask,
   pcp_announce_read,
   pcp_map_ask,
-  pcp_map_read,
+  pcp_map_answer,
   pmp_address_ask,
   pmp_address_read,
   pmp_map_ask,
-  pmp_map_read,
+  pmp_map_answer,
   router_port,
   upnp_address_read,
   upnp_control,
@@ -670,21 +670,50 @@ export class PortMap {
   }
 
   // PCP knows a way by the word it was first asked with: said again to renew it or give it back.
-  private pcp(route: Route, nonce: Uint8Array, internal: number, external: number, life_s: number) {
+  private async pcp(
+    route: Route,
+    nonce: Uint8Array,
+    internal: number,
+    external: number,
+    life_s: number,
+  ): Promise<Answered> {
     assert(nonce.length === 12, 'a nonce is twelve bytes')
     assert(life_s >= 0, 'a lifetime is not negative')
     const ask = pcp_map_ask(route.local, nonce, internal, external, life_s)
-    const read = (answer: Uint8Array) => pcp_map_read(answer, nonce, internal)
-    return this.deps.udp(route.gateway, router_port, ask, ask_wait_ms, read)
+    let refused = false
+    const read = (answer: Uint8Array) => {
+      const got = pcp_map_answer(answer, nonce, internal)
+      if (got === 'refused') {
+        refused = true
+        return null
+      }
+      return got
+    }
+    const got = await this.deps.udp(route.gateway, router_port, ask, ask_wait_ms, read)
+    return got ?? (refused ? 'refused' : null)
   }
 
-  private pmp(route: Route, internal: number, external: number, life_s: number) {
+  private async pmp(
+    route: Route,
+    internal: number,
+    external: number,
+    life_s: number,
+  ): Promise<Answered> {
     assert(route.gateway.length > 0, 'a router to ask')
     assert(life_s >= 0, 'a lifetime is not negative')
     // To give a way back, NAT-PMP is asked for the computer's port with no port of the router's.
     const ask = pmp_map_ask(internal, life_s === 0 ? 0 : external, life_s)
-    const read = (answer: Uint8Array) => pmp_map_read(answer, internal)
-    return this.deps.udp(route.gateway, router_port, ask, ask_wait_ms, read)
+    let refused = false
+    const read = (answer: Uint8Array) => {
+      const got = pmp_map_answer(answer, internal)
+      if (got === 'refused') {
+        refused = true
+        return null
+      }
+      return got
+    }
+    const got = await this.deps.udp(route.gateway, router_port, ask, ask_wait_ms, read)
+    return got ?? (refused ? 'refused' : null)
   }
 
   // UPnP gives the port asked for or refuses. A port it says it has no way at is given back,

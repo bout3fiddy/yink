@@ -994,3 +994,36 @@ test('a UPnP place that faults under 200 is passed over for the next', async () 
   await map.look()
   expect(map.known).toBe(true)
 })
+
+test('a refused port does not hide the router from other ports', async () => {
+  for (const kind of ['pcp', 'nat-pmp'] as Kind[]) {
+    const router = new Router([kind])
+    const deps = router.deps()
+    let refuse = false
+    const map = new PortMap({
+      ...deps,
+      udp: (host, port, bytes, wait_ms, read) =>
+        deps.udp(host, port, bytes, wait_ms, (answer) => {
+          if (!refuse) return read(answer)
+          const copy = new Uint8Array(answer)
+          if (kind === 'pcp' && copy[1] === 129 && copy.length >= 60) {
+            copy[3] = 2
+            copy.fill(0, 24, 60)
+          } else if (kind === 'nat-pmp' && copy[1] === 129 && copy.length === 16) {
+            new DataView(copy.buffer).setUint16(2, 1)
+            copy.fill(0, 8)
+          }
+          return read(copy)
+        }),
+    })
+    await map.look()
+    expect(await map.open(50_000, seen)).not.toBeNull()
+    refuse = true
+    expect(await map.open(50_000, seen)).toBeNull()
+    expect(map.known).toBe(true)
+    expect(await map.open(50_001, seen)).toBeNull()
+    refuse = false
+    expect(await map.open(50_002, seen)).not.toBeNull()
+    expect(await map.open(50_003, seen)).not.toBeNull()
+  }
+})
