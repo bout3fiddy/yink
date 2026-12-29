@@ -183,7 +183,8 @@ const margin_of = (editor: Editor) => hit_margin_px / editor.getZoomLevel()
 function seen_at(editor: Editor, store: BoardScripts, point: VecLike): string | null {
   const margin = margin_of(editor)
   const moved = store.poses.moved(editor)
-  const filter = (shape: TLShape) => !moved.has(shape.id)
+  const filter = (shape: TLShape) =>
+    !moved.has(shape.id) && store.poses.opacity(editor, shape.id) > 0
   const options = { hitInside: true, hitLabels: true, margin, filter }
   const here = [
     store.poses.at(editor, point, margin, moved),
@@ -199,7 +200,8 @@ function seen_at(editor: Editor, store: BoardScripts, point: VecLike): string | 
 function paper_tapped(editor: Editor, store: BoardScripts, point: VecLike): void {
   const near = grab_margin_px / editor.getZoomLevel()
   const missed = (id: string) =>
-    store.poses.box(editor, id)?.clone().expandBy(near).containsPoint(point) ?? false
+    store.poses.opacity(editor, id) > 0 &&
+    (store.poses.box(editor, id)?.clone().expandBy(near).containsPoint(point) ?? false)
   const states = [...store.states.get()]
 
   if (store.poses.at(editor, point, near, store.grabs()) !== null) return

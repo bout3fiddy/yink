@@ -180,7 +180,10 @@ export class ShapePoses {
   opacity(editor: Editor, id: string): number {
     const shape = editor.getShape(id as TLShapeId)
     if (shape === undefined) return 0
-    return shape.opacity * faded(editor, this.shown.get(), shape)
+    return lineage(editor, shape).reduce(
+      (shown, next) => shown * next.opacity * (this.shown.get().get(next.id)?.opacity ?? 1),
+      1,
+    )
   }
 
   // The box a shape takes on the page as this screen shows it.
@@ -223,6 +226,8 @@ export class ShapePoses {
       const id = named.get(shape.id)
 
       if (id === undefined || shape.type === 'group' || editor.isShapeHidden(shape)) continue
+
+      if (this.opacity(editor, shape.id) <= 0) continue
 
       const by = moved_by(editor, this.shown.get(), shape)
 
