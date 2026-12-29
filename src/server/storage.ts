@@ -888,6 +888,47 @@ export function file_text_read(descriptor: number, bytes_max: number): string {
   return buffer.subarray(0, size).toString('utf8')
 }
 
+// A build file held open for serving: opened without following a link, checked through the
+// descriptor it is read from, with its size already known to fit the budget left for it. Only
+// an ordinary file with a single name of its own is handed over, so a link, a pipe or a second
+// name planted beside the build is refused before a byte of it is read.
+export type OwnedFile = { readonly descriptor: number; readonly size: number }
+
+export function file_open_owned(file: string, bytes_left: number): OwnedFile | null {
+  assert(bytes_left >= 0, 'the byte budget left is not negative')
+  let descriptor: number
+  try {
+    descriptor = fs.openSync(
+      file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+    )
+  } catch {
+    return null
+  }
+
+  const stat = fs.fstatSync(descriptor)
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_left) {
+    fs.closeSync(descriptor)
+    return null
+  }
+  return { descriptor, size: stat.size }
+}
+
+// Reads at most bytes_max bytes from an open descriptor, so a file that grew since it was
+// checked cannot overflow the bound. The binary twin of file_text_read.
+export function file_bytes_read(
+  descriptor: number, bytes_max: number,
+): Uint8Array<ArrayBuffer> {
+  assert(bytes_max >= 0, 'the byte bound is not negative')
+  const buffer = new Uint8Array(new ArrayBuffer(bytes_max))
+  let size = 0
+  while (size < buffer.length) {
+    const read = fs.readSync(descriptor, buffer, size, buffer.length - size, null)
+    if (read <= 0) break
+    size += read
+  }
+  return buffer.subarray(0, size)
+}
+
 // Without this, the rename itself may not survive a power cut.
 export function directory_sync(directory: string): void {
   assert(fs.statSync(directory).isDirectory(), 'the data directory is a directory')

@@ -153,6 +153,7 @@ import { telemetry_route } from './http_telemetry'
 import { telemetry_path } from '../shared/telemetry'
 import { feed_route, is_feed_path } from './http_feeds'
 import type { SqliteFeedStore } from './sqlite_feed'
+import { file_bytes_read, file_open_owned } from './storage'
 import type { TelemetryStore } from './telemetry_store'
 import { voice_keep_current, voice_keep_install, type VoiceKeep } from './voice_keep'
 import { update_path, update_route } from './http_update'
@@ -1676,11 +1677,17 @@ export function static_files_load(directory: string): StaticFiles {
       if (entry.isDirectory()) {
         pending.push(file)
       } else {
-        const bytes = new Uint8Array(fs.readFileSync(file))
-        bytes_count += bytes.length
-        assert(bytes_count <= static_bytes_max, 'the built app fits in memory')
-        const served = `/${path.relative(directory, file).split(path.sep).join('/')}`
-        static_files.set(served, { bytes, type: file_type(file) })
+        const owned = file_open_owned(file, static_bytes_max - bytes_count)
+        if (owned !== null) {
+          try {
+            const bytes = file_bytes_read(owned.descriptor, owned.size)
+            bytes_count += bytes.byteLength
+            const served = `/${path.relative(directory, file).split(path.sep).join('/')}`
+            static_files.set(served, { bytes, type: file_type(file) })
+          } finally {
+            fs.closeSync(owned.descriptor)
+          }
+        }
       }
 
       assert(static_files.size <= static_files_count_max, 'static files are bounded')

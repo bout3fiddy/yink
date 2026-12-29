@@ -845,3 +845,32 @@ test('pairing, cookie restore and meetings are not fenced by generation', async 
     own.destroy()
   }
 })
+
+test('the built app is read only from ordinary single-named files in its own folder', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'static-fold-'))
+  const inside = path.join(root, 'dist')
+  const outside = path.join(root, 'outside.txt')
+  fs.mkdirSync(path.join(inside, 'assets'), { recursive: true })
+
+  try {
+    fs.writeFileSync(path.join(inside, 'index.html'), '<html></html>')
+    fs.writeFileSync(path.join(inside, 'assets', 'app.js'), 'export {}')
+    fs.writeFileSync(outside, 'outside secret\n')
+
+    const plain = static_files_load(inside)
+    expect(plain.get('/index.html')?.bytes.length).toBe(13)
+    expect(plain.get('/assets/app.js')?.bytes.length).toBe(9)
+
+    fs.symlinkSync(outside, path.join(inside, 'leak.txt'))
+    fs.linkSync(outside, path.join(inside, 'leak-hard.txt'))
+    const linked = static_files_load(inside)
+    expect(linked.has('/leak.txt')).toBe(false)
+    expect(linked.has('/leak-hard.txt')).toBe(false)
+    expect([...linked.keys()]).toContain('/assets/app.js')
+
+    fs.symlinkSync('assets', path.join(inside, 'assets-link'))
+    expect(static_files_load(inside).has('/leak.txt')).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
