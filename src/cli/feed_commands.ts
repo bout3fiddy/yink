@@ -132,6 +132,9 @@ function parse_params(
   }
   const out = Object.create(null) as Record<string, SqlValue>
   for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof v === 'number' && !Number.isFinite(v)) {
+      return { ok: false, error: `--params.${k} must be a finite number.` }
+    }
     if (v === null || typeof v === 'string' || typeof v === 'number') out[k] = v
     else return { ok: false, error: `--params.${k} must be a string, number, or null.` }
   }

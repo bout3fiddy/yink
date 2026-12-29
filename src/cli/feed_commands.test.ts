@@ -252,3 +252,31 @@ test('a query whose SQLite error ends in a question mark still returns an outcom
     expect(outcome.message.endsWith('.')).toBe(true)
   }
 })
+
+test('non-finite feed parameters are refused rather than bound as NULL', () => {
+  const finite = feed_query({
+    ...base_opts,
+    feed: 'sample',
+    sql: 'SELECT typeof(:x) AS t',
+    params: '{"x":1e308}',
+  })
+  expect(finite.kind).toBe('success')
+  if (finite.kind === 'success') expect(finite.data.rows).toEqual([{ t: 'real' }])
+  const huge = feed_query({
+    ...base_opts,
+    feed: 'sample',
+    sql: 'SELECT typeof(:x) AS t, (:x > 1e308) AS big',
+    params: '{"x":1e999}',
+  })
+  expect(huge.kind).toBe('failure')
+  expect(
+    data_meta_problem({
+      widget: {
+        kind: 'metrics',
+        feed: 'sample',
+        sql: 'SELECT :x AS value',
+        params: { x: Infinity },
+      },
+    }),
+  ).not.toBeNull()
+})

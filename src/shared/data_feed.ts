@@ -495,6 +495,9 @@ function params_problem(value: unknown, label: string): string | null {
     if (v !== null && typeof v !== 'string' && typeof v !== 'number') {
       return `${label}.${k} must be a string, number, or null`
     }
+    if (typeof v === 'number' && !Number.isFinite(v)) {
+      return `${label}.${k} must be a finite number`
+    }
   }
   assert(is_plain_object(value), 'validated params object')
   return null

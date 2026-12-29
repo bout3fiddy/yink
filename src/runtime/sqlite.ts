@@ -234,25 +234,45 @@ export function sqlite_work_run(
     const error = feed_refused(file)
     return items.map((): QueryOutcome => ({ ok: false, error }))
   }
+  const bad_numbers = items.map((item) =>
+    item.args.some((arg) => typeof arg === 'number' && !Number.isFinite(arg)),
+  )
+  const runnable: QueryWork[] = []
+  const places: number[] = []
+  for (let i = 0; i < items.length; i += 1) {
+    if (bad_numbers[i]) continue
+    runnable.push(items[i]!)
+    places.push(i)
+  }
+  const bad_note = 'Query arguments must be finite numbers or text.'
+  if (runnable.length === 0) {
+    return items.map((): QueryOutcome => ({ ok: false, error: bad_note }))
+  }
   let ran: ReturnType<typeof spawnSync> | null = null
   try {
     ran = spawnSync(process.execPath, ['-e', runner_source], {
-      input: JSON.stringify({ file, items }), encoding: 'utf8',
+      input: JSON.stringify({ file, items: runnable }), encoding: 'utf8',
       timeout: query_timeout_ms, maxBuffer: 64 * 1024 * 1024,
     })
   } catch {}
   if (ran === null) return null
   const code = (ran.error as { readonly code?: string } | undefined)?.code
   if (code !== undefined && code !== 'ETIMEDOUT' && code !== 'ENOBUFS') return null
-  const outcomes = items.map((): QueryOutcome => ({
-    ok: false, error: code === 'ETIMEDOUT' ? 'Query did not finish in time.' : 'Query failed.',
+  const outcomes = items.map((_, i): QueryOutcome => ({
+    ok: false,
+    error: bad_numbers[i]
+      ? bad_note
+      : code === 'ETIMEDOUT' ? 'Query did not finish in time.' : 'Query failed.',
   }))
   for (const line of (typeof ran.stdout === 'string' ? ran.stdout : '').split('\n')) {
     if (line.length === 0) continue
     let told: Record<string, unknown>
     try { told = JSON.parse(line) as Record<string, unknown> } catch { continue }
-    const i = told.i
-    if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i >= items.length) continue
+    const at = told.i
+    if (typeof at !== 'number' || !Number.isInteger(at) || at < 0 || at >= runnable.length) {
+      continue
+    }
+    const i = places[at]!
     if (told.ok === true && Array.isArray(told.rows)) {
       outcomes[i] = { ok: true, rows: told.rows as QueryRow[] }
     } else if (told.ok === false && typeof told.error === 'string') {
