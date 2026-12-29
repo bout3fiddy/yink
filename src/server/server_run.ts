@@ -267,9 +267,8 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
   sweep_install(options.data_directory, registry, work, shared.voice_keep, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
-  shutdown_install(
-    options.data_directory, servers, work, wake, registry, file, shared.feeds, on_fatal,
-  )
+  shutdown_install(options.data_directory, servers, work, wake, registry, file, shared.feeds,
+    shared.telemetry, shared.voice_keep, prior_keep, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
@@ -340,6 +339,9 @@ function shutdown_install(
   registry: BoardRegistry,
   file: HomeFile,
   feeds: SqliteFeedStore,
+  telemetry: TelemetryStore,
+  voice_keep: VoiceKeep,
+  prior_voice_keep: VoiceKeep | null,
   on_fatal: (error: Error) => void,
 ) {
   assert(path.isAbsolute(root), 'the board stops in its own data directory')
@@ -359,7 +361,15 @@ function shutdown_install(
     await Promise.race([given, promise])
     time.timeout_clear(timer)
     for (const server of servers()) void server.stop(true).catch(on_fatal)
+    voice_keep_install(voice_keep)
     await Promise.all([drained, retired, wake.close()])
+    for (;;) {
+      const kept = telemetry.settled()
+      const voice = voice_keep.settled()
+      await Promise.all([kept, voice])
+      if (telemetry.settled() === kept && voice_keep.settled() === voice) break
+    }
+    voice_keep_install(prior_voice_keep)
     phase = 'closing'
     feeds.close()
     registry.close()
