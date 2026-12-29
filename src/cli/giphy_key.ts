@@ -22,7 +22,13 @@ export function giphy_key(): string | null {
     descriptor = fs.openSync(giphy_config_path(), flags)
     const stat = fs.fstatSync(descriptor)
 
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4096) return null
+    if (
+      !stat.isFile() ||
+      stat.nlink !== 1 ||
+      stat.uid !== process.getuid?.() ||
+      (stat.mode & 0o777) !== 0o600 ||
+      stat.size > 4096
+    ) return null
 
     const bytes = Buffer.alloc(stat.size)
     const count = fs.readSync(descriptor, bytes, 0, bytes.length, 0)

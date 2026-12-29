@@ -39,3 +39,16 @@ test('the kept Giphy key is read back from its own ordinary file', () => {
     expect(giphy_key()).toBe('zyxwvutsrqponmlkjihgfedc')
   })
 })
+
+test('a Giphy key file other users can read is not used', () => {
+  with_config(() => {
+    fs.mkdirSync(path.join(process.env.XDG_CONFIG_HOME!, 'tldraw-sync'), { mode: 0o700 })
+    const file = giphy_config_path()
+    fs.writeFileSync(file, 'key = "abcdefghijklmnopqrstuvwx"\n', { mode: 0o600 })
+
+    for (const mode of [0o640, 0o604, 0o644, 0o660, 0o666]) {
+      fs.chmodSync(file, mode)
+      expect(giphy_key()).toBeNull()
+    }
+  })
+})
