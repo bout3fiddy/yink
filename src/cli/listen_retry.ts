@@ -39,7 +39,7 @@ export async function listen_retry(
   while (!signal.aborted) {
     const result = await attempt()
 
-    if (signal.aborted) break
+    if (signal.aborted) return result === 'output_failed' ? 'output_failed' : 'stopped'
 
     if (result === 'daemon_absent') {
       const now = now_ms()
