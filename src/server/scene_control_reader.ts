@@ -70,7 +70,11 @@ function metadata_fits(reader: JsonReader, value: unknown, path: string, bytes_m
   return false
 }
 
-export function native_controls_read(reader: JsonReader, value: unknown): SceneControl[] {
+export function native_controls_read(
+  reader: JsonReader,
+  value: unknown,
+  legacy = false,
+): SceneControl[] {
   if (value === undefined) return []
 
   const budget = native_view_controls_bytes_max
@@ -78,7 +82,7 @@ export function native_controls_read(reader: JsonReader, value: unknown): SceneC
   if (!metadata_fits(reader, value, 'view_controls.controls', budget)) return []
 
   // Every list item takes at least one serialized byte: no additional count policy.
-  return controls_read(reader, value, 'view_controls.controls', budget, budget)
+  return controls_read(reader, value, 'view_controls.controls', budget, budget, legacy)
 }
 
 function controls_read(
@@ -87,9 +91,12 @@ function controls_read(
   path: string,
   controls_max: number,
   options_max: number,
+  legacy = false,
 ): SceneControl[] {
   const items = reader.list(value, path, 0, controls_max)
-  const controls = items.map((item, i) => control_read(reader, item, `controls[${i}]`, options_max))
+  const controls = items.map((item, i) =>
+    control_read(reader, item, `controls[${i}]`, options_max, legacy),
+  )
   const ids = new Set(controls.map((control) => control.id))
 
   if (ids.size !== controls.length) reader.fail(path, 'Control ids must be unique.')
@@ -104,7 +111,13 @@ function controls_read(
   return controls
 }
 
-function control_read(reader: JsonReader, value: unknown, path: string, options_max: number) {
+function control_read(
+  reader: JsonReader,
+  value: unknown,
+  path: string,
+  options_max: number,
+  legacy = false,
+) {
   const source = reader.object(value, path, keys_control)
   const id = reader.text(source, 'id', path, 40, null)
 
@@ -113,7 +126,7 @@ function control_read(reader: JsonReader, value: unknown, path: string, options_
   }
 
   const kind = reader.choice(source, 'kind', path, scene_control_kinds, true)
-  const label = label_read(reader, source, path)
+  const label = label_read(reader, source, path, legacy)
 
   if (kind === 'toggle') {
     if (source.options !== undefined) {
@@ -123,7 +136,7 @@ function control_read(reader: JsonReader, value: unknown, path: string, options_
     return { id, kind, label, options: toggle_options.map((option) => ({ ...option })) }
   }
 
-  const options = options_read(reader, source.options, `${path}.options`, options_max)
+  const options = options_read(reader, source.options, `${path}.options`, options_max, legacy)
   assert(options.length <= options_max, 'options are bounded')
   assert(scene_control_kinds.includes(kind), 'a read kind is known')
   return { id, kind, label, options }
@@ -137,8 +150,25 @@ const invisible_pattern =
   /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 const visible_pattern = /[\p{L}\p{N}\p{P}\p{S}]/u
 
-function label_read(reader: JsonReader, source: Json, path: string): string {
+function label_read(
+  reader: JsonReader,
+  source: Json,
+  path: string,
+  legacy = false,
+): string {
   const label = reader.text(source, 'label', path, scene_control_label_length_max, null)
+
+  if (legacy) {
+    const words = label.trim().length > 0
+    if (!words || /[\n\r]/.test(label)) {
+      reader.fail(`${path}.label`, 'Expected a label of words on one line.')
+    }
+    assert(label.length <= scene_control_label_length_max, 'a read label is bounded')
+    assert(words || reader.problem !== null, 'a kept label has visible words')
+    assert(!/[\n\r]/.test(label) || reader.problem !== null, 'a kept label is one line')
+    return label
+  }
+
   const words = label.replace(invisible_pattern, '')
   const visible = visible_pattern.test(words)
 
@@ -153,7 +183,13 @@ function label_read(reader: JsonReader, source: Json, path: string): string {
   return label
 }
 
-function options_read(reader: JsonReader, value: unknown, path: string, count_max: number) {
+function options_read(
+  reader: JsonReader,
+  value: unknown,
+  path: string,
+  count_max: number,
+  legacy = false,
+) {
   const items = reader.list(value, path, 2, count_max)
   const options = items.map((item, index): SceneControlOption => {
     const place = `${path}[${index}]`
@@ -164,7 +200,7 @@ function options_read(reader: JsonReader, value: unknown, path: string, count_ma
       reader.fail(`${place}.value`, 'Expected a value of 1 to 40 letters, digits, _ or -.')
     }
 
-    return { value: option_value, label: label_read(reader, source, place) }
+    return { value: option_value, label: label_read(reader, source, place, legacy) }
   })
 
   if (new Set(options.map((option) => option.value)).size !== options.length) {

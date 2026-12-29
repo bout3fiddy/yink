@@ -84,6 +84,6 @@ export function controls_image_valid(value: unknown): boolean {
 
   if (image.controls !== undefined && !Array.isArray(image.controls)) return false
 
-  native_controls_read(reader, image.controls)
+  native_controls_read(reader, image.controls, true)
   return reader.problem === null
 }

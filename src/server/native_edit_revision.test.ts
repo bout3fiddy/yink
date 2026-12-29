@@ -1228,3 +1228,36 @@ test('a hidden guest view mark cannot block a controls edit', async () => {
   expect(sequence).toBe(1)
   expect(board.record(TLDOCUMENT_ID).meta).toEqual({ view_controls: controls })
 })
+
+test('a journal saved by 1.13.0 with labels it allowed still decodes', () => {
+  const controls = [
+    { id: 'bidi', kind: 'toggle' as const, label: 'Safe\u202edangerous' },
+    { id: 'line', kind: 'toggle' as const, label: 'First\u2028second' },
+    { id: 'tab', kind: 'toggle' as const, label: 'Tab\tlabel' },
+    { id: 'invisible', kind: 'toggle' as const, label: '\u200b' },
+  ]
+  const journal: RevisionJournal = {
+    ...revision_journal_create({ room_epoch, id_namespace, document_clock: 0 }),
+    clock_observed: 1,
+    sequence_next: 2,
+    entries: [
+      {
+        sequence: 1,
+        request_id: 'old-label-0001',
+        request_hash: 'a'.repeat(64),
+        reverts: null,
+        reverted_by: null,
+        write_clock: 1,
+        changes: [
+          {
+            id: TLDOCUMENT_ID,
+            before: { id: TLDOCUMENT_ID, typeName: 'view_controls' },
+            after: { id: TLDOCUMENT_ID, typeName: 'view_controls', controls },
+          },
+        ],
+      },
+    ],
+  }
+  const decoded = revision_journal_decode(revision_journal_encode(journal))
+  expect(decoded.ok).toBe(true)
+})
