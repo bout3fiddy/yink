@@ -90,3 +90,42 @@ test('stale host temporary files do not stay in a board folder', async () => {
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('sweeping a board folder never reaches outside files through its pages link', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { spyOn } = await import('bun:test')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { folder_ensure } = await import('./board_context')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'context-pages-link-')))
+  const home = path.join(root, 'home')
+  const outside = path.join(root, 'outside')
+  fs.mkdirSync(home)
+  fs.mkdirSync(outside)
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+  const pages = path.join(folder, 'pages')
+  const dead = spawnSync(process.execPath, ['-e', '']).pid
+  const victim = path.join(outside, `Plan.md.${dead}.tmp`)
+  fs.writeFileSync(victim, 'outside the board folder\n')
+  const real = fs.lstatSync
+  let swapped = false
+  const swap = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+    const seen = (real as (...a: unknown[]) => fs.Stats)(...args)
+    if (!swapped && args[0] === pages) {
+      swapped = true
+      fs.renameSync(pages, path.join(root, 'pages away'))
+      fs.symlinkSync(outside, pages)
+    }
+    return seen
+  }) as typeof fs.lstatSync)
+
+  try {
+    folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    expect(swapped).toBe(true)
+    expect(fs.existsSync(victim)).toBe(true)
+    expect(fs.lstatSync(pages).isDirectory()).toBe(true)
+  } finally {
+    swap.mockRestore()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

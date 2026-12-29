@@ -31,6 +31,7 @@ import {
   folder_check,
   file_forced,
   file_text_read,
+  folder_use,
   temps_swept,
 } from './context_files'
 
@@ -121,10 +122,17 @@ export function folder_ensure(
   folder_check(folder)
 
   const pages = path.join(folder, 'pages')
-  if (fs.lstatSync(pages, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(pages)
-  fs.mkdirSync(pages, { recursive: true, mode: 0o700 })
-  temps_swept(folder, (base) => board_temps.has(base))
-  temps_swept(pages, (base) => base === '.seen.json' || base.endsWith('.md'))
+  folder_use([folder], (held) => {
+    const made = path.join(held, 'pages')
+    const named = fs.lstatSync(pages, { throwIfNoEntry: false })?.isSymbolicLink()
+    const seen = fs.lstatSync(made, { throwIfNoEntry: false })?.isSymbolicLink()
+    if (named || seen) fs.unlinkSync(made)
+    fs.mkdirSync(made, { recursive: true, mode: 0o700 })
+    temps_swept(held, (base) => board_temps.has(base))
+    folder_use([made], (at) =>
+      temps_swept(at, (base) => base === '.seen.json' || base.endsWith('.md')),
+    )
+  })
   file_ensure(path.join(folder, 'AGENTS.md'), agents_template(name ?? session))
   file_ensure(path.join(folder, 'CLAUDE.md'), '@AGENTS.md\n')
 
