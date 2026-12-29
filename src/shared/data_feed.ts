@@ -216,6 +216,29 @@ function skip_comment(sql: string, start: number): number {
   return start
 }
 
+export function sql_param_name_end(sql: string, start: number): number {
+  assert(start >= 0 && start <= sql.length, 'parameter scan starts in bounds')
+  let i = start
+  while (i < sql.length) {
+    const ch = sql[i]!
+    if (ch === ':' && sql[i + 1] === ':') {
+      i += 2
+      continue
+    }
+    const code = ch.charCodeAt(0)
+    const named =
+      (code >= 48 && code <= 57) ||
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      code === 36 ||
+      code === 95 ||
+      code >= 0x80
+    if (!named) break
+    i += 1
+  }
+  return i
+}
+
 export type CompiledSql =
   | { ok: true; sql: string; args: SqlValue[]; param_names: readonly string[] }
   | { ok: false; error: string }
@@ -258,17 +281,18 @@ export function compile_readonly_sql(
     if (ch === ';') {
       return { ok: false, error: 'Multiple statements (or trailing semicolons) are not allowed.' }
     }
-    if (ch === ':' && i + 1 < n && /[A-Za-z_]/.test(raw_sql[i + 1]!)) {
-      let j = i + 1
-      while (j < n && /[A-Za-z0-9_]/.test(raw_sql[j]!)) j += 1
-      const key = raw_sql.slice(i + 1, j)
-      param_names.push(key)
-      const val = Object.prototype.hasOwnProperty.call(params, key) ? params[key]! : null
-      args.push(val === undefined ? null : val)
-      out += '?'
-      clean += '?'
-      i = j
-      continue
+    if (ch === ':' && i + 1 < n) {
+      const end = sql_param_name_end(raw_sql, i + 1)
+      if (end > i + 1) {
+        const key = raw_sql.slice(i + 1, end)
+        param_names.push(key)
+        const val = Object.prototype.hasOwnProperty.call(params, key) ? params[key]! : null
+        args.push(val === undefined ? null : val)
+        out += '?'
+        clean += '?'
+        i = end
+        continue
+      }
     }
     out += ch
     clean += ch

@@ -379,3 +379,25 @@ test('only a view move that happens is recorded in the back stack', async () => 
         : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('SQLite-valid named parameters survive client extraction and server compilation', async () => {
+  const { compile_readonly_sql } = await import('../shared/data_feed')
+  const { Database } = await import('bun:sqlite')
+  const names = ['größe', '1', 'a$b', '::a', 'a::b', 'é']
+  const db = new Database(':memory:')
+  try {
+    for (const name of names) {
+      const sql = `SELECT :${name} AS v`
+      expect(sql_param_names(sql)).toEqual([name])
+      const compiled = compile_readonly_sql(sql, { [name]: 7 })
+      expect(compiled.ok).toBe(true)
+      if (!compiled.ok) continue
+      expect(compiled.param_names).toEqual([name])
+      expect(compiled.args).toEqual([7])
+      expect(compiled.sql).toBe('SELECT ? AS v')
+      expect(db.query(compiled.sql).all(...compiled.args)).toEqual([{ v: 7 }])
+    }
+  } finally {
+    db.close()
+  }
+})

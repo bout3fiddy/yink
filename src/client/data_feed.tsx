@@ -11,6 +11,7 @@ import {
   data_widget_read,
   feed_batch_max,
   feed_query_url,
+  sql_param_name_end,
   state_defaults_read,
   view_anchor_read,
   type FeedBatchResponse,
@@ -127,12 +128,13 @@ export function sql_param_names(sql: string): readonly string[] {
       }
       continue
     }
-    if (ch === ':' && i + 1 < sql.length && /[A-Za-z_]/.test(sql[i + 1]!)) {
-      let j = i + 1
-      while (j < sql.length && /[A-Za-z0-9_]/.test(sql[j]!)) j += 1
-      found.add(sql.slice(i + 1, j))
-      i = j
-      continue
+    if (ch === ':' && i + 1 < sql.length) {
+      const end = sql_param_name_end(sql, i + 1)
+      if (end > i + 1) {
+        found.add(sql.slice(i + 1, end))
+        i = end
+        continue
+      }
     }
     i += 1
   }
