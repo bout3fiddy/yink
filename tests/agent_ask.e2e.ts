@@ -141,6 +141,50 @@ test('what one agent asked another shows in the asker’s conversation and opens
   })
 })
 
+// A long address stays on one line, cut in its middle. It widened the line it was in, whose words
+// then ran past its edge and off a phone's screen.
+test('a long address in a question or an answer stays inside the line', async ({
+  browser,
+}, info) => {
+  await board_pad(browser, async ({ root, cli, session, ipad, file }) => {
+    await ipad.setViewportSize({ width: 393, height: 852 })
+    const second = path.join(root, 'second.json')
+    const join = ['whiteboard-join', '--session', session, '--label', 'Second', '--out', second]
+    expect(cli(...join).code).toBe('joined')
+    const address = `https://www.example.com/blog/${'studying-swarm-architectures-'.repeat(4)}end`
+    const words = `Opinion only: please build and change nothing.\n\nSource: ${address} (they cost more).`
+    const key = '018f1f2e-7b3c-7a11-8a22-0123456789ac'
+    const ask = ['--to', 'Second', '--message', words, '--idempotency-key', key]
+    const asked = cli('whiteboard-ask', '--binding', file, ...ask)
+    expect(asked.code).toBe('asked_waiting')
+
+    const line = messages(ipad).locator('.chat__asked')
+    const past = () =>
+      line.evaluate((li) => {
+        const edge = li.getBoundingClientRect().right
+        const parts = [...li.querySelectorAll('.chat__asked-answer, .chat-text, .chat-text *')]
+        return parts.filter((part) => part.getBoundingClientRect().right > edge + 0.5).length
+      })
+    await ipad.reload()
+    await chat_open(ipad)
+    await chats_open(ipad)
+    await chat_choose(ipad, 'Agent')
+    await expect(line.locator('.chat-text__link')).toHaveCount(1)
+    await ipad.screenshot({ path: info.outputPath('address-waiting.png') })
+    expect(await past()).toBe(0)
+
+    cli('whiteboard-poll', '--binding', second, '--protocol', '4')
+    for (const [state, ...rest] of [['received'], ['updated', '--message', words]]) {
+      const ack = ['whiteboard-ack', '--binding', second, '--event', asked.event]
+      expect(cli(...ack, '--state', state!, ...rest).code).toBe('acknowledged')
+    }
+    await line.getByRole('button', { name: /Agent asked Second/ }).click()
+    await expect(line.locator('.chat-text__link')).toHaveCount(2)
+    await ipad.screenshot({ path: info.outputPath('address-open.png') })
+    expect(await past()).toBe(0)
+  })
+})
+
 test('an agent of another board of the project is asked there, and nowhere else', async ({
   browser,
 }, info) => {

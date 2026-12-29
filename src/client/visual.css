@@ -318,6 +318,11 @@
   align-items: center;
 }
 
+/* Alone on its line and still too wide, as with a long address in it, a part is held to it. */
+.visual-box[data-direction='across'] > * {
+  min-width: 0;
+}
+
 .visual-box[data-align='start'] {
   align-items: flex-start;
 }

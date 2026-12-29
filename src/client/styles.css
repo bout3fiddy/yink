@@ -2806,6 +2806,9 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
    into the question and the answer, each with its time. */
 .chat__asked {
   display: grid;
+
+  /* As wide as the chat gives it: an address keeps to one line, and would widen it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   padding: 8px 14px 8px 8px;
   border-radius: var(--corner-2xl);
@@ -2895,6 +2898,7 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 
 .chat__asked-said {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin: 8px 0 0 8px;
   padding: 0;
@@ -2929,6 +2933,7 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
 .chat__asked-reply {
   display: grid;
   flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
 }

@@ -153,8 +153,12 @@
   text-overflow: ellipsis;
 }
 
+/* In a column narrower than the end alone, the end is cut too. */
 .chat-text__link-end {
   flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 :where(:root:not([data-pressed])) .chat-text__link:focus-visible {

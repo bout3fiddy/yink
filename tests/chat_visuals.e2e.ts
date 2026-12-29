@@ -227,3 +227,35 @@ test('a picture the board no longer has says what it showed', async ({ browser }
     await expect(ipad.locator('.visual-picture')).toHaveCount(0)
   })
 })
+
+// A long address keeps to one line. Side by side, or in a narrow column, it ran off the screen.
+test('a long address stays inside every part of a visual', async ({ browser }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
+    await ipad.setViewportSize(phone)
+    const address = `https://www.example.com/blog/${'studying-swarm-architectures-'.repeat(4)}end`
+    const t = { type: 'Text', props: { text: `See ${address} now` } }
+    const holders = [
+      { type: 'Box', props: {} },
+      { type: 'Box', props: { direction: 'across' } },
+      { type: 'Grid', props: { columns: 2 } },
+    ]
+    for (const [at, holder] of holders.entries()) {
+      const a = { ...holder, children: ['t', 'u'] }
+      const spec = fenced({ root: 'a', elements: { a, t, u: t } })
+      const key = `00000000-0000-7000-8000-00000000002${at}`
+      expect(bound('say', '--idempotency-key', key, '--message', spec).code).toBe('message_sent')
+    }
+    await chat_open(ipad)
+    const seen = ipad.locator('.visual')
+    await expect(seen).toHaveCount(holders.length)
+    const past = await seen.evaluateAll((all) =>
+      all.map((one) => {
+        const edge = one.getBoundingClientRect().right + 0.5
+        const parts = [...one.querySelectorAll('.visual-text, .visual-text *')]
+        return parts.filter((part) => part.getBoundingClientRect().right > edge).length
+      }),
+    )
+    expect(past).toEqual([0, 0, 0])
+    await ipad.screenshot({ path: test.info().outputPath('addresses.png') })
+  })
+})
