@@ -49,15 +49,15 @@ export async function https_setup(setup: HttpsSetup): Promise<HttpsOutcome> {
 }
 
 async function identity_ensure(setup: HttpsSetup): Promise<Identity | null> {
-  const kept = identity_read(setup.directory)
-
-  if (kept !== null && 'refused' in kept) {
-    setup.say(`  ! No remote identity: ${kept.refused}`)
-    return null
-  }
-  if (kept !== null) return kept
-
   try {
+    const kept = identity_read(setup.directory)
+
+    if (kept !== null && 'refused' in kept) {
+      setup.say(`  ! No remote identity: ${kept.refused}`)
+      return null
+    }
+    if (kept !== null) return kept
+
     const claimed = await setup.names.claim()
     identity_write(setup.directory, claimed)
     assert(identity_read(setup.directory) !== null, 'the identity is kept')

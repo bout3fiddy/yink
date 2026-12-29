@@ -70,3 +70,39 @@ test('an unreachable names service never fails the install', async () => {
   fs.chmodSync(path.join(kept.directory, 'https.name'), 0o644)
   expect(await https_setup(kept.options)).toBe('no_name')
 })
+
+test('an older identity that cannot be rewritten keeps install going', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-install-https-locked-'))
+  try {
+    fs.writeFileSync(
+      path.join(directory, 'https.name'),
+      `${JSON.stringify({ name: 'k3f9q2mz7x4c.tldraw-sync.com', secret: 'a'.repeat(64) })}\n`,
+      { mode: 0o600 },
+    )
+    fs.chmodSync(directory, 0o500)
+    let outcome: unknown = 'threw'
+    let failure: unknown = null
+    try {
+      outcome = await https_setup({
+        directory,
+        names: {
+          claim: async () => {
+            throw new Error('not asked')
+          },
+          handshake: async () => 'not asked',
+        },
+        port: null,
+        handshake: async () => null,
+        wait: async () => {},
+        say: () => {},
+      })
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeNull()
+    expect(outcome).toBe('no_name')
+  } finally {
+    fs.chmodSync(directory, 0o700)
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
