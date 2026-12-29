@@ -318,3 +318,26 @@ test('keeps the saved words folder after a rename recreates the old path', () =>
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a link at the folder name a pointer remembers is never returned', () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  const boards = path.join(home, 'boards')
+  const remembered = path.join(boards, `Alpha (${id})`)
+  const real = path.join(boards, `Beta (${id})`)
+  const first = folder_ensure(home, id, 'Alpha').folder
+  fs.renameSync(first, path.join(home, 'away'))
+  fs.mkdirSync(real)
+  fs.symlinkSync(outside, remembered)
+  const linked = folder_find(home, id)
+  expect(linked).not.toBeNull()
+  expect(fs.lstatSync(linked!).isDirectory()).toBe(true)
+  expect(linked).toBe(real)
+  fs.unlinkSync(remembered)
+  fs.writeFileSync(remembered, 'words, not a folder')
+  const filed = folder_find(home, id)
+  expect(filed).not.toBeNull()
+  expect(fs.lstatSync(filed!).isDirectory()).toBe(true)
+  expect(filed).toBe(real)
+})

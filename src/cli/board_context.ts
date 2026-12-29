@@ -99,10 +99,7 @@ export function folder_find(home: string, session: string): string | null {
       (name) => folder_identity(path.join(boards, name)) === pointer.identity,
     )
     if (matched !== undefined) return path.join(boards, matched)
-    const named = entries.find(
-      (entry) => entry.name === pointer.name && !entry.isDirectory(),
-    )
-    if (named !== undefined) return path.join(boards, named.name)
+    if (directories.includes(pointer.name)) return path.join(boards, pointer.name)
   }
 
   if (directories.length === 1) return path.join(boards, directories[0]!)
