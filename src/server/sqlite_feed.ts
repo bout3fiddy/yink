@@ -7,7 +7,6 @@ import path from 'node:path'
 import {
   feed_dir_ensure,
   feed_dir_watch,
-  feed_file_readable,
   feed_file_sig,
   type FeedDirWatch,
 } from '../runtime/feed_fs'
@@ -317,10 +316,6 @@ export class SqliteFeedStore {
 
   private ensure_open(handle: FeedHandle, ino: number): boolean {
     assert(ino >= 0, 'inode is non-negative')
-    if (!feed_file_readable(handle.file)) {
-      close_db(handle)
-      return false
-    }
     if (handle.db && handle.ino === ino) return false
     close_db(handle)
     try {
