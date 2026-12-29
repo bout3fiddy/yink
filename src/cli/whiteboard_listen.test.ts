@@ -222,3 +222,65 @@ test('a hosted listener warns and hears again when its transcriber changes', asy
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 15_000)
+
+import { spawn } from 'node:child_process'
+
+test('a repeated shutdown signal leaves the accepted line delivered', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-signal-waiter-'))
+  const close = spool_open(directory)!
+  const line = JSON.stringify({
+    id: crypto.randomUUID(),
+    created_at_ms: 10,
+    text: 'x'.repeat(200_000),
+  })
+  spool_put(directory, line)
+  const fifo = path.join(directory, 'out.fifo')
+  const made = Bun.spawnSync(['mkfifo', fifo])
+  if (made.exitCode !== 0) throw Error('mkfifo failed')
+  const hold = fs.openSync(fifo, fs.constants.O_RDWR)
+  const read_fd = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)
+  const child = spawn(
+    process.execPath,
+    ['src/cli/main.ts', 'whiteboard-next', '--spool', directory],
+    { stdio: ['ignore', hold, 'ignore'] },
+  )
+  const exited = new Promise<number | null>((resolve) => child.once('close', resolve))
+  let hold_open = true
+  try {
+    const claims = path.join(directory, 'claims')
+    for (let tries = 0; tries < 200 && fs.readdirSync(claims).length === 0; tries += 1) {
+      await Bun.sleep(25)
+    }
+    expect(fs.readdirSync(claims).length).toBeGreaterThan(0)
+    child.kill('SIGTERM')
+    await Bun.sleep(100)
+    expect(child.exitCode).toBeNull()
+    expect(child.signalCode).toBeNull()
+    child.kill('SIGTERM')
+    await Bun.sleep(100)
+    fs.closeSync(hold)
+    hold_open = false
+    const chunks: Buffer[] = []
+    for (;;) {
+      const buffer = Buffer.alloc(65536)
+      try {
+        const count = fs.readSync(read_fd, buffer, 0, buffer.length, null)
+        if (count === 0) break
+        chunks.push(buffer.subarray(0, count))
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error
+        if (child.exitCode !== null || child.signalCode !== null) break
+        await Bun.sleep(10)
+      }
+    }
+    expect(Buffer.concat(chunks).toString('utf8')).toBe(line)
+    expect(await exited).toBe(0)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    await exited
+    if (hold_open) fs.closeSync(hold)
+    fs.closeSync(read_fd)
+    close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}, 15_000)

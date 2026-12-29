@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync } from 'node:fs'
+import { createWriteStream, existsSync, fstatSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { grant_open, type Grant } from '../server/grant'
@@ -101,6 +101,35 @@ export async function listen_main(args: string[]): Promise<number> {
 
 // What it hears recordings with: a transcriber kept running between them, or started for each.
 type Hears = { program: string; stays: boolean } | null
+
+function stdout_widen() {
+  if (process.platform !== 'linux') return
+  try {
+    if (!fstatSync(1).isFIFO()) return
+  } catch {
+    return
+  }
+  const f_set_pipe_sz = 1031
+  const pipe_bytes = 1 << 18
+  try {
+    const host = process as { getBuiltinModule?: (name: string) => unknown }
+    type Lib = { symbols: Record<string, (...args: number[]) => number>; close: () => void }
+    const ffi = host.getBuiltinModule?.('bun:ffi') as
+      | { dlopen: (path: string, symbols: Record<string, unknown>) => Lib }
+      | undefined
+    if (ffi !== undefined) {
+      const libc = ffi.dlopen('libc.so.6', {
+        fcntl: { args: ['i32', 'i32', 'i32'], returns: 'i32' },
+      })
+      try {
+        libc.symbols.fcntl!(1, f_set_pipe_sz, pipe_bytes)
+      } finally {
+        libc.close()
+      }
+      return
+    }
+  } catch {}
+}
 
 // Where the lines go: this process's stdout, or a spool that whiteboard-next reads.
 function output_open(spool: string | null): { write: WriteLine; close: () => void } | string {
@@ -218,7 +247,7 @@ async function listen(
   const sleep = host ? new HostSleep(process.env.YINK_HOST_SLEEP === '1') : null
   const unpipe = sleep === null ? null : sleep_piped(sleep)
 
-  for (const signal of signals) process.once(signal, stop)
+  for (const signal of signals) process.on(signal, stop)
 
   const grant = grant_open({
     kind: 'worker',
@@ -461,6 +490,13 @@ function timed(line: string, arrived_at_ms: number, hears: boolean): string {
   return `${JSON.stringify({ ...request, arrived_at_ms, ...heard })}\n`
 }
 
+function finish_after_timeout(
+  closed: StreamResult | null,
+  finish: (result: StreamResult) => void,
+) {
+  if (closed !== 'stopped') finish('output_failed')
+}
+
 // A recording is heard and a take written in before the line goes out. Whatever goes wrong
 // in either, the request itself goes out as it came.
 async function line_filled(line: string, ear: Ear | null, inline: Inline | null) {
@@ -490,6 +526,7 @@ export function stream_session(
       if (closed === null || closed === 'retry' || result === 'output_failed') closed = result
       if (socket.readyState < WebSocket.CLOSING) socket.close()
       if (output !== 'ready' && closed !== 'output_failed') {
+        stdout_widen()
         output = 'draining'
       } else {
         clearTimeout(timer)
@@ -522,7 +559,7 @@ export function stream_session(
       const arrived_at_ms = Date.now()
       const emit = (heard: string) => {
         if (output === 'filling') output = 'writing'
-        timer = setTimeout(() => finish('output_failed'), stdout_timeout_ms)
+        timer = setTimeout(() => finish_after_timeout(closed, finish), stdout_timeout_ms)
         write(timed(heard, arrived_at_ms, ear !== null), (error) => {
           clearTimeout(timer)
           output = 'ready'

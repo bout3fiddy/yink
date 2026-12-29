@@ -423,13 +423,14 @@ export async function next_main(args: string[], help: string): Promise<number> {
   const controller = new AbortController()
   const stop = () => controller.abort()
 
-  for (const signal of signals) process.once(signal, stop)
+  for (const signal of signals) process.on(signal, stop)
 
   const watch = spool_watch(directory)
 
   try {
     return await next_wait(directory, controller.signal, watch)
   } finally {
+    for (const signal of signals) process.off(signal, stop)
     watch.close()
   }
 }
