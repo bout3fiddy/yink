@@ -532,3 +532,62 @@ test('a temporary query failure keeps the rows already shown', async () => {
     stream.current?.close()
   }
 })
+
+test('a lost feed answer is said in the widget until rows arrive', async () => {
+  jest.useFakeTimers()
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { Window } = await import('happy-dom')
+  const { use_feed_query, feed_problem, DataFeedContext } = await import('./data_feed')
+  const win = new Window({ url: 'http://localhost/' })
+  const stubs: [string, unknown][] = [
+    ['window', win], ['document', win.document], ['navigator', win.navigator],
+    ['HTMLElement', win.HTMLElement], ['Element', win.Element], ['Node', win.Node],
+    ['localStorage', win.localStorage], ['IS_REACT_ACT_ENVIRONMENT', true],
+  ]
+  const saved = stubs.map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const real_fetch = globalThis.fetch
+  let asks = 0
+  globalThis.fetch = (async () => {
+    asks += 1
+    if (asks === 1) throw new TypeError('The line lost this request.')
+    return reply([{ v: 7 }])
+  }) as unknown as typeof fetch
+  const store = new DataFeedStore('lost-answer')
+  function Probe() {
+    const result = use_feed_query(store, 'runs', 'SELECT v FROM t', {})
+    const said = feed_problem(result)
+    const row = result?.ok ? result.rows[0] : undefined
+    return createElement('span', null, said || String(row?.v ?? ''))
+  }
+  const box = win.document.createElement('div')
+  const root = createRoot(box as unknown as Element)
+  try {
+    await act(async () => root.render(
+      createElement(DataFeedContext.Provider, { value: store }, createElement(Probe))))
+    for (let i = 0; i < 100 && asks === 0; i += 1) {
+      await act(async () => { await settled() })
+    }
+    await act(async () => { await settled() })
+    expect(asks).toBe(1)
+    expect(box.textContent).toContain('could not be reached')
+    for (let step = 0; step < 10 && asks < 2; step += 1) {
+      jest.advanceTimersByTime(1_000)
+      await act(async () => { await settled() })
+    }
+    expect(asks).toBe(2)
+    expect(box.textContent).toBe('7')
+  } finally {
+    await act(async () => root.unmount())
+    store.dispose()
+    globalThis.fetch = real_fetch
+    win.close()
+    for (const [key, prior] of [...saved].reverse()) prior
+      ? Object.defineProperty(globalThis, key, prior)
+      : Reflect.deleteProperty(globalThis, key)
+  }
+})

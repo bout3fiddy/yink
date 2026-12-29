@@ -183,6 +183,10 @@ export class DataFeedStore {
   // The newest state heard of each feed, and the one each query's answer is of.
   private readonly newest = new Map<string, FeedMark>()
   private readonly fetched = new Map<string, FeedMark>()
+  private readonly failed = atom<ReadonlyMap<string, FeedQueryResult>>(
+    'data feed failed',
+    new Map(),
+  )
   private readonly pending_feeds = new Set<string>()
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly retry_waits = new Map<string, number>()
@@ -408,7 +412,39 @@ export class DataFeedStore {
     return false
   }
 
+  private note_unreachable(feed: string): void {
+    const prior = this.failed.get()
+    if (prior.has(feed)) return
+    const next = new Map(prior)
+    next.set(feed, { ok: false, error: 'The feed could not be reached.' })
+    this.failed.set(next)
+  }
+
+  private clear_unreachable(feed: string): void {
+    const prior = this.failed.get()
+    if (!prior.has(feed)) return
+    const next = new Map(prior)
+    next.delete(feed)
+    this.failed.set(next)
+  }
+
+  result_for(feed: string, key: string): FeedQueryResult | null {
+    return this.results.get().get(key) ?? this.failed.get().get(feed) ?? null
+  }
+
+  private failed_request(feed: string): void {
+    this.note_unreachable(feed)
+    this.retry_later(feed)
+  }
+
+  private request_answered(feed: string): void {
+    this.clear_unreachable(feed)
+    if (this.has_stale(feed)) this.retry_later(feed)
+    else this.clear_retry(feed)
+  }
+
   private clear_retry(feed: string): void {
+    this.clear_unreachable(feed)
     const timer = this.retries.get(feed)
     if (timer !== undefined) clearTimeout(timer)
     this.retries.delete(feed)
@@ -487,7 +523,7 @@ export class DataFeedStore {
         if (this.disposed) return reply_unused(res)
         if (!res.ok) {
           reply_unused(res)
-          this.retry_later(feed)
+          this.failed_request(feed)
           return
         }
         const payload = (await res.json()) as FeedBatchResponse
@@ -516,11 +552,10 @@ export class DataFeedStore {
       }
       this.results.set(next_results)
       write_cache(this.session, next_results)
-      if (this.has_stale(feed)) this.retry_later(feed)
-      else this.clear_retry(feed)
+      this.request_answered(feed)
     } catch {
       // Offline: keep cached query results visible.
-      this.retry_later(feed)
+      this.failed_request(feed)
     }
   }
 }
@@ -610,8 +645,8 @@ export function use_feed_query(
 
   return useValue(
     'feed query result',
-    () => (store && query_key ? (store.results.get().get(query_key) ?? null) : null),
-    [store, query_key],
+    () => (store && feed && query_key ? store.result_for(feed, query_key) : null),
+    [store, feed, query_key],
   )
 }
 
