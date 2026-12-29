@@ -296,3 +296,39 @@ test('an answer after someone else’s revision is ignored, and waiting taps the
   world.drain()
   expect(world.flow.phase.kind).toBe('asking')
 })
+
+test('a local edit clears Redo even when another revision abandons the request', () => {
+  const world = new World()
+  world.revisions.push({ sequence: 1, reverts: null })
+  world.deliver(new Prng(1))
+  world.revisions.push({ sequence: 2, reverts: null })
+  world.deliver(new Prng(1))
+
+  // Undo the second agent revision, then ask the board to redo it.
+  world.tap('undo')
+  world.request = null
+  world.apply(flow_answered(world.flow, { kind: 'reverted', sequence: 3 }, world.local))
+  world.revisions.push({ sequence: 3, reverts: 2 })
+  world.deliver(new Prng(1))
+  world.tap('redo')
+  expect(world.flow.phase.kind).toBe('asking')
+
+  // The person draws while the answer is in flight, then another page takes back revision 1.
+  world.undos += 1
+  world.redos = 0
+  world.apply(flow_edited(world.flow, false, world.local))
+  world.revisions.push({ sequence: 4, reverts: 1 })
+  world.deliver(new Prng(1))
+  expect(world.flow.phase.kind).toBe('abandoned')
+  world.request = null
+  world.apply(flow_answered(world.flow, { kind: 'failed', message: 'late' }, world.local))
+
+  // Redo only brings back what the other page took back, never what the edit ended.
+  world.tap('redo')
+  world.request = null
+  world.apply(flow_answered(world.flow, { kind: 'reverted', sequence: 5 }, world.local))
+  world.revisions.push({ sequence: 5, reverts: 4 })
+  world.deliver(new Prng(1))
+  expect(flow_available(world.flow, 'redo', world.local)).toBe(false)
+  expect(world.flow.timeline.redos).toEqual([])
+})

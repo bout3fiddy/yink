@@ -278,7 +278,10 @@ class Run {
       return
     }
 
-    if (phase.kind === 'asking') this.phase_set({ kind: 'abandoned' })
+    if (phase.kind === 'asking') {
+      if (phase.flight.edited) this.set({ timeline: timeline_edited(this.flow.timeline) })
+      this.phase_set({ kind: 'abandoned' })
+    }
 
     this.set({ queued: [] })
     this.notice(foreign_notice)
