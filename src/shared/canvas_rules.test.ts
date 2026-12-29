@@ -542,3 +542,66 @@ test('guest shapes refuse live data and board state metadata', async () => {
     })
   }
 })
+
+test('guest shape writes refuse hidden marks that the draft path refuses', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id) => by_id.get(id),
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => seed.records.length,
+  }
+  for (const mark of ['\u061c', '\u202e', '\u2066', '\u{e0041}', '\x07']) {
+    const created = geo_record('shape:g_hidden', `safe${mark}text`)
+    expect(record_authorize({ guest: guest_sam, prev: null, next: created }, context)).toEqual({
+      kind: 'refused',
+    })
+    const held = geo_record('shape:g_hidden', 'Mine', { guest: guest_sam })
+    const updated = geo_record('shape:g_hidden', `safe${mark}text`, { guest: guest_sam }, 30)
+    expect(record_authorize({ guest: guest_sam, prev: held, next: updated }, context)).toEqual({
+      kind: 'refused',
+    })
+    const noted = geo_record('shape:g_hidden', 'Plain', { note: `safe${mark}text` })
+    expect(record_authorize({ guest: guest_sam, prev: null, next: noted }, context)).toEqual({
+      kind: 'refused',
+    })
+  }
+  const linked = geo_record('shape:g_link', 'Read')
+  const href = `https://x.test/\u202epath`
+  const marked_link = {
+    ...linked,
+    props: {
+      ...linked.props,
+      richText: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Read', marks: [{ type: 'link', attrs: { href } }] }],
+          },
+        ],
+      },
+    },
+  }
+  expect(record_authorize({ guest: guest_sam, prev: null, next: marked_link }, context)).toEqual({
+    kind: 'refused',
+  })
+
+  const plain_meta = geo_record('shape:g_key', 'Plain')
+  const keyed = { ...plain_meta, meta: { ['\u202enote']: 'hidden' } }
+  expect(record_authorize({ guest: guest_sam, prev: null, next: keyed }, context)).toEqual({
+    kind: 'refused',
+  })
+  const plain = geo_record('shape:g_plain_words', 'Hello \u{1f469}\u200d\u{1f4bb} there')
+  expect(record_authorize({ guest: guest_sam, prev: null, next: plain }, context).kind).toBe(
+    'stamped',
+  )
+  const owner_mark = geo_record('shape:owner_marked', 'Owner \u202e words', {}, 30)
+  expect(record_authorize({ guest: null, prev: null, next: owner_mark }, context)).toEqual({
+    kind: 'kept',
+    record: owner_mark,
+  })
+})

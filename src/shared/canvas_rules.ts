@@ -21,6 +21,7 @@ import {
   shape_as_guest,
   shape_guest_stamp,
   shape_too_far,
+  unplain_pattern,
   type GuestStamp,
 } from './multiplayer'
 
@@ -226,6 +227,25 @@ function holds_proto_key(value: unknown): boolean {
   return false
 }
 
+function holds_unplain_mark(value: unknown): boolean {
+  assert(value !== undefined, 'a record was offered for inspection')
+  const pending: unknown[] = [value]
+  while (pending.length > 0) {
+    const item = pending.pop()
+    if (typeof item === 'string') {
+      if (unplain_pattern.test(item)) return true
+      continue
+    }
+    if (item === null || typeof item !== 'object') continue
+    for (const key of Object.keys(item)) {
+      if (unplain_pattern.test(key)) return true
+      pending.push((item as Record<string, unknown>)[key])
+    }
+  }
+  assert(pending.length === 0, 'the mark scan leaves no value unread')
+  return false
+}
+
 function reserved(id: unknown): boolean {
   assert(typeof id === 'string' || id === undefined || id === null, 'a record id is a string')
   assert(scene_placeholder_pattern instanceof RegExp, 'placeholder ids have a pattern')
@@ -327,7 +347,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
       const stamp = shape_guest_stamp(next)
       if (stamp?.id !== guest.id || stamp.name !== guest.name) return refused
     }
-    if (guest_parent_problem(next, guest, context)) return refused
+    if (holds_unplain_mark(next) || guest_parent_problem(next, guest, context)) return refused
   }
 
   if (shape_content_problem(next, context)) return refused
