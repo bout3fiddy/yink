@@ -127,7 +127,10 @@ function revision_placed(
   if (revision.reverts !== null && timeline.undos.some(holds)) {
     if (timeline.undos[timeline.undos.length - 1]?.sequence !== revision.reverts) return null
 
-    const redos = [...timeline.redos, { sequence, at: counts.redos }].slice(-native_steps_max)
+    const redos = [
+      ...timeline.redos,
+      { sequence, at: Math.max(counts.redos, timeline.redo_floor) },
+    ].slice(-native_steps_max)
     return { ...timeline, undos: timeline.undos.slice(0, -1), redos, seen: sequence }
   }
 
@@ -149,8 +152,11 @@ function revision_placed(
 function undo_pushed(timeline: NativeTimeline, sequence: number, counts: Counts): NativeTimeline {
   const kept = timeline.undos.slice(Math.max(0, timeline.undos.length + 1 - native_steps_max))
   const dropped = timeline.undos[timeline.undos.length - kept.length - 1]
-  const undo_floor = dropped === undefined ? timeline.undo_floor : dropped.at
-  const undos = [...kept, { sequence, at: counts.undos }]
+  const undo_floor =
+    dropped === undefined
+      ? timeline.undo_floor
+      : Math.min(dropped.at, ...kept.map((step) => step.at))
+  const undos = [...kept, { sequence, at: Math.max(counts.undos, undo_floor) }]
   assert(undos.length <= native_steps_max, 'steps are bounded')
   assert(sequence > timeline.seen, 'a placed revision is newer than any seen')
   return { ...timeline, undos, undo_floor, seen: sequence }
@@ -196,11 +202,17 @@ export function timeline_reverted(
   }
 
   if (direction === 'undo') {
-    const redos = [...timeline.redos, { sequence, at: counts.redos }].slice(-native_steps_max)
+    const redos = [
+      ...timeline.redos,
+      { sequence, at: Math.max(counts.redos, timeline.redo_floor) },
+    ].slice(-native_steps_max)
     return { ...base, undos: rest, redos }
   }
 
-  const undos = [...timeline.undos, { sequence, at: counts.undos }].slice(-native_steps_max)
+  const undos = [
+    ...timeline.undos,
+    { sequence, at: Math.max(counts.undos, timeline.undo_floor) },
+  ].slice(-native_steps_max)
   return { ...base, redos: rest, undos }
 }
 
