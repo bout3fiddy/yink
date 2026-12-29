@@ -151,6 +151,11 @@ jobs:
           exit "$status"
       - run: bun src/dev/gate_unit.ts remaining
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - name: Voice tools bring every package they import
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          pipx install uv==0.13.4
+          bash tests/voice_tools.sh
 
   rust:
     name: Rust peer
