@@ -432,3 +432,16 @@ test('web commands end in a failure outcome when the temp folder cannot be creat
     else process.env.TMPDIR = saved_tmpdir
   }
 })
+
+test('web_read fails when the browser exits without printing a page', async () => {
+  const fake_bin = path.join(tmp_root, 'silent-blood-browser')
+  fs.writeFileSync(fake_bin, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const outcome = await web_read(base_options({ url: 'https://example.com' }))
+  expect(outcome.kind).toBe('failure')
+  if (outcome.kind !== 'failure') return
+  expect(outcome.code).toBe('web_failed')
+  expect(outcome.next_action).toBeDefined()
+})

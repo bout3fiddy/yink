@@ -426,6 +426,12 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
         fallback_full = true
       }
     }
+    if (run.stdout.trim().length === 0) {
+      return failure('web_failed', 'The page printed no text.', {
+        action: 'retry',
+        command: help,
+      })
+    }
     const full_chars = run.stdout.length
     const truncated = full_chars > limit.value
     const markdown = truncated ? run.stdout.slice(0, limit.value) : run.stdout
