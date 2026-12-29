@@ -19,12 +19,24 @@ const label_h = 18
 const hour_ms = 3_600_000
 
 export const word_w = (text: string) => Math.ceil(text.length * letter_px)
+// Text kept whole by code point inside its unit limit, with a mark when more was left out.
+export function cut_text(text: string, units_max: number): string {
+  if (units_max <= 0) return ''
+  if (text.length <= units_max) return text
+  let head = ''
+  for (const character of text) {
+    if (head.length + character.length > units_max - 1) break
+    head += character
+  }
+  return `${head}…`
+}
+
 // A name in lines no wider than its room: broken between words, and a word too long for a line
 // of its own cut with an ellipsis. Two lines at most, so the last says when more was left out.
 export function name_lines(name: string, room: number): string[] {
   assert(room > 0, 'a name has room')
   const most = Math.max(2, Math.floor(room / letter_px))
-  const cut = (text: string) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
+  const cut = (text: string) => cut_text(text, most)
   const words = name.split(' ')
   let first = words.shift() ?? ''
   while (words.length > 0 && `${first} ${words[0]}`.length <= most) first += ` ${words.shift()}`

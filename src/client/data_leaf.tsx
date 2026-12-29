@@ -7,7 +7,7 @@ import { useMemo, type CSSProperties, type ReactNode } from 'react'
 import type { DataWidgetMeta, SqlRow } from '../shared/data_feed'
 import { FeedProblem, use_feed_query, type DataFeedStore } from './data_feed'
 import { leaf_place, type Hole, type LeafPlaces, type Spot } from './data_leaf_layout'
-import { cell_text } from './data_plot_layout'
+import { cell_text, cut_text } from './data_plot_layout'
 import { num } from './data_widget_parts'
 
 const near_max = 6
@@ -107,7 +107,7 @@ function Near(props: { rows: readonly SqlRow[]; w: number; y: number }) {
       {rows.map((row, index) => {
         const x = 20 + index * slot
         const label = cell_text(row, 'label')
-        const most = Math.floor((slot - 16) / 7)
+        const most = Math.max(1, Math.floor((slot - 16) / 7))
         return (
           <g
             key={index}
@@ -124,7 +124,7 @@ function Near(props: { rows: readonly SqlRow[]; w: number; y: number }) {
               )}
             </g>
             <text className="dl-inside" x={8} y={68}>
-              {label.length > most ? `${label.slice(0, most - 1)}…` : label}
+              {cut_text(label, most)}
             </text>
             <text className="dl-where" x={8} y={85}>
               {cell_text(row, 'sub')}
