@@ -13,6 +13,7 @@ import { error_reason } from '../shared/error_reason'
 import { cleaned_page_id, type CanvasRecord } from '../shared/canvas_types'
 import { canvas_records_count_max, ink_points_count_max } from '../shared/constants'
 import type { Problem } from '../shared/json_reader'
+import { unplain_pattern } from '../shared/multiplayer'
 import '../shared/card_geo' // the card is a geo value every schema here reads
 
 type Json = Record<string, unknown>
@@ -135,6 +136,10 @@ function proto_key_problem(value: unknown): string | null {
 // when a page renders it. Check the whole tree the way its renderer reads it: a text node's
 // content is ignored, and a falsy content or marks value is read as absent.
 function record_rich_text_problem(record: TLRecord): string | null {
+  if (record.typeName !== 'document' && record_unplain(record)) {
+    return 'A record holds hidden marks.'
+  }
+
   const props = (record as { props?: unknown }).props
   if (props === null || typeof props !== 'object') return null
 
@@ -142,6 +147,29 @@ function record_rich_text_problem(record: TLRecord): string | null {
   if (rich === undefined) return null
 
   return rich_text_drawable(rich) ? null : 'Rich text holds a node or mark tldraw cannot draw.'
+}
+
+function record_unplain(value: unknown): boolean {
+  assert(value !== undefined, 'a record was offered for inspection')
+  const pending: unknown[] = [value]
+
+  while (pending.length > 0) {
+    const item = pending.pop()
+
+    if (typeof item === 'string') {
+      if (unplain_pattern.test(item)) return true
+      continue
+    }
+
+    if (item === null || typeof item !== 'object') continue
+    for (const key of Object.keys(item)) {
+      if (unplain_pattern.test(key)) return true
+      pending.push((item as Json)[key])
+    }
+  }
+
+  assert(pending.length === 0, 'the hidden-mark scan leaves no value unread')
+  return false
 }
 
 function rich_text_drawable(value: unknown): boolean {

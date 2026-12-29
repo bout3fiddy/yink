@@ -74,3 +74,45 @@ test('a native record keeps only rich text tldraw can draw', () => {
   expect(record_schema_problem(shape_with(drawable))).toBeNull()
   expect(record_valid(shape_with(drawable), true)).toBe(true)
 })
+
+test('a native record refuses hidden marks in rich text words', () => {
+  for (const mark of ['\u061c', '\u202e', '\u2066', '\u{e0041}', '\x07']) {
+    const words = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: `safe${mark}text` }] }],
+    }
+    expect(record_schema_problem(shape_with(words))).not.toBeNull()
+    expect(record_valid(shape_with(words), true)).toBe(false)
+  }
+  const linked = {
+    type: 'doc',
+    content: [{
+      type: 'paragraph',
+      content: [{
+        type: 'text', text: 'Read',
+        marks: [{ type: 'link', attrs: { href: 'https://x.test/\u202epath' } }],
+      }],
+    }],
+  }
+  expect(record_schema_problem(shape_with(linked))).not.toBeNull()
+  expect(record_valid(shape_with(linked), true)).toBe(false)
+  const keyed = {
+    type: 'doc',
+    content: [{
+      type: 'paragraph', attrs: { ['\u202edir']: 'ltr' }, content: [{ type: 'text', text: 'Safe' }],
+    }],
+  }
+  expect(record_schema_problem(shape_with(keyed))).not.toBeNull()
+  expect(record_valid(shape_with(keyed), true)).toBe(false)
+  expect(record_schema_problem(shape_with(drawable))).toBeNull()
+  for (const meta of [
+    { block: { label: 'delete\u202ethe' } },
+    { view_anchor: { id: 'spot', label: 'Spot\u{e0041}' } },
+    { note: 'Safe\x07words' },
+    { ['\u202enote']: 'hidden' },
+  ]) {
+    const marked = { ...shape_with(drawable), meta }
+    expect(record_schema_problem(marked)).not.toBeNull()
+    expect(record_valid(marked, true)).toBe(false)
+  }
+})
