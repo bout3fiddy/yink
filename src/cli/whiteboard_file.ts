@@ -190,6 +190,7 @@ export function binding_install(file: string, binding: Binding): void {
 }
 
 const bindings_scanned_max = 10_000
+const installer_working_copy = /^\.[0-9a-f-]{36}\.partial$/u
 
 export function bindings_prune(directory: string, live: ReadonlySet<string>): number {
   assert(path.isAbsolute(directory), 'bindings are pruned by their full path')
@@ -207,8 +208,9 @@ export function bindings_prune(directory: string, live: ReadonlySet<string>): nu
 
   for (const name of names.slice(0, bindings_scanned_max)) {
     const revision = /^([0-9a-f]{64})\.json$/u.exec(name)?.[1]
+    const working_copy = installer_working_copy.test(name)
 
-    if (revision === undefined || live.has(revision)) continue
+    if (revision === undefined ? !working_copy : live.has(revision)) continue
 
     fs.rmSync(path.join(directory, name), { force: true })
     removed += 1

@@ -55,3 +55,29 @@ test('a binding file under a folder anyone can write still fails on its path', (
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('pruning sweeps abandoned binding working copies along with stale bindings', async () => {
+  const { bindings_prune } = await import('./whiteboard_file')
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-prune-')))
+
+  try {
+    const live = 'c'.repeat(64)
+    const stale = 'd'.repeat(64)
+    const install = '123e4567-e89b-42d3-a456-426614174000'
+    const temp = path.join(folder, `.${install}.partial`)
+    fs.writeFileSync(temp, JSON.stringify({ session, owner, token, install }), { mode: 0o600 })
+    fs.linkSync(temp, path.join(folder, `${live}.json`))
+    binding_install(path.join(folder, `${stale}.json`), {
+      session: 'bbbbbbbbbbbbbbbb',
+      owner,
+      token,
+    })
+    fs.writeFileSync(path.join(folder, '.unfinished.partial'), '')
+
+    expect(bindings_prune(folder, new Set([live]))).toBe(2)
+    expect(fs.readdirSync(folder).sort()).toEqual(['.unfinished.partial', `${live}.json`])
+    expect(binding_read(path.join(folder, `${live}.json`))).toEqual({ session, owner, token })
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
