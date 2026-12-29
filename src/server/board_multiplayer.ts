@@ -171,8 +171,7 @@ const saved_message_text = (value: unknown, author_kind: unknown): unknown => {
   if (author_kind !== 'owner' && author_kind !== 'guest') return value
   if (people_words_ok(value, author_kind)) return value
   if (typeof value !== 'string') return value
-  const marks_kept = author_kind === 'owner' || rtl_script_pattern.test(value) ||
-    (value.includes('\u200e') && value.includes('\u200f'))
+  const marks_kept = author_kind === 'owner' || rtl_script_pattern.test(value)
   const keep = visible_flag_pattern.source + (marks_kept ? '|[\u200e\u200f]' : '')
   const cleaned = value.replace(
     new RegExp(`(${keep})|${unplain_pattern.source}`, 'gu'),
@@ -288,8 +287,7 @@ function people_words_valid(value: unknown, author_kind: 'owner' | 'guest'): val
   if (typeof value !== 'string') return false
   const trimmed = value.trim()
   if (trimmed.length === 0 || Array.from(trimmed).length > guest_message_length_max) return false
-  const marks_kept = author_kind === 'owner' || rtl_script_pattern.test(value) ||
-    (value.includes('\u200e') && value.includes('\u200f'))
+  const marks_kept = author_kind === 'owner' || rtl_script_pattern.test(value)
   const visible = marks_kept ? value.replace(direction_mark_pattern, '') : value
   if (visible.trim().length === 0) return false
   const shown = visible.replace(visible_flag_pattern, '')

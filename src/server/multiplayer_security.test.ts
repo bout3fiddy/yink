@@ -1158,7 +1158,7 @@ test('a guest cannot fill a board with bindings past the record limit', () => {
   }
 })
 
-test('guest chat and drafts refuse every Unicode bidi control mark', () => {
+test('guest chat and drafts refuse bidi marks outside right-to-left chat', () => {
   const multiplayer = new BoardMultiplayer()
   const guest = { id: '0123456789abcdef', name: 'Guest' }
   expect(
@@ -1175,7 +1175,8 @@ test('guest chat and drafts refuse every Unicode bidi control mark', () => {
   })
   if (typeof draft === 'string') throw new Error('draft refused: ' + draft)
 
-  for (const mark of ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066']) {
+  // Chat alone lets a guest keep U+200E and U+200F, and only beside Arabic or Hebrew.
+  for (const mark of ['\u061c', '\u200e', '\u200f', '\u200e\u200f', '\u202e', '\u2066']) {
     expect(multiplayer.post_message('guest', guest.id, guest.name, `safe${mark}text`)).toBeNull()
     expect(
       multiplayer.draft_create({

@@ -48,7 +48,7 @@ test('people chat and pending guest asks survive an idle close', () => {
   }
 })
 
-test('people chat keeps visible flags and direction marks across reload', () => {
+test('people chat keeps visible flags and right-to-left direction marks across reload', () => {
   const time = new VirtualTime()
   const registry = BoardRegistry.open(registry_environment_simulated(time))
   try {
@@ -60,12 +60,8 @@ test('people chat keeps visible flags and direction marks across reload', () => 
     const flags = 'See 🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} ' +
       '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} ' +
       '🏴\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f} today'
-    const marks = 'One\u200FTwo\u200EThree'
-    const rtl = 'שלום\u200Eעולם'
+    const rtl = 'שלום\u200Eעולם\u200F'
     expect(lookup.board.multiplayer.post_message('owner', null, 'Owner', flags)).not.toBeNull()
-    expect(
-      lookup.board.multiplayer.post_message('guest', '0123456789abcdef', 'Sam', marks),
-    ).not.toBeNull()
     expect(
       lookup.board.multiplayer.post_message('guest', '0123456789abcdef', 'Sam', rtl),
     ).not.toBeNull()
@@ -86,7 +82,7 @@ test('people chat keeps visible flags and direction marks across reload', () => 
     const reopened = registry.board(id)
     if (reopened.kind !== 'board') throw new Error('board not reopened')
     expect(reopened.board.multiplayer.list_messages().map((message) => message.text))
-      .toEqual([flags, marks, rtl])
+      .toEqual([flags, rtl])
   } finally {
     registry.destroy()
   }
@@ -242,6 +238,20 @@ test('a saved board repairs refused marks in chat and draft text', () => {
           author_name: 'Owner', text: flags, created_at_ms: 6,
         },
       },
+      {
+        order: 3,
+        message: {
+          id: 'message-3', author_kind: 'guest', author_id: 'guest-1',
+          author_name: 'Sam', text: 'One\u200FTwo\u200EThree', created_at_ms: 7,
+        },
+      },
+      {
+        order: 4,
+        message: {
+          id: 'message-4', author_kind: 'guest', author_id: 'guest-1',
+          author_name: 'Sam', text: 'שלום\u200Eעולם\u200F', created_at_ms: 8,
+        },
+      },
     ],
     drafts: [
       draft('draft-agent', { agent: 'Bir\u200fch' }),
@@ -277,7 +287,9 @@ test('a saved board repairs refused marks in chat and draft text', () => {
   expect(drafts.find((one: { id: string }) => one.id === 'draft-extracted').extracted_texts)
     .toEqual(['line', 'ok'])
   const messages = loaded.list_messages()
-  expect(messages.map((one: { text: string }) => one.text)).toEqual(['HelloSam', flags])
+  expect(messages.map((one: { text: string }) => one.text)).toEqual([
+    'HelloSam', flags, 'OneTwoThree', 'שלום\u200Eעולם\u200F',
+  ])
   expect(messages[0]?.author_name).toBe('Sam')
 })
 
