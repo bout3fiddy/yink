@@ -162,3 +162,15 @@ test('a hold is let go when the window loses the focus, and never held', async (
   }
   win.close()
 })
+
+test('a non-primary finger does nothing, and a primary finger still holds', () => {
+  const { press, seen } = button()
+  press.down({ ...at(10, 0, 2), isPrimary: false })
+  jest.advanceTimersByTime(hold_ms * 2)
+  expect(seen).toEqual([])
+  press.end()
+  expect(press.tapped(click)).toBe(true)
+  press.down({ ...at(10, 0, 3), isPrimary: true })
+  jest.advanceTimersByTime(hold_ms)
+  expect(seen).toEqual(['sure', 'held'])
+})

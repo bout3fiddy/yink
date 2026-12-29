@@ -31,10 +31,10 @@ export class PressHold {
 
   constructor(private readonly hold: () => Hold) {}
 
-  down({ pointerId, clientX, clientY, button }: PointerDown): void {
+  down({ pointerId, clientX, clientY, button, isPrimary }: PointerDown): void {
     if ('from' in this.state) return
     this.state = { phase: 'idle' }
-    if (button !== 0 || !this.hold().able()) return
+    if (button !== 0 || isPrimary === false || !this.hold().able()) return
 
     const from = { pointer: pointerId, x: clientX, y: clientY }
     const preview = () => {
@@ -80,7 +80,7 @@ export class PressHold {
 }
 
 type PointerAt = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>
-type PointerDown = PointerAt & Pick<PointerEvent, 'button'>
+type PointerDown = PointerAt & Pick<PointerEvent, 'button'> & { readonly isPrimary?: boolean }
 
 export function use_press_hold(hold: Hold) {
   const latest = useRef(hold)
