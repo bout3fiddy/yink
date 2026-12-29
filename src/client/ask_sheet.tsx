@@ -8,6 +8,7 @@
 
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Ask } from '../shared/board_asks'
+import type { BoardMember } from '../shared/board_member'
 import { board_home_hold } from './board_home_open'
 import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_of } from '../shared/board_news'
@@ -111,7 +112,8 @@ function AskPanel(props: Props) {
           reply ? (
             <div className="ask-sheet__foot" data-reply="true">
               {ask && (
-                <Reply key={lane} {...props} {...{ yes_at, say_set }} ask={one} first={first} />
+                <Reply key={lane} {...props} {...{ yes_at, say_set, first }}
+                  ask={one} claim={item?.claim ?? null} />
               )}
             </div>
           ) : (
@@ -583,20 +585,30 @@ function Words(props: FootProps) {
 // no agent has taken yet is answered as its chat would send it, to the board's one agent; on a
 // board of several, there is no telling which, and the chat is the place for it.
 type ReplyProps = Props & { ask: Ask; first?: ChatResponse } & {
+  claim: BoardMember | null
   yes_at: HTMLElement | null
   say_set: (say: DrawnSay | null) => void
 }
 
-function Reply({ ask, asks, onOpen, first, yes_at, say_set }: ReplyProps) {
-  const { who } = ask
+function Reply({ ask, claim, asks, onOpen, first, yes_at, say_set }: ReplyProps) {
+  const { who, who_id } = ask
   useState(() => who !== null && chat_lane_keep(ask.board, who))
   const linked = use_linked(ask.board)
   const chat = { session: ask.board, linked, online: true, editor: null, viewing: false }
   const talk = use_board_chat({ ...chat, first }, 'sheet')
   const only = talk.joined.length === 1 ? talk.joined[0]!.label : null
   const to = talk.lane ?? only
+  // The ask's words go to the agent the chat says has it now, told apart by its id, so a new
+  // agent of the same name does not take them; gone from the chat, no reply goes there. An ask
+  // no agent has taken yet is answered as its chat would send it, to the board's one agent.
+  const held = claim ?? (who === null ? null : { id: who_id ?? '', label: who })
+  const talker = held?.label ?? null
+  const gone =
+    held !== null &&
+    !talk.joined.some((one) => (held.id === '' ? one.label === held.label : one.id === held.id))
+  const lone = held === null && only !== null && to === only
   use_turn_to_sent(talk, ask.board, asks, onOpen, only !== null)
-  use_say(talk, ask, say_set)
+  use_say(talk, ask, say_set, (held !== null && !gone) || lone)
 
   if (talk.chat.items === null) return null
 
@@ -606,10 +618,10 @@ function Reply({ ask, asks, onOpen, first, yes_at, say_set }: ReplyProps) {
 
   if (who === null && (only === null || to !== only)) return null
 
-  if (who !== null && !talk.joined.some((one) => one.label === who)) {
+  if (gone) {
     return (
       <p className="ask-sheet__gone" role="status">
-        {who} has left this chat
+        {talker} has left this chat
       </p>
     )
   }
@@ -644,13 +656,14 @@ function use_say(
   { chat, composer, lane }: ReturnType<typeof use_board_chat>,
   ask: Ask,
   say_set: (say: DrawnSay | null) => void,
+  present: boolean,
 ) {
   const builds = use_features()?.chat_builds === true
   const latest = useRef(composer.say)
   latest.current = composer.say
   const key = answer_key(ask)
   const open = builds && chat.items !== null ? yes_chat(chat, composer.locals, lane).open : null
-  const waits = open?.key === key && open.drawn !== undefined
+  const waits = present && open?.key === key && open.drawn !== undefined
   useEffect(() => {
     say_set(waits ? { key, send: (question, said) => latest.current(question, said) } : null)
     return () => say_set(null)
