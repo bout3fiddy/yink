@@ -353,6 +353,10 @@ export class TalkTake implements TakeShown {
     })
   }
 
+  held_chat(id: string): string | null | undefined {
+    return this.chats.get(id)
+  }
+
   private scope_now(): ChatScope {
     return this.bound ?? (this.owned ??= chat_scope(this.session))
   }

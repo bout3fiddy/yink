@@ -135,6 +135,8 @@ const page_hidden = (): boolean => typeof document !== 'undefined' && document.h
 
 const noop = () => undefined
 let words_owner: AutoSend | null = null
+const sending_takes = new WeakMap<TalkTake, Set<string>>()
+const held_bindings = new WeakMap<TalkTake, Map<string, string | null>>()
 
 export class AutoSend {
   chat: ChatLine | null = null
@@ -154,7 +156,7 @@ export class AutoSend {
   // themselves, in turn.
   private held_ids: ReadonlySet<string> = new Set<string>()
   private readonly stopped: string[] = []
-  private readonly take_chats = new Map<string, string | null>()
+  private take_chats = new Map<string, string | null>()
   private running: string | null | undefined
   private voice_ms = 0
   private talking_ms = 0
@@ -179,7 +181,13 @@ export class AutoSend {
     this.host = host
     this.ear = host.ear
     this.spoke_ms = host.elapsed_ms()
-    if (board) this.held_ids = new Set(board.take.held?.get().map(({ id }) => id) ?? [])
+    if (board && typeof board.take.held_chat !== 'function') {
+      this.held_ids = new Set(board.take.held?.get().map(({ id }) => id) ?? [])
+    }
+    if (board && typeof board.take.held_chat === 'function') {
+      this.take_chats = held_bindings.get(board.take) ?? new Map()
+      held_bindings.set(board.take, this.take_chats)
+    }
     const unlisten = board?.editor.store.listen(({ changes }) => {
       const drawn = Object.values(changes.added).filter(is_ink)
       const changed = Object.values(changes.updated).filter(([, to]) =>
@@ -311,7 +319,7 @@ export class AutoSend {
 
     if (talking && this.lingered(heard, now, own.length)) {
       this.lingers = null
-      return this.mic_close(board, microphone)
+      return this.mic_close(board, microphone, chat)
     }
 
     if (!chat.free) return
@@ -423,7 +431,7 @@ export class AutoSend {
 
     this.lingers = null
     const pressed_last = was.take && this.asked === null && now - this.take_ms >= mic_gone_ms
-    if (pressed_last) return take.stop()
+    if (pressed_last) return this.stop_held(take, chat)
 
     this.asked = null
     if (!this.spoke) {
@@ -498,31 +506,83 @@ export class AutoSend {
     }
   }
 
+  private bind_take(take: TalkTake, id: string, fallback: string | null | undefined): void {
+    const to = typeof take.held_chat === 'function' ? take.held_chat(id) : undefined
+    if (typeof to === 'string') this.take_chats.set(id, to)
+    else if (to === undefined && !this.take_chats.has(id) && fallback !== undefined) {
+      this.take_chats.set(id, fallback)
+    }
+  }
+
+  private stop_held(take: TalkTake, chat: ChatLine | null): void {
+    const before = new Set(take.held?.get().map(({ id }) => id) ?? [])
+    take.stop()
+    const latest = take.held?.get().at(-1)
+    if (latest === undefined || before.has(latest.id)) return
+    const own =
+      this.running !== undefined ? this.running : chat === null ? undefined : chat_of(chat)
+    this.bind_take(take, latest.id, own)
+  }
+
   // A take held since the last look, and not by us, the person stopped. Every look counts: the
   // lasso stops one and starts another at once (#134), and one may run between two looks (#140).
   private stop_seen(take: TalkTake, phase: TalkPhase, chat: ChatLine | null): void {
-    if (chat !== null) this.chat_moved(chat)
+    if (chat !== null) this.chat_moved(take, chat)
     const before = this.held_ids
     const held = take.held?.get().map(({ id }) => id) ?? []
     const fresh = held.filter((id) => !before.has(id) && !this.stopped.includes(id))
-    const own =
-      this.running !== undefined ? this.running : chat === null ? undefined : chat_of(chat)
-    if (own !== undefined) for (const id of fresh) this.take_chats.set(id, own)
+    const own = this.chat_to_send(chat)
+    for (const id of fresh) this.bind_take(take, id, own)
     if (fresh.length > 0) this.running = undefined
     this.stopped.push(...fresh)
+    if (typeof take.held_chat === 'function') {
+      if (chat !== null && chat_of(chat) === null) {
+        for (const id of this.stopped) this.bind_take(take, id, null)
+      }
+    } else if (own !== undefined) {
+      for (const id of this.stopped) if (!this.take_chats.has(id)) this.take_chats.set(id, own)
+    }
     this.held_ids = new Set(held)
     const live = new Set(held)
     for (const id of this.take_chats.keys()) if (!live.has(id)) this.take_chats.delete(id)
+    for (let at = this.stopped.length - 1; at >= 0; at -= 1) {
+      if (!live.has(this.stopped[at]!)) this.stopped.splice(at, 1)
+    }
     if (phase === 'idle') this.running = undefined
-    else if (this.running === undefined && chat !== null) this.running = chat_of(chat)
+    else if (this.running === undefined) this.running = this.running_chat(take, chat)
   }
 
-  private chat_moved(chat: ChatLine): void {
+  private chat_to_send(chat: ChatLine | null): string | null | undefined {
+    if (this.running !== undefined) return this.running
+    return chat === null ? undefined : chat_of(chat)
+  }
+
+  private running_chat(take: TalkTake, chat: ChatLine | null): string | null | undefined {
+    if (typeof take.held_chat !== 'function') return chat === null ? undefined : chat_of(chat)
+    const live = take.live_chat?.get()
+    if (typeof live === 'string') return live
+    return chat === null ? undefined : chat_of(chat)
+  }
+
+  private chat_moved(take: TalkTake, chat: ChatLine): void {
     const id = chat_of(chat)
+    if (typeof take.held_chat === 'function') {
+      for (const held of take.held?.get() ?? []) {
+        const bound = take.held_chat(held.id)
+        if (typeof bound === 'string') this.take_chats.set(held.id, bound)
+      }
+      if (id !== null) {
+        if (this.running === null) this.running = id
+        for (const [take_id, bound] of this.take_chats) {
+          if (bound === null) this.take_chats.set(take_id, id)
+        }
+      }
+      return
+    }
     const moved = (bound: string | null) => (bound === null) !== (id === null)
     if (this.running !== undefined && moved(this.running)) this.running = id
-    for (const [take, bound] of this.take_chats) {
-      if (moved(bound)) this.take_chats.set(take, id)
+    for (const [take_id, bound] of this.take_chats) {
+      if (moved(bound)) this.take_chats.set(take_id, id)
     }
   }
 
@@ -538,12 +598,16 @@ export class AutoSend {
   }
 
   // Ends the listening the person began: what the take holds stays to go by itself.
-  private mic_close(board: AutoSend['board'], microphone: ChatMicrophone | null): void {
+  private mic_close(
+    board: AutoSend['board'],
+    microphone: ChatMicrophone | null,
+    chat: ChatLine,
+  ): void {
     if (microphone !== null) return microphone.close()
 
     if (board === null || board.take.phase.get() !== 'running') return
 
-    board.take.stop()
+    this.stop_held(board.take, chat)
   }
 
   // The take so far goes, and, `on`, another goes on from where it ended.
@@ -558,7 +622,7 @@ export class AutoSend {
     this.held_ids = new Set(take.held.get().map(({ id }) => id))
     const held = take.held.get().at(-1)
     const own = chat_of(chat)
-    if (held !== undefined && !this.take_chats.has(held.id)) this.take_chats.set(held.id, own)
+    if (held !== undefined) this.bind_take(take, held.id, own)
     this.running = own
     if (on) take.start(editor, mode)
 
@@ -577,10 +641,19 @@ export class AutoSend {
     if (to === undefined || page_hidden()) return false
     if (!chat_same(to, this.chat)) return false
 
-    const text = lane_addressed(takes_text([held.id]), chat.agents, chat.lane)
-    const outcome = await chat.aside(text, undefined, () => undefined)
-    if (outcome.kind !== 'refused') take.sent([held.id])
-    return true
+    const in_flight = sending_takes.get(take) ?? new Set<string>()
+    if (in_flight.has(held.id)) return false
+    in_flight.add(held.id)
+    sending_takes.set(take, in_flight)
+    try {
+      const text = lane_addressed(takes_text([held.id]), chat.agents, chat.lane)
+      const outcome = await chat.aside(text, undefined, () => undefined)
+      if (outcome.kind !== 'refused') take.sent([held.id])
+      return true
+    } finally {
+      in_flight.delete(held.id)
+      if (in_flight.size === 0 && sending_takes.get(take) === in_flight) sending_takes.delete(take)
+    }
   }
 
   // A take the person stopped goes once, with what was drawn while it ran, unless sent already.

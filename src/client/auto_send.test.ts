@@ -1225,3 +1225,61 @@ test('a drawing belongs to the chat it was drawn in, as that chat changes lane',
     auto.dispose()
   }
 })
+test('a take held before auto-send attaches goes to its recorded chat', async () => {
+  const [{ VirtualTime }, { chat_scope }, { TalkTake }] = await Promise.all([
+    import('../simulation/virtual_time'), import('./chat_scope'), import('./talk_take'),
+  ])
+  const time = new VirtualTime()
+  const scope = chat_scope('default', time)
+  const restore = talking_globals()
+  const listeners: ((event: unknown) => void)[] = []
+  const editor = {
+    getCurrentPageId: () => 'page:test', getAncestorPageId: () => 'page:test', isIn: () => false,
+    inputs: { getIsDragging: () => false },
+    store: { listen: (run: (event: unknown) => void) => { listeners.push(run); return () => {} } },
+  }
+  const take = new TalkTake('default', scope)
+  const drain = async (n = 10) => { for (let i = 0; i < n; i += 1) await microtasks_drain() }
+  const attach = (chat_id: string, into: string[], free: boolean) => {
+    let judge: (() => void) | undefined
+    const auto = new AutoSend('default', { editor, take } as never, {
+      ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+      signal: () => scope.signal, elapsed_ms: () => time.elapsed_ms(),
+      every: (_ms, run) => { judge = run; return () => {} },
+    })
+    auto.chat = {
+      free, agents: [], lane: null, voice: null, chat_id,
+      aside: async (text) => { into.push(`${chat_id}:${text}`); return { kind: 'sent' as const } },
+    }
+    return { auto, judge: () => judge?.() }
+  }
+  try {
+    take.chat_here('chat-a', null)
+    take.start(editor as never, 'sketch')
+    await drain()
+    const shape = { id: 'shape:1', typeName: 'shape', type: 'geo', props: {} }
+    const changes = { added: { 'shape:1': shape }, updated: {}, removed: {} }
+    for (const run of listeners) run({ changes })
+    take.stop()
+    await drain(20)
+    expect(take.held.get()).toHaveLength(1)
+    const id = take.held.get()[0]!.id
+    const sent: string[] = []
+    const first = attach('chat-b', sent, true)
+    first.judge()
+    await drain()
+    expect(sent).toEqual([])
+    first.auto.dispose()
+    const second = attach('chat-a', sent, true)
+    time.advance(100)
+    second.judge()
+    await drain()
+    expect(sent).toEqual([`chat-a:${takes_text([id])}`])
+    expect(take.held.get()).toHaveLength(0)
+    second.auto.dispose()
+  } finally {
+    take.dispose()
+    scope.close()
+    restore()
+  }
+})
