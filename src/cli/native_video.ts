@@ -84,7 +84,9 @@ async function native_video(
   const query = board_query(binding.session)
   const sent = await video_send(port, binding, file, type, bytes)
 
-  if (sent.kind !== 'answer' || sent.status >= 500) return unconfirmed(check)
+  if (sent.kind !== 'answer' || (sent.status >= 500 && sent.status !== 507)) {
+    return unconfirmed(check)
+  }
 
   if (sent.status !== 200) return refusal(sent, picture_help)
 
@@ -191,7 +193,9 @@ async function native_pdf(port: number, binding: Binding, file: string, page: st
   const bytes = stat.size
   if (bytes > video_bytes_max) return usage(`Keep the PDF to ${video_bytes_max} bytes.`)
   const sent = await video_send(port, binding, file, pdf_type, bytes)
-  if (sent.kind !== 'answer' || sent.status >= 500) return unconfirmed(check)
+  if (sent.kind !== 'answer' || (sent.status >= 500 && sent.status !== 507)) {
+    return unconfirmed(check)
+  }
   if (sent.status !== 200) return refusal(sent, picture_help)
   const pdf = sent.body.pdf as { sha256?: string; bytes?: number; type?: string } | null
   const hash = pdf?.sha256
