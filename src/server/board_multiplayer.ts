@@ -20,6 +20,7 @@ import {
   type PeopleMessage,
 } from '../shared/multiplayer'
 import type { DocumentRecord } from '../shared/document_hash'
+import { request_id_pattern } from '../shared/whiteboard'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
 import type { Disk } from './storage'
 
@@ -27,12 +28,16 @@ export type FrozenDraft = GuestDraftView & {
   readonly shapes: readonly DocumentRecord[]
 }
 
+type SpentAsk = { readonly guest_id: string; readonly request_id: string }
+const spent_asks_max = guest_drafts_max * 2 * 64
+
 type MessageEntry = { readonly message: PeopleMessage; readonly order: number }
 type MultiplayerState = {
   readonly messages: readonly MessageEntry[]
   readonly drafts: readonly FrozenDraft[]
   readonly changes: number
   readonly order_epoch?: string
+  readonly spent_asks?: readonly SpentAsk[]
 }
 
 const order_epochs = new WeakMap<Time, string>()
@@ -87,7 +92,7 @@ function draft_valid(value: unknown): value is FrozenDraft {
   if (draft === null || typeof draft !== 'object' ||
       (draft.state !== 'pending' && draft.state !== 'dismissed')) return false
   const { id, guest_id, guest_name, agent, text, shapes, shape_ids, shape_count } = draft
-  const { extracted_texts, bundle_hash, created_at_ms } = draft
+  const { extracted_texts, bundle_hash, created_at_ms, request_id } = draft
   if (!Array.isArray(shapes) || shapes.length > guest_draft_shapes_max ||
       !Array.isArray(shape_ids) || shape_ids.length !== shapes.length ||
       shape_count !== shapes.length || !shapes.every(shape_valid) ||
@@ -96,6 +101,8 @@ function draft_valid(value: unknown): value is FrozenDraft {
       !nonempty(id) || !nonempty(guest_id) || !nonempty(guest_name)) return false
   if (agent !== null && !(typeof agent === 'string' &&
       member_label_valid(agent) && plain_words_valid(agent))) return false
+  if (request_id !== undefined && request_id !== null &&
+      !request_id_pattern.test(request_id)) return false
   return Array.isArray(extracted_texts) && extracted_texts.every((line) =>
     typeof line === 'string' && line.length > 0 && !unplain_pattern.test(line))
 }
@@ -113,6 +120,10 @@ function state_valid(value: unknown): value is MultiplayerState {
   }
   if (state.messages.some((entry, at) =>
       at > 0 && entry.order < state.messages![at - 1]!.order)) return false
+  if (state.spent_asks !== undefined && (!Array.isArray(state.spent_asks) ||
+      state.spent_asks.length > spent_asks_max || !state.spent_asks.every((one) =>
+        one !== null && typeof one === 'object' && nonempty(one.guest_id) &&
+        nonempty(one.request_id) && request_id_pattern.test(one.request_id)))) return false
   return state.drafts.filter((draft) => draft.state === 'pending').length <= guest_drafts_max
 }
 
@@ -225,6 +236,7 @@ export type DraftCreateInput = {
   readonly text: string
   readonly shapes: readonly DocumentRecord[]
   readonly now_ms: number
+  readonly request_id?: string | null
 }
 
 export type DraftAccepted = {
@@ -294,6 +306,7 @@ function shape_sanitized(record: DocumentRecord): DocumentRecord {
 export class BoardMultiplayer {
   private messages: MessageEntry[] = []
   private drafts: FrozenDraft[] = []
+  private spent_asks: readonly SpentAsk[] = []
   private changes_count = 0
   private readonly order_epoch: string
 
@@ -304,6 +317,7 @@ export class BoardMultiplayer {
     if (saved === null) return
     this.messages = saved.messages.map((entry) => ({ ...entry }))
     this.drafts = saved.drafts.map((draft) => ({ ...draft }))
+    this.spent_asks = saved.spent_asks ?? []
     this.changes_count = saved.changes
     this.orders_rebased(saved.order_epoch === this.order_epoch)
   }
@@ -322,18 +336,23 @@ export class BoardMultiplayer {
     this.commit(this.messages, this.drafts, this.changes_count)
   }
 
-  private commit(messages: MessageEntry[], drafts: FrozenDraft[], changes: number): void {
+  private commit(
+    messages: MessageEntry[], drafts: FrozenDraft[], changes: number,
+    spent: readonly SpentAsk[] = this.spent_asks,
+  ): void {
     assert(messages.length <= guest_chat_messages_max, 'chat stays bounded')
     assert(drafts.length <= guest_drafts_max * 2, 'draft history stays bounded')
+    assert(spent.length <= spent_asks_max, 'spent ask keys stay bounded')
     assert(changes >= this.changes_count, 'changes never go back')
     if (this.disk !== undefined) {
       const kept = drafts.filter((draft) => draft.state !== 'accepted')
       state_file_write(this.disk, multiplayer_state, {
-        messages, drafts: kept, changes, order_epoch: this.order_epoch,
+        messages, drafts: kept, changes, order_epoch: this.order_epoch, spent_asks: spent,
       })
     }
     this.messages = messages
     this.drafts = drafts
+    this.spent_asks = spent
     this.changes_count = changes
   }
 
@@ -385,7 +404,9 @@ export class BoardMultiplayer {
 
   // Freeze a guest's prompt + their attached shapes under a SHA-256 hash. Every string inside
   // any attached shape is extracted verbatim so hidden text cannot sneak past review.
-  draft_create(input: DraftCreateInput): FrozenDraft | 'invalid' | 'forbidden_shape' | 'full' {
+  draft_create(
+    input: DraftCreateInput,
+  ): FrozenDraft | 'invalid' | 'forbidden_shape' | 'full' | 'conflict' | 'spent' {
     assert(Number.isFinite(input.now_ms) && input.now_ms >= 0, 'draft has a timestamp')
     if (!plain_words_valid(input.text)) return 'invalid'
     if (
@@ -396,8 +417,13 @@ export class BoardMultiplayer {
     }
     if (input.shapes.length > guest_draft_shapes_max) return 'invalid'
 
-    const pending_count = this.drafts.filter((d) => d.state === 'pending').length
-    if (pending_count >= guest_drafts_max) return 'full'
+    const keyed = typeof input.request_id === 'string' ? input.request_id : null
+    const held = keyed === null ? undefined : this.drafts.find((one) =>
+      one.guest_id === input.guest_id && one.request_id === keyed && one.state === 'pending')
+    const spent = held === undefined && keyed !== null && this.spent_asks.some((one) =>
+      one.guest_id === input.guest_id && one.request_id === keyed)
+    if (held === undefined && !spent &&
+        this.drafts.filter((d) => d.state === 'pending').length >= guest_drafts_max) return 'full'
 
     const frozen_shapes: DocumentRecord[] = []
     const extracted: string[] = []
@@ -417,6 +443,9 @@ export class BoardMultiplayer {
 
     const text = input.text.trim()
     const bundle_hash = draft_bundle_hash(text, input.agent, frozen_shapes)
+    if (held !== undefined) return held.bundle_hash === bundle_hash ? held : 'conflict'
+    if (spent) return 'spent'
+
     const draft: FrozenDraft = {
       id: randomUUID(),
       guest_id: input.guest_id,
@@ -430,6 +459,7 @@ export class BoardMultiplayer {
       created_at_ms: Math.floor(input.now_ms),
       state: 'pending',
       shapes: frozen_shapes,
+      request_id: input.request_id ?? null,
     }
     const next = [...this.drafts, draft]
     if (next.length > guest_drafts_max * 2) {
@@ -437,7 +467,10 @@ export class BoardMultiplayer {
       assert(oldest >= 0, 'pending drafts fill at most half the history')
       next.splice(oldest, 1)
     }
-    this.commit(this.messages, next, this.changes_count + 1)
+    const spent_ask = keyed === null ? null : { guest_id: input.guest_id, request_id: keyed }
+    const spent_next = spent_ask === null ? this.spent_asks
+      : [...this.spent_asks, spent_ask].slice(-spent_asks_max)
+    this.commit(this.messages, next, this.changes_count + 1, spent_next)
     assert(draft.shapes.length === draft.shape_count, 'frozen shape count matches')
     return draft
   }

@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
 import { address_join, addressed_to } from '../shared/addressed'
-import { request_text_valid } from '../shared/whiteboard'
+import { request_id_pattern, request_text_valid } from '../shared/whiteboard'
 import {
   board_draw_path,
   board_id_pattern,
@@ -396,10 +396,15 @@ async function draft_create_route(
   const lookup = ctx.registry.board(session)
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const { text, shape_ids, agent } = (body.value ?? {}) as {
+  const { text, shape_ids, agent, request_id } = (body.value ?? {}) as {
     text?: unknown
     shape_ids?: unknown
     agent?: unknown
+    request_id?: unknown
+  }
+  if (request_id !== undefined && (typeof request_id !== 'string' ||
+      !request_id_pattern.test(request_id))) {
+    return json_error(400, 'invalid_request_id', 'Name the ask by its key.')
   }
   const ids = Array.isArray(shape_ids)
     ? shape_ids.filter((x): x is string => typeof x === 'string')
@@ -408,13 +413,20 @@ async function draft_create_route(
     return json_error(400, 'too_many_shapes', `Attach at most ${guest_draft_shapes_max} scribbles.`)
   }
 
+  const target_agent = typeof agent === 'string' && agent.trim() !== '' ? agent.trim() : null
+  const keyed = typeof request_id === 'string' ? request_id : null
   const by_id = new Map(lookup.board.shapes().map((s) => [s.id, s]))
   const shapes = ids.map((id) => by_id.get(id)).filter((s) => s !== undefined)
   if (shapes.length !== ids.length) {
-    return json_error(409, 'missing_shape', 'Some attached scribbles are no longer on the board.')
+    const asked = keyed === null ? undefined : lookup.board.multiplayer
+      .list_drafts(ctx.guest.id).find((one) => one.request_id === keyed && one.state === 'pending')
+    if (asked === undefined || asked.agent !== target_agent ||
+        asked.text !== (typeof text === 'string' ? text : '').trim() ||
+        JSON.stringify(asked.shape_ids) !== JSON.stringify([...new Set(ids)])) {
+      return json_error(409, 'missing_shape', 'Some attached scribbles are no longer on the board.')
+    }
+    return json_no_store({ draft: asked })
   }
-
-  const target_agent = typeof agent === 'string' && agent.trim() !== '' ? agent.trim() : null
   const created = lookup.board.multiplayer.draft_create({
     guest_id: ctx.guest.id,
     guest_name: ctx.guest.name,
@@ -422,12 +434,17 @@ async function draft_create_route(
     text: typeof text === 'string' ? text : '',
     shapes,
     now_ms: ctx.registry.now_ms(),
+    request_id: keyed,
   })
   if (created === 'invalid') return json_error(400, 'invalid_draft', 'Check the draft words.')
+  if (created === 'conflict') {
+    return json_error(409, 'request_conflict', 'That ask was already sent with other words.')
+  }
   if (created === 'forbidden_shape') {
     return json_error(403, 'forbidden_shape', 'Guests may only attach their own scribbles.')
   }
   if (created === 'full') return json_error(409, 'drafts_full', 'Too many pending drafts.')
+  if (created === 'spent') return json_error(409, 'settled', 'That ask was already sent.')
 
   const { shapes: _, ...view } = created
   assert(view.bundle_hash.length === 16, 'draft is frozen by hash')

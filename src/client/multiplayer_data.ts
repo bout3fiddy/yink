@@ -1,12 +1,13 @@
 // Client-side data hooks and fetch helpers for board-scoped multiplayer.
 // Polls only while the multiplayer flag is on and the page is visible.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { use_visit } from './visit'
 import { page_write, reply_unused } from './page_generation'
 import { poll_fetch } from './poll_fetch'
 import { board_poll } from './held_fetch'
 import { signal_within } from './signal_within'
+import { request_id } from './chat_delivery'
 import {
   path_multiplayer,
   type GuestDraftView,
@@ -256,6 +257,7 @@ function use_mp_poll(session: string, enabled: boolean) {
 }
 
 function use_mp_draft_actions(session: string, refresh: () => Promise<void>) {
+  const ask_key = useRef<{ mark: string; key: string } | null>(null)
   const post_people = useCallback(
     async (text: string): Promise<string | null> => {
       const out = await json_post(`${path_multiplayer}/chat?session=${session}`, { text })
@@ -267,9 +269,13 @@ function use_mp_draft_actions(session: string, refresh: () => Promise<void>) {
   )
   const submit_draft = useCallback(
     async (text: string, shape_ids: readonly string[], agent: string | null) => {
-      const body = { text, shape_ids, ...(agent ? { agent } : {}) }
+      const mark = JSON.stringify([text, shape_ids, agent])
+      const sent = ask_key.current?.mark === mark ? ask_key.current : { mark, key: request_id() }
+      ask_key.current = sent
+      const body = { text, shape_ids, request_id: sent.key, ...(agent ? { agent } : {}) }
       const out = await json_post(`${path_multiplayer}/draft?session=${session}`, body)
       if (!out.ok) return out.error
+      ask_key.current = null
       void refresh()
       return null
     },
@@ -277,6 +283,7 @@ function use_mp_draft_actions(session: string, refresh: () => Promise<void>) {
   )
   const cancel_draft = useCallback(
     async (draft_id: string) => {
+      ask_key.current = null
       await json_post(`${path_multiplayer}/draft/cancel?session=${session}`, { draft_id })
       void refresh()
     },

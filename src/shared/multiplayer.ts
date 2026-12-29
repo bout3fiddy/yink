@@ -81,6 +81,7 @@ export type GuestDraftView = {
   readonly bundle_hash: string
   readonly created_at_ms: number
   readonly state: 'pending' | 'accepted' | 'dismissed'
+  readonly request_id?: string | null
 }
 
 // A display name for the owner (in Settings) or a guest (at the Knock screen): one plain line,

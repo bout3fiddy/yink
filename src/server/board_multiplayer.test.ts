@@ -352,3 +352,61 @@ test('saved orders from an earlier run do not outrank a new guest', () => {
     'old one', 'old two', 'old three',
   ])
 })
+
+test('a retried guest ask is stored once under its request key', () => {
+  const { SimulatedDisk } = require('../simulation/simulated_disk')
+  const { BoardMultiplayer } = require('./board_multiplayer')
+  const key = '018f3f2a-0000-7000-8000-000000000001'
+  const drawn = '018f3f2a-0000-7000-8000-000000000002'
+  const done = '018f3f2a-0000-7000-8000-000000000003'
+  const disk = new SimulatedDisk()
+  const ask = {
+    guest_id: '0123456789abcdef', guest_name: 'Sam', agent: null, now_ms: 10,
+    text: 'Please draw a blue box', shapes: [],
+  }
+  const scribble = (words: string) => ({
+    id: 'shape:one', typeName: 'shape',
+    meta: { guest: { id: '0123456789abcdef', name: 'Sam' } },
+    props: { richText: { type: 'doc', content: [{ type: 'text', text: words }] } },
+  })
+  const board = new BoardMultiplayer(new VirtualTime(), disk)
+  const first = board.draft_create({ ...ask, request_id: key })
+  if (typeof first === 'string') throw new Error('draft create failed')
+  expect(board.draft_create({ ...ask, request_id: key })).toEqual(first)
+  expect(board.draft_create({ ...ask, text: 'Now a red box', request_id: key }))
+    .toBe('conflict')
+  const marked = board.draft_create({
+    ...ask, text: 'Draw this scribble', shapes: [scribble('blue')], request_id: drawn,
+  })
+  if (typeof marked === 'string') throw new Error('draft create failed')
+  expect(board.draft_create({
+    ...ask, text: 'Draw this scribble', shapes: [scribble('red')], request_id: drawn,
+  })).toBe('conflict')
+  const another = board.draft_create({ ...ask, guest_id: 'ff'.repeat(8), request_id: key })
+  expect(typeof another).toBe('object')
+  expect(another.id).not.toBe(first.id)
+  const answered = new BoardMultiplayer(new VirtualTime(), disk)
+  const spent = answered.draft_create({ ...ask, text: 'Done ask', request_id: done })
+  if (typeof spent === 'string') throw new Error('draft create failed')
+  answered.draft_committed(spent.id)
+  answered.draft_retired(spent.id)
+  const after = new BoardMultiplayer(new VirtualTime(), disk)
+  expect(after.draft_create({ ...ask, text: 'Done ask', request_id: done })).toBe('spent')
+  expect(after.list_drafts().map((one: { text: string }) => one.text)).toEqual([
+    'Please draw a blue box', 'Draw this scribble', 'Please draw a blue box',
+  ])
+  const plain = new BoardMultiplayer(new VirtualTime(), disk)
+  expect(typeof plain.draft_create(ask)).toBe('object')
+  expect(plain.list_drafts()).toHaveLength(4)
+  const faulted = new SimulatedDisk()
+  const failing = new BoardMultiplayer(new VirtualTime(), faulted)
+  faulted.write_fault_armed = true
+  let thrown = false
+  try {
+    failing.draft_create({ ...ask, request_id: key })
+  } catch {
+    thrown = true
+  }
+  expect(thrown).toBe(true)
+  expect(typeof failing.draft_create({ ...ask, request_id: key })).toBe('object')
+})

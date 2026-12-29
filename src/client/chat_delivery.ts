@@ -523,7 +523,7 @@ export function send_valid(value: Partial<Send>): value is Send {
   )
 }
 
-function request_id(): string {
+export function request_id(): string {
 
   // UUIDv7 is available on HTTP iPad origins via getRandomValues, unlike randomUUID.
   const bytes = crypto.getRandomValues(new Uint8Array(16))
