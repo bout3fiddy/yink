@@ -874,3 +874,22 @@ test('the built app is read only from ordinary single-named files in its own fol
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a built app folder that is itself a link is not read', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'static-root-link-')))
+  try {
+    const outside = path.join(root, 'outside')
+    const dist = path.join(root, 'dist')
+    fs.mkdirSync(outside)
+    fs.writeFileSync(path.join(outside, 'index.html'), '<html></html>')
+    fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside secret\n')
+    fs.symlinkSync(outside, dist, 'dir')
+    let served: ReturnType<typeof static_files_load> | null = null
+    try {
+      served = static_files_load(dist)
+    } catch {}
+    expect(served?.has('/secret.txt') ?? false).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

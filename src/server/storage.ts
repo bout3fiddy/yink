@@ -888,6 +888,11 @@ export function file_text_read(descriptor: number, bytes_max: number): string {
   return buffer.subarray(0, size).toString('utf8')
 }
 
+export function directory_ordinary(directory: string): boolean {
+  assert(path.isAbsolute(directory), 'the directory is named in full')
+  return fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() === true
+}
+
 // A build file held open for serving: opened without following a link, checked through the
 // descriptor it is read from, with its size already known to fit the budget left for it. Only
 // an ordinary file with a single name of its own is handed over, so a link, a pipe or a second
