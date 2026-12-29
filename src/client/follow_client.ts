@@ -47,6 +47,7 @@ const draft_debounce_ms = 200
 const queue_max = 32
 const retired_epochs_max = 16
 const writer_key = 'tldraw-sync.follow.writer'
+const draft_order_key = 'tldraw-sync.follow.order'
 
 // Until the first version arrives this is a regular background read. Only
 // questions about a known version go on the shared held connection.
@@ -165,6 +166,7 @@ export class FollowHub {
   >()
   private readonly failed_reads = new Map<string, FollowReadPatch>()
   private failed_place: FollowPlacePatch | null = null
+  private draft_order_floor = 0
 
   private get writer(): string {
     const named = writer_create()
@@ -294,6 +296,38 @@ export class FollowHub {
     this.draft_now(patch.board, patch.chat ?? null, text, entry.text)
   }
 
+  private draft_order_next(key: string): number {
+    let highest = Math.max(
+      this.draft_order_floor,
+      this.state?.drafts[key]?.order ?? 0,
+      Date.now(),
+    )
+    const stores: Storage[] = []
+    for (const pick of [() => window.localStorage, () => window.sessionStorage]) {
+      try {
+        const store = pick()
+        const raw = store.getItem(draft_order_key)
+        stores.push(store)
+        if (raw !== null && /^[0-9]{1,20}$/u.test(raw)) {
+          const kept = Number(raw)
+          if (Number.isSafeInteger(kept) && kept > highest) highest = kept
+        }
+      } catch {
+        continue
+      }
+    }
+    const next = highest < Number.MAX_SAFE_INTEGER ? highest + 1 : highest
+    this.draft_order_floor = next
+    for (const store of stores) {
+      try {
+        store.setItem(draft_order_key, String(next))
+      } catch {
+        continue
+      }
+    }
+    return next
+  }
+
   private draft_now(board: string, chat: string | null, text: string, expected_text: string): void {
     if (!this.watch) return
     const key = follow_draft_key(board, chat)
@@ -314,6 +348,7 @@ export class FollowHub {
       writer: this.writer,
       expected_text,
       expected_seq: this.state?.drafts[key]?.seq ?? 0,
+      order: this.draft_order_next(key),
     })
   }
 
@@ -415,6 +450,7 @@ export class FollowHub {
       text,
       writer: this.writer,
       expected_seq: this.state?.drafts[key]?.seq ?? 0,
+      order: this.draft_order_next(key),
       ...(expected_text !== undefined ? { expected_text } : {}),
     }
     if (text === '') {

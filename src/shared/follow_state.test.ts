@@ -216,3 +216,43 @@ test('validator refuses malformed patches and oversized text', () => {
     }),
   ).toBe(true)
 })
+
+test('a delayed same-writer draft cannot overwrite newer words', () => {
+  let state = follow_apply(follow_empty(), {
+    kind: 'draft', board: board_a, text: 'old base', writer: writer_a, order: 1,
+  }).state
+  state = follow_apply(state, {
+    kind: 'draft', board: board_a, text: 'new words', writer: writer_a, order: 3,
+  }).state
+  const stale = follow_apply(state, {
+    kind: 'draft', board: board_a, text: 'old words', writer: writer_a, order: 2,
+  })
+  expect(stale.changed).toBe(false)
+  expect(stale.state.drafts[board_a]?.text).toBe('new words')
+
+  const blocked = follow_apply(state, {
+    kind: 'draft', board: board_a, text: 'old words', writer: writer_a, expected_seq: 0,
+  })
+  expect(blocked.changed).toBe(false)
+
+  const equivalent = follow_apply(state, {
+    kind: 'draft', board: board_a, text: 'new words', writer: writer_a, order: 4,
+  })
+  expect(equivalent.changed).toBe(true)
+  const older = follow_apply(equivalent.state, {
+    kind: 'draft', board: board_a, text: 'older words', writer: writer_a, order: 3,
+  })
+  expect(older.changed).toBe(false)
+
+  let legacy = follow_apply(follow_empty(), {
+    kind: 'draft', board: board_b, text: 'a', writer: writer_a,
+  }).state
+  legacy = follow_apply(legacy, {
+    kind: 'draft', board: board_b, text: 'a', writer: writer_a, order: 100, expected_seq: 0,
+  }).state
+  const late = follow_apply(legacy, {
+    kind: 'draft', board: board_b, text: 'ab', writer: writer_a, order: 99, expected_seq: 1,
+  })
+  expect(late.changed).toBe(false)
+  expect(late.state.drafts[board_b]?.text).toBe('a')
+})

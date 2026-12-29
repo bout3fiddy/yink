@@ -42,6 +42,7 @@ export type FollowDraft = {
   readonly text: string
   readonly seq: number
   readonly writer: string
+  readonly order?: number
 }
 
 export type FollowState = {
@@ -80,6 +81,7 @@ export type FollowDraftPatch = {
   readonly writer: string
   readonly expected_text?: string
   readonly expected_seq?: number
+  readonly order?: number
 }
 
 export type FollowPatch = FollowPlacePatch | FollowReadPatch | FollowDraftPatch
@@ -134,12 +136,14 @@ function draft_entry_valid(value: unknown): value is FollowDraft {
   assert(value !== undefined, 'draft entry check receives a value')
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const entry = value as Partial<FollowDraft>
+  const order_ok = entry.order === undefined || count_valid(entry.order)
   const ok =
     typeof entry.text === 'string' &&
     entry.text.length <= follow_text_length_max &&
     count_valid(entry.seq) &&
     typeof entry.writer === 'string' &&
-    follow_writer_pattern.test(entry.writer)
+    follow_writer_pattern.test(entry.writer) &&
+    order_ok
   assert(!ok || entry.text.length <= follow_text_length_max, 'draft text is bounded')
   return ok
 }
@@ -265,7 +269,8 @@ function draft_patch_valid(patch: Record<string, unknown>): boolean {
     (typeof patch.expected_text === 'string' &&
       patch.expected_text.length <= follow_text_length_max)
   const seq_ok = patch.expected_seq === undefined || count_valid(patch.expected_seq)
-  const ok = board_ok && chat_ok && text_ok && expected_ok && seq_ok
+  const order_ok = patch.order === undefined || count_valid(patch.order)
+  const ok = board_ok && chat_ok && text_ok && expected_ok && seq_ok && order_ok
   assert(!ok || text_ok, 'valid draft patch has bounded text')
   return ok
 }
@@ -377,20 +382,35 @@ function apply_draft(state: FollowState, patch: FollowDraftPatch): {
   assert(follow_state_valid(state), 'applying draft to valid state')
   const key = follow_draft_key(patch.board, patch.chat)
   const prev = state.drafts[key]
+  const same_writer = prev !== undefined && prev.writer === patch.writer
+  const comparable = same_writer && prev.order !== undefined && patch.order !== undefined
+  if (comparable && patch.order! <= prev.order!) return { state, changed: false }
+  const raising =
+    prev !== undefined &&
+    same_writer &&
+    patch.order !== undefined &&
+    prev.text === patch.text &&
+    (prev.order === undefined || patch.order > prev.order)
+  if (prev !== undefined && prev.text === patch.text && !raising) {
+    return { state, changed: false }
+  }
   if (
     prev !== undefined &&
-    prev.writer !== patch.writer &&
+    !comparable &&
+    !raising &&
     ((patch.expected_text !== undefined && prev.text !== patch.expected_text) ||
       (patch.expected_seq !== undefined && prev.seq > patch.expected_seq))
   ) return { state, changed: false }
   if (prev === undefined && patch.text === '') return { state, changed: false }
-  if (prev !== undefined && prev.text === patch.text) return { state, changed: false }
   const version = state.version + 1
+  const order =
+    patch.order ?? (prev !== undefined && prev.writer === patch.writer ? prev.order : undefined)
   const next_draft: FollowDraft = {
     text: patch.text,
     // A device may remember this key after eviction. Order all keys on the same clock.
     seq: version,
     writer: patch.writer,
+    ...(order !== undefined ? { order } : {}),
   }
   const drafts = drafts_bounded({ ...state.drafts, [key]: next_draft })
   const next: FollowState = { ...state, version, drafts }
