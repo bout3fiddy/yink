@@ -31,6 +31,17 @@ import { SavedOpenings } from './sync_resume'
 import { join_take } from './sync_join'
 import { SyncInbox } from './sync_inbox'
 
+let elapsed_safe_ms = 0
+
+export function elapsed_wall_safe_ms(): number {
+  const host = typeof process === 'undefined' ? null : process
+  const candidate_ms = typeof host?.hrtime?.bigint === 'function'
+    ? Number(host.hrtime.bigint() / 1_000_000n)
+    : Math.floor(performance.now())
+  elapsed_safe_ms = Math.max(elapsed_safe_ms, candidate_ms)
+  return elapsed_safe_ms
+}
+
 export type PageLineDeps = {
   readonly join?: boolean
   // One message for the computer, and the channel it goes by (shared/line_lanes.ts). Called
@@ -80,6 +91,7 @@ export class PageLine {
   private readonly lanes = new Lanes()
   private readonly asked = new Map<number, Asked>()
   private readonly sockets = new Map<number, DirectSocket>()
+  private readonly now_ms: () => number
   private heard_ms: number
   private heard_count = 0
   private over = false
@@ -91,7 +103,10 @@ export class PageLine {
 
   constructor(private readonly deps: PageLineDeps) {
     assert(typeof deps.send === 'function', 'a line has a channel to send on')
-    this.heard_ms = deps.now_ms()
+    const at = deps.now_ms()
+    const wall_like = Math.abs(at - Date.now()) <= 1000
+    this.now_ms = wall_like ? elapsed_wall_safe_ms : deps.now_ms
+    this.heard_ms = this.now_ms()
     this.pinger = setInterval(() => this.ping(), line_ping_ms)
     ;(this.pinger as { unref?: () => void }).unref?.()
   }
@@ -118,7 +133,7 @@ export class PageLine {
   ping(): void {
     if (this.over) return
     // A clock put back makes the line heard "later" than now: it is not silent for that.
-    if (this.deps.now_ms() - this.heard_ms > line_silent_ms_max) return this.end('silent')
+    if (this.now_ms() - this.heard_ms > line_silent_ms_max) return this.end('silent')
     this.deps.send(line_ping, 'board')
   }
 
@@ -130,7 +145,7 @@ export class PageLine {
     assert(wait_ms > 0 && wait_ms < line_silent_ms_max, 'a probe is quicker than silence')
     // Away for longer than the computer holds a silent line: it has let this one go, and no
     // answer is coming to wait for.
-    if (this.deps.now_ms() - this.heard_ms > line_silent_ms_max) return this.end('silent')
+    if (this.now_ms() - this.heard_ms > line_silent_ms_max) return this.end('silent')
     const heard = this.heard_count
     this.deps.send(line_ping, 'board')
     const timer = setTimeout(() => {
@@ -143,7 +158,7 @@ export class PageLine {
   heard(part: Uint8Array, lane: Lane = 'board'): void {
     if (this.over) return
     assert(part instanceof Uint8Array, 'a message is bytes')
-    this.heard_ms = this.deps.now_ms()
+    this.heard_ms = this.now_ms()
     this.heard_count += 1
     const word = line_word(part)
 

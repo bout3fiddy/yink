@@ -9,6 +9,7 @@ import { device_kind } from '../shared/telemetry'
 import { LineHistory } from './line_history'
 import { line_meet_soon } from './direct_meet'
 import { DirectRoad, type DirectState } from './direct_road'
+import { elapsed_wall_safe_ms } from './direct_line'
 import { page_holds } from './page_hold'
 
 // How long the page's first word to its computer waits for the worker that carries its
@@ -62,20 +63,22 @@ export function roads_install(): void {
   const plain = window.fetch.bind(window)
   const wait = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms))
   const timeout = (ms: number) => AbortSignal.timeout(ms)
-  const now_ms = () => Date.now()
+  const wall_ms = () => Date.now()
+  const now_ms = elapsed_wall_safe_ms
   const connect = (stun: readonly string[]) =>
     new RTCPeerConnection({ iceServers: [{ urls: [...stun] }] })
   // What the last meeting that did not open saw, told to the computer with the next.
   const saw: { said: string | null } = { said: null }
   const dev = device_kind(navigator.userAgent, navigator.maxTouchPoints ?? 0)
   const loaded_at = Math.round(performance.timeOrigin)
-  const history = new LineHistory(dev, now_ms, () => window.localStorage, loaded_at)
+  const history = new LineHistory(dev, wall_ms, () => window.localStorage, loaded_at)
   window.addEventListener('pagehide', () => history.interrupted())
   const line = new DirectRoad({
     fetch: plain,
     origin: window.location.origin,
     meet: (ended, gone) =>
-      line_meet_soon({ fetch: plain, connect, now_ms, wait, timeout, saw, history }, ended, gone),
+      line_meet_soon({ fetch: plain, connect, now_ms: wall_ms, wait, timeout, saw, history },
+        ended, gone),
     wait,
     now_ms,
     noted: direct_noted,

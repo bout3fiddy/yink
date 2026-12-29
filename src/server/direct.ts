@@ -8,7 +8,7 @@
 // again at the relay listener, as anything from elsewhere is.
 
 import { history_max, history_ms, type Attempt } from '../shared/line_history'
-import type { Time } from '../shared/time'
+import { elapsed_monotonic_ms, type Time } from '../shared/time'
 import { grant_end, grant_open, grant_timer, type Grant } from './grant'
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
@@ -317,13 +317,13 @@ export class DirectPeers {
       if (ended() || !this.slot_free(device)) return null
     }
 
-    const made_at_ms = this.deps.time.elapsed_ms()
+    const made_at_ms = elapsed_monotonic_ms(this.deps.time)
     const asks = made_at_ms >= this.stun_rest_until_ms
     void this.deps.ways?.look()
     const connection = this.connect(rtc, asks)
     if (!connection) return null
     const id = crypto.randomUUID()
-    const made_ms = this.deps.time.elapsed_ms()
+    const made_ms = elapsed_monotonic_ms(this.deps.time)
     const page = found_in(sdp)
     assert(page.length <= candidates_max, 'an offer names few places')
     const found: Candidate[] = []
@@ -345,7 +345,7 @@ export class DirectPeers {
       if (!this.current(peer)) return null
       await connection.setLocalDescription(offered)
       if (!this.current(peer)) return null
-      if (asks) this.stun_judge(peer, this.deps.time.elapsed_ms() - made_at_ms)
+      if (asks) this.stun_judge(peer, elapsed_monotonic_ms(this.deps.time) - made_at_ms)
       const answer = connection.localDescription
       assert(answer !== null && answer.type === 'answer', 'an offer taken is answered')
       const said = await this.way_open(peer, answer.sdp)
@@ -420,7 +420,7 @@ export class DirectPeers {
     assert(took_ms >= 0 && Number.isFinite(took_ms), 'a meeting took some time')
     const seen = peer.found.some((one) => / typ (srflx|prflx) /.test(`${one.candidate} `))
     if (seen || took_ms < stun_slow_ms) return
-    this.stun_rest_until_ms = this.deps.time.elapsed_ms() + stun_rest_ms
+    this.stun_rest_until_ms = elapsed_monotonic_ms(this.deps.time) + stun_rest_ms
     this.deps.log('direct: no answer from outside on where this computer is; not asked for a while')
   }
 
@@ -552,14 +552,15 @@ export class DirectPeers {
         }
       },
       drop: (reason) => this.close(peer, reason),
-      now_ms: () => this.deps.time.elapsed_ms(),
+      now_ms: () => elapsed_monotonic_ms(this.deps.time),
     })
     peer.channels = { phase: 'attached', live: before.live, line }
     this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
     this.deps.tallied?.('opened')
     this.deps.told?.({
       device: peer.device, what: 'opened', meeting: peer.id.slice(0, 8),
-      checks: peer.connection.checks?.(), lasted_ms: this.deps.time.elapsed_ms() - peer.made_ms,
+      checks: peer.connection.checks?.(),
+      lasted_ms: elapsed_monotonic_ms(this.deps.time) - peer.made_ms,
     })
     if (before.phase === 'buffering') {
       for (const part of before.early) {
@@ -654,7 +655,7 @@ export class DirectPeers {
     const why = reason === null ? '' : ` (${reason})`
     if (had || reason !== null) this.deps.log(`direct: a line closed${why}`)
     if (had) {
-      const lasted_ms = this.deps.time.elapsed_ms() - peer.made_ms
+      const lasted_ms = elapsed_monotonic_ms(this.deps.time) - peer.made_ms
       const said = reason ?? (this.stopped ? 'the board stopped' : 'the device went')
       this.deps.told?.({
         device: peer.device, what: 'closed', why: said, lasted_ms, meeting: peer.id.slice(0, 8),
@@ -695,7 +696,8 @@ export class DirectPeers {
     assert(peer.channels.phase !== 'attached', 'opened lines are reported separately')
     this.deps.told?.({
       device: peer.device, what: 'unopened', why, sides, meeting: peer.id.slice(0, 8),
-      checks: peer.connection.checks?.(), lasted_ms: this.deps.time.elapsed_ms() - peer.made_ms,
+      checks: peer.connection.checks?.(),
+      lasted_ms: elapsed_monotonic_ms(this.deps.time) - peer.made_ms,
     })
   }
 
@@ -740,7 +742,7 @@ export class DirectPeers {
   // Now and then: a meeting that never opened, a page gone silent, a device no longer paired.
   sweep(): void {
     this.deps.prune?.()
-    const now_ms = this.deps.time.elapsed_ms()
+    const now_ms = elapsed_monotonic_ms(this.deps.time)
     assert(Number.isFinite(now_ms), 'the sweep happens at a time')
 
     for (const peer of [...this.peers.values()]) {
