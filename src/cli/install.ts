@@ -313,7 +313,7 @@ export async function pair_main(): Promise<number> {
     }
     process.stderr.write(
       'pair_unconfirmed: the board did not confirm the request; a code may already have been ' +
-        'made. Run yink pair again to get one.\n',
+        'made and may already be saved. Check the pairing code before trying again.\n',
     )
     return 1
   }

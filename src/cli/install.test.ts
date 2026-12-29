@@ -264,3 +264,64 @@ test('a pair reply with a malformed code says a code may already have been made'
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('pair whose code reply is lost says to check before trying again', async () => {
+  const http = await import('node:http')
+  const { pair_main } = await import('./install')
+  const run = async (mode: 'cut' | 'destroy') => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-pair-test-')))
+    const data = path.join(root, 'data')
+    fs.mkdirSync(data, { mode: 0o700 })
+    fs.writeFileSync(path.join(data, 'whiteboard.key'), 'a'.repeat(64), { mode: 0o600 })
+    let port = 0
+    let asked = false
+    const server = http.createServer((request, response) => {
+      const url = new URL(request.url!, 'http://127.0.0.1')
+      if (url.pathname === '/api/status') {
+        response.setHeader('content-type', 'application/json')
+        response.end(JSON.stringify({ app: 'tldraw-sync', pid: process.pid, port, session: null }))
+        return
+      }
+      request.resume()
+      request.on('end', () => {
+        asked = true
+        if (mode === 'destroy') return response.destroy()
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end('{"code":')
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as { port: number }).port
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    const saved = process.env.BOARD_DATA_DIR
+    process.env.BOARD_DATA_DIR = data
+    const said: string[] = []
+    const write = process.stderr.write
+    process.stderr.write = ((chunk: unknown) => (said.push(String(chunk)), true)) as typeof write
+    try {
+      let thrown: unknown = null
+      let code: number | null = null
+      try {
+        code = await pair_main()
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeNull()
+      expect(code).toBe(1)
+      expect(asked).toBe(true)
+      return said.join('')
+    } finally {
+      process.stderr.write = write
+      if (saved === undefined) delete process.env.BOARD_DATA_DIR
+      else process.env.BOARD_DATA_DIR = saved
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+  for (const mode of ['cut', 'destroy'] as const) {
+    const stderr = await run(mode)
+    expect(stderr).toMatch(/may already be saved/i)
+    expect(stderr).toMatch(/check .*before trying again/i)
+  }
+})
