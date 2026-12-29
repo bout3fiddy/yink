@@ -69,6 +69,21 @@ const is_shape = (value: unknown): value is SceneRecord =>
 
 const rounded = (n: number) => Math.round(n)
 
+function text_cut_units(text: string, max: number): string {
+  assert(max >= 0, 'a cut keeps at least zero units')
+  if (text.length <= max) return text
+
+  let out = ''
+  let units = 0
+  for (const char of text) {
+    if (units + char.length > max) break
+    out += char
+    units += char.length
+  }
+  assert(out.length <= max, 'a cut fits its units')
+  return out
+}
+
 function draw_pressure(shape: SceneRecord): number | null {
   if (shape.type !== 'draw') return null
 
@@ -118,7 +133,7 @@ export function shape_summary_line(
   const said =
     words === null
       ? ''
-      : ` "${words.slice(0, words_chars_max)}${words.length > words_chars_max ? '…' : ''}"`
+      : ` "${text_cut_units(words, words_chars_max)}${words.length > words_chars_max ? '…' : ''}"`
   const hashed = hash === undefined ? '' : ` #${hash}`
   const styled = look.length === 0 ? '' : ` ${look.join(' ')}`
   return `- ${shape.id} ${shape.type ?? 'shape'} ${geom}${styled}${said}${hashed}`
@@ -131,7 +146,7 @@ function bounded_text(lines: readonly string[], take = false): string {
   const note = take
     ? '\n… (truncated, use whiteboard-take for full phrases and strokes)'
     : '\n… (selection truncated, see selected_shapes)'
-  return joined.slice(0, bundle_chars_max - note.length) + note
+  return text_cut_units(joined, bundle_chars_max - note.length) + note
 }
 
 // Synchronous summary of attached selected_shapes only — never reads the board or follows refs.

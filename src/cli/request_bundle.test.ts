@@ -468,3 +468,29 @@ test('shape summaries mark words cut at 60 characters', () => {
   expect(whole_line).toContain(`"${whole_words}"`)
   expect(whole_line).not.toContain('…"')
 })
+
+test('shape summaries keep whole characters when cutting text', () => {
+  const shape: SceneRecord = {
+    id: 'shape:emoji',
+    typeName: 'shape',
+    type: 'geo',
+    parentId: 'page:a',
+    x: 10,
+    y: 20,
+    props: { w: 120, h: 60, geo: 'rectangle', richText: rich('a' + '😀'.repeat(40)) },
+  }
+  const by_id = new Map([[shape.id, shape]])
+  const line = shape_summary_line(shape, by_id)
+  expect(line).toContain(`"a${'😀'.repeat(29)}…"`)
+  expect(new TextDecoder().decode(new TextEncoder().encode(line))).toBe(line)
+  const bundle = selection_bundle_format([shape])!
+  expect(new TextDecoder().decode(new TextEncoder().encode(bundle))).toBe(bundle)
+  const aligned: SceneRecord = {
+    ...shape,
+    id: 'shape:aligned',
+    props: { ...shape.props, richText: rich('😀'.repeat(30)) },
+  }
+  expect(shape_summary_line(aligned, new Map([[aligned.id, aligned]]))).toContain(
+    `"${'😀'.repeat(30)}"`,
+  )
+})
