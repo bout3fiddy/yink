@@ -392,6 +392,10 @@ const count_valid =
   (value: unknown): value is number =>
     Number.isSafeInteger(value) && (value as number) >= minimum && (value as number) < count_max
 
+const status_valid = (status: unknown): status is string | null =>
+  status === null ||
+  (typeof status === 'string' && status.length <= message_length_max && request_text_valid(status))
+
 const takes_heard_valid = (item: Record<string, unknown>): boolean => {
   const words = item.takes_heard
   return words === undefined ||
@@ -449,7 +453,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
       (item.checked === true && event_state_terminal(item.state as EventState))) &&
     (item.question === undefined ||
       (!event_state_terminal(item.state as EventState) && question_valid(item.question))) &&
-    (status === null || (typeof status === 'string' && status.length <= message_length_max)) &&
+    status_valid(status) &&
     (reply === null ||
       (typeof reply === 'string' &&
         (reply.length <= message_length_max || reply_text_valid(reply)))) &&

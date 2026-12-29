@@ -1122,3 +1122,81 @@ test('a workflow run still ends after the event stream began again below its cur
     outcome: { outcome: 'done' },
   })
 })
+
+test('a saved run outcome keeps its words with control marks removed', async () => {
+  const { envelope_encode } = await import('./storage')
+  const { workflows_read } = await import('./workflow_store')
+  const disk = new SimulatedDisk()
+  const state = {
+    version: 2,
+    cursor: 0,
+    workflows: [],
+    runs: [
+      {
+        id: '1111111111111111',
+        workflow: '2222222222222222',
+        board: 'default',
+        request_id: '00000000-0000-7000-8000-000000000001',
+        cause: 'play:k',
+        by: { kind: 'agent', name: 'Claude' },
+        phase: 'ended',
+        started_at_ms: 10,
+        outcome: {
+          outcome: 'done',
+          title: null,
+          output: 'Ready\x1b now.',
+          steps: [{ at_ms: 10, text: 'Turned\x00 to the page' }],
+          ended_at_ms: 20,
+        },
+      },
+    ],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic('workflows.state', envelope_encode({ kind: 'workflows', label: '-', payload }))
+  let read: WorkflowState | null = null
+  try {
+    read = workflows_read(disk)
+  } catch {
+    read = null
+  }
+  expect(read).not.toBeNull()
+  expect(read?.runs[0]?.outcome?.output).toBe('Ready now.')
+  expect(read?.runs[0]?.outcome?.steps).toEqual([{ at_ms: 10, text: 'Turned to the page' }])
+})
+
+test('a saved stream entry keeps its words with control marks removed', async () => {
+  const { envelope_encode } = await import('./storage')
+  const disk = new SimulatedDisk()
+  const state = {
+    started_at_ms: 1,
+    began_again: false,
+    next_seq: 2,
+    entries: [
+      {
+        seq: 1,
+        at_ms: 2,
+        kind: 'request_ended',
+        board: 'default',
+        request: '00000000-0000-7000-8000-000000000002',
+        request_id: '00000000-0000-7000-8000-000000000001',
+        outcome: {
+          outcome: 'done',
+          title: 'Ti\x00tle',
+          output: 'All\x1b read.',
+          steps: [{ at_ms: 2, text: 'Read\x1b the board' }],
+          ended_at_ms: 2,
+        },
+      },
+    ],
+    noted: {},
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic('stream.state', envelope_encode({ kind: 'stream', label: '-', payload }))
+  const stream = new BoardStream(disk)
+  stream.open(3)
+  const read = stream.after(0, 10)
+  expect(read.entries.length).toBe(1)
+  expect(read.entries[0]?.outcome?.title).toBe('Title')
+  expect(read.entries[0]?.outcome?.output).toBe('All read.')
+  expect(read.entries[0]?.outcome?.steps).toEqual([{ at_ms: 2, text: 'Read the board' }])
+})

@@ -220,7 +220,8 @@ export const request_text_valid = (value: unknown): value is string =>
   !unshown.test(value)
 
 // What turns or hides the words shown: a question carrying it is not shown as it runs (#168).
-const unshown = /[\p{Bidi_Control}\x7f-\x9f\u{e0000}-\u{e007f}]/u
+const unshown =
+  /[\p{Bidi_Control}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\u{e0000}-\u{e007f}]/u
 // The agent's answer: the same characters a note may use, at most 16 KiB of UTF-8, which
 // is longer than a note may be.
 export const reply_size_bytes_max = 16 * 1024
@@ -439,7 +440,8 @@ export function event_message_valid(state: EventState, message: unknown): boolea
 
   if (event_state_terminal(state)) return reply_text_valid(message)
 
-  return typeof message === 'string' && message.length <= message_length_max
+  return typeof message === 'string' && message.length <= message_length_max &&
+    !text_controls.test(message) && !unshown.test(message)
 }
 
 // An older protocol-4 host ignores selection fields and requires words for include_sketch:false.

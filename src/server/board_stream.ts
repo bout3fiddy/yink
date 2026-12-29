@@ -7,6 +7,7 @@
 // `since=` long-polls of the to-dos, following and takes.
 
 import { assert } from '../shared/assert'
+import { title_saved } from '../shared/agent_marks'
 import { board_id_pattern } from '../shared/board_session'
 import { board_sessions_count_max } from '../shared/constants'
 import {
@@ -19,15 +20,54 @@ import {
   type StreamRead,
   type StreamState,
 } from '../shared/board_stream'
-import type { BoardEvent } from '../shared/whiteboard'
+import { request_text_clean, type BoardEvent } from '../shared/whiteboard'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
 import { StorageError, type Disk } from './storage'
+
+function stream_stored_clean(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+
+  const state = value as { entries?: unknown }
+  if (!Array.isArray(state.entries)) return value
+
+  const entries = state.entries.map((entry) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry
+    const outcome = (entry as { outcome?: unknown }).outcome
+    if (outcome === null || typeof outcome !== 'object' || Array.isArray(outcome)) return entry
+    const steps = (outcome as { steps?: unknown }).steps
+    const whole =
+      Array.isArray(steps) &&
+      steps.every(
+        (step) =>
+          step !== null && typeof step === 'object' &&
+          typeof (step as { text?: unknown }).text === 'string',
+      )
+    if (!whole) return entry
+
+    const kept = (steps as readonly { text: string }[]).map((step) => {
+      const text = request_text_clean(step.text)
+      return text === step.text ? step : { ...step, text }
+    })
+    const blank = kept.some((step) => step.text.trim() === '')
+    const words: Record<string, unknown> = {
+      ...(outcome as Record<string, unknown>),
+      steps: blank ? [] : kept,
+    }
+    const output = words.output
+    if (typeof output === 'string') words.output = request_text_clean(output)
+    const title = words.title
+    if (typeof title === 'string') words.title = title_saved(title)
+    return { ...entry, outcome: words }
+  })
+  return { ...state, entries }
+}
 
 const file: StateFile<StreamState> = {
   name: 'stream.state',
   kind: 'stream',
   bytes_max: stream_bytes_max,
   valid: stream_state_valid,
+  clean: stream_stored_clean,
 }
 
 export const stream_listeners_max = 8

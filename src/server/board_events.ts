@@ -1866,6 +1866,8 @@ function event_words_cleaned(cleaned: BoardEvent, event: BoardEvent): void {
   }
 }
 
+const text_damaged = /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]/u
+
 function event_stored_clean(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
 
@@ -1873,7 +1875,7 @@ function event_stored_clean(value: unknown): unknown {
   const cleaned = { ...event }
   event_fields_saved(cleaned, event)
 
-  if (typeof event.text === 'string') {
+  if (typeof event.text === 'string' && !text_damaged.test(event.text)) {
     const text = request_text_clean(event.text)
     if (text !== event.text) {
       cleaned.text = text.trim() === '' ? '(hidden text removed)' : text
@@ -2084,7 +2086,8 @@ const count_valid = (value: unknown, minimum: number) =>
 // A message saved before answers were longer than a status line is kept as it was.
 const message_stored_valid = (value: unknown) =>
   value === undefined ||
-  (typeof value === 'string' && (value.length <= message_length_max || reply_text_valid(value)))
+  (typeof value === 'string' &&
+    (value.length <= message_length_max ? request_text_valid(value) : reply_text_valid(value)))
 
 // What a request gains once it has ended: its answer's title and page, and the person's tick.
 const ended_marks_valid = (e: BoardEvent) =>

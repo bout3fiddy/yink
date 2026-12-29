@@ -134,3 +134,17 @@ test('shared words and questions refuse C1 control characters', async () => {
   expect(reply_text_valid('Done\tnow\nnext')).toBe(true)
   expect(question_valid({ key, text: 'Approve now?', choices: ['Yes', 'No'] })).toBe(true)
 })
+
+test('working status and steps refuse hidden control and surrogate marks', async () => {
+  const { event_message_valid, request_text_clean, work_steps_valid } = await import('./whiteboard')
+  const hidden = ['\x00', '\x1b', '\ud800', '\x9b', '‮', '\u{e0041}']
+  for (const mark of hidden) {
+    expect(event_message_valid('working', `Next${mark} step`)).toBe(false)
+    expect(work_steps_valid([{ at_ms: 0, text: `Step${mark} along` }])).toBe(false)
+  }
+  expect(request_text_clean('Next\x00\x1b\ud800‮\u{e0041} step')).toBe('Next step')
+  expect(request_text_clean('Fine\twords\nnext')).toBe('Fine\twords\nnext')
+  expect(event_message_valid('working', 'Reading the sketch')).toBe(true)
+  expect(event_message_valid('working', 'Reading 😀\nnext')).toBe(true)
+  expect(work_steps_valid([{ at_ms: 0, text: 'Step along' }])).toBe(true)
+})
