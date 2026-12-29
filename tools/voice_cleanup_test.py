@@ -282,6 +282,31 @@ def room(seconds: float) -> np.ndarray:
     return tone(seconds, 0.001)
 
 
+class TinyModelTest(unittest.TestCase):
+    def told(self, text: str) -> dict:
+        with tempfile.TemporaryDirectory() as folder:
+            config = os.path.join(folder, "voice.toml")
+            Path(config).write_text(text)
+            with patch.object(hear, "CONFIG", config):
+                return hear.chosen()
+
+    def test_only_its_own_line_chooses_it(self) -> None:
+        self.assertEqual(self.told('hear = "here"\nmodel = "tiny"\n')["model"], "tiny")
+        self.assertNotIn("model", self.told('hear = "here"\n'))
+        self.assertNotIn("model", self.told('hear = "here"\nmodel = "other"\n'))
+
+    def test_the_usual_model_hears_when_its_files_are_missing(self) -> None:
+        usual = object()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(hear, "TINY", folder),
+            patch.object(hear, "chosen", return_value={"hear": "here", "model": "tiny"}),
+            patch.object(hear, "models_mlx", return_value=usual),
+            patch.object(hear, "models_faster", return_value=usual),
+        ):
+            self.assertIs(hear.models(), usual)
+
+
 class RecordingsTest(unittest.TestCase):
     """A voice message heard as it is recorded, by a model that says how long what it heard is."""
 

@@ -9,7 +9,7 @@
 #   "tokenizers",
 # ]
 # ///
-import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, tempfile, threading
+import ctypes, fcntl, io, json, os, platform, queue, re, socket, subprocess, sys, sysconfig, tempfile, threading
 import time
 import tomllib, urllib.request, uuid, wave
 from contextlib import suppress
@@ -37,6 +37,11 @@ REST_S = 10
 QUICK = "mlx-community/whisper-base-mlx"
 GOOD = "mlx-community/whisper-large-v3-turbo"
 QWEN = "mlx-community/Qwen3-ASR-0.6B-8bit"
+TINY = os.path.join(HOME, "tinyasr")
+TINY_LIBRARY = "libtinyasr.dylib" if sys.platform == "darwin" else "libtinyasr.so"
+TINY_FILES = (TINY_LIBRARY, "en.tzf", "vad.onnx")
+TINY_THREADS = 4
+TINY_BEAM = 4
 FASTER_GPU = {QUICK: "base", GOOD: "large-v3-turbo"}
 FASTER_CPU = {QUICK: "base.en", GOOD: "small.en"}
 APPLE = sys.platform == "darwin" and platform.machine() == "arm64"
@@ -72,7 +77,7 @@ def chosen():
         }
     hear, key = told.get("hear", "here"), told.get("key")
     if hear == "here":
-        return base
+        return {**base, "model": "tiny"} if told.get("model") == "tiny" else base
     if hear not in SERVICES or not isinstance(key, str) or not key:
         print(f"voice.toml: hear {hear!r} is one of here, {', '.join(SERVICES)}, and a service"
               " needs its key; hearing here", file=sys.stderr, flush=True)
@@ -120,6 +125,69 @@ def models_mlx():
         return "" if is_prompt_echo(text, prompt) else text
 
     return 16000, lambda path: load_audio(path, sr=16000), heard, mx.clear_cache
+
+
+def tiny_library():
+    library = ctypes.CDLL(os.path.join(TINY, TINY_LIBRARY))
+    handle, text, size = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t
+    signatures = {
+        "load_file": (handle, [text, text, text, size]),
+        "set_threads": (None, [handle, ctypes.c_uint32]),
+        "file_new": (handle, [handle, text, ctypes.c_uint32, text, size]),
+        "file_push": (None, [handle, handle, size]),
+        "file_finish": (None, [handle]),
+        "file_next": (text, [handle]),
+        "file_free": (None, [handle]),
+    }
+    for name, (gives, takes) in signatures.items():
+        function = getattr(library, f"tinyasr_{name}")
+        function.restype, function.argtypes = gives, takes
+    return library
+
+
+def models_tiny():
+    missing = [name for name in TINY_FILES if not os.path.isfile(os.path.join(TINY, name))]
+    if missing:
+        raise FileNotFoundError(f"{TINY} lacks {', '.join(missing)}")
+    if APPLE:
+        from mlx_audio.stt.utils import load_audio as read
+
+        load_audio = lambda path: read(path, sr=16000)
+    else:
+        from faster_whisper.audio import decode_audio
+
+        load_audio = lambda path: decode_audio(path, sampling_rate=16000)
+    library = tiny_library()
+    error = ctypes.create_string_buffer(512)
+    model, vad = (os.path.join(TINY, name).encode() for name in ("en.tzf", "vad.onnx"))
+    loaded = library.tinyasr_load_file(model, vad, error, len(error))
+    if not loaded:
+        raise RuntimeError(error.value.decode("utf-8", "replace"))
+    library.tinyasr_set_threads(loaded, TINY_THREADS)
+
+    def pieces(recording):
+        while (piece := library.tinyasr_file_next(recording)) is not None:
+            yield from (part["text"] for part in json.loads(piece))
+
+    def heard(sound, name, prompt=""):
+        if isinstance(sound, str):
+            sound = load_audio(sound)
+        sound = np.ascontiguousarray(sound, dtype=np.float32)
+        if not spoken(sound):
+            return ""
+        recording = library.tinyasr_file_new(loaded, b"en", TINY_BEAM, error, len(error))
+        if not recording:
+            raise RuntimeError(error.value.decode("utf-8", "replace"))
+        try:
+            library.tinyasr_file_push(recording, sound.ctypes.data, len(sound))
+            said = list(pieces(recording))
+            library.tinyasr_file_finish(recording)
+            said.extend(pieces(recording))
+        finally:
+            library.tinyasr_file_free(recording)
+        return " ".join(" ".join(said).split())
+
+    return 16000, load_audio, heard, lambda: None
 
 
 def spoken(sound, rate=16000):
@@ -213,6 +281,13 @@ def models():
     print(f"ear: hearing {service['hear']}", file=sys.stderr, flush=True)
     if service["hear"] != "here":
         return models_service(service)
+    if service.get("model") == "tiny":
+        try:
+            tiny = models_tiny()
+            print("ear: hearing with TinyASR", file=sys.stderr, flush=True)
+            return tiny
+        except Exception as error:
+            print(f"ear: TinyASR unavailable: {error}", file=sys.stderr, flush=True)
     return models_mlx() if APPLE else models_faster()
 
 
