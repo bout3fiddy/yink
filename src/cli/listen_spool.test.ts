@@ -179,3 +179,61 @@ test('an idle listener does not rewrite its listening file', async () => {
   }
 }, 20_000)
 import { spool_stale_ms } from './listen_spool'
+
+import { Clock } from '../simulation/outside/clock'
+import { Files } from '../simulation/outside/files'
+import { FilesApi, type Caller } from '../simulation/outside/files_api'
+
+function power_cut_files(run: (files: Files) => void): void {
+  const now_ms = 1_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller: Caller = {
+    uid,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+  }
+  const owner = { gone: false, enter: (call: () => void) => call() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const simulated = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const names = [
+    'readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+    'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync',
+    'lstatSync', 'unlinkSync', 'readdirSync', 'linkSync', 'utimesSync',
+  ]
+  const held = new Map<string, unknown>()
+  for (const name of names) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof simulated[name] === 'function') real[name] = simulated[name]
+  }
+  try {
+    run(files)
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+}
+
+test('a spooled request is still the whole line after a power cut', () => {
+  const directory = '/home/person/spool'
+  const uid = process.getuid?.() ?? 501
+  const line = JSON.stringify({
+    id: '01890000-0000-7000-8000-000000000001',
+    created_at_ms: 10,
+    text: 'draw this',
+  })
+  power_cut_files((files) => {
+    for (const part of [directory, 'ready', 'claims', 'taken', 'drafts']) {
+      files.make_folder(`${directory}/${part}`, 0o700, uid)
+    }
+    files.shut_down()
+    spool_put(directory, line)
+    files.power_cut((bound) => (bound > 3 ? bound - 1 : 0))
+    expect(spool_take(directory)?.line).toBe(line)
+  })
+})

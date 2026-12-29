@@ -14,6 +14,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
+import { file_forced, folder_forced } from './context_files'
 
 // Requests remembered as handed over. Past it the oldest is forgotten, and a replay of one
 // that old and still unfinished is handed over again: delivery is at least once.
@@ -40,9 +41,10 @@ const timestamp_ms_max = 8_640_000_000_000_000
 function draft_write(directory: string, text: string, at_ms: number): string {
   const draft = path.join(drafts_of(directory), `${process.pid}-${crypto.randomUUID()}`)
   try {
-    fs.writeFileSync(draft, text, { mode: 0o600 })
+    fs.writeFileSync(draft, text, { mode: 0o600, flag: 'wx' })
     const stamp = new Date(at_ms)
     fs.utimesSync(draft, stamp, stamp)
+    file_forced(draft)
     return draft
   } catch (error) {
     fs.rmSync(draft, { force: true })
@@ -54,6 +56,7 @@ function file_replace(directory: string, file: string, text: string, at_ms: numb
   const draft = draft_write(directory, text, at_ms)
   try {
     fs.renameSync(draft, file)
+    folder_forced(path.dirname(file))
   } finally {
     fs.rmSync(draft, { force: true })
   }
@@ -63,6 +66,7 @@ function file_create(directory: string, file: string, text: string, at_ms: numbe
   const draft = draft_write(directory, text, at_ms)
   try {
     fs.linkSync(draft, file)
+    folder_forced(path.dirname(file))
     return true
   } catch (error) {
     if (code_of(error) !== 'EEXIST') throw error
@@ -127,16 +131,7 @@ export function spool_put(directory: string, line: string): void {
   // Oldest first by name. A link either makes the whole file appear or changes nothing.
   const name = `${String(created_at_ms).padStart(16, '0')}-${id}.json`
   const file = path.join(ready_of(directory), name)
-  const draft = path.join(directory, `draft-${process.pid}`)
-  fs.writeFileSync(draft, line, { mode: 0o600 })
-
-  try {
-    fs.linkSync(draft, file)
-  } catch (error) {
-    if (code_of(error) !== 'EEXIST') throw error
-  } finally {
-    fs.rmSync(draft, { force: true })
-  }
+  file_create(directory, file, line, uptime_ms())
 
   // A waiter may have taken it between the look above and the link.
   if (fs.existsSync(kept)) fs.rmSync(file, { force: true })
