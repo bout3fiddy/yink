@@ -423,8 +423,8 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
   const flight: Flight = { chat, arriving, look, abort: send.abort }
   flights.set(key, flight)
 
-  // As many as a board keeps on its way: its oldest is let go for the newest.
-  const prefix = `${session}\n`
+  // As many as a chat keeps on its way: its oldest is let go for the newest.
+  const prefix = `${session}\n${chat ?? ''}\n`
   const held = [...flights.keys()].filter((key) => key.startsWith(prefix))
 
   for (const old of held.slice(0, -films_max)) flight_drop(old)

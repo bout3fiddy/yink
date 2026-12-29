@@ -189,3 +189,53 @@ test('a video upload with no direct line holds the page until it has ended', asy
     else Reflect.deleteProperty(globalThis, 'XMLHttpRequest')
   }
 })
+
+
+test('four videos in other chats keep a chats upload on its way', async () => {
+  const env = browser_install()
+  const doc = env.doc
+  const make = doc.createElement.bind(doc)
+  doc.createElement = ((tag: string) => {
+    const node = make(tag)
+    if (tag === 'video') Object.assign(node, { load() {}, pause() {} })
+    return node
+  }) as typeof doc.createElement
+  const page = window as unknown as { setTimeout: () => number; clearTimeout: () => void }
+  page.setTimeout = () => 0
+  page.clearTimeout = () => {}
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'XMLHttpRequest')
+  Object.defineProperty(globalThis, 'XMLHttpRequest', { configurable: true, value: FakeXHR })
+  const session = 'ffffffffffffffff'
+  const ids = ['a', 'b1', 'b2', 'b3', 'b4']
+  const seen = new Map<string, Film>()
+  function Item({ id }: { id: string }) {
+    seen.set(id, use_film(session, `${session}-${id}`, () => true, () => {}, () => {}))
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  const choose = async (id: string) => {
+    const file = new File([new TextEncoder().encode(id)], `${id}.mp4`, { type: 'video/mp4' })
+    await act(async () => seen.get(id)!.choose(file))
+  }
+  try {
+    await act(async () =>
+      root.render(
+        createElement(
+          'div',
+          null,
+          ...ids.map((id) => createElement(Item, { key: id, id })),
+        ),
+      ),
+    )
+    const mark = requests.length
+    await choose('a')
+    for (const id of ids.slice(1)) await choose(id)
+    expect(requests[mark]!.aborted).toBe(false)
+    expect(seen.get('a')?.arriving?.state).toBe('arriving')
+  } finally {
+    await act(async () => root.unmount())
+    if (before) Object.defineProperty(globalThis, 'XMLHttpRequest', before)
+    else Reflect.deleteProperty(globalThis, 'XMLHttpRequest')
+    env.restore()
+  }
+})
