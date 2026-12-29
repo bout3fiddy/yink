@@ -316,3 +316,66 @@ test('a timed out feed question is asked again until its rows show', async () =>
     store.dispose()
   }
 })
+
+test('only a view move that happens is recorded in the back stack', async () => {
+  const { Box } = await import('tldraw')
+  const stubs = {
+    document: { documentElement: {} },
+    getComputedStyle: () => ({
+      getPropertyValue: (name: string) => (name === '--open' ? '0ms' : ''),
+    }),
+    KeyframeEffect: class {
+      getComputedTiming() {
+        return { progress: null }
+      }
+    },
+    Animation: class {
+      currentTime = 0
+    },
+  }
+  const saved = Object.entries(stubs).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const anchor = (id: string, label: string, order: number, home = false) => ({
+    id: `shape:${id}`,
+    meta: { view_anchor: { id, label, order, home } },
+  })
+  const shapes = [anchor('home', 'Home', 0, true), anchor('desk', 'Desk', 1)]
+  let camera = { x: 11, y: 22, z: 1 }
+  const editor = {
+    getCurrentPageShapes: () => shapes,
+    getOnlySelectedShape: () => null,
+    getShapePageBounds: () => new Box(0, 0, 400, 300),
+    getCamera: () => camera,
+    setCamera: (next: { x: number; y: number; z: number }) => {
+      camera = { x: next.x, y: next.y, z: next.z }
+    },
+    getViewportScreenBounds: () => ({ w: 900, h: 600 }),
+    on: () => {},
+    off: () => {},
+  } as never
+  const store = new DataFeedStore('history-move')
+  try {
+    store.attach(editor)
+    store.go('desk')
+    expect(store.active_view.get()).toBe('desk')
+    expect(store.history.get().map((h) => h.view)).toEqual(['all'])
+
+    store.go('not-a-view')
+    store.go('not-a-view')
+    expect(store.history.get().map((h) => h.view)).toEqual(['all'])
+    expect(store.active_view.get()).toBe('desk')
+
+    store.back()
+    expect(store.active_view.get()).toBe('all')
+    expect(store.history.get()).toHaveLength(0)
+  } finally {
+    store.dispose()
+    for (const [key, prior] of [...saved].reverse())
+      prior
+        ? Object.defineProperty(globalThis, key, prior)
+        : Reflect.deleteProperty(globalThis, key)
+  }
+})

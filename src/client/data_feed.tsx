@@ -282,6 +282,9 @@ export class DataFeedStore {
     const editor = this.editor_atom.get()
     if (!editor) return
 
+    const box = this.bounds_for(editor, target)
+    if (!box) return
+
     const current = editor.getCamera()
     const prev = this.active_view.get()
     if (record_history && prev !== target) {
@@ -295,8 +298,6 @@ export class DataFeedStore {
       ])
     }
 
-    const box = this.bounds_for(editor, target)
-    if (!box) return
     this.active_view.set(target)
     glide_to_box(editor, box, target === 'all' ? 52 : 76)
   }
