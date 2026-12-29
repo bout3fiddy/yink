@@ -628,10 +628,13 @@ export class BoardTakes {
     n: number,
     pieces: number,
     raw: string,
-    whole: boolean,
+    whole?: boolean,
   ): 'kept' | 'gone' | 'invalid' {
     assert(typeof raw === 'string', 'what was heard is text')
-    assert(typeof whole === 'boolean', 'the listener says whether it heard the whole')
+    assert(
+      whole === undefined || typeof whole === 'boolean',
+      'the listener says whether it heard the whole',
+    )
 
     if (!take_id_pattern.test(id) || !Number.isSafeInteger(n) || !Number.isSafeInteger(pieces)) {
       return 'invalid'
@@ -650,7 +653,7 @@ export class BoardTakes {
 
     const name = key(id, n)
     const prior = this.delivered.get(name)
-    if (whole && prior?.phase === 'whole_offered' && pieces === phrase.audio.length) {
+    if (whole === true && prior?.phase === 'whole_offered' && pieces === phrase.audio.length) {
       assert(phrase.state === 'closed', 'only a phrase that has ended is given as whole')
       const settled: Kept = {
         ...phrase,

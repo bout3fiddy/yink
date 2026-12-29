@@ -246,3 +246,66 @@ test('a take stopped after a message was queued still gives its words to the eve
     registry.destroy()
   }
 })
+
+test('a partial answer without the whole flag never settles a phrase', async () => {
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  try {
+    const lookup = registry.board('default')
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    const taken = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).toString(
+      'base64',
+    )
+    const piece = (at: number, closed: boolean, audio: string) => ({
+      take: taken,
+      page: 'page:page',
+      phrase: 1,
+      piece: at,
+      start_ms: 0,
+      end_ms: (at + 1) * 1000,
+      ids: [],
+      closed,
+      audio,
+    })
+    expect(board.takes.hear_next()).toBeNull()
+    expect(board.takes.piece(piece(0, false, webm))).toBe('kept')
+    expect(board.takes.hear_next()).toMatchObject({ phrase: 1, pieces: 1, whole: false })
+    expect(board.takes.piece(piece(1, true, ''))).toBe('kept')
+    expect(board.takes.hear_next()).toMatchObject({ phrase: 1, pieces: 1, whole: true })
+    const told = async (fields: object) => {
+      const url = new URL('http://127.0.0.1/api/whiteboard/take/heard?session=default')
+      const text = JSON.stringify(fields)
+      const request = new Request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+        body: text,
+      })
+      return take_host_route('take/heard', board, url, request)
+    }
+    const answer = (words: string, whole?: boolean) => ({
+      take: taken,
+      phrase: 1,
+      pieces: 1,
+      words,
+      ...(whole !== undefined && { whole }),
+    })
+    expect((await told(answer('quick wrong'))).status).toBe(200)
+    expect(board.takes.view(taken)?.phrases[0]).toMatchObject({
+      state: 'closed',
+      interim: 'quick wrong',
+    })
+    expect((await told(answer('still wrong'))).status).toBe(200)
+    expect(board.takes.view(taken)?.phrases[0]).toMatchObject({
+      state: 'closed',
+      interim: 'still wrong',
+    })
+    expect((await told(answer('the whole words', true))).status).toBe(200)
+    expect(board.takes.view(taken)?.phrases[0]).toMatchObject({
+      state: 'heard',
+      text: 'the whole words',
+    })
+  } finally {
+    registry.destroy()
+  }
+})

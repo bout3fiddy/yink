@@ -232,10 +232,8 @@ export async function take_host_route(
 
   if (whole !== undefined && typeof whole !== 'boolean') return refused('invalid')
 
-  // A listener started before it said whether it heard the whole is taken at its count.
-  const of_whole = whole ?? true
   const outcome = take_write(live, () =>
-    live.takes.heard(take, phrase as number, pieces as number, words, of_whole),
+    live.takes.heard(take, phrase as number, pieces as number, words, whole),
   )
 
   if (outcome === 'kept') live.takes_words_keep()
