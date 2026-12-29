@@ -1398,3 +1398,72 @@ test('a forward clock correction leaves an active agent host running', async () 
     }
   }
 }, 60_000)
+
+test('a leaving host without a resume id delivers its owed answer once', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'NoResume')).session.id as string
+  const at = (n: string) => path.join(board.dir, n), answer = 'Finished before the host ended.'
+  const request = '00000000-0001-7aaa-8000-000000000201'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`, "import { createInterface } from 'node:readline'",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line)', "if (m.type !== 'user') continue",
+    "console.log(JSON.stringify({ type: 'user', isReplay: true, uuid: m.uuid }))",
+    'const t = m.message.content.map((part) => part.text ?? "").join(" ")',
+    "console.log(JSON.stringify({ type: 'result', subtype: 'success',",
+    `result: t.includes('Choose') ? 'Wren' : ${JSON.stringify(answer)} }))`, '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+      env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+        XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined, refuse = true
+  try {
+    const agents = at('agents')
+    expect(await until(async () =>
+      (await board.run('whiteboard-members', '--session', session)).listening?.length === 1,
+    25_000)).toBe(true)
+    const binding = path.join(agents,
+      fs.readdirSync(agents).find((name) => name.endsWith('.binding'))!)
+    const work = work_kept_file(binding)
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(incoming) {
+      const url = new URL(incoming.url)
+      if (url.pathname === '/api/status') {
+        const status = await (await fetch(`${board.origin}${url.pathname}${url.search}`))
+          .json() as Record<string, unknown>
+        return Response.json({ ...status, port: proxy!.port })
+      }
+      if (url.pathname === '/api/whiteboard/ack' && refuse) {
+        return new Response(null, { status: 503 })
+      }
+      const body = incoming.method === 'GET' ? undefined : await incoming.text()
+      return fetch(`${board.origin}${url.pathname}${url.search}`,
+        { method: incoming.method, headers: incoming.headers, body })
+    } })
+    const state = JSON.parse(fs.readFileSync(at('server.json'), 'utf8')) as Record<string, unknown>
+    fs.writeFileSync(at('server.json'), JSON.stringify({ ...state, port: proxy.port }))
+    expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        kind: 'sketch_notify', text: 'Finish.', include_sketch: false, request_id: request }) }))
+      .status).toBe(200)
+    expect(await until(() => work_store(work).read()
+      .some((one) => one.answer?.message === answer))).toBe(true)
+    host.kill('SIGHUP')
+    await host.exited
+    refuse = false
+    type Chat = { items?: { request_id?: string; reply?: string }[] }
+    expect(await until(async () => ((await (await fetch(
+      `${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as Chat)
+      .items?.some((one) => one.request_id === request && one.reply === answer) === true, 25_000))
+      .toBe(true)
+    expect(await until(() => !fs.existsSync(binding) && !fs.existsSync(work), 10_000)).toBe(true)
+  } finally {
+    proxy?.stop(true)
+    host.kill('SIGKILL')
+    await host.exited
+  }
+}, 60_000)

@@ -475,7 +475,7 @@ function adopt_valid(
     const { model, effort, resume: id, about, leaving } = record
     return {
       binding_file: binding_file_of(file),
-      resume: id,
+      ...(id === undefined ? {} : { resume: id }),
       model,
       effort,
       record: file,
@@ -523,7 +523,7 @@ type Place = {
 
 type Adopt = {
   binding_file: string
-  resume: string
+  resume?: string
   model?: string
   effort?: Effort
   // The record it was woken from, which the host takes before it starts.
@@ -648,6 +648,7 @@ class AgentHost {
   private exit: 'running' | 'leaving' | 'retaining' = 'running'
   private leaving_board = false
   private leave_try: { abort: AbortController } | null = null
+  private leave_wanted: { code: number; why: string } | null = null
 
   private get listener() {
     return this.listening.phase === 'listening' ? this.listening.host : null
@@ -783,6 +784,7 @@ class AgentHost {
     if (this.draws()) this.port_open()
     await this.brief_write()
     this.listen()
+    if (adopt !== undefined && adopt.resume === undefined) this.act(this.core.unheard())
     this.back_office_start()
     this.idle_start()
     this.heartbeat_start()
@@ -826,7 +828,7 @@ class AgentHost {
     if (
       this.ending ||
       this.leaving_board ||
-      this.place.adopt?.leaving !== true ||
+      (this.place.adopt?.leaving !== true && this.leave_wanted === null) ||
       this.acks.size > 0 ||
       this.local_busy()
     ) {
@@ -834,7 +836,9 @@ class AgentHost {
     }
 
     this.leaving_board = true
-    void this.leave_and_end(0, 'left on board')
+    const wanted = this.leave_wanted ?? { code: 0, why: 'left on board' }
+    this.leave_wanted = null
+    void this.leave_and_end(wanted.code, wanted.why)
   }
 
   // A missing workspace must never send a task into an unrelated directory.
@@ -1142,7 +1146,9 @@ class AgentHost {
     if (binding.session !== this.place.session || member === undefined) return null
 
     this.admission = { phase: 'joined', binding }
-    this.thinker = { phase: 'hibernated', resume: adopt.resume }
+    this.thinker = adopt.resume === undefined
+      ? { phase: 'cold', resume: null }
+      : { phase: 'hibernated', resume: adopt.resume }
     return member.label
   }
 
@@ -1475,8 +1481,14 @@ class AgentHost {
 
   // Hydrate the original request before handing it to the agent, even mid-turn.
   private request(request: HostRequest) {
-    if (this.ending || this.leaving_board) return
-    this.cancel_leave()
+    if (
+      this.ending ||
+      this.leaving_board ||
+      this.leave_wanted !== null ||
+      this.leave_try !== null
+    ) {
+      return
+    }
     const now = Date.now()
     this.quiet_since_ms = performance.now()
     this.last_activity_ms = now
@@ -2160,7 +2172,7 @@ class AgentHost {
   }
 
   private asleep_end(
-    id: string,
+    id: string | undefined,
     why: string,
     board: 'connected' | 'offline' = 'connected',
     leaving = false,
@@ -2177,7 +2189,7 @@ class AgentHost {
       agent: agent.name,
       ...(agent.model !== undefined && { model: agent.model }),
       ...(agent.effort !== undefined && { effort: agent.effort }),
-      resume: id,
+      ...(id === undefined ? {} : { resume: id }),
       last_active_ms: this.last_activity_ms,
       ...(about && { about }),
       ...(leaving && { leaving: true as const }),
@@ -2250,10 +2262,9 @@ class AgentHost {
   private sleep_leaving(code: number, why: string): boolean {
     if (this.binding === null || this.ending) return false
 
-    const id = this.thinker_resume()
-    if (id === undefined || !fs.existsSync(this.binding_file)) return false
+    if (!fs.existsSync(this.binding_file)) return false
 
-    this.asleep_end(id, why, 'connected', true, code)
+    this.asleep_end(this.thinker_resume(), why, 'connected', true, code)
     return true
   }
 
@@ -2270,7 +2281,11 @@ class AgentHost {
 
     // A finished answer the board may not have must not go with the binding: keep the place
     // and leave the record of one asleep, which delivers it and then leaves.
-    if (this.work_busy() && this.sleep_leaving(code, why)) return
+    if (this.work_busy()) {
+      if (this.sleep_leaving(code, why)) return
+      this.leave_wanted = { code, why }
+      return
+    }
 
     const attempt = { abort: new AbortController() }
     this.leave_try = attempt
@@ -2291,8 +2306,12 @@ class AgentHost {
       }
       return
     }
-    if ((this.core.owes() || (result === 'unreached' && this.local_busy())) &&
-      this.sleep_leaving(code, why)) return
+    if (this.core.owes() || (result === 'unreached' && this.local_busy())) {
+      if (result !== 'left' && this.sleep_leaving(code, why)) return
+      this.leave_wanted = { code, why }
+      return
+    }
+    this.leave_wanted = null
     this.end(code, why, result === 'left' ? 'removed' : 'kept')
   }
 

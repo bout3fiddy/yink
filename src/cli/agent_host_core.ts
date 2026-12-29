@@ -688,6 +688,14 @@ export class HostCore {
     return this.sender !== null
   }
 
+  unheard(): Ack[] {
+    return this.kept.flatMap((one) =>
+      one.answer === undefined
+        ? []
+        : [{ kind: 'ack', id: one.id, state: 'received' as const }, one.answer],
+    )
+  }
+
   // A finished answer is kept until the board has it: the host may not leave without leaving
   // a way for it to be delivered.
   owes(): boolean {

@@ -34,7 +34,7 @@ export type SleepRecord = {
   readonly agent: string
   readonly model?: string
   readonly effort?: Effort
-  readonly resume: string
+  readonly resume?: string
   readonly last_active_ms: number
   // Set by the board when the sleeper budget is full, so restart preserves that refusal.
   readonly budget_refused?: boolean
@@ -84,8 +84,8 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
     agent_name_pattern.test(agent) &&
     (model === undefined || (typeof model === 'string' && model_pattern.test(model))) &&
     (effort === undefined || effort_valid(effort)) &&
-    typeof resume === 'string' &&
-    resume_pattern.test(resume) &&
+    (resume === undefined || (typeof resume === 'string' && resume_pattern.test(resume))) &&
+    (leaving === true || typeof resume === 'string') &&
     Number.isSafeInteger(last_active_ms) &&
     (last_active_ms as number) >= 0 &&
     (budget_refused === undefined || typeof budget_refused === 'boolean') &&
