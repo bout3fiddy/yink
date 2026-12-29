@@ -429,3 +429,67 @@ test('a saved chat post survives the next post after an unconfirmed write', () =
     'first', 'second', 'third',
   ])
 })
+
+test('a saved guest draft with one shape attached twice accepts once', async () => {
+  const { multiplayer_route } = await import('./http_multiplayer')
+  const { pairing_create } = await import('./pairing')
+  const { envelope_encode } = await import('./storage')
+  const { draft_bundle_hash } = await import('./board_multiplayer')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    const made = registry.create('Saved ask')
+    if (made.kind !== 'created') throw new Error('board not created')
+    const id = made.session.id
+    const one = { id: 'shape:s', typeName: 'shape', props: { note: 'hi' }, index: 'a1', meta: {} }
+    const shapes = [one, one]
+    const text = 'Draw'
+    const draft = {
+      id: '00000000-0000-4000-8000-000000000001', guest_id: '0123456789abcdef',
+      guest_name: 'Sam', agent: 'Birch', text, shapes, shape_ids: ['shape:s', 'shape:s'],
+      shape_count: 2, extracted_texts: ['shape:s', 'hi', 'shape:s', 'hi'],
+      bundle_hash: draft_bundle_hash(text, 'Birch', shapes as never), created_at_ms: 1,
+      state: 'pending',
+    }
+    const payload = new TextEncoder().encode(JSON.stringify({
+      changes: 1, messages: [], drafts: [draft],
+    }))
+    env.disks.get(id)!.write_atomic(
+      'multiplayer.state', envelope_encode({ kind: 'multiplayer', label: '-', payload }),
+    )
+    const added = registry.change_members('07'.repeat(32), id, 'Birch')
+    if (typeof added === 'string' || added.member === null) throw new Error('member failed')
+    const lookup = registry.board(id)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const view = lookup.board.multiplayer.list_drafts()[0]!
+    expect(view.shape_ids).toEqual(['shape:s'])
+    expect(view.extracted_texts).toEqual(['shape:s', 'hi'])
+    const url = new URL(`http://board.test/api/multiplayer/draft/decide?session=${id}`)
+    const body = JSON.stringify({
+      draft_id: view.id, bundle_hash: view.bundle_hash, action: 'accept',
+    })
+    let response: Response | undefined
+    let failure: unknown
+    try {
+      response = await multiplayer_route(
+        new Request(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+          body,
+        }),
+        url,
+        {
+          registry, home: null, owner: true, guest: null, secure: false,
+          pairing: pairing_create('127.0.0.1', 5173),
+        },
+      )
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeUndefined()
+    expect(response?.status).toBe(200)
+  } finally {
+    registry.destroy()
+  }
+})

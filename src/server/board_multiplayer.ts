@@ -185,12 +185,36 @@ const saved_message_text = (value: unknown, author_kind: unknown): unknown => {
 const draft_saved = (value: unknown): unknown => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const draft = value as Partial<FrozenDraft>
-  return {
+  const agent = saved_agent(draft.agent)
+  const guest_name = saved_name(draft.guest_name, 'Guest')
+  const text = saved_words(draft.text)
+  const saved = {
     ...draft,
-    agent: saved_agent(draft.agent),
-    guest_name: saved_name(draft.guest_name, 'Guest'),
-    text: saved_words(draft.text),
+    agent,
+    guest_name,
+    text,
     extracted_texts: saved_extracted_texts(draft.extracted_texts),
+  }
+  if (!Array.isArray(draft.shapes) ||
+      !draft.shapes.every((shape) =>
+        shape !== null && typeof shape === 'object' && typeof shape.id === 'string')) return saved
+  const shapes = [...new Map(draft.shapes.map((shape) => [shape.id, shape])).values()]
+  if (shapes.length === draft.shapes.length) return saved
+  const extracted = saved_extracted_texts(
+    shapes.flatMap((shape) => shape_texts_extract(shape) ?? []),
+  )
+  const bundle_hash =
+    plain_words_valid(text) && (agent === null || plain_words_valid(agent)) &&
+    shapes.every(shape_valid)
+      ? draft_bundle_hash(text, agent as string | null, shapes)
+      : saved.bundle_hash
+  return {
+    ...saved,
+    shapes,
+    shape_ids: shapes.map((shape) => shape.id),
+    shape_count: shapes.length,
+    extracted_texts: extracted,
+    bundle_hash,
   }
 }
 

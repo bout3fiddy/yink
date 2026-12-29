@@ -906,12 +906,13 @@ export class Board {
   ) {
     assert(!this.closed, 'an evicted board cannot queue an accepted draft')
     assert(draft.text.length > 0, 'an accepted guest draft carries words')
-    const order = draft.shapes
+    const frozen = [...new Map(draft.shapes.map((shape) => [shape.id, shape])).values()]
+    const order = frozen
       .map((shape, at) => ({ at, index: (shape as { index?: unknown }).index }))
       .filter((entry): entry is { at: number; index: string } => typeof entry.index === 'string')
       .sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : a.at - b.at))
     const safe = new Map(order.map((entry, rank) => [entry.at, index_key(rank)] as const))
-    const shapes = draft.shapes.map((shape, at) => ({
+    const shapes = frozen.map((shape, at) => ({
       ...shape,
       index: safe.get(at) ?? 'a0',
     }))
