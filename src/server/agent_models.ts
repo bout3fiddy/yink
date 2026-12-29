@@ -28,6 +28,7 @@ import {
   type Thinker,
   type Thinkers,
 } from '../shared/agent_models'
+import { unplain_pattern } from '../shared/multiplayer'
 import {
   agent_folder,
   agent_speaks,
@@ -56,6 +57,8 @@ export type Levels = {
   readonly level?: Effort
 }
 
+const hidden_marks = new RegExp(unplain_pattern.source, 'gu')
+
 export const ask_ms = 20_000
 export const fresh_ms = 60 * 60_000
 export const retry_ms = 60_000
@@ -73,8 +76,9 @@ function listing(
 ): Listing | null {
   if (typeof id !== 'string' || !model_pattern.test(id)) return null
 
-  const named = typeof name === 'string' && name.trim() !== '' ? name.trim() : id
-  const said = typeof about === 'string' ? about.trim() : ''
+  const plain = typeof name === 'string' ? name.replace(hidden_marks, '').trim() : ''
+  const named = plain === '' ? id : plain
+  const said = typeof about === 'string' ? about.replace(hidden_marks, '').trim() : ''
   const efforts = Array.isArray(levels) ? [...new Set(levels.filter(effort_valid))] : []
   const listed = {
     ...(efforts.length > 0 && { efforts }),

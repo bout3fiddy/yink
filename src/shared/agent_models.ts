@@ -3,6 +3,7 @@
 
 import { assert } from './assert'
 import { member_label_valid } from './board_member'
+import { unplain_pattern } from './multiplayer'
 
 // A model's name as its program takes it, such as "fable" or "gpt-6.2-astra": never an option.
 export const model_pattern = /^[a-z0-9][a-z0-9.-]{0,63}$/u
@@ -96,8 +97,10 @@ function thinker_valid(value: unknown): value is Thinker {
     typeof name === 'string' &&
     name.length > 0 &&
     name.length <= thinker_name_max &&
+    !unplain_pattern.test(name) &&
     typeof about === 'string' &&
-    about.length <= thinker_about_max
+    about.length <= thinker_about_max &&
+    !unplain_pattern.test(about)
   )
 }
 

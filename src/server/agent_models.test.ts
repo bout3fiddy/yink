@@ -454,3 +454,12 @@ test('each program is asked for its models; a failing program gives none', async
   expect(await models_ask({ ...claude, start: 'false', folder })).toBeNull()
   expect(await models_ask({ ...claude, start: path.join(folder, 'missing'), folder })).toBeNull()
 })
+
+test('a model whose program hides text behind marks is offered plainly', () => {
+  const listed = claude_listed([
+    { value: 'fast', displayName: 'Fast‮model', description: 'Quick\u{e0041} answers' },
+  ])!
+  const offered = thinkers_offered(listed, undefined)
+  expect(offered.models[0]).toEqual({ id: 'fast', name: 'Fastmodel', about: 'Quick answers' })
+  expect(thinkers_checked({ Claude: offered }, 8)).toEqual({ Claude: offered })
+})
