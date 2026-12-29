@@ -10,6 +10,9 @@ import { icon_import, icon_play, icon_stop } from './icons'
 import { LiveBoard, LiveReader } from './live_board'
 import { live_frame, live_source_bytes_max, live_source_too_large } from './live_frame'
 import {
+  live_clip, live_source_shown_code_points_max,
+} from './live_frame_messages'
+import {
   current_file, live_count_max, read_source, same_file, type LiveSession, type Run, type Source,
 } from './live_session'
 
@@ -206,7 +209,7 @@ function LiveBody(props: Body) {
     return <img alt={file.name + ' still'} src={'data:image/png;base64,' + still.png}
       draggable={false} />
   }
-  return <pre>{file.source.slice(0, 2048)}</pre>
+  return <pre>{live_clip(file.source, live_source_shown_code_points_max)}</pre>
 }
 
 type View = Body & {

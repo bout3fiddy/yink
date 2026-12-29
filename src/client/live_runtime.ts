@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import {
   live_message, live_event_budget, still_edge_max, still_chars_max,
+  live_clip, live_error_code_points_max,
 } from './live_frame_messages'
 
 type Program = (
@@ -29,7 +30,8 @@ function load(name: string) {
 
 export function start(code: string, data: unknown, key: string) {
   const report = (message: object) => parent.parent.postMessage({ ...message, key }, '*')
-  const fail = (message: string) => report({ kind: 'error', message: message.slice(0, 300) })
+  const fail = (message: string) =>
+    report({ kind: 'error', message: live_clip(message, live_error_code_points_max) })
   window.addEventListener('error', (event) => {
     event.preventDefault()
     const stack = String(event.error?.stack ?? '').slice(0, 4096)

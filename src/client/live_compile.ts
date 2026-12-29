@@ -3,7 +3,9 @@
 import { parse, type Node } from 'acorn'
 import { transform } from 'sucrase'
 
-import { live_source_bytes_max, live_source_too_large } from './live_frame_messages'
+import {
+  live_source_bytes_max, live_source_too_large, live_clip, live_compile_error_code_points_max,
+} from './live_frame_messages'
 
 const output_bytes_max = 256 * 1024
 const guard = '__yink_loop_tick__'
@@ -83,5 +85,5 @@ export function compile_error(error: unknown): string {
   if (!(error instanceof Error)) return 'Could not compile this component.'
   const line = (error as { loc?: { line?: number } }).loc?.line
   const prefix = line ? 'Line ' + line + '. ' : ''
-  return prefix + error.message.slice(0, 256)
+  return prefix + live_clip(error.message, live_compile_error_code_points_max)
 }

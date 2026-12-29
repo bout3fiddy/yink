@@ -7,6 +7,16 @@ export const live_data_bytes_max = 8 * 1024
 
 export const still_edge_max = 1024
 export const still_chars_max = 256 * 1024
+export const live_error_code_points_max = 300
+export const live_compile_error_code_points_max = 256
+export const live_source_shown_code_points_max = 2048
+
+export function live_clip(text: string, max_code_points: number): string {
+  const characters = [...text]
+  return characters.length <= max_code_points
+    ? text
+    : characters.slice(0, max_code_points - 1).join('') + '…'
+}
 
 export type LiveMessage =
   | { kind: 'ready' }
@@ -33,7 +43,9 @@ export function live_message(input: unknown, key: string): LiveMessage | null {
   if (kind === 'still') return still_read(msg.png)
   if (kind === 'ready') return { kind }
   if (kind === 'error' && typeof message === 'string') {
-    return { kind, message: message.slice(0, 300) || 'The component failed.' }
+    return {
+      kind, message: live_clip(message, live_error_code_points_max) || 'The component failed.',
+    }
   }
   if (kind !== 'event' || typeof name !== 'string' || name.length < 1 || name.length > 64) {
     return null
