@@ -586,3 +586,53 @@ test('a board prompt too long to show whole is refused, not cut', async () => {
   await refused(await fetch(`${origin}${address}`), 409, 'board_prompt_long')
   expect(fs.readFileSync(file, 'utf8')).toBe(huge)
 })
+
+test('long board notes and words are read whole or with a cut sign', async () => {
+  const { agents_chars_max, agents_md_read, note_file, note_read, note_write } = await import(
+    '../cli/board_context'
+  )
+  const board_home = fs.mkdtempSync(path.join(os.tmpdir(), 'board-read-'))
+  try {
+    const { folder } = folder_ensure(board_home, 'acc4ecca1f00000c', 'Words')
+    const note_path = note_file(folder, 'Plan')
+    const agents_path = path.join(folder, 'AGENTS.md')
+    fs.writeFileSync(note_path, 'Short page note.')
+    fs.writeFileSync(agents_path, 'Short board words.')
+    expect(note_read(folder, 'Plan')).toBe('Short page note.')
+    expect(agents_md_read(folder)).toBe('Short board words.')
+
+    const note_exact = '😀'.repeat(2000)
+    const agents_exact = 'a'.repeat(agents_chars_max)
+    fs.writeFileSync(note_path, note_exact)
+    fs.writeFileSync(agents_path, agents_exact)
+    expect(note_read(folder, 'Plan')).toBe(note_exact)
+    expect(agents_md_read(folder)).toBe(agents_exact)
+
+    fs.writeFileSync(note_path, `${note_exact} TAIL`)
+    fs.writeFileSync(agents_path, `${agents_exact}\nTAIL`)
+    const note = note_read(folder, 'Plan') ?? ''
+    const words = agents_md_read(folder) ?? ''
+    expect(note.endsWith('…') && [...note].length <= 2000).toBe(true)
+    expect(words.endsWith('…') && [...words].length <= agents_chars_max).toBe(true)
+
+    fs.writeFileSync(note_path, `${note_exact}${'\n'.repeat(8)}TAIL`)
+    fs.writeFileSync(agents_path, `${agents_exact}${'\n'.repeat(8)}TAIL`)
+    const spaced_note = note_read(folder, 'Plan') ?? ''
+    const spaced_words = agents_md_read(folder) ?? ''
+    expect(spaced_note.endsWith('…') && [...spaced_note].length <= 2000).toBe(true)
+    expect(spaced_words.endsWith('…') && [...spaced_words].length <= agents_chars_max).toBe(true)
+
+    const huge = 'a'.repeat(40_000)
+    fs.writeFileSync(agents_path, huge)
+    const huge_words = agents_md_read(folder) ?? ''
+    expect(huge_words.endsWith('…') && [...huge_words].length <= agents_chars_max).toBe(true)
+
+    note_write(folder, 'Plan', '😀'.repeat(2000))
+    expect(note_read(folder, 'Plan')).toBe('😀'.repeat(2000))
+    note_write(folder, 'Plan', '😀'.repeat(2500))
+    const written = note_read(folder, 'Plan') ?? ''
+    expect(written.endsWith('…') && [...written].length <= 2000).toBe(true)
+  } finally {
+    fs.rmSync(board_home, { recursive: true, force: true })
+  }
+})

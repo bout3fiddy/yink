@@ -10,10 +10,10 @@ import {
   view_anchor_read,
 } from '../shared/data_feed'
 import { shape_is_guest } from '../shared/multiplayer'
+import { clipped } from '../shared/run_outcome'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
 import {
-  board_read,
   board_write,
   folder_check,
   file_forced,
@@ -389,12 +389,94 @@ export function text_read(file: string, chars_max: number): string | null {
 }
 
 export function board_text_read(folder: string, file: string, chars_max: number): string | null {
-  return text_trimmed(board_read(folder, file, chars_max * 4), chars_max)
+  assert(chars_max > 0, 'board text has a limit')
+  assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
+  const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
+  const folders = [path.dirname(folder), path.basename(folder), ...inner]
+  try {
+    return folder_use_outer(folders, (held) =>
+      file_text_clipped_read(path.join(held, path.basename(file)), chars_max),
+    )
+  } catch {
+    return null
+  }
+}
+
+const text_chunk_bytes = 64 * 1024
+
+function file_text_clipped_read(file: string, chars_max: number): string | null {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  let descriptor: number | null = null
+  try {
+    descriptor = fs.openSync(file, O_RDONLY | O_NOFOLLOW | (O_NONBLOCK ?? 0))
+    const stat = fs.fstatSync(descriptor)
+    if (!stat.isFile() || stat.nlink !== 1) return null
+    return file_text_stream_clip(descriptor, chars_max)
+  } catch {
+    return null
+  } finally {
+    if (descriptor !== null) {
+      try {
+        fs.closeSync(descriptor)
+      } catch {}
+    }
+  }
+}
+
+function file_text_stream_clip(descriptor: number, chars_max: number): string | null {
+  const decoder = new TextDecoder('utf-8')
+  const chunk = Buffer.allocUnsafe(text_chunk_bytes)
+  const kept: string[] = []
+  const pending: string[] = []
+  let pending_count = 0
+  let total = 0
+  let started = false
+
+  const take = (text: string): string | null => {
+    for (const ch of text) {
+      if (ch.trim() === '') {
+        if (!started) continue
+        if (pending.length < chars_max) pending.push(ch)
+        if (pending_count <= chars_max) pending_count += 1
+        continue
+      }
+      if (started) {
+        total += pending_count
+        for (const space of pending) {
+          if (kept.length < chars_max) kept.push(space)
+        }
+        pending.length = 0
+        pending_count = 0
+        if (total > chars_max) return text_cut(kept, chars_max)
+      }
+      started = true
+      if (kept.length < chars_max) kept.push(ch)
+      total += 1
+      if (total > chars_max) return text_cut(kept, chars_max)
+    }
+    return null
+  }
+
+  for (;;) {
+    const read = fs.readSync(descriptor, chunk, 0, chunk.length, null)
+    if (read === 0) break
+    const cut = take(decoder.decode(chunk.subarray(0, read), { stream: true }))
+    if (cut !== null) return cut
+  }
+  const last = take(decoder.decode())
+  if (last !== null) return last
+  if (!started) return null
+  assert(total <= chars_max, 'the kept text fits its limit')
+  return kept.join('')
+}
+
+function text_cut(kept: readonly string[], chars_max: number): string {
+  return `${kept.slice(0, chars_max - 1).join('')}…`
 }
 
 function text_trimmed(text: string | null, chars_max: number): string | null {
   const words = text?.trim()
-  return words === undefined || words === '' ? null : words.slice(0, chars_max)
+  return words === undefined || words === '' ? null : clipped(words, chars_max)
 }
 
 export const note_read = (folder: string, page_key: string) =>
@@ -404,7 +486,7 @@ export const agents_md_read = (folder: string) =>
   board_text_read(folder, path.join(folder, 'AGENTS.md'), agents_chars_max)
 
 export function note_write(folder: string, page_key: string, text: string): void {
-  const note = text.trim().slice(0, note_chars_max)
+  const note = clipped(text.trim(), note_chars_max)
   assert(note !== '', 'a note has words')
   board_write(folder, note_file(folder, page_key), `${note}\n`)
 }
