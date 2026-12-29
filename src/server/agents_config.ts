@@ -12,13 +12,14 @@
 //   permissions = "never-ask"
 //   folder = "~"
 
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
-import { file_forced, folder_forced } from '../cli/context_files'
+import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
 
 export const permissions_modes = ['ask', 'auto', 'never-ask'] as const
@@ -547,11 +548,15 @@ function agents_save(file: string, change: (text: string) => string | null): boo
 
     // Written whole beside it, then moved over it, so a reader never sees half a file.
     const mode = fs.statSync(file).mode & 0o777
-    const temporary = `${file}.${process.pid}.set`
-    fs.writeFileSync(temporary, changed, { mode })
-    file_forced(temporary)
-    fs.renameSync(temporary, file)
-    folder_forced(path.dirname(file))
+    const temporary = `${file}.${randomBytes(8).toString('hex')}.set`
+    try {
+      fs.writeFileSync(temporary, changed, { mode, flag: 'wx' })
+      file_forced(temporary)
+      fs.renameSync(temporary, file)
+      folder_forced(path.dirname(file))
+    } finally {
+      temporary_remove(temporary)
+    }
     return true
   } catch {
     return false

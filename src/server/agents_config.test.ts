@@ -49,3 +49,24 @@ test('a model kept in the agents file is there after the power goes, old or new'
   const after = String((sim.readFileSync as (file: string, how: string) => string)(file, 'utf8'))
   expect(after === original || after === written).toBe(true)
 })
+
+test('a link at the temporary name of the agents file is not written through', () => {
+  const root = fs.mkdtempSync('/tmp/agents-save-link-')
+  const outside = fs.mkdtempSync('/tmp/agents-save-outside-')
+  const file = `${root}/agents.toml`
+  const victim = `${outside}/victim.txt`
+  const temporary = `${file}.${process.pid}.set`
+  try {
+    fs.writeFileSync(file, '[Claude]\nstart = "claude"\nmodel = "haiku"\n', { mode: 0o600 })
+    const before = 'keep this file whole\n'
+    fs.writeFileSync(victim, before, { mode: 0o600 })
+    fs.symlinkSync(victim, temporary)
+
+    expect(agents_model_save('Claude', 'fable', file)).toBe(true)
+    expect(fs.readFileSync(victim, 'utf8')).toBe(before)
+    expect(fs.readFileSync(file, 'utf8')).toContain('model = "fable"')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
