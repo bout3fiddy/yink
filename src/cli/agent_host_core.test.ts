@@ -1203,3 +1203,22 @@ test('a later Stop fails work sent after an earlier Stop', () => {
   })
   expect(written(stopped)).toEqual([])
 })
+
+test('a cut earlier chat line keeps whole characters and stays valid text', () => {
+  const fern = { id: 'm-000000000000000f-1', label: 'Fern' }
+  const moss = { id: 'm-000000000000000d-3', label: 'Moss' }
+  const asked = (text: string) => ({
+    text,
+    claim: fern,
+    reply: null,
+    created_at_ms: 10,
+    answered_at_ms: null,
+  })
+  const cut = earlier_lines(fern.id, [asked('a' + '😀'.repeat(800))], [], [moss])
+  expect(cut?.lines).toBe(`Person: a${'😀'.repeat(749)}…`)
+  expect(new TextDecoder().decode(new TextEncoder().encode(cut!.lines))).toBe(cut!.lines)
+  const short = earlier_lines(fern.id, [asked('Fix the leaf 😀')], [], [moss])
+  expect(short?.lines).toBe('Person: Fix the leaf 😀')
+  const ascii = earlier_lines(fern.id, [asked('x'.repeat(1600))], [], [moss])
+  expect(ascii?.lines).toBe(`Person: ${'x'.repeat(1500)}…`)
+})

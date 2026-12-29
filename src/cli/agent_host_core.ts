@@ -211,7 +211,15 @@ export function earlier_lines(
   if (began === undefined) return undefined
 
   const said = kept.map(({ who, text }) => {
-    const cut = text.length > earlier_line_chars ? `${text.slice(0, earlier_line_chars)}…` : text
+    let cut = text
+    if (text.length > earlier_line_chars) {
+      cut = ''
+      for (const character of text) {
+        if (cut.length + character.length > earlier_line_chars) break
+        cut += character
+      }
+      cut += '…'
+    }
     return `${who}: ${cut}`
   })
   return { began, lines: said.join('\n\n') }
