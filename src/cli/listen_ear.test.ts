@@ -362,3 +362,71 @@ test('a staying transcriber is reported and replaced at the deadline', async () 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a voice request without words is heard even while it moves to working', async () => {
+  const { request_frame, request_line } = await import('../shared/request_stream')
+  const { ear_open } = await import('./listen_ear')
+  const { binding_headers } = await import('./whiteboard_scope')
+  const { session, binding, board, server, registry, port } = await ear_board()
+  const controller = new AbortController()
+  const audio = Buffer.from('1a45dfa3' + '01'.repeat(64), 'hex').toString('base64')
+  const base = `http://127.0.0.1:${port}/api/whiteboard`
+  const ack = (id: string, state: string) =>
+    fetch(`${base}/ack?session=${session}`, {
+      method: 'POST',
+      headers: { ...binding_headers(binding), 'content-type': 'application/json' },
+      body: JSON.stringify({ event: id, state }),
+    })
+  const send = async (request_id: string) => {
+    const voice = { session, type: 'audio/webm', seconds: 2.5, audio }
+    const body = JSON.stringify({ voice, kind: 'sketch_notify', include_sketch: false, request_id })
+    const reply = await fetch(`${base}/event/voice?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': `${body.length}` },
+      body,
+    })
+    expect(reply.status).toBe(200)
+    return (await reply.json()) as { id: string }
+  }
+  const line_of = () =>
+    request_line(
+      request_frame(session, binding.owner, board.events.stream_next(new Set())!),
+      binding,
+    )!
+  const heard_of = (id: string) =>
+    board.events.outstanding().find((item) => item.id === id)?.heard
+  try {
+    const working = await send('00000000-0000-7100-8000-000000000003')
+    board.events.stream_next(new Set())
+    expect((await ack(working.id, 'received')).status).toBe(200)
+    expect((await ack(working.id, 'working')).status).toBe(200)
+    const ear = ear_open(binding, port, async () => 'kept words', controller.signal)
+    const heard = JSON.parse(await ear(line_of())) as { state: string; transcript?: string }
+    expect(heard.transcript).toBe('kept words')
+    expect(heard.state).toBe('working')
+    expect(heard_of(working.id)).toBe('kept words')
+    expect((await ack(working.id, 'updated')).status).toBe(200)
+
+    const racing = await send('00000000-0000-7100-8000-000000000004')
+    board.events.stream_next(new Set())
+    expect((await ack(racing.id, 'received')).status).toBe(200)
+    const racingLine = line_of()
+    const racingEar = ear_open(
+      binding,
+      port,
+      async () => {
+        expect((await ack(racing.id, 'working')).status).toBe(200)
+        return 'kept while racing'
+      },
+      controller.signal,
+    )
+    const raced = JSON.parse(await racingEar(racingLine)) as { state: string; transcript?: string }
+    expect(raced.transcript).toBe('kept while racing')
+    expect(raced.state).toBe('working')
+    expect(heard_of(racing.id)).toBe('kept while racing')
+  } finally {
+    controller.abort()
+    server.stop(true)
+    registry.close()
+  }
+})

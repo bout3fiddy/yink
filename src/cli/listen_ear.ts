@@ -370,8 +370,11 @@ export function ear_open(
     const route = `${whiteboard_path}ack${query}`
     for (let attempt = 1; ; attempt += 1) {
       const answer = await api_request(port, route, body, binding_headers(binding), signal)
-      if (answer.kind === 'answer') return answer.status === 200
-      if (signal.aborted || attempt === told_tries_max) return false
+      if (answer.kind === 'answer') {
+        if (answer.status === 200) return 'kept'
+        return answer.status === 409 ? 'conflict' : 'failed'
+      }
+      if (signal.aborted || attempt === told_tries_max) return 'failed'
       await rested(told_rest_ms * attempt, signal)
     }
   }
@@ -379,12 +382,13 @@ export function ear_open(
   return async (line) => {
     const request = JSON.parse(line) as { id: string; state: string; voice?: Said }
 
-    // A request already in hand was heard when it was taken: its agent has the words.
     // Sound recorded as sound is not speech: the agent is given it as it is.
-    if (!request.voice || request.voice.raw === true || request.state === 'working') return line
+    if (!request.voice || request.voice.raw === true) return line
 
-    const received = request.state === 'received' || (await told(request.id, 'received'))
-    const sound = received ? await voice_fetch(binding, port, request.id, signal) : null
+    const receipt = request.state === 'queued' ? await told(request.id, 'received') : 'kept'
+    if (receipt === 'failed') return line
+    const state = request.state === 'working' || receipt === 'conflict' ? 'working' : 'received'
+    const sound = await voice_fetch(binding, port, request.id, signal)
 
     if (sound === null) return line
 
@@ -396,12 +400,18 @@ export function ear_open(
       fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
       const transcript = await hearer(file)
 
-      if (transcript === null) return `${JSON.stringify({ ...request, state: 'received' })}\n`
+      if (transcript === null) return `${JSON.stringify({ ...request, state })}\n`
 
       // The words are kept with the request: the person reads them under their recording.
-      const kept = await told(request.id, 'received', transcript)
-      if (!kept) return `${JSON.stringify({ ...request, state: 'received' })}\n`
-      return `${JSON.stringify({ ...request, state: 'received', transcript })}\n`
+      const kept = await told(request.id, state, transcript)
+      if (kept === 'conflict' && state === 'received') {
+        const working = await told(request.id, 'working', transcript)
+        if (working === 'kept') {
+          return `${JSON.stringify({ ...request, state: 'working', transcript })}\n`
+        }
+      }
+      if (kept !== 'kept') return `${JSON.stringify({ ...request, state })}\n`
+      return `${JSON.stringify({ ...request, state, transcript })}\n`
     } finally {
       fs.rmSync(path.dirname(directory), { recursive: true, force: true })
     }
