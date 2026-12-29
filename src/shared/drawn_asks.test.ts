@@ -58,3 +58,20 @@ test('a visual waits until the next message, which answers it or lets it go', ()
   expect(read([asked]).open === null).toBe(false)
   expect(read([asked], false).open).toBe(null)
 })
+
+test('a tilde or long fenced visual asks as a backticked one does', () => {
+  const part_spec = part('Ask', { ask: 'Shall I deploy?' })
+  const spec = JSON.stringify({ root: 'a', elements: { a: part_spec } })
+  const tilde = `Done.\n\n~~~visual\n${spec}\n~~~`
+  const long = `Done.\n\n\`\`\`\`visual\n${spec}\n\`\`\`\``
+  const inner = ['```json', '{}', '```'].join('\n')
+  const nested = JSON.stringify({
+    root: 'a',
+    elements: { a: part('Ask', { ask: 'Shall I deploy?', says: inner }) },
+  })
+  const shown = `Done.\n\n\`\`\`\`visual\n${nested}\n\`\`\`\``
+  expect(drawn_asks(tilde)).toEqual([{ text: 'Shall I deploy?' }])
+  expect(drawn_asks(long)).toEqual([{ text: 'Shall I deploy?' }])
+  expect(drawn_asks(shown)).toEqual([{ text: 'Shall I deploy?' }])
+  expect(answer_asks(`Done.\n\n~~~Visual\n${spec}\n~~~`)).toEqual([{ text: 'Shall I deploy?' }])
+})

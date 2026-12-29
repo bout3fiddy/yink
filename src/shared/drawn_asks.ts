@@ -12,13 +12,58 @@ export type DrawnAsk = YesAsk & { readonly free?: true }
 
 export const drawn_asks_max = 8
 export const drawn_says_max = 2_000
-const fence_pattern = /^ {0,3}```visual[ \t]*\r?\n([\s\S]*?)\r?\n {0,3}```[ \t]*$/gmu
+const fence_open_pattern = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/
+const fence_close_pattern = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 
 export const drawn_ask_valid = (value: unknown): value is string =>
   yes_text_valid(value) && !value.startsWith('@')
 
 type PartProps = { readonly ask?: unknown; readonly of?: unknown }
 type Part = { readonly type?: unknown; readonly props?: PartProps | null } | null
+
+function visual_blocks(text: string): string[] {
+  assert(typeof text === 'string', 'an answer is text')
+  if (!text.includes('```') && !text.includes('~~~')) return []
+  const lines = text.replaceAll('\r\n', '\n').split('\n')
+  const blocks: string[] = []
+  let index = 0
+
+  while (index < lines.length) {
+    const open = fence_open_pattern.exec(lines[index] ?? '')
+
+    if (open === null) {
+      index += 1
+      continue
+    }
+
+    const indent = (open[1] ?? '').length
+    const mark = open[2] ?? ''
+    assert(mark.length >= 3, 'a fence is three marks or more')
+    const language = (open[3] ?? '').toLowerCase()
+    const body: string[] = []
+    index += 1
+
+    while (index < lines.length) {
+      const line = lines[index] ?? ''
+      const close = fence_close_pattern.exec(line)?.[1]
+
+      if (close !== undefined && close[0] === mark[0] && close.length >= mark.length) {
+        index += 1
+        break
+      }
+
+      const leading = line.length - line.trimStart().length
+      body.push(line.slice(Math.min(indent, leading)))
+      index += 1
+    }
+
+    if (language === 'visual') blocks.push(body.join('\n'))
+  }
+
+  assert(index === lines.length, 'the lines are read to the last')
+  assert(blocks.length <= lines.length, 'at most one visual per line')
+  return blocks
+}
 
 function block_parts(text: string): Part[] {
   let read: { elements?: Record<string, Part> } | null
@@ -27,7 +72,6 @@ function block_parts(text: string): Part[] {
   } catch {
     return []
   }
-  assert(!text.includes('\n```'), 'a visual is read without its fence')
   const elements = read === null || typeof read !== 'object' ? null : (read.elements ?? null)
   return elements === null || typeof elements !== 'object' ? [] : Object.values(elements)
 }
@@ -35,9 +79,7 @@ function block_parts(text: string): Part[] {
 // Every part of an answer's visuals, as written; none of a visual that is not JSON.
 export function drawn_parts(text: string): Part[] {
   assert(typeof text === 'string', 'an answer is text')
-  if (!text.includes('```visual')) return []
-
-  const parts = [...text.matchAll(fence_pattern)].flatMap((match) => block_parts(match[1]!))
+  const parts = visual_blocks(text).flatMap((body) => block_parts(body))
   assert(parts.length <= text.length, 'each part was written')
   return parts
 }
@@ -60,7 +102,7 @@ const drawn_picture_pattern = /"hash"\s*:\s*"([0-9a-f]{64})"/gu
 // kept that no visual draws costs little, and one let go that a visual draws is lost.
 export function drawn_pictures(text: string): string[] {
   assert(typeof text === 'string', 'an answer is text')
-  if (!text.includes('```visual')) return []
+  if (visual_blocks(text).length === 0) return []
 
   const hashes = [...text.matchAll(drawn_picture_pattern)].map((match) => match[1]!)
   assert(hashes.every((hash) => hash.length === 64), 'a picture is named by its hash')
@@ -73,7 +115,7 @@ const read = new Map<string, readonly DrawnAsk[]>()
 
 // The questions an answer's visuals ask, each once; none for an answer that draws no question.
 export function drawn_asks(text: string): readonly DrawnAsk[] {
-  if (!text.includes('```visual')) return []
+  if (!text.includes('```') && !text.includes('~~~')) return []
 
   const known = read.get(text)
   if (known !== undefined) return known
