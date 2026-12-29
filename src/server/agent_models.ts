@@ -59,6 +59,18 @@ export type Levels = {
 
 const hidden_marks = new RegExp(unplain_pattern.source, 'gu')
 
+function name_cut(value: string): string {
+  if (value.length <= thinker_name_max) return value
+  let head = ''
+  for (const character of value) {
+    if (head.length + character.length > thinker_name_max - 1) break
+    head += character
+  }
+  const cut = `${head}…`
+  assert(cut.length <= thinker_name_max, 'a model name fits its bound')
+  return cut
+}
+
 export const ask_ms = 20_000
 export const fresh_ms = 60 * 60_000
 export const retry_ms = 60_000
@@ -83,7 +95,7 @@ function listing(
   const listed = {
     ...(efforts.length > 0 && { efforts }),
     id,
-    name: named.slice(0, thinker_name_max),
+    name: name_cut(named),
     about: said.length > thinker_about_max ? `${said.slice(0, thinker_about_max - 1)}…` : said,
     apart,
   }
@@ -221,7 +233,7 @@ export function thinkers_offered(
   const chosen = own ?? listed.usual
   const found = listed.models.find((model) => model.id === chosen)
   const its: Listing = found ?? {
-    id: chosen, name: chosen.slice(0, thinker_name_max), about: '', apart: true,
+    id: chosen, name: name_cut(chosen), about: '', apart: true,
   }
   const available = listed.models.filter((model) => !model.apart)
   let models: Thinker[]

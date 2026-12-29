@@ -463,3 +463,20 @@ test('a model whose program hides text behind marks is offered plainly', () => {
   expect(offered.models[0]).toEqual({ id: 'fast', name: 'Fastmodel', about: 'Quick answers' })
   expect(thinkers_checked({ Claude: offered }, 8)).toEqual({ Claude: offered })
 })
+
+test('an offered model name past its bound keeps what fits and marks the cut', async () => {
+  const { thinker_name_max } = await import('../shared/agent_models')
+  const fits = 'n'.repeat(thinker_name_max)
+  const long = 'n'.repeat(thinker_name_max + 7)
+  const listed = claude_listed([
+    { value: 'fable', displayName: fits, description: '' },
+    { value: 'opus', displayName: long, description: '' },
+  ])!
+  const offered = thinkers_offered(listed, undefined)
+  expect(offered.models[0]?.name).toBe(fits)
+  expect(offered.models[1]?.name).toBe(`${'n'.repeat(thinker_name_max - 1)}…`)
+
+  const unlisted = 'm'.repeat(thinker_name_max + 5)
+  const own = thinkers_offered(listed, unlisted)
+  expect(own.models.at(-1)?.name).toBe(`${'m'.repeat(thinker_name_max - 1)}…`)
+})
