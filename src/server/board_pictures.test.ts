@@ -40,3 +40,31 @@ test('an unshown picture keeps its day across idle close and wall step', () => {
     registry.destroy()
   }
 })
+
+test('a picture dropped unconfirmed is written again when it is put back', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { BoardPictures } = await import('./board_pictures')
+  const { StorageError } = await import('./storage')
+  const disk = new SimulatedDisk()
+  const remove = disk.picture_remove.bind(disk)
+  let fail_next = false
+
+  disk.picture_remove = (hash) => {
+    remove(hash)
+    if (fail_next) {
+      fail_next = false
+      throw new StorageError('directory sync failed')
+    }
+  }
+  const pictures = BoardPictures.open(disk)
+  const first = pictures.put(picture(0))
+  const second = pictures.put(picture(1))
+  if (typeof first === 'string' || typeof second === 'string') throw new Error('refused')
+
+  fail_next = true
+  expect(() => pictures.keep(new Set([first.hash]))).toThrow(StorageError)
+  expect(pictures.info(second.hash)).toBeNull()
+  expect(pictures.put(picture(1))).toEqual(second)
+  expect(disk.picture_hashes()).toContain(second.hash)
+  expect(Buffer.from(pictures.read(second.hash)!)).toEqual(picture(1))
+})

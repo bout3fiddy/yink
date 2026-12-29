@@ -101,9 +101,24 @@ export class BoardPictures {
   private constructor(
     private readonly disk: Disk,
     private readonly time: Time,
-    private readonly known: Map<string, Picture>,
-    private readonly deadlines: Map<string, number>,
+    private known: Map<string, Picture>,
+    private deadlines: Map<string, number>,
   ) {}
+
+  // The cache may not outlive an unconfirmed disk change: read what is really there.
+  private reload(): void {
+    const fresh = BoardPictures.open(this.disk, this.time)
+    const ages = picture_ages_of(this.disk)
+
+    for (const hash of [...ages.keys()]) {
+      if (!fresh.known.has(hash)) ages.delete(hash)
+    }
+
+    this.known = fresh.known
+    this.deadlines = fresh.deadlines
+    assert(this.known.size <= pictures_count_max, 'pictures are bounded in number')
+    assert(bytes_of(this.known) <= pictures_bytes_max, 'pictures are bounded in size')
+  }
 
   // Every saved picture is read and checked against its name before the board opens.
   static open(disk: Disk, time: Time = time_real): BoardPictures {
@@ -173,7 +188,13 @@ export class BoardPictures {
 
     const picture: Picture = { hash, ...size, bytes: bytes.byteLength }
     assert(!this.known.has(hash), 'only a new picture is written')
-    this.disk.picture_write(hash, bytes, modified_ms)
+
+    try {
+      this.disk.picture_write(hash, bytes, modified_ms)
+    } catch (error) {
+      this.reload()
+      throw error
+    }
     this.known.set(hash, picture)
     if (modified_ms > 0) {
       const started = this.time.elapsed_ms()
@@ -216,7 +237,12 @@ export class BoardPictures {
     for (const hash of [...this.known.keys()]) {
       if (used.has(hash)) continue
 
-      this.disk.picture_remove(hash)
+      try {
+        this.disk.picture_remove(hash)
+      } catch (error) {
+        this.reload()
+        throw error
+      }
       ages.delete(hash)
       this.known.delete(hash)
       this.deadlines.delete(hash)
