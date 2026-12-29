@@ -541,3 +541,50 @@ test('a failed draft retirement keeps its approval receipt', async () => {
     registry.destroy()
   }
 })
+
+test('a take whose words outgrow a request keeps them cut and marked', async () => {
+  const { take_text } = await import('../shared/take')
+  const { voice_decode } = await import('./crop_images')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const made = registry.create('Long take')
+    if (made.kind !== 'created') throw new Error(made.kind)
+    const found = registry.board(made.session.id)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    const board = found.board
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    const voice = voice_decode({
+      session: board.session, type: 'audio/webm', seconds: 1, audio: webm.toString('base64'),
+    }, board.session)!
+    const take = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+    const word = 'w'.repeat(600)
+    const piece = (n: number) => ({
+      take, page: 'page:page', phrase: n, piece: 0, start_ms: (n - 1) * 1000, end_ms: n * 1000,
+      ids: ['shape:s1'], closed: true, audio: webm.toString('base64'),
+    })
+    expect(board.takes.hear_next()).toBeNull()
+    for (let n = 1; n <= 8; n++) {
+      expect(board.takes.piece(piece(n))).toBe('kept')
+      const hearing = board.takes.hear_next()
+      expect(hearing?.whole).toBe(true)
+      expect(board.takes.heard(take, n, hearing!.pieces, word, true)).toBe('kept')
+    }
+    expect(board.takes.stop(take, 8000)).toBe('kept')
+    const queued = board.queue_event(null, {
+      request_id: request_id(1), include_sketch: false, text: take_text(take), voice: voice.ref,
+    }, voice.png)
+    if (typeof queued === 'string') throw new Error(queued)
+    board.events.poll()
+    board.takes_words_keep()
+    const words = board.events.chat().events.find((event) => event.id === queued.id)?.takes_heard
+    expect(words).toBeDefined()
+    expect([...words!].length).toBe(4000)
+    expect(words!.endsWith('…')).toBe(true)
+    expect([...words!].slice(0, -1).join('')).toBe(
+      [...Array(8).fill(word).join(' ')].slice(0, 3999).join('').trimEnd(),
+    )
+  } finally {
+    registry.destroy()
+  }
+})

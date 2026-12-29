@@ -975,8 +975,11 @@ export class Board {
 
     if (said.some((words) => words === null)) return undefined
 
-    const all = [...said.join(' ').replace(/\s+/gu, ' ').trim()]
-    const words = all.slice(0, text_code_points_max).join('').trim()
+    const joined = said.join(' ').replace(/\s+/gu, ' ').trim()
+    const all = [...joined]
+    const words = all.length <= text_code_points_max
+      ? joined
+      : `${all.slice(0, text_code_points_max - 1).join('').trimEnd()}…`
     assert([...words].length <= text_code_points_max, 'the words fit a request')
     return words === '' ? undefined : words
   }

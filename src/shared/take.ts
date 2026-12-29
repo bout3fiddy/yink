@@ -209,7 +209,10 @@ export const phrase_spoken = (levels: readonly number[], per_second: number) =>
 export function phrase_words(raw: string): string | null {
   assert(typeof raw === 'string', 'what was heard is text')
   const plain = raw.replace(controls, ' ').replace(/\s+/gu, ' ').trim()
-  const words = [...plain].slice(0, phrase_words_code_points_max).join('').trim()
+  const characters = [...plain]
+  const words = characters.length <= phrase_words_code_points_max
+    ? plain
+    : `${characters.slice(0, phrase_words_code_points_max - 1).join('').trimEnd()}…`
   assert([...words].length <= phrase_words_code_points_max, 'a phrase is bounded')
   return words === '' ? null : words
 }

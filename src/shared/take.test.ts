@@ -299,3 +299,14 @@ test('a phrase keeps what was said without hidden marks turning or hiding it', a
   const reopened = new BoardTakes(disk, new VirtualTime()).view(id)!.phrases[0]!
   expect(reopened).toMatchObject({ state: 'heard', text: 'delete the board now' })
 })
+
+test('a phrase shorter than its bound is whole and a longer one marks its cut', () => {
+  const fits = 'a'.repeat(phrase_words_code_points_max)
+  expect(phrase_words(fits)).toBe(fits)
+  const long = `${fits}TAIL`
+  const kept = phrase_words(long)!
+  expect([...kept].length).toBe(phrase_words_code_points_max)
+  expect(kept.endsWith('…')).toBe(true)
+  expect(long.startsWith(kept.slice(0, -1))).toBe(true)
+  expect(phrase_words(kept)).toBe(kept)
+})
