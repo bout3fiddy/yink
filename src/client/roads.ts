@@ -8,7 +8,7 @@ import { assert } from '../shared/assert'
 import { device_kind } from '../shared/telemetry'
 import { LineHistory } from './line_history'
 import { line_meet_soon } from './direct_meet'
-import { DirectRoad, type DirectState } from './direct_road'
+import { DirectRoad, given_up, type DirectState } from './direct_road'
 import { elapsed_wall_safe_ms } from './direct_line'
 import { page_holds } from './page_hold'
 
@@ -249,7 +249,10 @@ export function road_send(
   let plainly: { abort: () => void } | null = null
   const told = (bytes: number) => progress(body.size === 0 ? 1 : bytes / body.size)
   const init = { method: 'POST', headers, body, signal: gone.signal }
-  const done = road.ready().then(async (line): Promise<Sent> => {
+  // The wait for the line ends with the request: given up while a line is met for, the send
+  // fails now, as fetch would fail it.
+  const ready = given_up(road.ready(), gone.signal)
+  const done = ready.then(async (line): Promise<Sent> => {
     // No meeting was had (an older computer, carried by the handshake server): sent as the browser
     // sends one, which says how far it has gone. A network in the way fails it, below.
     if (gone.signal.aborted) throw new DOMException('The request was given up.', 'AbortError')

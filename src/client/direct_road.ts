@@ -348,7 +348,7 @@ function url_read(text: string, base?: string): URL | null {
 }
 
 // A meeting waited for, unless the request is given up first: it then fails as fetch fails one.
-function given_up<T>(waited: Promise<T>, signal: AbortSignal | null): Promise<T> {
+export function given_up<T>(waited: Promise<T>, signal: AbortSignal | null): Promise<T> {
   if (signal === null) return waited
   const gone = () => new DOMException('The request was given up.', 'AbortError')
   if (signal.aborted) return Promise.reject(gone())
