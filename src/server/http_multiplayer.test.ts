@@ -477,3 +477,67 @@ test('a refused draft decision names what the owner must correct', async () => {
   expect(settled_body.code).toBe('settled')
   expect(settled_body.message).toMatch(/already|decided/i)
 })
+
+async function draft_post(
+  local: BoardRegistry,
+  id: string,
+  body: unknown,
+): Promise<{ status: number; code?: string; message?: string }> {
+  const url = new URL(`http://board.test/api/multiplayer/draft?session=${id}`)
+  const text = JSON.stringify(body)
+  const request = new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+    body: text,
+  })
+  const ctx: MultiplayerContext = {
+    registry: local,
+    home: null,
+    owner: false,
+    guest: {
+      id: 'ab'.repeat(8),
+      board: id,
+      name: 'Sam',
+      admitted_ms: 1,
+      expires_ms: Date.now() + 60_000,
+      admitted_order: 1,
+    },
+    secure: false,
+    pairing: pairing_create('127.0.0.1', 5173),
+  }
+  const response = await multiplayer_route(request, url, ctx)
+  return {
+    status: response.status,
+    ...(await response.json()) as { code?: string; message?: string },
+  }
+}
+
+test('a draft with malformed shape ids is refused without saving', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  const controls = [{ text: 'Check this' }, { text: 'Check this', shape_ids: [] }]
+  for (const body of controls) {
+    expect((await draft_post(registry, id, body)).status).toBe(200)
+  }
+  for (const body of [
+    { text: 'Check this', shape_ids: [123] },
+    { text: 'Check this', shape_ids: ['not-a-shape'] },
+    { text: 'Check this', shape_ids: 'shape:guest1' },
+    { text: 'Check this', shape_ids: null },
+    { text: 'Check this', shape_ids: Array(65).fill(123) },
+  ]) {
+    const refused = await draft_post(registry, id, body)
+    expect(refused.status).toBe(400)
+    expect(refused.code).toBe(
+      Array.isArray((body as { shape_ids?: unknown }).shape_ids) &&
+        ((body as { shape_ids: unknown[] }).shape_ids.length > 64)
+        ? 'too_many_shapes'
+        : 'invalid_shape_ids',
+    )
+    expect(refused.message ?? '').toMatch(/shape|scribble|attach|id/i)
+  }
+  expect(lookup.board.multiplayer.list_drafts()).toHaveLength(2)
+})

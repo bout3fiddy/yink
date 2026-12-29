@@ -10,6 +10,7 @@ import {
 import {
   guest_draft_shapes_max,
   guest_message_length_max,
+  guest_shape_id_pattern,
   path_multiplayer,
   person_name_length_max,
   shape_is_guest,
@@ -377,6 +378,26 @@ async function people_chat_route(
   return json_no_store({ message: posted })
 }
 
+function draft_shape_ids(value: unknown): string[] | Response {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) {
+    return json_error(
+      400,
+      'invalid_shape_ids',
+      'Send scribble ids as a list of shape:<id> strings.',
+    )
+  }
+  if (value.length > guest_draft_shapes_max) {
+    return json_error(400, 'too_many_shapes', `Attach at most ${guest_draft_shapes_max} scribbles.`)
+  }
+  if (!value.every((id): id is string =>
+    typeof id === 'string' && guest_shape_id_pattern.test(id))) {
+    return json_error(400, 'invalid_shape_ids', 'Scribble ids must be shape:<id> strings.')
+  }
+  assert(value.length <= guest_draft_shapes_max, 'draft shape ids stay bounded')
+  return value
+}
+
 async function draft_create_route(
   request: Request,
   session: string,
@@ -403,12 +424,8 @@ async function draft_create_route(
       !request_id_pattern.test(request_id))) {
     return json_error(400, 'invalid_request_id', 'Name the ask by its key.')
   }
-  const ids = Array.isArray(shape_ids)
-    ? shape_ids.filter((x): x is string => typeof x === 'string')
-    : []
-  if (ids.length > guest_draft_shapes_max) {
-    return json_error(400, 'too_many_shapes', `Attach at most ${guest_draft_shapes_max} scribbles.`)
-  }
+  const ids = draft_shape_ids(shape_ids)
+  if (ids instanceof Response) return ids
 
   const target_agent = typeof agent === 'string' && agent.trim() !== '' ? agent.trim() : null
   const keyed = typeof request_id === 'string' ? request_id : null
