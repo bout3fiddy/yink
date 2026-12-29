@@ -504,3 +504,67 @@ test('strokes one tab took and served are not kept for the next opening', async 
   expect(finish === '' ? null : page_hold.pending_from_json(JSON.parse(finish))).toBeNull()
   page_hold.strokes_dropped(board)
 })
+
+test('a change waiting for its frame is drawn again at the next visit', async () => {
+  const React = await import('react'), { createRoot } = await import('react-dom/client')
+  const h = await import('happy-dom'), parts = await import('../server/opening_parts')
+  const t = await import('tldraw'), { TLSocketRoom } = await import('@tldraw/sync-core')
+  const { use_board_store } = await import('./board_store')
+  const board = '0123456789abcdef', schema = t.createTLSchema(), P = t.PageRecordType
+  const board_page = P.createId('board'), sid = P.createId('moved')
+  const before = P.create({ id: sid, name: 'Before', index: 'a2' as never })
+  const room = new TLSocketRoom({ schema, initialSnapshot: {
+    clock: 1, documentClock: 1, schema: schema.serialize(), tombstones: {},
+    documents: [t.DocumentRecordType.create({ id: t.TLDOCUMENT_ID }),
+      P.create({ id: board_page, name: 'Board', index: 'a1' as never }), before,
+    ].map((state) => ({ state, lastChangedClock: 1 })),
+  } as never })
+  const win = new h.Window({ url: 'http://192.168.1.9:8080/' })
+  const frames = new Map<number, FrameRequestCallback>()
+  let next = 1
+  const keys = ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT', 'WebSocket',
+    'requestAnimationFrame', 'cancelAnimationFrame', '__FORCE_RAF_IN_TESTS__', 'tlsync'] as const
+  const prior = keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  Object.assign(globalThis, {
+    window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true,
+    WebSocket: socket_class(room, parts.opening_parts),
+    requestAnimationFrame: (run: FrameRequestCallback) => (frames.set(next, run), next++),
+    cancelAnimationFrame: (id: number) => void frames.delete(id), __FORCE_RAF_IN_TESTS__: true,
+  })
+  Object.defineProperty(globalThis, 'tlsync', {
+    configurable: true, get: () => (win as unknown as { tlsync?: unknown }).tlsync,
+    set: (value: unknown) => { (win as unknown as { tlsync?: unknown }).tlsync = value },
+  })
+  const advance = async (turns: number) => {
+    for (let i = 0; i < turns; i++) {
+      await new Promise<void>((done) => setTimeout(done, 1))
+      const run = [...frames.values()]; frames.clear()
+      await React.act(async () => run.forEach((frame) => frame(0)))
+    }
+  }
+  const mount = async () => {
+    let state: { status: string; store?: import('tldraw').TLStore } = { status: 'loading' }
+    const Harness = () => { state = use_board_store('draw', board); return null }
+    const root = createRoot(win.document.createElement('div') as unknown as Element)
+    await React.act(async () => root.render(React.createElement(Harness)))
+    for (let i = 0; i < 100 && state.status !== 'synced-remote'; i++) await advance(1)
+    expect(state.status).toBe('synced-remote')
+    return { root, state }
+  }
+  const roots: ReturnType<typeof createRoot>[] = []
+  try {
+    const first = await mount(); roots.push(first.root)
+    await advance(5)
+    first.state.store!.put([{ ...before, name: 'After' } as never])
+    await React.act(async () => first.root.unmount())
+    const second = await mount(); roots.push(second.root)
+    const shown = (second.state.store!.get(sid) as { name?: string } | undefined)?.name ?? null
+    expect(shown).toBe('After')
+  } finally {
+    for (const root of roots) {
+      try { await React.act(async () => root.unmount()) } catch {}
+    }
+    room.close()
+    restore_keys(prior)
+  }
+}, 15_000)

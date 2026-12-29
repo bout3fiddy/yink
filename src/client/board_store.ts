@@ -306,6 +306,14 @@ export function use_board_store(screen: 'draw' | 'guest', session: string) {
     () => (data: unknown) => (renders ? render_heard(session, data) : undefined),
     [renders, session],
   )
+  useLayoutEffect(() => {
+    const held = store
+    return () => {
+      try {
+        held?._flushHistory()
+      } catch {}
+    }
+  })
   const board = useSync({
     schema, connect, assets: asset_store, users, onCustomMessageReceived: heard,
   })
