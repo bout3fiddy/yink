@@ -64,3 +64,47 @@ test('the site build makes a failed update restore settings durably', async () =
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('the site build refuses links and second names at demo.html and install', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'site-links-')))
+  const folder = path.join(root, 'dist-site')
+  const demo = path.join(folder, 'demo.html')
+  const install = path.join(folder, 'install')
+  const outside = path.join(root, 'outside.html')
+  fs.mkdirSync(folder, { mode: 0o700 })
+
+  try {
+    fs.writeFileSync(demo, page, { mode: 0o600 })
+    site_license_bind(folder)
+    expect(fs.readFileSync(demo, 'utf8')).toContain('data-canvas-license=')
+
+    fs.rmSync(demo)
+    fs.writeFileSync(outside, page, { mode: 0o600 })
+    fs.symlinkSync(outside, demo)
+    expect(() => site_license_bind(folder)).toThrow()
+    expect(fs.readFileSync(outside, 'utf8')).toBe(page)
+
+    fs.rmSync(demo)
+    fs.linkSync(outside, demo)
+    expect(() => site_license_bind(folder)).toThrow()
+    expect(fs.readFileSync(outside, 'utf8')).toBe(page)
+    expect(fs.lstatSync(outside).nlink).toBe(2)
+
+    fs.rmSync(demo)
+    fs.writeFileSync(demo, page, { mode: 0o600 })
+    fs.symlinkSync(outside, install)
+    expect(() => site_license_bind(folder)).toThrow()
+    expect(fs.readFileSync(outside, 'utf8')).toBe(page)
+
+    fs.rmSync(install)
+    fs.symlinkSync(path.join(root, 'gone'), install)
+    expect(() => site_license_bind(folder)).toThrow()
+
+    fs.rmSync(install)
+    const linked = path.join(root, 'linked-site')
+    fs.symlinkSync(folder, linked)
+    expect(() => site_license_bind(linked)).toThrow()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

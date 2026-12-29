@@ -157,6 +157,18 @@ export function private_file_read(file: string, bytes_max: number): string {
   }
 }
 
+// The text of an ordinary file of its own with a single name, as a build folder holds it: a link,
+// a second name or a pipe at the name is refused rather than read through, and one that is missing
+// is null. The read is bounded by bytes_max.
+export function build_file_read(file: string, bytes_max: number): string | null {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (stat === undefined) return null
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error(`${file} is not a plain file`)
+  const text = file_text_read(file, bytes_max)
+  assert(text !== null, `${file} is not an ordinary file`)
+  return text
+}
+
 // A board's folder, and pages/ in it, are never links: an agent kept to the folder can put one in
 // their place, and the host would write where it leads.
 export function folder_check(folder: string): void {
@@ -169,6 +181,15 @@ export function folder_check(folder: string): void {
   if ((stat.mode & 0o022) !== 0 && !(stat.uid === 0 && (stat.mode & 0o1000) !== 0)) {
     throw new Error(`${folder} is not private`)
   }
+}
+
+// A build folder is a real folder of its own, never a link: a build folder placed under a link
+// leads elsewhere, and the files in it would be read and replaced there. Its parents are the
+// owner's own layout, as folder_check leaves them, and are not looked into.
+export function folder_real(folder: string): void {
+  assert(path.isAbsolute(folder), 'a real folder has a definite place')
+  const stat = fs.lstatSync(folder, { throwIfNoEntry: false })
+  if (stat !== undefined && !stat.isDirectory()) throw new Error(`${folder} is not a folder`)
 }
 
 // An open folder's own path, which stays with it when a link is put in its place: macOS has one by
@@ -306,9 +327,14 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
   return durable
 }
 
+const install_bytes_max = 1024 * 1024
+
 export function install_file_durable(folder: string): void {
   const file = path.join(folder, 'install')
-  if (!fs.existsSync(file)) return
-  const script = fs.readFileSync(file, 'utf8')
-  fs.writeFileSync(file, install_script_durable(script))
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (stat === undefined) return
+  const script = build_file_read(file, install_bytes_max)
+  assert(script !== null, 'a plain install reads as text')
+  text_write(file, install_script_durable(script))
+  fs.chmodSync(file, stat.mode & 0o777)
 }
