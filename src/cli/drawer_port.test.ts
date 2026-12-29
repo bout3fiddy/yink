@@ -85,3 +85,27 @@ test('the drawer is told what it is, its binding, the styles, the parts and the 
   expect(system.endsWith('PRIMER')).toBe(true)
   expect(drawer_system('Sprocket', '/tmp/a.binding', null, 'PRIMER')).not.toContain('/style.md')
 })
+
+test('a drawer port file reached by a link or a second name is refused', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'drawer-port-'))
+  const binding = path.join(folder, 'a.binding')
+  const record = JSON.stringify({ port: 4321, token: 'word' })
+
+  try {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'drawer-port-'))
+    const target = path.join(outside, 'record.json')
+    fs.writeFileSync(target, record, { mode: 0o600 })
+    fs.symlinkSync(target, port_file(binding))
+    const linked = port_read(binding)
+
+    fs.rmSync(port_file(binding), { force: true })
+    const named = path.join(folder, 'named.json')
+    fs.writeFileSync(named, record, { mode: 0o600 })
+    fs.linkSync(named, port_file(binding))
+
+    expect([linked, port_read(binding)]).toEqual([null, null])
+    fs.rmSync(outside, { recursive: true, force: true })
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

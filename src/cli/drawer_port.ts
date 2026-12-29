@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import type http from 'node:http'
 import { assert } from '../shared/assert'
+import { descriptor_read_bounded } from './proposal_reader'
 import { text_code_points_max } from '../shared/whiteboard'
 
 export type PortAnswer = {
@@ -79,9 +80,28 @@ export function port_write(response: http.ServerResponse, status: number, body: 
 }
 
 // The port of the host that runs this binding's agent, or null when it has no drawer.
+// Read the word only out of an ordinary file that this user alone owns and that nothing
+// else names, so a link or a second name under the binding cannot hand the token over.
 export function port_read(binding_file: string): { port: number; token: string } | null {
+  const owners_uid = process.getuid?.()
+  const flags = fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK | fs.constants.O_RDONLY
+  let fd: number
+
   try {
-    const kept = JSON.parse(fs.readFileSync(port_file(binding_file), 'utf8')) as {
+    fd = fs.openSync(port_file(binding_file), flags)
+  } catch {
+    return null
+  }
+
+  try {
+    const stat = fs.fstatSync(fd)
+
+    if ((owners_uid !== undefined && stat.uid !== owners_uid) || stat.nlink !== 1) return null
+
+    const read = descriptor_read_bounded(fd, port_bytes_max)
+    if (read.kind !== 'read') return null
+
+    const kept = JSON.parse(new TextDecoder().decode(read.bytes)) as {
       port?: unknown
       token?: unknown
     }
@@ -92,6 +112,8 @@ export function port_read(binding_file: string): { port: number; token: string }
       : null
   } catch {
     return null
+  } finally {
+    fs.closeSync(fd)
   }
 }
 
