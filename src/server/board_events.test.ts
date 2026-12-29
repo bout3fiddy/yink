@@ -409,3 +409,46 @@ test('a renamed workflow retitles its kept run ask wherever its runs have gone',
   expect(BoardEvents.open(disk).asks_kept().find((one) => one.id === alpha_run))
     .toMatchObject({ title: 'Azure', workflow_id: alpha.id })
 })
+
+test('a question asked of a board with no added agents reaches a read with no claim', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { BoardEvents } = await import('./board_events')
+  const { initial_member } = await import('../shared/board_member')
+  const id = (n: number) => n.toString(16).padStart(36, '0')
+  const hash = 'a'.repeat(16)
+  const words = (n: number, text: string) => ({
+    request_id: request_id(n), text, include_sketch: false,
+  })
+  const disk = new SimulatedDisk()
+  const log = BoardEvents.open(disk)
+  log.staffed([initial_member], () => false)
+  const sorrel = { id: 'm-cccccccccccccccc-1', label: 'Sorrel' }
+  const elsewhere =
+    log.ask({ by: initial_member, to: sorrel }, hash, 1, id(1), words(1, 'Which day?'))
+  if (typeof elsewhere === 'string') throw new Error(elsewhere)
+  const asked = log.ask(
+    { by: sorrel, to: initial_member, board: '0000000000000002' },
+    hash, 2, id(2), words(2, 'Are you there?'),
+  )
+  if (typeof asked === 'string') throw new Error(asked)
+  const person = log.queue('sketch_notify', hash, 3, id(3), words(3, 'Draw a tree'))
+  if (typeof person === 'string') throw new Error(person)
+  const run = log.queue('sketch_notify', hash, 4, id(4), {
+    request_id: request_id(4), text: 'Run Nightly once', include_sketch: false,
+    workflow: { id: '0123456789abcdef', name: 'Nightly' }, held_for: initial_member,
+  })
+  if (typeof run === 'string') throw new Error(run)
+
+  const reopened = BoardEvents.open(disk)
+  reopened.staffed([initial_member], () => false)
+  expect(reopened.stream_next(new Set())?.id).toBe(id(2))
+  expect(reopened.poll().map((event) => event.id)).toEqual([id(2), id(3), id(4)])
+  expect(reopened.ack(id(2), 'received', undefined, undefined, initial_member.id))
+    .toMatchObject({ state: 'received' })
+  expect(reopened.ack(id(2), 'updated', 'Forty-eight.', undefined, initial_member.id))
+    .toMatchObject({ state: 'updated', message: 'Forty-eight.' })
+  expect(reopened.stream_next(new Set())?.id).toBe(id(3))
+  expect(reopened.poll().map((event) => event.id)).toEqual([id(3), id(4)])
+  expect(reopened.asked_by(id(2), sorrel.id, '0000000000000002'))
+    .toMatchObject({ state: 'updated', message: 'Forty-eight.' })
+})

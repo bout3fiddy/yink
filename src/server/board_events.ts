@@ -677,8 +677,8 @@ export class BoardEvents {
   eligible(member?: string, listening = false): BoardEvent[] {
     if (member === undefined) {
       const anyone = (e: BoardEvent) =>
-        !e.asked &&
-        !e.held_for &&
+        (e.asked === undefined || e.asked.to.id === initial_member.id) &&
+        (e.held_for === undefined || e.held_for.id === initial_member.id) &&
         (e.approval?.target === undefined || e.approval.target.id === initial_member.id)
       return this.outstanding().filter((e) => anyone(e) && (e.unpolled || lane(e) === 'initial'))
     }
