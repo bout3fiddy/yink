@@ -1044,3 +1044,37 @@ test('a place whose control answer cannot be read is passed over for the next', 
   await map.look()
   expect(map.known).toBe(true)
 })
+
+test('a way another device holds at renewal is not deleted when the meeting ends', async () => {
+  const router = new Router(['upnp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  const way = await map.open(50_000, seen)
+  expect(way).not.toBeNull()
+
+  router.ways.set(50_000, { internal: 9, nonce: 'another' })
+  router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+  expect(await map.renew(way!)).toBe(false)
+  await map.close(way!)
+  await map.close_all()
+  expect(ways(router)).toEqual([[50_000, 9]])
+  expect(router.asked.filter((ask) => ask.endsWith(' 0'))).toEqual([])
+})
+
+test('a renewal refused once leaves the live way to be renewed again', async () => {
+  const router = new Router(['upnp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  const way = await map.open(50_000, seen)
+  expect(way).not.toBeNull()
+
+  router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+  router.shift = 7
+  expect(await map.renew(way!)).toBe(false)
+  router.shift = 0
+  router.now_ms += 30_000
+  expect(await map.renew(way!)).toBe(true)
+  expect(ways(router)).toEqual([[50_000, 50_000]])
+  await map.close(way!)
+  expect(router.ways.size).toBe(0)
+})

@@ -106,6 +106,7 @@ export class PortMap {
   private discovery: Discovery = { phase: 'unknown', via: null }
   private answered_before = false
   private readonly open_ways = new Set<Way>()
+  private readonly unconfirmed = new WeakSet<Way>()
   private readonly renewing = new Map<Way, 'checking' | 'asked'>()
   private readonly asking = new Set<Way>()
   private readonly ids = new WeakMap<Way, number>()
@@ -357,7 +358,10 @@ export class PortMap {
     assert(this.renewing.has(way), 'a renewal belongs to one open way')
     way.renew_at_ms = this.deps.time.elapsed_ms() + renew_again_ms
     const route = await this.deps.route().catch(() => null)
-    if (route === null) return false
+    if (route === null) {
+      this.unconfirmed.add(way)
+      return false
+    }
     if (!same(route, way.via.route)) {
       await this.close(way)
       return false
@@ -369,13 +373,18 @@ export class PortMap {
     const got = await this.map(way.via, way.nonce, way.internal, way.port, life_s).catch(() => null)
     assert(this.renewing.get(way) === 'asked', 'the renewal owns its answer even after close')
     this.renewing.delete(way)
+    const confirmed =
+      got !== null && got !== 'refused' && got !== 'unclear' &&
+      got.port === way.port && got.lifetime_s > 0 &&
+      (got.address ?? way.address) === way.address
+    if (confirmed) this.unconfirmed.delete(way)
+    else this.unconfirmed.add(way)
     if (!this.open_ways.has(way)) {
-      if (this.owed.has(way)) this.owe(way)
+      if (this.owed.has(way)) await this.owe(way)
       return false
     }
     if (got === null || got === 'refused' || got === 'unclear') return false
-    if (got.port !== way.port || got.lifetime_s === 0) return false
-    if ((got.address ?? way.address) !== way.address) return false
+    if (!confirmed) return false
     const renew_ms = Math.max(1, Math.min(got.lifetime_s, life_s)) * 500
     way.renew_at_ms = this.deps.time.elapsed_ms() + renew_ms
     return true
@@ -392,7 +401,7 @@ export class PortMap {
     assert(!this.open_ways.has(way) && !this.asking.has(way), 'what is owed is no longer held')
     assert(!this.deps.ports || this.ids.has(way), 'closing keeps the same durable row')
     const owed: Owed = { phase: 'pending', since_ms: this.deps.time.elapsed_ms() }
-    if (check) owed.check = true
+    if (check || this.unconfirmed.has(way) || this.renewing.has(way)) owed.check = true
     this.owed.set(way, owed)
     this.keep((ports) => ports.port_touch(this.id(way), way.port, this.deps.time.now_ms()))
     const route = this.deps.route().catch(() => null)
