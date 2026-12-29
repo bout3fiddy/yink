@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { history_ms } from '../shared/line_history'
-import { private_file_read, text_write } from '../cli/context_files'
+import { folder_use, private_file_read, text_write } from '../cli/context_files'
 import type { LineEvent } from './direct'
 
 export const direct_log_name = 'direct_log.jsonl'
@@ -38,7 +38,8 @@ export function direct_log_keep(
 ) {
   assert(path.isAbsolute(directory), 'the log is kept in the data directory')
   assert(Number.isFinite(now_ms()), 'each record has its time')
-  const file = path.join(directory, direct_log_name)
+  const hold = <T>(use: (file: string) => T): T =>
+    folder_use([directory], (held) => use(path.join(held, direct_log_name)))
   let count = 0
   let next = -Infinity
   let said = false
@@ -54,9 +55,9 @@ export function direct_log_keep(
     const now = now_ms()
     if (now < next && count < 2 * direct_log_records_max) return
     try {
-      const records = records_read(file)
+      const records = hold(records_read)
       const current = retained(records, now)
-      if (current.length !== records.length) records_replace(file, current)
+      if (current.length !== records.length) hold((file) => records_replace(file, current))
       count = current.length
       assert(count < 2 * direct_log_records_max, 'rotation bounds the retained records')
       next = Infinity
@@ -74,7 +75,7 @@ export function direct_log_keep(
     assert(line.length <= record_chars_max, 'a record is one short line')
     assert(line.indexOf('\n') === line.length - 1, 'a record is one line')
     try {
-      log_append(file, line)
+      hold((file) => log_append(file, line))
       count += 1
       next = Math.min(next, record_time(line) + history_ms)
       if (count >= 2 * direct_log_records_max) prune()

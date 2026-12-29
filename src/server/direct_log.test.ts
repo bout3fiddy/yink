@@ -113,3 +113,15 @@ test('a link at the log name is not read or written through', () => {
   direct_log_keep(at, () => 0, () => undefined)
   expect(fs.readFileSync(linked, 'utf8')).toBe(kept)
 })
+
+test('a linked data folder is not read or written through', () => {
+  const root = directory()
+  const outside = directory()
+  const data = path.join(root, 'data')
+  const kept = `${JSON.stringify({ at: new Date(0).toISOString(), what: 'opened' })}\n`
+  const file = path.join(outside, direct_log_name)
+  fs.writeFileSync(file, kept, { mode: 0o600 })
+  fs.symlinkSync(outside, data, 'dir')
+  direct_log_keep(data, () => 0, () => undefined)
+  expect(fs.readFileSync(file, 'utf8')).toBe(kept)
+})
