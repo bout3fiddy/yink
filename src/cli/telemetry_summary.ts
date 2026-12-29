@@ -195,7 +195,7 @@ export function telemetry_read(directory: string, days: readonly string[]): Tele
   const records: TelemetryRecord[] = []
 
   try {
-    folder_use([directory], (held) => {
+    folder_use([path.dirname(directory), path.basename(directory)], (held) => {
       for (const day of days) {
         const text = file_text_read(
           path.join(held, telemetry_file(day)),

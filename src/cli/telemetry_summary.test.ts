@@ -130,3 +130,26 @@ test('a day file reached by a link or a second name is not read', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a telemetry folder under a linked data folder is not read', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taps-linked-'))
+  try {
+    const outside = path.join(root, 'outside')
+    const data = path.join(root, 'data')
+    const plain = path.join(root, 'plain')
+    for (const base of [outside, plain]) {
+      fs.mkdirSync(path.join(base, 'telemetry'), { recursive: true })
+    }
+    const day = telemetry_day(noon)
+    const line = `${JSON.stringify(tap(noon, 'Send'))}\n`
+    fs.writeFileSync(path.join(outside, 'telemetry', telemetry_file(day)), line)
+    fs.writeFileSync(path.join(plain, 'telemetry', telemetry_file(day)), line)
+    fs.symlinkSync(outside, data)
+
+    expect(telemetry_read(path.join(plain, 'telemetry'), [day]).map((one) => one.name))
+      .toEqual(['Send'])
+    expect(telemetry_read(path.join(data, 'telemetry'), [day])).toEqual([])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
