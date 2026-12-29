@@ -288,7 +288,7 @@ type VoiceMigration = {
   line: string
   charged: number
   target: string
-  shown: string
+  file: string
 }
 
 async function migrate_import(
@@ -299,35 +299,49 @@ async function migrate_import(
 ): Promise<{ imported: VoiceMigration[]; damaged: boolean }> {
   const imported: VoiceMigration[] = []
   let damaged = false
-  for (const row of rows) {
-    const day = String(row.day)
-    const file = String(row.file)
-    const sha256 = String(row.sha256)
-    const bytes = Number(row.bytes)
-    if (!blob_sha_pattern.test(sha256) || !file || path.basename(file) !== file ||
-        !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > voice_day_bytes_max) {
-      damaged = true
-      continue
+  let held_day: string | null = null
+  let day_guard: HeldFolder | null = null
+  try {
+    for (const row of rows) {
+      const day = String(row.day)
+      const file = String(row.file)
+      const sha256 = String(row.sha256)
+      const bytes = Number(row.bytes)
+      if (!day_pattern.test(day) || !blob_sha_pattern.test(sha256) || !file ||
+          path.basename(file) !== file || !Number.isSafeInteger(bytes) || bytes <= 0 ||
+          bytes > voice_day_bytes_max) {
+        damaged = true
+        continue
+      }
+      if (held_day !== day) {
+        day_guard?.close()
+        held_day = day
+        day_guard = await folder_hold(path.join(directory, day), false).catch(() => null)
+      }
+      const target = path.join(blobs_dir, sha256)
+      const shown = day_guard === null ? null : path.join(day_guard.held, file)
+      const sources = shown === null
+        ? [path.join(directory, blob_directory, sha256)]
+        : [path.join(directory, blob_directory, sha256), shown]
+      const source = sources.find((candidate) =>
+        voice_file_complete(candidate, sha256, bytes))
+      if (source === undefined) {
+        damaged = true
+        continue
+      }
+      blob_hold(target)
+      held.push(target)
+      await blob_link_once_async(source, target)
+      if (!voice_file_complete(target, sha256, bytes)) {
+        damaged = true
+        continue
+      }
+      imported.push({
+        day, line: String(row.line), charged: Number(row.charged), target, file,
+      })
     }
-    const target = path.join(blobs_dir, sha256)
-    const shown = path.join(directory, day, file)
-    const old_blob = path.join(directory, blob_directory, sha256)
-    const source = [old_blob, shown].find((candidate) =>
-      voice_file_complete(candidate, sha256, bytes))
-    if (source === undefined) {
-      damaged = true
-      continue
-    }
-    blob_hold(target)
-    held.push(target)
-    await blob_link_once_async(source, target)
-    if (!voice_file_complete(target, sha256, bytes)) {
-      damaged = true
-      continue
-    }
-    imported.push({
-      day, line: String(row.line), charged: Number(row.charged), target, shown,
-    })
+  } finally {
+    day_guard?.close()
   }
   return { imported, damaged }
 }
@@ -349,6 +363,9 @@ async function migrate_standalone(
     old.close()
   }
   await blob_files.mkdir_async(blobs_dir, true)
+  if (blob_files.lstat_sync(blobs_dir)?.is_dir !== true) {
+    throw new Error('Unsafe blobs directory.')
+  }
   const held: string[] = []
   let imported: VoiceMigration[]
   let damaged: boolean
@@ -364,8 +381,15 @@ async function migrate_standalone(
     for (const target of held) blob_release(target)
   }
   for (const item of imported) {
-    if (blob_files.lstat_sync(item.shown)?.is_file) {
-      await blob_hardlink_async(item.target, item.shown)
+    const guard = await folder_hold(path.join(directory, item.day), false).catch(() => null)
+    if (guard === null) continue
+    try {
+      const shown = path.join(guard.held, item.file)
+      if (blob_files.lstat_sync(shown)?.is_file) {
+        await blob_hardlink_async(item.target, shown)
+      }
+    } finally {
+      guard.close()
     }
   }
   if (!damaged) {

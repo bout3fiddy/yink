@@ -679,3 +679,42 @@ test('voice notes stay out of linked files and day folders', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a standalone migration keeps its mirror out of a linked day folder', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-migrate-links-')))
+  const directory = path.join(root, 'telemetry', 'voice')
+  const old_ms = now - 2 * day_ms
+  const old = {
+    ...note(createHash('sha256').update(new Uint8Array(64).fill(7)).digest('hex')),
+    at_ms: old_ms,
+  }
+  try {
+    const standalone = new VoiceKeep({ directory, now_ms: () => old_ms, log: () => undefined })
+    expect(standalone.keep(old)).toBe(true)
+    await standalone.settled()
+    const day = path.join(directory, telemetry_day(old_ms))
+    const entry = JSON.parse(fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8')) as {
+      file: string
+    }
+    const outside = path.join(root, 'outside')
+    fs.mkdirSync(outside)
+    const victim = path.join(outside, entry.file)
+    fs.writeFileSync(victim, 'kept outside')
+    fs.renameSync(day, path.join(root, 'saved'))
+    fs.symlinkSync(outside, day)
+
+    const host = new VoiceKeep({
+      directory,
+      blob_root: root,
+      now_ms: () => now,
+      log: () => undefined,
+    })
+    const next_sha = createHash('sha256').update(new Uint8Array(64).fill(8)).digest('hex')
+    expect(host.keep({ ...note(next_sha), at_ms: now })).toBe(true)
+    await host.settled()
+    expect(fs.readFileSync(victim, 'utf8')).toBe('kept outside')
+    expect(fs.readdirSync(outside)).toEqual([entry.file])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
