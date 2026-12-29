@@ -23,11 +23,12 @@ import {
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request, request_sent, type ApiAnswer } from './board_client'
 import { native_picture, refusal } from './native_commands'
-import type { Options } from './commands'
+import { unconfirmed, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_headers } from './whiteboard_scope'
 
 const picture_help = 'yink whiteboard-picture --help'
+const check = 'yink whiteboard-scene --binding <file> --json'
 
 // A video goes to the canvas as a picture does, and plays there when touched.
 export async function native_picture_or_video(port: number, binding: Binding, options: Options) {
@@ -83,24 +84,28 @@ async function native_video(
   const query = board_query(binding.session)
   const sent = await video_send(port, binding, file, type, bytes)
 
-  if (sent.kind !== 'answer' || sent.status !== 200) return refusal(sent, picture_help)
+  if (sent.kind !== 'answer' || sent.status >= 500) return unconfirmed(check)
+
+  if (sent.status !== 200) return refusal(sent, picture_help)
 
   const video = sent.body.video
 
   if (!video_kept_valid(video) || video.bytes !== bytes || video.type !== type) {
-    return unexpected()
+    return unconfirmed(check)
   }
 
   const route = `${whiteboard_path}${canvas_video_route}?${query}`
   const body = JSON.stringify({ video })
   const answer = await api_request(port, route, body, binding_headers(binding))
 
-  if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer, picture_help)
+  if (answer.kind !== 'answer' || answer.status >= 500) return unconfirmed(check)
+
+  if (answer.status !== 200) return refusal(answer, picture_help)
 
   const { session, sha256, asset_id, width, height } = answer.body
   const sized = [width, height].every((side) => Number.isInteger(side) && Number(side) >= 1)
 
-  if (session !== binding.session || sha256 !== video.sha256 || !sized) return unexpected()
+  if (session !== binding.session || sha256 !== video.sha256 || !sized) return unconfirmed(check)
 
   assert(asset_id === `asset:${video.sha256}`, 'a shown video is named by its hash')
   const shape = video_shape(String(asset_id), Number(width), Number(height))
@@ -180,24 +185,18 @@ function usage(message: string): Outcome {
   return failure('usage_error', message, { action: 'fix_usage', command: picture_help })
 }
 
-function unexpected(): Outcome {
-  return failure('invalid_response', 'Unexpected response from the board.', {
-    action: 'ask_human',
-    message: 'Update the board and the CLI together.',
-  })
-}
-
 async function native_pdf(port: number, binding: Binding, file: string, page: string) {
   const stat = fs.statSync(file, { throwIfNoEntry: false })
   if (!stat?.isFile() || !stat.size) return usage('Choose a PDF file.')
   const bytes = stat.size
   if (bytes > video_bytes_max) return usage(`Keep the PDF to ${video_bytes_max} bytes.`)
   const sent = await video_send(port, binding, file, pdf_type, bytes)
-  if (sent.kind !== 'answer' || sent.status !== 200) return refusal(sent, picture_help)
+  if (sent.kind !== 'answer' || sent.status >= 500) return unconfirmed(check)
+  if (sent.status !== 200) return refusal(sent, picture_help)
   const pdf = sent.body.pdf as { sha256?: string; bytes?: number; type?: string } | null
   const hash = pdf?.sha256
   if (!hash || !video_hash_pattern.test(hash) || sent.body.session !== binding.session ||
-      pdf?.bytes !== bytes || pdf.type !== pdf_type) return unexpected()
+      pdf?.bytes !== bytes || pdf.type !== pdf_type) return unconfirmed(check)
   const filename = artifact_name(file, hash, 'pdf')
   const shape = {
     id: 'shape:new-pdf', type: 'geo', parentId: page, x: 0, y: 0,

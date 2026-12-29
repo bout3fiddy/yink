@@ -30,6 +30,7 @@ import {
   output_directory,
   output_directory_root,
   output_native_folders,
+  unconfirmed,
   type Options,
 } from './commands'
 import { file_text_read, folder_make, folder_use, text_write } from './context_files'
@@ -40,6 +41,7 @@ import { binding_headers } from './whiteboard_scope'
 const scene_help = 'yink whiteboard-scene --help'
 const edit_help = 'yink whiteboard-edit --help'
 const picture_help = 'yink whiteboard-picture --help'
+const scene_check = 'yink whiteboard-scene --binding <file> --json'
 
 export type SceneRead = {
   session: string
@@ -160,8 +162,10 @@ export async function native_edit(port: number, binding: Binding, options: Optio
   const body = JSON.stringify({ ...fields, request_id, ...(dry && { dry_run: true }) })
   const route = `${whiteboard_path}${native_route_edit}?${board_query(binding.session)}`
   const answer = await api_request(port, route, body, binding_headers(binding))
-
-  if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer, edit_help)
+  if (answer.kind !== 'answer' || answer.status >= 500) {
+    return dry ? refusal(answer, edit_help) : unconfirmed(scene_check)
+  }
+  if (answer.status !== 200) return refusal(answer, edit_help)
 
   const { session, result, sequence, minted, hashes, base_sequence } = answer.body
 
@@ -172,9 +176,9 @@ export async function native_edit(port: number, binding: Binding, options: Optio
     (result === 'written' && dry) ||
     !next_valid(hashes, base_sequence)
   ) {
+    if (!dry) return unconfirmed(scene_check)
     return failure('invalid_response', 'Unexpected response from the board.', {
-      action: 'ask_human',
-      message: 'Update the board and the CLI together.',
+      action: 'ask_human', message: 'Update the board and the CLI together.',
     })
   }
 
@@ -225,17 +229,15 @@ export async function native_picture(port: number, binding: Binding, options: Op
   const body = JSON.stringify(page === null ? { png } : { png, page })
   const route = `${whiteboard_path}${picture_route}?${board_query(binding.session)}`
   const answer = await api_request(port, route, body, binding_headers(binding))
+  if (answer.kind !== 'answer' || answer.status >= 500) return unconfirmed(scene_check)
 
-  if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer, picture_help)
+  if (answer.status !== 200) return refusal(answer, picture_help)
 
   const { session, hash, asset_id, width, height, bytes } = answer.body
   const sized = [width, height].every((side) => Number.isInteger(side) && Number(side) >= 1)
 
   if (session !== binding.session || picture_hash_of(asset_id) !== hash || !sized) {
-    return failure('invalid_response', 'Unexpected response from the board.', {
-      action: 'ask_human',
-      message: 'Update the board and the CLI together.',
-    })
+    return unconfirmed(scene_check)
   }
 
   const shape = picture_shape(String(asset_id), Number(width), Number(height), page ?? 'page:page')

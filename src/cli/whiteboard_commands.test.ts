@@ -320,3 +320,57 @@ test('a lost takeover reply says the takeover may already be saved', async () =>
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('a picture kept before its reply is lost says the save may be on the board', async () => {
+  const base = temp_dir('picture-lost-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  const file = path.join(base, 'dot.png')
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQ' +
+    'DwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  fs.writeFileSync(file, Buffer.from(png, 'base64'))
+  const hash = 'a'.repeat(64)
+  let mode: 'cut' | 'gone' | 'whole' = 'cut'
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    req.resume()
+    req.on('end', () => {
+      if (mode === 'gone') return res.destroy()
+      res.writeHead(200, { 'content-type': 'application/json' })
+      if (mode === 'cut') return res.end('{"session":')
+      res.end(JSON.stringify({
+        session, hash, asset_id: `asset:${hash}`, width: 1, height: 1, bytes: 68,
+      }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    for (const lost of ['cut', 'gone'] as const) {
+      mode = lost
+      const outcome = await whiteboard('whiteboard-picture', opts({ binding, file }))
+      expect(outcome).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+      expect(JSON.stringify(outcome)).toMatch(/check.*before/i)
+    }
+    mode = 'whole'
+    const outcome = await whiteboard('whiteboard-picture', opts({ binding, file }))
+    expect(outcome).toMatchObject({ kind: 'success', code: 'picture_kept' })
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
