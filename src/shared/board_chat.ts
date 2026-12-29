@@ -150,7 +150,7 @@ export type AskedItem = {
   // What the agent asked the person before it goes on, while the request is open.
   readonly question?: Question
 
-  // Asked by an agent of another board of the project: that board's name. The question is
+  // Asked by an agent of another board: that board's name. The question is
   // then shown in the conversation of the agent asked.
   readonly from?: string
 

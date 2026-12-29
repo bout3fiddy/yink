@@ -113,7 +113,7 @@ export type Answer = {
 
 // One agent asking another, in the asker's conversation: who asked whom, the words, and the
 // answer once it came, with when each was said. It is never news: the asker's own answer is.
-// An asker with no conversation on this board is visiting: one of another board of the project,
+// An asker with no conversation on this board is visiting: one of another board,
 // which `from` names, or one that came only to ask and has left. Its question is then in the
 // conversation of the agent asked, and begins no chat of its own.
 export type Asked = {

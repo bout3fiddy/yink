@@ -44,7 +44,11 @@ const commands = [
   ['show lines of text', 'show'],
   ['share PDF, PNG, MP4 or MOV for download (add returned shape via edit)', 'picture'],
   ['say something unasked', 'say'],
-  ['ask another agent of the board', 'ask'],
+  [
+    'ask or discuss with another agent (on any other board, in any project: add --board <id>; ' +
+      'yink project-list gives boards, yink whiteboard-members --session <id> their agents)',
+    'ask',
+  ],
 ] as const
 
 // The capabilities an agent needs at hand, as the directives say them.

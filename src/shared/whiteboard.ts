@@ -183,7 +183,7 @@ export const workflow_mark_valid = (value: unknown): value is WorkflowMark => {
   )
 }
 
-// `board` is the asker's board when that is another board of the same project: the request
+// `board` is the asker's board when that is another board: the request
 // waits on the board of the agent asked, and `by` is a member of `board`, not of this one.
 export type Asked = {
   readonly by: BoardMember

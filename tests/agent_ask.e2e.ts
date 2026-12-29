@@ -185,7 +185,7 @@ test('a long address in a question or an answer stays inside the line', async ({
   })
 })
 
-test('an agent of another board of the project is asked there, and nowhere else', async ({
+test('an agent of another board is asked there, from any project or none', async ({
   browser,
 }, info) => {
   await board_pad(browser, async ({ root, cli, session, ipad, file, origin }) => {
@@ -203,16 +203,16 @@ test('an agent of another board of the project is asked there, and nowhere else'
     const alone = ['whiteboard-join', '--session', loose, '--label', 'Loner', '--out', loner]
     expect(cli(...alone).code).toBe('joined')
 
-    // Named by its board, by name: a board in no project reaches nobody.
+    // Named by its board, by name or id, from its own project and from a board in none.
     const question = 'Which gap did the phone layout settle on?'
     const key = '018f1f2e-7b3c-7a11-8a22-0123456789ac'
     const words = ['--message', question, '--idempotency-key', key]
-    const ask = (binding: string, board: string) =>
-      cli('whiteboard-ask', '--binding', binding, '--to', 'Sorrel', '--board', board, ...words)
+    const ask = (binding: string, board: string, to = 'Sorrel') =>
+      cli('whiteboard-ask', '--binding', binding, '--to', to, '--board', board, ...words)
     const asked = ask(file, 'Board UX')
     expect(asked).toMatchObject({ code: 'asked_waiting' })
-    const refused = ask(loner, other)
-    expect(refused).toMatchObject({ code: 'unknown_board' })
+    expect(ask(file, loose, 'Loner')).toMatchObject({ code: 'asked_waiting' })
+    expect(ask(loner, 'Nowhere')).toMatchObject({ code: 'unknown_board' })
 
     // Handed to Sorrel, naming who asked and from which board; answered with its own binding.
     const polled = cli('whiteboard-poll', '--binding', sorrel, '--protocol', '4')

@@ -2221,8 +2221,8 @@ function stopped_valid(e: BoardEvent): boolean {
   )
 }
 
-// One agent's request of another: two agents of the board, or one of another board of its
-// project, in words alone, within the hops.
+// One agent's request of another: two agents of the board, or one of another
+// board, in words alone, within the hops.
 function asked_valid(asked: Asked, event: BoardEvent): boolean {
   const board = asked.board
   return (

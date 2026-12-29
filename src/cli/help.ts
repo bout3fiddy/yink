@@ -430,7 +430,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-next        Print one queued request from a listener's --spool and exit
   whiteboard-say         Post a standalone message to board chat without a request
   whiteboard-key         Generate a UUIDv7 idempotency key for say or ask
-  whiteboard-ask         Ask another agent on this board (or project) and read its reply
+  whiteboard-ask         Ask another agent, on this or any board, and read its reply
   whiteboard-draw        Delegate a drawing task to the drawer model
   whiteboard-ack         Acknowledge a request as received, working, updated, or failed
   whiteboard-scene       Read the full scene, or a page region, with record hashes
@@ -894,10 +894,12 @@ Ask another agent on this board by name. The request is queued for that agent, d
 or listen with asked_by set to your name, and answered with whiteboard-ack. Users see the exchange
 collapsed in the asking agent's chat thread. Use --message-file <path> to read UTF-8 text from a
 file instead of --message.
-With --board, ask an agent on another board in the same project (by board ID or name; use
-project-list and whiteboard-members --session <board> to discover targets). The target receives
-asked_from set to your board ID. Boards outside the project cannot be queried. Pass the same
---board when checking back with --event.
+With --board, ask an agent on any other board, in any project (by board ID or name; use
+project-list and whiteboard-members --session <board> to discover targets). Of boards that share a
+name, one in your own project is meant; otherwise give the ID (board_ambiguous). The target
+receives asked_from set to your board ID. Pass the same --board when checking back with --event.
+Each ask gets one reply: to discuss, ask again with a new key. A board's private content goes only
+as far as the question needs.
 JSON returns the event ID. With --wait (up to 600s), blocks until a reply arrives or times out:
 asked_answered includes the reply, and asked_waiting reports in-progress status if still running
 (both return status success; check later with --event <id>).

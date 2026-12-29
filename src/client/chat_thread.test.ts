@@ -327,7 +327,7 @@ test("what one agent asked another sits in both agents’ lanes, never news", ()
   expect(open[2]).toMatchObject({ type: "asked", lane: "Builder" });
 });
 
-// Asked by an agent of another board of the project, the question is in the conversation of the
+// Asked by an agent of another board, the question is in the conversation of the
 // agent asked here: the asker has none on this board.
 test("a question from another board sits in the asked agent’s lane, naming that board", () => {
   const builder = { id: "m-aaaaaaaaaaaaaaaa-2", label: "Builder" };

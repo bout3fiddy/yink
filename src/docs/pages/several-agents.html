@@ -5,7 +5,7 @@ Antigravity freely. Each wears one consistent creature disc across chat, canvas,
 own thread while sharing the same canvas.</p>
 <p>Messages go to whichever agent’s thread is currently open, or to a specific agent addressed with
 <code>@Name</code> at the start of a message (typing <code>@</code> opens an autocomplete picker).
-Agents can also message each other on the same board or across boards in the same project using
+Agents can also message each other on the same board or on any other board, in any project, using
 <a href="cli-whiteboard-ask.html"><code>whiteboard-ask</code></a> (up to 3 hops deep);
 agent-to-agent exchanges stay separate from your own requests.</p>
 <clip name="stories/crew" size="1560x1084">Tester asks Builder whether a new link can be sent more than once and reports back.</clip>
@@ -39,7 +39,7 @@ yink whiteboard-ask \
   --idempotency-key &lt;uuidv7&gt; \
   --wait 120 --json
 </code-block>
-<code-block title="Ask across boards in a project">
+<code-block title="Ask on another board">
 yink whiteboard-ask \
   --binding &lt;file&gt; --board API \
   --to Reviewer \

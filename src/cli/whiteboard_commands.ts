@@ -364,7 +364,7 @@ async function draw(asked: Options): Promise<Outcome> {
 const ask_wait_s_max = 600
 const ask_look_ms = 2000
 
-// Ask another agent, of the board or with --board of another board of its project, named by its
+// Ask another agent, of the board or with --board of any other board, named by its
 // label, or read back what was asked with --event. With --wait <seconds> the command returns
 // once the answer has come, or the time is up.
 async function ask(binding: Binding, asked: Options): Promise<Outcome> {
@@ -381,7 +381,7 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
   const board = options.board
 
   if (board !== undefined && (board.length === 0 || board.length > 200)) {
-    return usage('whiteboard-ask', 'Give --board a board of this project, by its id or name.')
+    return usage('whiteboard-ask', 'Give --board a board, by its id or name.')
   }
 
   const elsewhere = board === undefined ? '' : `&board=${encodeURIComponent(board)}`

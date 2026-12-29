@@ -1171,7 +1171,7 @@ export function request_sender(request: HostRequest, person: string | null): str
     return request.agent_sent === true ? 'An agent' : (person ?? 'The person')
   }
   if (request.asked_from === undefined) return `${request.asked_by}, an agent,`
-  return `${request.asked_by}, an agent of board ${request.asked_from} in this project,`
+  return `${request.asked_by}, an agent of board ${request.asked_from},`
 }
 
 function viewing_sentence(request: HostRequest, person: string | null): string | null {

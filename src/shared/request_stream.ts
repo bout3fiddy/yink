@@ -81,8 +81,8 @@ export function request_frame(
     selection: event.selection,
     selected_shapes: event.selected_shapes,
 
-    // Asked by another agent, by its name: the answer goes back to it. One of another board of
-    // the project names that board, so it can be asked back there.
+    // Asked by another agent, by its name: the answer goes back to it. One of another
+    // board names that board, so it can be asked back there.
     asked_by: event.asked?.by.label,
     asked_from: event.asked?.board,
     thinking,
@@ -228,7 +228,7 @@ export const guest_valid = (name: unknown) =>
   name === undefined || person_name_clean(name) === name
 
 // Who asked, as a request says it: none, or another agent by its name, with its board when that
-// is another board of the project, named by its id.
+// is another board, named by its id.
 export function asker_valid(by: unknown, from: unknown): boolean {
   if (by === undefined) return from === undefined
 

@@ -977,7 +977,7 @@ export class Board {
   }
 
   // One agent asks another, in words alone: the request waits for that agent, as the person's do.
-  // An agent of another board of the project comes with that board, and how far the requests
+  // An agent of another board comes with that board, and how far the requests
   // it holds there have come. `waited_on` says the agent asked is waiting on the asker.
   ask(
     by: BoardMember,

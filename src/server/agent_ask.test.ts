@@ -287,7 +287,41 @@ function project_made(registry: BoardRegistry, name: string) {
   return made.project.id
 }
 
-test('across boards: only in the project, waiting on the board of the agent asked', async () => {
+test('any board is asked, in any project or none, by its id or its name', async () => {
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  const work = project_made(registry, 'Work')
+  const rowing = project_made(registry, 'Rowing')
+  const mechanics = board_with_agent(registry, 'Mechanics', work, 'Sprocket')
+  const oars = board_with_agent(registry, 'Erg', rowing, 'Oar')
+  const loose = board_with_agent(registry, 'Loose', null, 'Loner')
+  const near = board_with_agent(registry, 'Branding', work, 'Brand')
+  board_with_agent(registry, 'Branding', rowing, 'Brand')
+  let asked = 0
+  const ask = (from: typeof mechanics, to: string, board: string) => {
+    asked += 1
+    const words = { key: request_id(asked), to, message: `Question ${asked}`, board }
+    return from.as(`ask?session=${from.session}`, words)
+  }
+
+  for (const named of [oars.session, 'Erg']) {
+    expect(await ask(mechanics, 'Oar', named)).toMatchObject({
+      status: 200,
+      body: { session: mechanics.session, board: oars.session, to: 'Oar', state: 'queued' },
+    })
+  }
+
+  expect((await ask(loose, 'Oar', oars.session)).body.board).toBe(oars.session)
+  expect((await ask(mechanics, 'Loner', 'Loose')).body.board).toBe(loose.session)
+  expect((await ask(mechanics, 'Oar', 'Nowhere')).body.code).toBe('unknown_board')
+  expect((await ask(mechanics, 'Oar', '00000000000000ff')).body.code).toBe('unknown_board')
+
+  // Of boards that share a name, the one of the asker's project; else the id has to say which.
+  expect((await ask(mechanics, 'Brand', 'Branding')).body.board).toBe(near.session)
+  expect((await ask(loose, 'Brand', 'Branding')).body.code).toBe('board_ambiguous')
+  registry.close()
+})
+
+test('across boards, a question waits on the board of the agent asked', async () => {
   const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
   const work = project_made(registry, 'Work')
   const rowing = project_made(registry, 'Rowing')
@@ -296,7 +330,6 @@ test('across boards: only in the project, waiting on the board of the agent aske
   const mechanics = board('Mechanics', work, 'Sprocket')
   const ux = board('Board UX', work, 'Sorrel')
   const oars = board('Erg', rowing, 'Oar')
-  const loose = board('Loose', null, 'Loner')
   const protocol = whiteboard_protocol
   const ask = (from: typeof mechanics, to: string, n: number, there?: string) =>
     from.as(`ask?session=${from.session}`, {
@@ -306,10 +339,6 @@ test('across boards: only in the project, waiting on the board of the agent aske
       ...(there !== undefined && { board: there }),
     })
 
-  // Outside the project, and from a board in none, there is nobody to ask.
-  expect((await ask(mechanics, 'Oar', 1, oars.session)).body.code).toBe('unknown_board')
-  expect((await ask(mechanics, 'Oar', 1, 'Erg')).body.code).toBe('unknown_board')
-  expect((await ask(loose, 'Sorrel', 1, ux.session)).body.code).toBe('unknown_board')
   expect((await ask(mechanics, 'Sprocket', 1, 'Board UX')).body.code).toBe('unknown_agent')
   expect((await ask(mechanics, 'Sorrel', 1)).body.code).toBe('unknown_agent')
 
@@ -343,7 +372,7 @@ test('across boards: only in the project, waiting on the board of the agent aske
   })
   expect((await read(mechanics)).status).toBe(404)
   expect((await read(ux)).status).toBe(404)
-  expect((await read(oars, ux.session)).body.code).toBe('unknown_board')
+  expect((await read(oars, ux.session)).body.code).toBe('unknown_event')
   registry.close()
 })
 

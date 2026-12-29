@@ -1443,35 +1443,34 @@ function ask_hosted(scoped: ScopedRequest, member: BoardMember) {
   return ask_route(request, registry, session, member)
 }
 
-// The board an agent asks on: its own, or another board of the same project, named by its id or
-// by its name. A project is the reach of its agents: a board in none reaches no other.
+// The board an agent asks on: its own, or any other board, named by its id or by its name. Of
+// boards that share a name, one of the asker's own project is meant; else its id must say which.
 function board_asked(registry: BoardRegistry, session: string, named: unknown): string | Response {
   if (named === undefined || named === session) return session
 
   if (typeof named !== 'string' || named.length === 0 || named.length > 200) return invalid()
 
+  if (registry.find(named) !== null) return named
+
+  const alike = registry.list().filter((board) => board.name === named)
   const project = project_of(registry.projects(), session)
-
-  if (project === null) {
-    return json_error(404, 'unknown_board', 'This board is in no project: ask an agent of it.')
-  }
-
-  const found = project.boards.filter((id) => id === named || registry.find(id)?.name === named)
+  const near = alike.filter((board) => project?.boards.includes(board.id))
+  const found = near.length > 0 ? near : alike
 
   if (found.length > 1) {
-    return json_error(409, 'board_ambiguous', 'Boards of the project share that name: give its id.')
+    return json_error(409, 'board_ambiguous', 'Several boards share that name: give its id.')
   }
 
   if (found.length === 0) {
-    return json_error(404, 'unknown_board', `Name a board of the project ${project.name}.`)
+    return json_error(404, 'unknown_board', 'No such board: yink project-list names them.')
   }
 
-  const board = found[0]!
-  assert(project.boards.includes(board), 'an agent reaches only its own project')
+  const board = found[0]!.id
+  assert(registry.find(board) !== null, 'an agent reaches only a listed board')
   return board
 }
 
-// One agent asks another agent, of the same board or of another board of the same project,
+// One agent asks another agent, of the same board or of any other board,
 // named by its label. The request waits on that agent's board for that agent alone, as the
 // person's requests do, and stays out of the person's chat.
 async function ask_route(
