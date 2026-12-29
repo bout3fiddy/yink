@@ -53,6 +53,21 @@ const programs_here = () => ({
   agy: program_which('agy') !== null,
 })
 
+// The folder agents check models in, as the agents file reads it back: ~ stands for home,
+// a relative path for the folder yink runs in, and home's own boundary decides the ~.
+function folder_shown(given: string): string {
+  const home = os.homedir()
+  const folder = path.resolve(
+    given === '~' || given.startsWith('~/') ? path.join(home, given.slice(1)) : given,
+  )
+
+  if (folder === home || folder.startsWith(`${home}${path.sep}`)) {
+    return `~${folder.slice(home.length)}`
+  }
+
+  return folder
+}
+
 export async function install_main(args: string[]): Promise<number> {
   let values
 
@@ -88,8 +103,7 @@ export async function install_main(args: string[]): Promise<number> {
     return 2
   }
 
-  const folder = values.folder ?? os.homedir()
-  const shown = folder.startsWith(os.homedir()) ? `~${folder.slice(os.homedir().length)}` : folder
+  const shown = folder_shown(values.folder ?? '~')
   const file = agents_config_path()
 
   const setup = fs.existsSync(file) ? 'existing' : 'first_run'

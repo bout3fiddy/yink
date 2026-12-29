@@ -114,3 +114,37 @@ test('install finds uv in the home local bin off PATH', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an install folder is written so the agents file still reads back', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-folder-')))
+  const home = path.join(root, 'agent-home')
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 })
+  const saved = { HOME: process.env.HOME }
+  process.env.HOME = home
+
+  try {
+    // A sibling of home shares its whole beginning, and . is the folder yink runs in.
+    for (const folder of [path.join(root, 'agent-home2'), '.']) {
+      const agents_read = (await import('../server/agents_config')).agents_read
+      const seen: { read: ReturnType<typeof agents_read> } = { read: { error: 'unread' } }
+      const out = await with_install_home(null, async () => {
+        const code = await install_main(['--permissions', 'ask', '--folder', folder])
+        seen.read = agents_read(agents_config_path())
+        return code
+      })
+      expect(out.code).toBe(1)
+      expect(Array.isArray(seen.read)).toBe(true)
+
+      if (Array.isArray(seen.read)) {
+        expect(seen.read.length).toBeGreaterThan(0)
+        expect(
+          seen.read.every((agent) => agent.folder.startsWith('~') || path.isAbsolute(agent.folder)),
+        ).toBe(true)
+      }
+    }
+  } finally {
+    if (saved.HOME === undefined) delete process.env.HOME
+    else process.env.HOME = saved.HOME
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
