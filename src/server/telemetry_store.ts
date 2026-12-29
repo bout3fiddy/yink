@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import type { TelemetryRecord } from '../shared/telemetry'
+import { folder_held } from '../cli/context_files'
 
 export const telemetry_records_per_minute_max = 600
 export const telemetry_queued_bytes_max = 1024 * 1024
@@ -130,24 +131,58 @@ export class TelemetryStore {
     if (day !== this.day) {
       await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 })
       this.day = day
-      this.day_bytes = await file_size(path.join(directory, telemetry_file(day)))
+      this.day_bytes = 0
       await telemetry_prune(directory, day, this.deps.log)
     }
 
-    if (this.day_bytes >= telemetry_day_bytes_max) return
+    if (this.day_bytes < telemetry_day_bytes_max) await this.record(day, text, bytes)
+  }
 
-    const file = path.join(directory, telemetry_file(day))
-    const full = this.day_bytes + bytes > telemetry_day_bytes_max
-    const said = full ? `${JSON.stringify({ t: this.deps.now_ms(), ev: 'full' })}\n` : text
-    await fs.promises.appendFile(file, said, { mode: 0o600 })
-    this.day_bytes = full ? telemetry_day_bytes_max : this.day_bytes + bytes
+  private async record(day: string, text: string, bytes: number): Promise<void> {
+    const directory = this.deps.directory
+    const folder = await day_open(directory, day_folder_flags)
+    try {
+      const held = folder_held(folder.fd, directory)
+      const handle = await day_open(path.join(held, telemetry_file(day)), day_append_flags)
+      try {
+        const standing = await handle.stat()
+        if (!standing.isFile() || standing.nlink !== 1) {
+          throw new Error('the day file is not an ordinary file')
+        }
+        this.day_bytes = Math.min(standing.size, telemetry_day_bytes_max)
+        if (this.day_bytes < telemetry_day_bytes_max) {
+          const full = this.day_bytes + bytes > telemetry_day_bytes_max
+          await handle.writeFile(full
+            ? `${JSON.stringify({ t: this.deps.now_ms(), ev: 'full' })}\n`
+            : text)
+          this.day_bytes = full ? telemetry_day_bytes_max : this.day_bytes + bytes
+        }
+      } finally {
+        await handle.close()
+      }
+    } finally {
+      await folder.close()
+    }
     assert(this.day_bytes <= telemetry_day_bytes_max, 'a day is bounded')
   }
 }
 
-// A file not there yet is empty.
+const day_open = (file: string, flags: number) => fs.promises.open(file, flags, 0o600)
+
+// A link in the folder's own place is refused by this open itself, not by a look before it.
+const day_folder_flags =
+  fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW |
+  (fs.constants.O_NONBLOCK ?? 0)
+
+const day_append_flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT |
+  fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0)
+
+// The day file as it stands; anything else counts as absent.
 const file_size = (file: string): Promise<number> =>
-  fs.promises.stat(file).then((stat) => stat.size, () => 0)
+  fs.promises.lstat(file).then(
+    (stat) => stat.isFile() && stat.nlink === 1 ? stat.size : 0,
+    () => 0,
+  )
 
 // Days past those kept go, and then the oldest days until what is kept is within its bytes.
 // Today's file is never removed here: its own cap bounds it.

@@ -264,3 +264,61 @@ test('connection reports share the budget and strip unknown fields', async () =>
   expect(store.reserve_history(telemetry_records_per_minute_max - 18)).toBe(true)
   expect((await route([failed])).status).toBe(429)
 })
+
+test('a linked day file is refused, an ordinary one is written and counted whole', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taps-link-'))
+  try {
+    const directory = path.join(root, 'telemetry')
+    const outside = path.join(root, 'outside.txt')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(outside, 'outside\n')
+    const day_file = path.join(directory, telemetry_file(telemetry_day(noon)))
+    fs.symlinkSync(outside, day_file)
+    const { store, logged } = store_at(directory, { now: noon })
+
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    expect(fs.readFileSync(outside, 'utf8')).toBe('outside\n')
+    expect(fs.existsSync(day_file)).toBe(true)
+
+    fs.unlinkSync(day_file)
+    const own = path.join(root, 'own.txt')
+    fs.writeFileSync(own, '')
+    fs.linkSync(own, day_file)
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    expect(fs.readFileSync(own, 'utf8')).toBe('')
+    expect(fs.readFileSync(outside, 'utf8')).toBe('outside\n')
+
+    fs.unlinkSync(day_file)
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    expect(fs.lstatSync(day_file).isFile()).toBe(true)
+    expect(fs.statSync(day_file).nlink).toBe(1)
+    expect(fs.readFileSync(day_file, 'utf8')).toContain('"ev":"tap"')
+
+    fs.rmSync(directory, { recursive: true })
+    const elsewhere = path.join(root, 'elsewhere')
+    fs.mkdirSync(elsewhere)
+    fs.symlinkSync(elsewhere, directory)
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    expect(fs.readdirSync(elsewhere)).toEqual([])
+    expect(logged.some((line) => line.startsWith('telemetry: not kept'))).toBe(true)
+
+    fs.rmSync(directory, { force: true })
+    fs.writeFileSync(directory, 'a file here')
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    expect(fs.statSync(directory).isFile()).toBe(true)
+
+    fs.rmSync(directory, { force: true })
+    fs.mkdirSync(directory)
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    const written_again = path.join(directory, telemetry_file(telemetry_day(noon)))
+    expect(fs.statSync(written_again).size).toBeGreaterThan(0)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

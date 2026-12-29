@@ -173,7 +173,7 @@ export function folder_check(folder: string): void {
 
 // An open folder's own path, which stays with it when a link is put in its place: macOS has one by
 // its number, Linux by the open file. A disk without one is written by name.
-function folder_held(fd: number, folder: string): string {
+export function folder_held(fd: number, folder: string): string {
   const { dev, ino } = fs.fstatSync(fd)
   const held = process.platform === 'darwin' ? `/.vol/${dev}/${ino}` : `/proc/self/fd/${fd}`
   return fs.existsSync(held) ? held : folder
