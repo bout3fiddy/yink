@@ -311,7 +311,9 @@ function use_recorder(
   const { session } = composer_props
   const sole = joined?.length === 1 ? member_chat(joined[0]!) : undefined
   const trouble = use_trouble(session, composer.at, threadless === true, sole)
-  const stays = use_stays(scope, session, composer.at)
+  const stays = use_stays(scope, session, composer.at, listed === true)
+  const listen = useRef<symbol | null>(null)
+  const channel = () => (listen.current !== null && stays() ? listen.current : null)
   const recording = () => recording_of(owner)
   const send_in = use_sends(composer.at, composer.send)
   const save = () => {
@@ -320,14 +322,17 @@ function use_recorder(
   }
   // Leaving what it was recorded in keeps it; a microphone still opening is let go.
   const leave = () => {
+    listen.current = null
     if (recording()) void save()
     else if (owner.get().phase === 'starting') owner.set({ phase: 'idle' })
   }
   const full = () => void save()
-  const start = (spent: Start['spent'], raw = false) =>
-    recording_start(owner, {
+  const start = (spent: Start['spent'], raw = false) => {
+    listen.current = Symbol()
+    return recording_start(owner, {
       scope, session, chat: composer.at, spent, raw, full, trouble_set: trouble.set,
     })
+  }
   const release = () => recording_release(owner, () => void save())
   const pause = () => recording_pause(owner, () => void save())
   const resume = () => recording_resume(owner)
@@ -360,9 +365,9 @@ function use_recorder(
   // Whether sound alone is being taken now, or its microphone is opening.
   const sounds = () => sound_taken(owner.get())
   const acts = {
-    recording, sounds, start, release, pause, resume, discard, finish, keep, stays, send_in,
+    recording, sounds, start, release, pause, resume, discard, finish, keep, send_in,
   }
-  return { ...mends, ...acts, capture, said, trouble_set: trouble.set }
+  return { ...mends, ...acts, capture, said, stays: channel, trouble_set: trouble.set }
 }
 
 function use_sends(chat: string | undefined, send: () => void) {
@@ -394,11 +399,17 @@ function recording_finish(
   then(chat)
 }
 
-function use_stays(scope: ChatScope | null, session: string, chat: string | undefined) {
-  const live = useRef({ scope, session, chat, alive: true })
+function use_stays(
+  scope: ChatScope | null,
+  session: string,
+  chat: string | undefined,
+  listed: boolean,
+) {
+  const live = useRef({ scope, session, chat, listed, alive: true })
   live.current.scope = scope
   live.current.session = session
   live.current.chat = chat
+  live.current.listed = listed
   useLayoutEffect(() => {
     live.current.alive = true
     return () => {
@@ -407,6 +418,7 @@ function use_stays(scope: ChatScope | null, session: string, chat: string | unde
   }, [])
   return () =>
     live.current.alive &&
+    !live.current.listed &&
     live.current.scope === scope &&
     live.current.session === session &&
     live.current.chat === chat
@@ -604,18 +616,23 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
 // The send that happens by itself (`auto_send.ts`): the recording goes, or is let go, and another
 // begins.
 function recording_on(recorder: ReturnType<typeof use_recorder>) {
-  const again = () => {
-    if (recorder.stays()) void recorder.start(voice_spent(undefined))
+  const again = (token: symbol | null) => {
+    if (token !== null && recorder.stays() === token) {
+      void recorder.start(voice_spent(undefined))
+    }
   }
   return {
-    send_on: () =>
+    send_on: () => {
+      const token = recorder.stays()
       recorder.finish((chat) => {
         recorder.send_in(chat)()
-        again()
-      }),
+        again(token)
+      })
+    },
     restart: () => {
+      const token = recorder.stays()
       recorder.discard()
-      again()
+      again(token)
     },
     close: () => recorder.discard(),
     keep: recorder.keep,

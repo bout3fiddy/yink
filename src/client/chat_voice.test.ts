@@ -835,3 +835,81 @@ test('a caption stays with its chat when another chat fails too', async () => {
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+function gated_recorder(gate: Promise<void>, requests: { count: number }) {
+  const bytes = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0])
+  const tracks = () => [Object.assign(new EventTarget(), {
+    readyState: 'live', muted: false, stop() { this.readyState = 'ended' },
+  })]
+  const recorders: Recorder[] = []
+  class Recorder {
+    static isTypeSupported() { return true }
+    state = 'inactive'
+    ondataavailable: ((event: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    start() { this.state = 'recording'; recorders.push(this) }
+    stop() {
+      this.state = 'inactive'
+      const wait = recorders[0] === this ? gate : Promise.resolve()
+      queueMicrotask(async () => {
+        await wait
+        this.ondataavailable?.({ data: new Blob([bytes]) })
+        this.onstop?.()
+      })
+    }
+  }
+  Object.defineProperty(globalThis, 'MediaRecorder', {
+    value: Recorder, configurable: true, writable: true,
+  })
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true,
+    value: { getUserMedia: async () => {
+      requests.count += 1
+      return { getTracks: tracks, getAudioTracks: tracks }
+    } } })
+}
+
+test('an auto-send save stops listening when the chat list opens', async () => {
+  const { doc, saved } = browser_install()
+  const { chat_scope } = await import('./chat_scope')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const session = 'bbbbbbbbbbbbbbbb'
+  const chat = 'm-1fd877e005778aba-1'
+  const gate = Promise.withResolvers<void>()
+  const requests = { count: 0 }
+  gated_recorder(gate.promise, requests)
+  const scope = chat_scope(session)
+  let voice: Voice | null = null
+  function Page({ listed }: { listed: boolean }) {
+    const props = {
+      composer: { at: chat, voice: undefined, pending: null, readable: true, busy: false,
+        send() {} },
+      composer_props: { session, linked: true, online: true },
+      listed,
+    }
+    if (listed) gate.resolve()
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { listed: false })) })
+    await act(async () => { voice!.press(); await Bun.sleep(20) })
+    expect(voice!.phase).toBe('recording')
+    expect(requests.count).toBe(1)
+    await act(async () => { voice!.send_on() })
+    await act(async () => { root.render(createElement(Page, { listed: true })) })
+    await act(async () => { await Bun.sleep(50) })
+    expect(voice!.phase).toBe('idle')
+    expect(requests.count).toBe(1)
+    await act(async () => { root.render(createElement(Page, { listed: false })) })
+    await act(async () => { voice!.press(); await Bun.sleep(20) })
+    expect(voice!.phase).toBe('recording')
+    expect(requests.count).toBe(2)
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    scope.close()
+    slot_release(slot_get(session, chat))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})
