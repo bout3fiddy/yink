@@ -9,7 +9,7 @@ import { revision_rows_read, revision_rows_write, revision_schema } from './revi
 import {
   journal_board_clear, journal_board_migrate_v1, journal_board_read, journal_board_schema,
   journal_board_write, journal_file_present, journal_file_size, journal_open, journal_tables_write,
-  type JournalState,
+  JournalDamage, type JournalState,
 } from './approval_journal'
 import {
   board_file_limits, BoardFileError, envelope_decode, envelope_encode, header_size_bytes_max,
@@ -174,6 +174,8 @@ const import_kinds = {
 } as const
 const imported_whole = (name: HeldName, bytes: Uint8Array): boolean =>
   envelope_decode(bytes, import_kinds[name]).ok
+const journal_damaged = (cause: unknown): cause is StorageError =>
+  cause instanceof StorageError && cause.cause instanceof JournalDamage
 
 type Change = { bytes: Uint8Array; approval: boolean; journal?: JournalState }
 type MirrorPriors = {
@@ -277,7 +279,14 @@ class BoardFile {
       this.state = 'current'
       for (const name of board_file_held) {
         const header = layout.stamps.get(name)
-        if (header === '' || header !== old.header(name)) this.state = 'stale'
+        let actual: string | null = null
+        try {
+          actual = old.header(name)
+        } catch (cause) {
+          if (!journal_damaged(cause)) throw cause
+          actual = ''
+        }
+        if (header === '' || header !== actual) this.state = 'stale'
       }
     } catch (cause) {
       this.close()
@@ -286,13 +295,27 @@ class BoardFile {
     }
   }
 
+  private old_read(name: HeldName): Uint8Array | null {
+    try {
+      return this.old.read(name)
+    } catch (cause) {
+      if (!journal_damaged(cause) || !this.db || !this.held_whole(this.db, name)) throw cause
+      return this.stored(this.db, name)
+    }
+  }
+
+  private old_header(name: HeldName): string | null {
+    const bytes = this.old_read(name)
+    return bytes === null ? null : board_file_header(bytes)
+  }
+
   read(name: HeldName): Uint8Array | null {
     assert(!this.closed, 'reads end when the board file closes')
     assert(board_file_holds(name), 'only a held name can reach the old reader')
     const change = this.pending?.get(name)
     if (change) return new Uint8Array(change.bytes)
     if (this.state !== 'current') {
-      const bytes = this.old.read(name)
+      const bytes = this.old_read(name)
       if (bytes === null || imported_whole(name, bytes) ||
           !this.db || !this.held_whole(this.db, name)) return bytes
       return this.stored(this.db, name)
@@ -684,7 +707,9 @@ class BoardFile {
         try {
           bytes = this.old.read(name)
         } catch (error) {
-          if (name === 'events.state' || !(error instanceof StorageError)) throw error
+          if (!(error instanceof StorageError)) throw error
+          if (name === 'events.state' && (!journal_damaged(error) ||
+              this.state === 'empty' || !this.held_whole(db, name))) throw error
           bytes = null
           refused = true
         }
@@ -719,7 +744,7 @@ class BoardFile {
     for (let i = 0; i < entries.length; i++) {
       const [name] = entries[i]!
       if (i < entries.length - 1) {
-        const bytes = this.state === 'current' ? this.stored(db, name) : this.old.read(name)
+        const bytes = this.state === 'current' ? this.stored(db, name) : this.old_read(name)
         files.push(bytes)
         headers.push(bytes === null ? null : board_file_header(bytes))
       } else if (this.state === 'current') {
@@ -727,7 +752,7 @@ class BoardFile {
         assert(row !== null && row !== undefined, 'every held file has a stamp when current')
         headers.push((row.header ?? null) as string | null)
       } else {
-        headers.push(this.old.header(name))
+        headers.push(this.old_header(name))
       }
     }
     return { files, headers }

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { agent_messages_max } from '../shared/board_chat'
 import { pictures_count_max } from '../shared/chat_crop'
 import { events_count_max } from '../shared/whiteboard'
@@ -66,6 +66,24 @@ export function journal_assemble(state: JournalState): Record<string, unknown> {
   }
 }
 
+export class JournalDamage extends Error {}
+export class JournalRefusal extends Error {}
+
+const journal_refusal_codes = new Set([3, 5, 6, 8, 10, 14])
+const journal_refusal_names =
+  /^(SQLITE_(PERM|BUSY|LOCKED|READONLY|IOERR|CANTOPEN)|EACCES|EPERM|EIO|EBUSY)$/
+function journal_failure(cause: unknown): Error {
+  if (cause instanceof AssertionError || cause instanceof JournalDamage ||
+      cause instanceof JournalRefusal) return cause
+  const sqlite = cause as { code?: unknown; errno?: unknown; errcode?: unknown } | null
+  const refused = cause instanceof Error && cause.message === 'Invalid SQLite file.' ||
+    journal_refusal_names.test(String(sqlite?.code)) ||
+    [sqlite?.errno, sqlite?.errcode].some((value) =>
+      typeof value === 'number' && journal_refusal_codes.has(value & 0xff))
+  const kind = refused ? JournalRefusal : JournalDamage
+  return new kind(refused ? 'Refused event journal.' : 'Damaged event journal.', { cause })
+}
+
 export function journal_sqlite(file: string): boolean {
   assert(path.isAbsolute(file), 'journal paths are absolute')
   assert(path.basename(file) === 'events.state', 'only the event journal changes format')
@@ -110,20 +128,28 @@ export function journal_open(file: string, create = false): Sqlite {
   }
 }
 
+function journal_version(db: Sqlite): void {
+  const version = db.prepare('PRAGMA user_version').get()?.user_version
+  if (version === 1) return
+  if (version === 0) throw new JournalDamage('Damaged journal version.')
+  throw new JournalRefusal('Unknown journal version.')
+}
+
 export function journal_read(file: string, limit: number, header = false): Uint8Array {
   assert(limit > 0, 'a journal has a positive byte budget')
   assert(path.basename(file) === 'events.state', 'a staging file is never read as committed')
-  const db = journal_open(file)
+  let db: Sqlite | undefined
   try {
-    if (db.prepare('PRAGMA user_version').get()?.user_version !== 1) {
-      throw Error('Unknown journal version.')
-    }
+    db = journal_open(file)
+    journal_version(db)
     if (!header) return journal_rows_read(db, limit)
     const row = db.prepare('SELECT header FROM journal WHERE id=1').get()
     if (!(row?.header instanceof Uint8Array)) throw Error('Missing journal envelope.')
     return row.header
+  } catch (cause) {
+    throw journal_failure(cause)
   } finally {
-    db.close()
+    db?.close()
   }
 }
 
@@ -464,18 +490,22 @@ export function journal_save(
     fs.rmSync(file + '-journal', { force: true })
   }
 
-  const db = journal_open(file, first)
+  let db: Sqlite | undefined
   let saved = false
   try {
+    db = journal_open(file, first)
+    if (!first) journal_version(db)
     sqlite_write(db, () => {
-      if (first) db.exec(journal_schema)
-      saved = journal_rows_write(db, bytes)
+      if (first) db!.exec(journal_schema)
+      saved = journal_rows_write(db!, bytes)
       assert(!strict || saved, 'only the current journal goes to SQLite')
     })
     assert(!saved || fs.statSync(file).size > magic.length,
       'a committed database has a header and pages')
+  } catch (cause) {
+    throw journal_failure(cause)
   } finally {
-    db.close()
+    db?.close()
   }
   return saved
 }

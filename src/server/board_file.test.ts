@@ -1061,3 +1061,77 @@ test('a cut-short takes or asks file still reads the whole copy in the board fil
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('a cut-short SQLite events state still reads and writes its board file', () => {
+  const root = directory_temporary('cut-events-sqlite')
+  try {
+    events_seed(root, 'approved')
+    BoardEvents.open(disk_open(root)).say(key(1), 'Hello', now_ms)
+    const file = path.join(root, 'events.state')
+    const whole = fs.readFileSync(file)
+    fs.writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)))
+    let messages: string[] | 'unopened'
+    try {
+      BoardEvents.open(disk_open(root)).say(key(2), 'After', now_ms)
+      messages = said(root)
+    } catch {
+      messages = 'unopened'
+    }
+    expect(messages).toEqual(['Hello', 'After'])
+    expect(read_alone(root).messages.map((one) => one.text)).toEqual(['Hello', 'After'])
+    const db = sqlite_open(file)
+    db.exec('PRAGMA user_version=0')
+    db.close()
+    BoardEvents.open(disk_open(root)).say(key(3), 'Version', now_ms)
+    expect(said(root)).toEqual(['Hello', 'After', 'Version'])
+    expect(read_alone(root).messages.map((one) => one.text)).toEqual([
+      'Hello', 'After', 'Version',
+    ])
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('a damaged SQLite receipt index is rebuilt on the next journal write', () => {
+  const root = directory_temporary('sqlite-receipt-index')
+  try {
+    events_seed(root, 'approved')
+    BoardEvents.open(disk_open(root)).say(key(1), 'Hello', now_ms)
+    const file = path.join(root, 'events.state')
+    const bytes = fs.readFileSync(file)
+    const needle = Buffer.from(answered(1).request_id)
+    const at = bytes.lastIndexOf(needle)
+    expect(at).toBeGreaterThan(-1)
+    bytes[at + needle.length - 1] = bytes[at + needle.length - 1]! ^ 1
+    fs.writeFileSync(file, bytes)
+    BoardEvents.open(disk_open(root)).say(key(2), 'After', now_ms)
+    expect(said(root)).toEqual(['Hello', 'After'])
+    expect(read_alone(root).messages.map((one) => one.text)).toEqual(['Hello', 'After'])
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('an unknown SQLite journal layout never replaces its newer mirror', () => {
+  const root = directory_temporary('sqlite-layout')
+  const donor = directory_temporary('sqlite-layout-donor')
+  try {
+    events_seed(root, 'approved')
+    events_seed(donor, 'approved')
+    BoardEvents.open(disk_open(root)).say(key(1), 'Hello', now_ms)
+    BoardEvents.open(disk_open(donor)).say(key(1), 'Hello', now_ms)
+    BoardEvents.open(disk_open(donor)).say(key(2), 'Newer', now_ms)
+    const file = path.join(root, 'events.state')
+    fs.copyFileSync(path.join(donor, 'events.state'), file)
+    const db = sqlite_open(file)
+    db.exec('PRAGMA user_version=2')
+    db.close()
+    fs.truncateSync(file, 3 * event_journal_bytes_max + 1)
+    const before = sha(file)
+    expect(() => BoardEvents.open(disk_open(root)).chat()).toThrow(StorageError)
+    expect(sha(file)).toBe(before)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+    fs.rmSync(donor, { recursive: true })
+  }
+})

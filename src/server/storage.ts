@@ -6,7 +6,7 @@ import { assert, AssertionError } from '../shared/assert'
 import type { Sqlite } from '../runtime/sqlite'
 import {
   journal_file_present, journal_open, journal_read, journal_save, journal_sqlite,
-  type JournalState,
+  JournalDamage, type JournalState,
 } from './approval_journal'
 import {
   board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
@@ -267,6 +267,9 @@ function board_location(directory: string): { blob_root: string; session: string
     : { blob_root: normalized, session: board_default_id }
 }
 
+const journal_storage_damage = (message: string): StorageError =>
+  new StorageError('Damaged event journal.', { cause: new JournalDamage(message) })
+
 function old_files_open(directory: string): OldFiles {
   assert(path.isAbsolute(directory), 'mirrored board files live in an absolute directory')
   assert(fs.statSync(directory).isDirectory(), 'mirrored board directory exists')
@@ -283,11 +286,23 @@ function old_files_open(directory: string): OldFiles {
     write(name, bytes, approval) {
       if (name === 'events.state') {
         const file = path.join(directory, name)
-        if (journal_sqlite(file)) return journal_save(file, bytes, false)
-        if (approval) {
+        const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+        if (stat && (!stat.isFile() || stat.nlink !== 1)) return
+        const sqlite = journal_sqlite(file)
+        if (sqlite) {
+          try {
+            const saved = journal_save(file, bytes, false)
+            if (stat!.size <= 3 * event_journal_bytes_max) return saved
+          } catch (error) {
+            if (error instanceof AssertionError || !(error instanceof JournalDamage)) throw error
+          }
+        }
+        if (approval || sqlite) {
           const staging = file + '.tmp'
           journal_save(staging, bytes, true)
-          fs.rmSync(file + '-journal', { force: true })
+          for (const suffix of ['-journal', '-wal', '-shm']) {
+            fs.rmSync(file + suffix, { force: true })
+          }
           directory_sync(directory)
           fs.renameSync(staging, file)
           directory_sync(directory)
@@ -300,6 +315,9 @@ function old_files_open(directory: string): OldFiles {
       assert(board_file_holds(name), 'only held mirrors are restored')
       const file = path.join(directory, name)
       assert(path.dirname(file) === directory, 'mirrors live directly in the board directory')
+      const stat = name === 'events.state'
+        ? fs.lstatSync(file, { throwIfNoEntry: false }) : null
+      if (stat && (!stat.isFile() || stat.nlink !== 1)) return
       if (bytes === null) {
         fs.rmSync(file, { force: true })
         if (name === 'events.state') fs.rmSync(file + '-journal', { force: true })
@@ -483,6 +501,9 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
     if (!plain || stat.size > file_size_limits[name]!) {
       if (header) return new Uint8Array()
       if (plain && (name === 'follow.state' || name === 'todos.state')) return null
+      if (name === 'events.state' && !plain) {
+        throw journal_storage_damage('Invalid event journal file.')
+      }
       throw new StorageError(`Invalid ${name} file.`)
     }
 
@@ -514,15 +535,17 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
 }
 
 function events_read(file: string, size: number, header = false): Uint8Array {
-  if (size > 3 * event_journal_bytes_max) throw new StorageError('Invalid events.state file.')
-
   assert(size > 0, 'a SQLite journal has a header')
   try {
-    const bytes = journal_read(file, event_journal_bytes_max, header)
+    const over = size > 3 * event_journal_bytes_max
+    const bytes = journal_read(file, event_journal_bytes_max, header || over)
+    if (over) throw new JournalDamage('Invalid event journal size.')
     assert(bytes.length <= event_journal_bytes_max, 'the logical envelope fits')
     return bytes
   } catch (cause) {
-    throw new StorageError('Damaged event journal.', { cause })
+    const message = cause instanceof JournalDamage
+      ? 'Damaged event journal.' : 'Refused event journal.'
+    throw new StorageError(message, { cause })
   }
 }
 
