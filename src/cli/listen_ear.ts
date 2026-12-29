@@ -357,6 +357,8 @@ function transcribed(program: string, file: string, owner: EarOwner): Promise<st
   })
 }
 
+type Receipt = { kind: 'kept'; heard?: string } | { kind: 'conflict' } | { kind: 'failed' }
+
 export function ear_open(
   binding: Binding,
   port: number,
@@ -365,16 +367,19 @@ export function ear_open(
 ): Ear {
   assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
   const query = `?protocol=${whiteboard_protocol}&${board_query(binding.session)}`
-  const told = async (event: string, state: string, heard?: string) => {
+  const told = async (event: string, state: string, heard?: string): Promise<Receipt> => {
     const body = JSON.stringify({ event, state, heard })
     const route = `${whiteboard_path}ack${query}`
     for (let attempt = 1; ; attempt += 1) {
       const answer = await api_request(port, route, body, binding_headers(binding), signal)
       if (answer.kind === 'answer') {
-        if (answer.status === 200) return 'kept'
-        return answer.status === 409 ? 'conflict' : 'failed'
+        if (answer.status !== 200) {
+          return answer.status === 409 ? { kind: 'conflict' } : { kind: 'failed' }
+        }
+        const kept = answer.body.heard
+        return { kind: 'kept', ...(typeof kept === 'string' && { heard: kept }) }
       }
-      if (signal.aborted || attempt === told_tries_max) return 'failed'
+      if (signal.aborted || attempt === told_tries_max) return { kind: 'failed' }
       await rested(told_rest_ms * attempt, signal)
     }
   }
@@ -385,9 +390,13 @@ export function ear_open(
     // Sound recorded as sound is not speech: the agent is given it as it is.
     if (!request.voice || request.voice.raw === true) return line
 
-    const receipt = request.state === 'queued' ? await told(request.id, 'received') : 'kept'
-    if (receipt === 'failed') return line
-    const state = request.state === 'working' || receipt === 'conflict' ? 'working' : 'received'
+    const receipt = request.state === 'queued'
+      ? await told(request.id, 'received')
+      : { kind: 'kept' as const }
+    if (receipt.kind === 'failed') return line
+    const state = request.state === 'working' || receipt.kind === 'conflict'
+      ? 'working'
+      : 'received'
     const sound = await voice_fetch(binding, port, request.id, signal)
 
     if (sound === null) return line
@@ -404,14 +413,16 @@ export function ear_open(
 
       // The words are kept with the request: the person reads them under their recording.
       const kept = await told(request.id, state, transcript)
-      if (kept === 'conflict' && state === 'received') {
+      if (kept.kind === 'conflict' && state === 'received') {
         const working = await told(request.id, 'working', transcript)
-        if (working === 'kept') {
-          return `${JSON.stringify({ ...request, state: 'working', transcript })}\n`
+        if (working.kind === 'kept') {
+          return `${JSON.stringify({
+            ...request, state: 'working', transcript: working.heard ?? transcript,
+          })}\n`
         }
       }
-      if (kept !== 'kept') return `${JSON.stringify({ ...request, state })}\n`
-      return `${JSON.stringify({ ...request, state, transcript })}\n`
+      if (kept.kind !== 'kept') return `${JSON.stringify({ ...request, state })}\n`
+      return `${JSON.stringify({ ...request, state, transcript: kept.heard ?? transcript })}\n`
     } finally {
       fs.rmSync(path.dirname(directory), { recursive: true, force: true })
     }

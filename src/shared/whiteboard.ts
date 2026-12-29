@@ -89,6 +89,7 @@ export type BoardEvent = {
   // What the person said in the recording, as the agent heard it. Kept with the request.
   heard?: string
   takes_heard?: string
+  heard_recording?: true
 
   // Each thing the agent said it was doing, in order, with when it said it. Kept with the
   // request after it ends, so the work can be read back.

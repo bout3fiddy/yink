@@ -105,6 +105,7 @@ const event_keys = new Set([
   'draft',
   'heard',
   'takes_heard',
+  'heard_recording',
   'steps',
   'said',
   'request_id',
@@ -338,6 +339,24 @@ const told_again = (prior: BoardEvent, message?: string) => {
   if (kept === undefined || prior.said === undefined) return kept === prior.message
 
   return kept === prior.message || answer_after_said(prior.said, kept).answer === prior.message
+}
+
+type HeardAck = { listened: boolean; accepted: boolean; mark: Partial<BoardEvent> }
+
+function heard_ack(prior: BoardEvent, heard: string | undefined): HeardAck {
+  const recording = prior.heard_recording === true
+  const fallback = !recording &&
+    prior.takes_heard !== undefined && prior.heard === prior.takes_heard
+  const accepted = heard !== undefined && !recording &&
+    (prior.heard === undefined || fallback)
+  const words = prior.heard !== undefined && !fallback ? prior.heard : heard
+  const keep = words !== undefined &&
+    (accepted || (prior.voice !== undefined && prior.heard !== undefined && !fallback))
+  return {
+    listened: words !== undefined && words !== prior.heard,
+    accepted,
+    mark: words === undefined ? {} : { heard: words, ...(keep && { heard_recording: true }) },
+  }
 }
 
 export class BoardEvents {
@@ -1193,10 +1212,11 @@ export class BoardEvents {
     // A recording's words are told once heard, and stay: only a recording, only while open.
     if (heard !== undefined && (!prior.voice || terminal(state))) return 'transition'
 
-    const listened = heard !== undefined && heard !== prior.heard
+    const ack_heard = heard_ack(prior, heard)
     const spoke = state === 'working' && said !== undefined && answered !== undefined
 
-    if (prior.state === state && !joined && !restated && !drafted && !listened && !spoke) {
+    if (prior.state === state && !joined && !restated && !drafted && !ack_heard.listened &&
+      !spoke && !ack_heard.accepted) {
       if (member && terminal(state) && prior.interrupted) return 'transition'
 
       if (prior.claim && terminal(state) && !told_again(prior, message)) return 'transition'
@@ -1224,7 +1244,7 @@ export class BoardEvents {
       ...(member === 'initial' && !rest.claim && { claim: initial_member }),
       state,
       ...words.kept,
-      ...(heard === undefined ? {} : { heard }),
+      ...ack_heard.mark,
       ...(question !== undefined && !ending && { question }),
       ...(ending ? { answer_seq: answers_count } : {}),
       ...(ending && answered && answer_stamp(prior, answered)),
@@ -1551,7 +1571,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
     ...(text === undefined ? {} : { text }),
     ...(context?.heard === undefined ? {} : {
       takes_heard: context.heard,
-      heard: context.heard,
+      ...(request.voice === undefined && { heard: context.heard }),
     }),
     ...(request.agent_sent && { agent_sent: true }),
     ...(context?.approval && { approval: context.approval }),
@@ -1807,6 +1827,8 @@ function event_stored_clean(value: unknown): unknown {
     }
   }
 
+  if (cleaned.heard === undefined) delete cleaned.heard_recording
+
   if (typeof event.takes_heard === 'string') {
     const heard = request_text_clean(event.takes_heard)
     if (heard !== event.takes_heard) {
@@ -2023,6 +2045,10 @@ const takes_heard_valid = (e: BoardEvent) =>
     request_text_valid(e.takes_heard) &&
     e.takes_heard.length > 0)
 
+const heard_recording_valid = (e: BoardEvent) =>
+  e.heard_recording === undefined ||
+  (e.heard_recording === true && e.heard !== undefined && e.voice !== undefined)
+
 // A guest approval combines frozen shapes and edited words for the first time.
 // It must fit the same limits as any request the journal can reopen.
 function delivery_fits(e: BoardEvent): boolean {
@@ -2070,7 +2096,7 @@ function event_valid(value: unknown): value is BoardEvent {
         e.revision_answered === undefined)) &&
     stopped_valid(e) &&
     (e.question === undefined || (!terminal(e.state) && question_valid(e.question))) &&
-    heard_valid(e) && takes_heard_valid(e) && said_valid(e) &&
+    heard_valid(e) && takes_heard_valid(e) && heard_recording_valid(e) && said_valid(e) &&
     (e.steps === undefined || (e.state !== 'queued' && work_steps_valid(e.steps))) &&
     (e.draft === undefined ||
       (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&

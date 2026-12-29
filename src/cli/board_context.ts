@@ -778,6 +778,7 @@ type ChatItemSeen = {
   claim?: { label: string }
   text?: string | null
   heard?: string
+  takes_heard?: string
   reply?: string | null
   created_at_ms?: number
   answered_at_ms?: number | null
@@ -794,7 +795,7 @@ export function chat_lines(
 
   for (const item of items) {
     const at_ms = item.created_at_ms ?? 0
-    const said = (item.heard ?? item.text ?? '').trim()
+    const said = (item.heard ?? item.takes_heard ?? item.text ?? '').trim()
     lines.push({ who: 'Person', text: said === '' ? '(a drawing)' : said, at_ms })
 
     if (typeof item.reply === 'string' && item.claim !== undefined) {

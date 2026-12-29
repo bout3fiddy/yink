@@ -1718,7 +1718,15 @@ async function ack_route(
 
   if (event_state_terminal(state) && registry.managed(session)) registry.requests_ready(session)
 
-  return json_no_store({ session, event: event.id, state: event.state })
+  return ack_answer(session, event)
+}
+
+function ack_answer(session: string, event: BoardEvent) {
+  const heard = event.heard
+
+  return json_no_store({
+    session, event: event.id, state: event.state, ...(heard !== undefined && { heard }),
+  })
 }
 
 // The host says how its agent thinks.

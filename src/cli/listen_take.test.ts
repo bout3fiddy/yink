@@ -147,3 +147,43 @@ test('a local staging error leaves a phrase waiting instead of unheard', async (
     fs.rmSync(blocker, { force: true })
   }
 })
+
+test('a recording keeps the words it was first heard as when it is heard again', async () => {
+  const { voice_decode } = await import('../server/crop_images')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  try {
+    const made = registry.create('Heard twice')
+    if (made.kind !== 'created') throw new Error(made.kind)
+    const found = registry.board(made.session.id)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    const board = found.board
+    const session = board.session
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    const voice = voice_decode(
+      { session, type: 'audio/webm', seconds: 1, audio: webm.toString('base64') },
+      session,
+    )!
+    const queued = board.queue_event(
+      null,
+      {
+        request_id: '00000000-0009-7000-8000-000000000001',
+        include_sketch: false,
+        voice: voice.ref,
+      },
+      voice.png,
+    )
+    if (typeof queued === 'string') throw new Error(queued)
+    board.events.poll()
+    const told = (words: string) =>
+      board.event_ack(queued.id, 'received', undefined, undefined, undefined, words)
+    expect(told('first words')).toMatchObject({ state: 'received', heard: 'first words' })
+    expect(told('second words')).toMatchObject({ state: 'received' })
+    const kept = board.events.chat().events.find((event) => event.id === queued.id)
+    expect(kept?.heard).toBe('first words')
+  } finally {
+    registry.destroy()
+  }
+})

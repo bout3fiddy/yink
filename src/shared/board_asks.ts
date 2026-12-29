@@ -73,13 +73,17 @@ const ask_title_strip =
 
 // The few words an ask goes by: the agent's title, else the opening of what the person said:
 // what was heard of it, else their words, never a take's line.
-export function ask_title(event: Pick<BoardEvent, 'title' | 'heard' | 'text'>): string {
+export function ask_title(
+  event: Pick<BoardEvent, 'title' | 'heard' | 'takes_heard' | 'text'>,
+): string {
   assert(event.title === undefined || title_valid(event.title), 'a kept title is a title')
 
   if (event.title !== undefined && text_shows_words(event.title)) return event.title
 
   const text = event.text ?? ''
-  const said = event.heard ?? (takes_named(text).length > 0 ? take_words(text) : text)
+  const said = event.heard ??
+    event.takes_heard ??
+    (takes_named(text).length > 0 ? take_words(text) : text)
   const words = (said ?? '')
     .replace(ask_title_strip, ' ')
     .trim()
