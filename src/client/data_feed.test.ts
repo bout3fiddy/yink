@@ -192,3 +192,17 @@ test('a backward wall clock step does not freeze a live feed on stale rows', asy
     stream.current?.close()
   }
 })
+
+import { sql_param_names } from './data_feed'
+
+test('query parameters survive quotes and comments', () => {
+  const sql = [
+    `SELECT "it's done", \`owner's note\`, [buyer's mark]`,
+    'FROM runs',
+    "WHERE day = :day AND note = ':not_a_param'",
+    "-- :line_comment '",
+    "/* :block_comment ' */",
+    'AND kind = :kind',
+  ].join('\n')
+  expect(sql_param_names(sql)).toEqual(['day', 'kind'])
+})

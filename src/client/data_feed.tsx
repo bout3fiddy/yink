@@ -103,16 +103,27 @@ export function sql_param_names(sql: string): readonly string[] {
   let i = 0
   while (i < sql.length) {
     const ch = sql[i]!
-    if (ch === "'") {
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
+      const close = ch === '[' ? ']' : ch
       i += 1
       while (i < sql.length) {
-        if (sql[i] === "'") {
+        if (sql[i] === close) {
           i += 1
-          if (sql[i] === "'") i += 1
+          if (ch !== '[' && sql[i] === close) i += 1
           else break
         } else {
           i += 1
         }
+      }
+      continue
+    }
+    if ((ch === '-' && sql[i + 1] === '-') || (ch === '/' && sql[i + 1] === '*')) {
+      i += 2
+      if (ch === '-') {
+        while (i < sql.length && sql[i] !== '\n') i += 1
+      } else {
+        while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i += 1
+        i = Math.min(sql.length, i + 2)
       }
       continue
     }
