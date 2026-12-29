@@ -1479,3 +1479,22 @@ test('a damaged ways mirror is rebuilt for the previous release', async () => {
     }
   }
 })
+
+test('a cut-short ways_open.json on first import is refused', async () => {
+  const { HomeFile } = await load_home_file()
+  const file = path.join(data_dir, ways_file)
+  const words = JSON.stringify([{ ...sample_way(50_000), since_ms: 1_000 }])
+  for (const bad of [words.slice(0, Math.floor(words.length / 2)), '{"owed": 0}']) {
+    fs.writeFileSync(file, bad, { mode: 0o600 })
+    expect(() => HomeFile.open(data_dir)).toThrow(StorageError)
+    expect(() => HomeFile.open(data_dir)).toThrow(StorageError)
+    expect(fs.existsSync(path.join(data_dir, 'home.sqlite'))).toBe(false)
+  }
+  fs.writeFileSync(file, '[]', { mode: 0o600 })
+  const opened = HomeFile.open(data_dir)
+  try {
+    expect(opened.ports_list()).toEqual([])
+  } finally {
+    opened.close()
+  }
+})

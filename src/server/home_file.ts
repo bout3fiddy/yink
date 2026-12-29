@@ -256,7 +256,8 @@ export class HomeFile {
       const bytes = mirror_read(directory, name)
       const stamp = stamp_of(bytes)
       if (stamp === stamps.get(name)) continue
-      if (name === 'ways_open.json' && stamps.has(name) && ways_cut_short(bytes)) {
+      if (name === 'ways_open.json' && ways_cut_short(bytes)) {
+        if (!stamps.has(name)) throw new StorageError('Invalid ways_open.json file.')
         const ports = this.ports_list()
         const repaired = Buffer.from(JSON.stringify(ports.map(({ way, since_ms }) =>
           ({ ...way, since_ms }))))
