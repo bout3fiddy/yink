@@ -21,6 +21,7 @@ import { data_directory } from './board_process'
 import {
   command_session_list,
   daemon_upgrade,
+  invalid_response,
   not_running,
   session_unknown,
   unconfirmed,
@@ -42,9 +43,17 @@ export async function session_list(): Promise<Outcome> {
 
   if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
 
-  if (answer.status !== 200 || !Array.isArray(answer.body.sessions)) return answer_failure(answer)
+  if (answer.status !== 200) return answer_failure(answer)
 
-  const sessions = (answer.body.sessions as BoardSession[]).slice(0, sessions_count_max)
+  if (!Array.isArray(answer.body.sessions)) return invalid_response()
+
+  const shaped = answer.body.sessions
+    .slice(0, sessions_count_max)
+    .map(session_shape)
+
+  if (shaped.some((session) => session === null)) return invalid_response()
+
+  const sessions = shaped as BoardSession[]
   const listed = sessions.map((session) => ({
     ...session,
     label: `${board_label(session)} (${session.id})`,
@@ -135,7 +144,7 @@ export async function board_port(): Promise<number | Outcome> {
   return found.status.port
 }
 
-function session_shape(value: unknown): BoardSession | null {
+export function session_shape(value: unknown): BoardSession | null {
   if (value === null || typeof value !== 'object') return null
   const session = value as BoardSession
 

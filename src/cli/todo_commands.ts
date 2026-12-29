@@ -11,12 +11,12 @@ import {
   todo_note_clean,
   todo_note_length_max,
   todo_title_clean,
+  todos_state_valid,
   type TodoItem,
-  type TodoState,
 } from '../shared/todos'
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
-import { unconfirmed, type Options } from './commands'
+import { invalid_response, unconfirmed, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
@@ -70,7 +70,9 @@ export async function todo_list(options: Options): Promise<Outcome> {
       command: 'yink todo-list --json',
     })
   }
-  const state = answer.body as unknown as TodoState
+  if (!todos_state_valid(answer.body)) return invalid_response()
+
+  const state = answer.body
   const filtered =
     options.project !== undefined
       ? state.items.filter((one) => one.project === options.project)

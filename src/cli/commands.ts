@@ -116,9 +116,45 @@ export async function session_find(session: string | null): Promise<SessionFound
       exit_codes.not_ready)
   }
 
-  const status = answer.body as unknown as BoardStatus
+  if (!status_valid(answer.body, session)) return invalid_response()
+
+  const status = answer.body
   assert(status.session === session, 'the status is of the board asked for')
   return { port, status }
+}
+
+export const invalid_response = (): Outcome =>
+  failure('invalid_response', 'Unexpected response from the board.', {
+    action: 'ask_human',
+    message: 'Restart the board and try again.',
+  })
+
+function http_url(value: unknown, plain: boolean): value is string {
+  if (typeof value !== 'string') return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' && (!plain || (url.search === '' && url.hash === ''))
+  } catch {
+    return false
+  }
+}
+
+function status_valid(value: unknown, session: string): value is BoardStatus {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const s = value as Record<string, unknown>
+  return (
+    s.app === 'tldraw-sync' &&
+    s.session === session &&
+    typeof s.pid === 'number' &&
+    typeof s.port === 'number' &&
+    (s.session_name === null || typeof s.session_name === 'string') &&
+    typeof s.pen_connected === 'boolean' &&
+    typeof s.stage_connected === 'boolean' &&
+    typeof s.shapes_count === 'number' &&
+    typeof s.agent_revision === 'number' &&
+    http_url(s.draw_url, true) &&
+    http_url(s.stage_url, false)
+  )
 }
 
 export function session_unknown(session: string): Outcome {

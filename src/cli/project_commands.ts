@@ -9,6 +9,7 @@ import {
   project_boards,
   project_id_pattern,
   project_of,
+  projects_consistent,
   project_path,
   projects_ordered,
   type BoardProject,
@@ -22,7 +23,14 @@ import {
 } from '../shared/constants'
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
-import { not_running, session_unknown, unconfirmed, type Options } from './commands'
+import { session_shape } from './session_commands'
+import {
+  invalid_response,
+  not_running,
+  session_unknown,
+  unconfirmed,
+  type Options,
+} from './commands'
 import { failure, success, type Outcome } from './output'
 
 const command_list = 'yink project-list --json'
@@ -189,18 +197,41 @@ async function list_read(): Promise<Listed | Outcome> {
 
   if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
 
-  const { sessions, projects } = answer.body
+  if (answer.status !== 200) return refused(answer.body, answer.status)
 
-  if (answer.status !== 200 || !Array.isArray(sessions)) return refused(answer.body, answer.status)
+  const { sessions: raw_sessions, projects: raw_projects } = answer.body
 
-  if (!Array.isArray(projects)) {
+  if (!Array.isArray(raw_sessions)) return invalid_response()
+
+  if (raw_projects === undefined) {
     return failure('upgrade_required', 'The running board is from before projects.', {
       action: 'ask_human',
       message: 'Restart the board with this version, then try again.',
     })
   }
 
-  return { sessions, projects, port, generation: generation ?? null }
+  if (!Array.isArray(raw_projects)) return invalid_response()
+
+  const sessions = raw_sessions.map(session_shape)
+
+  if (sessions.some((session) => session === null)) return invalid_response()
+
+  const projects = raw_projects.map(project_shape)
+
+  if (projects.some((project) => project === null)) return invalid_response()
+
+  const shaped_sessions = sessions as BoardSession[]
+  const shaped_projects = projects as BoardProject[]
+  const ids = new Set(shaped_sessions.map((session) => session.id))
+
+  if (!projects_consistent(shaped_projects, ids)) return invalid_response()
+
+  return {
+    sessions: shaped_sessions,
+    projects: shaped_projects,
+    port,
+    generation: generation ?? null,
+  }
 }
 
 function usage(message: string, command: string): Outcome {

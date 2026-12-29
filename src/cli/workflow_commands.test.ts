@@ -144,3 +144,51 @@ test('a write answer that does not show what was saved says to check what was ke
     }
   }
 })
+
+test('a cut 200 board reply is an invalid response failure', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-cut-'))
+  process.env.BOARD_DATA_DIR = directory
+  fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/status') {
+        return Response.json({
+          app: 'tldraw-sync', pid: process.pid, port: Number(url.port), protocol: 4,
+          session: null, draw_url: 'http://127.0.0.1/', stage_url: 'http://127.0.0.1/',
+          stage_connected: false,
+        })
+      }
+      return new Response('{"version":0,"workflows":', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    },
+  })
+  cleanups.push(() => {
+    server.stop(true)
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  fs.writeFileSync(path.join(directory, 'server.json'),
+    JSON.stringify({ pid: process.pid, port: server.port }))
+  const { workflow_command } = await import('./workflow_commands')
+  const { todo_list } = await import('./todo_commands')
+  const outcome_of = async (run: () => Promise<unknown>) => {
+    try {
+      return await run()
+    } catch (error) {
+      return error
+    }
+  }
+  const list = await outcome_of(() =>
+    workflow_list({ board: undefined, binding: undefined } as Options))
+  expect(list).toMatchObject({ kind: 'failure', code: 'invalid_response' })
+  const change = await outcome_of(() => workflow_command('workflow-change', {
+    binding: undefined, id: workflow.id, recipe: 'Sort.',
+  } as Options))
+  expect(change).toMatchObject({ kind: 'failure', code: 'invalid_response' })
+  const todos = await outcome_of(() => todo_list({ project: undefined } as Options))
+  expect(todos).toMatchObject({ kind: 'failure', code: 'invalid_response' })
+})

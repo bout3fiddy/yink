@@ -21,6 +21,7 @@ import {
 import {
   path_workflows,
   workflow_id_pattern,
+  workflows_state_valid,
   type Run,
   type Workflow,
   type WorkflowState,
@@ -29,7 +30,7 @@ import {
 import { api_request, board_find } from './board_client'
 import { workflow_commands, type WorkflowCommand } from './command_names'
 import { data_directory } from './board_process'
-import { unconfirmed, type Options } from './commands'
+import { invalid_response, unconfirmed, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
@@ -147,7 +148,9 @@ export async function workflow_list(options: Options): Promise<Outcome> {
 
   if (answer.status !== 200) return refused(answer, 'workflow-list', 'Could not read workflows.')
 
-  const state = answer.body as unknown as WorkflowState
+  if (!workflows_state_valid(answer.body)) return invalid_response()
+
+  const state = answer.body
   const board = options.board
   const shown = state.workflows.filter((w) => board === undefined || w.board === board)
   const count = `${shown.length} ${shown.length === 1 ? 'workflow' : 'workflows'}:`
@@ -402,7 +405,9 @@ async function workflow_kept(options: Options, command: string, id: string) {
 
   if (answer.status !== 200) return refused(answer, command, 'Could not read workflows.')
 
-  const state = answer.body as unknown as WorkflowState
+  if (!workflows_state_valid(answer.body)) return invalid_response()
+
+  const state = answer.body
   const workflow = state.workflows.find((w) => w.id === id)
   assert(workflow === undefined || workflow.id === id, 'the workflow found is the one named')
   return workflow ?? null
