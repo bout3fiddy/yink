@@ -14,7 +14,7 @@ import {
   type VoiceNote,
 } from './voice_keep'
 
-const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'voice-keep-'))
+const folder = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-keep-')))
 const now = new Date(2026, 11, 17, 12).getTime()
 const day_ms = 24 * 60 * 60 * 1000
 

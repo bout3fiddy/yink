@@ -30,7 +30,7 @@ const notes = (at = now) => path.join(folder(at), 'notes.jsonl')
 const blob = (n: VoiceNote) => path.join(directory, 'blobs', n.ref.sha256)
 
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-store-'))
+  directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-store-')))
   errors = []
 })
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }))

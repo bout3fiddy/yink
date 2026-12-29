@@ -28,7 +28,7 @@ let root: string
 let errors: string[]
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-'))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-')))
   errors = []
 })
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
