@@ -360,10 +360,12 @@ export class DataFeedStore {
     })
   }
 
-  // Whether a query's answer is of the newest state heard of its feed.
+  // Whether a query's answer is of the newest state heard of its feed and is not a failure that
+  // may clear by itself.
   private current(feed: string, key: string): boolean {
     const fetched = this.fetched.get(key)
-    if (fetched === undefined || !this.results.get().has(key)) return false
+    const result = this.results.get().get(key)
+    if (fetched === undefined || result === undefined || !result.ok) return false
     return mark_same(fetched, this.newest.get(feed))
   }
 

@@ -283,3 +283,36 @@ test('legal parameter names stay own values through widget actions and defaults'
       : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a timed out feed question is asked again until its rows show', async () => {
+  jest.useFakeTimers()
+  let asks = 0
+  globalThis.fetch = (async () => {
+    asks += 1
+    if (asks === 1) {
+      return Response.json({
+        feed: 'runs',
+        rev: 1,
+        updated_ms: 1000,
+        results: { q0: { ok: false, error: 'Query did not finish in time.' } },
+      })
+    }
+    return reply([{ v: 9 }])
+  }) as unknown as typeof fetch
+  const store = new DataFeedStore('timeout')
+  const { key, unregister } = store.register('runs', 'SELECT v FROM t', {})
+  try {
+    await settled()
+    expect(asks).toBe(1)
+    for (let step = 0; step < 40; step += 1) {
+      jest.advanceTimersByTime(1_000)
+      await settled()
+    }
+    const result = store.results.get().get(key)
+    expect(result?.ok && result.rows).toEqual([{ v: 9 }])
+    expect(asks).toBe(2)
+  } finally {
+    unregister()
+    store.dispose()
+  }
+})
