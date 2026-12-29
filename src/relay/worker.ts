@@ -175,28 +175,38 @@ export class Door {
     return core
   }
 
-  async fetch(request: Request): Promise<Response> {
+  fetch(request: Request): Promise<Response> {
     const origin = request.headers.get('x-relay-origin')
-    if (origin === null) return refusal(nothing_here)
+    if (origin === null) return Promise.resolve(refusal(nothing_here))
     const url = new URL(request.url)
 
     // A handshake server is kept only once its Mac has called it: a label no Mac owns keeps
     // nothing.
     if (url.hostname === 'handshake.internal' && url.pathname === '/mac') {
-      if (this.core === null || this.origin !== origin) {
-        this.core = null
-        this.origin = origin
-        await this.ctx.storage.put('origin', origin)
-      }
-      const response = this.mac_came(this.core_make(origin))
-      await this.direct_save()
-      return response
+      return this.mac_request(origin)
     }
 
-    if (this.core === null) return refusal(nothing_here)
+    if (this.core === null) return Promise.resolve(refusal(nothing_here))
     const core = this.core
-    if (this.direct_seen && !this.direct_kept) await this.direct_save()
+    if (this.direct_seen && !this.direct_kept) {
+      return this.direct_save().then(() => this.visitor_came(request, url, core))
+    }
+    return this.visitor_came(request, url, core)
+  }
 
+  private async mac_request(origin: string): Promise<Response> {
+    if (this.core === null || this.origin !== origin) {
+      if (this.core !== null) this.act(this.core.mac_closed())
+      this.core = null
+      this.origin = origin
+      await this.ctx.storage.put('origin', origin)
+    }
+    const response = this.mac_came(this.core_make(origin))
+    await this.direct_save()
+    return response
+  }
+
+  private visitor_came(request: Request, url: URL, core: HandshakeCore): Promise<Response> {
     const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
     const visit = {
       method: request.method,
@@ -210,15 +220,17 @@ export class Door {
     }
     const result = core.visit(visit)
 
-    if ('refused' in result) return refusal(result.refused)
+    if ('refused' in result) return Promise.resolve(refusal(result.refused))
 
-    if ('file' in result) {
-      const pack = await this.pack(result.app)
-      const head = request.method === 'HEAD'
-      return pack instanceof Response ? pack : app_file(pack, result.file, head)
-    }
+    if ('file' in result) return this.file_came(request, result.file, result.app)
 
     return websocket ? this.live_came(result.id, result.actions) : this.http_came(request, result)
+  }
+
+  private async file_came(request: Request, file: string, app: App): Promise<Response> {
+    const pack = await this.pack(app)
+    const head = request.method === 'HEAD'
+    return pack instanceof Response ? pack : app_file(pack, file, head)
   }
 
   // The build the Mac runs, as the handshake server keeps it, or the answer to give without it.
@@ -262,7 +274,7 @@ export class Door {
       })
     })
     this.act(admitted.actions)
-    return answer.then((head) => {
+    return eager_promise(answer.then((head) => {
       if (head === null) return refusal({ status: 503, words: 'The computer could not answer.' })
       if ('page' in head) return this.page_shown(head.page, request.method === 'HEAD')
       const headers = new Headers(head.headers)
@@ -276,7 +288,7 @@ export class Door {
       const empty = nothing || request.method === 'HEAD'
       const manual = encoded ? ({ encodeBody: 'manual' } as const) : {}
       return new Response(empty ? null : readable, { status: head.status, headers, ...manual })
-    })
+    }))
   }
 
   private async live_came(id: number, actions: HandshakeAction[]): Promise<Response> {
@@ -507,6 +519,59 @@ export class Door {
     if (p?.reply.phase === 'pending') p.reply.answered(null)
     this.act(this.core!.visitor_gone(id))
   }
+}
+
+function eager_promise<T>(source: Promise<T>): Promise<T> {
+  let done = false
+  let failed = false
+  let value: T | undefined
+  let error: unknown
+  source.then(
+    (settled) => {
+      value = settled
+      done = true
+    },
+    (reason) => {
+      error = reason
+      failed = true
+      done = true
+    },
+  )
+  const then = <A = T, B = never>(
+    onfulfilled?: ((settled: T) => A | PromiseLike<A>) | null,
+    onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): Promise<A | B> => {
+    if (!done) return source.then(onfulfilled, onrejected) as Promise<A | B>
+    if (failed) {
+      if (onrejected === null || onrejected === undefined) return Promise.reject(error)
+      try {
+        return Promise.resolve(onrejected(error))
+      } catch (thrown) {
+        return Promise.reject(thrown)
+      }
+    }
+    if (onfulfilled === null || onfulfilled === undefined) return Promise.resolve(value as never)
+    try {
+      return Promise.resolve(onfulfilled(value as T))
+    } catch (thrown) {
+      return Promise.reject(thrown)
+    }
+  }
+  const caught = <B = never>(
+    onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): Promise<T | B> => then(undefined, onrejected)
+  const finally_then = (onfinally?: (() => void) | null): Promise<T> =>
+    then(
+      (settled) => {
+        onfinally?.()
+        return settled
+      },
+      (reason) => {
+        onfinally?.()
+        throw reason
+      },
+    )
+  return { then, catch: caught, finally: finally_then } as unknown as Promise<T>
 }
 
 function close_safely(ws: WebSocket, code: number, reason: string): void {

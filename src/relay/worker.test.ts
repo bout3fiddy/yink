@@ -356,3 +356,36 @@ test('a stale closed visitor socket cannot close a newer stream reusing its id',
   expect(new_visitor.closed).toEqual([])
   expect(mac.sent).toEqual([])
 })
+
+test('a Mac reconnecting under another origin fails requests in flight', async () => {
+  const mac = stub_socket({ app: null, epoch: 0 })
+  const { door } = await wake([mac as unknown as WebSocket])
+  const migrated = 'https://example.yink.app'
+  const old_pair = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = stub_socket(null)
+    1 = stub_socket(null)
+  }
+  try {
+    const visit = door.fetch(
+      new Request(`${origin}/api/status?session=0123456789abcdef`, {
+        headers: { 'x-relay-origin': origin },
+      }),
+    )
+    expect(mac.sent.length).toBe(2)
+    const response = await door.fetch(
+      new Request('https://handshake.internal/mac', {
+        headers: { upgrade: 'websocket', 'x-relay-origin': migrated },
+      }),
+    )
+    expect(response.status).toBe(101)
+    const answered: Response[] = []
+    void visit.then((value) => {
+      answered.push(value)
+    })
+    await Bun.sleep(0)
+    expect(answered[0]?.status).toBe(503)
+  } finally {
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_pair
+  }
+})
