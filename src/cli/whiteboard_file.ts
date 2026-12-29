@@ -141,7 +141,7 @@ export function binding_read(file: string): Binding {
     !credential_pattern.test(data.token) ||
     (data.generation !== undefined && !generation_valid(data.generation))
   )
-    throw refused()
+    throw new Error('The binding file does not hold a valid binding.')
 
   const generation = data.generation ? { generation: data.generation } : {}
   return { session: data.session, owner: data.owner, token: data.token, ...generation }
