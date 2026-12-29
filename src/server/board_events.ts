@@ -1825,12 +1825,14 @@ function event_stored_clean(value: unknown): unknown {
   if (title === null) delete cleaned.title
   else if (title !== undefined) cleaned.title = title
 
-  if (typeof event.workflow?.name === 'string') {
-    const name = request_text_clean(event.workflow.name)
-    if (name !== event.workflow.name) {
-      const kept = name.trim() === '' ? 'Workflow' : name
-      cleaned.workflow = { ...event.workflow, name: kept }
-    }
+  const workflow = event.workflow
+  if (typeof workflow?.name === 'string') {
+    const name = saved_marks_clean(workflow.name)
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
+    const repaired = { id: workflow.id, name }
+    if (name.trim() === '' || !workflow_mark_valid(repaired)) repaired.name = 'Workflow'
+    cleaned.workflow = repaired
+    assert(repaired.id === workflow.id, 'cleaning keeps the workflow id')
   }
 
   assert(cleaned.created_at_ms === event.created_at_ms, 'cleaning keeps the event time')

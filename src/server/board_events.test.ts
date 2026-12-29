@@ -300,3 +300,47 @@ test('saved request names with hidden signs open with their words repaired', asy
   expect(second?.viewing_board_name).toBeUndefined()
   expect(second?.question).toBeUndefined()
 })
+
+
+test('saved workflow names with hidden signs open repaired', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { workflow_mark_valid } = await import('../shared/whiteboard')
+  const { envelope_encode, StorageError } = await import('./storage')
+  const { BoardEvents } = await import('./board_events')
+  const opened = (name: string) => {
+    const payload = new TextEncoder().encode(JSON.stringify({
+      events: [{
+        id: '00000000-0000-0000-0000-000000000001',
+        kind: 'sketch_notify',
+        sketch_hash: 'a'.repeat(16),
+        created_at_ms: 1,
+        state: 'received',
+        workflow: { id: '0123456789abcdef', name },
+      }],
+      retired_through_ms: -1,
+    }))
+    const disk = new SimulatedDisk()
+    disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+    try {
+      return BoardEvents.open(disk).chat().events[0]!.workflow!
+    } catch (error) {
+      if (error instanceof StorageError) return error
+      throw error
+    }
+  }
+
+  expect(opened('Release check')).toEqual({ id: '0123456789abcdef', name: 'Release check' })
+  for (const [name, repaired] of [
+    ['Run\ud800Now', 'RunNow'],
+    ['Run\x01Now', 'RunNow'],
+    ['Plan\u200fNow', 'PlanNow'],
+    ['\ud800\x01\u200f', 'Workflow'],
+    ['a'.repeat(61), 'Workflow'],
+  ] as const) {
+    const mark = opened(name)
+    expect(mark instanceof StorageError).toBe(false)
+    if (mark instanceof StorageError) continue
+    expect(mark).toEqual({ id: '0123456789abcdef', name: repaired })
+    expect(workflow_mark_valid(mark)).toBe(true)
+  }
+})
