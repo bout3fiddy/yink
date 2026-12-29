@@ -468,3 +468,67 @@ test('widgets on one page are all asked within the query body limit', async () =
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a temporary query failure keeps the rows already shown', async () => {
+  jest.useFakeTimers()
+  const encoder = new TextEncoder()
+  const stream: { current: ReadableStreamDefaultController<Uint8Array> | null } = { current: null }
+  const shape = {
+    id: 'shape:feed',
+    meta: { widget: { kind: 'table', feed: 'runs', sql: 'SELECT v FROM t' } },
+  }
+  let asks = 0
+  let rev = 1
+  globalThis.fetch = (async (input: unknown) => {
+    if (String(input).includes('/api/feeds/stream')) {
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void (stream.current = c) })
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    asks += 1
+    if (asks === 2) {
+      return Response.json({
+        feed: 'runs',
+        rev,
+        updated_ms: rev * 1000,
+        results: { q0: { ok: false, error: 'Query did not finish in time.' } },
+      })
+    }
+    return Response.json({
+      feed: 'runs',
+      rev,
+      updated_ms: rev * 1000,
+      results: { q0: { ok: true, rows: [{ v: asks }] } },
+    })
+  }) as unknown as typeof fetch
+  const ping = (next: number) => {
+    rev = next
+    const said = { feed: 'runs', rev: next, updated_ms: next * 1000 }
+    stream.current!.enqueue(encoder.encode(`event: rev\ndata: ${JSON.stringify(said)}\n\n`))
+  }
+  const store = new DataFeedStore('timeout-keeps-rows')
+  let unregister: (() => void) | null = null
+  try {
+    store.attach(feed_editor(shape))
+    await settled()
+    ping(1)
+    const { key, unregister: stop } = store.register('runs', 'SELECT v FROM t', {})
+    unregister = stop
+    await settled()
+    expect(store.results.get().get(key)).toEqual({ ok: true, rows: [{ v: 1 }] })
+    ping(2)
+    await settled()
+    expect(asks).toBe(2)
+    const held = store.results.get().get(key)
+    expect(held?.ok && held.rows).toEqual([{ v: 1 }])
+    for (let step = 0; step < 10 && asks < 3; step += 1) {
+      jest.advanceTimersByTime(1_000)
+      await settled()
+    }
+    const next = store.results.get().get(key)
+    expect(next?.ok && next.rows).toEqual([{ v: 3 }])
+  } finally {
+    unregister?.()
+    store.dispose()
+    stream.current?.close()
+  }
+})

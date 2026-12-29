@@ -507,6 +507,8 @@ export class DataFeedStore {
       const newest = this.newest.get(feed)
       for (const [key, { result, mark }] of found) {
         if (newest !== undefined && mark.epoch !== newest.epoch) continue
+        const prior = next_results.get(key)
+        if (!result.ok && prior?.ok) continue
         const fetched = this.fetched.get(key)
         if (fetched?.epoch === mark.epoch && mark.rev < fetched.rev) continue
         next_results.set(key, result)
