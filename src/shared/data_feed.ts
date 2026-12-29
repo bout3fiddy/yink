@@ -131,11 +131,10 @@ export type DataBoundMeta = {
   readonly scale?: number
 }
 
-const forbidden_keywords = new RegExp(
-  '\\b(insert|update|delete|drop|alter|create|replace(?!\\s*\\()|' +
-    'attach|detach|pragma|vacuum|reindex|load_extension)\\b',
-  'i',
-)
+const forbidden_statement_words = new Set([
+  'insert', 'update', 'delete', 'drop', 'alter', 'create', 'replace',
+  'attach', 'detach', 'pragma', 'vacuum', 'reindex', 'load_extension',
+])
 
 const utf8_encoder = new TextEncoder()
 
@@ -217,6 +216,18 @@ function skip_comment(sql: string, start: number): number {
   return start
 }
 
+function sql_word_char(ch: string): boolean {
+  const code = ch.charCodeAt(0)
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 36 ||
+    code === 95 ||
+    code >= 0x80
+  )
+}
+
 export function sql_param_name_end(sql: string, start: number): number {
   assert(start >= 0 && start <= sql.length, 'parameter scan starts in bounds')
   let i = start
@@ -226,18 +237,106 @@ export function sql_param_name_end(sql: string, start: number): number {
       i += 2
       continue
     }
-    const code = ch.charCodeAt(0)
-    const named =
-      (code >= 48 && code <= 57) ||
-      (code >= 65 && code <= 90) ||
-      (code >= 97 && code <= 122) ||
-      code === 36 ||
-      code === 95 ||
-      code >= 0x80
-    if (!named) break
+    if (!sql_word_char(ch)) break
     i += 1
   }
   return i
+}
+
+function sql_tokens(clean: string): string[] {
+  const tokens: string[] = []
+  let i = 0
+  while (i < clean.length) {
+    const ch = clean[i]!
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
+      tokens.push('@')
+      i += 2
+    } else if (sql_word_char(ch)) {
+      let end = i + 1
+      while (end < clean.length && sql_word_char(clean[end]!)) end += 1
+      tokens.push(clean.slice(i, end).toLowerCase())
+      i = end
+    } else {
+      if (!/\s/.test(ch)) tokens.push(ch)
+      i += 1
+    }
+  }
+  return tokens
+}
+
+function sql_matching_paren(tokens: readonly string[], open: number): number {
+  let depth = 0
+  for (let i = open; i < tokens.length; i += 1) {
+    if (tokens[i] === '(') depth += 1
+    else if (tokens[i] === ')' && --depth === 0) return i
+  }
+  return -1
+}
+
+function sql_scan_with(
+  tokens: readonly string[],
+  start: number,
+  cte_columns: Set<number>,
+): number {
+  let i = start + 1
+  if (tokens[i] === 'recursive') i += 1
+  while (i < tokens.length) {
+    const name = i
+    const token = tokens[name]!
+    if (token !== '@' && !sql_word_char(token[0]!)) return -1
+    i += 1
+    let columns = false
+    if (tokens[i] === '(') {
+      columns = true
+      const close = sql_matching_paren(tokens, i)
+      if (close < 0) return -1
+      i = close + 1
+    }
+    if (tokens[i] !== 'as') return -1
+    i += 1
+    if (tokens[i] === 'not') i += 1
+    if (tokens[i] === 'materialized') i += 1
+    if (tokens[i] !== '(') return -1
+    const close = sql_matching_paren(tokens, i)
+    if (close < 0) return -1
+    i = close + 1
+    if (columns) cte_columns.add(name)
+    if (tokens[i] !== ',') return i
+    i += 1
+  }
+  return tokens.length
+}
+
+function sql_tokens_problem(tokens: readonly string[]): string | null {
+  const allowed = new Set<number>()
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i] !== 'with' || (i > 0 && tokens[i - 1] !== '(')) continue
+    const end = sql_scan_with(tokens, i, allowed)
+    const word = end < 0 ? undefined : tokens[end]
+    if (word !== undefined && forbidden_statement_words.has(word)) {
+      return 'Disallowed SQL keyword in read-only feed query.'
+    }
+  }
+  for (let i = 0; i + 1 < tokens.length; i += 1) {
+    if (tokens[i] !== 'cast' || tokens[i + 1] !== '(') continue
+    const close = sql_matching_paren(tokens, i + 1)
+    if (close < 0) continue
+    let depth = 0
+    for (let j = i + 2; j < close; j += 1) {
+      if (tokens[j] === '(') depth += 1
+      else if (tokens[j] === ')') depth -= 1
+      else if (tokens[j] === 'as' && depth === 0) {
+        for (let k = j + 1; k < close; k += 1) allowed.add(k)
+        break
+      }
+    }
+  }
+  for (let i = 0; i + 1 < tokens.length; i += 1) {
+    if (tokens[i] !== 'load_extension' || tokens[i + 1] !== '(') continue
+    if (!allowed.has(i)) return 'Disallowed SQL keyword in read-only feed query.'
+  }
+  assert(tokens.length > 0, 'validated token list')
+  return null
 }
 
 export type CompiledSql =
@@ -300,13 +399,12 @@ export function compile_readonly_sql(
     i += 1
   }
 
-  const trimmed = clean.trim()
-  if (!/^(select|with)\b/i.test(trimmed)) {
+  const tokens = sql_tokens(clean)
+  if (tokens[0] !== 'select' && tokens[0] !== 'with') {
     return { ok: false, error: 'Only read-only SELECT or WITH queries are allowed.' }
   }
-  if (forbidden_keywords.test(trimmed)) {
-    return { ok: false, error: 'Disallowed SQL keyword in read-only feed query.' }
-  }
+  const problem = sql_tokens_problem(tokens)
+  if (problem !== null) return { ok: false, error: problem }
   assert(args.length === param_names.length, 'bound arg count matches param count')
   return { ok: true, sql: out.trim(), args, param_names }
 }

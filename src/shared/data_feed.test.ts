@@ -123,3 +123,36 @@ test('a keyword inside a quoted token is never read as an executable keyword', (
     db.close()
   }
 })
+
+test('read-only SQL accepts keyword identifiers and safe CTE and CAST uses', () => {
+  const db = new Database(':memory:')
+  db.exec(`
+    CREATE TABLE settings (
+      replace INTEGER, attach TEXT, detach TEXT, pragma TEXT,
+      vacuum INTEGER, reindex INTEGER, load_extension TEXT, "updateé" INTEGER
+    );
+    INSERT INTO settings VALUES (7, 'on', 'off', 'plain', 1, 2, 'value', 9);
+  `)
+  try {
+    const queries = [
+      'SELECT replace, attach, detach, pragma, vacuum, reindex, load_extension, ' +
+        'updateé FROM settings',
+      'WITH load_extension(a) AS (SELECT 1) SELECT a FROM load_extension',
+      'SELECT a FROM (WITH load_extension(a) AS (SELECT 1) SELECT a FROM load_extension)',
+      'WITH x AS (WITH load_extension(a) AS (SELECT 1) SELECT a FROM load_extension) ' +
+        'SELECT * FROM x',
+      'SELECT CAST(1 AS foo load_extension(10)) AS v',
+      'SELECT CAST(1 AS load_extension(10, 20)) AS v',
+    ]
+    for (const sql of queries) {
+      const compiled = compile_readonly_sql(sql)
+      expect(compiled.ok).toBe(true)
+      if (!compiled.ok) continue
+      expect(db.query(compiled.sql).all(...compiled.args)).toHaveLength(1)
+    }
+    expect(compile_readonly_sql("SELECT load_extension('x')").ok).toBe(false)
+    expect(compile_readonly_sql('WITH x AS (SELECT 1) DELETE FROM settings').ok).toBe(false)
+  } finally {
+    db.close()
+  }
+})
