@@ -74,3 +74,43 @@ test('a first install writes the default agents file', async () => {
   expect(written).toContain('[Claude]')
   expect(out.code).toBe(1)
 })
+
+test('install finds uv in the home local bin off PATH', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-uv-')))
+  const home = path.join(root, 'home')
+  const config = path.join(root, 'config')
+  const data = path.join(root, 'data')
+  const bin = path.join(root, 'bin')
+  const uv = path.join(home, '.local', 'bin', 'uv')
+  fs.mkdirSync(path.dirname(uv), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(path.join(config, 'tldraw-sync'), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(data, { recursive: true, mode: 0o700 })
+  fs.mkdirSync(bin, { recursive: true })
+  fs.writeFileSync(uv, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(data, 'https.name'), 'not json\n', { mode: 0o600 })
+  const saved = {
+    HOME: process.env.HOME,
+    PATH: process.env.PATH,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    BOARD_DATA_DIR: process.env.BOARD_DATA_DIR,
+  }
+  process.env.HOME = home
+  process.env.PATH = bin
+  process.env.XDG_CONFIG_HOME = config
+  process.env.BOARD_DATA_DIR = data
+  const write = process.stderr.write
+  process.stderr.write = (() => true) as typeof process.stderr.write
+  try {
+    await install_main(['--permissions', 'ask', '--voice', 'here'])
+    const written = fs.readFileSync(agents_config_path(), 'utf8')
+    expect(written).toContain(path.join('tools', 'hear.py'))
+    expect(fs.existsSync(path.join(config, 'tldraw-sync', 'voice.toml'))).toBe(true)
+  } finally {
+    process.stderr.write = write
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

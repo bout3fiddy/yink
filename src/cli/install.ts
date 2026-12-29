@@ -42,7 +42,16 @@ import { progress_print } from './output'
 const say = progress_print
 
 // Which of the agents' programs are on PATH.
-const programs_here = () => ({ codex: which('codex') !== null, agy: which('agy') !== null })
+function program_which(program: string): string | null {
+  const local = path.join(process.env.HOME ?? os.homedir(), '.local', 'bin')
+  const search = process.env.PATH ?? ''
+  return which(program, search === '' ? local : `${search}${path.delimiter}${local}`)
+}
+
+const programs_here = () => ({
+  codex: program_which('codex') !== null,
+  agy: program_which('agy') !== null,
+})
 
 export async function install_main(args: string[]): Promise<number> {
   let values
@@ -103,7 +112,7 @@ export async function install_main(args: string[]): Promise<number> {
 
   for (const agent of agents) {
     const program = agent.start.split(/\s+/u)[0]!
-    if (which(program) !== null) continue
+    if (program_which(program) !== null) continue
     say(`  ! ${agent.name} needs ${program}: ${program_hint(program)}`)
   }
 
@@ -225,7 +234,7 @@ function transcriber(): string | null {
   const program = path.join(repo_root, 'tools', 'hear.py')
   const apple = os.platform() === 'darwin' && os.arch() === 'arm64'
 
-  if ((!apple && os.platform() !== 'linux') || which('uv') === null) return null
+  if ((!apple && os.platform() !== 'linux') || program_which('uv') === null) return null
 
   return fs.existsSync(program) ? program : null
 }
