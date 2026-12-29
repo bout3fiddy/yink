@@ -113,3 +113,25 @@ test('an agents file or prompt reached by a link is not read', async () => {
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a long prompt is cut with a sign within its limit', async () => {
+  const { prompt_chars_max, prompt_read } = await import('./agents_config')
+  const folder = fs.mkdtempSync('/tmp/prompt-cut-')
+  try {
+    const file = `${folder}/prompt.md`
+    const short = 'Answer in one line. Never push to main.'
+    fs.writeFileSync(file, short)
+    expect(prompt_read(file)).toBe(short)
+
+    const tail = ' and keep the last instruction'
+    fs.writeFileSync(file, 'a'.repeat(prompt_chars_max) + tail)
+    const read = prompt_read(file)
+    expect(read).not.toBeNull()
+    expect(read!.startsWith('a'.repeat(100))).toBe(true)
+    expect([...read!].length).toBeLessThanOrEqual(prompt_chars_max)
+    expect(read!.endsWith('…')).toBe(true)
+    expect(read).not.toContain(tail)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

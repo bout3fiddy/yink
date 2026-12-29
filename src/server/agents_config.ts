@@ -22,6 +22,7 @@ import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
 import { file_forced, folder_forced, folder_held, temporary_remove } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
+import { clipped } from '../shared/run_outcome'
 import {
   config_bytes_max,
   config_file_flags,
@@ -147,8 +148,8 @@ export function prompt_read(file = prompt_config_path()): string | null {
   assert(path.isAbsolute(file), 'the prompt is read from a definite place')
   const kept = file_config_read(file, config_bytes_max)
   if (kept.kind !== 'text') return null
-  const text = kept.text.trim().slice(0, prompt_chars_max)
-  assert(text.length <= prompt_chars_max, 'a prompt read is bounded')
+  const text = clipped(kept.text.trim(), prompt_chars_max)
+  assert([...text].length <= prompt_chars_max, 'a prompt read is bounded')
   return text === '' ? null : text
 }
 

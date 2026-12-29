@@ -207,7 +207,7 @@ function settings_response(link: string | null, file?: HomeFile): Response {
   }))
   const prompt = prompt_read() ?? ''
   assert(agents.length <= agents_max, 'the agents set up are few')
-  assert(prompt.length <= prompt_chars_max, 'a prompt shown is bounded')
+  assert([...prompt].length <= prompt_chars_max, 'a prompt shown is bounded')
   assert(typeof package_json.version === 'string', 'a build has a version')
   return json_no_store({
     prompt,
