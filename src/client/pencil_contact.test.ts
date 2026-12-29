@@ -105,3 +105,81 @@ test('wide right-hand drawer uses resting layout edge even while sliding in', ()
     run.cleanup()
   }
 })
+
+async function live_pencil_board() {
+  const { Window } = await import('happy-dom')
+  const win = new Window({ url: 'http://localhost/board' })
+  const raf = (run: (time: number) => void) => setTimeout(() => run(performance.now()), 0)
+  const caf = (id: number) => clearTimeout(id)
+  const env = { window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: raf, cancelAnimationFrame: caf, navigator: win.navigator,
+    location: win.location, HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node,
+    SVGElement: win.SVGElement, HTMLIFrameElement: win.HTMLIFrameElement,
+    HTMLVideoElement: win.HTMLVideoElement, HTMLCanvasElement: win.HTMLCanvasElement,
+    HTMLMediaElement: win.HTMLMediaElement, PointerEvent: win.PointerEvent, Event: win.Event,
+    getComputedStyle: win.getComputedStyle.bind(win), matchMedia: win.matchMedia.bind(win),
+    MutationObserver: win.MutationObserver,
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    FontFace: class { status = 'loaded'; load() { return Promise.resolve(this) } } }
+  const prior = Object.keys(env).map((key) =>
+    [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  Object.assign(globalThis, env)
+  Object.assign(win, { requestAnimationFrame: raf, cancelAnimationFrame: caf })
+  Object.defineProperty(win.PointerEvent.prototype, 'getCoalescedEvents', {
+    configurable: true, value: function (this: Event) { return [this] } })
+  Object.defineProperty(win.document, 'fonts', { configurable: true, value: {
+    [Symbol.iterator]: function* () {}, add() {}, load: async () => [], check: () => true } })
+  Object.defineProperty(win.Element.prototype, 'getBoundingClientRect', { configurable: true,
+    value: () => ({ x: 0, y: 0, top: 0, left: 0, right: 1024, bottom: 768,
+      width: 1024, height: 768, toJSON: () => ({}) }) })
+  const [t, { act, createElement }, { createRoot }, { Surface }, { pencil_contact_install },
+    { pencil_tools }] = await Promise.all([import('tldraw'), import('react'),
+    import('react-dom/client'), import('./surface'), import('./pencil_contact'),
+    import('./pencil_selection')])
+  const page = t.PageRecordType.createId('page')
+  const store = t.createTLStore({ schema: t.createTLSchema() })
+  store.put([t.PageRecordType.create({ id: page, name: 'Page 1', index: 'a1' as never })])
+  const container = win.document.createElement('div')
+  win.document.body.appendChild(container)
+  const root = createRoot(container as unknown as Element)
+  let editor: import('tldraw').Editor | null = null
+  await act(async () => root.render(createElement(Surface, {
+    store, initial_tool: 'draw', visibility: () => 'inherit' as const, tools: pencil_tools,
+    onMount: (mounted: import('tldraw').Editor) => {
+      editor = mounted; mounted.setCurrentPage(page)
+      mounted.updateInstanceState({ isPenMode: true })
+      return pencil_contact_install(mounted) } })))
+  return { act, win, container, editor: editor!, async done() {
+    await act(async () => root.unmount())
+    for (const [key, was] of prior) if (was) Object.defineProperty(globalThis, key, was)
+      else Reflect.deleteProperty(globalThis, key)
+    win.close() } }
+}
+
+test('a hovering Pencil after a lost lift does not extend the stroke', async () => {
+  const board = await live_pencil_board()
+  try {
+    const { act, win, container, editor } = board
+    const pen = (type: string, x: number, y: number, buttons: number) => {
+      const event = new win.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9,
+        pointerType: 'pen', isPrimary: true, button: type === 'pointerup' ? -1 : 0, buttons,
+        clientX: x, clientY: y })
+      Object.defineProperty(event, 'getCoalescedEvents', { value: () => [event] })
+      return event
+    }
+    const canvas = container.querySelector('.tl-canvas')!
+    await act(async () => { canvas.dispatchEvent(pen('pointerdown', 200, 200, 1))
+      win.document.body.dispatchEvent(pen('pointermove', 250, 230, 1))
+      await new Promise<void>((done) => setTimeout(done, 80)) })
+    const drawn = () => editor.getCurrentPageShapes().find((one) => one.type === 'draw')!
+    const before = JSON.stringify(drawn().props)
+    await act(async () => { win.dispatchEvent(new win.Event('blur'))
+      win.document.dispatchEvent(new win.Event('visibilitychange'))
+      await new Promise<void>((done) => setTimeout(done, 20)) })
+    await act(async () => { win.document.body.dispatchEvent(pen('pointermove', 420, 420, 0))
+      await new Promise<void>((done) => setTimeout(done, 60)) })
+    expect(JSON.stringify(drawn().props)).toBe(before)
+  } finally {
+    await board.done()
+  }
+})
