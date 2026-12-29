@@ -3,6 +3,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { grant_open, type Grant } from '../server/grant'
 import { daemon_gone_ms_default, hearer_idle_ms_default } from '../shared/agent_idle'
+import { error_reason, reason_sentence } from '../shared/error_reason'
 import { assert, AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { request_line, stream_busy, stream_detached, stream_path } from '../shared/request_stream'
@@ -37,6 +38,15 @@ const transcriber_not = 'usage_error: --transcriber names a program this user ca
 const fail = (code: string) => {
   process.stderr.write(`${code}\n`)
   return 1
+}
+
+const binding_fix = 'Check the binding path and use a private binding file.'
+
+function binding_message(error: unknown): string {
+  const reason =
+    error instanceof SyntaxError ? 'The binding file is not valid JSON.' : error_reason(error)
+  const message = `invalid_binding: Cannot read the binding file. ${reason_sentence(reason)}`
+  return `${message} ${binding_fix}`
 }
 
 const usage = () =>
@@ -81,7 +91,7 @@ export async function listen_main(args: string[]): Promise<number> {
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
-    return fail('invalid_binding')
+    return fail(binding_message(error))
   }
 
   const transcriber = values.transcriber === undefined ? null : path.resolve(values.transcriber)
@@ -370,6 +380,7 @@ export function listen_hosted(
     } catch (error) {
       if (error instanceof AssertionError) throw error
 
+      log?.(binding_message(error))
       return Promise.resolve('invalid_binding')
     }
 

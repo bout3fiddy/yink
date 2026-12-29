@@ -284,3 +284,29 @@ test('a repeated shutdown signal leaves the accepted line delivered', async () =
     fs.rmSync(directory, { recursive: true, force: true })
   }
 }, 15_000)
+
+test('whiteboard-listen reports why its binding cannot be read and how to fix it', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'listen-binding-')))
+  const missing = path.join(dir, 'gone.binding')
+  const malformed = path.join(dir, 'malformed.binding')
+  fs.writeFileSync(malformed, 'not json', { mode: 0o600 })
+
+  try {
+    for (const [file, cause] of [
+      [missing, /no such|ENOENT|missing/i],
+      [malformed, /not valid JSON|not JSON/i],
+    ] as const) {
+      const result = Bun.spawnSync(
+        [process.execPath, 'src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl'],
+        { stdout: 'pipe', stderr: 'pipe' },
+      )
+      expect(result.exitCode).toBe(1)
+      const stderr = new TextDecoder().decode(result.stderr)
+      expect(stderr).toMatch(/invalid_binding/)
+      expect(stderr).toMatch(cause)
+      expect(stderr).toMatch(/Check the binding path/)
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
