@@ -301,7 +301,7 @@ export async function pair_main(): Promise<number> {
   const answer = await api_request(found.status.port, '/api/devices/code', '{}', machine_headers())
   const code = answer.kind === 'answer' && answer.status === 200 ? answer.body.code : null
 
-  if (typeof code !== 'string') {
+  if (typeof code !== 'string' || !/^[0-9a-f]{32}$/.test(code)) {
     const refused = answer.kind === 'answer'
       ? answer.status >= 400 && answer.status < 500
       : !answer.sent

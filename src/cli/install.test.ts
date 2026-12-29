@@ -205,3 +205,62 @@ test('an unpair whose reply is lost says to check before trying again', async ()
     expect(stderr).toMatch(/check .*before trying again/i)
   }
 })
+
+test('a pair reply with a malformed code says a code may already have been made', async () => {
+  const http = await import('node:http')
+  const { pair_main } = await import('./install')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-pair-test-')))
+  const data = path.join(root, 'data')
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), 'a'.repeat(64), { mode: 0o600 })
+  let port = 0
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url!, 'http://127.0.0.1').pathname
+    if (pathname === '/api/status') {
+      response.setHeader('content-type', 'application/json')
+      response.end(
+        JSON.stringify({
+          app: 'tldraw-sync',
+          pid: process.pid,
+          port,
+          session: null,
+          draw_url: `http://127.0.0.1:${port}/`,
+        }),
+      )
+      return
+    }
+    request.resume()
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ code: 'a'.repeat(16) }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+  const saved = process.env.BOARD_DATA_DIR
+  process.env.BOARD_DATA_DIR = data
+  const said: string[] = []
+  const write = process.stderr.write
+  process.stderr.write = ((chunk: unknown) => (said.push(String(chunk)), true)) as typeof write
+  try {
+    let thrown: unknown = null
+    let code: number | null = null
+    try {
+      code = await pair_main()
+    } catch (error) {
+      thrown = error
+    }
+    const stderr = said.join('')
+    expect(thrown).toBeNull()
+    expect(code).toBe(1)
+    expect(stderr).toMatch(/may already have been made/i)
+  } finally {
+    process.stderr.write = write
+    if (saved === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = saved
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
