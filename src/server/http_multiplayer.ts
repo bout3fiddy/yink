@@ -580,8 +580,7 @@ function draft_composed(
 ) {
   const wanted = draft.agent
   if (wanted === null) return { composed: approved_text, agent: null }
-  const agent =
-    labels.find((label) => label.toLowerCase() === wanted.toLowerCase()) ?? null
+  const agent = labels.find((label) => label === wanted) ?? null
   const composed =
     agent === null ? `@${wanted} ${approved_text}` : address_join(agent, approved_text, labels)
   return { composed, agent }
@@ -605,7 +604,7 @@ function queue_accepted_draft(
   let target: (typeof members)[number] | undefined
   if (draft.agent !== null) {
     const named = addressed_to(composed, labels)
-    if (agent === null || named === null || named.toLowerCase() !== draft.agent.toLowerCase()) {
+    if (agent === null || named === null || named !== draft.agent) {
       return json_error(
         409, 'agent_gone', 'This draft can no longer be sent to the agent it names.',
       )

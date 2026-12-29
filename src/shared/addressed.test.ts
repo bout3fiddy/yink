@@ -51,3 +51,21 @@ test('choosing a name keeps the message addressed to it when another shares its 
   expect(addressed_to(address_set('fix it', shared, 'Birch'), shared)).toBe('Birch')
   expect(address_set('fix it', shared, null)).toBe('fix it')
 })
+
+test('a member is named by its own spelling when another differs only in case', () => {
+  const variants = ['Agent', 'Member', 'AB', 'aB']
+  expect(addressed_to('@aB draw it', variants)).toBe('aB')
+  expect(addressed_to('@AB draw it', variants)).toBe('AB')
+  expect(address_set('draw it', variants, 'aB')).toBe('@aB draw it')
+  expect(address_set('@AB draw it', variants, 'aB')).toBe('@aB draw it')
+  expect(address_set('@aB draw it', variants, 'AB')).toBe('@AB draw it')
+  expect(address_set('@ab draw it', variants, 'aB')).toBe('@aB draw it')
+
+  const prefixed = ['acme', 'ACME USD']
+  expect(addressed_to('@acme usd settle the two hops', prefixed)).toBe('ACME USD')
+  expect(addressed_to('@acme settle the two hops', prefixed)).toBe('acme')
+
+  const dotted = ['İ', 'i\u0307']
+  expect(addressed_to('@İ draw it', dotted)).toBe('İ')
+  expect(addressed_to('@i\u0307 draw it', dotted)).toBe('i\u0307')
+})

@@ -341,3 +341,52 @@ test('turning multiplayer off mid accept records no approval', async () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('an approved draft for a removed case variant is refused', async () => {
+  const { envelope_decode, envelope_encode } = await import('./storage')
+  const env = registry_environment_simulated(time_real)
+  const opened = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', Buffer.from(machine_key))
+  const created = opened.create('Case board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const added = opened.change_members(machine_key, id, 'Temp')
+  if (typeof added === 'string' || added.member === null) throw new Error('member add failed')
+  opened.close()
+  const decoded = envelope_decode(env.disk.read('sessions.registry')!, 'registry')
+  if (!decoded.ok) throw new Error(decoded.reason)
+  const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+  json.rosters[id] = {
+    version: 1,
+    members: [
+      { id: 'm-0000000000000001-1', label: 'AB' },
+      { id: 'm-0000000000000002-1', label: 'aB' },
+    ],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(json))
+  env.disk.write_atomic('sessions.registry', envelope_encode({ ...decoded.envelope, payload }))
+  const previous = registry
+  registry = BoardRegistry.open(env)
+  previous.destroy()
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  const draft = lookup.board.multiplayer.draft_create({
+    guest_id: '0123456789abcdef',
+    guest_name: 'Sam',
+    agent: 'aB',
+    text: 'Draw',
+    shapes: [],
+    now_ms: 10,
+  })
+  if (typeof draft === 'string') throw new Error('draft create failed')
+  const proof = registry.membership_revision(machine_key, id)
+  const removed = registry.change_members(machine_key, id, null, 'm-0000000000000002-1', proof)
+  if (typeof removed === 'string') throw new Error('member remove failed')
+  const refused = await decide(id, {
+    draft_id: draft.id,
+    bundle_hash: draft.bundle_hash,
+    action: 'accept',
+  })
+  expect(refused.status).toBe(409)
+  expect(lookup.board.events.chat().events).toHaveLength(0)
+})

@@ -23,14 +23,27 @@ export function addressed_to(text: string | undefined, names: readonly string[])
 
   const rest = said.slice(1)
   let found: string | null = null
+  let found_cut = 0
+  let found_exact = false
 
   for (const name of names) {
     const lower = name.toLowerCase()
     const cut = prefix_cut(rest, lower)
-    const whole = rest.slice(0, cut).toLowerCase() === lower && !wordlike.test(rest.charAt(cut))
+    const spelled = rest.slice(0, cut)
+    const whole = spelled.toLowerCase() === lower && !wordlike.test(rest.charAt(cut))
+    const exact = spelled === name
 
     // Of two names where one begins the other, the longer is the one written out.
-    if (whole && name.length > (found?.length ?? 0)) found = name
+    if (
+      whole &&
+      (found === null ||
+        cut > found_cut ||
+        (cut === found_cut && exact && !found_exact))
+    ) {
+      found = name
+      found_cut = cut
+      found_exact = exact
+    }
   }
 
   assert(found === null || names.includes(found), 'only an agent of this board is named')
