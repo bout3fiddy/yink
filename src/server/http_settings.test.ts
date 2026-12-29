@@ -552,3 +552,40 @@ test('a board prompt is not read or written through a folder link', async () => 
     )
   })
 })
+
+test('settings read voice.toml from their own folder at read time', async () => {
+  const folder = path.dirname(agents_config_path())
+  const moved = path.join(directory, 'folder moved')
+  const outside = path.join(directory, 'outside voice')
+  fs.mkdirSync(outside, { recursive: true })
+  fs.writeFileSync(path.join(folder, 'voice.toml'), 'hear = "here"\n', { mode: 0o600 })
+  fs.writeFileSync(path.join(outside, 'voice.toml'), 'hear = "groq"\n', { mode: 0o600 })
+  const real_open = fs.openSync
+  let folder_opens = 0
+  let swapped = false
+  const spy = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+    const descriptor = (real_open as (...a: unknown[]) => number)(...args)
+    if (args[0] === folder && descriptor >= 0) {
+      folder_opens += 1
+      if (folder_opens === 3 && !swapped) {
+        swapped = true
+        fs.renameSync(folder, moved)
+        fs.symlinkSync(outside, folder)
+      }
+    }
+    return descriptor
+  }) as typeof fs.openSync)
+
+  try {
+    const read = (await json(await fetch(`${origin}/api/settings`))) as {
+      voice: { hear: string | null }
+    }
+    expect(read.voice.hear).toBe('here')
+  } finally {
+    spy.mockRestore()
+    if (swapped) {
+      fs.rmSync(folder, { force: true })
+      fs.renameSync(moved, folder)
+    }
+  }
+})

@@ -20,7 +20,7 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
-import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
+import { file_forced, folder_forced, folder_held, temporary_remove } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
 import {
   config_bytes_max,
@@ -105,20 +105,30 @@ function config_file_stat(descriptor: number, file: string): fs.Stats {
 export function file_config_read(file: string, bytes_max: number): ConfigText {
   assert(path.isAbsolute(file), 'a setting is read from a definite place')
   assert(bytes_max > 0 && bytes_max <= config_bytes_max, 'a setting read is bounded')
+  const directory = path.dirname(file)
   let folder: number
   try {
-    folder = config_open(path.dirname(file), config_folder_flags)
+    folder = config_open(directory, config_folder_flags)
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'
       ? { kind: 'missing' } : { kind: 'refused' }
   }
-  config_close(folder)
   let descriptor: number
   try {
-    descriptor = config_open(file, config_file_flags)
+    let base = directory
+    try {
+      const held = folder_held(folder, directory)
+      if (held !== directory) {
+        config_close(config_open(held, config_folder_flags & ~fs.constants.O_NOFOLLOW))
+        base = held
+      }
+    } catch {}
+    descriptor = config_open(path.join(base, path.basename(file)), config_file_flags)
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'
       ? { kind: 'missing' } : { kind: 'refused' }
+  } finally {
+    config_close(folder)
   }
   try {
     const stat = config_file_stat(descriptor, file)
