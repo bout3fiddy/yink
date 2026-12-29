@@ -148,9 +148,10 @@ export function byte_range(header: string | null, size: number): Range {
   if (from === '') {
     const suffix = Number(to)
 
-    if (!Number.isSafeInteger(suffix) || suffix === 0) return 'unsatisfiable'
+    if (suffix === 0) return 'unsatisfiable'
+    if (!Number.isSafeInteger(suffix) || suffix >= size) return { first: 0, last: size - 1 }
 
-    return { first: Math.max(0, size - suffix), last: size - 1 }
+    return { first: size - suffix, last: size - 1 }
   }
 
   const first = Number(from)
