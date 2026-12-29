@@ -900,3 +900,26 @@ test('a router describes itself, and takes orders, only at its own address', () 
   expect(upnp_address_read(padded)).toBe('12.34.56.78')
   expect(upnp_address_read('<NewExternalIPAddress>1.2.3.999</NewExternalIPAddress>')).toBeNull()
 })
+
+test('a router that stops answering is looked for every minute until it answers', async () => {
+  const router = new Router(['nat-pmp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  expect(map.known).toBe(true)
+
+  // Each lookup that finds none leaves the next to come a minute on, and the next after it
+  // again, rather than only the first: a router that stopped answering is met when it is back.
+  router.silent = true
+  router.now_ms += look_rest_ms
+  await map.look()
+  expect(map.known).toBe(false)
+  for (let miss = 0; miss < 2; miss++) {
+    router.now_ms += look_again_ms
+    await map.look()
+    expect(map.known).toBe(false)
+  }
+  router.silent = false
+  router.now_ms += look_again_ms
+  await map.look()
+  expect(map.known).toBe(true)
+})

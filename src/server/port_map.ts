@@ -153,6 +153,9 @@ type Owed = { phase: 'pending' | 'releasing'; since_ms: number; left?: true }
 
 export class PortMap {
   private discovery: Discovery = { phase: 'unknown', via: null }
+  // A router has answered a lookup at least once: one that then answers nothing is looked for
+  // again soon, and after every such lookup until one answers, rather than after the long rest.
+  private answered_before = false
   private readonly open_ways = new Set<Way>()
   // A meeting can end with a renewal already on its way to the router. Its row
   // stays until that request too has had its answer and been given back.
@@ -206,6 +209,13 @@ export class PortMap {
       .then(() => {
         const finished = this.discovery
         assert(finished.phase === 'probing', 'a lookup owns the probe until it finishes')
+        if (finished.via !== null) this.answered_before = true
+        // One that was here and is not found may only have missed the asking: looked for again
+        // soon, and after each lookup that finds none while a router once answered, not after
+        // the long rest between other lookings.
+        if (finished.via === null && this.answered_before) {
+          finished.looked_ms = this.deps.time.elapsed_ms() - look_rest_ms + look_again_ms
+        }
         const { via, looked_ms } = finished
         this.discovery = via === null
           ? { phase: 'cooldown', via, looked_ms }
@@ -222,10 +232,6 @@ export class PortMap {
     const was = probe.via?.by ?? null
     const found = route === null ? null : await this.find_at(route)
     probe.via = found
-    // One that was here and is not found may only have missed the asking: looked for again soon.
-    if (was !== null && found === null) {
-      probe.looked_ms = this.deps.time.elapsed_ms() - look_rest_ms + look_again_ms
-    }
     if (found !== null && found.by !== was) {
       this.deps.log(`way in: the router gives one (${found.by})`)
     }
