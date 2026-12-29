@@ -205,6 +205,10 @@ function staying_stop(slot: Warm, grant: Grant): void {
     return
   }
   slot.child.kill('SIGKILL')
+  const done = slot.pending
+  slot.pending = null
+  done?.(null)
+  slot.run.exited()
 }
 
 function staying_open(
@@ -314,8 +318,8 @@ function transcribed(program: string, file: string, owner: EarOwner): Promise<st
   return new Promise((resolve) => {
     let worker_ref: Worker | null = null
     const finish = (words: string | null) => {
-      close()
       resolve(words)
+      close()
     }
     worker_ref = worker_open(grant, 'voice', transcriber_timeout_ms, (run) => {
       const child = spawn(program, [file], { stdio: ['ignore', 'pipe', 'ignore'] })
@@ -337,12 +341,16 @@ function transcribed(program: string, file: string, owner: EarOwner): Promise<st
       })
       child.on('close', (code) => {
         const live = run.grant.live
+        const words = live && !overflow && code === 0 ? words_of(out) : null
+        finish(words)
         if (!live) worker_ref?.stop()
         run.exited()
-        finish(live && !overflow && code === 0 ? words_of(out) : null)
       })
       return () => {
         child.kill('SIGKILL')
+        worker_ref?.stop()
+        run.exited()
+        finish(null)
       }
     })
     if (worker_ref === null) finish(null)

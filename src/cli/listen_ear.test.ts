@@ -286,3 +286,79 @@ test('a listener sweeps recordings a killed listener left in the temporary folde
     fs.rmSync(ears, { recursive: true, force: true })
   }
 })
+
+test('a transcriber whose output outlives it is reported at the deadline', async () => {
+  const { hearer_each, transcriber_timeout_ms } = await import('./listen_ear')
+  const { grant_open } = await import('../server/grant')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ear-deadline-'))
+  try {
+    const pid_file = path.join(dir, 'held.pid')
+    const script = path.join(dir, 'hold.sh')
+    fs.writeFileSync(script, `#!/bin/sh\nsleep 30 &\necho $! > '${pid_file}'\nexit 0\n`, {
+      mode: 0o755,
+    })
+    const audio = path.join(dir, 'clip.webm')
+    fs.writeFileSync(audio, 'bytes')
+    const time = new VirtualTime()
+    const owner = grant_open({ kind: 'worker', id: 'ear-deadline', time })
+    let settled = false
+    const heard = hearer_each(script, owner)(audio).then((words) => {
+      settled = true
+      return words
+    })
+    const until = Date.now() + 2_000
+    while (!fs.existsSync(pid_file) && Date.now() < until) await Bun.sleep(5)
+    await Bun.sleep(80)
+    time.advance(transcriber_timeout_ms + 1_000)
+    await Bun.sleep(20)
+    expect(settled).toBe(true)
+    expect(await heard).toBeNull()
+    try {
+      const pid = Number(fs.readFileSync(pid_file, 'utf8').trim())
+      if (Number.isInteger(pid) && pid > 0) process.kill(pid, 'SIGKILL')
+    } catch {}
+    owner.end()
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a staying transcriber is reported and replaced at the deadline', async () => {
+  const { hearer_staying, transcriber_timeout_ms } = await import('./listen_ear')
+  const { grant_open } = await import('../server/grant')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ear-stay-deadline-'))
+  try {
+    const pid_file = path.join(dir, 'held.pids')
+    const script = path.join(dir, 'hold.sh')
+    fs.writeFileSync(script, `#!/bin/sh\nsleep 30 &\necho $! >> '${pid_file}'\nexit 0\n`, {
+      mode: 0o755,
+    })
+    const audio = path.join(dir, 'clip.webm')
+    fs.writeFileSync(audio, 'bytes')
+    const time = new VirtualTime()
+    const owner = grant_open({ kind: 'worker', id: 'ear-stay-deadline', time })
+    let settled = false
+    const heard = hearer_staying(script, owner, 60_000)(audio).then((words) => {
+      settled = true
+      return words
+    })
+    const until = Date.now() + 2_000
+    while (!fs.existsSync(pid_file) && Date.now() < until) await Bun.sleep(5)
+    await Bun.sleep(80)
+    time.advance(transcriber_timeout_ms + 1_000)
+    await Bun.sleep(20)
+    expect(settled).toBe(true)
+    expect(await heard).toBeNull()
+    try {
+      for (const line of fs.readFileSync(pid_file, 'utf8').split('\n')) {
+        const pid = Number(line.trim())
+        if (Number.isInteger(pid) && pid > 0) process.kill(pid, 'SIGKILL')
+      }
+    } catch {}
+    owner.end()
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
