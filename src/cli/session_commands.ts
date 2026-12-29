@@ -4,7 +4,13 @@
 
 import { generation_headers } from '../shared/generation'
 import { assert } from '../shared/assert'
-import { board_draw_path, board_label, type BoardSession } from '../shared/board_session'
+import {
+  board_draw_path,
+  board_id_pattern,
+  board_label,
+  board_namers,
+  type BoardSession,
+} from '../shared/board_session'
 import {
   board_sessions_count_max as sessions_count_max,
   path_sessions,
@@ -72,8 +78,10 @@ export async function session_create(options: Options): Promise<Outcome> {
 
   if (answer.status !== 200) return answer_failure(answer)
 
-  const session = answer.body.session as BoardSession
-  assert(typeof session.id === 'string', 'a created board has an id')
+  const session = session_shape(answer.body.session)
+
+  if (session === null) return unconfirmed(command_session_list)
+
   const url = stage_url(port, session)
   return success(
     'session_created',
@@ -106,8 +114,10 @@ export async function session_rename(options: Options): Promise<Outcome> {
 
   if (answer.status !== 200) return answer_failure(answer)
 
-  const session = answer.body.session as BoardSession
-  assert(session.id === options.session, 'the renamed board is the one named')
+  const session = session_shape(answer.body.session)
+
+  if (session === null || session.id !== options.session) return unconfirmed(command_session_list)
+
   return success(
     'session_renamed',
     `Renamed ${session.id} to “${board_label(session)}”.`,
@@ -123,6 +133,25 @@ export async function board_port(): Promise<number | Outcome> {
 
   assert(found.status.port > 0, 'a running board has a port')
   return found.status.port
+}
+
+function session_shape(value: unknown): BoardSession | null {
+  if (value === null || typeof value !== 'object') return null
+  const session = value as BoardSession
+
+  if (
+    typeof session.id !== 'string' || !board_id_pattern.test(session.id) ||
+    !(session.name === null || typeof session.name === 'string') ||
+    !(session.named_by === null || board_namers.includes(session.named_by)) ||
+    !(
+      typeof session.created_at_ms === 'number' &&
+      Number.isFinite(session.created_at_ms) &&
+      session.created_at_ms >= 0
+    )
+  )
+    return null
+
+  return session
 }
 
 function stage_url(port: number, session: BoardSession): string {
