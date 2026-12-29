@@ -774,3 +774,74 @@ test('a stranger through the handshake server finds no guest invite or knock rou
     await relay.stop(true)
   }
 })
+
+test('pairing, cookie restore and meetings are not fenced by generation', async () => {
+  const { Devices } = await import('./devices')
+  const { agents_serve } = await import('./http_agents')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { device_header } = await import('./http_gate')
+  const devices = Devices.open(new SimulatedDisk())
+  agents_serve(devices)
+  const env = registry_environment_simulated(time_real)
+  const generation = `n1-${'7'.repeat(32)}`
+  env.disk.write_atomic('native.generation', Buffer.from(generation))
+  const own = BoardRegistry.open(env)
+  const linked = own.link('test-owner')
+  if (linked.kind !== 'created') throw new Error(linked.kind)
+  const entry = new Uint8Array(fs.readFileSync('index.html'))
+  const key = '01'.repeat(32)
+  const serving = await server_start({
+    registry: own,
+    hostname: '127.0.0.1',
+    tailnet_address: async () => null,
+    port: 0,
+    pairing: pairing_create('mac.local', 50041),
+    machine_key: key,
+    canvas_license: 'tldraw-2026-test/WyJrZXkiXQ.c2ln',
+    static_files: new Map([['/index.html', { bytes: entry, type: 'text/html' }]]),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  const lan = '192.168.1.20:50041'
+  const post = (route: string, body: string, extra: Record<string, string> = {}) =>
+    fetch(`http://127.0.0.1:${serving.port}${route}`, {
+      method: 'POST',
+      body,
+      headers: {
+        host: lan,
+        origin: `http://${lan}`,
+        'content-type': 'application/json',
+        ...extra,
+      },
+    })
+  try {
+    const paired = await post('/api/devices/pair', JSON.stringify({ code: devices.code() }))
+    expect(paired.status).toBe(200)
+    const { token } = (await paired.json()) as { token: string }
+    const cookie = await post('/api/devices/cookie', '{}', { [device_header]: token })
+    expect(cookie.status).toBe(200)
+    await cookie.arrayBuffer()
+    const more = await post('/api/direct/more', '{}', { [device_header]: token })
+    expect(more.status).toBe(404)
+    await more.arrayBuffer()
+    const fenced = await post('/api/sessions', '{}', { [device_header]: token })
+    expect(fenced.status).toBe(412)
+    await fenced.arrayBuffer()
+    const local = (route: string) =>
+      fetch(`http://127.0.0.1:${serving.port}${route}`, {
+        method: 'POST',
+        body: '{}',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      })
+    const minted = await local('/api/devices/code')
+    expect(minted.status).toBe(200)
+    await minted.arrayBuffer()
+    const forgotten = await local('/api/devices/forget')
+    expect(forgotten.status).toBe(200)
+    await forgotten.arrayBuffer()
+  } finally {
+    serving.stop(true)
+    own.destroy()
+  }
+})

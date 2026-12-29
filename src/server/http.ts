@@ -597,6 +597,13 @@ function native_page(options: ServerOptions): string {
 
 // Read-only public routes need no fence.
 function stale_generation(request: Request, url: URL, generation: string | null): boolean {
+  if (
+    url.pathname === '/api/devices/code' ||
+    url.pathname === '/api/devices/forget' ||
+    url.pathname === '/api/devices/pair' ||
+    url.pathname === '/api/devices/cookie' ||
+    direct_paths.includes(url.pathname)
+  ) return false
   const sync = url.pathname === path_sync
   const control = request.headers.has('x-board-owner')
   const writing = url.pathname.startsWith('/api/') && (request.method !== 'GET' || control)
