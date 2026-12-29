@@ -106,6 +106,7 @@ test('standalone text changes only its board chat, not scene, history or deliver
     session,
     changes_count: chat.changes_count,
     answers_count: 1,
+    away: listening_key([]),
     items: null,
     listening: ['Agent'],
     crew: ['Agent'],
