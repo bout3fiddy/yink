@@ -409,6 +409,64 @@ function plain_dir_stat(folder: string, name: string): boolean {
   return stat !== undefined && stat.isDirectory()
 }
 
+const page_file_bytes_max = 8 * 1024 * 1024
+const page_files_max = 128
+const page_source_name = /\.(?:js|mjs|css|html|json|webmanifest)$/i
+const page_extension =
+  /\.(?:js|mjs|css|html|json|webmanifest|svg|png|jpe?g|webp|ico|woff2?|ttf|mp3|wav|mp4|pdf|wasm)$/i
+const external_ref = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|%)/i
+
+function page_ref_target(dist: string, file: string, ref: string): string | null {
+  const clean = ref.trim()
+  if (clean === '' || external_ref.test(clean)) return null
+  const bare = clean.split(/[?#]/, 1)[0]!
+  if (!page_extension.test(bare)) return null
+  const folder = path.relative(dist, path.dirname(file))
+  const at = bare.startsWith('/') ? bare.slice(1) : path.join(folder, bare)
+  const resolved = path.resolve(dist, at)
+  return resolved.startsWith(dist + path.sep) ? resolved : null
+}
+
+function page_text_whole(file: string, text: string, dist: string): boolean {
+  const extension = path.extname(file).toLowerCase()
+  const patterns: RegExp[] = [/\/assets\/[A-Za-z0-9._~@+/-]+/g]
+  if (extension === '.html') {
+    patterns.push(/\b(?:src|href|poster)\s*=\s*["']?([^"'\s>]+)/gi)
+  } else if (extension === '.css') {
+    patterns.push(/url\(\s*["']?([^)'"\s]+)/gi)
+  } else if (extension === '.json' || extension === '.webmanifest') {
+    patterns.push(/"(?:src|href|url)"\s*:\s*"([^"]*)"/g)
+  } else if (extension === '.js' || extension === '.mjs') {
+    patterns.push(/\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g)
+    patterns.push(/["'](\/[A-Za-z0-9._~@+-]+)["']/g)
+  }
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const target = page_ref_target(dist, file, match[1] ?? match[0])
+      if (target !== null && !plain_file_stat(target)) return false
+    }
+  }
+  return true
+}
+
+function dist_text_files(folder: string, files: string[]): boolean {
+  const pending = [folder]
+  while (pending.length > 0) {
+    const current = pending.pop()!
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const file = path.join(current, entry.name)
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+      if (stat === undefined || (!stat.isFile() && !stat.isDirectory())) return false
+      if (stat.isDirectory()) pending.push(file)
+      else if (page_source_name.test(entry.name)) {
+        files.push(file)
+        if (stat.size > page_file_bytes_max || files.length > page_files_max) return false
+      }
+    }
+  }
+  return true
+}
+
 function kept_release_whole(folder: string, version: string): boolean {
   try {
     const manifest = file_text_read(path.join(folder, 'package.json'), 64 * 1024)
@@ -423,12 +481,15 @@ function kept_release_whole(folder: string, version: string): boolean {
     if (!plain_dir_stat(folder, 'lib')) return false
     if (!plain_file_stat(path.join(folder, 'lib', command))) return false
     if (!plain_dir_stat(folder, 'dist')) return false
-    const html = file_text_read(path.join(folder, 'dist', 'index.html'), 1024 * 1024)
+    const dist = path.join(folder, 'dist')
+    const html = file_text_read(path.join(dist, 'index.html'), 1024 * 1024)
     if (html === null || html.trim() === '') return false
-    if (!(html.match(/\/assets\/[A-Za-z0-9._~@+-]+/g) ?? []).length) return true
-    if (!plain_dir_stat(path.join(folder, 'dist'), 'assets')) return false
-    for (const asset of html.match(/\/assets\/[A-Za-z0-9._~@+-]+/g) ?? []) {
-      if (!plain_file_stat(path.join(folder, 'dist', asset))) return false
+    const files: string[] = []
+    if (!dist_text_files(dist, files)) return false
+    for (const file of files) {
+      const text = file_text_read(file, page_file_bytes_max)
+      if (text === null) return false
+      if (!page_text_whole(file, text, dist)) return false
     }
     return true
   } catch {
@@ -465,7 +526,17 @@ function stage_owner_alive(folder: string): boolean {
   }
 }
 
-function kept_release_discard(home: string, version: string): void {
+function folder_holds_boards(folder: string, directory: string): boolean {
+  const root = path.resolve(folder)
+  const data = path.resolve(directory)
+  return (
+    data === root ||
+    data.startsWith(root + path.sep) ||
+    fs.lstatSync(path.join(folder, 'data'), { throwIfNoEntry: false }) !== undefined
+  )
+}
+
+function kept_release_discard(home: string, version: string, directory: string): void {
   const releases = path.join(home, 'releases')
   const prefix = `${version}.`
   const suffix_chars = 6
@@ -478,13 +549,24 @@ function kept_release_discard(home: string, version: string): void {
     const folder = path.join(releases, entry)
     const stat = fs.lstatSync(folder, { throwIfNoEntry: false })
     if (stat === undefined || !stat.isDirectory()) continue
-    if (stage_owner_alive(folder)) continue
+    if (stage_owner_alive(folder)) {
+      const manifest = fs.lstatSync(path.join(folder, 'package.json'), { throwIfNoEntry: false })
+      if (manifest !== undefined && !kept_release_whole(folder, version)) {
+        throw new Error('A kept release being placed is incomplete.')
+      }
+      continue
+    }
     folders.push(folder)
   }
-  const whole = folders.some((folder) => kept_release_whole(folder, version))
+  const whole = new Map(folders.map((folder) => [folder, kept_release_whole(folder, version)]))
   for (const folder of folders) {
-    if (kept_release_whole(folder, version)) continue
-    if (whole) {
+    if (whole.get(folder) || !folder_holds_boards(folder, directory)) continue
+    throw new Error('A kept release holding the boards is incomplete.')
+  }
+  const any_whole = [...whole.values()].some(Boolean)
+  for (const folder of folders) {
+    if (whole.get(folder)) continue
+    if (any_whole) {
       fs.rmSync(folder, { recursive: true, force: true })
       continue
     }
@@ -523,7 +605,7 @@ async function update_apply(
       ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
       : settings_prepare(home, directory)
     legacy_context_link(home, directory, latest)
-    if (named !== undefined) kept_release_discard(home, named)
+    if (named !== undefined) kept_release_discard(home, named, directory)
     ran = await install_run(quiet, home, settings_file, named)
   } catch (error) {
     try {

@@ -306,6 +306,12 @@ settings_sync() {
 }
 `
 
+const page_check = `  refs=$(grep -rhoE '/assets/[A-Za-z0-9._~@+/-]+' "$1/dist" \\
+    --include='*.js' --include='*.css' --include='*.html' 2>/dev/null || true)
+  for ref in $refs; do
+    [ -f "$1/dist$ref" ] && [ -s "$1/dist$ref" ] || fail "Missing part of its page."
+  done`
+
 export function install_script_durable(script: string): string {
   if (!script.includes('settings_write() {')) return script
   const synced = script.includes('settings_sync_js=')
@@ -315,7 +321,9 @@ export function install_script_durable(script: string): string {
   const restore_done = script.includes('settings_sync "$settings_file.restore"')
   const move_patch = moves.length === 1 && !move_done
   const restore_patch = restores.length === 1 && !restore_done
-  if (!move_patch && !restore_patch) return script
+  const page_patch =
+    script.includes('package_check() {') && !script.includes('Missing part of its page.')
+  if (!move_patch && !restore_patch && !page_patch) return script
   let durable = synced
     ? script
     : script.replace('settings_write() {', `${settings_sync}\nsettings_write() {`)
@@ -336,6 +344,10 @@ ${indent}settings_sync "$settings_file.restore" || sync "$settings_file.restore"
 ${indent}mv -f "$settings_file.restore" "$settings_file"
 ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
     durable = durable.replace(installer_settings_restore, restore)
+  }
+  if (page_patch) {
+    const anchor = '    fail "The download is missing its page."'
+    durable = durable.replace(anchor, (matched) => `${matched}\n${page_check}`)
   }
   return durable
 }
