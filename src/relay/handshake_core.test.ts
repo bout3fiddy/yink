@@ -688,3 +688,48 @@ test('a direct Mac whose flag write failed carries no board traffic after waking
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
   }
 })
+
+test('a live message lost across a wake closes, while an idle connection stays', () => {
+  const handshake = handshake_with_mac()
+  const opened = handshake.visit(visit('/sync', [], { websocket: true, origin: own }))
+  if (!('id' in opened)) throw new Error('a live connection was refused')
+  const id = opened.id
+  handshake.from_mac(frame_encode({ type: frame.ws_accept, id, protocol: null }))
+  const first = new TextEncoder().encode('{"type":"patch",')
+  expect(
+    handshake.from_mac(
+      frame_encode({ type: frame.ws_data, id, binary: false, more: true, bytes: first }),
+    ),
+  ).toEqual([])
+
+  const state = { app: { id: app, generation }, epoch: 0 }
+  const woken = new HandshakeCore(own)
+  woken.restore([id], true, state, [id])
+  const more = new TextEncoder().encode('"v":')
+  const cut = woken.from_mac(
+    frame_encode({ type: frame.ws_data, id, binary: false, more: true, bytes: more }),
+  )
+  const told = cut.flatMap((a) => (a.kind === 'mac' ? [frame_decode(a.bytes)] : []))
+  expect(told).toEqual([
+    { type: frame.ws_close, id, code: 1011, reason: 'A live message lost its start.' },
+  ])
+  expect(cut).toContainEqual({
+    kind: 'shut', id, code: 1011, reason: 'A live message lost its start.',
+  })
+  expect(woken.streams_open).toBe(0)
+  expect(woken.mac_here).toBe(true)
+
+  const idle = new HandshakeCore(own)
+  idle.restore([id], true, state)
+  expect(
+    idle.from_mac(
+      frame_encode({
+        type: frame.ws_data,
+        id,
+        binary: false,
+        more: false,
+        bytes: new TextEncoder().encode('whole'),
+      }),
+    ),
+  ).toEqual([{ kind: 'live', id, data: 'whole' }])
+})

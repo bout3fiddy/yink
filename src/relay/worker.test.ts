@@ -389,3 +389,42 @@ test('a Mac reconnecting under another origin fails requests in flight', async (
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_pair
   }
 })
+
+test('a wake closes the stream whose message start was lost, and keeps one whole', async () => {
+  const mac = stub_socket({ app: null, epoch: 0 })
+  const visitor = stub_socket({ id: 1 })
+  const sockets = [mac, visitor] as unknown as WebSocket[]
+  const tags = (ws: WebSocket) => [ws === (mac as unknown as WebSocket) ? 'mac' : 'v:1']
+  const { door } = await wake(sockets, tags)
+  const tail = frame_encode({
+    type: frame.ws_data,
+    id: 1,
+    binary: false,
+    more: false,
+    bytes: new TextEncoder().encode('"v":1}'),
+  })
+  await door.webSocketMessage(mac as unknown as WebSocket, tail.buffer as ArrayBuffer)
+  expect(visitor.sent).toEqual([])
+  expect(visitor.closed).toEqual([{ code: 1011, reason: 'A live message lost its start.' }])
+
+  const mac_keeps = stub_socket({ app: null, epoch: 0 })
+  const visitor_keeps = stub_socket({ id: 1, partial: false })
+  const kept = [mac_keeps, visitor_keeps] as unknown as WebSocket[]
+  const kept_tags = (ws: WebSocket) => [ws === (mac_keeps as unknown as WebSocket) ? 'mac' : 'v:1']
+  const { door: again } = await wake(kept, kept_tags)
+  const whole = new TextEncoder().encode('whole')
+  const data = frame_encode({
+    type: frame.ws_data,
+    id: 1,
+    binary: true,
+    more: false,
+    bytes: whole,
+  })
+  await again.webSocketMessage(
+    mac_keeps as unknown as WebSocket,
+    data.buffer as ArrayBuffer,
+  )
+  expect(visitor_keeps.sent).toEqual([whole])
+  expect(visitor_keeps.closed).toEqual([])
+  expect(mac_keeps.sent.map((bytes) => frame_decode(bytes))).toEqual([])
+})

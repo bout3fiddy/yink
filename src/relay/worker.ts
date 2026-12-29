@@ -7,7 +7,13 @@
 
 import { time_real, type Time } from '../shared/time'
 import type { App } from '../shared/app_pack'
-import { cookie_read, device_cookie, headers_crossing } from '../shared/relay_frames'
+import {
+  cookie_read,
+  device_cookie,
+  frame,
+  frame_decode,
+  headers_crossing,
+} from '../shared/relay_frames'
 import { piece_bytes_max } from '../shared/relay_frames'
 import { app_file, app_page, app_pack, direct_said, mac_state_said } from './handshake_app'
 import { build_unknown, handshake_headers } from './handshake_app'
@@ -156,14 +162,19 @@ export class Door {
     // A visitor's socket that closed while the handshake server slept is restored too: its close,
     // still to come, tells the Mac the stream ended.
     const owners = new Map<number, WebSocket>()
+    const partial = new Set<number>()
     for (const ws of this.ctx.getWebSockets()) {
       if (this.ctx.getTags(ws).includes('mac')) continue
-      const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
+      const kept = ws.deserializeAttachment() as { id?: number; partial?: boolean } | null
+      const id = kept?.id
       if (typeof id !== 'number') continue
       const held = owners.get(id)
       const takes = held === undefined ||
         (held.readyState !== WebSocket.OPEN && ws.readyState === WebSocket.OPEN)
-      if (takes) owners.set(id, ws)
+      if (!takes) continue
+      owners.set(id, ws)
+      if (kept?.partial === false) partial.delete(id)
+      else partial.add(id)
     }
     this.core = core
     for (const [id, ws] of owners) {
@@ -171,7 +182,7 @@ export class Door {
       this.socket_token.set(ws, token)
       this.live_token.set(id, token)
     }
-    this.act(core.restore([...owners.keys()], state !== null, state))
+    this.act(core.restore([...owners.keys()], state !== null, state, [...partial]))
     return core
   }
 
@@ -319,7 +330,7 @@ export class Door {
     const [outside, inside] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(inside!, [`v:${id}`])
     this.socket_token.set(inside!, token)
-    inside!.serializeAttachment({ id })
+    inside!.serializeAttachment({ id, partial: false })
     const headers = protocol === null ? undefined : { 'sec-websocket-protocol': protocol }
     return new Response(null, { status: 101, webSocket: outside, headers })
   }
@@ -332,6 +343,10 @@ export class Door {
     if (this.ctx.getTags(ws).includes('mac')) {
       if (message === 'ping') return
       this.act(core.from_mac(message))
+      const f = frame_decode(message)
+      if (!('refused' in f) && f.type === frame.ws_data) {
+        this.live_keep(f.id, core.live_partial(f.id))
+      }
       await this.direct_save()
       return
     }
@@ -357,6 +372,17 @@ export class Door {
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
     if (typeof id === 'number' && this.owns_live(ws, id)) {
       this.act(core.visitor_gone(id, code, reason))
+    }
+  }
+
+  private live_keep(id: number, partial: boolean): void {
+    for (const ws of this.open_sockets(`v:${id}`)) {
+      if (!this.owns_live(ws, id)) continue
+      const kept = ws.deserializeAttachment() as { id?: number; partial?: boolean } | null
+      if (typeof kept?.id !== 'number' || kept.partial === partial) continue
+      try {
+        ws.serializeAttachment({ id: kept.id, partial })
+      } catch {}
     }
   }
 

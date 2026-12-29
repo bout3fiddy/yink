@@ -70,6 +70,8 @@ export type HandshakeAction =
 // word on the device, which pairs there.
 export type Route = 'page' | 'file' | 'data' | 'live'
 
+type LiveHeld = Live & { lost?: boolean }
+
 type Http = {
   kind: 'http'
   page: boolean
@@ -104,6 +106,23 @@ export const mac_outdated: Refusal = {
 const live_held_bytes_max = 2 * live_message_bytes_max
 const epoch_max = 0xffff
 const seq_max = 0xffff
+const partial_live = new Map<string, Set<number>>()
+
+function partial_mark(origin: string, id: number, partial: boolean): void {
+  let ids = partial_live.get(origin)
+  if (partial) {
+    if (ids === undefined) {
+      if (partial_live.size >= streams_max) partial_live.delete(partial_live.keys().next().value!)
+      ids = new Set()
+      partial_live.set(origin, ids)
+    }
+    if (ids.size >= streams_max) ids.delete(ids.values().next().value!)
+    ids.add(id)
+    return
+  }
+  ids?.delete(id)
+  if (ids?.size === 0) partial_live.delete(origin)
+}
 
 type VisitResult =
   | { refused: Refusal }
@@ -113,7 +132,7 @@ type VisitResult =
 export class HandshakeCore {
   private binding: { phase: 'waiting' } | { phase: 'bound'; app: App | null } =
     { phase: 'waiting' }
-  private readonly streams = new Map<number, Http | Live>()
+  private readonly streams = new Map<number, Http | LiveHeld>()
   private epoch = 0
   private seq = 0
 
@@ -132,6 +151,7 @@ export class HandshakeCore {
     live: readonly number[],
     mac: boolean,
     state: MacState | null,
+    partial?: readonly number[],
   ): HandshakeAction[] {
     assert(this.streams.size === 0, 'a handshake server is restored before it serves')
     assert(mac === (state !== null), 'a restored Mac has kept state')
@@ -139,6 +159,8 @@ export class HandshakeCore {
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0 && id <= 0xffff_ffff, 'a live connection has its id')
     }
+    const inherited = new Set<number>(partial ?? partial_live.get(this.own_origin) ?? [])
+    partial_live.delete(this.own_origin)
     if (!mac || state === null) {
       this.binding = { phase: 'waiting' }
       this.epoch = 0
@@ -163,7 +185,13 @@ export class HandshakeCore {
     this.epoch = high + 1
     this.seq = 0
     for (const id of live) {
-      this.streams.set(id, { kind: 'live', phase: 'open', parts: [], part_bytes: 0 })
+      this.streams.set(id, {
+        kind: 'live',
+        phase: 'open',
+        parts: [],
+        part_bytes: 0,
+        ...(inherited.has(id) ? { lost: true } : {}),
+      })
     }
     this.binding = { phase: 'bound', app: state.app }
     return [{ kind: 'mac_keep', state: { app: state.app, epoch: this.epoch } }]
@@ -175,6 +203,11 @@ export class HandshakeCore {
 
   get streams_open(): number {
     return this.streams.size
+  }
+
+  live_partial(id: number): boolean {
+    const stream = this.streams.get(id)
+    return stream?.kind === 'live' && stream.parts.length > 0
   }
 
   // The build the Mac connected now runs, once it has said.
@@ -243,6 +276,7 @@ export class HandshakeCore {
     if (id === null) return { refused: busy }
 
     if (v.websocket) {
+      partial_mark(this.own_origin, id, false)
       this.streams.set(id, { kind: 'live', phase: 'connecting', parts: [], part_bytes: 0 })
       const open = { type: frame.ws_open, id, path: v.path, headers: v.headers } as const
       return { id, actions: [...actions, mac(open)] }
@@ -303,6 +337,7 @@ export class HandshakeCore {
     if (stream === undefined) return []
     this.streams.delete(id)
     if (stream.kind === 'live') {
+      partial_mark(this.own_origin, id, false)
       const cut = reason_cut(reason)
       const close = close_code_ok(code) ? code : 1001
       const tell = stream.phase === 'connecting'
@@ -409,7 +444,7 @@ export class HandshakeCore {
     return this.violation('a frame not for a request')
   }
 
-  private live_frame(f: Frame, stream: Live): HandshakeAction[] {
+  private live_frame(f: Frame, stream: LiveHeld): HandshakeAction[] {
     const id = f.id
     switch (f.type) {
       case frame.ws_accept:
@@ -417,19 +452,34 @@ export class HandshakeCore {
         stream.phase = 'open'
         return [{ kind: 'accept', id, protocol: f.protocol }]
       case frame.ws_data: {
+        if (stream.lost === true) {
+          this.streams.delete(id)
+          partial_mark(this.own_origin, id, false)
+          const reason = 'A live message lost its start.'
+          return [
+            mac({ type: frame.ws_close, id, code: 1011, reason }),
+            { kind: 'shut', id, code: 1011, reason },
+          ]
+        }
         if (this.held_bytes() + f.bytes.length > live_held_bytes_max) {
           return this.violation('too much of its messages held')
         }
         const message = live_message_take(stream, f)
-        if (message === null) return []
+        if (message === null) {
+          partial_mark(this.own_origin, id, true)
+          return []
+        }
+        partial_mark(this.own_origin, id, false)
         if ('refused' in message) return this.violation(message.refused)
         return [{ kind: 'live', id, data: message.data }]
       }
       case frame.ws_close:
         this.streams.delete(id)
+        partial_mark(this.own_origin, id, false)
         return [{ kind: 'shut', id, code: f.code, reason: f.reason }]
       case frame.abort:
         this.streams.delete(id)
+        partial_mark(this.own_origin, id, false)
         return [{ kind: 'shut', id, code: 1011, reason: 'The computer closed it.' }]
     }
     return this.violation('a frame not for a live connection')
@@ -467,6 +517,7 @@ export class HandshakeCore {
       else actions.push({ kind: 'shut', id, code: 1012, reason: 'The computer went away.' })
     }
     this.streams.clear()
+    partial_live.delete(this.own_origin)
     return actions
   }
 }
