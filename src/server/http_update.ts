@@ -54,7 +54,10 @@ function latest_ask(now_ms: number): Promise<void> {
   const latest = lookup.latest
   const pending = version_latest().then((version) => {
     assert(version === null || version_valid(version), 'a release has a version of three numbers')
-    const next = { version: version ?? latest?.version ?? null, at_ms: now_ms }
+    const next =
+      version === null && latest === null
+        ? null
+        : { version: version ?? latest?.version ?? null, at_ms: now_ms }
     lookup = { phase: 'idle', latest: next }
   })
   lookup = { phase: 'reading', latest, pending }

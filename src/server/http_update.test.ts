@@ -432,3 +432,28 @@ test.skipIf(process.platform !== 'linux' || !fs.existsSync('/run/systemd/system'
     }
   },
 )
+
+test('a failed first release check is retried on the next read', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-retry-'))
+  const file = path.join(dir, 'latest')
+  const before = process.env.TLDRAW_SYNC_RELEASES_URL
+  const module_path = './http_update?failed-first-release-check'
+  const { update_route: route } = await import(module_path)
+  try {
+    process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(file).href
+    const failed = (await (
+      await route(new Request('http://local/api/update'), true, 'test')
+    ).json()) as { latest: string | null }
+    expect(failed.latest).toBeNull()
+
+    fs.writeFileSync(file, '1.7.0\n')
+    const after = (await (
+      await route(new Request('http://local/api/update'), true, 'test')
+    ).json()) as { latest: string | null }
+    expect(after.latest).toBe('1.7.0')
+  } finally {
+    if (before === undefined) delete process.env.TLDRAW_SYNC_RELEASES_URL
+    else process.env.TLDRAW_SYNC_RELEASES_URL = before
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
