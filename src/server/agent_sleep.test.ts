@@ -55,3 +55,60 @@ test('an agent asleep is still on the board after a power cut', () => {
     for (const [name, call] of held) real[name] = call
   }
 })
+
+
+test('the sleep sweep and claim keep only private single-name regular records', async () => {
+  const path = await import('node:path')
+  const os = await import('node:os')
+  const { sleep_claim, sleepers_sweep } = await import('./agent_sleep')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sleep-read-')))
+  const directory = path.join(root, 'agents')
+  const outside = path.join(root, 'outside')
+  const session = 'a'.repeat(16)
+  const name = () => path.join(directory, `${session}-${crypto.randomUUID()}.sleep`)
+
+  try {
+    fs.mkdirSync(directory, { mode: 0o700 })
+    fs.mkdirSync(outside, { mode: 0o700 })
+    const binding = path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+    const kept: SleepRecord = { session, member: `m-${session}-1`, agent: 'Claude',
+      resume: crypto.randomUUID(), last_active_ms: 1 }
+    sleep_write(binding, kept)
+    const file = sleep_file(binding)
+    expect(sleep_read(file)).toEqual(kept)
+
+    const target = path.join(outside, 'record.json')
+    fs.writeFileSync(target, JSON.stringify(kept), { mode: 0o600 })
+    const linked = name()
+    fs.symlinkSync(target, linked)
+    const open = name()
+    fs.writeFileSync(open, JSON.stringify(kept), { mode: 0o644 })
+    const named = name()
+    fs.writeFileSync(named, JSON.stringify(kept), { mode: 0o600 })
+    const hard = name()
+    fs.linkSync(named, hard)
+    const pipe = name()
+    Bun.spawnSync(['mkfifo', pipe])
+
+    const seen: string[] = []
+    sleepers_sweep(directory, (swept) => { seen.push(swept) })
+    expect(seen).toEqual([file])
+    expect(sleep_claim(linked)).toBeNull()
+    expect(sleep_claim(open)).toBeNull()
+    expect(sleep_claim(hard)).toBeNull()
+    expect(sleep_claim(pipe)).toBeNull()
+    fs.rmSync(named, { force: true })
+
+    const locked = name()
+    fs.writeFileSync(locked, JSON.stringify(kept), { mode: 0o600 })
+    fs.chmodSync(locked, 0o000)
+    const after: string[] = []
+    sleepers_sweep(directory, (swept) => { after.push(swept) }, undefined, undefined, (bad) => {
+      if (bad === locked) throw Error('an unreadable record is dropped')
+    })
+    expect(after).toEqual([file])
+    expect(fs.existsSync(locked)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -4,7 +4,7 @@ import { assert } from '../shared/assert'
 import { generation_valid } from '../shared/generation'
 import { board_id_pattern } from '../shared/board_session'
 import { credential_pattern, owner_pattern, type Binding } from '../shared/whiteboard'
-import { descriptor_read_bounded } from './proposal_reader'
+import { descriptor_read_bounded, type BoundedRead } from './proposal_reader'
 
 const refused = () => new Error('Use a private regular binding file under a safe absolute path.')
 const uid = process.getuid?.()
@@ -36,6 +36,48 @@ export function binding_directory(file: string, create: boolean): string {
   return parent
 }
 
+export function private_bytes_read(file: string, bytes_max = 4096): BoundedRead {
+  assert(path.isAbsolute(file), 'a private file is named whole')
+  assert(Number.isSafeInteger(bytes_max) && bytes_max > 0, 'a read limit is a positive count')
+  try {
+    binding_directory(file, false)
+  } catch {
+    return { kind: 'unreadable' }
+  }
+
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW
+  let fd: number
+
+  try {
+    fd = fs.openSync(file, flags)
+  } catch {
+    return { kind: 'unreadable' }
+  }
+
+  try {
+    let stat: fs.Stats
+
+    try {
+      stat = fs.fstatSync(fd)
+    } catch {
+      return { kind: 'unreadable' }
+    }
+
+    if (
+      !stat.isFile() ||
+      stat.uid !== uid ||
+      (stat.mode & 0o777) !== 0o600 ||
+      stat.nlink !== 1
+    ) return { kind: 'unreadable' }
+
+    if (stat.size > bytes_max) return { kind: 'too_large' }
+
+    return descriptor_read_bounded(fd, bytes_max)
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 export function private_text(file: string, recover_binding = false, bytes_max = 4096): string {
   const flags = fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK | fs.constants.O_RDONLY
   const fd = fs.openSync(file, flags)
@@ -43,7 +85,7 @@ export function private_text(file: string, recover_binding = false, bytes_max = 
   try {
     const stat = fs.fstatSync(fd)
 
-    if (stat.uid !== uid || (stat.mode & 0o777) !== 0o600) throw refused()
+    if (!stat.isFile() || stat.uid !== uid || (stat.mode & 0o777) !== 0o600) throw refused()
 
     const link = stat.nlink === 1 ? 'installed'
       : recover_binding && stat.nlink === 2 ? 'recovering' : 'refused'

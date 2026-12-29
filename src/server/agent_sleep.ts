@@ -5,9 +5,9 @@
 import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
-import { file_read_bounded } from '../cli/proposal_reader'
+import { file_read_bounded, type BoundedRead } from '../cli/proposal_reader'
 import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
-import { binding_read } from '../cli/whiteboard_file'
+import { binding_read, private_bytes_read } from '../cli/whiteboard_file'
 import { port_file } from '../cli/drawer_port'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -117,9 +117,12 @@ type SleepRead =
   | { readonly kind: 'invalid' }
   | { readonly kind: 'unreadable' }
 
-function sleep_read_checked(file: string): SleepRead {
+function sleep_read_checked(
+  file: string,
+  read_bytes: (file: string, bytes_max: number) => BoundedRead,
+): SleepRead {
   assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is read by its whole name')
-  const read = file_read_bounded(file, record_bytes_max)
+  const read = read_bytes(file, record_bytes_max)
 
   if (read.kind === 'unreadable') return { kind: 'unreadable' }
 
@@ -139,7 +142,14 @@ function sleep_read_checked(file: string): SleepRead {
 }
 
 export function sleep_read(file: string): SleepRecord | null {
-  const found = sleep_read_checked(file)
+  const found = sleep_read_checked(file, file_read_bounded)
+  assert(found.kind !== 'valid' || sleep_record_valid(found.record), 'a read record is valid')
+  return found.kind === 'valid' ? found.record : null
+}
+
+export function sleep_read_private(file: string): SleepRecord | null {
+  assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is read by its whole name')
+  const found = sleep_read_checked(file, private_bytes_read)
   assert(found.kind !== 'valid' || sleep_record_valid(found.record), 'a read record is valid')
   return found.kind === 'valid' ? found.record : null
 }
@@ -147,7 +157,7 @@ export function sleep_read(file: string): SleepRecord | null {
 // One host takes the record: of two woken on it, the one whose unlink fails goes again. Null when
 // the record is gone, taken by another, or not one.
 export function sleep_claim(file: string): SleepRecord | null {
-  const record = sleep_read(file)
+  const record = sleep_read_private(file)
   assert(record === null || file.includes(`${record.session}-`), 'a record is its board’s')
 
   try {
@@ -194,7 +204,7 @@ export function sleepers_sweep(
     if (session !== undefined && !name.startsWith(`${session}-`)) continue
 
     const file = path.join(directory, name)
-    const read = sleep_read_checked(file)
+    const read = sleep_read_checked(file, private_bytes_read)
 
     if (read.kind === 'unreadable') continue
 

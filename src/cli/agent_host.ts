@@ -142,7 +142,7 @@ import {
   resume_pattern,
   sleep_claim,
   sleep_file,
-  sleep_read,
+  sleep_read_private,
   sleep_write,
   type SleepRecord,
 } from '../server/agent_sleep'
@@ -468,7 +468,7 @@ function adopt_valid(
   if (!ours || !fs.existsSync(file)) return 'invalid'
 
   if (named.endsWith('.sleep')) {
-    const record = resume === undefined ? sleep_read(file) : null
+    const record = resume === undefined ? sleep_read_private(file) : null
 
     if (record === null || record.session !== session) return 'invalid'
 
