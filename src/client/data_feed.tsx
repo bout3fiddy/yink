@@ -178,7 +178,7 @@ export class DataFeedStore {
     const stop_shapes = react('data feed page sync', () => {
       const shapes = editor.getCurrentPageShapes()
       const feeds = new Set<string>()
-      const defaults: Record<string, string> = {}
+      const defaults = Object.create(null) as Record<string, string>
 
       for (const shape of shapes) {
         const w = data_widget_read(shape.meta)
@@ -193,7 +193,7 @@ export class DataFeedStore {
         const current = this.state.get()
         let missing = false
         for (const k of Object.keys(defaults)) {
-          if (current[k] === undefined) {
+          if (!Object.prototype.hasOwnProperty.call(current, k)) {
             missing = true
             break
           }
@@ -527,7 +527,7 @@ export function use_feed_query(
     () => {
       if (!store || !sql) return null
       const st = store.state.get()
-      const out: Record<string, SqlValue> = {}
+      const out = Object.create(null) as Record<string, SqlValue>
       for (const name of needed) {
         if (static_params && Object.prototype.hasOwnProperty.call(static_params, name)) {
           out[name] = static_params[name]!

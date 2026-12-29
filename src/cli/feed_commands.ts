@@ -130,7 +130,7 @@ function parse_params(
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { ok: false, error: '--params must be a JSON object.' }
   }
-  const out: Record<string, SqlValue> = {}
+  const out = Object.create(null) as Record<string, SqlValue>
   for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
     if (v === null || typeof v === 'string' || typeof v === 'number') out[k] = v
     else return { ok: false, error: `--params.${k} must be a string, number, or null.` }
@@ -441,7 +441,7 @@ function load_scene_defaults(
   try {
     const parsed = JSON.parse(loaded.text) as Record<string, unknown>
     const recs = Array.isArray(parsed.records) ? parsed.records : []
-    const defaults: Record<string, SqlValue> = {}
+    const defaults = Object.create(null) as Record<string, SqlValue>
     for (const item of recs) {
       const rec =
         item && typeof item === 'object' && 'record' in item
@@ -619,7 +619,7 @@ function feed_query_edit(
   const loaded = load_edit_json(edit_path)
   if (!loaded.ok) return loaded.outcome
 
-  const defaults: Record<string, SqlValue> = {}
+  const defaults = Object.create(null) as Record<string, SqlValue>
   if (scene_path) {
     const sc = load_scene_defaults(scene_path)
     if (!sc.ok) return sc.outcome

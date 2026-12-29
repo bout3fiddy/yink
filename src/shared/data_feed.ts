@@ -302,7 +302,7 @@ export function state_defaults_read(meta: unknown): Readonly<Record<string, stri
   if (!is_plain_object(meta)) return null
   const d = meta.state_defaults
   if (!is_plain_object(d)) return null
-  const out: Record<string, string> = {}
+  const out = Object.create(null) as Record<string, string>
   for (const [k, v] of Object.entries(d)) {
     if (typeof v === 'string' || typeof v === 'number') out[k] = String(v)
   }

@@ -206,3 +206,80 @@ test('query parameters survive quotes and comments', () => {
   ].join('\n')
   expect(sql_param_names(sql)).toEqual(['day', 'kind'])
 })
+
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Window } from 'happy-dom'
+import { DataFeedStore as FeedStore, use_feed_query } from './data_feed'
+import { row_act } from './data_widget_parts'
+
+test('legal parameter names stay own values through widget actions and defaults', async () => {
+  const win = new Window({ url: 'http://localhost/' })
+  const values = {
+    window: win, document: win.document, navigator: win.navigator,
+    HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node,
+    localStorage: win.localStorage, ResizeObserver: win.ResizeObserver,
+    MutationObserver: win.MutationObserver, getComputedStyle: win.getComputedStyle,
+    requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
+    cancelAnimationFrame: (n: number) => clearTimeout(n),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  const saved = Object.entries(values).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const real_fetch = globalThis.fetch
+  const bodies: { queries: { params: Record<string, unknown> }[] }[] = []
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as (typeof bodies)[number]
+    bodies.push(body)
+    const own = Object.prototype.hasOwnProperty.call(body.queries[0]!.params, '__proto__')
+    const rows = own ? [{ label: 'mon' }] : [{ label: 'mon' }, { label: 'tue' }]
+    return Response.json({
+      feed: 'runs', rev: 1, updated_ms: 1000, results: { q0: { ok: true, rows } },
+    })
+  }) as unknown as typeof fetch
+  const store = new FeedStore('__proto__')
+  const defaults = JSON.parse('{"__proto__":"mon","constructor":"first"}')
+  const params = JSON.parse('{"__proto__":"mon"}') as Record<string, string>
+  const sql = 'SELECT day AS label FROM runs WHERE (:__proto__ IS NULL OR day = :__proto__)'
+  function Probe() {
+    const result = use_feed_query(store, 'runs', sql, params)
+    const rows = result?.ok ? (result.rows as { label: string }[]) : []
+    return createElement('span', null, rows.map((row) => row.label).join(''))
+  }
+  const box = win.document.createElement('div')
+  const root = createRoot(box as unknown as Element)
+  try {
+    store.attach(feed_editor({ id: 'shape:defaults', meta: { state_defaults: defaults } }))
+    await act(async () => {
+      root.render(createElement(Probe))
+    })
+    for (let i = 0; i < 50 && bodies.length === 0; i += 1) {
+      await act(async () => {
+        await settled()
+      })
+    }
+    expect(bodies.length).toBe(1)
+    expect(Object.hasOwn(bodies[0]!.queries[0]!.params, '__proto__')).toBe(true)
+    expect(box.textContent).toBe('mon')
+    expect(store.state.get()['__proto__']).toBe('mon')
+    expect(store.state.get()['constructor']).toBe('first')
+    await act(async () => {
+      row_act(store, {
+        set_key: 'day', set_val: 'mon', set_key_2: '__proto__', set_val_2: 'tue',
+      })
+    })
+    expect(store.state.get()['day']).toBe('mon')
+    expect(store.state.get()['__proto__']).toBe('tue')
+  } finally {
+    try { await act(async () => root.unmount()) } catch {}
+    store.dispose()
+    globalThis.fetch = real_fetch
+    win.close()
+    for (const [key, prior] of [...saved].reverse()) prior
+      ? Object.defineProperty(globalThis, key, prior)
+      : Reflect.deleteProperty(globalThis, key)
+  }
+})

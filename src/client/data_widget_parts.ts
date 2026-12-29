@@ -33,7 +33,8 @@ export const num = (v: SqlValue | undefined): number => {
 export function row_patch(row: SqlRow): Record<string, string> | undefined {
   const k = str(row.set_key)
   if (!k) return undefined
-  const patch: Record<string, string> = { [k]: str(row.set_val) }
+  const patch = Object.create(null) as Record<string, string>
+  patch[k] = str(row.set_val)
   const k2 = str(row.set_key_2)
   if (k2) patch[k2] = str(row.set_val_2)
   return patch
