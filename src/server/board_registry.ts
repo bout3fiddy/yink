@@ -317,6 +317,7 @@ export class BoardRegistry {
   private readonly answers_elapsed_ms = new Map<string, Map<string, AnswerElapsed>>()
   private readonly anchor_wall_ms: number
   private readonly anchor_elapsed_ms: number
+  private readonly reopened: boolean
 
   // A membership lasts across listener reconnects, up to removal or a binding handoff.
   agent_grant(board: string, member: string): Grant {
@@ -462,6 +463,7 @@ export class BoardRegistry {
   ) {
     this.anchor_wall_ms = environment.time.now_ms()
     this.anchor_elapsed_ms = environment.time.elapsed_ms()
+    this.reopened = saved !== null
   }
 
   private seed_answers(session: string, events: readonly BoardEvent[]): void {
@@ -477,10 +479,11 @@ export class BoardRegistry {
       if (answers.get(event.id)?.seq === event.answer_seq) continue
       const wall_ms = event.answered_at_ms ?? event.created_at_ms
       assert(Number.isSafeInteger(wall_ms), 'an answer carries its wall date')
-      if (wall_ms > this.anchor_wall_ms) continue
+      if (wall_ms > this.anchor_wall_ms && !this.reopened) continue
+      const wall_elapsed_ms = this.anchor_elapsed_ms + wall_ms - this.anchor_wall_ms
       answers.set(event.id, {
         seq: event.answer_seq,
-        elapsed_ms: this.anchor_elapsed_ms + wall_ms - this.anchor_wall_ms,
+        elapsed_ms: Math.min(this.anchor_elapsed_ms, wall_elapsed_ms),
       })
     }
     const live = new Set(events.map((event) => event.id))

@@ -1872,3 +1872,65 @@ test('open starts with malformed and over-budget records in an unwritable folder
     second.close()
   }
 })
+
+test('unread answer age survives a wall step across a restart', () => {
+  const floors = [
+    process.env.TLDRAW_SYNC_WARM_AGENTS,
+    process.env.TLDRAW_SYNC_KEPT_AGENTS,
+    process.env.TLDRAW_SYNC_IDLE_RETIRE_MS,
+  ]
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '0'
+  process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '1000'
+  const day_ms = 24 * 60 * 60_000
+  const time = new VirtualTime()
+  const environment = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(environment)
+
+  try {
+    const { session, members } = board_with_members(registry, 'Unread', ['Quill'])
+    const quill = members[0]!
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw Error('expected an open board')
+    const queued = lookup.board.queue_event(null, {
+      request_id: Bun.randomUUIDv7('hex', time.now_ms()),
+      text: 'hello',
+      include_sketch: false,
+    })
+    if (typeof queued === 'string') throw Error('the request was refused')
+    lookup.board.events.poll(quill)
+    lookup.board.event_ack(queued.id, 'received', undefined, quill.id)
+    lookup.board.event_ack(queued.id, 'updated', 'Done.', quill.id)
+    registry.follow.apply({ kind: 'read', board: session, all: 0, writer: 'device-1234' })
+    sleep_write(binding_for(session), record(session, quill.id, time.now_ms()))
+    environment.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    registry.close()
+
+    time.wall_step(-day_ms)
+    registry = BoardRegistry.open(environment)
+    time.wall_step(9 * day_ms)
+    const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+    asleep.open()
+    time.advance(2000)
+    asleep.retire()
+    expect(registry.members(session).some((m) => m.id === quill.id)).toBe(true)
+
+    registry.close()
+    const later = new VirtualTime()
+    later.wall_step(time.now_ms() + 8 * day_ms - later.now_ms())
+    registry = BoardRegistry.open({ ...environment, time: later })
+    const stale = new AgentsAsleep(directory, registry, key, () => {}, later)
+    stale.open()
+    later.advance(2000)
+    stale.retire()
+    expect(registry.members(session).some((m) => m.id === quill.id)).toBe(false)
+  } finally {
+    registry.close()
+    process.env.TLDRAW_SYNC_WARM_AGENTS = floors[0]
+    process.env.TLDRAW_SYNC_KEPT_AGENTS = floors[1]
+    process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = floors[2]
+    if (floors[0] === undefined) delete process.env.TLDRAW_SYNC_WARM_AGENTS
+    if (floors[1] === undefined) delete process.env.TLDRAW_SYNC_KEPT_AGENTS
+    if (floors[2] === undefined) delete process.env.TLDRAW_SYNC_IDLE_RETIRE_MS
+  }
+})
