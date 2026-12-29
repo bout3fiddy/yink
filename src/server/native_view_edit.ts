@@ -7,7 +7,7 @@ import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key } from '../shared/native_views'
 import { scene_controls_write, type SceneControlJson } from '../shared/scene_controls'
 import { record_hash, record_hash_pattern, type SceneRecord } from './native_room_view'
-import { native_controls_read } from './scene_control_reader'
+import { native_controls_migrate, native_controls_read } from './scene_control_reader'
 
 export type ControlsEdit = { controls: SceneControlJson[]; base_hash: string }
 
@@ -86,4 +86,20 @@ export function controls_image_valid(value: unknown): boolean {
 
   native_controls_read(reader, image.controls, true)
   return reader.problem === null
+}
+
+export function controls_document_migrate(document: SceneRecord): SceneRecord {
+  if (document?.id !== TLDOCUMENT_ID || document.typeName !== 'document') return document
+  const meta = document.meta as Json | undefined
+  if (meta === null || typeof meta !== 'object') return document
+  const migrated = native_controls_migrate(meta[view_controls_key])
+  if (migrated === null) return document
+  return { ...document, meta: { ...meta, [view_controls_key]: scene_controls_write(migrated) } }
+}
+
+export function controls_image_migrate(image: SceneRecord): SceneRecord {
+  assert(image.id === TLDOCUMENT_ID, 'a controls image names the singleton document')
+  assert(image.typeName === view_controls_key, 'only the controls field is migrated')
+  const migrated = native_controls_migrate(image.controls)
+  return migrated === null ? image : { ...image, controls: scene_controls_write(migrated) }
 }

@@ -13,7 +13,7 @@ import {
   scene_control_options_count_max,
   scene_controls_count_max,
 } from '../shared/constants'
-import type { JsonReader, Json } from '../shared/json_reader'
+import { JsonReader, type Json } from '../shared/json_reader'
 import { unplain_pattern } from '../shared/multiplayer'
 import {
   control_id_pattern,
@@ -181,6 +181,34 @@ function label_read(
   assert(!line_break_pattern.test(label) || reader.problem !== null, 'a kept label is one line')
   assert(!unplain_pattern.test(label) || reader.problem !== null, 'a kept label is plain text')
   return label
+}
+
+const label_removed = new RegExp(`${line_break_pattern.source}|${unplain_pattern.source}`, 'gu')
+
+function label_migrate(label: string, fallback: string): string {
+  const cleaned = label.replace(label_removed, '')
+  if (visible_pattern.test(cleaned.replace(invisible_pattern, ''))) return cleaned
+  assert(visible_pattern.test(fallback), 'a fallback label has visible words')
+  return fallback
+}
+
+export function native_controls_migrate(value: unknown): SceneControl[] | null {
+  if (!Array.isArray(value)) return null
+  const strict = new JsonReader()
+  native_controls_read(strict, value)
+  if (strict.problem === null) return null
+  const reader = new JsonReader()
+  const controls = native_controls_read(reader, value, true)
+  if (reader.problem !== null) return null
+  const migrated = controls.map((control) => ({
+    ...control,
+    label: label_migrate(control.label, control.id),
+    options: control.options.map((option) => ({
+      ...option,
+      label: label_migrate(option.label, option.value),
+    })),
+  }))
+  return migrated
 }
 
 function options_read(

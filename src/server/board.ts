@@ -65,7 +65,8 @@ import { BoardRenders, type RenderResult } from './board_renders'
 import { PageShots } from './page_shots'
 import type { RenderAnswer, RenderAsk } from '../shared/board_render'
 import { journal_read, journal_records, NativeScene } from './native_scene'
-import { room_view_create } from './native_room_view'
+import { room_view_create, type SceneRecord } from './native_room_view'
+import { controls_document_migrate } from './native_view_edit'
 import { page_name_clean } from '../shared/page_name'
 import { env_ms } from './env_wait'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
@@ -321,6 +322,10 @@ export class Board {
         if (canvas_rules.record_stays(state, session, kept)) return true
         opening.discarded.push(state.id)
         return false
+      }).map((document) => {
+        const original = document.state as unknown as SceneRecord
+        const state = controls_document_migrate(original)
+        return state === original ? document : { ...document, state: state as unknown as TLRecord }
       })
       const snapshot = { ...saved, documents }
 

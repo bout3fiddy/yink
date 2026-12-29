@@ -2,7 +2,7 @@
 // it. If 1.13.0 wrote anything, or a previous write stopped after replacing an old
 // file, the next write imports all three together with the new contents.
 import { NodeSqliteWrapper, SQLiteSyncStorage, type RoomSnapshot } from '@tldraw/sync-core'
-import type { TLRecord } from '@tldraw/tlschema'
+import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
 import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { wyhash } from '../runtime/runtime'
@@ -411,12 +411,13 @@ class BoardFile {
     assert(!!this.old.mirror_header, 'the journal copy can be inspected')
     const header = this.old.mirror_header('native.journal')
     const settled = board_file_header(bytes)
-    if (!this.mirror_current('native.journal', header)) {
-      assert(!!header, 'an imported journal has a validated header')
+    if (!this.mirror_current('native.journal', header) || header !== settled) {
       revision_rows_write(this.db, journal, settled)
-      const size = Buffer.byteLength(header) + 1 + Number(header.split(' ')[4])
-      this.db.prepare("INSERT OR REPLACE INTO stamp VALUES('native.journal', ?, ?)")
-        .run(header, size)
+      if (header) {
+        const size = Buffer.byteLength(header) + 1 + Number(header.split(' ')[4])
+        this.db.prepare("INSERT OR REPLACE INTO stamp VALUES('native.journal', ?, ?)")
+          .run(header, size)
+      }
     }
     return header !== settled
   }
@@ -467,6 +468,20 @@ class BoardFile {
     if (typeof meta?.digest !== 'string' || meta.digest !== canvas_metadata_digest(meta)) {
       throw Error('Canvas metadata digest mismatch.')
     }
+  }
+
+  private canvas_document_migrate(db: Sqlite, state: unknown): void {
+    const bytes = text_encoder.encode(JSON.stringify(state))
+    const row = db.prepare(
+      `SELECT state, lastChangedClock FROM canvas_documents WHERE id=?`,
+    ).get(TLDOCUMENT_ID)
+    if (!row || !(row.state instanceof Uint8Array) || typeof row.lastChangedClock !== 'number') {
+      throw Error('Missing canvas document.')
+    }
+    if (Buffer.compare(row.state, bytes) === 0) return
+    const digest = row_digest('d', TLDOCUMENT_ID, row.lastChangedClock, bytes)
+    db.prepare(`UPDATE canvas_documents SET state=?, digest=? WHERE id=?`)
+      .run(bytes, digest, TLDOCUMENT_ID)
   }
 
   // Inspections must not open a room. Even constructing SQLiteSyncStorage writes
@@ -563,6 +578,11 @@ class BoardFile {
       storage.transaction = (work, options) => options?.id === 'TLSyncRoom.txn'
         ? this.transaction(() => transact(work, options), 'push')
         : transact(work, options)
+      if (current) {
+        const document = snapshot.documents.find(({ state }) => state.id === TLDOCUMENT_ID)
+        assert(document !== undefined, 'a board snapshot holds its document')
+        this.canvas_document_migrate(db, document.state)
+      }
       if (!current) {
         db.exec('DELETE FROM canvas_receipts')
         assert(!!header, 'a first import has a validated envelope')

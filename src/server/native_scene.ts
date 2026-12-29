@@ -49,7 +49,9 @@ import type { BoardFile } from './board_file'
 import type { EditDefaults } from './native_edit_fill'
 import { record_schema_problem } from './canvas_records'
 import { record_hash, room_view_create, type SceneRecord } from './native_room_view'
-import { controls_project, controls_snapshot, type ControlsEdit } from './native_view_edit'
+import {
+  controls_image_migrate, controls_project, controls_snapshot, type ControlsEdit,
+} from './native_view_edit'
 import type { SceneRequest, SceneStore } from './native_scene_request'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -481,7 +483,29 @@ export function journal_read(disk: Disk): SavedJournal | null {
   if (!journal.ok) throw new StorageError(`native.journal is damaged: ${journal.reason}`)
 
   assert(journal.journal.entries.length <= revisions_retained_max, 'a read journal is bounded')
-  return journal.journal
+  return journal_migrate(journal.journal)
+}
+
+function entry_migrate(entry: RevisionEntry): RevisionEntry {
+  const migrate = (record: SceneRecord | null) =>
+    record === null ? null : controls_image_migrate(record)
+  const changes = entry.changes.map((change) => {
+    if (change.id !== TLDOCUMENT_ID) return change
+    const before = migrate(change.before)
+    const after = migrate(change.after)
+    return before === change.before && after === change.after
+      ? change : { ...change, before, after }
+  })
+  return changes.every((change, i) => change === entry.changes[i]) ? entry : { ...entry, changes }
+}
+
+function journal_migrate(saved: SavedJournal): SavedJournal {
+  const entries = saved.entries.map(entry_migrate)
+  const pending = saved.pending === null
+    ? null : { entry: entry_migrate(saved.pending.entry) }
+  const unchanged = entries.every((entry, i) => entry === saved.entries[i]) &&
+    pending?.entry === saved.pending?.entry
+  return unchanged ? saved : { ...saved, entries, pending }
 }
 
 export function journal_records(journal: RevisionJournal | SavedJournal): SceneRecord[] {
