@@ -1,4 +1,14 @@
 #!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = [
+#   "mlx-audio==0.6.12; sys_platform == 'darwin' and platform_machine == 'arm64'",
+#   "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
+#   "av<19; sys_platform != 'darwin' or platform_machine != 'arm64'",
+#   "onnxruntime",
+#   "tokenizers",
+# ]
+# ///
 import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, tempfile, threading
 import time
 import tomllib, urllib.request, uuid, wave

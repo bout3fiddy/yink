@@ -1,4 +1,8 @@
 #!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = ["numpy", "onnxruntime", "transformers", "huggingface_hub"]
+# ///
 import base64, json, os, queue, socket, sys, tempfile, threading, time, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np

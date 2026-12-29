@@ -2,6 +2,7 @@
 
 - [Tiger Style](TIGER_STYLE.md) is the house style. Use judgment; it is not a checklist.
 - Never write code comments, in any language. Say it with names, types, assertions and tests.
+  The `# /// script` package list at the top of a tool is not a comment: uv runs by it.
 - For new features, model the transitions in [TLA+](formal/README.md) and check them with TLC first.
 - When a bug escapes, add a regression test at the boundary that missed it. For visual bugs, look at
   the rendered board.
