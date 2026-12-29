@@ -85,7 +85,9 @@ export async function native_edit_route(
 
   const value = body.value as Record<string, unknown> | null
 
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return edit_invalid([])
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return edit_invalid(['the edit must be one JSON object'])
+  }
 
   const unknown = Object.keys(value).filter((key) => !edit_fields.includes(key))
   const { request_id, base_sequence } = value
@@ -186,14 +188,21 @@ export async function native_revert_route(
   if (!body.ok) return body.response
 
   const value = body.value as Record<string, unknown> | null
-  const sequence = value?.sequence
-  const seen = value?.seen
 
-  if (
-    !value ||
-    !sequence_valid(sequence) ||
-    Object.keys(value).some((k) => k !== 'sequence' && k !== 'seen')
-  ) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return json_error(400, 'invalid_request', 'The body must be one JSON object.')
+  }
+
+  const unknown = Object.keys(value).filter((key) => key !== 'sequence' && key !== 'seen')
+
+  if (unknown.length > 0) {
+    return json_error(400, 'invalid_request', `Unknown fields: ${unknown.join(', ')}.`)
+  }
+
+  const sequence = value.sequence
+  const seen = value.seen
+
+  if (!sequence_valid(sequence)) {
     return json_error(400, 'invalid_request', 'Name the revision to take back.')
   }
 

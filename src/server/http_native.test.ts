@@ -201,3 +201,45 @@ test('an agent edit cannot forge a guest stamp on an added shape', async () => {
     registry.close()
   }
 })
+
+test('a malformed native edit or revert refusal names the unmet requirement', async () => {
+  const { registry, session, token } = await linked()
+  try {
+    const run = async (action: string, body?: unknown) => {
+      const answer = await whiteboard_route(
+        request(`${action}?session=${session}`, token, body), registry, session, key, true,
+      )
+      return { status: answer.status, body: (await answer.json()) as Record<string, any> }
+    }
+    for (const malformed of [null, [], 'x', 1, true]) {
+      const refused = await run('native/edit', malformed)
+      expect(refused.status).toBe(400)
+      expect(refused.body.code).toBe('invalid_request')
+      expect(Array.isArray(refused.body.errors)).toBe(true)
+      expect(refused.body.errors.length).toBeGreaterThan(0)
+    }
+    const valid = await run('native/edit', {
+      request_id: 'shape_error_0001',
+      base_sequence: 1,
+      adds: [],
+      updates: [],
+      deletes: [],
+      bogus: true,
+    })
+    expect(valid.status).toBe(400)
+    expect((valid.body.errors ?? []).join(' ')).toContain('bogus')
+    for (const malformed of [null, [], 'x', 1, true]) {
+      const refused = await run('native/revert', malformed)
+      expect(refused.status).toBe(400)
+      expect(refused.body.message).toContain('JSON object')
+    }
+    const unknown = await run('native/revert', { sequence: 1, bogus: true })
+    expect(unknown.status).toBe(400)
+    expect(unknown.body.message).toContain('bogus')
+    const bad_sequence = await run('native/revert', { sequence: 0 })
+    expect(bad_sequence.status).toBe(400)
+    expect(bad_sequence.body.message).toContain('revision')
+  } finally {
+    registry.close()
+  }
+})
