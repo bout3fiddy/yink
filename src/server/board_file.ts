@@ -309,7 +309,7 @@ class BoardFile {
     if (change) return new Uint8Array(change.bytes)
     if (this.state !== 'current') {
       const bytes = this.old.read(name)
-      if (name !== 'events.state' || bytes === null || imported_whole(name, bytes) ||
+      if (bytes === null || imported_whole(name, bytes) ||
           !this.db || !this.held_whole(this.db, name)) return bytes
       return this.stored(this.db, name)
     }

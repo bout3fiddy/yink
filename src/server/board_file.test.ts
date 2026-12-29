@@ -1081,3 +1081,21 @@ test('a single flipped bit in a saved canvas is refused as damaged storage', () 
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('a cut-short takes or asks file still reads the whole copy in the board file', () => {
+  const root = directory_temporary('cut-held')
+  try {
+    const cases = [
+      ['takes.state', kept('takes.state', JSON.stringify({ takes: [], pad: 'p'.repeat(200) }))],
+      ['asks.state', kept('asks.state', JSON.stringify({ asks: [1], pad: 'q'.repeat(200) }))],
+    ] as const
+    for (const [name, bytes] of cases) disk_open(root).write_atomic(name, bytes)
+    for (const [name, bytes] of cases) {
+      fs.writeFileSync(path.join(root, name), bytes.subarray(0, bytes.length - 20))
+      expect(disk_open(root).read(name)).toEqual(bytes)
+      fs.writeFileSync(path.join(root, name), bytes)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
