@@ -507,3 +507,72 @@ test('a script reaches only shapes on the page in view', async () => {
     }
   }
 })
+
+test('a failed script waits for a person even when its shape is restored', async () => {
+  type Listener = (event: Record<string, unknown>) => void
+  type Change = (entry: { changes: Record<string, unknown> }) => void
+  const listeners = new Set<Listener>()
+  const changes = new Set<Change>()
+  const frame = { isConnected: false, style: {}, contentWindow: {}, srcdoc: '',
+    setAttribute() {}, remove() { this.isConnected = false } }
+  const document = {
+    body: { append: (one: { isConnected: boolean }) => { one.isConnected = true } },
+    createElement: () => frame,
+  }
+  const window = { setTimeout: (run: () => void) => { run(); return 0 }, clearTimeout: () => {},
+    addEventListener: (name: string, run: Listener) => name === 'message' && listeners.add(run),
+    removeEventListener: (name: string, run: Listener) =>
+      name === 'message' && listeners.delete(run) }
+  const put = { window, document, cancelAnimationFrame: () => {},
+    requestAnimationFrame: () => 1, MutationObserver: class { observe() {} disconnect() {} } }
+  const prior = Object.keys(put).map((name) =>
+    [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  for (const [name, value] of Object.entries(put))
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  try {
+    const { BoardScripts } = await import('./board_scripts')
+    const { script_key, script_read } = await import('../shared/board_script')
+    const shape = { id: 'shape:script', typeName: 'shape', type: 'geo', parentId: 'page:here',
+      x: 0, y: 0, rotation: 0, opacity: 1, props: {},
+      meta: { [script_key]: { source: 'throw new Error("boom")' } } }
+    const shapes: Record<string, unknown>[] = [shape]
+    const editor = {
+      getCurrentPageId: () => 'page:here', getCurrentPageShapes: () => shapes,
+      getShape: (id: string) => shapes.find((one) => one.id === id),
+      getAncestorPageId: (one: { parentId: string }) => one.parentId,
+      getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }),
+      getShapeUtil: () => ({ getText: () => '' }), isShapeHidden: () => false,
+      getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+      getContainer: () => ({ querySelector: () => ({ querySelectorAll: () => [] }) }),
+      store: { listen: (run: Change) => { changes.add(run); return () => changes.delete(run) } },
+    } as never
+    const values = new Map<string, string>()
+    const store = { getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value) }
+    const keep = { choose: () => false, visibility: () => 'inherit' as const }
+    const scripts = new BoardScripts('board', 'draw', keep, () => store)
+    const stop = scripts.attach(editor, () => () => {}, () => () => {})
+    const hash = script_read(shape.meta)!.hash
+    const pump = (diff: Record<string, unknown>) => {
+      for (const run of [...changes]) run({ changes: diff })
+    }
+    scripts.start(editor, shape.id)
+    for (const run of [...listeners])
+      run({ source: frame.contentWindow, data: { kind: 'failed', message: 'boom' } })
+    expect(scripts.states.get().get(shape.id)).toEqual({ failed: 'boom', hash })
+    shapes.length = 0
+    pump({ added: {}, updated: {}, removed: { [shape.id]: shape } })
+    shapes.push(shape)
+    pump({ added: { [shape.id]: shape }, updated: {}, removed: {} })
+    expect(scripts.states.get().get(shape.id)).not.toBe('running')
+    expect(JSON.parse(values.get('tldraw-sync.scripts.board') ?? '[]')).not.toContain(hash)
+    scripts.start(editor, shape.id)
+    expect(scripts.states.get().get(shape.id)).toBe('running')
+    stop()
+  } finally {
+    for (const [name, held] of prior) {
+      held ? Object.defineProperty(globalThis, name, held)
+        : Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})

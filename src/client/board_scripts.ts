@@ -660,9 +660,11 @@ export class BoardScripts {
     }
 
     if (request.kind === 'failed') {
+      this.allow(run.hash, false)
       this.halt(id)
       const failed = { failed: request.message, hash: run.hash }
       this.states.set(new Map([...this.states.get(), [id, failed]]))
+      return this.reconcile(editor)
     } else if (request.kind === 'hide') {
       // Its own shape too: the stop that is the person's then stands in that shape's place.
       hides_take(editor, run.hidden, request.ids.filter((held) => on_page(editor, held)))
