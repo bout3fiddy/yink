@@ -64,7 +64,7 @@ export class BoardStream {
       console.error(`${error.message} The board event stream begins again.`)
     }
 
-    const state = read ?? stream_empty(now_ms)
+    const state = read ?? stream_empty(now_ms, true)
 
     if (read === null) state_file_write(this.disk, file, state)
 

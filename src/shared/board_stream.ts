@@ -40,6 +40,10 @@ type Said = 'arrived' | 'ended'
 export type StreamState = {
   // When the stream began: a request made before it is noted without being said.
   readonly started_at_ms: number
+
+  // True when the stream began again after its file was lost: it has said nothing, so work older
+  // than it is noted without being said, and its end is told when it comes.
+  readonly began_again: boolean
   readonly next_seq: number
   readonly entries: readonly StreamEntry[]
 
@@ -47,8 +51,9 @@ export type StreamState = {
   readonly noted: Readonly<Record<string, Readonly<Record<string, Said>>>>
 }
 
-export const stream_empty = (now_ms: number): StreamState => ({
+export const stream_empty = (now_ms: number, began_again = false): StreamState => ({
   started_at_ms: now_ms,
+  began_again,
   next_seq: 1,
   entries: [],
   noted: {},
@@ -64,7 +69,8 @@ function changes_of(state: StreamState, board: string, events: readonly BoardEve
   for (const event of events) {
     const ended = event_state_terminal(event.state)
     const before = state.noted[board] === undefined && event.created_at_ms < state.started_at_ms
-    const prior = said[event.id] ?? (before ? 'ended' : undefined)
+    const past = before ? (state.began_again && !ended ? 'arrived' : 'ended') : undefined
+    const prior = said[event.id] ?? past
 
     if (prior === undefined) changes.push({ kind: 'request_arrived', event })
 
@@ -207,6 +213,7 @@ export function stream_state_valid(value: unknown): value is StreamState {
   const entries = s.entries
   return (
     Number.isSafeInteger(s.started_at_ms) &&
+    (s.began_again === undefined || typeof s.began_again === 'boolean') &&
     Number.isSafeInteger(s.next_seq) &&
     (s.next_seq as number) >= 1 &&
     Array.isArray(entries) &&

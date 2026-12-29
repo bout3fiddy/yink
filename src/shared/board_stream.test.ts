@@ -84,3 +84,16 @@ test('requests made after the clock is put back are said, not taken for the past
   )
   expect(state.entries.slice(2).map((e) => e.kind)).toEqual(['request_ended'])
 })
+
+test('a stream that began again says the end of work older than it', () => {
+  const old = request('old', { created_at_ms: 1 })
+  let state = stream_observe(stream_empty(5, true), board, [old], 6)
+  expect(state.entries).toEqual([])
+  state = stream_observe(state, board, [{ ...old, state: 'updated', message: 'Late.' }], 7)
+  expect(state.entries.map((e) => [e.kind, e.outcome!.outcome])).toEqual([
+    ['request_ended', 'done'],
+  ])
+  const done = request('done', { created_at_ms: 1, state: 'updated', message: 'Done.' })
+  const past = stream_observe(stream_empty(5, true), board, [done], 6)
+  expect(past.entries).toEqual([])
+})
