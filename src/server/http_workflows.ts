@@ -29,6 +29,7 @@ import {
   type WorkflowChange,
   type Workflow,
   type WorkflowRefusal,
+  type WorkflowState,
   type WorkflowThinking,
 } from '../shared/workflows'
 import type { BoardRegistry } from './board_registry'
@@ -54,6 +55,11 @@ const refusal_status: Record<WorkflowRefusal, number> = {
 }
 
 export const stream_read_max = 64
+
+function state_told(state: WorkflowState): WorkflowState {
+  const { stream_epoch: _, ...told } = state
+  return told
+}
 
 assert(stream_read_max <= stream_entries_max, 'a read asks no more than the stream holds')
 
@@ -130,14 +136,14 @@ async function workflows_list(
   const look = async () => {
     const state = registry.workflows().read()
     if (state.version === version) return null
-    if (board === null) return json_no_store(state)
+    if (board === null) return json_no_store(state_told(state))
     const workflows = state.workflows.filter((w) => w.board === board)
     const runs = state.runs.filter((r) => r.board === board)
     assert(
       workflows.every((w) => w.board === board) && runs.every((r) => r.board === board),
       'a bound agent reads its own board workflows only',
     )
-    return json_no_store({ ...state, workflows, runs })
+    return json_no_store(state_told({ ...state, workflows, runs }))
   }
   const answer = await held_look(request, registry.news, look)
   assert(answer !== null || version !== null, 'a read that names no version is answered')
@@ -156,14 +162,15 @@ function change_response(change: WorkflowChange, board: string | null): Response
 
   const { run, workflow } = change
   assert(workflows_state_valid(change.state), 'what is told is valid')
-  const state =
+  const state = state_told(
     board === null
       ? change.state
       : {
           ...change.state,
           workflows: change.state.workflows.filter((w) => w.board === board),
           runs: change.state.runs.filter((r) => r.board === board),
-        }
+        },
+  )
   return json_no_store({ ...(run && { run }), ...(workflow && { workflow }), state })
 }
 

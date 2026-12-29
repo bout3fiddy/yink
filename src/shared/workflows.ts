@@ -140,6 +140,7 @@ export type WorkflowState = {
 
   // The reader's place in the board event stream, saved with the runs it ended.
   readonly cursor: number
+  readonly stream_epoch?: string
   readonly workflows: readonly Workflow[]
   readonly runs: readonly Run[]
 }
@@ -588,6 +589,8 @@ export function workflows_state_valid(value: unknown): value is WorkflowState {
     Number.isSafeInteger(s.version) &&
     Number.isSafeInteger(s.cursor) &&
     (s.cursor as number) >= 0 &&
+    (s.stream_epoch === undefined ||
+      (typeof s.stream_epoch === 'string' && /^[0-9a-f]{32}$/u.test(s.stream_epoch))) &&
     Array.isArray(workflows) &&
     workflows.length <= workflows_count_max &&
     workflows.every(workflow_valid) &&

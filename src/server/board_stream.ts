@@ -64,9 +64,18 @@ export class BoardStream {
       console.error(`${error.message} The board event stream begins again.`)
     }
 
-    const state = read ?? stream_empty(now_ms, true)
+    const new_epoch = () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+    }
+    const state =
+      read === null
+        ? stream_empty(now_ms, true, new_epoch())
+        : read.epoch === undefined
+          ? { ...read, epoch: new_epoch() }
+          : read
 
-    if (read === null) state_file_write(this.disk, file, state)
+    if (state !== read) state_file_write(this.disk, file, state)
 
     this.state = state
     assert(stream_state_valid(this.state), 'the stream opened is valid')
@@ -102,6 +111,11 @@ export class BoardStream {
     if (added > 0) for (const listener of [...this.listeners]) listener()
 
     return added
+  }
+
+  epoch(): string | undefined {
+    assert(this.state !== null, 'the stream is asked its epoch once open')
+    return this.state.epoch
   }
 
   taker(board: string, request_id: string): string | null {

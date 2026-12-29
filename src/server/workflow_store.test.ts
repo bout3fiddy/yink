@@ -1093,3 +1093,32 @@ test('a retried workflow add with the same key is stored once', async () => {
     registry.destroy()
   }
 })
+
+test('a workflow run still ends after the event stream began again below its cursor', () => {
+  const disk = new SimulatedDisk()
+  const time = new VirtualTime()
+  const host = bench(disk, time)
+  const a = one(host)
+  const played = host.workflows.play(a, 'first', you)
+  assert(played.ok && played.run !== undefined, 'played')
+  answer(host.events, played.run.request_id)
+  host.workflows.pump()
+  expect(host.workflows.read().runs[0]).toMatchObject({
+    phase: 'ended',
+    outcome: { outcome: 'done' },
+  })
+  expect(host.workflows.read().cursor).toBeGreaterThan(0)
+
+  disk.write_atomic('stream.state', new TextEncoder().encode('damaged'))
+  time.advance(1000)
+  const again = bench(disk, time)
+  again.workflows.recover()
+  const later = again.workflows.play(a, 'later', you)
+  assert(later.ok && later.run !== undefined, 'played again')
+  answer(again.events, later.run.request_id)
+  again.workflows.pump()
+  expect(again.workflows.read().runs.find((r) => r.id === later.run!.id)).toMatchObject({
+    phase: 'ended',
+    outcome: { outcome: 'done' },
+  })
+})

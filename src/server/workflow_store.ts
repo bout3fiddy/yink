@@ -337,8 +337,12 @@ export class Workflows {
   }
 
   private save(next: WorkflowState): void {
-    assert(next.version > this.read().version, 'a save moves the workflows on')
-    assert(next.cursor >= this.read().cursor, 'the cursor never goes back')
+    const prior = this.read()
+    assert(next.version > prior.version, 'a save moves the workflows on')
+    assert(
+      next.cursor >= prior.cursor || next.stream_epoch !== prior.stream_epoch,
+      'the cursor only goes back when the stream begins again',
+    )
 
     try {
       state_file_write(this.disk, file, next)
@@ -923,13 +927,21 @@ export class Workflows {
   }
 
   private consume(): void {
-    const read = this.stream.after(this.read().cursor, stream_entries_max)
+    const epoch = this.stream.epoch()
+    let state = this.read()
+
+    if (state.stream_epoch !== epoch) {
+      state = { ...state, version: state.version + 1, cursor: 0, stream_epoch: epoch }
+      this.save(state)
+      state = this.read()
+    }
+
+    const read = this.stream.after(state.cursor, stream_entries_max)
 
     if (read.gap) console.error('Workflows missed some of the board event stream; runs may wait.')
 
     if (read.entries.length === 0) return
 
-    let state = this.read()
     assert(read.entries[0]!.seq > state.cursor, 'only what is past the cursor is read')
 
     for (const entry of read.entries) state = stream_consume(state, entry)

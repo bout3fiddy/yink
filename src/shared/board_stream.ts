@@ -41,6 +41,8 @@ export type StreamState = {
   // When the stream began: a request made before it is noted without being said.
   readonly started_at_ms: number
 
+  readonly epoch?: string
+
   // True when the stream began again after its file was lost: it has said nothing, so work older
   // than it is noted without being said, and its end is told when it comes.
   readonly began_again: boolean
@@ -51,8 +53,13 @@ export type StreamState = {
   readonly noted: Readonly<Record<string, Readonly<Record<string, Said>>>>
 }
 
-export const stream_empty = (now_ms: number, began_again = false): StreamState => ({
+export const stream_empty = (
+  now_ms: number,
+  began_again = false,
+  epoch?: string,
+): StreamState => ({
   started_at_ms: now_ms,
+  ...(epoch === undefined ? {} : { epoch }),
   began_again,
   next_seq: 1,
   entries: [],
@@ -213,6 +220,7 @@ export function stream_state_valid(value: unknown): value is StreamState {
   const entries = s.entries
   return (
     Number.isSafeInteger(s.started_at_ms) &&
+    (s.epoch === undefined || (typeof s.epoch === 'string' && /^[0-9a-f]{32}$/u.test(s.epoch))) &&
     (s.began_again === undefined || typeof s.began_again === 'boolean') &&
     Number.isSafeInteger(s.next_seq) &&
     (s.next_seq as number) >= 1 &&
