@@ -76,3 +76,59 @@ test('a failed feed query says what went wrong in the widget', async () => {
     }
   }
 })
+
+test('a header control lists the choices the widget params filter for', async () => {
+  const { feed_route } = await import('../server/http_feeds')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-widget-choices-'))
+  const db = sqlite_open(path.join(dir, 'runs.sqlite'))
+  db.exec('CREATE TABLE choices (name TEXT, country TEXT)')
+  db.prepare('INSERT INTO choices VALUES (?, ?)').run('Monday', 'US')
+  db.prepare('INSERT INTO choices VALUES (?, ?)').run('Dienstag', 'DE')
+  db.close()
+  const feed = new SqliteFeedStore(dir)
+  const win = new Window({ url: 'http://localhost/' })
+  const saved = browser(win)
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(`http://localhost${String(input)}`, init)
+    return feed_route(request, new URL(request.url), feed)
+  }) as typeof fetch
+  const store = new DataFeedStore('widget-choices')
+  const shape = { props: { w: 420, h: 66 } } as never
+  const editor = { markEventAsHandled() {} } as never
+  const meta = {
+    kind: 'header',
+    feed: 'runs',
+    title: 'Chooser',
+    params: { country: 'US' },
+    controls: [{ key: 'day', options_sql: 'SELECT name AS value, name AS label FROM choices ' +
+      'WHERE country = :country ORDER BY name' }],
+  } as never
+  const box = win.document.createElement('div')
+  const root = createRoot(box as unknown as Element)
+  try {
+    await act(async () => {
+      root.render(
+        createElement(EditorContext.Provider, { value: editor },
+          createElement(DataFeedContext.Provider, { value: store },
+            createElement(DataWidgetShape, { shape, meta, drawn: null }))))
+    })
+    for (let i = 0; i < 100 && store.results.get().size === 0; i += 1) {
+      await act(async () => { await Promise.resolve() })
+    }
+    await act(async () => { await Promise.resolve() })
+    const words = [...box.querySelectorAll('button')].map((b) => b.textContent ?? '')
+    expect(words).toEqual(['Monday'])
+  } finally {
+    await act(async () => root.unmount())
+    store.dispose()
+    feed.close()
+    globalThis.fetch = fetch_before
+    win.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+    for (const [key, prior] of [...saved].reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})

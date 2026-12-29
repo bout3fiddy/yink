@@ -5,7 +5,7 @@
 import './data_widgets.css'
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { HTMLContainer, useEditor, useValue, type TLGeoShape } from 'tldraw'
-import type { ControlDef, DataBoundMeta, DataWidgetMeta } from '../shared/data_feed'
+import type { ControlDef, DataBoundMeta, DataWidgetMeta, SqlValue } from '../shared/data_feed'
 import { FeedProblem, use_data_feed, use_feed_query, type DataFeedStore } from './data_feed'
 import { DialsWidget } from './data_dials'
 import { LeafWidget } from './data_leaf'
@@ -121,15 +121,20 @@ function WidgetDispatch(props: {
   }
 }
 
-function ControlWords(props: { store: DataFeedStore; feed: string; control: ControlDef }) {
-  const { store, feed, control } = props
+function ControlWords(props: {
+  store: DataFeedStore
+  feed: string
+  control: ControlDef
+  params: Readonly<Record<string, SqlValue>> | undefined
+}) {
+  const { store, feed, control, params } = props
   const editor = useEditor()
   const click = keep_click(editor)
   const current = useValue('control val', () => store.state.get()[control.key] ?? '', [
     store,
     control.key,
   ])
-  const dyn = use_feed_query(store, feed, control.options_sql)
+  const dyn = use_feed_query(store, feed, control.options_sql, params)
 
   const items = control.options
     ? control.options.map((o) => ({
@@ -198,7 +203,13 @@ function HeaderWidget(props: { store: DataFeedStore; meta: DataWidgetMeta }) {
         {meta.controls && meta.controls.length > 0 && (
           <div className="dw-words dw-words--groups dw-hit">
             {meta.controls.map((c, idx) => (
-              <ControlWords key={`${c.key}-${idx}`} store={store} feed={meta.feed} control={c} />
+              <ControlWords
+                key={`${c.key}-${idx}`}
+                store={store}
+                feed={meta.feed}
+                control={c}
+                params={meta.params}
+              />
             ))}
           </div>
         )}
