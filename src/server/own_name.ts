@@ -1,7 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
+import {
+  file_forced,
+  folder_forced,
+  temps_swept,
+  temporary_remove,
+} from '../cli/context_files'
 
 export const names_service = 'https://names.yink.app'
 export const https_name_file = 'https.name'
@@ -32,6 +37,7 @@ function refused(reason: string): { kind: 'refused'; reason: string } {
 export function private_read(file: string, label: string, bytes_max: number): FileRead {
   assert(path.isAbsolute(file), 'a private file is read by its full path')
   assert(bytes_max > 0 && bytes_max <= 64 * 1024, 'a private file is small')
+  temps_swept(path.dirname(file), (base) => base === path.basename(file))
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
   let fd: number
 
@@ -66,6 +72,7 @@ export function private_write(file: string, text: string): void {
   assert(path.isAbsolute(file), 'a private file is written by its full path')
   assert(text.length > 0 && text.length <= 64 * 1024, 'a private file is small and not empty')
   const temporary = `${file}.${process.pid}.tmp`
+  temps_swept(path.dirname(file), (base) => base === path.basename(file))
   temporary_remove(temporary)
   try {
     fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })

@@ -139,3 +139,24 @@ test('migrating https.name keeps an identity after a power cut', async () => {
     for (const [name, call] of held) real[name] = call
   }
 })
+
+test('a dead writer leaves no private working copy after the next save', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-sweep-'))
+  const identity = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+  const orphan = path.join(dir, `${https_name_file}.${dead}.tmp`)
+  fs.writeFileSync(orphan, `${JSON.stringify(identity)}\n`, { mode: 0o600 })
+  const live = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'])
+  const active = path.join(dir, `${https_name_file}.${live.pid}.tmp`)
+  fs.writeFileSync(active, `${JSON.stringify(identity)}\n`, { mode: 0o600 })
+  try {
+    identity_write(dir, identity)
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(active)).toBe(true)
+    expect(fs.existsSync(path.join(dir, https_name_file))).toBe(true)
+  } finally {
+    live.kill()
+    await live.exited
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
