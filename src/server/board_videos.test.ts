@@ -95,3 +95,44 @@ test('re-keeping a video on one board does not renew another board video', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('guest shapes do not name videos, PDFs or pictures for retention', async () => {
+  const { shape_as_guest } = await import('../shared/multiplayer')
+  const { videos_shown_named } = await import('./board_videos')
+  const { pictures_named } = await import('./board_pictures')
+  const video_hash = 'a'.repeat(64)
+  const picture_hash = 'b'.repeat(64)
+  const guest = { id: '0123456789abcdef', name: 'Guest' }
+  const owner_video = {
+    id: 'shape:owner-video', typeName: 'shape', type: 'video',
+    props: { assetId: `asset:${video_hash}` }, meta: {},
+  }
+  const owner_pdf = {
+    id: 'shape:owner-pdf', typeName: 'shape', type: 'geo',
+    props: {}, meta: { pdf: video_hash },
+  }
+  const guest_video = shape_as_guest({
+    id: 'shape:guest-video', typeName: 'shape', type: 'video',
+    props: { assetId: `asset:${video_hash}` }, meta: {},
+  }, guest)
+  const guest_pdf = shape_as_guest({
+    id: 'shape:guest-pdf', typeName: 'shape', type: 'geo',
+    props: {}, meta: { pdf: video_hash },
+  }, guest)
+  const guest_minted = {
+    id: 'shape:edit-guest-pdf', typeName: 'shape', type: 'geo',
+    props: {}, meta: { pdf: video_hash, guest },
+  }
+  const owner_picture = {
+    id: 'shape:owner-picture', typeName: 'shape', type: 'image',
+    props: { assetId: `asset:${picture_hash}` }, meta: {},
+  }
+  const guest_picture = shape_as_guest({
+    id: 'shape:guest-picture', typeName: 'shape', type: 'image',
+    props: { assetId: `asset:${picture_hash}` }, meta: {},
+  }, guest)
+  expect(videos_shown_named([owner_video, owner_pdf]).has(video_hash)).toBe(true)
+  expect(videos_shown_named([guest_video, guest_pdf, guest_minted]).has(video_hash)).toBe(false)
+  expect(pictures_named([owner_picture]).has(picture_hash)).toBe(true)
+  expect(pictures_named([guest_picture]).has(picture_hash)).toBe(false)
+})

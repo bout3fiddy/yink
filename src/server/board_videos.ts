@@ -8,6 +8,7 @@
 import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
 import { assert } from '../shared/assert'
 import { canvas_video_hash } from '../shared/canvas_video'
+import { shape_shows_media } from '../shared/multiplayer'
 import {
   video_container,
   video_hash_pattern,
@@ -186,7 +187,7 @@ export function videos_shown_named(records: Iterable<Named | null>): Set<string>
   const named = new Set<string>()
 
   for (const record of records) {
-    if (record === null || record.typeName !== 'shape') continue
+    if (record === null || record.typeName !== 'shape' || !shape_shows_media(record)) continue
     const hash = pdf_hash(record) ?? canvas_video_hash(record)
     if (hash !== null) named.add(hash)
   }

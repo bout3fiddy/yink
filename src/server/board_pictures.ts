@@ -16,6 +16,7 @@ import {
   pictures_count_max,
   type Picture,
 } from '../shared/board_picture'
+import { shape_shows_media } from '../shared/multiplayer'
 import { picture_ages_of, StorageError, type Disk } from './storage'
 import { time_real, type Time } from '../shared/time'
 
@@ -307,7 +308,12 @@ export class BoardPictures {
   }
 }
 
-type Named = { readonly typeName?: unknown; readonly type?: unknown; readonly props?: unknown }
+type Named = {
+  readonly typeName?: unknown
+  readonly type?: unknown
+  readonly props?: unknown
+  readonly meta?: unknown
+}
 
 // The pictures that image shapes among these records name.
 export function pictures_named(records: Iterable<Named | null>): Set<string> {
@@ -315,6 +321,7 @@ export function pictures_named(records: Iterable<Named | null>): Set<string> {
 
   for (const record of records) {
     if (record === null || record.typeName !== 'shape' || record.type !== 'image') continue
+    if (!shape_shows_media(record)) continue
 
     const hash = picture_hash_of((record.props as { assetId?: unknown } | undefined)?.assetId)
 

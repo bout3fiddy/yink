@@ -140,6 +140,14 @@ export function shape_is_guest(record: unknown): boolean {
   return stamp !== null
 }
 
+export function shape_shows_media(record: unknown): boolean {
+  if (shape_is_guest(record)) return false
+  const meta = record !== null && typeof record === 'object'
+    ? (record as { readonly meta?: unknown }).meta
+    : undefined
+  return !(typeof meta === 'object' && meta !== null && guest_meta_key in meta)
+}
+
 // The pen and the room put the same stamp on a new mark. Only the id and name travel.
 export function guest_shape_meta({ id, name }: GuestStamp) {
   return { [guest_meta_key]: { id, name } }
