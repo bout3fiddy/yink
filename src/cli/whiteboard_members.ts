@@ -57,6 +57,7 @@ export async function membership_command(operation: string, options: Options, si
     sig,
   )
 
+  if (answer.kind === 'unreachable' && !answer.sent) return not_running({ kind: 'not_running' })
   if (answer.kind !== 'answer') return failure('unconfirmed', 'No membership receipt.', inspect)
 
   const { body } = answer

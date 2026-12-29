@@ -29,7 +29,16 @@ export type ImageFetched =
   | { kind: 'stale' }
   | { kind: 'unreachable' }
 
+let request_never_sent = false
+
+export function take_request_never_sent(): boolean {
+  const never_sent = request_never_sent
+  request_never_sent = false
+  return never_sent
+}
+
 export async function board_find(data_directory: string, signal?: AbortSignal): Promise<Found> {
+  request_never_sent = false
   const state = server_state_read(data_directory)
   if (state === null) return { kind: 'not_running' }
   const status = await status_get(state.port, signal)
@@ -85,6 +94,7 @@ export async function api_request(
   signal?: AbortSignal,
 ): Promise<ApiAnswer> {
   assert(pathname.startsWith('/api/'), 'only the board API is asked')
+  request_never_sent = false
   let response: Response
   try {
     response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
@@ -115,12 +125,14 @@ export function request_sent(error: unknown): boolean {
   const direct = error as { cause?: unknown } | null
   const inner = direct?.cause as { cause?: unknown } | null
   const seen = [error, direct?.cause, inner?.cause]
-  return !seen.some((one) => {
+  const sent = !seen.some((one) => {
     const mark = one as { code?: unknown; message?: unknown } | null
     return [mark?.code, mark?.message].some(
       (said) => typeof said === 'string' && said.includes('ECONNREFUSED'),
     )
   })
+  request_never_sent = !sent
+  return sent
 }
 
 export async function image_fetch(port: number, session: string): Promise<ImageFetched> {

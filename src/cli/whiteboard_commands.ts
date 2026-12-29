@@ -31,7 +31,7 @@ import {
   whiteboard_protocol,
   type Binding,
 } from '../shared/whiteboard'
-import { api_request, type ApiAnswer } from './board_client'
+import { api_request, take_request_never_sent, type ApiAnswer } from './board_client'
 import { browser_open, data_directory, home_root } from './board_process'
 import { context_home } from './context_files'
 import { board_port } from './session_commands'
@@ -274,6 +274,7 @@ function message_filed(options: Options): Options | string {
 // repeat the same write. A reply lost, cut short or unreadable confirms nothing, so the
 // caller checks what was saved or repeats the exact write, never with a new key.
 function send_unconfirmed(next: string): Outcome {
+  if (take_request_never_sent()) return refusal({ kind: 'unreachable', sent: false })
   return failure('send_unconfirmed', 'The computer did not confirm the send.', {
     action: 'ask_human', message: next,
   })
@@ -300,6 +301,8 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
   const reply = await api_request(port, route, body, binding_headers(binding))
 
   if (reply.kind === 'answer' && reply.status >= 400 && reply.status < 500) return refusal(reply)
+
+  if (reply.kind === 'unreachable' && !reply.sent) return refusal(reply)
 
   const receipt = reply.kind === 'answer' && reply.status === 200 ? reply.body : null
   const seq = receipt?.answer_seq
@@ -454,6 +457,8 @@ async function ask_send(port: number, binding: Binding, options: Options) {
   // key makes a repeat the same ask rather than a second one.
   if (reply.kind === 'answer' && reply.status >= 400 && reply.status < 500) return refusal(reply)
 
+  if (reply.kind === 'unreachable' && !reply.sent) return refusal(reply)
+
   const queued = reply.kind === 'answer' && reply.status === 200 ? reply.body : null
 
   if (queued === null || typeof queued.event !== 'string' || queued.session !== binding.session) {
@@ -488,6 +493,7 @@ async function wake_command(options: Options, binding: Binding): Promise<Outcome
   const written = action !== 'status'
 
   if (answer.kind !== 'answer' || answer.status !== 200) {
+    if (answer.kind === 'unreachable' && !answer.sent) return refusal(answer)
     const refused = answer.kind === 'answer' && answer.status >= 400 && answer.status < 500
     return written && !refused ? unconfirmed(wake_check) : refusal(answer)
   }
@@ -660,6 +666,7 @@ async function linked_binding(
   )
 
   if (response.kind !== 'answer' || response.status !== 200) {
+    if (response.kind === 'unreachable' && !response.sent) return refusal(response)
     const refused = response.kind === 'answer' && response.status >= 400 && response.status < 500
     return refused ? refusal(response) : unconfirmed(command_session_list)
   }
@@ -839,6 +846,8 @@ function acknowledged(answer: ApiAnswer, options: Options, binding: Binding): Ou
   if (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500)
     return refusal(answer)
 
+  if (answer.kind === 'unreachable' && !answer.sent) return refusal(answer)
+
   const receipt = answer.kind === 'answer' && answer.status === 200 ? answer.body : null
 
   if (
@@ -962,6 +971,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
 }
 
 function refusal(answer: ApiAnswer): Outcome {
+  take_request_never_sent()
   if (answer.kind === 'unreachable')
     return failure(
       'not_running',

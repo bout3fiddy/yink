@@ -445,3 +445,53 @@ test('a link or member the board saved is reported when its binding write fails'
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('an ack whose request never reached a stopped board is not running', async () => {
+  const base = temp_dir('ack-stopped-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  fs.mkdirSync(data)
+  fs.writeFileSync(binding, JSON.stringify({
+    session, owner: 'agent', token: 'a'.repeat(64),
+  }), { mode: 0o600 })
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      res.on('finish', () => {
+        server.close()
+        server.closeAllConnections()
+      })
+      return
+    }
+    res.statusCode = 500
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const child = Bun.spawn([
+      process.execPath,
+      path.join(import.meta.dir, 'main.ts'),
+      'whiteboard-ack', '--binding', binding, '--event', event_id, '--stream', '--json',
+    ], {
+      env: { ...process.env, BOARD_DATA_DIR: data },
+      stdin: new TextEncoder().encode('All done.'),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const out = await new Response(child.stdout).text()
+    const code = await child.exited
+    const printed = JSON.parse(out.trim().split('\n').at(-1)!) as Record<string, unknown>
+    expect(code).toBe(2)
+    expect(printed).toMatchObject({ status: 'failure', code: 'not_running' })
+  } finally {
+    server.closeAllConnections()
+  }
+})

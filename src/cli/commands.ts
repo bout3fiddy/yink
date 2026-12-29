@@ -18,7 +18,7 @@ import {
 import type { BoardStatus, DaemonStatus } from '../server/http'
 import { process_alive } from '../server/server_state'
 import {
-  api_request, board_find, image_fetch, pairing_get, type Found,
+  api_request, board_find, image_fetch, pairing_get, take_request_never_sent, type Found,
 } from './board_client'
 import {
   browser_open, build, build_stale, data_directory, installed, log_file, log_tail, port_any,
@@ -296,6 +296,7 @@ export function not_running(found: Found): Outcome {
 }
 
 export function unconfirmed(check: string): Outcome {
+  if (take_request_never_sent()) return not_running({ kind: 'not_running' })
   return failure(
     'save_unconfirmed',
     'The board did not confirm the change, which may already be saved.',
