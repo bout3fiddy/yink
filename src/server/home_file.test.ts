@@ -1564,3 +1564,30 @@ test('a missing devices registry mirror keeps the paired devices', async () => {
   }
   expect(fs.existsSync(mirror)).toBe(true)
 })
+
+test('home.sqlite with a damaged settings index is refused as StorageError', async () => {
+  const { HomeFile } = await load_home_file()
+  const dir = path.join(root, 'dmg-index')
+  fs.mkdirSync(dir)
+  const store = HomeFile.open(dir)
+  store.setting_set('voice_keep', 'off')
+  store.close()
+  const file = path.join(dir, 'home.sqlite')
+  const clean = sqlite_open(file)
+  clean.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  clean.close()
+  for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(file + suffix, { force: true })
+  const pages = sqlite_open(file)
+  const rootpage = Number(pages.prepare(
+    "SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_settings_1'",
+  ).get()?.rootpage)
+  pages.close()
+  expect(rootpage).toBeGreaterThanOrEqual(2)
+  const bytes = fs.readFileSync(file)
+  const start = (rootpage - 1) * 4096
+  const at = bytes.indexOf(Buffer.from('voice_keep', 'latin1'), start)
+  expect(at).toBeGreaterThanOrEqual(start)
+  bytes[at + 6] = bytes[at + 6]! ^ 1
+  fs.writeFileSync(file, bytes)
+  expect(() => HomeFile.open(dir)).toThrow(StorageError)
+})

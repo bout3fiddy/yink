@@ -225,7 +225,7 @@ export class HomeFile {
         const version = db.prepare('PRAGMA user_version').get()?.user_version
         const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table'").all()
         if (version !== 1 || !tables.every((sql) => schema.some((row) => row.sql === sql)) ||
-            db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') {
+            db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok') {
           throw new StorageError('Invalid home database. Restore it before serving.')
         }
         store.devices_list()
