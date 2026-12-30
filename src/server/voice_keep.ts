@@ -538,8 +538,16 @@ async function reconcile_voice_days(
         ? today_guard : await folder_hold(path.join(directory, d), false).catch(() => null)
       if (d !== today && guard !== null) guards[i] = guard
       if (guard === null) continue
-      const text = d === today
-        ? mirror : await notes_read(path.join(directory, d, 'notes.jsonl'), guard)
+      let text: string
+      if (d === today) {
+        text = mirror
+      } else {
+        try {
+          text = await notes_read(path.join(directory, d, 'notes.jsonl'), guard)
+        } catch {
+          continue
+        }
+      }
       for (const line of text.split('\n')) {
         if (!line) continue
         let entry: Record<string, unknown>

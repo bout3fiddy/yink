@@ -1184,3 +1184,38 @@ test('an unreadable older day folder does not stop a new recording being kept', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an unreadable older notes file does not stop today recording', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const old_notes = path.join(directory, telemetry_day(now - day_ms), 'notes.jsonl')
+  const old_audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 5)])
+  const errors: string[] = []
+  try {
+    const first = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now - day_ms, log: (line) => errors.push(line),
+    })
+    expect(first.keep(note(createHash('sha256').update(old_audio).digest('hex')))).toBe(true)
+    await first.settled()
+    fs.chmodSync(old_notes, 0o000)
+
+    const next = new Uint8Array(16).fill(7)
+    const next_sha = createHash('sha256').update(next).digest('hex')
+    const later = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: (line) => errors.push(line),
+    })
+    expect(later.keep({
+      session: '14e353d61400000b', request_id: 'request-2', at_ms: now, audio: next,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm', seconds: 1, bytes: 16, sha256: next_sha,
+      },
+    })).toBe(true)
+    await later.settled()
+    expect(errors).toEqual([])
+    const today_notes = path.join(directory, telemetry_day(now), 'notes.jsonl')
+    expect(fs.readFileSync(today_notes, 'utf8')).toContain(next_sha)
+  } finally {
+    if (fs.existsSync(old_notes)) fs.chmodSync(old_notes, 0o600)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
