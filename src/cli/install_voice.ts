@@ -136,9 +136,16 @@ export function voice_write(file: string, voice: Voice): void {
 
 
 function ear_cache_folder(): string {
-  const folder = process.env.YINK_EAR_HOME ?? path.join(os.homedir(), '.cache', 'tldraw-sync')
+  const folder = process.env.YINK_EAR_HOME || path.join(os.homedir(), '.cache', 'tldraw-sync')
   assert(path.isAbsolute(folder), 'the ear folder is in a definite place')
   return folder
+}
+
+function ear_socket_path(): string {
+  const asked = process.env.YINK_EAR_HOME ?? process.env.TLDRAW_SYNC_EAR_HOME
+  const folder = asked || path.join(os.homedir(), '.cache', 'tldraw-sync')
+  assert(path.isAbsolute(folder), 'the ear socket folder is in a definite place')
+  return path.join(folder, 'ear.sock')
 }
 
 function voice_choice_key(file: string): string | null {
@@ -181,7 +188,7 @@ function choice_heat(file: string): void {
 
 export function ear_refresh(): void {
   const file = voice_config_path()
-  const socket = fs.statSync(path.join(ear_cache_folder(), 'ear.sock'), {
+  const socket = fs.statSync(ear_socket_path(), {
     bigint: true,
     throwIfNoEntry: false,
   })

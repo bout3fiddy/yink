@@ -259,3 +259,42 @@ test('a repointed voice.toml link keeps the next recording off the old service',
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }, 30_000)
+
+
+test('legacy ear home heats the voice file so the running ear reloads', async () => {
+  const { ear_refresh } = await import('./install_voice')
+  const { spyOn: spy } = await import('bun:test')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-legacy-'))
+  const ear_home = path.join(dir, 'ear')
+  const fake_home = path.join(dir, 'home')
+  const config_dir = path.join(dir, 'config')
+  const folder = path.join(config_dir, 'tldraw-sync')
+  const config = path.join(folder, 'voice.toml')
+  fs.mkdirSync(ear_home, { recursive: true })
+  fs.mkdirSync(fake_home, { recursive: true })
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(ear_home, 'ear.sock'), '')
+  fs.writeFileSync(config, voice_text({ hear: 'groq', key }), { mode: 0o600 })
+  const when = new Date(1_600_000_000_000)
+  fs.utimesSync(config, when, when)
+  const before_config = process.env.XDG_CONFIG_HOME
+  const before_ear = process.env.TLDRAW_SYNC_EAR_HOME
+  const before_yink = process.env.YINK_EAR_HOME
+  process.env.XDG_CONFIG_HOME = config_dir
+  delete process.env.YINK_EAR_HOME
+  process.env.TLDRAW_SYNC_EAR_HOME = ear_home
+  const homedir = spy(os, 'homedir').mockReturnValue(fake_home)
+  try {
+    ear_refresh()
+    expect(fs.statSync(config).mtimeMs).toBeGreaterThan(when.getTime())
+  } finally {
+    homedir.mockRestore()
+    if (before_config === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = before_config
+    if (before_ear === undefined) delete process.env.TLDRAW_SYNC_EAR_HOME
+    else process.env.TLDRAW_SYNC_EAR_HOME = before_ear
+    if (before_yink === undefined) delete process.env.YINK_EAR_HOME
+    else process.env.YINK_EAR_HOME = before_yink
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
