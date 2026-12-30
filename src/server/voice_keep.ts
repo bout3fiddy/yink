@@ -5,7 +5,7 @@ import type { VoiceRef } from '../shared/chat_voice'
 import {
   blob_directory, blob_hardlink_async, blob_hold, blob_index_file, blob_index_open,
   blob_index_version, blob_link_once_async, blob_publish_async, blob_release, blob_sha_pattern,
-  blob_sweep_all, blob_sweep_one,
+  blob_sweep_all, blob_sweep_one, blob_target_replace_async,
 } from './blob_store'
 import {
   blob_files, directory_sync, file_sha256_sync, folder_canonical, folder_hold,
@@ -454,17 +454,29 @@ type VoiceAddition = {
   sha256: string
   shown: string
   created: boolean
+  repair: boolean
 }
 
-function voice_addition_whole(
+type VoiceAdditionFit = 'skip' | 'keep' | 'repair'
+
+function voice_addition_fit(
   shown: string, target: string, sha256: string, bytes: number, verified: boolean,
-): boolean {
+): VoiceAdditionFit {
   const stat = blob_files.lstat_sync(shown)
-  if (!stat?.is_file || stat.size !== bytes) return false
-  if (!verified) return true
-  if (!voice_file_complete(shown, sha256, bytes)) return false
+  if (!stat?.is_file || stat.size !== bytes) return 'skip'
   const existing = blob_files.lstat_sync(target)
-  return existing === null || voice_file_complete(target, sha256, bytes)
+  if (!verified) {
+    const linked = existing?.is_file === true &&
+      existing.dev === stat.dev && existing.ino === stat.ino
+    if (existing === null || linked) return 'keep'
+    if (existing.is_file && voice_file_complete(target, sha256, bytes)) return 'keep'
+    return existing.is_file && voice_file_complete(shown, sha256, bytes)
+      ? 'repair' : 'keep'
+  }
+  if (!voice_file_complete(shown, sha256, bytes)) return 'skip'
+  if (existing === null) return 'keep'
+  if (!existing.is_file) return 'skip'
+  return voice_file_complete(target, sha256, bytes) ? 'keep' : 'repair'
 }
 
 async function reconcile_voice_days(
@@ -511,10 +523,13 @@ async function reconcile_voice_days(
         if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0) continue
         const shown = path.join(guard.held, file)
         const target = path.join(blobs_dir, sha256)
-        if (!voice_addition_whole(shown, target, sha256, bytes, verified)) continue
+        const fit = voice_addition_fit(shown, target, sha256, bytes, verified)
+        if (fit === 'skip') continue
         seen.add(sha256)
         const charged = bytes + Buffer.byteLength(line) + 1
-        additions.push({ day: d, line, charged, sha256, shown, created: false })
+        additions.push({
+          day: d, line, charged, sha256, shown, created: false, repair: fit === 'repair',
+        })
       }
     }
     assert(additions.length <= seen.size, 'a sound is added once')
@@ -548,6 +563,9 @@ async function voice_additions_commit(
         blob_hold(target)
         held.push(target)
         item.created = await blob_link_once_async(item.shown, target)
+        if (!item.created && item.repair) {
+          await blob_target_replace_async(blobs_dir, target, item.shown)
+        }
       }
       directory_sync(blobs_dir)
     }

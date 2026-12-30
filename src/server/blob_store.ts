@@ -668,7 +668,7 @@ function blob_target_replace_sync(
   directory_sync(blobs_dir)
 }
 
-async function blob_target_replace_async(
+export async function blob_target_replace_async(
   blobs_dir: string, target: string, source: string,
 ): Promise<void> {
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(target), 'replaced blob paths are absolute')
