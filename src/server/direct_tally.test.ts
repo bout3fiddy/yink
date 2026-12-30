@@ -275,3 +275,73 @@ test('a deleted board folder and its notes stay gone after a power cut', async (
     for (const [name, call] of held) real[name] = call
   }
 })
+
+test('a saved voice recording survives a power cut', async () => {
+  const { createHash } = await import('node:crypto')
+  const http = (await import('node:http')).default
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const { whiteboard } = await import('../cli/whiteboard_commands')
+  const session = '0123456789abcdef', event_id = '01890f3c-8b1a-7def-8000-000000000001'
+  const audio = new TextEncoder().encode('recorded sound')
+  const digest = createHash('sha256').update(audio).digest('hex')
+  const status = { app: 'tldraw-sync', pid: process.pid, port: 0, session, native_only: true }
+  const server = http.createServer((req, res) => {
+    if (new URL(req.url!, 'http://127.0.0.1').pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(status))
+      return
+    }
+    res.writeHead(200, { 'content-type': 'audio/webm', 'content-length': String(audio.length),
+      'x-voice-sha256': digest })
+    res.end(audio)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  status.port = (server.address() as { port: number }).port
+  closing.push(() => void server.close())
+  const old_data = process.env.BOARD_DATA_DIR
+  try {
+    const now_ms = 1_000_000
+    const uid = process.getuid?.() ?? 501
+    const files = new Files(() => now_ms, uid)
+    const idle = () => {}
+    const caller = { uid, gone: false, umask: 0o022, cwd: '/', check: idle, changing: idle,
+      changed: idle, output: idle }
+    const owner = { gone: false, enter: (run: () => void) => run() }
+    const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+    const sim = api.api as Record<string, unknown>
+    const real = fs as unknown as Record<string, unknown>
+    const calls = ['readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+      'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync', 'lstatSync',
+      'unlinkSync', 'readdirSync', 'chmodSync', 'realpathSync']
+    const held = new Map<string, unknown>()
+    for (const name of calls) {
+      if (typeof real[name] === 'function') held.set(name, real[name])
+      if (typeof sim[name] === 'function') real[name] = sim[name]
+    }
+    try {
+      const data = '/home/person/data'
+      const binding = '/home/person/board/binding.json'
+      const out = '/home/person/out/voice.webm'
+      const state = JSON.stringify({ pid: process.pid, port: status.port })
+      files.make_file(`${data}/server.json`, state)
+      const kept = JSON.stringify({ session, owner: 'agent', token: 'a'.repeat(64) })
+      files.make_folder('/home/person/board', 0o700, uid)
+      files.make_file(binding, kept, 0o600, uid)
+      files.make_folder('/home/person/out', 0o700, uid)
+      process.env.BOARD_DATA_DIR = data
+      const ask = { binding, out, event: event_id } as unknown as Parameters<typeof whiteboard>[1]
+      const outcome = await whiteboard('whiteboard-voice', ask)
+      expect(outcome).toMatchObject({ kind: 'success', code: 'voice_saved' })
+      files.power_cut(() => 0)
+      expect(fs.existsSync(out)).toBe(true)
+      expect(fs.readFileSync(out).equals(Buffer.from(audio))).toBe(true)
+    } finally {
+      for (const [name, call] of held) real[name] = call
+    }
+  } finally {
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+  }
+})

@@ -6,6 +6,7 @@ import { voice_bytes_max, voice_types } from '../shared/chat_voice'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { Options } from './commands'
 import { failure, success } from './output'
+import { file_forced, folder_forced } from './context_files'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
 
@@ -34,6 +35,8 @@ export async function download_voice(binding: Binding, options: Options) {
   const file = path.resolve(options.out)
   try {
     fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
+    file_forced(file)
+    folder_forced(path.dirname(file))
   } catch {
     return failure('voice_not_saved', 'The recording could not be saved.', {
       action: 'fix_usage',

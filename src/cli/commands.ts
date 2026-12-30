@@ -24,7 +24,7 @@ import {
   static_directory,
 } from './board_process'
 import { exit_codes, failure, success, type Outcome } from './output'
-import { folder_make, temps_swept } from './context_files'
+import { file_forced, folder_forced, folder_make, temps_swept } from './context_files'
 
 import type { BoardFlags } from './whiteboard_commands'
 import { sleep } from '../runtime/runtime'
@@ -434,7 +434,9 @@ function image_write(file: string, bytes: Uint8Array): void {
   const partial = `${file}.${process.pid}.partial`
   fs.rmSync(partial, { force: true })
   fs.writeFileSync(partial, bytes, { mode: 0o600, flag: 'wx' })
+  file_forced(partial)
   fs.renameSync(partial, file)
+  folder_forced(path.dirname(file))
   assert(fs.lstatSync(file).size === bytes.byteLength, 'the saved image is complete')
 }
 

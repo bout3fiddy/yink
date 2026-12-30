@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { data_directory } from './board_process'
 import type { Options } from './commands'
-import { file_forced } from './context_files'
+import { file_forced, folder_forced } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import {
   blood_browser_find,
@@ -481,6 +481,7 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
         fs.copyFileSync(staged, temporary, fs.constants.COPYFILE_EXCL)
         file_forced(temporary)
         fs.renameSync(temporary, dest)
+        folder_forced(path.dirname(dest))
         bytes = fs.statSync(dest).size
       } finally {
         scratch_remove(folder)

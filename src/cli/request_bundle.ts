@@ -14,7 +14,7 @@ import { box_of, place_of, shape_words, type SceneRecord } from './board_context
 import { data_directory } from './board_process'
 import type { Box } from './board_map'
 import { output_directory, output_directory_root, output_native_folders } from './commands'
-import { folder_make } from './context_files'
+import { file_forced, folder_forced, folder_make } from './context_files'
 import { outputs_prune } from './native_commands'
 import { binding_headers } from './whiteboard_scope'
 
@@ -318,7 +318,9 @@ async function render_if_open(
     const partial = path.join(held, `${name}.${process.pid}.partial`)
     fs.rmSync(partial, { force: true })
     fs.writeFileSync(partial, png!, { mode: 0o600, flag: 'wx' })
+    file_forced(partial)
     fs.renameSync(partial, path.join(held, name))
+    folder_forced(held)
   })
   const png_path = path.join(board, 'native', name)
   outputs_prune(png_path, Date.now(), path.join(data_directory(), 'agents'))

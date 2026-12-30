@@ -33,7 +33,7 @@ import {
 } from '../shared/whiteboard'
 import { api_request, take_request_never_sent, type ApiAnswer } from './board_client'
 import { browser_open, data_directory, home_root } from './board_process'
-import { context_home } from './context_files'
+import { context_home, file_forced, folder_forced } from './context_files'
 import { board_port } from './session_commands'
 import { command_session_list, session_find, start, unconfirmed, type Options } from './commands'
 import { error_reason, reason_sentence } from '../shared/error_reason'
@@ -151,6 +151,15 @@ const bound_commands = new Map<string, (binding: Binding, options: Options) => P
   ['whiteboard-draw', (_binding, options) => draw(options)],
 ])
 
+function saved_forced(outcome: Outcome): Outcome {
+  if (outcome.kind !== 'success') return outcome
+  const file = outcome.data.path
+  if (typeof file !== 'string' || !path.isAbsolute(file)) return outcome
+  file_forced(file)
+  folder_forced(path.dirname(file))
+  return outcome
+}
+
 export async function whiteboard(command: string, options: Options): Promise<Outcome> {
   try {
     if (command === 'whiteboard-directives') {
@@ -184,7 +193,7 @@ export async function whiteboard(command: string, options: Options): Promise<Out
 
     const bound = bound_commands.get(command)
 
-    if (bound) return await bound(binding, options)
+    if (bound) return saved_forced(await bound(binding, options))
 
     if (command === 'whiteboard-wake') return await wake_command(options, binding)
 
