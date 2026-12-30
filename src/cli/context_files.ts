@@ -432,6 +432,27 @@ $page_js"
     done
   done <"$tmp/page-files"`
 
+const command_check = String.raw`
+  command_file="$1/lib/$pkg_name.mjs"
+  [ -f "$command_file" ] && [ -s "$command_file" ] ||
+    fail "Missing part of its command."
+  command_lib=$(cd "$1/lib" 2>/dev/null && pwd -P) || fail "Missing part of its command."
+  command_refs=$(grep -oE '\.\.?/[A-Za-z0-9._~@+/-]+\.mjs' "$command_file" 2>/dev/null || true)
+  for command_ref in $command_refs; do
+    command_bare=$(printf '%s' "$command_ref" | sed 's|^\./||')
+    command_target="$1/lib/$command_bare"
+    command_dir=$(dirname "$command_target")
+    command_base=$(basename "$command_target")
+    command_real=$(cd "$command_dir" 2>/dev/null && pwd -P) ||
+      fail "Missing part of its command."
+    case $command_real in
+      "$command_lib" | "$command_lib"/*) ;;
+      *) fail "Missing part of its command." ;;
+    esac
+    [ -f "$command_real/$command_base" ] && [ -s "$command_real/$command_base" ] ||
+      fail "Missing part of its command."
+  done`
+
 export function install_script_durable(script: string): string {
   if (!script.includes('settings_write() {')) return script
   const synced = script.includes('settings_sync_js=')
@@ -443,7 +464,9 @@ export function install_script_durable(script: string): string {
   const restore_patch = restores.length === 1 && !restore_done
   const page_patch =
     script.includes('package_check() {') && !script.includes('Missing part of its page.')
-  if (!move_patch && !restore_patch && !page_patch) return script
+  const command_patch =
+    script.includes('package_check() {') && !script.includes('Missing part of its command.')
+  if (!move_patch && !restore_patch && !page_patch && !command_patch) return script
   let durable = synced
     ? script
     : script.replace('settings_write() {', `${settings_sync}\nsettings_write() {`)
@@ -468,6 +491,10 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
   if (page_patch) {
     const anchor = '    fail "The download is missing its page."'
     durable = durable.replace(anchor, (matched) => `${matched}\n${page_check}`)
+  }
+  if (command_patch) {
+    const anchor = '    fail "The download is missing its page."'
+    durable = durable.replace(anchor, (matched) => `${matched}\n${command_check}`)
   }
   return durable
 }

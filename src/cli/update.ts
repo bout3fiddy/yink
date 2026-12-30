@@ -386,6 +386,22 @@ function plain_dir_stat(folder: string, name: string): boolean {
   return stat !== undefined && stat.isDirectory()
 }
 
+const command_bytes_max = 32 * 1024 * 1024
+const command_ref = /["'`](\.\.?\/[^"'`\r\n]*\.mjs)["'`]/g
+
+function command_whole(folder: string, command: string): boolean {
+  const lib = path.resolve(folder, 'lib')
+  const file = path.join(lib, command)
+  if (!plain_file_stat(file)) return false
+  const text = file_text_read(file, command_bytes_max)
+  if (text === null) return false
+  for (const match of text.matchAll(command_ref)) {
+    const target = path.resolve(lib, match[1]!)
+    if (!target.startsWith(lib + path.sep) || !plain_file_stat(target)) return false
+  }
+  return true
+}
+
 const page_file_bytes_max = 8 * 1024 * 1024
 const page_files_max = 128
 const page_source_name = /\.(?:js|mjs|css|html|json|webmanifest)$/i
@@ -456,7 +472,7 @@ function kept_release_whole(folder: string, version: string): boolean {
     if (saved.version !== version) return false
     const command = saved.name === 'yink' ? 'yink.mjs' : 'tldraw-sync.mjs'
     if (!plain_dir_stat(folder, 'lib')) return false
-    if (!plain_file_stat(path.join(folder, 'lib', command))) return false
+    if (!command_whole(folder, command)) return false
     if (!plain_dir_stat(folder, 'dist')) return false
     const dist = path.join(folder, 'dist')
     const html = file_text_read(path.join(dist, 'index.html'), 1024 * 1024)
