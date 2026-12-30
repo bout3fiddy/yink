@@ -207,20 +207,34 @@ export async function handshake_ensure(directory: string, names: Names): Promise
   const file = path.join(directory, handshake_file)
   const read = private_read(file, handshake_file, identity_bytes_max)
 
+  let cached: string | null = null
+
   if (read.kind === 'read') {
     const found = name_state(read.text.trim(), handshake_pattern, handshake_former_pattern)
-    if (found.kind === 'migrated') private_write(file, `${found.name}\n`)
-    if (found.kind !== 'invalid') return found.name
+    if (found.kind === 'migrated') {
+      private_write(file, `${found.name}\n`)
+      return found.name
+    }
+    if (found.kind === 'current') cached = found.name
   }
 
   const identity = identity_read(directory)
-  if (identity === null || 'refused' in identity) return null
+  if (identity === null || 'refused' in identity) return cached
 
-  const handshake = await names.handshake(identity)
+  let handshake: string
+  try {
+    handshake = await names.handshake(identity)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    if (cached !== null) return cached
+    throw error
+  }
   assert(handshake !== identity.name, 'a handshake server is never the name')
-  private_write(file, `${handshake}\n`)
-  const kept = private_read(file, handshake_file, identity_bytes_max).kind === 'read'
-  assert(kept, 'the handshake server is kept')
+  if (handshake !== cached) {
+    private_write(file, `${handshake}\n`)
+    const kept = private_read(file, handshake_file, identity_bytes_max).kind === 'read'
+    assert(kept, 'the handshake server is kept')
+  }
   assert(handshake_pattern.test(handshake), 'only a handshake server of ours is kept')
   return handshake
 }

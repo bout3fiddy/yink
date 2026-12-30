@@ -255,3 +255,19 @@ test('transient folder failures refuse a kept identity', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a stale cached handshake address is replaced from the names service', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-stale-door-'))
+  const identity = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  const correct = `${'b'.repeat(26)}.yink.app`
+  const stale = `${'c'.repeat(26)}.yink.app`
+  const names = { claim: async () => identity, handshake: async () => correct }
+  try {
+    identity_write(dir, identity)
+    fs.writeFileSync(path.join(dir, handshake_file), `${stale}\n`, { mode: 0o600 })
+    expect(await handshake_ensure(dir, names)).toBe(correct)
+    expect(fs.readFileSync(path.join(dir, handshake_file), 'utf8')).toBe(`${correct}\n`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
