@@ -61,7 +61,7 @@ export function web_url_validate(
   if (parsed.username !== '' || parsed.password !== '') {
     return { ok: false, error: 'URLs with embedded credentials are not allowed.' }
   }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/u, '')
   if (host === '' || host === 'localhost' || private_host_suffixes.some((s) => host.endsWith(s))) {
     return { ok: false, error: 'Private and loopback hosts are not allowed.' }
   }

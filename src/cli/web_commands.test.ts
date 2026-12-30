@@ -485,3 +485,19 @@ test('web_shot replaces a link at the output path without changing its target', 
   expect(overwritten.kind).toBe('success')
   expect(fs.readFileSync(regular, 'utf8')).toBe('PNGDATA')
 })
+
+test('web_url_validate refuses trailing-dot localhost and private hosts', () => {
+  for (const bad of [
+    'http://localhost.:8080/',
+    'http://localhost../',
+    'http://foo.local./',
+    'http://service.internal./',
+    'http://[::1]./',
+  ]) {
+    expect(web_url_validate(bad).ok).toBe(false)
+  }
+  expect(web_url_validate('https://example.com./path')).toEqual({
+    ok: true,
+    url: 'https://example.com./path',
+  })
+})
