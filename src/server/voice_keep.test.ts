@@ -829,3 +829,23 @@ test('a failed save leaves a surviving day file for a cut-short note', async () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a lost day folder restores today’s kept recordings on the next save', async () => {
+  const directory = folder()
+  const first = note('a'.repeat(64))
+  const second = note('b'.repeat(64))
+  const day = path.join(directory, telemetry_day(now))
+  const blob = path.join(directory, 'blobs', first.ref.sha256)
+  const initial = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(initial.keep(first)).toBe(true)
+  await initial.settled()
+  fs.rmSync(day, { recursive: true, force: true })
+  const later = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(later.keep(second)).toBe(true)
+  await later.settled()
+  expect(fs.existsSync(blob)).toBe(true)
+  const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+  expect(lines.map((line) => JSON.parse(line).sha256)).toEqual([
+    first.ref.sha256, second.ref.sha256,
+  ])
+})

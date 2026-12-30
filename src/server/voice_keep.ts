@@ -458,6 +458,7 @@ async function reconcile_voice_days(
         blob_files.lstat_sync(path.join(root.held, name))?.is_dir)
       .sort()
     const disk_set = new Set(disk_days)
+    if (today_absent) disk_set.add(today)
     const cutoff = days_before(today, voice_days_kept - 1)
     const kept_days = disk_days.filter((d) => d >= cutoff)
     const has_table = Boolean(index.prepare(has_notes).get())
