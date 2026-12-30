@@ -208,23 +208,27 @@ const ids_valid = (value: unknown, max: number): value is string[] =>
 const keys_only = (value: object, allowed: readonly string[]): boolean =>
   Object.keys(value).every((key) => allowed.includes(key))
 
-function change_valid(value: unknown): value is ShapeChange {
+function change_problem(value: unknown): string | null {
   const change = value as ShapeChange | null
 
-  if (change === null || typeof change !== 'object') return false
+  if (change === null || typeof change !== 'object') return 'A move is an object.'
   assert(value !== undefined, 'a change to check is given')
 
-  if (!keys_only(change, ['id', 'x', 'y', 'rotation', 'opacity', 'text', 'props'])) return false
-
-  return (
-    ids_valid([change.id], 1) &&
-    within(change.x, -1e7, 1e7) &&
-    within(change.y, -1e7, 1e7) &&
-    within(change.rotation, -1e3, 1e3) &&
-    within(change.opacity, 0, 1) &&
-    (change.text === undefined || words(change.text)) &&
-    (change.props === undefined || props_valid(change.props))
-  )
+  if (!keys_only(change, ['id', 'x', 'y', 'rotation', 'opacity', 'text', 'props'])) {
+    return 'A move sets only id, x, y, rotation, opacity, text or props.'
+  }
+  if (!ids_valid([change.id], 1)) return 'A move names a shape id.'
+  if (!within(change.x, -1e7, 1e7)) return 'x is a number from -10000000 to 10000000.'
+  if (!within(change.y, -1e7, 1e7)) return 'y is a number from -10000000 to 10000000.'
+  if (!within(change.rotation, -1e3, 1e3)) return 'rotation is a number from -1000 to 1000.'
+  if (!within(change.opacity, 0, 1)) return 'opacity is a number from 0 to 1.'
+  if (change.text !== undefined && !words(change.text)) {
+    return 'text is at most 2000 plain characters.'
+  }
+  if (change.props !== undefined && !props_valid(change.props)) {
+    return 'props is a plain JSON object within 16 KB.'
+  }
+  return null
 }
 
 function props_valid(value: unknown): boolean {
@@ -285,26 +289,27 @@ function pose_valid(value: unknown): value is Pose {
 
   if (!keys_only(pose, ['id', 'x', 'y', 'rotation', 'scale', 'opacity'])) return false
 
-  const placed = change_valid({ id: pose.id, x: pose.x, y: pose.y, rotation: pose.rotation })
+  const move = { id: pose.id, x: pose.x, y: pose.y, rotation: pose.rotation }
+  const placed = change_problem(move) === null
   return placed && scale_valid(pose.scale) && within(pose.opacity, 0, 1)
 }
 
-function add_valid(value: unknown): value is ShapeAdd {
+function add_problem(value: unknown): string | null {
   const add = value as ShapeAdd | null
 
-  if (add === null || typeof add !== 'object') return false
+  if (add === null || typeof add !== 'object') return 'A new shape is an object.'
   assert(value !== undefined, 'a shape to add is given')
 
-  if (!keys_only(add, ['type', 'x', 'y', 'w', 'h', 'text'])) return false
-
-  return (
-    add_types.includes(add.type) &&
-    finite(add.x) &&
-    finite(add.y) &&
-    within(add.w, 1, 1e4) &&
-    within(add.h, 1, 1e4) &&
-    (add.text === undefined || words(add.text))
-  )
+  if (!keys_only(add, ['type', 'x', 'y', 'w', 'h', 'text'])) {
+    return 'A new shape sets only type, x, y, w, h or text.'
+  }
+  if (!add_types.includes(add.type)) return 'A new shape is geo, text or note.'
+  if (!finite(add.x) || !finite(add.y)) return 'A new shape has finite x and y.'
+  if (!within(add.w, 1, 1e4) || !within(add.h, 1, 1e4)) return 'A new shape size is 1 to 10000.'
+  if (add.text !== undefined && !words(add.text)) {
+    return 'A new shape text is at most 2000 plain characters.'
+  }
+  return null
 }
 
 export function script_tone_read(value: unknown): Tone | null {
@@ -328,36 +333,50 @@ export function script_tone_read(value: unknown): Tone | null {
   return valid ? { hz, at, for: length, gain, wave } : null
 }
 
-export function script_edit_read(value: unknown): ScriptEdit | null {
+export function script_edit_problem(value: unknown): string | null {
   const asked = value as Partial<ScriptEdit> | null
   assert(script_edit_changes_max <= script_ids_max, 'an edit names a bounded number of shapes')
 
-  if (asked === null || typeof asked !== 'object' || Array.isArray(asked)) return null
-
-  if (!keys_only(asked, ['update', 'remove', 'add'])) return null
-
+  if (asked === null || typeof asked !== 'object' || Array.isArray(asked)) {
+    return 'The edit is an object.'
+  }
+  if (!keys_only(asked, ['update', 'remove', 'add'])) {
+    return 'The edit sets only update, remove or add.'
+  }
   const update = asked.update === undefined ? [] : asked.update
   const remove = asked.remove === undefined ? [] : asked.remove
   const add = asked.add === undefined ? [] : asked.add
-
-  if (!Array.isArray(update) || !Array.isArray(add) || !ids_valid(remove, script_ids_max)) {
-    return null
-  }
-
+  if (!Array.isArray(update)) return 'update is a list of moves.'
+  if (!Array.isArray(add)) return 'add is a list of shapes.'
+  if (!ids_valid(remove, script_ids_max)) return 'remove is a list of shape ids.'
   const count = update.length + remove.length + add.length
+  if (count === 0) return 'The edit names at least one shape.'
+  if (count > script_edit_changes_max) {
+    return `An edit changes at most ${script_edit_changes_max} shapes.`
+  }
+  for (const change of Array.from(update)) {
+    const reason = change_problem(change)
+    if (reason) return reason
+  }
+  for (const shape of Array.from(add)) {
+    const reason = add_problem(shape)
+    if (reason) return reason
+  }
+  const touched = [...Array.from(update).map((c) => (c as { id?: unknown }).id), ...remove]
+  if (new Set(touched).size !== touched.length) return 'Each shape is named once.'
+  return null
+}
 
-  if (count === 0 || count > script_edit_changes_max) return null
-
-  if (!Array.from(update).every(change_valid) || !Array.from(add).every(add_valid)) return null
-
-  const clean_update = Array.from(update)
-  const clean_remove = Array.from(remove)
-  const clean_add = Array.from(add)
+export function script_edit_read(value: unknown): ScriptEdit | null {
+  if (script_edit_problem(value) !== null) return null
+  const asked = value as Partial<ScriptEdit>
+  const clean_update = Array.from(asked.update ?? [])
+  const clean_remove = Array.from(asked.remove ?? [])
+  const clean_add = Array.from(asked.add ?? [])
   const touched = [...clean_update.map((change) => change.id), ...clean_remove]
   assert(touched.length <= script_edit_changes_max, 'an edit is bounded')
-  return new Set(touched).size === touched.length
-    ? { update: clean_update, remove: clean_remove, add: clean_add }
-    : null
+  assert(new Set(touched).size === touched.length, 'each shape is named once')
+  return { update: clean_update, remove: clean_remove, add: clean_add }
 }
 
 function path_points_read(raw: unknown, left: number): SketchPoint[] | null {

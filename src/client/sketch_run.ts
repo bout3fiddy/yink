@@ -340,9 +340,16 @@ export class SketchRun {
         signal: AbortSignal.timeout(15000),
       })
       if (this.run.get() !== posting) return
-      if (response.status === 412) return this.stop('Reload the board and try again.')
-      if (response.status === 409) return this.stop(stale)
-      if (!response.ok || !(await response.json()).ok) throw new Error('Not confirmed')
+      if (!response.ok) {
+        const refusal = (await response.json().catch(() => null)) as { message?: unknown } | null
+        if (this.run.get() !== posting) return
+        const fallback = response.status === 412
+          ? 'Reload the board and try again.'
+          : response.status === 409 ? stale : 'Check the board before trying again.'
+        const reason = typeof refusal?.message === 'string' ? refusal.message : fallback
+        return this.stop(reason)
+      }
+      if (!(await response.json()).ok) throw new Error('Not confirmed')
       if (this.run.get() === posting) this.stop('Applied. Undo restores the drawing.')
     } catch {
       if (this.run.get() === posting) this.stop('Check the board before trying again.')

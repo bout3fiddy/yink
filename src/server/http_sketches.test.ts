@@ -56,3 +56,74 @@ test('a group moves with all it holds, so not with a locked shape inside', () =>
     expect(plan === null).toBe(isLocked)
   }
 })
+
+test('an invalid sketch edit names the requirement not a changed drawing', async () => {
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { BoardRegistry } = await import('./board_registry')
+  const { whiteboard_route } = await import('./http_whiteboard')
+  const { sketches_route } = await import('./http_sketches')
+  const key = '4'.repeat(64)
+  const env = registry_environment_simulated(new VirtualTime())
+  const registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  const ask = (action: string, token: string, value?: unknown) => {
+    const raw = value === undefined ? undefined : JSON.stringify(value)
+    return new Request(`http://127.0.0.1/api/whiteboard/${action}`, {
+      method: raw ? 'POST' : 'GET', body: raw,
+      headers: {
+        authorization: `Bearer ${token}`, 'x-board-owner': 'sketch-test-owner',
+        ...(raw && { 'content-type': 'application/json',
+          'content-length': `${Buffer.byteLength(raw)}` }),
+      },
+    })
+  }
+  const link = await whiteboard_route(
+    ask('link', key, { owner: 'sketch-test-owner', protocol: whiteboard_protocol }),
+    registry, 'default', key, true,
+  )
+  const { session, token } = (await link.json()) as { session: string; token: string }
+  try {
+    const scene = async () => (await (await whiteboard_route(
+      ask(`native/scene?session=${session}`, token), registry, session, key, true,
+    )).json()) as { base_sequence: number; records: SceneRecord[] }
+    const first = await scene()
+    const page = first.records.find((record) => record.typeName === 'page')!
+    const roles = { Place: ['shape:new-pad'], Free: ['shape:new-free'] }
+    const seeded = await whiteboard_route(ask(`native/edit?session=${session}`, token, {
+      request_id: 'sketch_test_0001', base_sequence: first.base_sequence,
+      adds: [{ ...shape, id: 'shape:new-owner', parentId: page.id,
+          meta: { sketch: { ...sketch, roles } } },
+        { ...shape, id: 'shape:new-pad', parentId: page.id },
+        { ...shape, id: 'shape:new-free', parentId: page.id }],
+      updates: [], deletes: [],
+    }), registry, session, key, true)
+    expect(seeded.status).toBe(200)
+    const minted = new Map(((await seeded.json()).minted as { placeholder: string; id: string }[])
+      .map((entry) => [entry.placeholder, entry.id]))
+    const ids = ['shape:new-owner', 'shape:new-pad', 'shape:new-free']
+      .map((placeholder) => minted.get(placeholder)!)
+    const current = await scene()
+    const revision = document_hash(current.records.filter((record) => ids.includes(record.id)))
+    const post = (edit: unknown) => {
+      const raw = JSON.stringify({ id: ids[0], revision, edit })
+      return sketches_route(new Request(
+        `http://127.0.0.1/api/sketches?session=${session}`,
+        { method: 'POST', body: raw, headers: {
+          'content-type': 'application/json', 'content-length': `${Buffer.byteLength(raw)}`,
+        } },
+      ), registry, session)
+    }
+    const refused = await post({ update: [{ id: ids[2], x: 42 }] })
+    expect(refused.status).toBe(400)
+    const said = (await refused.json()) as { code: string; message: string }
+    expect(said.code).not.toBe('changed')
+    expect(said.message.toLowerCase()).toContain('writable')
+    const malformed = await post({ update: [{ id: ids[1], x: 'far' }] })
+    expect(malformed.status).toBe(400)
+    expect(((await malformed.json()) as { message: string }).message).toContain('x is a number')
+  } finally {
+    registry.close()
+  }
+})
