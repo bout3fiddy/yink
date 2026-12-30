@@ -289,3 +289,38 @@ test('a revert after the host assignment changes names the changed host', async 
     registry.close()
   }
 })
+
+test('an agent stamp on the board page leaves the page visible to agents', async () => {
+  const { registry, session, token } = await linked()
+  try {
+    const run = async (action: string, body?: unknown) => {
+      const answer = await whiteboard_route(
+        request(`${action}?session=${session}`, token, body), registry, session, key, true,
+      )
+      return { status: answer.status, body: (await answer.json()) as Record<string, any> }
+    }
+    const first = await run('native/scene')
+    const page = (first.body.records as { id: string; typeName: string }[]).find(
+      (record) => record.typeName === 'page',
+    )!
+    const stamped = await run('native/edit', {
+      request_id: 'page_stamp_0001',
+      base_sequence: first.body.base_sequence,
+      adds: [],
+      updates: [
+        {
+          record: { id: page.id, meta: { guest: { id: 'aaaaaaaaaaaaaaaa', name: 'Sam' } } },
+          base_hash: first.body.hashes[page.id],
+        },
+      ],
+      deletes: [],
+    })
+    expect(stamped.status).toBe(200)
+    const after = await run('native/scene')
+    const ids = (after.body.records as { id: string }[]).map((record) => record.id)
+    expect(ids).toContain(page.id)
+    expect(after.body.hashes[page.id]).toBeDefined()
+  } finally {
+    registry.close()
+  }
+})

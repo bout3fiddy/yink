@@ -356,13 +356,35 @@ function blob_publish_sync(blobs_dir: string, sha256: string, bytes: Uint8Array)
   active_temps.add(temp)
   try {
     file_stage_bytes_sync(temp, bytes)
-    blob_link_once_sync(temp, target)
+    const created = blob_link_once_sync(temp, target)
+    if (!created && !blob_sealed_sync(target, sha256, bytes.byteLength)) {
+      blob_target_replace_sync(blobs_dir, target, temp)
+      blob_mirrors_repair(blobs_dir, target, sha256)
+    }
   } finally {
     blob_files.rm_sync(temp)
     active_temps.delete(temp)
   }
   directory_sync(blobs_dir)
   return target
+}
+
+function blob_sealed_sync(target: string, sha256: string, expected_bytes: number): boolean {
+  assert(path.isAbsolute(target) && blob_sha_pattern.test(sha256), 'a sealed blob is named')
+  const stat = blob_files.lstat_sync(target)
+  return stat?.is_file === true && stat.size === expected_bytes &&
+    file_sha256_sync(target, expected_bytes).sha256 === sha256
+}
+
+function blob_mirrors_repair(blobs_dir: string, target: string, sha256: string): void {
+  assert(path.isAbsolute(blobs_dir), 'repaired mirrors live under an absolute root')
+  const root = path.dirname(blobs_dir)
+  for (const { directory } of blob_index_locations(root)) {
+    for (const subdir of [pictures_directory, videos_directory]) {
+      const mirror = path.join(directory, subdir, sha256)
+      if (blob_files.lstat_sync(mirror)?.is_file === true) blob_hardlink_sync(target, mirror)
+    }
+  }
 }
 
 export async function blob_publish_async(

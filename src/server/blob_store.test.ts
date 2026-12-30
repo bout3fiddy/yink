@@ -519,3 +519,28 @@ test('a video saved again at the same time repairs a damaged shared blob', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a picture put on another board replaces a damaged existing blob', async () => {
+  const { png_make, red } = await import('../../tests/picture_file')
+  const { BoardPictures, sha256 } = await import('./board_pictures')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'damaged-existing-blob-'))
+  try {
+    const bytes = png_make(4, 3, () => red)
+    const hash = sha256(bytes)
+    const storage = session_storage(root)
+    const left = storage.disk_board('14e353d61400000b')
+    expect(BoardPictures.open(left).put(bytes)).toMatchObject({ hash, bytes: bytes.length })
+    const damaged = Buffer.from(bytes)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(path.join(root, 'blobs', hash), damaged)
+
+    const right = storage.disk_board('14e353d61400000c')
+    const pictures = BoardPictures.open(right)
+    expect(pictures.put(bytes)).toMatchObject({ hash, bytes: bytes.length })
+    expect(Buffer.from(pictures.read(hash) ?? [])).toEqual(bytes)
+    expect(fs.readFileSync(path.join(root, 'blobs', hash))).toEqual(bytes)
+    expect(() => BoardPictures.open(storage.disk_board('14e353d61400000b'))).not.toThrow()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

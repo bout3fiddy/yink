@@ -41,7 +41,7 @@ export function native_scene_route(board: Board): Response {
       .map((record) => record.id),
   )
   const visible = scene.records.filter((record) => {
-    if (shape_is_guest(record)) return false
+    if (record.typeName === 'shape' && shape_is_guest(record)) return false
     if (record.typeName !== 'binding') return true
     return (
       typeof record.fromId === 'string' &&
