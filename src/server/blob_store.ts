@@ -123,7 +123,9 @@ function blob_index_layout(db: Sqlite): 'empty' | 'migrate' | 'current' {
 
 function sqlite_damage(error: unknown): boolean {
   const sqlite = error as { code?: unknown; errno?: unknown; errcode?: unknown } | null
-  if (sqlite?.code === 'SQLITE_CORRUPT' || sqlite?.code === 'SQLITE_NOTADB') return true
+  if (sqlite?.code === 'SQLITE_CORRUPT' || sqlite?.code === 'SQLITE_NOTADB' ||
+      sqlite?.code === 'SQLITE_IOERR_SHORT_READ') return true
+  if ([sqlite?.errno, sqlite?.errcode].some((value) => value === 522)) return true
   return [sqlite?.errno, sqlite?.errcode].some((value) =>
     typeof value === 'number' && ((value & 0xff) === 11 || (value & 0xff) === 26))
 }

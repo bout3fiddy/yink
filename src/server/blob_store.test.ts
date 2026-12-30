@@ -722,3 +722,32 @@ test('a damaged shared mirror reopens with its board date and is repaired', asyn
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a cut-short blob index is set aside and the picture is rebuilt', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'truncated-blob-index-'))
+  try {
+    const bytes = Buffer.from('a picture kept beside a cut-short blob index')
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const disk = disk_open(root)
+    disk.picture_write(sha256, bytes, 1000)
+    expect(disk.picture_hashes()).toEqual([sha256])
+
+    const dbFile = path.join(root, 'blobs.sqlite')
+    const whole = fs.readFileSync(dbFile)
+    fs.writeFileSync(dbFile, whole.subarray(0, 100))
+    for (const suffix of ['-wal', '-shm', '-journal']) {
+      fs.rmSync(dbFile + suffix, { force: true })
+    }
+
+    let reopened: Disk | undefined
+    expect(() => {
+      reopened = disk_open(root)
+    }).not.toThrow()
+    expect(reopened!.picture_hashes()).toEqual([sha256])
+    expect(Buffer.from(reopened!.picture_read(sha256) ?? [])).toEqual(bytes)
+    expect(fs.existsSync(path.join(root, 'pictures', sha256))).toBe(true)
+    expect(fs.existsSync(path.join(root, 'blobs', sha256))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
