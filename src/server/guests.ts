@@ -6,6 +6,7 @@ import {
   guest_name_clean,
   guest_ttl_ms,
   invite_ttl_ms,
+  person_name_clean,
   type GuestListed,
   type KnockListed,
 } from '../shared/multiplayer'
@@ -43,7 +44,8 @@ type Knock = {
   readonly id: string
   readonly board: string
   readonly name: string
-  readonly secret_digest: string
+  readonly code_digest: string
+  readonly secret: string
   readonly knocked_ms: number
   readonly until_elapsed_ms: number
   decision:
@@ -185,6 +187,19 @@ export class Guests {
     return invite !== undefined && invite.until_elapsed_ms > at ? invite.board : null
   }
 
+  entry_board(code: unknown): string | null {
+    if (typeof code !== 'string' || !code_pattern.test(code)) return null
+    const at = this.sweep()
+    const invite = this.invites.get(code)
+    if (invite !== undefined && invite.until_elapsed_ms > at) return invite.board
+    const digest = sha256(code)
+    const knock = [...this.knocks.values()].find((k) => k.code_digest === digest)
+    if (knock === undefined) return null
+    assert(knock.until_elapsed_ms > at, 'a known knock has not expired')
+    assert(board_id_pattern.test(knock.board), 'a knock belongs to one board')
+    return knock.board
+  }
+
   knock(
     code: unknown,
     raw_name: unknown,
@@ -195,7 +210,18 @@ export class Guests {
 
     if (typeof code !== 'string' || !code_pattern.test(code)) return 'invalid_code'
     const invite = this.invites.get(code)
-    if (invite === undefined || invite.until_elapsed_ms <= at) return 'invalid_code'
+    if (invite === undefined || invite.until_elapsed_ms <= at) {
+      const name = person_name_clean(raw_name)
+      const digest = sha256(code)
+      const prior = name === null
+        ? undefined
+        : [...this.knocks.values()].find(
+          (k) => k.code_digest === digest && k.name === name,
+        )
+      if (prior === undefined) return 'invalid_code'
+      assert(prior.until_elapsed_ms > at, 'a resumed knock has not expired')
+      return { id: prior.id, secret: prior.secret, board: prior.board, name: prior.name }
+    }
 
     const name = guest_name_clean(raw_name, agent_names, owner_name)
     if (name === null) return 'invalid_name'
@@ -209,11 +235,13 @@ export class Guests {
     const id = randomBytes(8).toString('hex')
     const secret = randomBytes(32).toString('hex')
     assert(!this.invites.has(code), 'a waiting knock has spent its invitation')
+    assert(token_pattern.test(secret), 'a knock secret is 256 bits')
     this.knocks.set(id, {
       id,
       board: invite.board,
       name,
-      secret_digest: sha256(secret),
+      code_digest: sha256(code),
+      secret,
       knocked_ms: Math.floor(this.time.now_ms()),
       until_elapsed_ms: elapsed_monotonic_ms(this.time) + invite_ttl_ms,
       decision: { state: 'waiting' },
@@ -233,6 +261,12 @@ export class Guests {
     return list
   }
 
+  private secret_matches(knock: Knock, secret: string): boolean {
+    assert(token_pattern.test(knock.secret), 'stored knock secret is 256 bits')
+    assert(token_pattern.test(secret), 'offered knock secret is 256 bits')
+    return timingSafeEqual(Buffer.from(knock.secret, 'hex'), Buffer.from(secret, 'hex'))
+  }
+
   knock_board(id: unknown, secret: unknown): string | null {
     if (typeof id !== 'string' || !id_pattern.test(id)) return null
     if (typeof secret !== 'string' || !token_pattern.test(secret)) return null
@@ -240,9 +274,7 @@ export class Guests {
 
     const knock = this.knocks.get(id)
     if (knock === undefined) return null
-    const expected = Buffer.from(knock.secret_digest, 'hex')
-    const actual = Buffer.from(sha256(secret), 'hex')
-    if (!timingSafeEqual(expected, actual)) return null
+    if (!this.secret_matches(knock, secret)) return null
     assert(knock.id === id, 'a knock is found by its own id')
     assert(board_id_pattern.test(knock.board), 'a knock belongs to one board')
     return knock.board
@@ -255,9 +287,7 @@ export class Guests {
 
     const knock = this.knocks.get(id)
     if (knock === undefined) return null
-    const expected = Buffer.from(knock.secret_digest, 'hex')
-    const actual = Buffer.from(sha256(secret), 'hex')
-    if (!timingSafeEqual(expected, actual)) return null
+    if (!this.secret_matches(knock, secret)) return null
 
     const decision = knock.decision
     if (decision.state === 'waiting') return { state: 'waiting' }

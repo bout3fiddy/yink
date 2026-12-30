@@ -1733,7 +1733,7 @@ function guest_knock_allowed(request: Request, url: URL): boolean {
   const parsed = board_page_parse(url.pathname)
   const code = url.searchParams.get('guest')
   if (parsed === null || parsed.role !== 'draw' || code === null) return false
-  const invited = guests_store().invite_board(code)
-  assert(invited === null || invited.length > 0, 'invited board id is non-empty')
-  return invited !== null && invited === parsed.id
+  const entry = guests_store().entry_board(code)
+  assert(entry === null || entry.length > 0, 'invited board id is non-empty')
+  return entry !== null && entry === parsed.id
 }

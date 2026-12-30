@@ -35,6 +35,7 @@ import './multiplayer.css'
 
 const guest_name_key = 'tldraw-sync.guest-name'
 const guest_knock_key = 'tldraw-sync.guest-knock'
+const guest_ask_key = 'tldraw-sync.guest-ask'
 
 type Knock =
   | { phase: 'checking' }
@@ -75,6 +76,36 @@ function keep_write(code: string, entry: WaitingKnock) {
 function keep_clear() {
   try {
     window.sessionStorage.removeItem(guest_knock_key)
+    window.sessionStorage.removeItem(guest_ask_key)
+  } catch {}
+}
+type KeptAsk = {
+  readonly code: string
+  readonly name: string
+  readonly board_name: string
+  readonly owner_name: string
+}
+function ask_read(code: string): KeptAsk | null {
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(guest_ask_key) ?? 'null') as
+      | Partial<KeptAsk>
+      | null
+    if (kept?.code !== code) return null
+    if (typeof kept.name !== 'string' || kept.name.length === 0) return null
+    if (typeof kept.board_name !== 'string' || typeof kept.owner_name !== 'string') return null
+    return {
+      code,
+      name: kept.name,
+      board_name: kept.board_name,
+      owner_name: kept.owner_name,
+    }
+  } catch {
+    return null
+  }
+}
+function ask_write(ask: KeptAsk) {
+  try {
+    window.sessionStorage.setItem(guest_ask_key, JSON.stringify(ask))
   } catch {}
 }
 function use_knock_poll(code: string, entry: Knock, set_entry: (next: Knock) => void) {
@@ -127,9 +158,7 @@ function use_knock_poll(code: string, entry: Knock, set_entry: (next: Knock) => 
   }, [code, entry, set_entry])
 }
 
-function use_knock_state(code: string) {
-  const [entry, set_entry] = useState<Knock>(() => keep_read(code) ?? { phase: 'checking' })
-
+function use_knock_open(code: string, set_entry: (next: Knock) => void) {
   useEffect(() => {
     let alive = true
     const kept = keep_read(code)
@@ -139,6 +168,7 @@ function use_knock_state(code: string) {
         alive = false
       }
     }
+    const asked = ask_read(code)
     set_entry({ phase: 'checking' })
     const gone = new AbortController()
     let timer: number | undefined
@@ -153,22 +183,63 @@ function use_knock_state(code: string) {
         timer = window.setTimeout(load, 1000)
       })
     }
-    load()
+    const resume = (): void => {
+      if (asked === null) return load()
+      void guest_knock_send(code, asked.name).then((out) => {
+        if (!alive) return
+        if (out.ok) {
+          keep_clear()
+          const next: WaitingKnock = {
+            phase: 'waiting',
+            code,
+            board_name: asked.board_name,
+            owner_name: asked.owner_name,
+            id: out.data.id,
+            secret: out.data.secret,
+          }
+          keep_write(code, next)
+          return set_entry(next)
+        }
+        if (out.retryable) {
+          timer = window.setTimeout(resume, 1000)
+          return
+        }
+        keep_clear()
+        load()
+      })
+    }
+    resume()
     return () => {
       alive = false
       window.clearTimeout(timer)
       gone.abort()
     }
   }, [code])
+}
+
+function use_knock_state(code: string) {
+  const [entry, set_entry] = useState<Knock>(() => keep_read(code) ?? { phase: 'checking' })
+  use_knock_open(code, set_entry)
 
   use_knock_poll(code, entry, set_entry)
 
   const knock = async (name: string) => {
-    const out = await guest_knock_send(code, name)
-    if (!out.ok) return out.error
     if (entry.phase !== 'idle') return null
+    const opening = entry
+    ask_write({
+      code,
+      name,
+      board_name: opening.board_name,
+      owner_name: opening.owner_name,
+    })
+    const out = await guest_knock_send(code, name)
+    if (!out.ok) {
+      if (!out.retryable) keep_clear()
+      return out.error
+    }
+    keep_clear()
     const next: WaitingKnock = {
-      ...entry,
+      ...opening,
       phase: 'waiting',
       code,
       id: out.data.id,

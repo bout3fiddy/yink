@@ -165,3 +165,31 @@ test('an unchanged invite keeps its expiry date across wall clock readings', () 
   time.wall_step(60 * 60_000)
   expect(guests.invites_active(board_a)).toEqual([])
 })
+
+test('a retried knock with the same code and name resumes the waiting knock', () => {
+  const time = new VirtualTime()
+  const guests = new Guests(time)
+  time.wall_step(12_000_000 - time.now_ms())
+  const invite = guests.invite_create(board_a)
+  const first = guests.knock(invite.code, ' Sam ', [], null)
+  expect(typeof first).toBe('object')
+  if (typeof first !== 'object') return
+  expect(guests.knocks_waiting(board_a)).toHaveLength(1)
+
+  const resumed = guests.knock(invite.code, 'Sam', [], null)
+  expect(resumed).toEqual(first)
+  expect(guests.knocks_waiting(board_a)).toHaveLength(1)
+  expect(guests.knock(invite.code, 'Lee', [], null)).toBe('invalid_code')
+  expect(guests.invite_board(invite.code)).toBeNull()
+
+  const admitted = guests.admit(board_a, first.id)
+  expect(typeof admitted).toBe('object')
+  const polled = guests.knock_poll(first.id, first.secret, 'retry')
+  expect(polled?.state).toBe('admitted')
+  expect(guests.list(board_a)).toHaveLength(1)
+  expect(guests.knock(invite.code, 'Sam', [], null)).toEqual(first)
+  expect(guests.list(board_a)).toHaveLength(1)
+
+  time.advance(invite_ttl_ms)
+  expect(guests.knock(invite.code, 'Sam', [], null)).toBe('invalid_code')
+})

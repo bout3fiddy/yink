@@ -98,7 +98,7 @@ function invite_info_route(request: Request, url: URL, ctx: MultiplayerContext):
   if (request.method !== 'GET') return json_error(405, 'method_not_allowed', 'Use GET.')
 
   const code = url.searchParams.get('code')
-  const board_id = guests_store().invite_board(code)
+  const board_id = guests_store().entry_board(code)
   if (board_id === null) return json_error(404, 'invalid_code', 'This invite expired or was used.')
 
   const listed = ctx.registry.find(board_id)
@@ -119,11 +119,9 @@ async function knock_route(request: Request, ctx: MultiplayerContext): Promise<R
   if (!body.ok) return body.response
 
   const { code, name } = (body.value ?? {}) as { code?: unknown; name?: unknown }
-  const board_id = guests_store().invite_board(code)
-  if (board_id === null) return json_error(404, 'invalid_code', 'This invite expired or was used.')
-
-  const agents = ctx.registry.members(board_id).map((m) => m.label)
-  const owner_name = profile_name_read(ctx.home, ctx.home_file)
+  const board_id = guests_store().entry_board(code)
+  const agents = board_id === null ? [] : ctx.registry.members(board_id).map((m) => m.label)
+  const owner_name = board_id === null ? null : profile_name_read(ctx.home, ctx.home_file)
   const outcome = guests_store().knock(code, name, agents, owner_name)
 
   if (outcome === 'invalid_code') {
@@ -135,7 +133,7 @@ async function knock_route(request: Request, ctx: MultiplayerContext): Promise<R
   }
   if (outcome === 'full') return json_error(429, 'knocks_full', 'Too many guests knocking at once.')
 
-  assert(outcome.board === board_id, 'knock stays on the invited board')
+  assert(board_id === null || outcome.board === board_id, 'knock stays on the invited board')
   return json_no_store(outcome)
 }
 
