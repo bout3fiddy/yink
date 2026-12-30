@@ -456,3 +456,50 @@ test('a refused pairing at the device limit spends a use of the code', () => {
   expect(at_ms(20).pair(code)).toBeNull()
   expect(at_ms(20).admitted().codes.some(([digest]) => digest === sha(code))).toBe(false)
 })
+
+test('an expired pairing code swept by pair or admitted tells the listener', () => {
+  const { devices, at_ms } = registry_timed()
+  const first = at_ms(1000).code()
+  let changes = 0
+  devices.on_change(() => (changes += 1))
+
+  expect(at_ms(1000 + device_code_ms).pair(first)).toBeNull()
+  expect(changes).toBe(1)
+  expect(devices.admitted().codes).toEqual([])
+  expect(changes).toBe(1)
+
+  at_ms(1000 + device_code_ms + 10).code()
+  expect(changes).toBe(2)
+  expect(at_ms(1000 + 2 * device_code_ms + 10).admitted().codes).toEqual([])
+  expect(changes).toBe(3)
+
+  const last = at_ms(1000 + 3 * device_code_ms).code()
+  expect(changes).toBe(4)
+  expect(at_ms(1000 + 4 * device_code_ms).admitted().codes).toEqual([])
+  expect(changes).toBe(5)
+  expect(devices.pair(last)).toBeNull()
+  expect(changes).toBe(5)
+})
+
+test('a failed pairing write still tells the listener of an expired code', () => {
+  const disk = new SimulatedDisk()
+  const { devices, at_ms } = registry_timed(disk)
+  const old = at_ms(1000).code()
+  const live = at_ms(1000 + device_code_ms - 1).code()
+  let changes = 0
+  devices.on_change(() => (changes += 1))
+  const write = disk.write_atomic.bind(disk)
+  disk.write_atomic = () => {
+    throw new Error('disk full')
+  }
+
+  expect(() => at_ms(1000 + device_code_ms).pair(live)).toThrow('disk full')
+  expect(old).not.toBe(live)
+  expect(changes).toBe(1)
+  expect(devices.admitted().codes).toHaveLength(1)
+  expect(changes).toBe(1)
+
+  disk.write_atomic = write
+  expect(at_ms(1000 + device_code_ms).pair(live)).toMatch(/^[0-9a-f]{64}$/)
+  expect(changes).toBe(2)
+})

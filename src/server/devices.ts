@@ -180,18 +180,22 @@ export class Devices {
     return this.time.steady_ms?.() ?? this.time.elapsed_ms()
   }
 
-  private codes_sweep(): number {
+  private codes_sweep(): { steady: number; expired: boolean } {
     const steady = this.steady_now()
     assert(time_valid(steady), 'codes are swept at a whole elapsed millisecond')
+    let expired = false
     for (const [code, { until_steady_ms }] of this.codes) {
       assert(until_steady_ms <= steady + device_code_ms, 'a code cannot gain lifetime')
-      if (until_steady_ms <= steady) this.codes.delete(code)
+      if (until_steady_ms <= steady) {
+        this.codes.delete(code)
+        expired = true
+      }
     }
-    return steady
+    return { steady, expired }
   }
 
   code(): string {
-    const steady = this.codes_sweep()
+    const { steady } = this.codes_sweep()
     if (this.codes.size >= codes_max) this.codes.delete(this.codes.keys().next().value!)
 
     const code = randomBytes(16).toString('hex')
@@ -205,17 +209,21 @@ export class Devices {
   pair(code: unknown, guess: string = name_unknown): string | null {
     if (typeof code !== 'string' || !code_pattern.test(code)) return null
 
-    const at = this.codes_sweep()
+    const { steady: at, expired } = this.codes_sweep()
     const minted = this.codes.get(code)
-    if (!minted) return null
+    if (!minted) {
+      if (expired) this.listener?.()
+      return null
+    }
     assert(minted.until_steady_ms > at, 'only a live code can enrol a device')
     const pairs = ++minted.pairs
     assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
-    if (pairs === code_pairs_max) this.codes.delete(code)
-    assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
+    const exhausted = pairs === code_pairs_max
+    if (exhausted) this.codes.delete(code)
+    assert(this.codes.has(code) === !exhausted, 'only uses left keep a code')
 
     if (this.devices.length >= devices_max) {
-      if (pairs === code_pairs_max) this.listener?.()
+      if (exhausted || expired) this.listener?.()
       return null
     }
 
@@ -229,7 +237,12 @@ export class Devices {
     }
     const devices = [...this.devices, device]
     assert(devices.length <= devices_max, 'the devices kept are few')
-    this.write(devices, (store) => store.device_add(device, devices))
+    try {
+      this.write(devices, (store) => store.device_add(device, devices))
+    } catch (error) {
+      if (exhausted || expired) this.listener?.()
+      throw error
+    }
     this.devices = devices
     assert(this.paired(token), 'a paired device is known at once')
     this.listener?.()
@@ -339,7 +352,7 @@ export class Devices {
   }
 
   admitted(): { devices: string[]; codes: [string, number][] } {
-    const steady = this.codes_sweep()
+    const { steady, expired } = this.codes_sweep()
     const wall = Math.floor(this.time.now_ms())
     const codes: [string, number][] = []
     for (const [code, { until_steady_ms }] of this.codes) {
@@ -348,6 +361,7 @@ export class Devices {
       codes.push([digest(code), wall + left])
     }
     assert(codes.length <= codes_max, 'few codes wait at a time')
+    if (expired) this.listener?.()
     return { devices: this.devices.map((device) => device.digest), codes }
   }
 
