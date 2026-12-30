@@ -961,6 +961,9 @@ function picture_store(
   dir_check_sync(pic_dir, 'Unsafe pictures directory.')
   ctx.use(true, () => undefined)
   const target = blob_publish_sync(ctx.blobs_dir, hash, bytes)
+  dir_ensure_sync(pic_dir, 'Unsafe pictures directory.')
+  blob_hardlink_sync(target, path.join(pic_dir, hash))
+  directory_sync(pic_dir)
   try {
     ctx.use(true, (db) => sqlite_write(db, () => {
       db.prepare(`
@@ -973,9 +976,6 @@ function picture_store(
     ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
     throw error
   }
-  dir_ensure_sync(pic_dir, 'Unsafe pictures directory.')
-  blob_hardlink_sync(target, path.join(pic_dir, hash))
-  directory_sync(pic_dir)
 }
 
 function picture_drop(ctx: UploadContext, pic_dir: string, hash: string): void {
@@ -986,13 +986,13 @@ function picture_drop(ctx: UploadContext, pic_dir: string, hash: string): void {
     blob_files.rm_sync(path.join(pic_dir, hash))
     directory_sync(pic_dir)
   }
-  unlink_mirror()
   const dropped = ctx.use_existing((db) => {
     sqlite_write(db, () => {
       db.prepare(
         "DELETE FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
       ).run(ctx.session, hash)
     })
+    unlink_mirror()
     blob_sweep_one(db, ctx.blobs_dir, hash)
     return true
   })

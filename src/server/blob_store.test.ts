@@ -286,3 +286,50 @@ test('renewing a shared video on one board leaves another board video eligible',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed picture write leaves no row without a mirror to lose on reopen', async () => {
+  const { spyOn } = await import('bun:test')
+  const { png_make, red } = await import('../../tests/picture_file')
+  const { BoardPictures, sha256 } = await import('./board_pictures')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-write-fault-'))
+  try {
+    const picture = (shade: number) =>
+      png_make(3, 2, () => [shade % 256, Math.floor(shade / 256), red[2]])
+    const disk = disk_open(root)
+    const pictures = BoardPictures.open(disk)
+    expect(typeof pictures.put(picture(0), 1000)).toBe('object')
+
+    const kept = picture(1)
+    const hash = sha256(kept)
+    const real = fs.fsyncSync
+    let directory_syncs = 0
+    const fault = spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
+      if (fs.fstatSync(fd).isDirectory()) {
+        directory_syncs += 1
+        if (directory_syncs === 2 || directory_syncs === 3) {
+          throw new Error('directory sync failed')
+        }
+      }
+      return real(fd)
+    })
+    let failed = false
+    try {
+      pictures.put(kept, 2000)
+    } catch {
+      failed = true
+    } finally {
+      fault.mockRestore()
+    }
+
+    expect(failed).toBe(true)
+    for (const listed of disk.picture_hashes()) {
+      expect(fs.existsSync(path.join(root, 'pictures', listed))).toBe(true)
+    }
+    expect(typeof pictures.put(kept, 2000)).toBe('object')
+    const reopened = BoardPictures.open(disk_open(root))
+    expect(reopened.info(hash)).not.toBeNull()
+    expect(fs.existsSync(path.join(root, 'pictures', hash))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
