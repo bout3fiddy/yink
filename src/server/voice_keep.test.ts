@@ -1293,3 +1293,25 @@ test('opening a later day repairs a damaged shared blob of an older day', async 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an older day’s stale notes working copy is swept on restart', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  try {
+    const first = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(first.keep(note('a'.repeat(64)))).toBe(true)
+    await first.settled()
+    const old_day = path.join(directory, telemetry_day(now))
+    const stale = path.join(old_day, 'notes.jsonl.tmp')
+    fs.writeFileSync(stale, 'partial notes line\n', { mode: 0o600 })
+    const restarted = new VoiceKeep({
+      directory, now_ms: () => now + day_ms, log: () => undefined,
+    })
+    restarted.tidy()
+    await restarted.settled()
+    expect(fs.existsSync(stale)).toBe(false)
+    expect(fs.existsSync(path.join(old_day, 'notes.jsonl'))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

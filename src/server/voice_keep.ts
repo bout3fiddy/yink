@@ -734,6 +734,7 @@ async function prune_measure(
         continue
       }
       try {
+        await blob_files.rm_async(path.join(guard.held, 'notes.jsonl.tmp'), true)
         const notes = await notes_read(path.join(directory, day, 'notes.jsonl'), guard)
           .catch(() => '')
         const files = await folder_files(guard.held, blobs_dir, day_sha_bytes(notes), charged)
