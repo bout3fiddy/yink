@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { history_ms } from '../shared/line_history'
-import { folder_use, private_file_read, text_write } from '../cli/context_files'
+import { folder_use, private_file_read, temps_swept, text_write } from '../cli/context_files'
 import type { LineEvent } from './direct'
 
 export const direct_log_name = 'direct_log.jsonl'
@@ -127,5 +127,6 @@ function records_replace(file: string, kept: string[]): void {
   assert(path.isAbsolute(file), 'the log is trimmed where it is kept')
   assert(kept.length < 2 * direct_log_records_max, 'the replacement fits')
   const text = kept.length ? kept.join('\n') + '\n' : ''
+  temps_swept(path.dirname(file), (base) => base === direct_log_name)
   text_write(file, text)
 }

@@ -123,3 +123,30 @@ test('a linked data folder is not read or written through', () => {
   direct_log_keep(data, () => 0, () => undefined)
   expect(fs.readFileSync(file, 'utf8')).toBe(kept)
 })
+
+test('a rotated log sweeps dead working copies beside it', () => {
+  const at = directory()
+  const now = 1_900_000_000_000
+  const record = (at: number) =>
+    `${JSON.stringify({ at: new Date(at).toISOString(), what: 'saw' })}\n`
+  const old = record(now - 20 * 86_400_000)
+  const fresh = record(now - 60_000)
+  const file = path.join(at, direct_log_name)
+  fs.writeFileSync(file, old + fresh, { mode: 0o600 })
+  let pid = 999_000
+  for (;; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') break
+    }
+  }
+  const orphan = `${file}.${pid}.tmp`
+  fs.writeFileSync(orphan, old, { mode: 0o600 })
+  const keep = direct_log_keep(at, () => now, () => undefined)
+  expect(keep({ device: 'ab'.repeat(32), what: 'saw' })).toBe(true)
+  const kept = fs.readFileSync(file, 'utf8')
+  expect(kept).toContain(fresh)
+  expect(kept).not.toContain(old)
+  expect(fs.existsSync(orphan)).toBe(false)
+})
