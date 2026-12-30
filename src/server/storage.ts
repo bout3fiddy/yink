@@ -973,6 +973,51 @@ export function file_config_contents(descriptor: number, bytes_max: number): str
   return text
 }
 
+export type ConfigLink =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'link'; readonly stamp: string }
+
+export function file_config_link(file: string, bytes_max: number): ConfigLink {
+  assert(path.isAbsolute(file), 'a linked config has a definite place')
+  assert(bytes_max > 0 && bytes_max <= config_bytes_max, 'a link snapshot is bounded')
+  let link: fs.Stats | undefined
+  try {
+    link = fs.lstatSync(file, { throwIfNoEntry: false })
+  } catch {
+    return { kind: 'refused' }
+  }
+  if (link === undefined || !link.isSymbolicLink()) return { kind: 'none' }
+  let target: string
+  try {
+    target = fs.readlinkSync(file)
+  } catch {
+    return { kind: 'refused' }
+  }
+  let at: fs.Stats | undefined
+  let digest = ''
+  try {
+    at = fs.statSync(file, { throwIfNoEntry: false })
+    if (at !== undefined && at.isFile() && at.nlink === 1 && at.size <= bytes_max) {
+      const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)
+      try {
+        const open = fs.fstatSync(fd)
+        at = open
+        if (open.isFile() && open.nlink === 1 && open.size <= bytes_max) {
+          const text = file_config_contents(fd, bytes_max)
+          digest = createHash('sha256').update(text).digest('hex')
+        }
+      } finally {
+        fs.closeSync(fd)
+      }
+    }
+  } catch {}
+  const shape = at === undefined
+    ? 'none'
+    : `${at.dev}:${at.ino}:${at.size}:${at.mode & 0o777}`
+  return { kind: 'link', stamp: `${link.dev}:${link.ino}:${target}\0${shape}:${digest}` }
+}
+
 export function file_bytes_read(
   descriptor: number, bytes_max: number,
 ): Uint8Array<ArrayBuffer> {

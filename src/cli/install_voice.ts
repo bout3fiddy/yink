@@ -49,11 +49,15 @@ export function voice_answer(text: string): Hear | null {
   return null
 }
 
-export function voice_text(voice: Voice): string {
+export function voice_text(voice: Voice, documented = true): string {
   const lines = [
-    '# How recordings become words, for every agent on this computer: "here", free, the sound',
-    '# never leaving it; or "openai" or "groq", quicker, with your key. Read when the next',
-    '# recording comes. See `yink install --help`.',
+    ...(documented
+      ? [
+        '# How recordings become words, for every agent on this computer: "here", free, the sound',
+        '# never leaving it; or "openai" or "groq", quicker, with your key. Read when the next',
+        '# recording comes. See `yink install --help`.',
+      ]
+      : []),
     `hear = "${voice.hear}"`,
   ]
 

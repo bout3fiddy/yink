@@ -810,3 +810,22 @@ test("reading a board's prompt sweeps an aged working copy and keeps a live one"
   expect(fs.existsSync(orphan)).toBe(false)
   expect(fs.existsSync(live)).toBe(true)
 })
+
+test('a linked voice.toml can be switched to hear here from settings', async () => {
+  const folder = path.dirname(voice_config_path())
+  const config = voice_config_path()
+  const target = path.join(folder, 'voice-groq.toml')
+  fs.writeFileSync(target, `hear = "groq"\nkey = "${key_good}"\n`, { mode: 0o600 })
+  fs.writeFileSync(path.join(folder, 'voice-here.toml'), 'hear = "here"\n', { mode: 0o600 })
+  fs.symlinkSync('voice-groq.toml', config)
+
+  const kept = await post('/api/settings/voice', { hear: 'here' })
+  expect(kept.status).toBe(200)
+  expect(await json(kept)).toEqual({ status: 'success', code: 'voice_kept', checked: true })
+  expect(fs.readFileSync(config, 'utf8')).toContain('hear = "here"')
+  expect(fs.readFileSync(target, 'utf8')).toContain('hear = "groq"')
+  expect(checks).toEqual([])
+
+  expect((await post('/api/settings/voice', { hear: 'here' })).status).toBe(200)
+  expect(fs.readFileSync(config, 'utf8')).toContain('hear = "here"')
+})

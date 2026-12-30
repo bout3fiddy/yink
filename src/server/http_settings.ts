@@ -44,7 +44,7 @@ import {
   prompt_config_path,
   prompt_read,
 } from './agents_config'
-import { config_bytes_max } from './storage'
+import { config_bytes_max, file_config_link } from './storage'
 import type { BoardRegistry } from './board_registry'
 import { HomeFileBroken, type HomeFile } from './home_file'
 import {
@@ -66,7 +66,9 @@ const hears: readonly Hear[] = ['here', 'openai', 'groq']
 
 type Served = { readonly home: string; readonly check: KeyCheck }
 
-type VoiceState = ReturnType<typeof file_config_read>
+type VoiceState =
+  | ReturnType<typeof file_config_read>
+  | { readonly kind: 'link'; readonly stamp: string }
 type VoiceStart = { readonly order: number; readonly state: VoiceState }
 
 let served: Served | null = null
@@ -354,17 +356,27 @@ function recordings_keep(value: Record<string, unknown>, file?: HomeFile): Respo
 const agents_sentence = (problem: { error: string }) =>
   problem.error.endsWith('.') ? problem.error : `${problem.error}.`
 
+function voice_state_read(file: string): VoiceState {
+  assert(path.isAbsolute(file), 'the voice file is read from a definite place')
+  assert(path.basename(file) === 'voice.toml', 'the voice file has its own name')
+  const link = file_config_link(file, config_bytes_max)
+  if (link.kind === 'link') return link
+  if (link.kind === 'refused') return { kind: 'refused' }
+  return file_config_read(file, config_bytes_max)
+}
+
 function voice_begin(): VoiceStart {
   assert(voice_order < Number.MAX_SAFE_INTEGER, 'voice choices stay ordered')
   voice_order += 1
   const file = voice_config_path()
   assert(path.isAbsolute(file), 'the voice file is read from a definite place')
-  return { order: voice_order, state: file_config_read(file, config_bytes_max) }
+  return { order: voice_order, state: voice_state_read(file) }
 }
 
 function voice_state_same(left: VoiceState, right: VoiceState): boolean {
   if (left.kind !== right.kind) return false
   if (left.kind === 'missing') return true
+  if (left.kind === 'link') return right.kind === 'link' && left.stamp === right.stamp
   if (left.kind !== 'text' || right.kind !== 'text') return false
   return left.text === right.text && left.mode === right.mode && left.stamp === right.stamp
 }
@@ -423,8 +435,8 @@ function voice_kept(voice: Voice, checked: boolean, start: VoiceStart): Response
   assert(path.isAbsolute(file), 'the voice file is kept in a definite place')
   const written = config_folder_use(file, (base) => {
     const name = path.basename(file)
-    const desired = voice_text(voice)
-    const now = file_config_read(file, config_bytes_max)
+    const desired = voice_text(voice, false)
+    const now = voice_state_read(file)
     if (voice_state_desired(now, voice)) {
       if (start.order > voice_kept_order) {
         voice_kept_order = start.order
