@@ -443,3 +443,45 @@ test('web_read fails when the browser exits without printing a page', async () =
   expect(outcome.code).toBe('web_failed')
   expect(outcome.next_action).toBeDefined()
 })
+
+test('web_shot replaces a link at the output path without changing its target', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'if [ "$1" = "screenshot" ]; then',
+      '  out=""',
+      '  while [ $# -gt 0 ]; do',
+      '    if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi',
+      '  done',
+      '  printf "PNGDATA" > "$out"',
+      '  exit 0',
+      'fi',
+      'exit 1',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const victim = path.join(tmp_root, 'victim.txt')
+  const before = 'keep this file whole\n'
+  fs.writeFileSync(victim, before, { mode: 0o600 })
+  const shots = path.join(tmp_root, 'shots')
+  fs.mkdirSync(shots)
+  const linked = path.join(shots, 'linked.png')
+  fs.symlinkSync(victim, linked)
+
+  const replaced = await web_shot(base_options({ url: 'https://example.com', out: linked }))
+  expect(replaced.kind).toBe('success')
+  expect(fs.readFileSync(victim, 'utf8')).toBe(before)
+  expect(fs.lstatSync(linked).isSymbolicLink()).toBe(false)
+  expect(fs.readFileSync(linked, 'utf8')).toBe('PNGDATA')
+
+  const regular = path.join(shots, 'regular.png')
+  fs.writeFileSync(regular, 'old picture', { mode: 0o600 })
+  const overwritten = await web_shot(base_options({ url: 'https://example.com', out: regular }))
+  expect(overwritten.kind).toBe('success')
+  expect(fs.readFileSync(regular, 'utf8')).toBe('PNGDATA')
+})

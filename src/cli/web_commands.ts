@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { data_directory } from './board_process'
 import type { Options } from './commands'
+import { file_forced } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import {
   blood_browser_find,
@@ -474,8 +475,16 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
     let bytes = 0
     try {
       fs.mkdirSync(path.dirname(dest), { recursive: true })
-      fs.copyFileSync(staged, dest)
-      bytes = fs.statSync(dest).size
+      const folder = fs.mkdtempSync(path.join(path.dirname(dest), '.yink-web-shot-'))
+      try {
+        const temporary = path.join(folder, 'shot.png')
+        fs.copyFileSync(staged, temporary, fs.constants.COPYFILE_EXCL)
+        file_forced(temporary)
+        fs.renameSync(temporary, dest)
+        bytes = fs.statSync(dest).size
+      } finally {
+        scratch_remove(folder)
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
       return failure('web_failed', sentence(`Could not save screenshot to ${dest}: ${reason}`), {
