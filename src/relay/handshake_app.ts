@@ -45,15 +45,34 @@ type Held =
   | { phase: 'loading'; done: Promise<Pack | null> }
   | { phase: 'cached'; pack: Pack }
 
-const held = new Map<string, Held>()
-const missing = new Map<string, number>()
-const counts = { loading: 0, fetched: 0, window_ms: 0 }
-const in_flight = new Set<{ id: string; superseded: boolean }>()
+export type Builds = {
+  readonly held: Map<string, Held>
+  readonly missing: Map<string, number>
+  readonly counts: { loading: number; fetched: number; window_ms: number }
+  readonly in_flight: Set<{ id: string; superseded: boolean }>
+}
+
+export function app_builds(): Builds {
+  return {
+    held: new Map(),
+    missing: new Map(),
+    counts: { loading: 0, fetched: 0, window_ms: 0 },
+    in_flight: new Set(),
+  }
+}
+
+const shared_builds = app_builds()
 
 export class Busy extends Error {}
 
-export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack | null> {
+export function app_pack(
+  env: AppEnv,
+  id: string,
+  now_ms: number,
+  builds: Builds = shared_builds,
+): Promise<Pack | null> {
   assert(app_id_pattern.test(id), 'a build is named by its digest')
+  const { held, missing, counts, in_flight } = builds
   const found = held.get(id)
   if (found !== undefined) {
     held.delete(id)
@@ -66,7 +85,7 @@ export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack 
   counts.loading += 1
   const load = { id, superseded: false }
   in_flight.add(load)
-  const loaded = pack_load(env, id, now_ms).finally(() => (counts.loading -= 1))
+  const loaded = pack_load(env, id, now_ms, builds).finally(() => (counts.loading -= 1))
   const entry = loaded.then(
     (pack) => {
       in_flight.delete(load)
@@ -99,12 +118,18 @@ export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack 
   return entry
 }
 
-async function pack_load(env: AppEnv, id: string, now_ms: number): Promise<Pack | null> {
+async function pack_load(
+  env: AppEnv,
+  id: string,
+  now_ms: number,
+  builds: Builds,
+): Promise<Pack | null> {
   const key = `app:${id}`
   const kept = await env.APPS.get(key, { type: 'arrayBuffer', cacheTtl: 60 })
   const known = kept === null ? null : app_pack_decode(new Uint8Array(kept))
   if (known !== null && (await app_id(known)) === id) return pack_map(known)
 
+  const { counts } = builds
   if (now_ms - counts.window_ms >= fetch_window_ms) {
     counts.fetched = 0
     counts.window_ms = now_ms

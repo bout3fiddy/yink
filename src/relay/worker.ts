@@ -8,10 +8,17 @@ import {
   headers_crossing,
 } from '../shared/relay_frames'
 import { piece_bytes_max } from '../shared/relay_frames'
-import { app_file, app_page, app_pack, direct_said, mac_state_said } from './handshake_app'
+import {
+  app_builds,
+  app_file,
+  app_page,
+  app_pack,
+  direct_said,
+  mac_state_said,
+} from './handshake_app'
 import { build_unknown, handshake_headers } from './handshake_app'
 import { pair_first } from './handshake_app'
-import type { AppEnv } from './handshake_app'
+import type { AppEnv, Builds } from './handshake_app'
 import { HandshakeCore, mac_outdated, nothing_here } from './handshake_core'
 import type { HandshakeAction, MacState, Refusal } from './handshake_core'
 
@@ -96,6 +103,7 @@ export class Door {
   private direct_seen = false
   private direct_kept = false
   private readonly pending = new Map<number, Pending>()
+  private readonly builds: Builds = app_builds()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
   private readonly live_token = new Map<number, number>()
   private readonly socket_token = new WeakMap<WebSocket, number>()
@@ -218,7 +226,12 @@ export class Door {
   }
 
   private async pack(app: App) {
-    const pack = await app_pack(this.env, app.id, this.time.elapsed_ms()).catch(() => undefined)
+    const pack = await app_pack(
+      this.env,
+      app.id,
+      this.time.elapsed_ms(),
+      this.builds,
+    ).catch(() => undefined)
     if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
     return pack ?? refusal({ status: 503, words: build_unknown })
   }

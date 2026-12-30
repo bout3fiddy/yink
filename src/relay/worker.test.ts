@@ -566,3 +566,85 @@ test('a page request across a reconnect carries no old build generation', async 
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
   }
 })
+
+async function wake_app_door(app: { id: string; generation: string | null }, env: unknown) {
+  const mac = {
+    readyState: WebSocket.OPEN as number,
+    attachment: { app, epoch: 0 } as unknown,
+    serializeAttachment(value: unknown) {
+      mac.attachment = value
+    },
+    deserializeAttachment: () => mac.attachment,
+    send() {},
+    close() {
+      mac.readyState = WebSocket.CLOSED
+    },
+  }
+  const sockets = [mac]
+  let ready: Promise<unknown> | undefined
+  const values = new Map<string, unknown>([['origin', origin]])
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => void values.set(key, value),
+      delete: async (key: string) => void values.delete(key),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket() {},
+    getWebSockets: (tag?: string) => (tag === undefined || tag === 'mac' ? sockets : []),
+    getTags: (ws: WebSocket) => (ws === (mac as unknown as WebSocket) ? ['mac'] : []),
+  } as unknown as DurableObjectState
+  const door = new Door(ctx, env as ConstructorParameters<typeof Door>[1])
+  await ready
+  return door
+}
+
+test('a Mac spending its server fetches leaves another server its app load', async () => {
+  const { app_files, app_id, app_pack_encode } = await import('../shared/app_pack')
+  const script = 'console.log("another server")'
+  const files = app_files(
+    new Map([
+      [
+        '/index.html',
+        {
+          bytes: new TextEncoder().encode('<!doctype html><html lang="en"><body>app</body></html>'),
+        },
+      ],
+      ['/assets/app.js', { bytes: new TextEncoder().encode(script) }],
+    ]),
+  )
+  const id = await app_id(files)
+  const pack = app_pack_encode(files)
+  const real_fetch = globalThis.fetch
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith(`app-${id}.pack`)) return new Response(pack.slice().buffer)
+    return new Response('', { status: 404 })
+  }) as typeof fetch
+  const env = {
+    APP_RELEASES: 'https://releases.example/download/app/',
+    APPS: { get: async () => null, put: async () => undefined },
+  }
+  const file = () =>
+    new Request(`${origin}/assets/app.js`, {
+      headers: { 'x-relay-origin': origin, cookie: `${device_cookie}=${token}` },
+    })
+  try {
+    for (let n = 1; n <= 20; n++) {
+      const junk = { id: n.toString(16).padStart(64, '0'), generation: null }
+      const door = await wake_app_door(junk, env)
+      expect((await door.fetch(file())).status).toBe(503)
+    }
+    const theirs = await wake_app_door({ id, generation: null }, env)
+    const answer = await theirs.fetch(file())
+    expect(answer.status).toBe(200)
+    expect(await answer.text()).toBe(script)
+  } finally {
+    globalThis.fetch = real_fetch
+    globalThis.WebSocketRequestResponsePair = old_pair
+  }
+})
