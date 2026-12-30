@@ -25,8 +25,11 @@ import { generation_headers } from '../shared/generation'
 import {
   type Binding,
   event_state_terminal,
+  question_detail_max,
+  question_text_max,
   recovery_question,
   request_id_pattern,
+  request_text_clean,
   whiteboard_path,
   whiteboard_protocol,
 } from '../shared/whiteboard'
@@ -2474,14 +2477,30 @@ export async function saved_run(agent: AgentConfig, resume: string | null, owner
   }, owner)
 }
 
+function question_words(value: string, max: number, fallback: string) {
+  const cleaned = request_text_clean(value)
+  if (cleaned.trim() === '') return fallback
+  const points = [...cleaned]
+  if (points.length <= max) return cleaned
+  return `${points.slice(0, max - 1).join('')}…`
+}
+
 export function question_of(action: Ask, folder: string) {
   if (action.kind === 'unsure') return { key: action.key, ...recovery_question }
   const { tool, input } = action
   const command = typeof input.command === 'string' ? input.command : null
   const file = typeof input.file_path === 'string' ? input.file_path : null
   const text =
-    command !== null ? 'wants to run' : file !== null ? 'wants to change' : `wants to use ${tool}`
-  const detail = command ?? file ?? JSON.stringify(input)
+    command !== null
+      ? 'wants to run'
+      : file !== null
+        ? 'wants to change'
+        : question_words(`wants to use ${tool}`, question_text_max, 'wants to use a tool')
+  const detail = question_words(
+    command ?? file ?? JSON.stringify(input) ?? '',
+    question_detail_max,
+    'No details given.',
+  )
   return {
     key: action.key,
     text,

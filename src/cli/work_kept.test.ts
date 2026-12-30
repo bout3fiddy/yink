@@ -171,3 +171,28 @@ test('a tool step of astral characters is a status line the board accepts', () =
   expect(event_message_valid('working', ack.message)).toBe(true)
   expect(ack.message!.length).toBeLessThanOrEqual(280)
 })
+
+test('a long or hidden-character tool request is still a question the board accepts', async () => {
+  const { question_of } = await import('./agent_host')
+  const { question_detail_max, question_valid } = await import('../shared/whiteboard')
+  const key = '00000000-0000-4000-8000-000000000001'
+  const ask = (tool: string, input: Record<string, unknown>) =>
+    question_of({ kind: 'ask', key, tool, input }, '/board')
+
+  expect(question_valid(ask('Bash', { command: 'ls -la' }))).toBe(true)
+  expect(question_valid(ask('Bash', { command: '' }))).toBe(true)
+  expect(question_valid(ask('Bash', { command: '   ' }))).toBe(true)
+
+  const long = 'echo ' + 'x'.repeat(12_001)
+  const clamped = ask('Bash', { command: long })
+  expect(question_valid(clamped)).toBe(true)
+  expect(clamped).toMatchObject({
+    detail: 'echo ' + 'x'.repeat(question_detail_max - 6) + '…',
+    shell: true,
+  })
+
+  const hidden = 'rm -rf\u202e\x07\u{e0001} /tmp'
+  expect(question_valid(ask('Bash', { command: hidden }))).toBe(true)
+  expect(question_valid(ask('\u202e' + 'x'.repeat(200), { file_path: hidden }))).toBe(true)
+  expect(question_valid(ask('Bash', { payload: hidden }))).toBe(true)
+})

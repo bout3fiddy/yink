@@ -150,7 +150,8 @@ export type Asked = {
 export const asked_hops_max = 3
 
 export const request_size_bytes_max = 16 * 1024
-const question_detail_max = 12_000
+export const question_text_max = 80
+export const question_detail_max = 12_000
 export const question_bytes_max = request_size_bytes_max + 4 * question_detail_max
 export const request_id_pattern = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/
 export const text_code_points_max = 4000
@@ -248,7 +249,7 @@ export function question_valid(value: unknown): value is Question {
     Object.keys(q).every((key) => known.includes(key)) &&
     typeof q.key === 'string' &&
     /^[0-9a-f-]{36}$/.test(q.key) &&
-    words_short(q.text, 80) &&
+    words_short(q.text, question_text_max) &&
     (q.detail === undefined || words_short(q.detail, question_detail_max)) &&
     (q.shell === undefined || (q.shell === true && q.detail !== undefined)) &&
     (q.folder === undefined || words_short(q.folder, 80)) &&
