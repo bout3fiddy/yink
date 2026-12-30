@@ -184,3 +184,26 @@ test('settings_write refuses to replace a settings file it cannot read', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('settings use sweeps dead process partial files but keeps live and foreign ones', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-'))
+  try {
+    const file = path.join(root, settings_file_name)
+    const dead = path.join(root, `${settings_file_name}.999999.partial`)
+    const live = path.join(root, `${settings_file_name}.${process.pid}.partial`)
+    const foreign = path.join(root, `other.json.999999.partial`)
+    for (const at of [dead, live, foreign]) {
+      fs.writeFileSync(at, JSON.stringify({ YINK_VOICE_KEY: 'sk-voice' }), { mode: 0o600 })
+    }
+
+    settings_read(file)
+    expect(fs.existsSync(dead)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+    expect(fs.existsSync(foreign)).toBe(true)
+
+    settings_write(file, { YINK_PORT: '8444' })
+    expect(settings_read(file)).toEqual({ YINK_PORT: '8444' })
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

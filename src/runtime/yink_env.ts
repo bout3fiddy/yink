@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
+import { file_forced, folder_forced, temps_swept, temporary_remove } from '../cli/context_files'
 import { private_folder_ensure } from './feed_fs'
 
 export const settings_file_name = 'settings.json'
@@ -84,6 +84,7 @@ function settings_state(file: string): SettingsState {
 }
 
 export function settings_read(file: string): Record<string, string> {
+  temps_swept(path.dirname(file), (base) => base === path.basename(file))
   const state = settings_state(file)
   return state.kind === 'read' ? state.values : {}
 }
@@ -92,6 +93,7 @@ export function settings_write(file: string, values: Readonly<Record<string, str
   if (settings_state(file).kind === 'refused') {
     throw new Error('The settings file could not be read, so it was left unchanged.')
   }
+  temps_swept(path.dirname(file), (base) => base === path.basename(file))
   const entries = Object.entries(values)
     .filter(([key, value]) => setting_key_valid(key) && typeof value === 'string')
     .sort(([a], [b]) => a.localeCompare(b))

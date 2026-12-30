@@ -110,7 +110,7 @@ export function text_write(file: string, text: string): void {
   }
 }
 
-const temp_name = /^(.+)\.(?:(\d+)|([0-9a-f]{16}))\.tmp$/u
+const temp_name = /^(.+)\.(?:(\d+)|([0-9a-f]{16}))\.(?:tmp|partial)$/u
 const temp_hex_ms = 24 * 60 * 60 * 1000
 
 function process_live(pid: number): boolean {
