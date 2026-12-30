@@ -506,6 +506,7 @@ type AdoptedEntry = {
   bytes: number
   modified_ms: number
   file: string
+  from_blob: boolean
 }
 
 type ReconcilePlan = {
@@ -595,12 +596,14 @@ function board_reconcile_plan(
         throw new StorageError(invalid ? 'Invalid picture file.' : `Picture ${name} is damaged.`)
       }
       present.add(key)
+      const modified_ms = mirror === null && row ? row.modified_ms : source.modified_ms
       upsert.push({
         kind,
         sha256: name,
         bytes: source.bytes,
-        modified_ms: source.modified_ms,
+        modified_ms,
         file,
+        from_blob: mirror === null,
       })
     }
   }
@@ -685,6 +688,22 @@ export async function blob_target_replace_async(
   directory_sync(blobs_dir)
 }
 
+function blob_mirror_copy_sync(
+  target: string, dest: string, bytes: number, modified_ms: number,
+): void {
+  assert(path.isAbsolute(target) && path.isAbsolute(dest), 'copied mirror paths are absolute')
+  assert(bytes > 0, 'a copied mirror has bytes')
+  const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    file_stage_copy_sync(target, temp, bytes, modified_ms)
+    blob_files.rename_sync(temp, dest)
+  } finally {
+    blob_files.rm_sync(temp)
+    active_temps.delete(temp)
+  }
+}
+
 function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
   assert(path.isAbsolute(blobs_dir), 'finished reconcile targets an absolute blobs dir')
   const touched = new Set<string>()
@@ -693,12 +712,14 @@ function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
     if (entry.kind === 'video') {
       const stat = blob_files.lstat_sync(target)
       assert(stat?.is_file === true, 'a sealed video blob exists before mirroring')
-      if (entry.modified_ms > Math.round(stat.mtime_ms)) {
+      if (!entry.from_blob && entry.modified_ms > Math.round(stat.mtime_ms)) {
         blob_target_replace_sync(blobs_dir, target, entry.file)
       }
       const dated = blob_files.lstat_sync(target)
       if (dated && Math.round(dated.mtime_ms) === entry.modified_ms) {
         blob_hardlink_sync(target, entry.file)
+      } else if (entry.from_blob) {
+        blob_mirror_copy_sync(target, entry.file, entry.bytes, entry.modified_ms)
       }
     } else {
       blob_hardlink_sync(target, entry.file)

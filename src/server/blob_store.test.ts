@@ -677,3 +677,48 @@ test('a whole blob repairs a damaged video mirror on reopen', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a damaged shared mirror reopens with its board date and is repaired', async () => {
+  const a = '14e353d61400000b'
+  const b = '14e353d61400000c'
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'damaged-shared-mirror-'))
+  try {
+    const storage = session_storage(root)
+    const video = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 7)])
+    const hash = createHash('sha256').update(video).digest('hex')
+    const send = async (disk: Disk, at: number) => {
+      const upload = await disk.video_upload(at)
+      await upload.write(video)
+      await upload.keep(hash, at)
+    }
+    await send(storage.disk_board(a), 1000)
+    await send(storage.disk_board(b), 1000)
+    await send(storage.disk_board(a), 2000)
+
+    const picture = Buffer.from('a shared picture kept by two boards')
+    const picHash = createHash('sha256').update(picture).digest('hex')
+    storage.disk_board(a).picture_write(picHash, picture, 1000)
+    storage.disk_board(b).picture_write(picHash, picture, 5000)
+
+    const videoMirror = path.join(root, 'sessions', b, 'videos', hash)
+    const badVideo = Buffer.from(video)
+    badVideo[badVideo.length - 1] = badVideo[badVideo.length - 1]! ^ 1
+    fs.rmSync(videoMirror)
+    fs.writeFileSync(videoMirror, badVideo)
+    const pictureMirror = path.join(root, 'sessions', b, 'pictures', picHash)
+    const badPicture = Buffer.from(picture)
+    badPicture[0] = badPicture[0]! ^ 1
+    fs.rmSync(pictureMirror)
+    fs.writeFileSync(pictureMirror, badPicture)
+
+    const reopened = storage.disk_board(b)
+    expect(reopened.video_info(hash)?.modified_ms).toBe(1000)
+    expect(fs.readFileSync(videoMirror)).toEqual(video)
+    expect(Math.round(fs.statSync(videoMirror).mtimeMs)).toBe(1000)
+    expect(reopened.picture_modified_ms?.(picHash)).toBe(5000)
+    expect(Buffer.from(reopened.picture_read(picHash) ?? [])).toEqual(picture)
+    expect(fs.readFileSync(pictureMirror)).toEqual(picture)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
