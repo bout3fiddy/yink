@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
-import { chosen_of, chosen_read, decide, reach_min, share_of, type Chosen } from './gate'
+import {
+  chosen_of, chosen_read, decide, reach_min, share_of, work_s_of, type Chosen,
+} from './gate'
 import type { FoundIn, Share, Tried } from './reach'
 
 const share = (count: number, more: Partial<Share> = {}, reached = 9): Share => ({
@@ -36,6 +38,8 @@ test('the runs that add the most for their time are chosen, as long as there is 
   expect(chosen_of(all, 100).map(([seed]) => seed)).toEqual([2, 3, 1, 4])
   expect(chosen_of(all, 3)).toEqual([[2, 1], [3, 2]])
   expect(chosen_of([], 3)).toEqual([])
+  expect(work_s_of(all, [[1, 9], [3, 9]])).toBe(6)
+  expect(() => work_s_of(all, [[1, 9], [5, 9]])).toThrow()
 })
 
 test('what is new and comes in two runs makes it red, also when two shares have one each', () => {
@@ -68,6 +72,14 @@ test('two runs that fail by themselves make it red, whatever the reasons', () =>
   expect(both([lost, threw(7)], []).red).toBe(false)
 })
 
+test('what the simulation cannot do yet is said once, and does not make it red', () => {
+  const shares = [['a door'], ['a door', 'a bell'], []].map((not_simulated) =>
+    share(100, { not_simulated }))
+  const { red, lines } = decide(shares, 300, reach_min)
+  expect(red).toBe(false)
+  expect(lines).toContain('Not simulated yet: a bell; a door.')
+})
+
 test('too little reached or a share that is missing makes it red', () => {
   expect(decide([share(200, {}, 8)], 200, reach_min).red).toBe(false)
   expect(decide([share(200, {}, 7)], 200, reach_min).red).toBe(true)
@@ -76,5 +88,6 @@ test('too little reached or a share that is missing makes it red', () => {
   const [low, high] = [[15, 0], [240, 3]].map((bytes) => Buffer.from(bytes).toString('base64'))
   const parts = [share(100, { reached: low! }), share(100, { reached: high! })]
   expect(decide(parts, 200, 1).red).toBe(false)
+  expect(decide(parts, 200, 1.1).lines.at(-1)).toContain('gate.ts choose')
   expect(() => decide([share(100), share(100, { source: 'b' })], 200, 0)).toThrow()
 })

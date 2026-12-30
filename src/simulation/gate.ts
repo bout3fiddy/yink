@@ -9,10 +9,15 @@ export type Chosen = readonly (readonly [seed: number, work_s: number])[]
 const chosen_file = path.join(import.meta.dir, 'gate_runs.json')
 export const chosen_read = (): Chosen =>
   JSON.parse(fs.readFileSync(chosen_file, 'utf8')) as Chosen
-const chosen_s_max = 600
 export const runs_red = 2
 const shown_last = 5
 export const reach_min = 0.78
+const tried_count = 360
+const choose_anew = [
+  'Choose the runs anew if they no longer fit Yink, and never lower the floor:',
+  `  bun run simulate --from 1 --count ${tried_count} --reach tmp/tried.json --each`,
+  '  bun src/simulation/gate.ts choose tmp/tried.json',
+]
 
 type Fault = { readonly words: string; readonly seeds: readonly number[] }
 export type Decision = { readonly red: boolean; readonly lines: readonly string[] }
@@ -26,6 +31,13 @@ export function share_of(at: number, shares: number, chosen: Chosen): number[] {
     least.work_s += work_s
   }
   return all[at - 1]!.seeds
+}
+
+export function work_s_of(tried: readonly Tried[], chosen: Chosen): number {
+  const seeds = new Set(chosen.map(([seed]) => seed))
+  const again = tried.filter(({ seed }) => seeds.has(seed))
+  assert(again.length === seeds.size, 'the runs of the gate are tried again too')
+  return again.reduce((sum, { work_ms }) => sum + work_ms, 0) / 1000
 }
 
 export function chosen_of(tried: readonly Tried[], work_s_max: number): Chosen {
@@ -74,9 +86,11 @@ export function decide(shares: readonly Share[], runs: number, reach: number): D
     ...made < runs ? [`${runs - made} of ${runs} runs are missing.`] : [],
     ...often.length > 0 ? [`${often.length} new found in ${runs_red} runs or more.`] : [],
     ...own_red ? [`The simulation itself failed in ${own_seeds.size} runs.`] : [],
-    ...part < reach ? [`The runs reach less than ${percent(reach)} of Yink's statements.`] : [],
+    ...part < reach
+      ? [`The runs reach less than ${percent(reach)} of Yink's statements.`, ...choose_anew] : [],
   ]
   const red = [...own_red ? together(own) : [], ...often]
+  const missing = [...new Set(shares.flatMap(({ not_simulated }) => not_simulated))].sort()
   return {
     red: reasons.length > 0,
     lines: [
@@ -85,6 +99,7 @@ export function decide(shares: readonly Share[], runs: number, reach: number): D
         : [],
       ...listed(red.slice(shown_last)),
       ...listed(red.slice(0, shown_last)),
+      ...missing.length > 0 ? [`Not simulated yet: ${missing.join('; ')}.`] : [],
       `${made} runs reached ${percent(part)} of Yink's ${shares[0]?.statements ?? 0} statements.`,
       ...reasons.length > 0 ? reasons : ['Nothing new was found in more than one run.'],
     ],
@@ -148,7 +163,7 @@ async function runs_make(seeds: readonly number[], file: string): Promise<void> 
 function choose(file: string): void {
   const [{ runs, statements }] = shares_read([file]) as [Share]
   assert(runs !== undefined, 'what each run reached by itself is there')
-  const chosen = chosen_of(runs, chosen_s_max)
+  const chosen = chosen_of(runs, work_s_of(runs, chosen_read()))
   const lines = chosen.map((one) => `  ${JSON.stringify(one)}`).join(',\n')
   fs.writeFileSync(chosen_file, `[\n${lines}\n]\n`)
   const part = (some: readonly Tried[]) =>

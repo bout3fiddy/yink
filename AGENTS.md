@@ -61,8 +61,8 @@ commit that failed. Always new runs are for idle computers: `bun run simulate --
 The chosen runs are to reach about 80 % of Yink's own statements. Never lower that floor. It is a
 rough one: the gate is red below 78 %. New code is reached by what people, devices and agents really
 do with it, in `src/simulation/steps`, never by a step made only to raise the number. Where the runs
-lost their worth, choose them anew as `src/simulation/gate.ts` says. They may not make the gate take
-longer.
+lost their worth, choose them anew with the two commands a red gate prints: together the new ones
+take no longer than those they replace.
 
 Use temporary board data for tests.
 A cold host needs `bunx playwright install chromium --only-shell`.
