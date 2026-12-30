@@ -52,6 +52,7 @@ function unescaped_once(text: string): string {
       .replace(/\\u\{([0-9a-f]{1,5})\}/giu, (_, hex: string) =>
         String.fromCodePoint(parseInt(hex, 16)))
       .replace(/\\u([0-9a-f]{4})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\(["\\/bfnrt])/gu, (_, char: string) => json_escapes[char] ?? char)
       .replace(/\\([0-3][0-7]{2}|[0-7]{1,2})/gu, (_, oct: string) =>
         String.fromCharCode(parseInt(oct, 8)))
   } catch {

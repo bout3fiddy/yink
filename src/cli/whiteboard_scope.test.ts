@@ -62,3 +62,40 @@ test('a linked data folder keeps the whiteboard key out of outside reads', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Options } from './commands'
+import { show_source } from './whiteboard_show'
+
+const machine_key = 'c'.repeat(64)
+
+test('a JSON-encoded wrapped base64 machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-test-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+
+  try {
+    const full = Buffer.from(machine_key).toString('base64')
+    const wrapped = `${full.slice(0, 76)}\n${full.slice(76)}`
+    const escaped = JSON.stringify(wrapped)
+    expect(leaked_text(wrapped)).toBe(true)
+    expect(leaked_text(JSON.stringify(full))).toBe(true)
+    expect(leaked_text(escaped)).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(escaped))).toBe(true)
+    const file = path.join(root, 'notes.txt')
+    fs.writeFileSync(file, escaped, { mode: 0o600 })
+    expect(String(show_source({ file } as Options, root))).toContain(
+      'Not shown: it is a binding file.',
+    )
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
