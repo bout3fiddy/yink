@@ -4,6 +4,7 @@ import { assert } from '../shared/assert'
 import {
   file_forced,
   folder_forced,
+  folder_use,
   temps_swept,
   temporary_remove,
 } from '../cli/context_files'
@@ -37,51 +38,82 @@ function refused(reason: string): { kind: 'refused'; reason: string } {
 export function private_read(file: string, label: string, bytes_max: number): FileRead {
   assert(path.isAbsolute(file), 'a private file is read by its full path')
   assert(bytes_max > 0 && bytes_max <= 64 * 1024, 'a private file is small')
-  temps_swept(path.dirname(file), (base) => base === path.basename(file))
-  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
-  let fd: number
+  const folder = path.dirname(file)
+  const name = path.basename(file)
+  let result: FileRead = { kind: 'missing' }
 
   try {
-    fd = fs.openSync(file, flags)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' }
+    folder_use([folder], (held) => {
+      const opening = path.join(held, name)
+      temps_swept(held, (base) => base === name)
+      const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+      let fd: number
 
-    return refused(`${label} cannot be opened`)
+      try {
+        fd = fs.openSync(opening, flags)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+        result = refused(`${label} cannot be opened`)
+        return
+      }
+
+      try {
+        const stat = fs.fstatSync(fd)
+
+        if (!stat.isFile() || stat.nlink !== 1) {
+          result = refused(`${label} is not a plain file`)
+          return
+        }
+        if (stat.uid !== process.getuid?.()) {
+          result = refused(`${label} is not this user's`)
+          return
+        }
+        if ((stat.mode & 0o077) !== 0) {
+          result = refused(`${label} is readable by others`)
+          return
+        }
+        if (stat.size > bytes_max) {
+          result = refused(`${label} is too large`)
+          return
+        }
+
+        const bytes = Buffer.alloc(stat.size)
+        const count = fs.readSync(fd, bytes, 0, bytes.length, 0)
+
+        if (count !== bytes.length) {
+          result = refused(`${label} was cut short`)
+          return
+        }
+
+        result = { kind: 'read', text: bytes.toString('utf8') }
+      } finally {
+        fs.closeSync(fd)
+      }
+    })
+  } catch {
+    return { kind: 'missing' }
   }
-
-  try {
-    const stat = fs.fstatSync(fd)
-
-    if (!stat.isFile() || stat.nlink !== 1) return refused(`${label} is not a plain file`)
-    if (stat.uid !== process.getuid?.()) return refused(`${label} is not this user's`)
-    if ((stat.mode & 0o077) !== 0) return refused(`${label} is readable by others`)
-    if (stat.size > bytes_max) return refused(`${label} is too large`)
-
-    const bytes = Buffer.alloc(stat.size)
-    const count = fs.readSync(fd, bytes, 0, bytes.length, 0)
-
-    if (count !== bytes.length) return refused(`${label} was cut short`)
-
-    return { kind: 'read', text: bytes.toString('utf8') }
-  } finally {
-    fs.closeSync(fd)
-  }
+  return result
 }
 
 export function private_write(file: string, text: string): void {
   assert(path.isAbsolute(file), 'a private file is written by its full path')
   assert(text.length > 0 && text.length <= 64 * 1024, 'a private file is small and not empty')
-  const temporary = `${file}.${process.pid}.tmp`
-  temps_swept(path.dirname(file), (base) => base === path.basename(file))
-  temporary_remove(temporary)
-  try {
-    fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
-    file_forced(temporary)
-    fs.renameSync(temporary, file)
-  } finally {
+  const folder = path.dirname(file)
+  const name = path.basename(file)
+  folder_use([folder], (held) => {
+    const temporary = path.join(held, `${name}.${process.pid}.tmp`)
+    temps_swept(held, (base) => base === name)
     temporary_remove(temporary)
-  }
-  folder_forced(path.dirname(file))
+    try {
+      fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+      file_forced(temporary)
+      fs.renameSync(temporary, path.join(held, name))
+    } finally {
+      temporary_remove(temporary)
+    }
+    folder_forced(held)
+  })
 }
 
 function name_state(name: unknown, current: RegExp, former: RegExp) {

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import { file_text_read } from '../cli/context_files'
+import { file_text_read, folder_use } from '../cli/context_files'
 import { why_words } from '../shared/direct_why'
 import type { Ended } from './direct'
 
@@ -14,15 +14,18 @@ const tally_bytes_max = 4096
 
 export function tally_read(directory: string): Tally {
   assert(path.isAbsolute(directory), 'the tally is kept in the data directory')
+  const folder = path.resolve(directory)
   let kept: Record<string, unknown> = {}
   try {
-    const text = file_text_read(path.join(directory, tally_name), tally_bytes_max)
-    if (text !== null) {
-      const read: unknown = JSON.parse(text)
-      if (read !== null && typeof read === 'object' && !Array.isArray(read)) {
-        kept = read as Record<string, unknown>
+    folder_use([folder], (held) => {
+      const text = file_text_read(path.join(held, tally_name), tally_bytes_max)
+      if (text !== null) {
+        const read: unknown = JSON.parse(text)
+        if (read !== null && typeof read === 'object' && !Array.isArray(read)) {
+          kept = read as Record<string, unknown>
+        }
       }
-    }
+    })
   } catch {
   }
   const count = (end: Ended) => {
@@ -36,19 +39,22 @@ export function tally_read(directory: string): Tally {
 
 export function tally_keep(directory: string, log: (line: string) => void): (how: Ended) => void {
   assert(path.isAbsolute(directory), 'the tally is kept in the data directory')
-  const tally = { ...tally_read(directory) }
-  const file = path.join(directory, tally_name)
-  const temporary = `${file}.${process.pid}.tmp`
+  const folder = path.resolve(directory)
+  const tally = { ...tally_read(folder) }
   return (how) => {
     assert(ends.includes(how), 'a meeting ends one of the ways known')
     tally[how] += 1
     try {
-      fs.rmSync(temporary, { force: true })
-      fs.writeFileSync(temporary, `${JSON.stringify(tally, null, 2)}\n`, {
-        flag: 'wx',
-        mode: 0o600,
+      folder_use([folder], (held) => {
+        const file = path.join(held, tally_name)
+        const temporary = `${file}.${process.pid}.tmp`
+        fs.rmSync(temporary, { force: true })
+        fs.writeFileSync(temporary, `${JSON.stringify(tally, null, 2)}\n`, {
+          flag: 'wx',
+          mode: 0o600,
+        })
+        fs.renameSync(temporary, file)
       })
-      fs.renameSync(temporary, file)
     } catch (error) {
       log(`direct: the tally was not kept: ${(error as Error).message.slice(0, 120)}`)
     }

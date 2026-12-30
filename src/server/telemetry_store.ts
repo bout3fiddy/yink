@@ -2,7 +2,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import type { TelemetryRecord } from '../shared/telemetry'
-import { folder_held } from '../cli/context_files'
+import {
+  folder_file_remove,
+  folder_list,
+  folder_make,
+  folder_use,
+} from '../cli/context_files'
 
 export const telemetry_records_per_minute_max = 600
 export const telemetry_queued_bytes_max = 1024 * 1024
@@ -115,61 +120,57 @@ export class TelemetryStore {
 
   private async write(day: string, text: string, bytes: number): Promise<void> {
     const directory = this.deps.directory
+    const folders = [path.dirname(directory), path.basename(directory)]
     assert(Buffer.byteLength(text) === bytes, 'what is written is counted as it is')
 
     if (day !== this.day) {
-      await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 })
+      folder_make(folders, () => undefined)
       this.day = day
       this.day_bytes = 0
       await telemetry_prune(directory, day, this.deps.log)
     }
 
-    if (this.day_bytes < telemetry_day_bytes_max) await this.record(day, text, bytes)
+    if (this.day_bytes < telemetry_day_bytes_max) this.record(day, text, bytes)
   }
 
-  private async record(day: string, text: string, bytes: number): Promise<void> {
+  private record(day: string, text: string, bytes: number): void {
     const directory = this.deps.directory
-    const folder = await day_open(directory, day_folder_flags)
-    try {
-      const held = folder_held(folder.fd, directory)
-      const handle = await day_open(path.join(held, telemetry_file(day)), day_append_flags)
+    folder_use([path.dirname(directory), path.basename(directory)], (held) => {
+      const handle = day_open(path.join(held, telemetry_file(day)), day_append_flags)
       try {
-        const standing = await handle.stat()
+        const standing = fs.fstatSync(handle)
         if (!standing.isFile() || standing.nlink !== 1) {
           throw new Error('the day file is not an ordinary file')
         }
         this.day_bytes = Math.min(standing.size, telemetry_day_bytes_max)
         if (this.day_bytes < telemetry_day_bytes_max) {
           const full = this.day_bytes + bytes > telemetry_day_bytes_max
-          await handle.writeFile(full
+          fs.writeFileSync(handle, full
             ? `${JSON.stringify({ t: this.deps.now_ms(), ev: 'full' })}\n`
             : text)
           this.day_bytes = full ? telemetry_day_bytes_max : this.day_bytes + bytes
         }
       } finally {
-        await handle.close()
+        fs.closeSync(handle)
       }
-    } finally {
-      await folder.close()
-    }
+    })
     assert(this.day_bytes <= telemetry_day_bytes_max, 'a day is bounded')
   }
 }
 
-const day_open = (file: string, flags: number) => fs.promises.open(file, flags, 0o600)
-
-const day_folder_flags =
-  fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW |
-  (fs.constants.O_NONBLOCK ?? 0)
+const day_open = (file: string, flags: number) => fs.openSync(file, flags, 0o600)
 
 const day_append_flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT |
   fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0)
 
-const file_size = (file: string): Promise<number> =>
-  fs.promises.lstat(file).then(
-    (stat) => stat.isFile() && stat.nlink === 1 ? stat.size : 0,
-    () => 0,
-  )
+const file_size = (file: string): number => {
+  try {
+    const stat = fs.lstatSync(file)
+    return stat.isFile() && stat.nlink === 1 ? stat.size : 0
+  } catch {
+    return 0
+  }
+}
 
 export async function telemetry_prune(
   directory: string,
@@ -178,16 +179,12 @@ export async function telemetry_prune(
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'telemetry is pruned in a definite place')
   const folder_name = path.resolve(directory)
-  const folder = await day_open(folder_name, day_folder_flags)
-  try {
-    const held = folder_held(folder.fd, folder_name)
-    const days = (await fs.promises.readdir(held))
+  folder_use([path.dirname(folder_name), path.basename(folder_name)], (held) => {
+    const days = folder_list(held)
       .map((name) => day_file_pattern.exec(name)?.[1] ?? null)
       .filter((day): day is string => day !== null && day < today)
       .sort()
-    const sizes = await Promise.all(
-      days.map((day) => file_size(path.join(held, telemetry_file(day)))),
-    )
+    const sizes = days.map((day) => file_size(path.join(held, telemetry_file(day))))
     const cutoff = days_before(today, telemetry_days_kept - 1)
     let kept_bytes = sizes.reduce((sum, size) => sum + size, 0)
 
@@ -197,7 +194,7 @@ export async function telemetry_prune(
       if (day >= cutoff && !over) break
 
       try {
-        await fs.promises.rm(path.join(held, telemetry_file(day)), { force: true })
+        folder_file_remove(held, telemetry_file(day))
         kept_bytes -= sizes[index]!
       } catch (error) {
         log(`telemetry: ${telemetry_file(day)} was left: ${String(error).slice(0, 120)}`)
@@ -205,9 +202,7 @@ export async function telemetry_prune(
     }
 
     assert(days.every((day) => day < today), 'today is never pruned')
-  } finally {
-    await folder.close()
-  }
+  })
 }
 
 function days_before(day: string, count: number): string {

@@ -160,3 +160,22 @@ test('a dead writer leaves no private working copy after the next save', async (
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a linked data folder keeps identity files from being read or written outside', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'own-name-linked-'))
+  try {
+    const outside = path.join(root, 'outside')
+    const data = path.join(root, 'data')
+    fs.mkdirSync(outside)
+    const identity = { name: 'abcdefghijkm.yink.app', secret: 'a'.repeat(64) }
+    const kept = `${JSON.stringify(identity)}\n`
+    fs.writeFileSync(path.join(outside, https_name_file), kept, { mode: 0o600 })
+    fs.symlinkSync(outside, data)
+
+    expect(identity_read(data)).toBeNull()
+    expect(() => identity_write(data, identity)).toThrow()
+    expect(fs.readFileSync(path.join(outside, https_name_file), 'utf8')).toBe(kept)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

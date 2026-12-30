@@ -174,3 +174,22 @@ test('a tally behind a link is not read, and a link is never written through', (
   expect(fs.lstatSync(path.join(at, tally_name)).isSymbolicLink()).toBe(false)
   expect(tally_read(at).opened).toBe(1)
 })
+
+test('a tally under a linked data folder is not read or written outside', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tally-linked-data-'))
+  try {
+    const outside = path.join(root, 'outside')
+    const data = path.join(root, 'data')
+    fs.mkdirSync(outside)
+    const kept = '{"opened": 7}\n'
+    const file = path.join(outside, tally_name)
+    fs.writeFileSync(file, kept)
+    fs.symlinkSync(outside, data)
+
+    expect(tally_read(data).opened).toBe(0)
+    tally_keep(data, () => undefined)('opened')
+    expect(fs.readFileSync(file, 'utf8')).toBe(kept)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

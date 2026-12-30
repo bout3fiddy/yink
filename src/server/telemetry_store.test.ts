@@ -352,3 +352,33 @@ test('a linked telemetry folder named with a trailing separator is left untouche
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a linked data folder keeps telemetry from being written or pruned outside', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taps-linked-data-'))
+  try {
+    const outside = path.join(root, 'outside')
+    const data = path.join(root, 'data')
+    const outside_telemetry = path.join(outside, 'telemetry')
+    fs.mkdirSync(outside_telemetry, { recursive: true })
+    const old_day = path.join(outside_telemetry, telemetry_file('2020-01-01'))
+    fs.writeFileSync(old_day, 'kept outside\n')
+    fs.symlinkSync(outside, data)
+    const logged: string[] = []
+    const store = new TelemetryStore({
+      directory: path.join(data, 'telemetry'),
+      now_ms: () => noon,
+      log: (line) => logged.push(line),
+    })
+
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+
+    expect(fs.existsSync(old_day)).toBe(true)
+    expect(fs.readdirSync(outside_telemetry)).toEqual([telemetry_file('2020-01-01')])
+    expect(logged.some((line) => line.startsWith('telemetry: not kept'))).toBe(true)
+    expect(fs.existsSync(path.join(data, 'telemetry', telemetry_file(telemetry_day(noon)))))
+      .toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

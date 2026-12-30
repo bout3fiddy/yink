@@ -324,6 +324,14 @@ export function folder_use_outer<T>(folders: readonly string[], use: (held: stri
   return folder_open(folders, false, use, true)
 }
 
+export function folder_list(folder: string): string[] {
+  return fs.readdirSync(folder)
+}
+
+export function folder_file_remove(folder: string, name: string): void {
+  fs.rmSync(path.join(folder, name), { force: true })
+}
+
 export function board_write(folder: string, file: string, text: string): void {
   assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
   const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
