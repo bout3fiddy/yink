@@ -16,6 +16,7 @@ import {
   idle_policy_from_env,
   idle_tick_from_env,
   sleep_drop,
+  sleep_temps_sweep,
   sleep_write,
   sleepers,
   sleepers_sweep,
@@ -84,6 +85,7 @@ export class AgentsAsleep {
       removed: (session, member) => this.removed(session, member),
     })
 
+    sleep_temps_sweep(this.directory)
     sleepers_sweep(
       this.directory,
       (file, record) => {

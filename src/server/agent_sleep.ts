@@ -2,7 +2,12 @@ import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
 import { file_read_bounded, type BoundedRead } from '../cli/proposal_reader'
-import { file_forced, folder_forced, temporary_remove } from '../cli/context_files'
+import {
+  file_forced,
+  folder_forced,
+  temps_swept,
+  temporary_remove,
+} from '../cli/context_files'
 import { binding_read, private_bytes_read } from '../cli/whiteboard_file'
 import { port_file } from '../cli/drawer_port'
 import { assert, AssertionError } from '../shared/assert'
@@ -40,6 +45,13 @@ export type SleepRecord = {
 export const resume_pattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const record_bytes_max = 4096
 export const asleep_max = board_sessions_count_max * agents_max
+
+const sleep_base_pattern = /^[0-9a-f]{16}-[0-9a-f-]{36}\.sleep$/u
+
+export function sleep_temps_sweep(directory: string) {
+  assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
+  temps_swept(directory, (base) => sleep_base_pattern.test(base))
+}
 
 export const sleep_file = (binding_file: string) => {
   assert(path.isAbsolute(binding_file), 'a binding is named whole')
@@ -266,6 +278,8 @@ export function binding_drop(binding: string) {
     path.isAbsolute(binding) && binding.endsWith('.binding'),
     'a dropped binding is named whole',
   )
+  const sleep = path.basename(sleep_file(binding))
+  temps_swept(path.dirname(binding), (base) => base === sleep)
   const work = work_kept_file(binding)
   for (const file of [`${work}.tmp`, work, port_file(binding), binding]) {
     try {

@@ -1862,3 +1862,26 @@ test('unread answer age survives a wall step across a restart', () => {
     if (floors[2] === undefined) delete process.env.TLDRAW_SYNC_IDLE_RETIRE_MS
   }
 })
+
+test('open and drops sweep crash-orphaned sleep copies while keeping live ones', () => {
+  const session = 'a'.repeat(16)
+  const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+  const sleep = path.join(directory, `${session}-${crypto.randomUUID()}.sleep`)
+  const orphan = `${sleep}.${dead}.tmp`
+  const live = `${sleep}.${process.pid}.tmp`
+  fs.writeFileSync(sleep, '{}', { mode: 0o600 })
+  fs.writeFileSync(orphan, '{}', { mode: 0o600 })
+  fs.writeFileSync(live, '{}', { mode: 0o600 })
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  try {
+    new AgentsAsleep(directory, registry, key, () => {}, time_real).open()
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+    fs.writeFileSync(orphan, '{}', { mode: 0o600 })
+    sleep_drop(sleep)
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+  } finally {
+    registry.close()
+  }
+})
