@@ -333,3 +333,57 @@ test('a failed picture write leaves no row without a mirror to lose on reopen', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed voice publication sweeps its uncommitted sealed blob', async () => {
+  const { spyOn } = await import('bun:test')
+  const { VoiceKeep } = await import('./voice_keep')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-publish-sync-'))
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 7)])
+  const sha256 = createHash('sha256').update(audio).digest('hex')
+  const target = path.join(root, 'blobs', sha256)
+  const at_ms = 1_700_000_000_000
+  const note = {
+    session: '14e353d61400000b',
+    request_id: '01a2842e-0f13-7f76-89f9-0123456789ab',
+    at_ms,
+    audio,
+    ref: {
+      session: '14e353d61400000b',
+      type: 'audio/webm' as const,
+      bytes: audio.length,
+      sha256,
+      seconds: 1,
+    },
+  }
+  const errors: string[] = []
+  const store = new VoiceKeep({
+    directory: path.join(root, 'telemetry', 'voice'),
+    blob_root: root,
+    now_ms: () => at_ms,
+    log: (line) => errors.push(line),
+  })
+  const link = fs.promises.link.bind(fs.promises)
+  const sync = fs.fsyncSync.bind(fs)
+  let linked = false
+  const moves = spyOn(fs.promises, 'link').mockImplementation(async (from, to) => {
+    await link(from, to)
+    if (String(to) === target) linked = true
+  })
+  const syncs = spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
+    sync(fd)
+    if (linked && fs.fstatSync(fd).isDirectory()) throw new Error('EIO')
+  })
+  try {
+    expect(store.keep(note)).toBe(true)
+    await store.settled()
+  } finally {
+    syncs.mockRestore()
+    moves.mockRestore()
+  }
+  try {
+    expect(errors).toHaveLength(1)
+    expect(fs.existsSync(target)).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

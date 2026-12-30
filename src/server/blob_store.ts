@@ -366,7 +366,7 @@ function blob_publish_sync(blobs_dir: string, sha256: string, bytes: Uint8Array)
 }
 
 export async function blob_publish_async(
-  blobs_dir: string, sha256: string, bytes: Uint8Array,
+  index: Sqlite, blobs_dir: string, sha256: string, bytes: Uint8Array,
 ): Promise<string> {
   assert(path.isAbsolute(blobs_dir) && blob_sha_pattern.test(sha256), 'publish targets one blob')
   assert(bytes.byteLength > 0, 'a published blob has bytes')
@@ -391,7 +391,10 @@ export async function blob_publish_async(
     published = true
     return target
   } finally {
-    if (!published) blob_release(target)
+    if (!published) {
+      blob_release(target)
+      blob_sweep_one(index, blobs_dir, sha256)
+    }
   }
 }
 

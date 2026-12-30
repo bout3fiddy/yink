@@ -215,7 +215,7 @@ export class VoiceKeep {
     const spent = index.prepare('SELECT TOTAL(charged) AS n FROM notes WHERE day = ?').get(day)
     if (Number(spent?.n) + bytes_of(this.bare, file) + charged > voice_day_bytes_max) return
 
-    const blob = await blob_publish_async(blobs_dir, sha256, note.audio)
+    const blob = await blob_publish_async(index, blobs_dir, sha256, note.audio)
     let committed = false
     try {
       index.prepare('INSERT INTO notes (day, line, charged) VALUES (?, ?, ?)').run(
