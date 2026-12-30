@@ -817,7 +817,8 @@ function acknowledged(answer: ApiAnswer, options: Options, binding: Binding): Ou
     return success('acknowledged', JSON.stringify(data), binding.session, data)
   }
 
-  return unconfirmed(ack_check)
+  const reached = answer.kind === 'answer' || answer.sent
+  return unconfirmed(ack_check, !reached)
 }
 
 function carried_handed(event: BoardEvent) {

@@ -83,6 +83,7 @@ async function ack_request(
   headers: Record<string, string>,
 ): Promise<ApiAnswer> {
   let answer = await api_request(port, route, body, headers)
+  let reached = answer.kind === 'answer' || answer.sent
 
   for (
     let attempt = 1;
@@ -91,8 +92,12 @@ async function ack_request(
   ) {
     await sleep(ack_retry_ms * 2 ** (attempt - 1))
     answer = await api_request(port, route, body, headers)
+    reached = reached || answer.kind === 'answer' || answer.sent
   }
 
+  if (reached && answer.kind === 'unreachable' && !answer.sent) {
+    return { kind: 'unreachable', sent: true }
+  }
   return answer
 }
 
@@ -147,7 +152,7 @@ async function answer_finish(
     return refusal(answer)
   }
 
-  return unconfirmed(ack_check)
+  return unconfirmed(ack_check, !reached)
 }
 
 export async function answer_stream(

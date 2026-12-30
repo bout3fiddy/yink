@@ -173,3 +173,56 @@ test('an answer saved while its reply was cut or lost asks what to check', async
     dead.close()
   }
 })
+
+import http from 'node:http'
+import { ack_delivery } from './whiteboard_stream'
+
+async function refusedThenClosed(run: (port: number) => Promise<unknown>) {
+  let updates = 0
+  const server = http.createServer((request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+        state: EventState; event: string
+      }
+      response.setHeader('content-type', 'application/json')
+      if (body.state === 'updated') {
+        updates += 1
+        response.setHeader('connection', 'close')
+        response.writeHead(503)
+        response.end(JSON.stringify({ code: 'storage_failure' }), () => server.close())
+        return
+      }
+      response.writeHead(200)
+      response.end(JSON.stringify({
+        session: binding.session, event: body.event, state: body.state,
+      }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as net.AddressInfo).port
+  try {
+    return { outcome: await run(port), updates }
+  } finally {
+    server.close()
+  }
+}
+
+test('an answer refused then cut off from its retry stays unconfirmed', async () => {
+  const { outcome, updates } = await refusedThenClosed((port) => {
+    const input = (async function* () { yield 'The complete answer.' })()
+    return answer_stream(port, binding, event, () => refused, input)
+  })
+  expect(updates).toBe(1)
+  expect(outcome).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+})
+
+test('a refused acknowledgement marks its retried delivery as sent', async () => {
+  const body = JSON.stringify({ event, state: 'updated', message: 'The complete answer.' })
+  const { outcome, updates } = await refusedThenClosed((port) =>
+    ack_delivery(port, '/api/whiteboard/ack?protocol=2', body, {}),
+  )
+  expect(updates).toBe(1)
+  expect(outcome).toMatchObject({ kind: 'unreachable', sent: true })
+})

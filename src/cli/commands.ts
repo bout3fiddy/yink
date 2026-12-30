@@ -275,8 +275,9 @@ export function not_running(found: Found): Outcome {
     { action: 'run', command: command_start }, exit_codes.not_running)
 }
 
-export function unconfirmed(check: string): Outcome {
-  if (take_request_never_sent()) return not_running({ kind: 'not_running' })
+export function unconfirmed(check: string, never_sent?: boolean): Outcome {
+  const last_never_sent = take_request_never_sent()
+  if (never_sent ?? last_never_sent) return not_running({ kind: 'not_running' })
   return failure(
     'save_unconfirmed',
     'The board did not confirm the change, which may already be saved.',
