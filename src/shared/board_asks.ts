@@ -3,7 +3,8 @@ import { title_length_max, title_saved, title_valid } from './agent_marks'
 import { member_id_valid, member_label_valid } from './board_member'
 import { answers_latest, type Joined } from './board_news'
 import { yes_asks_max, yes_text_valid } from './answer_yes'
-import { answer_asks } from './drawn_asks'
+import { answer_asks, type DrawnAsk } from './drawn_asks'
+import type { OpenQuestion } from './open_questions'
 import { board_id_pattern, text_shows_words } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean, page_name_saved, page_name_stored_valid } from './page_name'
@@ -163,10 +164,61 @@ function ask_yes(event: BoardEvent): { yes?: AskYes } {
 
   if (asks === null) return {}
 
+  return { yes: asks_told(asks) }
+}
+
+function asks_told(asks: readonly DrawnAsk[]): AskYes {
   const [first] = asks
   assert(first !== undefined, 'an answer that asks has a question')
   const plain = asks.length === 1 && first.choices === undefined && !first.free
-  return { yes: { text: first.text, count: asks.length, plain } }
+  return { text: first.text, count: asks.length, plain }
+}
+
+export const ask_message_prefix = 'say:'
+const ask_id_pattern = /^[0-9a-f-]{36}$/u
+const ask_message_pattern = /^say:[1-9]\d{0,15}$/u
+
+function question_ask(board: string, question: OpenQuestion): Ask {
+  const { seq, chat, asks, at_ms, event, said } = question
+  const yes = asks_told(asks)
+  const member = event?.claim ?? said?.author
+  const page = event?.page ?? null
+  return {
+    board,
+    id: `${ask_message_prefix}${seq}`,
+    title: ask_title({ title: event?.title, text: yes.text }),
+    state: 'check',
+    who: member?.label ?? null,
+    ...(member && { who_id: member.id }),
+    page,
+    page_name: page === null || event?.page_name === undefined
+      ? null
+      : page_name_saved(event.page_name),
+    at_ms,
+    ended_ms: at_ms,
+    seq,
+    chat,
+    yes,
+  }
+}
+
+export function asks_questioned(
+  board: string,
+  asks: readonly Ask[],
+  open: readonly OpenQuestion[],
+): readonly Ask[] {
+  const answers = new Set(open.flatMap(({ event }) => (event === null ? [] : [event.id])))
+  const read = asks.map((ask): Ask => {
+    if (ask.yes === undefined || answers.has(ask.id)) return ask
+    const { yes: _, ...answered } = ask
+    return answered
+  })
+  const beside = open
+    .filter(({ event }) => event === null || event.asked !== undefined)
+    .map((question) => question_ask(board, question))
+  assert(beside.length <= open.length, 'each question is listed once')
+  assert(beside.every(ask_valid), 'a question listed is one a page accepts')
+  return [...beside, ...read]
 }
 
 const ask_yes_valid = (value: unknown): value is AskYes => {
@@ -376,7 +428,7 @@ export const ask_valid = (value: unknown): value is Ask => {
     typeof ask.board === 'string' &&
     board_id_pattern.test(ask.board) &&
     typeof ask.id === 'string' &&
-    /^[0-9a-f-]{36}$/u.test(ask.id) &&
+    (ask_id_pattern.test(ask.id) || ask_message_pattern.test(ask.id)) &&
     title_valid(ask.title) &&
     ask_states.includes(ask.state as AskState) &&
     (ask.who === null || member_label_valid(ask.who)) &&
@@ -407,6 +459,7 @@ export const ask_kept_valid = (value: unknown): value is AskKept => {
     (kept.page_name === null ||
       (kept.page !== null &&
         page_name_stored_valid(kept.page_name))) &&
+    ask_id_pattern.test(kept.id ?? '') &&
     ask_valid({
       ...kept,
       page_name: null,

@@ -393,6 +393,18 @@ test('no agent carries on a turn: each request waits for its own, after the pers
   expect(last.message.content[0].text).toContain('More?')
 })
 
+test('a question that ends a turn no request began is said on the board', () => {
+  const { core } = host()
+  const ask = '{"root":"q","elements":{"q":{"type":"Ask","props":{"ask":"Shall I push?"}}}}'
+  const question = ['The fixes are ready.', '', '```visual', ask, '```'].join('\n')
+  expect(core.claude(result(`Title: Fixes are ready\n\n${question}`))).toEqual([
+    { kind: 'say', text: question },
+  ])
+  expect(core.claude(result('The checks still run.'))).toEqual([])
+  expect(core.claude({ ...result(question), is_error: true })).toEqual([])
+  expect(core.busy()).toBe(false)
+})
+
 test('a drawing given back is the person’s work, in a turn of its own, its answer said', () => {
   const { core, written } = host()
   const back = 'Your drawer gave back the drawing. Draw it yourself now.'

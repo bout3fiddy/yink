@@ -33,7 +33,8 @@ import { use_features } from './features_data'
 import { use_linked } from './use_linked'
 import {
   ask_is_message,
-  ask_message_seq,
+  ask_answer_key,
+  ask_checkable,
   ask_item_read,
   ask_key,
   state_words,
@@ -525,7 +526,7 @@ function use_foot(props: FootProps) {
 
     if (!ticked) onOpen(null)
   }
-  return { open, tick, ticked, checkable: ask.state === 'check' || ticked }
+  return { open, tick, ticked, checkable: ask_checkable(ask) || ticked }
 }
 
 function Foot(props: FootProps) {
@@ -692,10 +693,7 @@ function use_say(
 
 const no_canvas = () => undefined
 
-const answer_key = (ask: Ask) => {
-  const seq = ask_message_seq(ask)
-  return seq === null ? `${ask.id}:answer` : `agent:${seq}`
-}
+const answer_key = ask_answer_key
 
 type SheetTarget = { phase: 'visible' } | { phase: 'retargeting'; request: string }
 

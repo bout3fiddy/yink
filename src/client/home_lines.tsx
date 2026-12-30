@@ -7,7 +7,7 @@ import { Button } from './button'
 import { StepWords } from './chat_inline'
 import { news_unread } from './chat_lanes'
 import { reads_stored, yes_from_afar } from './chat_state'
-import { ask_is_message } from './home_asks'
+import { ask_answer_key, ask_is_message } from './home_asks'
 import { YesThumb } from './yes_rows'
 import { ago_words } from './home_latest'
 import {
@@ -335,7 +335,7 @@ function use_home_yes(ask: Ask) {
   const press = async () => {
     on_set(true)
     told_set(null)
-    const outcome = await yes_from_afar(ask.board, `${ask.id}:answer`, ask.who)
+    const outcome = await yes_from_afar(ask.board, ask_answer_key(ask), ask.who)
 
     if (outcome.kind === 'sent') return
 

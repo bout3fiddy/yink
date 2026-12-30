@@ -3,6 +3,8 @@ import { assert } from '../shared/assert'
 import { member_id_valid, member_label_valid } from '../shared/board_member'
 import { helpers_of_tasks } from '../shared/agent_helpers'
 import { address_set, addressed_to } from '../shared/addressed'
+import { answer_titled } from '../shared/agent_marks'
+import { answer_asks } from '../shared/drawn_asks'
 import { gifs_said, gifs_told_valid } from '../shared/gifs'
 import { lane_of, type Joined, type Who } from '../shared/board_news'
 import {
@@ -908,6 +910,8 @@ export class HostCore {
 
     if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
 
+    if (turn.length === 0) return [...unasked_question(message, words), ...this.released()]
+
     const answered = this.answered(
       open.filter((id) => !saved.includes(id)), interrupted, message, words, first,
     )
@@ -1217,6 +1221,16 @@ export function answer_text(words: string, failed: boolean): string {
           .replace(/\ufffd+$/u, '')}…`
   assert(reply_text_valid(answer), 'an answer the board takes')
   return answer
+}
+
+function unasked_question(message: Record<string, unknown>, words: string): HostAction[] {
+  if (message.is_error === true || message.subtype !== 'success') return []
+
+  const text = answer_text(answer_titled(words).body, false)
+  if (answer_asks(text) === null) return []
+
+  assert(text !== '', 'a question has words')
+  return [{ kind: 'say', text }]
 }
 
 export function name_from(words: string): string | null {

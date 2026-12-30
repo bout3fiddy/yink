@@ -6,7 +6,7 @@ import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
 import { lane_words } from './chat_lanes'
 import { inline_words } from './chat_markup'
-import type { Answer, Entry, Mine } from './chat_thread'
+import { work_docked, type Answer, type Entry, type Mine } from './chat_thread'
 import { counted, StepsList, StopButton, Typed, use_now, work_silence } from './chat_work'
 import { icon_fold } from './icons'
 import { Fold, glide_from } from './motion'
@@ -16,12 +16,6 @@ import { Button } from './button'
 const no_steps: readonly WorkStep[] = []
 
 export const tray_whole_max = 3
-
-export const work_docked = (entry: Entry): boolean =>
-  entry.type === 'answer' &&
-  entry.writing === true &&
-  entry.text === '' &&
-  entry.said === undefined
 
 const asking = (entry: Entry): boolean =>
   entry.type === 'answer' && entry.question !== undefined && entry.question.chosen === undefined

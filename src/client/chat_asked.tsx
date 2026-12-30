@@ -4,6 +4,7 @@ import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
 import { AnswerText } from './chat_message'
 import type { Asked } from './chat_thread'
+import { DrawnReplies, type DrawnReply } from './drawn_reply'
 import { icon_fold } from './icons'
 import { Fold } from './motion'
 import { Button } from './button'
@@ -12,6 +13,7 @@ import type { AgentActions } from './chat_state'
 
 type Props = {
   asked: Asked
+  drawn: DrawnReply | null
   agents: readonly string[]
   time_of: (ms: number) => string
   actions?: AgentActions
@@ -33,8 +35,9 @@ function Pair({ by, to, agents }: { by: string; to: string; agents: readonly str
 const named = (name: string, board: string | undefined) =>
   board === undefined ? name : `${name} of ${board}`
 
-export function AskedLine({ asked, agents, time_of, actions }: Props) {
-  const [open, open_set] = useState(false)
+export function AskedLine({ asked, drawn, agents, time_of, actions }: Props) {
+  const [turned, open_set] = useState<boolean | null>(null)
+  const open = turned ?? drawn !== null
   const who = `${named(asked.by, asked.from)} asked ${named(asked.to, asked.at)}`
   const question = asked.question
   const pair = <Pair by={asked.by} to={asked.to} agents={agents} />
@@ -69,7 +72,13 @@ export function AskedLine({ asked, agents, time_of, actions }: Props) {
   const keep = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
   assert(asked.reply !== null || asked.failed, 'an answered question has its answer')
   return (
-    <li className="chat__asked" data-state={asked.failed ? 'failed' : 'answered'} data-open={open}>
+    <li
+      className="chat__asked"
+      data-key={asked.key}
+      data-state={asked.failed ? 'failed' : 'answered'}
+      data-open={open}
+      data-asks={drawn !== null}
+    >
       <Button
         kind="quiet"
         className="chat__asked-head"
@@ -85,21 +94,32 @@ export function AskedLine({ asked, agents, time_of, actions }: Props) {
         </span>
       </Button>
       <Fold open={open}>
-        <ol className="chat__asked-said" onClick={close_on_touch(() => open_set(false))}>
-          <li>
-            <time>{time_of(asked.at_ms)}</time>
-            <div className="chat__asked-reply">
-              <b>{asked.by}</b>
-              <Said label={`${asked.by}’s question`} text={asked.text} />
-            </div>
-          </li>
-          <li>
-            <time>{time_of(asked.answered_ms)}</time>
-            <Answer name={asked.failed ? null : asked.to} reply={asked.reply} />
-          </li>
-        </ol>
+        <AskedSaid asked={asked} drawn={drawn} time_of={time_of} close={() => open_set(false)} />
       </Fold>
     </li>
+  )
+}
+
+type SaidProps = Pick<Props, 'asked' | 'drawn' | 'time_of'> & { close: () => void }
+
+function AskedSaid({ asked, drawn, time_of, close }: SaidProps) {
+  assert(asked.answered_ms !== null, 'only an answered question folds')
+  return (
+    <ol className="chat__asked-said" onClick={close_on_touch(close)}>
+      <li>
+        <time>{time_of(asked.at_ms)}</time>
+        <div className="chat__asked-reply">
+          <b>{asked.by}</b>
+          <Said label={`${asked.by}’s question`} text={asked.text} />
+        </div>
+      </li>
+      <li>
+        <time>{time_of(asked.answered_ms)}</time>
+        <DrawnReplies.Provider value={drawn}>
+          <Answer name={asked.failed ? null : asked.to} reply={asked.reply} />
+        </DrawnReplies.Provider>
+      </li>
+    </ol>
   )
 }
 

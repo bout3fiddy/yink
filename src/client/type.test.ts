@@ -14,6 +14,7 @@ const roles = [
 
 const waits = new Set([
   '.chat__question-text',
+  '.chat__waits-words > span',
   '.ask-sheet__question',
   '.board-home__about',
   '.yes__line > p',

@@ -76,10 +76,7 @@ export function YesLine({ ask, pick, press }: LineProps) {
     return (
       <div className="yes__line">
         <p>{yes_shown(ask.text)}</p>
-        <div className="yes__thumbs">
-          <NoThumb text={ask.text} on={pick === 1} press={() => press(1)} />
-          <YesThumb text={ask.text} on={pick === 0} press={() => press(0)} />
-        </div>
+        <YesThumbs text={ask.text} pick={pick} press={press} />
       </div>
     )
   }
@@ -104,6 +101,22 @@ export function YesLine({ ask, pick, press }: LineProps) {
   )
 }
 
+type ThumbsProps = {
+  text: string
+  pick: number | null
+  disabled?: boolean
+  press: (choice: number) => void
+}
+
+export function YesThumbs({ text, pick, disabled = false, press }: ThumbsProps) {
+  return (
+    <div className="yes__thumbs">
+      <NoThumb text={text} on={pick === 1} disabled={disabled} press={() => press(1)} />
+      <YesThumb text={text} on={pick === 0} disabled={disabled} press={() => press(0)} />
+    </div>
+  )
+}
+
 type ThumbProps = { text: string; on: boolean; disabled?: boolean; press: () => void }
 
 export function YesThumb({ text, on, disabled = false, press }: ThumbProps) {
@@ -120,9 +133,15 @@ export function YesThumb({ text, on, disabled = false, press }: ThumbProps) {
   )
 }
 
-function NoThumb({ text, on, press }: ThumbProps) {
+function NoThumb({ text, on, disabled = false, press }: ThumbProps) {
   return (
-    <Button kind="no" aria-label={`No: ${yes_shown(text)}`} aria-pressed={on} onClick={press}>
+    <Button
+      kind="no"
+      aria-label={`No: ${yes_shown(text)}`}
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={press}
+    >
       {on ? icon_thumb_down_full : icon_thumb_down}
     </Button>
   )

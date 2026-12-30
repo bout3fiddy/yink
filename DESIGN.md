@@ -351,6 +351,11 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   it. Said, the thumb is full on pale moss, or in ink on the blotter for no, and the time stands
   under it, with no slip of the person's. On Home a line with one yes or no question has the thumb
   up at its end.
+- **A question left behind** (`QuestionWaiting`): once anything follows an agent's question in the
+  chat, the question stands over the message field on moss, with its thumbs, or **Answer** where it
+  needs more than one. Its words lead back to it. It goes only when the person writes to that
+  agent, never for what agents say to each other. Asked inside a reply to another agent, that
+  reply stands open until then. Home lists it before the agent's later answers.
 - **An agent at work** (`AgentLine`): a quiet line with the time since its last step. One with no
   step for a quarter of an hour (`agent_pace`) comes first and says, in ink, that it may be stuck.
 - **A live plot** (`PlotWidget`, on the canvas): its heading names what is measured, with its

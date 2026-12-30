@@ -1,10 +1,16 @@
 import { useCallback, useState } from 'react'
 import { assert } from '../shared/assert'
 import type { AgentNow } from '../shared/board_agents_now'
-import { asks_week_ms, type Ask, type AskState } from '../shared/board_asks'
+import {
+  ask_message_prefix,
+  ask_wants_yes,
+  asks_week_ms,
+  type Ask,
+  type AskState,
+} from '../shared/board_asks'
 import { boards_within, project_boards, type BoardProject } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
-import type { ChatItem, ChatResponse } from '../shared/board_chat'
+import type { AskedItem, ChatItem, ChatResponse } from '../shared/board_chat'
 import type { LatestEntry } from '../shared/board_latest'
 import { event_check } from './chat_delivery'
 import { answer_seen } from './chat_state'
@@ -21,7 +27,7 @@ export const state_words: Readonly<Record<AskState, string>> = {
 
 export const ask_key = (ask: Pick<Ask, 'board' | 'id'>) => `${ask.board} ${ask.id}`
 
-const message_prefix = 'say:'
+const message_prefix = ask_message_prefix
 
 export const ask_is_message = (ask: Pick<Ask, 'id'>): boolean => ask.id.startsWith(message_prefix)
 
@@ -79,7 +85,19 @@ export function asks_listed(
 }
 
 export const asks_yes = (asks: readonly Ask[], on: boolean): readonly Ask[] =>
-  on ? asks : asks.map(({ yes: _, ...ask }) => ask)
+  on
+    ? asks
+    : asks
+        .filter((ask) => !(ask_is_message(ask) && ask.yes !== undefined))
+        .map(({ yes: _, ...ask }) => ask)
+
+export function ask_answer_key(ask: Pick<Ask, 'id'>): string {
+  const seq = ask_message_seq(ask)
+  return seq === null ? `${ask.id}:answer` : `agent:${seq}`
+}
+
+export const ask_checkable = (ask: Ask): boolean =>
+  ask.state === 'check' && !(ask_is_message(ask) && ask.yes !== undefined)
 
 function work_key(ask: Ask): string {
   return ask.turn ? `${ask.board} turn ${ask.turn.id}` : `${ask.board} agent ${ask.who}`
@@ -116,7 +134,7 @@ export type Now = { readonly working: readonly Ask[]; readonly check: readonly A
 function check_latest(asks: readonly Ask[]): Ask[] {
   const best = new Map<string, Ask>()
   const time = (one: Ask) => one.ended_ms ?? one.at_ms
-  const rank = (one: Ask) => (one.state === 'attention' ? 1 : 0)
+  const rank = (one: Ask) => (one.state === 'attention' ? 2 : ask_wants_yes(one) ? 1 : 0)
 
   for (const ask of asks) {
     if (ask.who === null) continue
@@ -299,12 +317,20 @@ export function agent_ask(agent: AgentNow, asks: readonly Ask[]): Ask | null {
   return held ?? unnamed ?? open.find(mine) ?? null
 }
 
+function aside_message(aside: AskedItem) {
+  assert(aside.reply !== null, 'an answer counted was given')
+  const created_at_ms = aside.answered_at_ms ?? aside.created_at_ms
+  return { text: aside.reply, created_at_ms, answer_seq: null, author: undefined }
+}
+
 export function ask_item_read(chat: ChatResponse, id: string): ChatItem | null | undefined {
   if (chat.items === null) return undefined
 
   const seq = ask_message_seq({ id })
   if (seq !== null) {
-    const message = (chat.messages ?? []).find((one) => one.answer_seq === seq)
+    const said = (chat.messages ?? []).find((one) => one.answer_seq === seq)
+    const aside = chat.asked?.find((one) => one.answer_seq === seq)
+    const message = said ?? (aside && aside_message(aside))
     if (message === undefined) return null
 
     return {

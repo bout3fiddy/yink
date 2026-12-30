@@ -97,6 +97,9 @@ export type Asked = {
 
   readonly at?: string;
   readonly visiting: boolean;
+
+  readonly replier_lane: boolean;
+  readonly seq?: number;
   readonly text: string;
   readonly reply: string | null;
   readonly failed: boolean;
@@ -106,6 +109,12 @@ export type Asked = {
 };
 
 export type Entry = Mine | Answer | Asked;
+
+export const work_docked = (entry: Entry): boolean =>
+  entry.type === "answer" &&
+  entry.writing === true &&
+  entry.text === "" &&
+  entry.said === undefined;
 
 export function row_key(entry: Entry): string {
   return entry.type === "mine" ? entry.request_id ?? entry.key : entry.key;
@@ -199,7 +208,7 @@ function asked_rows(ordered: Ordered, asked: readonly AskedItem[], joined: Joine
       if (lane !== entry.lane && chats.has(lane)) {
         ordered.push({
           order: item.prior_answers * 2 + 1,
-          entry: { ...entry, key: `${entry.key}:to`, lane },
+          entry: { ...entry, key: `${entry.key}:to`, lane, replier_lane: true },
         });
       }
     }
@@ -266,6 +275,8 @@ function asked_of(
     ...(item.from !== undefined && { from: item.from }),
     ...(item.at !== undefined && { at: item.at }),
     visiting,
+    replier_lane: visiting && item.at === undefined,
+    ...(item.answer_seq !== undefined && { seq: item.answer_seq }),
     text: item.text,
     reply: item.reply,
     failed: item.state === "failed",

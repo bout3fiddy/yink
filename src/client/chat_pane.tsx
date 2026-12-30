@@ -32,21 +32,23 @@ import {
   receipt_trouble,
   row_key,
   thread_entries,
+  work_docked,
   type Answer,
+  type Asked,
   type Entry,
   type Mine,
 } from './chat_thread'
 import { ChatComposer } from './chat_composer'
 import { AnswerText, YesRows } from './chat_message'
 import { DrawnReplies, type DrawnReply } from './drawn_reply'
-import { yes_only, yes_thread, type YesThread } from './chat_yes'
+import { aside_key, yes_only, yes_thread, type YesThread } from './chat_yes'
 import { YesTold, YesWaiting } from './yes_rows'
 import { use_features } from './features_data'
 import { PlaceWalk } from './place_walk'
 import { WorkDone } from './chat_work'
 import { AnswerTrack } from './chat_track'
 import { ThinkingDial } from './thinking_dial'
-import { use_tray_handoff, work_docked, work_split } from './chat_dock'
+import { use_tray_handoff, work_split } from './chat_dock'
 import { Fold, Grow, Presence, glide_from, motion_ms, rise_in } from './motion'
 import {
   AgentsCrew,
@@ -67,6 +69,7 @@ import {
 } from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
+import { QuestionWaiting } from './chat_question'
 import { icon_newest, icon_row_opens } from './icons'
 import { keyboard_covered_px } from './screen_keyboard'
 import { Button } from './button'
@@ -220,9 +223,30 @@ function Conversation(props: ChatProps) {
       </div>
       <Newest away={!in_people && follow.away} fresh={follow.fresh} press={follow.newest} />
       {!in_people && <Grow stands>{tray}</Grow>}
+      {!in_people && <PassedQuestion view={view} root={root} />}
       {!in_people && <PlaceWalk turn={`${lane}:${entries.length}`} />}
       <ChatFoot props={{ ...props, waiting_shown, listed: listing }} carry={carry} />
     </div>
+  )
+}
+
+type PassedProps = { view: ViewProps & { yes: YesThread | null }; root: RefObject<HTMLElement> }
+
+function PassedQuestion({ view, root }: PassedProps) {
+  const open = view.yes?.open ?? null
+  const waits = open !== null && open.passed && !left_chat(open.by, view)
+  return (
+    <Grow stands>
+      {waits && (
+        <QuestionWaiting
+          key={open.key}
+          open={open}
+          agents={view.named}
+          composer={view.composer}
+          root={root}
+        />
+      )}
+    </Grow>
   )
 }
 
@@ -729,8 +753,10 @@ function EntryMine({ mine, yes, ...props }: ViewProps & { mine: Mine; yes: YesTh
   return <MineMessage {...props} mine={{ ...mine, text: words }} in_lane={in_lane} />
 }
 
-const asker_left = (answer: Answer, { joined }: ViewProps): boolean =>
-  answer.author !== undefined && !joined.some((one) => one.label === answer.author)
+const left_chat = (name: string | undefined, { joined }: Pick<ChatProps, 'joined'>): boolean =>
+  name !== undefined && !joined.some((one) => one.label === name)
+
+const asker_left = (answer: Answer, props: ViewProps) => left_chat(answer.author, props)
 
 function yes_rows(answer: Answer, yes: YesThread | null, props: ViewProps) {
   if (yes?.open?.key === answer.key && yes.open.drawn) return null
@@ -772,6 +798,17 @@ function drawn_of(
   }
 }
 
+function aside_reply(asked: Asked, yes: YesThread | null, props: ViewProps): DrawnReply | null {
+  const { reply, seq } = asked
+  const open = yes?.open
+  if (reply === null || seq === undefined || !open?.aside || open.row !== asked.key) return null
+  if (left_chat(asked.to, props)) return null
+
+  const { session } = props.composer_props
+  assert(open.key === aside_key(seq), 'the question open is the one this reply asks')
+  return { text: reply, key: open.key, session, at: 'waits', told: null, send: props.composer.say }
+}
+
 function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
   const day = day_of(entry.at_ms)
   const new_day = before === undefined || day_of(before.at_ms) !== day
@@ -787,6 +824,7 @@ function ChatEntry({ entry, before, yes, ...props }: EntryProps) {
       ) : entry.type === 'asked' ? (
         <AskedLine
           asked={entry}
+          drawn={aside_reply(entry, yes, props)}
           agents={props.named}
           time_of={time_of}
           {...(props.actions && { actions: props.actions })}

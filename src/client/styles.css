@@ -2616,6 +2616,11 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   corner-shape: var(--corner);
 }
 
+.chat__asked[data-asks='true'] .chat__asked-said > li:last-child .chat__asked-answer {
+  max-height: none;
+  mask-image: none;
+}
+
 .chat__asked-answer[data-more='true'] {
   mask-image: linear-gradient(to bottom, var(--mask) calc(100% - 2.5rem), transparent);
 }
@@ -2720,6 +2725,43 @@ M12.4 1.6H16.4L12.4 6.8H16.6'/%3E%3C/svg%3E");
   border-radius: var(--corner-3xl);
   corner-shape: var(--corner);
   background: var(--moss);
+}
+
+.chat__waits {
+  flex: none;
+  padding: 6px calc(env(safe-area-inset-right) + 12px) 8px 12px;
+}
+
+.chat__waits-line {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px 4px 14px;
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner);
+  background: var(--moss);
+}
+
+.chat__waits-line > .button:not(.chat__waits-words),
+.chat__waits-line > .chat__disc {
+  flex: none;
+}
+
+.chat__waits-words {
+  flex: 1 1 0;
+}
+
+.chat__waits-words > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  color: var(--ink);
+  font: var(--text-waits);
+  overflow-wrap: anywhere;
+}
+
+.chat[data-cramped='true'] .chat__waits-words > span {
+  -webkit-line-clamp: 1;
 }
 
 .chat__tray-window {

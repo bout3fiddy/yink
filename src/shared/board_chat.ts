@@ -130,6 +130,8 @@ export type AskedItem = {
 
   readonly by_chat?: string
   readonly to_chat?: string
+
+  readonly answer_seq?: number
 }
 
 export type AgentPresence = {
@@ -262,6 +264,9 @@ export function asked_item(
     ...(from !== undefined && { from }),
     ...(from === undefined && { by_chat: member_chat(read(event.asked.by)) }),
     to_chat: member_chat(read(event.asked.to)),
+    ...(terminal &&
+      event.message !== undefined &&
+      event.answer_seq !== undefined && { answer_seq: event.answer_seq }),
   }
   assert(asked_item_valid(item), 'the board serves only what a reader accepts')
   assert(item.reply === null || terminal, 'an answer is shown only once it is given')
@@ -323,6 +328,7 @@ export function asked_item_valid(value: unknown): value is AskedItem {
     count_valid(0)(item.created_at_ms) &&
     nullable(item.answered_at_ms, count_valid(0)) &&
     count_valid(0)(item.prior_answers) &&
+    (item.answer_seq === undefined || (reply !== null && count_valid(1)(item.answer_seq))) &&
     (item.question === undefined ||
       (!event_state_terminal(item.state as EventState) && question_valid(item.question)))
   )

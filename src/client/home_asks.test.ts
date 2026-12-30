@@ -239,3 +239,12 @@ test('unread agent messages join to check without duplicating asks and fold per 
   expect(loaded?.answer_seq).toBe(5)
   expect(ask_item_read(chat, 'say:99')).toBeNull()
 })
+
+test('an agent’s later answer never stands before its open question', () => {
+  const question: Ask = {
+    ...ask(board_a, 'check', 50), id: 'say:4', seq: 4, chat: 'Fern',
+    yes: { text: 'Shall I push?', count: 1, plain: true },
+  }
+  const later = ask(board_a, 'check', 90)
+  expect(asks_now([later, question]).check).toEqual([question])
+})

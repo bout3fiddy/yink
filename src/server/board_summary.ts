@@ -7,6 +7,7 @@ import {
   asks_kept_max,
   asks_max,
   asks_merge,
+  asks_questioned,
   asks_valid,
   board_asks,
   type Ask,
@@ -21,6 +22,7 @@ import {
 import type { BoardMember } from '../shared/board_member'
 import { board_news, chats_heard, news_valid, type BoardNews } from '../shared/board_news'
 import { board_id_pattern, type BoardSession } from '../shared/board_session'
+import { questions_open } from '../shared/open_questions'
 import { page_name_length_max } from '../shared/page_name'
 import { events_count_max } from '../shared/whiteboard'
 import type { Board } from './board'
@@ -57,12 +59,13 @@ export function board_summary(
   const entries = board_latest(session.id, persons, messages, joined)
   const touched_entries = board_latest(session.id, shown, messages, joined, true)
   const read = chats_heard([...shown, ...messages], joined)
+  const asks = board_asks(session.id, events, kept, joined, now_ms)
   const summary: BoardSummary = {
     entries,
     news: board_news(persons, messages, joined),
     touched_ms: board_touched(session.created_at_ms, shown, touched_entries),
     agents: board_agents_now(session.id, joined.map(read), () => true, events),
-    asks: asks_merge(board_asks(session.id, events, kept, joined, now_ms)),
+    asks: asks_merge(asks_questioned(session.id, asks, questions_open(events, messages, joined))),
     asked_ms: ask_times(events, kept).filter((at_ms) => now_ms - at_ms <= asked_kept_ms),
     page_names: board.page_names(),
   }

@@ -49,6 +49,7 @@ import { answer_titled, title_saved, title_valid } from '../shared/agent_marks'
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
 import { journal_assemble, type JournalState } from './approval_journal'
+import { questions_held } from '../shared/open_questions'
 import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
 import { ask_kept_valid, asks_kept_max, type AskKept } from '../shared/board_asks'
 
@@ -878,14 +879,16 @@ export class BoardEvents {
     const messages = this.log.messages.slice()
 
     if (messages.length === agent_messages_max) {
-      const oldest = messages[0]!
+      const held = questions_held(this.events, messages)
+      const index = Math.max(0, messages.findIndex((one) => !held.has(one)))
+      const oldest = messages[index]!
       const retired = request_ms(oldest.key)
       if (retired <= now_ms) watermark = Math.max(watermark, retired)
       else if (!future.includes(oldest.key)) {
         if (future.length === retired_keys_max) return 'full'
         future = [...future, oldest.key]
       }
-      messages.shift()
+      messages.splice(index, 1)
       future = retired_keys_prune(future, watermark)
     }
 
@@ -1326,7 +1329,9 @@ export class BoardEvents {
     future: readonly string[]
   } | null {
     const future = retired_keys_prune(this.counts.retired_keys, watermark)
-    const index = events.findIndex((item) => terminal(item.state))
+    const held = questions_held(events, this.log.messages)
+    const free = events.findIndex((item) => terminal(item.state) && !held.has(item))
+    const index = free < 0 ? events.findIndex((item) => terminal(item.state)) : free
     if (index < 0) return null
     const retired = events.splice(index, 1)[0]
     assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')

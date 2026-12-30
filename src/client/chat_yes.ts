@@ -25,7 +25,9 @@ import {
 import {
   receipt_trouble,
   thread_entries,
+  work_docked,
   type Answer,
+  type Asked,
   type Entry,
   type Local,
   type Mine,
@@ -36,6 +38,12 @@ export type YesOpen = {
   readonly asks: readonly YesAsk[]
 
   readonly drawn?: readonly DrawnAsk[]
+
+  readonly by: string | undefined
+  readonly row: string
+
+  readonly aside: boolean
+  readonly passed: boolean
 }
 export type YesTold = {
   readonly picks: YesPicks
@@ -54,11 +62,34 @@ export type YesThread = {
 const answer_open = (entry: Answer, builds: boolean): YesOpen | null => {
   if (entry.writing === true || entry.failed) return null
 
+  const { key, author: by } = entry
+  const place = { key, by, row: key, aside: false, passed: false }
   const drawn = builds ? drawn_asks(entry.text) : []
-  if (drawn.length > 0) return { key: entry.key, asks: drawn, drawn }
+  if (drawn.length > 0) return { ...place, asks: drawn, drawn }
 
   const asks = answer_yes(entry.text)?.asks
-  return asks === undefined ? null : { key: entry.key, asks }
+  return asks === undefined ? null : { ...place, asks }
+}
+
+export const aside_key = (seq: number) => `agent:${seq}`
+
+function aside_open(entry: Asked, builds: boolean): YesOpen | null {
+  if (!builds || !entry.replier_lane || entry.failed) return null
+  if (entry.reply === null || entry.seq === undefined) return null
+
+  const drawn = drawn_asks(entry.reply)
+  if (drawn.length === 0) return null
+
+  const place = { by: entry.to, row: entry.key, aside: true, passed: false }
+  return { key: aside_key(entry.seq), asks: drawn, drawn, ...place }
+}
+
+function question_after(open: YesOpen | null, entry: Entry, builds: boolean): YesOpen | null {
+  const asked = entry.type === 'answer'
+    ? answer_open(entry, builds)
+    : entry.type === 'asked' ? aside_open(entry, builds) : null
+  if (asked !== null) return asked
+  return open === null || open.passed || work_docked(entry) ? open : { ...open, passed: true }
 }
 
 export function yes_thread(
@@ -72,7 +103,7 @@ export function yes_thread(
   let open: YesOpen | null = null
 
   for (const entry of entries) {
-    if (entry.type === 'answer') open = answer_open(entry, builds) ?? open
+    if (entry.type !== 'mine') open = question_after(open, entry, builds)
 
     if (
       entry.type !== 'mine' ||
@@ -80,6 +111,11 @@ export function yes_thread(
       entry.agent_sent === true ||
       entry.guest_name !== undefined
     ) {
+      continue
+    }
+
+    if (open?.aside) {
+      open = null
       continue
     }
 
@@ -171,12 +207,14 @@ function held_read(session: string): Held {
   return held as Held
 }
 
-export function yes_held(session: string, open: YesOpen): YesPicks {
+type YesAsked = Pick<YesOpen, 'key' | 'asks'>
+
+export function yes_held(session: string, open: YesAsked): YesPicks {
   const kept = held_read(session)[open.key]
   return yes_picks_valid(open.asks, kept) ? kept : yes_picks_none(open.asks)
 }
 
-export function yes_hold(session: string, open: YesOpen, picks: YesPicks): void {
+export function yes_hold(session: string, open: YesAsked, picks: YesPicks): void {
   assert(yes_picks_valid(open.asks, picks), 'the thumbs held are of these questions')
   assert(open.asks.length > 1, 'one question alone is sent as it is pressed')
   const { [open.key]: _, ...others } = held_read(session)
@@ -196,7 +234,7 @@ export function yes_hold(session: string, open: YesOpen, picks: YesPicks): void 
   for (const watch of watchers) watch()
 }
 
-export const yes_held_lines = (session: string, open: YesOpen | null): string =>
+export const yes_held_lines = (session: string, open: YesAsked | null): string =>
   open === null ? '' : yes_reply(open.asks, yes_held(session, open))
 
 function yes_watch(changed: () => void): () => void {
@@ -204,7 +242,7 @@ function yes_watch(changed: () => void): () => void {
   return () => void watchers.delete(changed)
 }
 
-export function use_yes_held(session: string, open: YesOpen): YesPicks {
+export function use_yes_held(session: string, open: YesAsked): YesPicks {
   useSyncExternalStore(yes_watch, () => held_read(session))
   return yes_held(session, open)
 }

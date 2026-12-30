@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import type { ChatItem } from '../shared/board_chat'
+import type { AskedItem, ChatItem } from '../shared/board_chat'
 import { yes_picks_all, yes_reply } from '../shared/answer_yes'
 import { thread_entries, type Mine } from './chat_thread'
 import { yes_only, yes_thread } from './chat_yes'
@@ -98,4 +98,34 @@ test('each tab keeps the thumbs that every other tab held', async () => {
     if (prior) Object.defineProperty(globalThis, 'window', prior)
     else Reflect.deleteProperty(globalThis, 'window')
   }
+})
+
+const ask_visual = '{"root":"q","elements":{"q":{"type":"Ask","props":{"ask":"Shall I push?"}}}}'
+const wren = { id: 'm-0000000000000001-1', label: 'Wren' }
+const note = (n: number, reply: string): AskedItem => ({
+  id: id(n), by: 'Fennel', from: 'Mill', to: 'Wren', to_chat: wren.id, text: 'Main moved.',
+  state: 'updated', reply, created_at_ms: n * 1000, answered_at_ms: n * 1000 + 1,
+  prior_answers: n - 1, answer_seq: n,
+})
+const with_notes = (items: ChatItem[], notes: AskedItem[]) =>
+  yes_thread(thread_entries(items, [], null, [], [wren], notes), ['Wren'], ['Wren'])
+
+test('agents’ talk passes a question and never closes it; the person’s words do', () => {
+  const first = { ...answered, claim: wren }
+  expect(with_notes([first], []).open).toMatchObject({ passed: false, aside: false })
+  const passed = with_notes([first], [note(2, 'Seen.'), note(3, 'Seen.')])
+  expect(passed.open).toMatchObject({ key: `${id(1)}:answer`, by: 'Wren', passed: true })
+  const said = item(4, { text: 'Later', claim: wren, state: 'received' })
+  expect(with_notes([first, said], [note(2, 'Seen.'), note(3, 'Seen.')]).open).toBeNull()
+})
+
+test('a question drawn in a reply to an agent waits for the person, whose answer is shown', () => {
+  const reply = `Ready.\n\n\`\`\`visual\n${ask_visual}\n\`\`\``
+  const open = with_notes([], [note(1, reply)]).open
+  expect(open).toMatchObject({ key: 'agent:1', row: id(1), by: 'Wren', aside: true, passed: false })
+  expect(with_notes([], [note(1, reply), note(2, 'Seen.')]).open).toMatchObject({ passed: true })
+
+  const yes = item(3, { text: '@Wren Shall I push? Yes', claim: wren, state: 'received' })
+  const told = with_notes([yes], [note(1, reply), note(2, 'Seen.')])
+  expect(told).toEqual({ open: null, told: new Map(), rest: new Map() })
 })
