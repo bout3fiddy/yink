@@ -1215,3 +1215,29 @@ beforeEach(() => {
 afterEach(() => {
   fs.writeFileSync = write_file_plain
 })
+
+test('a board data folder made by the updater is owner-only despite umask', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-mode-'))
+  const old_umask = process.umask(0o002)
+  try {
+    const fresh = path.join(root, 'fresh')
+    update_record_write(
+      { state: 'updating', from: '2.0.0', to: '2.1.0', at_ms: 1_000_000 },
+      fresh,
+    )
+    expect(fs.statSync(fresh).mode & 0o077).toBe(0)
+
+    const loose = path.join(root, 'loose')
+    fs.mkdirSync(loose, { mode: 0o700 })
+    fs.chmodSync(loose, 0o775)
+    update_record_write(
+      { state: 'done', from: '2.0.0', to: '2.1.0', at_ms: 1_000_000 },
+      loose,
+    )
+    expect(fs.statSync(loose).mode & 0o077).toBe(0)
+    expect(fs.statSync(root).mode & 0o077).toBe(0)
+  } finally {
+    process.umask(old_umask)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

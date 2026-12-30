@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { private_folder_ensure } from '../runtime/feed_fs'
 import { assert, AssertionError } from '../shared/assert'
 import type { Sqlite } from '../runtime/sqlite'
 import {
@@ -337,7 +338,7 @@ function old_files_open(directory: string): OldFiles {
 
 export function disk_open(directory: string): Disk {
   assert(path.isAbsolute(directory), 'data directory is an absolute path')
-  fs.mkdirSync(directory, { recursive: true })
+  private_folder_ensure(directory)
   assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
   const old = old_files_open(directory)
 

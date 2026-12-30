@@ -13,6 +13,7 @@ import {
   settings_write,
   yink_env,
 } from '../runtime/yink_env'
+import { private_folder_ensure } from '../runtime/feed_fs'
 import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
 import { file_text_read, install_script_durable } from './context_files'
@@ -141,7 +142,7 @@ export function update_in_flight(
 
 export function update_record_write(record: UpdateRecord, directory = data_directory()): void {
   assert(record.words === undefined || record.words.length <= words_chars_max, 'words are short')
-  fs.mkdirSync(directory, { recursive: true })
+  private_folder_ensure(directory)
   const file = path.join(directory, record_file)
   const partial = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.partial`
   fs.writeFileSync(partial, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
@@ -304,7 +305,7 @@ function update_lock_claim(
   now_ms = Date.now(),
 ): LockClaim {
   assert(version_valid(to), 'a claimed update names a valid version')
-  fs.mkdirSync(directory, { recursive: true })
+  private_folder_ensure(directory)
   const file = lock_path(directory)
   const token = crypto.randomBytes(8).toString('hex')
   const started = process_started(process.pid)
@@ -370,8 +371,8 @@ function legacy_context_link(home: string, directory: string, latest: string): v
   if (!legacy_release || path.resolve(directory) !== path.join(home, 'data')) return
   const context = path.join(os.homedir(), 'tldraw-sync')
   const link = path.join(directory, 'home')
-  fs.mkdirSync(directory, { recursive: true })
-  fs.mkdirSync(context, { recursive: true })
+  private_folder_ensure(directory)
+  private_folder_ensure(context)
   if (fs.lstatSync(link, { throwIfNoEntry: false }) !== undefined) return
   fs.symlinkSync(context, link, 'dir')
 }
