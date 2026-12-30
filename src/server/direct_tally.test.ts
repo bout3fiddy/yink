@@ -193,3 +193,35 @@ test('a tally under a linked data folder is not read or written outside', () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('reading and keeping the tally sweeps dead working copies, not live ones', () => {
+  const at = directory()
+  let dead = 0
+  for (let pid = 999_000; pid < 1_000_000; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') {
+        dead = pid
+        break
+      }
+    }
+  }
+  expect(dead).toBeGreaterThan(0)
+  const held = path.join(at, tally_name)
+  const orphan = `${held}.${dead}.tmp`
+  const live = `${held}.${process.ppid}.tmp`
+  fs.writeFileSync(held, '{"opened": 2}', { mode: 0o600 })
+  fs.writeFileSync(orphan, '{"opened": 2}', { mode: 0o600 })
+  fs.writeFileSync(live, '{"opened": 2}', { mode: 0o600 })
+  expect(tally_read(at).opened).toBe(2)
+  expect(fs.existsSync(orphan)).toBe(false)
+  expect(fs.existsSync(live)).toBe(true)
+
+  const keep = tally_keep(at, () => undefined)
+  fs.writeFileSync(orphan, '{"opened": 2}', { mode: 0o600 })
+  keep('opened')
+  expect(fs.existsSync(orphan)).toBe(false)
+  expect(fs.existsSync(live)).toBe(true)
+  expect(tally_read(at).opened).toBe(3)
+})

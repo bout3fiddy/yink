@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import { file_text_read, folder_use } from '../cli/context_files'
+import { file_text_read, folder_use, temps_swept } from '../cli/context_files'
 import { why_words } from '../shared/direct_why'
 import type { Ended } from './direct'
 
@@ -18,6 +18,7 @@ export function tally_read(directory: string): Tally {
   let kept: Record<string, unknown> = {}
   try {
     folder_use([folder], (held) => {
+      temps_swept(held, (base) => base === tally_name)
       const text = file_text_read(path.join(held, tally_name), tally_bytes_max)
       if (text !== null) {
         const read: unknown = JSON.parse(text)
@@ -46,6 +47,7 @@ export function tally_keep(directory: string, log: (line: string) => void): (how
     tally[how] += 1
     try {
       folder_use([folder], (held) => {
+        temps_swept(held, (base) => base === tally_name)
         const file = path.join(held, tally_name)
         const temporary = `${file}.${process.pid}.tmp`
         fs.rmSync(temporary, { force: true })
