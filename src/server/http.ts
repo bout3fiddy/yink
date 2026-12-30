@@ -137,7 +137,13 @@ import { path_workflows } from '../shared/workflows'
 import { path_starts } from '../shared/starts'
 import { path_todos } from '../shared/todos'
 import { gifs_paths, gifs_route } from './http_gifs'
-import { path_board_prompt, settings_home, settings_paths, settings_route } from './http_settings'
+import {
+  path_board_prompt,
+  path_settings,
+  settings_home,
+  settings_paths,
+  settings_route,
+} from './http_settings'
 import { voice_report_route } from './http_voice_report'
 import { voice_report_path } from '../shared/chat_voice'
 import { telemetry_route } from './http_telemetry'
@@ -912,7 +918,11 @@ function owner_wide_claim(
 ): Response | null {
   if (!agent_header_claimed(request, options.machine_key)) return null
   if (url.pathname.startsWith(whiteboard_path)) return null
-  if (!registry_paths.includes(url.pathname) && url.pathname !== path_pairing) return null
+  if (
+    !registry_paths.includes(url.pathname) &&
+    url.pathname !== path_pairing &&
+    url.pathname !== path_settings
+  ) return null
 
   return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
 }

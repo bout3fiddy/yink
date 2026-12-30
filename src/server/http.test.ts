@@ -1125,3 +1125,41 @@ test('a board-bound agent cannot query data feeds that the owner reads', async (
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a board-bound agent cannot read the owner global settings', async () => {
+  const { settings_serve } = await import('./http_settings')
+  const setup = await claim_setup_server()
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-settings-'))
+  const config = path.join(root, 'config')
+  const folder = path.join(config, 'tldraw-sync')
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const secret = 'Private words for every agent.'
+  fs.writeFileSync(path.join(folder, 'prompt.md'), secret, { mode: 0o600 })
+  const prior = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = config
+  settings_serve(path.join(root, 'home'))
+  const at = `http://127.0.0.1:${setup.serving.port}`
+  try {
+    const owner = await fetch(`${at}/api/settings`)
+    expect(owner.status).toBe(200)
+    expect(await owner.text()).toContain(secret)
+    for (const route of ['/api/settings', `/api/settings?session=${setup.agent_board}`]) {
+      const claimed = await fetch(`${at}${route}`, { headers: setup.claim })
+      const text = await claimed.text()
+      expect(claimed.status).toBe(403)
+      expect(text).not.toContain(secret)
+    }
+    const prompt = await fetch(`${at}/api/board/prompt?session=${setup.agent_board}`, {
+      headers: setup.claim,
+    })
+    expect(prompt.status).toBe(200)
+    await prompt.arrayBuffer()
+  } finally {
+    settings_serve(null)
+    if (prior === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = prior
+    fs.rmSync(root, { recursive: true, force: true })
+    setup.serving.stop(true)
+    setup.own.destroy()
+  }
+})

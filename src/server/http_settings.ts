@@ -51,7 +51,7 @@ import {
 } from './http_body'
 import { json_no_store } from './http_sessions'
 
-const path_settings = '/api/settings'
+export const path_settings = '/api/settings'
 const path_prompt = '/api/settings/prompt'
 const path_agent = '/api/settings/agent'
 const path_voice = '/api/settings/voice'
