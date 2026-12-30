@@ -541,3 +541,27 @@ test('a draft with malformed shape ids is refused without saving', async () => {
   }
   expect(lookup.board.multiplayer.list_drafts()).toHaveLength(2)
 })
+
+test('a guest draft naming a non-string agent is refused', async () => {
+  const created = registry.create('Review board')
+  if (created.kind !== 'created') throw new Error('board create failed')
+  const id = created.session.id
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw new Error('board open failed')
+  for (const agent of [123, true, [], { label: 'Birch' }]) {
+    const refused = await draft_post(registry, id, { text: 'Check this', agent })
+    expect(refused.status).toBe(400)
+    expect(refused.code).toBe('invalid_agent')
+    expect(refused.message ?? '').toMatch(/agent/i)
+  }
+  expect(lookup.board.multiplayer.list_drafts()).toHaveLength(0)
+  const controls = [
+    { text: 'Check this' },
+    { text: 'Check this', agent: null },
+    { text: 'Check this', agent: '' },
+    { text: 'Check this', agent: 'Birch' },
+  ]
+  for (const body of controls) {
+    expect((await draft_post(registry, id, body)).status).toBe(200)
+  }
+})

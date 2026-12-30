@@ -424,6 +424,9 @@ async function draft_create_route(
       !request_id_pattern.test(request_id))) {
     return json_error(400, 'invalid_request_id', 'Name the ask by its key.')
   }
+  if (agent !== undefined && agent !== null && typeof agent !== 'string') {
+    return json_error(400, 'invalid_agent', 'Name the agent by its label.')
+  }
   const ids = draft_shape_ids(shape_ids)
   if (ids instanceof Response) return ids
 
