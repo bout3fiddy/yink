@@ -287,3 +287,58 @@ test('a failed text replacement keeps the previous file whole', async () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('deleting a board keeps outside media when a media folder is swapped', async () => {
+  const { spyOn } = await import('bun:test')
+  for (const folder of ['pictures', 'videos']) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-media-swap-')))
+    const id = '1111111111111111'
+    const directory = path.join(root, 'sessions', id)
+    const media = path.join(directory, folder)
+    const outside = path.join(root, 'outside')
+    fs.mkdirSync(media, { recursive: true, mode: 0o700 })
+    fs.mkdirSync(outside, { mode: 0o700 })
+    const victim = path.join(outside, 'a'.repeat(64))
+    fs.writeFileSync(victim, 'outside media\n')
+    const listed = fs.readdirSync
+    let swapped = false
+    const swap = spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
+      if (!swapped) {
+        swapped = true
+        fs.renameSync(media, path.join(root, `${folder} away`))
+        fs.symlinkSync(outside, media)
+      }
+      return (listed as (...values: unknown[]) => unknown)(...args)
+    }) as typeof fs.readdirSync)
+    try {
+      expect(() => session_storage(root).disk_remove(id)).toThrow()
+      expect(swapped).toBe(true)
+      expect(fs.existsSync(victim)).toBe(true)
+    } finally {
+      swap.mockRestore()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-link-root-')))
+  try {
+    const real = path.join(base, 'real')
+    fs.mkdirSync(real, { mode: 0o700 })
+    const root = path.join(base, 'data')
+    fs.symlinkSync(real, root)
+    fs.mkdirSync(path.join(real, 'pictures'), { mode: 0o700 })
+    fs.mkdirSync(path.join(real, 'videos'), { mode: 0o700 })
+    const picture = path.join(real, 'pictures', 'a'.repeat(64))
+    fs.writeFileSync(picture, 'board media')
+    let failure: unknown
+    try {
+      session_storage(root).disk_remove('default')
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeUndefined()
+    expect(fs.existsSync(picture)).toBe(false)
+    expect(fs.existsSync(path.join(real, 'videos'))).toBe(false)
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

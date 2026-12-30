@@ -683,7 +683,7 @@ export function session_storage(root: string) {
 
       try {
         if (id === board_default_id) {
-          board_files_unlink(root)
+          board_files_unlink(root, true)
           blob_board_remove(root, board_default_id)
           return
         }
@@ -713,7 +713,7 @@ function unlisted_files_remove(
 
   try {
     if (!listed.has(board_default_id)) {
-      board_files_unlink(root)
+      board_files_unlink(root, true)
       blob_board_remove(root, board_default_id)
     }
 
@@ -755,15 +755,16 @@ function session_files_remove(directory: string): void {
   }
 }
 
-function board_files_unlink(directory: string): void {
+function board_files_unlink(directory: string, parent_may_link = false): void {
   media_dir_unlink(path.join(directory, pictures_directory), pictures_directory, (name) => {
     const hash = name.endsWith('.tmp') ? name.slice(0, -'.tmp'.length) : name
     return picture_hash_pattern.test(hash) || name.startsWith(blob_link_prefix)
-  })
+  }, parent_may_link)
   media_dir_unlink(
     path.join(directory, videos_directory),
     videos_directory,
     (name) => video_name_valid(name) || name.startsWith(blob_link_prefix),
+    parent_may_link,
   )
 
   for (const name of board_files_on_disk()) {
@@ -777,25 +778,66 @@ function board_files_unlink(directory: string): void {
   directory_sync(directory)
 }
 
+function media_directory_same(entry: string, stat: fs.Stats): boolean {
+  const current = fs.lstatSync(entry, { throwIfNoEntry: false })
+  return current !== undefined && current.isDirectory() &&
+    current.dev === stat.dev && current.ino === stat.ino
+}
+
 function media_dir_unlink(
   directory: string, expected: string, owned: (name: string) => boolean,
+  parent_may_link = false,
 ): void {
   assert(path.basename(directory) === expected, 'only the named media directory is emptied')
   assert(path.isAbsolute(directory), 'the directory is named in full')
-  const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
-
-  if (!stat) return
-
-  if (!stat.isDirectory()) throw new StorageError(`Unsafe ${expected} directory.`)
-
-  for (const name of fs.readdirSync(directory)) {
-    if (owned(name)) fs.rmSync(path.join(directory, name), { force: true })
-  }
-
+  const parent = path.dirname(directory)
+  const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
+  const parent_flags = parent_may_link
+    ? fs.constants.O_RDONLY | fs.constants.O_DIRECTORY : flags
+  let parent_fd: number
   try {
-    fs.rmdirSync(directory)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error
+    parent_fd = fs.openSync(parent, parent_flags)
+  } catch {
+    if (!fs.lstatSync(directory, { throwIfNoEntry: false })) return
+    throw new StorageError(`Unsafe ${expected} directory.`)
+  }
+  try {
+    const entry = path.join(folder_held(parent_fd, parent), expected)
+    const stat = fs.lstatSync(entry, { throwIfNoEntry: false })
+    if (!stat) return
+    if (!stat.isDirectory()) throw new StorageError(`Unsafe ${expected} directory.`)
+    let fd: number
+    try {
+      fd = fs.openSync(entry, flags)
+    } catch {
+      throw new StorageError(`Unsafe ${expected} directory.`)
+    }
+    try {
+      const opened = fs.fstatSync(fd)
+      if (!opened.isDirectory() || opened.dev !== stat.dev || opened.ino !== stat.ino) {
+        throw new StorageError(`Unsafe ${expected} directory.`)
+      }
+      const held = folder_held(fd, entry)
+      for (const name of fs.readdirSync(directory)) {
+        if (!owned(name)) continue
+        if (!media_directory_same(entry, opened)) {
+          throw new StorageError(`Unsafe ${expected} directory.`)
+        }
+        fs.rmSync(path.join(held, name), { force: true })
+      }
+      if (!media_directory_same(entry, opened)) {
+        throw new StorageError(`Unsafe ${expected} directory.`)
+      }
+      try {
+        fs.rmdirSync(entry)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error
+      }
+    } finally {
+      fs.closeSync(fd)
+    }
+  } finally {
+    fs.closeSync(parent_fd)
   }
 }
 
