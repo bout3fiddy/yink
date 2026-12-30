@@ -3,11 +3,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { history_ms } from '../shared/line_history'
-import { folder_use, private_file_read, temps_swept, text_write } from '../cli/context_files'
+import {
+  descriptor_forced,
+  folder_forced,
+  folder_use,
+  private_file_read,
+  temps_swept,
+  text_write,
+} from '../cli/context_files'
 import type { LineEvent } from './direct'
 
 export const direct_log_name = 'direct_log.jsonl'
 export const direct_log_records_max = 1000
+const appends_per_rewrite_max = 64
 
 const mark_chars = 6
 const why_chars_max = 120
@@ -32,6 +40,7 @@ export function direct_log_keep(
     folder_use([directory], (held) => use(path.join(held, direct_log_name)))
   let count = 0
   let next = -Infinity
+  let appends = 0
   let said = false
 
   const failed = (error: unknown) => {
@@ -42,16 +51,21 @@ export function direct_log_keep(
 
   const prune = () => {
     const now = now_ms()
-    if (now < next && count < 2 * direct_log_records_max) return
+    const rotate = appends >= appends_per_rewrite_max
+    if (!rotate && now < next && count < 2 * direct_log_records_max) return
     try {
       const records = hold(records_read)
       const current = retained(records, now)
-      if (current.length !== records.length) hold((file) => records_replace(file, current))
+      if (rotate || current.length !== records.length) {
+        hold((file) => records_replace(file, current))
+        appends = 0
+      }
       count = current.length
       assert(count < 2 * direct_log_records_max, 'rotation bounds the retained records')
       next = Infinity
       for (const line of current) next = Math.min(next, record_time(line) + history_ms)
     } catch (error) {
+      appends = 0
       next = now + 60_000
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failed(error)
     }
@@ -66,6 +80,7 @@ export function direct_log_keep(
     try {
       hold((file) => log_append(file, line))
       count += 1
+      appends += 1
       next = Math.min(next, record_time(line) + history_ms)
       if (count >= 2 * direct_log_records_max) prune()
       return true
@@ -83,9 +98,20 @@ export function direct_log_keep(
 function log_append(file: string, line: string): void {
   assert(line.endsWith('\n'), 'a record is written whole')
   const constants = fs.constants
-  const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT |
+  const flags = constants.O_WRONLY | constants.O_APPEND |
     constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)
-  const descriptor = fs.openSync(file, flags, 0o600)
+  let created = true
+  let descriptor = 0
+  for (;;) {
+    try {
+      const opening = created ? flags | constants.O_CREAT | constants.O_EXCL : flags
+      descriptor = fs.openSync(file, opening, 0o600)
+      break
+    } catch (error) {
+      if (!created || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      created = false
+    }
+  }
 
   try {
     const stat = fs.fstatSync(descriptor)
@@ -96,9 +122,11 @@ function log_append(file: string, line: string): void {
     }
     assert(Buffer.byteLength(line) <= record_chars_max * 4, 'a record stays short')
     fs.writeSync(descriptor, line)
+    descriptor_forced(descriptor)
   } finally {
     fs.closeSync(descriptor)
   }
+  if (created) folder_forced(path.dirname(file))
 }
 
 function records_read(file: string): string[] {

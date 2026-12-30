@@ -150,3 +150,52 @@ test('a rotated log sweeps dead working copies beside it', () => {
   expect(kept).not.toContain(old)
   expect(fs.existsSync(orphan)).toBe(false)
 })
+
+test('a closed line in the direct log stands after a power cut', async () => {
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const now_ms = 1_900_000_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller = {
+    uid,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const calls = ['readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+    'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync', 'lstatSync',
+    'unlinkSync', 'readdirSync', 'chmodSync', 'realpathSync', 'writeSync']
+  const held = new Map<string, unknown>()
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+  const directory = '/home/person/data'
+  const file = `${directory}/${direct_log_name}`
+  try {
+    files.make_folder(directory, 0o700, uid)
+    const opened = { at: new Date(now_ms - 1000).toISOString(), what: 'opened' }
+    files.make_file(file, `${JSON.stringify(opened)}\n`, 0o600, uid)
+    const keep = direct_log_keep(directory, () => now_ms, () => undefined)
+    keep({ device, what: 'closed', why: 'silent', lasted_ms: 1000 })
+    files.power_cut(() => 0)
+    const said = fs
+      .readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(said.some((one) => one.what === 'closed' && one.why === 'silent')).toBe(true)
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+})

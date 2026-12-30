@@ -11,6 +11,10 @@ export function context_home(data: string, data_own: string, home_dir = os.homed
   return home
 }
 
+export function descriptor_forced(descriptor: number): void {
+  fs.fsyncSync(descriptor)
+}
+
 export function file_forced(file: string): void {
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
   try {
