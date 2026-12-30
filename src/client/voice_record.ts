@@ -185,6 +185,7 @@ export function microphone_mending(
   timers: HealTimers,
   open: (plain: boolean) => Promise<Held | null>,
   tap_ear: TapEar,
+  plain_asks = true,
 ) {
   const healed = voice_healed
   try {
@@ -196,6 +197,7 @@ export function microphone_mending(
         ended,
         healed,
         open,
+        plain_asks,
         listen: (stream, on, done, levels) => meter(stream, on, done, levels, timers, tap_ear),
       },
       timers,
@@ -899,6 +901,7 @@ function recording_build(
     held, clock.live, full, turns, timers,
     raw ? () => host.open_microphone('raw') : host.open_microphone,
     raw ? () => noop : host.tap_ear,
+    !raw,
   )
   recording_begin(taped, input, held.stream, begun)
   let stop_limit: Stop = noop

@@ -251,3 +251,196 @@ process.exit(0)
   const line = run.stdout.toString().trim().split('\n').at(-1) ?? 'null'
   expect(JSON.parse(line)).toEqual({ stops: 1 })
 }, 15_000)
+
+test('a session way restores playback when a pause or hide lets it open', async () => {
+  for (const away of ['paused', 'hidden'] as const) {
+    const env = session_mending(away)
+    try {
+      env.looks[0]!()
+      await microtasks_drain()
+      time.run_next_elapsed(time.elapsed_ms() + 250)
+      await microtasks_drain()
+      expect(env.seen).toEqual(['auto'])
+      expect(env.session.type).toBe('playback')
+      if (away === 'paused') {
+        env.pause()
+        expect(env.session.type).toBe('auto')
+        time.run_next_elapsed(time.elapsed_ms() + 1000)
+        await microtasks_drain()
+        env.resume()
+      } else {
+        time.run_next_elapsed(time.elapsed_ms() + 500)
+        await microtasks_drain()
+        expect(env.opened()).toBe(2)
+        Object.assign(document, { hidden: true })
+        env.resolve_pending()
+        await microtasks_drain()
+        expect(env.session.type).toBe('auto')
+        Object.assign(document, { hidden: false })
+      }
+      time.run_next_elapsed(time.elapsed_ms() + 1000)
+      await microtasks_drain()
+      expect(env.opened()).toBe(away === 'paused' ? 2 : 3)
+      expect(env.seen.at(-1)).toBe('playback')
+    } finally {
+      Object.assign(document, { hidden: false })
+      env.input.stop()
+    }
+  }
+})
+
+test('a raw healing opener that never asks plain does not latch it for later', async () => {
+  const { plain_wanted } = await import('./microphone_heal')
+  const heard = [false, false, false, true]
+  const looks: (() => void)[] = []
+  const healed: unknown[] = []
+  let given = 0
+  const held = (n: number) => {
+    const track = { muted: false, stop: () => {} }
+    const stream = { getTracks: () => [track], getAudioTracks: () => [track], n }
+    return { stream: stream as unknown as MediaStream, session_back: () => {} }
+  }
+  const healing = {
+    able: () => true,
+    away: () => {},
+    back: () => {},
+    live: () => true,
+    paused: () => false,
+    ended: () => {},
+    healed: (way: unknown) => void healed.push(way),
+    plain_asks: false,
+    open: async () => {
+      given += 1
+      return held(given)
+    },
+    listen: ((stream: MediaStream, _live: unknown, _ended: () => void) => {
+      const { n } = stream as unknown as { n: number }
+      const hears = heard[n] === true
+      return {
+        stop: () => {},
+        dead: () => !hears,
+        hearing: () => ({ unheard_ms: hears ? 0 : 5000, ever: hears }),
+      }
+    }) as never,
+  }
+  const timers = {
+    elapsed_ms: () => time.elapsed_ms(),
+    after: (ms: number, run: () => void) => {
+      const handle = time.timeout_set(run, ms)
+      return () => time.timeout_clear(handle)
+    },
+    every: (_ms: number, run: () => void) => {
+      looks.push(run)
+      return () => { looks.length = 0 }
+    },
+  }
+  const input = microphone_healing(held(0), healing, timers)
+  const turn = async () => {
+    looks[0]?.()
+    await microtasks_drain()
+    time.run_next_elapsed(time.elapsed_ms() + 1000)
+    await microtasks_drain()
+  }
+  try {
+    expect(heal_ways[2]!.plain).toBe(true)
+    for (let n = 0; n < 3; n += 1) await turn()
+    expect(given).toBe(3)
+    await turn()
+    expect(healed).toEqual([heal_ways[2]])
+    expect(plain_wanted()).toBe(false)
+  } finally {
+    input.stop()
+  }
+})
+
+test('refused openings stop at the healing turn cap', async () => {
+  const env = device([true, true, true, true, true, 'refused', 'refused', 'refused'])
+  const asked = () => env.said.filter((line) => line.startsWith('asked')).length
+  try {
+    for (let n = 0; n < heal_turns_max - 1; n += 1) {
+      env.taken()
+      await env.turn()
+      looks[0]!()
+      await microtasks_drain()
+    }
+    expect(asked()).toBe(heal_turns_max - 1)
+    env.taken()
+    await env.turn()
+    time.run_next_elapsed(time.elapsed_ms() + 1000)
+    await microtasks_drain()
+    expect(asked()).toBe(heal_turns_max)
+    expect(env.input.dead()).toBe(true)
+  } finally {
+    env.input.stop()
+  }
+})
+
+function session_mending(away: 'paused' | 'hidden') {
+  const session = { type: 'auto' }
+  Object.assign(navigator, { audioSession: session })
+  const looks: (() => void)[] = []
+  const seen: string[] = []
+  let opened = 0
+  let live = true
+  let paused = false
+  let pending: ((value: null) => void) | undefined
+  const held = (n: number) => {
+    const track = { muted: false, stop: () => {} }
+    const stream = { getTracks: () => [track], getAudioTracks: () => [track], n }
+    return { stream: stream as unknown as MediaStream, session_back: () => {} }
+  }
+  const healing = {
+    able: () => true,
+    away: () => {},
+    back: () => {},
+    live: () => live,
+    paused: () => paused,
+    ended: () => {},
+    healed: () => {},
+    open: async () => {
+      opened += 1
+      seen.push(session.type)
+      if (away === 'hidden' && opened === 2) {
+        return new Promise<null>((resolve) => { pending = resolve })
+      }
+      return opened === 1 ? null : held(opened)
+    },
+    listen: (() => ({
+      stop: () => {},
+      dead: () => false,
+      hearing: () => ({ unheard_ms: 5000, ever: false }),
+    })) as never,
+  }
+  const timers = {
+    elapsed_ms: () => time.elapsed_ms(),
+    after: (ms: number, run: () => void) => {
+      const handle = time.timeout_set(run, ms)
+      return () => time.timeout_clear(handle)
+    },
+    every: (_ms: number, run: () => void) => {
+      looks.push(run)
+      return () => { looks.length = 0 }
+    },
+  }
+  const input = microphone_healing(held(0), healing, timers)
+  const pause = () => {
+    paused = true
+    live = false
+    input.pause()
+  }
+  const resume = () => {
+    paused = false
+    live = true
+    input.resume()
+  }
+  return {
+    input,
+    looks,
+    session,
+    seen,
+    opened: () => opened,
+    pause,
+    resume,
+    resolve_pending: () => pending!(null),
+  }
+}

@@ -56,6 +56,7 @@ type Healing = Turns & {
   live: () => boolean
   ended: () => void
   open: (plain: boolean) => Promise<Held | null>
+  plain_asks?: boolean
   listen: (stream: MediaStream, live: () => boolean, ended: () => void, levels: number[]) =>
     ReturnType<typeof meter>
 
@@ -148,11 +149,12 @@ function turn_ready(mending: Mending): void {
     return wait_turn(mending, way, rest_until_ms, look_ms)
   }
 
+  if (way.session) session_say(true)
   ask(mending, way)
 }
 
 function try_next(mending: Mending): void {
-  const another = heal_ways[mending.tries]
+  const another = mending.turns < heal_turns_max ? heal_ways[mending.tries] : undefined
   if (another) return turn(mending, another)
 
   session_say(false)
@@ -217,7 +219,7 @@ function look(mending: Mending): void {
     const way = heal_ways[tries - 1]
 
     if (way) {
-      plain_heard ||= way.plain
+      plain_heard ||= way.plain && healing.plain_asks === true
       healing.healed(way, tries, mending.timers.elapsed_ms() - silent_since_ms)
     }
 
