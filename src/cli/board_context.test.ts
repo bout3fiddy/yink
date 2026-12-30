@@ -434,3 +434,41 @@ test('a region with more words than the brief shows says how many were left out'
   expect(text).toContain('word39 · … 5 more')
   expect(text).not.toContain('word40')
 })
+
+test('a cut shape word keeps emoji whole in the board brief', () => {
+  const records: SceneRecord[] = [
+    page('page:a', 'Plan'),
+    shape('shape:1', 'page:a', 0, 0, 'a' + '😀'.repeat(200)),
+  ]
+  const [seen] = pages_seen(records)
+  expect(seen!.words).toHaveLength(1)
+  const word = seen!.words[0]!
+  expect(word.startsWith('a😀')).toBe(true)
+  expect(word.endsWith('…')).toBe(true)
+  expect(new TextDecoder().decode(new TextEncoder().encode(word))).toBe(word)
+  const brief = brief_text({ board: 'Mechanics', records, agents: [], chat: [] }, new Date(0))
+  expect(brief).toContain(word)
+  expect(new TextDecoder().decode(new TextEncoder().encode(brief))).toBe(brief)
+})
+
+
+test('a page note keeps an emoji whole when agent output is cut', async () => {
+  const { note_run } = await import('./page_notes')
+  const home = temporary()
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const records: SceneRecord[] = [
+      page('page:a', 'Plan'),
+      shape('shape:1', 'page:a', 0, 0, 'First goal'),
+      shape('shape:2', 'page:a', 0, 100, 'Second goal'),
+      shape('shape:3', 'page:a', 0, 200, 'Third goal'),
+    ]
+    const [first] = pages_seen(records)
+    const output = 'a'.repeat(10) + '😀' + 'b'.repeat(15999)
+    const program = [process.execPath, '-e', `process.stdout.write(${JSON.stringify(output)})`]
+    expect(await note_run(program, folder, 'Mechanics', first!).done).toBe(true)
+    expect(note_read(folder, first!.id)).toBe('b'.repeat(1999) + '…')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

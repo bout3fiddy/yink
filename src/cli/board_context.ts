@@ -758,7 +758,10 @@ export function shape_words(shape: SceneRecord): string | null {
 
   if (words === '') return null
 
-  return words.length > word_chars_max ? `${words.slice(0, word_chars_max)}…` : words
+  const points = Array.from(words)
+  return points.length > word_chars_max
+    ? `${points.slice(0, word_chars_max).join('')}…`
+    : words
 }
 
 function data_shape_words(meta: unknown): string {
@@ -889,13 +892,15 @@ function chat_section(chat: readonly ChatLine[]): string {
 
 function cut_line(text: string, chars_max: number): string {
   const line = text.replace(/\s+/gu, ' ').trim()
-  return line.length > chars_max ? `${line.slice(0, chars_max)}…` : line
+  const points = Array.from(line)
+  return points.length > chars_max ? `${points.slice(0, chars_max).join('')}…` : line
 }
 
 function cut(text: string, chars_max: number): string {
-  if (text.length <= chars_max) return text
+  const points = Array.from(text)
+  if (points.length <= chars_max) return text
 
-  const kept = text.slice(0, chars_max)
+  const kept = points.slice(0, chars_max).join('')
   return `${kept.slice(0, Math.max(0, kept.lastIndexOf('\n')))}\n- … cut short\n`
 }
 

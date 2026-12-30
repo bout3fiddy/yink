@@ -15,6 +15,7 @@ const note_words_max = 200
 const page_words_min = 3
 const seen_pages_max = 512
 const seen_bytes_max = 256 * 1024
+const note_out_units_max = 16_000
 
 const page_key = (id: string) => (id.startsWith('page:') ? id.slice('page:'.length) : id)
 
@@ -70,6 +71,14 @@ function seen_write(folder: string, seen: Record<string, string>): void {
 
 export type NoteRun = { stop: () => void; done: Promise<boolean> }
 
+function out_tail(out: string, chunk: string): string {
+  const text = out + chunk
+  if (text.length <= note_out_units_max) return text
+  const tail = text.slice(-note_out_units_max)
+  const first = tail.charCodeAt(0)
+  return first >= 0xdc00 && first <= 0xdfff ? tail.slice(1) : tail
+}
+
 function kill_group(pid: number | undefined): void {
   try {
     if (pid !== undefined) process.kill(-pid, 'SIGTERM')
@@ -116,7 +125,7 @@ export function note_run(
     let exited = false
     let stopped = false
     child.stdout!.setEncoding('utf8')
-    child.stdout!.on('data', (chunk: string) => (out = (out + chunk).slice(-16_000)))
+    child.stdout!.on('data', (chunk: string) => (out = out_tail(out, chunk)))
     child.stdin!.on('error', () => {})
     child.stdin!.end(note_prompt(board, page, note_read(folder, page.id)))
     child.on('error', () => {
