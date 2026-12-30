@@ -1315,3 +1315,47 @@ test('an older day’s stale notes working copy is swept on restart', async () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('standalone migration takes no recording through a linked blobs folder', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const day = path.join(directory, telemetry_day(now))
+  const outside = path.join(root, 'outside')
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 5)])
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const file = `request-1-${sha}.webm`
+  const recording = (request_id: string, sound: Uint8Array): VoiceNote => {
+    const sha256 = createHash('sha256').update(sound).digest('hex')
+    return {
+      session: '14e353d61400000b', request_id, at_ms: now, audio: sound,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm', seconds: 1,
+        bytes: sound.length, sha256,
+      },
+    }
+  }
+  try {
+    const standalone = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(standalone.keep(recording('request-1', audio))).toBe(true)
+    await standalone.settled()
+    const shown = path.join(day, file)
+    fs.writeFileSync(path.join(day, 'copy.tmp'), audio)
+    fs.renameSync(path.join(day, 'copy.tmp'), shown)
+    fs.rmSync(path.join(directory, 'blobs'), { recursive: true, force: true })
+    fs.mkdirSync(outside)
+    fs.writeFileSync(path.join(outside, sha), audio)
+    fs.symlinkSync(outside, path.join(directory, 'blobs'))
+
+    const host = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(host.keep(recording('request-2', new Uint8Array(16).fill(7)))).toBe(true)
+    await host.settled()
+
+    fs.writeFileSync(path.join(outside, sha), 'CHANGED OUTSIDE')
+    expect(fs.readFileSync(shown)).toEqual(audio)
+    expect(fs.readFileSync(path.join(root, 'blobs', sha))).toEqual(audio)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

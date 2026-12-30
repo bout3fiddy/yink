@@ -408,10 +408,12 @@ async function migrate_import(
         day_guard = await folder_hold(path.join(directory, day), false).catch(() => null)
       }
       const target = path.join(blobs_dir, sha256)
+      const legacy_dir = path.join(directory, blob_directory)
+      const legacy = blob_files.lstat_sync(legacy_dir)?.is_dir === true
+        ? path.join(legacy_dir, sha256) : null
       const shown = day_guard === null ? null : path.join(day_guard.held, file)
-      const sources = shown === null
-        ? [path.join(directory, blob_directory, sha256)]
-        : [path.join(directory, blob_directory, sha256), shown]
+      const sources = [legacy, shown].filter((candidate): candidate is string =>
+        candidate !== null)
       const source = sources.find((candidate) =>
         voice_file_usable(candidate, sha256, bytes))
       if (source === undefined) {
