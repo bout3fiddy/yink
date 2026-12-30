@@ -2259,9 +2259,13 @@ async function chat_watch(
         asked?: ChatSeen[] | null
       }
 
-      if (typeof body.changes_count === 'number') {
-        read = { phase: 'waiting', since: body.changes_count }
+      if (!response.ok || typeof body.changes_count !== 'number') {
+        read = { phase: 'lookup' }
+        await sleep(1000)
+        continue
       }
+
+      read = { phase: 'waiting', since: body.changes_count }
 
       if (Array.isArray(body.items) || Array.isArray(body.asked)) {
         const items = Array.isArray(body.items) ? body.items : []

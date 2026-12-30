@@ -1593,3 +1593,64 @@ test('a cold leaving host runs the request its person chose to run again', async
     if (woken > 0) try { process.kill(woken, 'SIGKILL') } catch {}
   }
 }, 90_000)
+
+test('a chat that answers with an error does not make the host ask in a tight loop', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Chatty')).session.id as string
+  fs.writeFileSync(path.join(board.dir, 'claude'), [
+    `#!${process.execPath}`,
+    "import { createInterface } from 'node:readline'",
+    "const sid = '44444444-4444-4444-4444-444444444444'",
+    'const p = (o) => console.log(JSON.stringify({ ...o, session_id: sid }))',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line); if (m.type !== "user") continue',
+    '  p({ type: "user", isReplay: true, uuid: m.uuid })',
+    '  p({ type: "result", subtype: "success", result: "Wren" })',
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  const config = path.join(board.dir, 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  fs.writeFileSync(path.join(config, 'agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const origin = board.origin
+  const file = path.join(board.dir, 'server.json')
+  const state = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+      env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+        XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let asked = 0
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  try {
+    expect(await until(async () =>
+      (await board.run('whiteboard-members', '--session', session)).listening?.length === 1,
+    30_000)).toBe(true)
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/status') {
+        const status = (await (await fetch(`${origin}${url.pathname}${url.search}`))
+          .json()) as Record<string, unknown>
+        return Response.json({ ...status, port: proxy!.port })
+      }
+      if (url.pathname === '/api/whiteboard/chat') {
+        asked += 1
+        return fetch(`${origin}${url.pathname}?session=ffffffffffffffff`)
+      }
+      const body = request.method === 'GET' ? undefined : await request.text()
+      return fetch(`${origin}${url.pathname}${url.search}`,
+        { method: request.method, headers: request.headers, body })
+    } })
+    fs.writeFileSync(file, JSON.stringify({ ...state, port: proxy.port }))
+    expect(await until(() => asked >= 2, 20_000)).toBe(true)
+    asked = 0
+    await Bun.sleep(1_200)
+    expect(asked <= 50).toBe(true)
+    expect(host.exitCode).toBeNull()
+  } finally {
+    fs.writeFileSync(file, JSON.stringify(state))
+    proxy?.stop(true)
+    host.kill('SIGKILL')
+    await host.exited
+  }
+}, 60_000)
