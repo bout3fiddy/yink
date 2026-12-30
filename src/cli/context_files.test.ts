@@ -675,3 +675,49 @@ test('the installer refuses a command that imports a plain script outside lib', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a package whose manifest link is outside its folder', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-manifest-link-')))
+  try {
+    const script = install_script_durable(
+      fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+    )
+    const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+    const start = script.indexOf('  [ -f "$1/package.json" ]')
+    const end = script.indexOf('\n  pkg_name=', start)
+    const older = install_script_durable(script.slice(0, start) + script.slice(end))
+    const older_functions = older.slice(0, older.lastIndexOf('\nmain "$@"'))
+    const outside = path.join(root, 'outside.json')
+    fs.writeFileSync(outside, '{"name":"yink","version":"9.9.9"}\n')
+    const check = (name: string, kind: 'plain' | 'symlink' | 'hard', body = functions) => {
+      const pkg = path.join(root, name)
+      const tmp = path.join(root, `${name}-tmp`)
+      fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+      fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+      fs.mkdirSync(tmp, { recursive: true })
+      fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), 'export {}\n')
+      fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+      fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+      const manifest = path.join(pkg, 'package.json')
+      if (kind === 'plain') fs.writeFileSync(manifest, '{"name":"yink","version":"9.9.9"}\n')
+      else if (kind === 'symlink') fs.symlinkSync(outside, manifest)
+      else fs.linkSync(outside, manifest)
+      const commands = ['tty=no', `tmp=${JSON.stringify(tmp)}`, `pkg=${JSON.stringify(pkg)}`,
+        'data=', 'package_check "$pkg"'].join('\n')
+      return Bun.spawnSync(['sh', '-c', `${body}\n${commands}`], {
+        env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+        timeout: 10_000,
+      }).exitCode
+    }
+    expect(check('plain', 'plain')).toBe(0)
+    expect(check('linked', 'symlink')).toBe(1)
+    expect(check('second', 'hard')).toBe(1)
+    expect(older_functions).toContain('find "$1/package.json" -prune -type f -links 1')
+    expect(check('older', 'symlink', older_functions)).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

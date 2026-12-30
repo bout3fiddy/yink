@@ -676,6 +676,12 @@ function installer_partial_patch(script: string): string {
   )
 }
 
+const manifest_check = String.raw`
+  [ -f "$1/package.json" ] && [ ! -L "$1/package.json" ] &&
+    [ -n "$(find "$1/package.json" -prune -type f -links 1 2>/dev/null)" ] ||
+    fail "The download was not Yink."`
+const manifest_check_marker = 'find "$1/package.json" -prune -type f -links 1'
+
 const installer_staging_write =
   'printf \'%s %s\\n\' "$$" "$(process_started "$$")"' + ' >"$stage/.staging"'
 const installer_staging_anchor =
@@ -716,7 +722,8 @@ function installer_checks_missing(script: string): boolean {
     !script.includes('Missing part of its page.') ||
     !script.includes('Missing part of its command.') ||
     !script.includes('The download is missing its speech script.') ||
-    !script.includes(command_entry_check)
+    !script.includes(command_entry_check) ||
+    !script.includes(manifest_check_marker)
   )
 }
 
@@ -733,7 +740,11 @@ function installer_checks_patch(durable: string): string {
   if (!durable.includes('The download is missing its speech script.')) {
     added += `\n${tools_check}`
   }
-  return durable.replace(anchor, (matched) => `${matched}${added}`)
+  let patched = durable.replace(anchor, (matched) => `${matched}${added}`)
+  if (!patched.includes(manifest_check_marker)) {
+    patched = patched.replace('package_check() {', `package_check() {${manifest_check}`)
+  }
+  return patched
 }
 
 export function install_script_durable(script: string): string {
