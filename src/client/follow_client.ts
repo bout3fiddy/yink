@@ -145,10 +145,12 @@ export class FollowHub {
     baseline: number
     replacement: string | null
     generation: number
+    reply_epoch?: string
   } | null = null
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
   private readonly failed_drafts = new Map<string, FollowDraftPatch>()
   private readonly uncertain_drafts = new Map<string, number>()
+  private readonly cleared_intents = new Set<string>()
   private readonly cleared_drafts = new Map<
     string,
     { baseline: number; replacement: string | null; expected: number }
@@ -206,6 +208,7 @@ export class FollowHub {
   }
 
   private drop_draft(key: string, replacement: string | null = null): void {
+    this.draft_cleared(key)
     const pending = this.drafts.get(key)
     if (pending !== undefined) {
       window.clearTimeout(pending.timer)
@@ -317,6 +320,76 @@ export class FollowHub {
     return next
   }
 
+  private draft_cleared(key: string): void {
+    this.cleared_intents.delete(key)
+    this.cleared_intents.add(key)
+    if (this.cleared_intents.size > follow_drafts_max) {
+      const drafts = this.state?.drafts ?? {}
+      const drop = [...this.cleared_intents].find((one) => !Object.hasOwn(drafts, one)) ??
+        this.cleared_intents.values().next().value
+      if (drop !== undefined) this.cleared_intents.delete(drop)
+    }
+    assert(this.cleared_intents.size <= follow_drafts_max, 'draft clear intents stay bounded')
+  }
+
+  private draft_landed(patch: FollowDraftPatch): boolean {
+    const entry = this.state?.drafts[follow_draft_key(patch.board, patch.chat)]
+    if (patch.text === '') return entry === undefined || entry.text === ''
+    if (entry === undefined || entry.writer !== patch.writer || entry.text !== patch.text) {
+      return false
+    }
+    return patch.order === undefined || entry.order === patch.order
+  }
+
+  private draft_newer_waiting(key: string): boolean {
+    return (
+      this.drafts.has(key) ||
+      this.failed_drafts.has(key) ||
+      this.queue.some(
+        (item) => item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key,
+      )
+    )
+  }
+
+  private own_drafts_unconfirmed(next: FollowState): void {
+    if (this.state === null) return
+    const writing = this.writing
+    for (const [key, entry] of Object.entries(this.state.drafts)) {
+      if (entry.writer !== this.writer || entry.text === '') continue
+      if (next.drafts[key] !== undefined) continue
+      if (this.cleared_intents.has(key) || this.cleared_drafts.has(key)) continue
+      if (
+        this.draft_newer_waiting(key) ||
+        (writing?.patch.kind === 'draft' &&
+          follow_draft_key(writing.patch.board, writing.patch.chat) === key)
+      ) continue
+      const { board, chat } = draft_key_split(key)
+      this.failed_drafts.set(
+        key,
+        this.draft_rebased(
+          {
+            kind: 'draft',
+            board,
+            ...(chat ? { chat } : {}),
+            text: entry.text,
+            writer: entry.writer,
+            ...(entry.order !== undefined ? { order: entry.order } : {}),
+          },
+          undefined,
+        ),
+      )
+    }
+  }
+
+  private clear_intents_settle(next: FollowState): void {
+    for (const key of [...this.cleared_intents]) {
+      const entry = next.drafts[key]
+      if (entry === undefined || entry.text === '' || entry.writer !== this.writer) {
+        this.cleared_intents.delete(key)
+      }
+    }
+  }
+
   private draft_rebased(patch: FollowDraftPatch, epoch: string | undefined): FollowDraftPatch {
     return {
       kind: 'draft',
@@ -357,6 +430,8 @@ export class FollowHub {
     if (!this.watch) return
     const key = follow_draft_key(board, chat)
     this.cleared_drafts.delete(key)
+    if (text === '') this.draft_cleared(key)
+    else this.cleared_intents.delete(key)
     const pending = this.drafts.get(key)
     if (pending !== undefined) window.clearTimeout(pending.timer)
     this.drafts.delete(key)
@@ -458,6 +533,8 @@ export class FollowHub {
     if (!this.watch) return
     const key = follow_draft_key(board, chat)
     this.cleared_drafts.delete(key)
+    if (text === '') this.draft_cleared(key)
+    else this.cleared_intents.delete(key)
     const writing = this.writing
     if (
       writing?.patch.kind === 'draft' &&
@@ -545,7 +622,7 @@ export class FollowHub {
       const watch = this.watch
       const writing = {
         patch, watch, cleared: false, baseline: 0, replacement: null,
-        generation: this.epoch_generation,
+        generation: this.epoch_generation, reply_epoch: undefined,
       }
       this.writing = writing
       let sent: PostResult = 'lost'
@@ -573,22 +650,29 @@ export class FollowHub {
         }
         continue
       }
-      if (sent === 'sent' || this.watch !== watch) continue
       if (patch.kind === 'draft') {
-        if (sent === 'lost' && !crossed) this.remember_uncertain(patch)
         const key = follow_draft_key(patch.board, patch.chat)
-        const newer =
-          this.drafts.has(key) ||
-          this.queue.some(
-            (item) => item.kind === 'draft' && follow_draft_key(item.board, item.chat) === key,
-          )
-        if (newer) continue
-        this.failed_drafts.set(
-          key,
-          crossed ? this.draft_rebased(patch, this.state?.epoch) : patch,
-        )
+        const quiet = this.draft_landed(patch) || this.draft_newer_waiting(key)
+        const epoch_refused =
+          !crossed && patch.epoch !== undefined && writing.reply_epoch !== patch.epoch
+        const restarted = this.watch !== watch
+        if (sent === 'sent') {
+          if (!quiet && this.watch !== null && (crossed || epoch_refused || restarted)) {
+            this.enqueue(crossed || epoch_refused ? this.draft_rebased(patch, undefined) : patch)
+          }
+          continue
+        }
+        const failed_patch = crossed ? this.draft_rebased(patch, this.state?.epoch) : patch
+        if (restarted) {
+          if (!quiet && this.watch !== null) this.failed_drafts.set(key, failed_patch)
+          continue
+        }
+        if (sent === 'lost' && !crossed) this.remember_uncertain(patch)
+        if (this.draft_newer_waiting(key)) continue
+        this.failed_drafts.set(key, failed_patch)
         continue
       }
+      if (sent === 'sent' || this.watch !== watch) continue
       if (patch.kind === 'place') {
         const newer = this.queue.some((item) => item.kind === 'place')
         if (!newer && !this.remote_shown) this.failed_place = patch
@@ -633,7 +717,12 @@ export class FollowHub {
       if (!response.ok) return 'rejected'
       const data: unknown = await response.json()
       const state = (data as { state?: unknown } | null)?.state
-      if (watch === this.watch && follow_state_valid(state)) this.ingest(state, since_epoch)
+      if (follow_state_valid(state)) {
+        if (patch.kind === 'draft' && this.writing !== null) {
+          this.writing.reply_epoch = state.epoch
+        }
+        if (watch === this.watch) this.ingest(state, since_epoch)
+      }
       return 'sent'
     } catch {
       return 'lost'
@@ -711,17 +800,22 @@ export class FollowHub {
 
   private ingest(next: FollowState, since_epoch: string | undefined): void {
     if (next.epoch !== undefined && this.retired_epochs.has(next.epoch)) return
-    if (this.state?.epoch !== undefined && next.epoch === undefined) return
+    if (this.state?.epoch !== undefined && next.epoch === undefined) {
+      this.own_drafts_unconfirmed(next)
+      return
+    }
     const switching = this.state !== null && this.state.epoch !== next.epoch
     if (switching && this.state!.epoch !== since_epoch) return
     const initial = this.state === null
     if (switching) {
       const fresh_stamp = this.state!.epoch === undefined && this.state!.version === 0
+      if (!fresh_stamp) this.own_drafts_unconfirmed(next)
       this.epoch_advance(this.state!.epoch, next.epoch, !fresh_stamp)
     } else if (this.state && next.version < this.state.version) {
       return
     }
     this.state = next
+    this.clear_intents_settle(next)
     this.clear_landed_drafts(next)
 
     for (const listener of this.reads_listeners) listener(next.reads)

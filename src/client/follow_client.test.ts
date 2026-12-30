@@ -782,3 +782,82 @@ test('a failed draft from a retired epoch cannot overwrite a newer draft', async
     restore()
   }
 })
+
+async function with_hub(
+  read: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+  run: (hub: FollowHub) => Promise<void>,
+) {
+  const hub = new FollowHub()
+  const restore = install(read)
+  try {
+    hub.enable(true)
+    await microtasks_drain()
+    await run(hub)
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+}
+
+test('a cleared draft stays cleared after an epoch recovery and remount', async () => {
+  const other = 'tab_other_0000'
+  const empty = () => snapshot(1, other, 'home')
+  let host: ReturnType<typeof follow_empty> = { ...empty(), epoch: '1'.repeat(16) }
+  const posted: string[] = []
+  const lost_now = Promise.withResolvers<void>()
+  await with_hub(async (_url, init) => {
+    if (init?.method !== 'POST') return Response.json(host)
+    const patch = JSON.parse(String(init.body))
+    posted.push(patch.text)
+    if (patch.text === '') {
+      lost_now.resolve()
+      throw new TypeError('offline')
+    }
+    const applied = follow_apply(host, patch)
+    if (applied.changed) host = applied.state
+    return Response.json({ state: host })
+  }, async (hub) => {
+    hub.push_draft('default', null, 'typed words')
+    await Bun.sleep(260)
+    expect(host.drafts.default?.text).toBe('typed words')
+    host = empty()
+    hub.push_draft('default', null, '', 'typed words')
+    await lost_now.promise
+    hub.enable(false)
+    hub.enable(true)
+    await Bun.sleep(100)
+    expect(host.drafts.default).toBeUndefined()
+    expect(posted.filter((text) => text === 'typed words')).toEqual(['typed words'])
+  })
+})
+
+test('a draft edit in flight across a subscription restart reaches the host', async () => {
+  const other = 'tab_other_0000'
+  let host: ReturnType<typeof follow_empty> = {
+    ...snapshot(1, other, 'home'), epoch: '1'.repeat(16),
+  }
+  const first = Promise.withResolvers<Response>()
+  const posted: { text: string; epoch?: string }[] = []
+  await with_hub(async (_url, init) => {
+    if (init?.method !== 'POST') return Response.json(host)
+    const patch = JSON.parse(String(init.body))
+    posted.push(patch)
+    if (posted.length === 1) return first.promise
+    const applied = follow_apply(host, patch)
+    if (applied.changed) host = applied.state
+    return Response.json({ state: host })
+  }, async (hub) => {
+    hub.push_draft('default', null, 'typed words')
+    for (let turn = 0; turn < 200 && posted.length === 0; turn += 1) await Bun.sleep(2)
+    hub.enable(false)
+    host = { ...snapshot(1, other, 'settings'), epoch: '2'.repeat(16) }
+    hub.enable(true)
+    for (let turn = 0; turn < 200 && hub.latest()?.epoch !== host.epoch; turn += 1) {
+      await Bun.sleep(2)
+    }
+    first.resolve(Response.json({ state: host }))
+    for (let turn = 0; turn < 500 && posted.length < 2; turn += 1) await Bun.sleep(2)
+    expect(posted.length).toBe(2)
+    expect(host.drafts.default?.text).toBe('typed words')
+  })
+})
