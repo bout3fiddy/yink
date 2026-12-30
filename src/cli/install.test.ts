@@ -505,3 +505,12 @@ test('a first install whose agents file cannot be saved reports its cause', asyn
   expect(out.stderr).toContain('agents_config')
   expect(out.stderr).toContain('writable')
 })
+
+test('a malformed agents file names the file and how to repair it', async () => {
+  for (const kept of ['not toml [\n', '[Claude]\nstart = ""\n']) {
+    const out = await with_install_home(kept, () => install_main(['--permissions', 'ask']))
+    expect(out.code).toBe(1)
+    expect(out.stderr).toContain('agents.toml')
+    expect(out.stderr).toMatch(/edit or delete .*agents\.toml/i)
+  }
+})

@@ -142,9 +142,9 @@ export async function install_main(args: string[]): Promise<number> {
 
   const agents = agents_read(file)
 
-  if (!Array.isArray(agents)) return agents_refused(agents.error, mode)
+  if (!Array.isArray(agents)) return agents_refused(agents.error, file, mode)
   if (agents.length === 0) {
-    return agents_refused(`${file} names no agents; delete it and rerun`, mode)
+    return agents_refused(`${file} names no agents; delete it and rerun`, file, mode)
   }
 
   say(`  ✓ ${agents_line(agents, setup === 'existing' ? file : null)}`)
@@ -184,10 +184,19 @@ function agents_first_write(
   }
 }
 
-function agents_refused(why: string, mode: OutputMode): 1 {
-  const message = `agents_config: ${why.replace(/\.?$/, '.')}`
+function agents_refused(why: string, file: string, mode: OutputMode): 1 {
+  const named = why.includes(file) ? why : `${file}: ${why}`
+  const message = `agents_config: ${named.replace(/\.?$/, '.')}`
   outcome_print(
-    failure('agents_config', message, { action: 'fix_usage', command: install_help }, 1),
+    failure(
+      'agents_config',
+      message,
+      {
+        action: 'ask_human',
+        message: `Edit or delete ${file}, then run yink install again.`,
+      },
+      1,
+    ),
     mode,
   )
   return 1
