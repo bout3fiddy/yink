@@ -1034,3 +1034,33 @@ test('a claimed request naming another board is refused on every board route', a
   }
 })
 
+test('an agent claim with an upgrade header cannot mint a pairing code', async () => {
+  const { Devices } = await import('./devices')
+  const { agents_serve } = await import('./http_agents')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const devices = Devices.open(new SimulatedDisk())
+  agents_serve(devices)
+  const setup = await claim_setup_server()
+  const at = `http://127.0.0.1:${setup.serving.port}`
+  try {
+    const refused = await fetch(`${at}/api/pairing?session=${setup.agent_board}`, {
+      headers: {
+        ...setup.claim,
+        'x-board-stage': 'browser-qr',
+        upgrade: 'websocket',
+      },
+    })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toMatchObject({ code: 'unauthorized_agent' })
+    expect(devices.list(null)).toEqual([])
+    const valid = await fetch(`${at}/api/pairing?session=${setup.agent_board}`, {
+      headers: { 'x-board-stage': 'browser-qr' },
+    })
+    expect(valid.status).toBe(200)
+    const pairing = (await valid.json()) as { url: string }
+    expect(new URL(pairing.url).searchParams.get('device')).toMatch(/^[0-9a-f]{32}$/)
+  } finally {
+    setup.serving.stop(true)
+    setup.own.destroy()
+  }
+})

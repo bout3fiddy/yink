@@ -907,7 +907,6 @@ function owner_wide_claim(
   url: URL,
   options: ServerOptions,
 ): Response | null {
-  if (request_writes(request)) return null
   if (!agent_header_claimed(request, options.machine_key)) return null
   if (url.pathname.startsWith(whiteboard_path)) return null
   if (!registry_paths.includes(url.pathname) && url.pathname !== path_pairing) return null
