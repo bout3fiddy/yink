@@ -181,3 +181,65 @@ test('tidying the default board leaves hex folders in a sessions TMPDIR alone', 
   expect(fs.existsSync(path.join(tmp, '.pruned'))).toBe(false)
   expect(fs.existsSync(path.join(tmp, '.clock'))).toBe(false)
 })
+
+test('an idle board sweep keeps a scene when another command recreates the board', async () => {
+  const { spyOn } = await import('bun:test')
+  const { folder_held, text_write } = await import('./context_files')
+  const { outputs_kept_ms, outputs_prune } = await import('./native_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-recreate-')))
+  directories.push(root)
+  const sessions = path.join(root, 'sessions')
+  const idle = 'acc4ecca1f00000c'
+  const idle_native = path.join(sessions, idle, 'native')
+  const busy_native = path.join(sessions, '6a4e7f0b7700000e', 'native')
+  fs.mkdirSync(idle_native, { recursive: true })
+  fs.mkdirSync(busy_native, { recursive: true })
+  const now = Date.now()
+  const old_s = (now - outputs_kept_ms - 60_000) / 1000
+  for (const at of [idle_native, path.dirname(idle_native)]) fs.utimesSync(at, old_s, old_s)
+  const written = path.join(busy_native, `scene-1-${now}.json`)
+  fs.writeFileSync(written, '{}')
+  const fd = fs.openSync(idle_native, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
+  const held = folder_held(fd, idle_native)
+  const name = `scene-2-${now + 1}.json`
+  const concurrent = path.join(idle_native, name)
+  const real_rename = fs.renameSync
+  const real_rmdir = fs.rmdirSync
+  let fired = false
+  const write = () => {
+    text_write(path.join(held, '.use-test'), '')
+    text_write(path.join(held, name), '{"recreated":true}\n')
+  }
+  const rename = spyOn(fs, 'renameSync').mockImplementation(((
+    from: Parameters<typeof fs.renameSync>[0],
+    to: Parameters<typeof fs.renameSync>[1],
+  ) => {
+    if (!fired && String(from).endsWith(`${path.sep}${idle}`)) {
+      fired = true
+      write()
+      const moved = real_rename(from, to)
+      fs.mkdirSync(path.join(sessions, idle))
+      return moved
+    }
+    return real_rename(from, to)
+  }) as typeof fs.renameSync)
+  const rmdir = spyOn(fs, 'rmdirSync').mockImplementation(((
+    ...args: Parameters<typeof fs.rmdirSync>
+  ) => {
+    if (!fired && String(args[0]).endsWith(`${path.sep}native`)) {
+      fired = true
+      write()
+    }
+    return real_rmdir(...args)
+  }) as typeof fs.rmdirSync)
+  try {
+    outputs_prune(written, now, null)
+    expect(fired).toBe(true)
+    expect(fs.existsSync(concurrent)).toBe(true)
+  } finally {
+    rmdir.mockRestore()
+    rename.mockRestore()
+    fs.closeSync(fd)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

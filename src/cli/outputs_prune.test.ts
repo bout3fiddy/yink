@@ -382,3 +382,80 @@ test('native_scene never writes through a temporary or ancestor link', async () 
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('an idle board sweep keeps a scene written while it deletes', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-race-')))
+  const sessions = path.join(root, 'sessions')
+  const idle_board = 'acc4ecca1f00000c'
+  const busy_board = '6a4e7f0b7700000e'
+  const idle_native = path.join(sessions, idle_board, 'native')
+  const busy_native = path.join(sessions, busy_board, 'native')
+  fs.mkdirSync(idle_native, { recursive: true })
+  fs.mkdirSync(busy_native, { recursive: true })
+  const now = Date.now()
+  const old_s = (now - outputs_kept_ms - 60_000) / 1000
+  for (const at of [idle_native, path.dirname(idle_native)]) fs.utimesSync(at, old_s, old_s)
+  const written = path.join(busy_native, `scene-1-${now}.json`)
+  fs.writeFileSync(written, '{}')
+  const real_rm = fs.rmSync
+  let concurrent: string | null = null
+  const spy = spyOn(fs, 'rmSync').mockImplementation(((
+    target: Parameters<typeof fs.rmSync>[0],
+    options: Parameters<typeof fs.rmSync>[1],
+  ) => {
+    if (String(target).endsWith(idle_board)) {
+      const name = `scene-2-${now + 1}.json`
+      fs.mkdirSync(idle_native, { recursive: true })
+      fs.writeFileSync(path.join(idle_native, name), '{"concurrent":true}\n')
+      concurrent = path.join(idle_native, name)
+    }
+    return real_rm(target, options)
+  }) as typeof fs.rmSync)
+  try {
+    outputs_prune(written, now, null)
+    expect(concurrent).not.toBeNull()
+    expect(fs.existsSync(concurrent!)).toBe(true)
+  } finally {
+    spy.mockRestore()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('an idle board sweep keeps a scene written through its held directory', async () => {
+  const { folder_held, text_write } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-held-')))
+  const sessions = path.join(root, 'sessions')
+  const idle = 'acc4ecca1f00000c'
+  const idle_native = path.join(sessions, idle, 'native')
+  const busy_native = path.join(sessions, '6a4e7f0b7700000e', 'native')
+  fs.mkdirSync(idle_native, { recursive: true })
+  fs.mkdirSync(busy_native, { recursive: true })
+  const now = Date.now()
+  const old_s = (now - outputs_kept_ms - 60_000) / 1000
+  for (const at of [idle_native, path.dirname(idle_native)]) fs.utimesSync(at, old_s, old_s)
+  const written = path.join(busy_native, `scene-1-${now}.json`)
+  fs.writeFileSync(written, '{}')
+  const fd = fs.openSync(idle_native, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
+  const held = folder_held(fd, idle_native)
+  const name = `scene-2-${now + 1}.json`
+  let concurrent: string | null = null
+  const real_rmdir = fs.rmdirSync
+  const spy = spyOn(fs, 'rmdirSync').mockImplementation(((
+    ...args: Parameters<typeof fs.rmdirSync>
+  ) => {
+    if (String(args[0]).endsWith(`${path.sep}native`)) {
+      text_write(path.join(held, name), '{"concurrent":true}\n')
+      concurrent = path.join(idle_native, name)
+    }
+    return real_rmdir(...args)
+  }) as typeof fs.rmdirSync)
+  try {
+    outputs_prune(written, now, null)
+    expect(concurrent).not.toBeNull()
+    expect(fs.existsSync(concurrent!)).toBe(true)
+  } finally {
+    spy.mockRestore()
+    fs.closeSync(fd)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

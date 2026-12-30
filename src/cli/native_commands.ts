@@ -356,7 +356,7 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
         if (!fs.lstatSync(board, { throwIfNoEntry: false })?.isDirectory()) continue
 
         if (now - newest_ms(board) > outputs_kept_ms) {
-          fs.rmSync(board, { recursive: true, force: true })
+          board_discard(held_sessions, name, now)
         } else {
           try {
             folder_use([board, 'native'], (held) => prune_held(held, now))
@@ -377,6 +377,72 @@ function session_board_of(directory: string): string | null {
   const sessions = path.dirname(path.dirname(directory))
   const named = /^[0-9a-f]{16}$/u.test(board) && path.basename(sessions) === 'sessions'
   return path.basename(directory) === 'native' && named ? board : null
+}
+
+function board_idle(board: string, now_ms: number): boolean {
+  if (!fs.lstatSync(board, { throwIfNoEntry: false })?.isDirectory()) return false
+  return now_ms - newest_ms(board) > outputs_kept_ms
+}
+
+function board_discard(held_sessions: string, name: string, now_ms: number): void {
+  assert(/^[0-9a-f]{16}$/u.test(name), 'a board folder is named by its id')
+  const board = path.join(held_sessions, name)
+  if (!board_idle(board, now_ms)) return
+  const lock = board_lock(held_sessions, name, now_ms)
+  if (lock === null) return
+  try {
+    if (board_idle(board, now_ms)) discard_child(board, now_ms)
+  } finally {
+    try {
+      fs.rmSync(lock, { recursive: true, force: true })
+    } catch {
+    }
+  }
+}
+
+function board_lock(held_sessions: string, name: string, now_ms: number): string | null {
+  const lock = path.join(held_sessions, `.pruning-${name}`)
+  try {
+    fs.mkdirSync(lock, { mode: 0o700 })
+    return lock
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
+  }
+  const info = fs.lstatSync(lock, { throwIfNoEntry: false })
+  if (info === undefined || now_ms - info.mtimeMs <= 3_600_000) return null
+  try {
+    fs.rmSync(lock, { recursive: true, force: true })
+    fs.mkdirSync(lock, { mode: 0o700 })
+    return lock
+  } catch {
+    return null
+  }
+}
+
+function discard_directory(directory: string, now_ms: number): void {
+  for (const name of names_read(directory)) {
+    if (name === '.' || name === '..' || name.includes(path.sep)) continue
+    const at = path.join(directory, name)
+    const info = fs.lstatSync(at, { throwIfNoEntry: false })
+    if (info === undefined) continue
+    if (info.isDirectory()) discard_child(at, now_ms)
+    else if (now_ms - info.mtimeMs > outputs_kept_ms) {
+      try {
+        fs.unlinkSync(at)
+      } catch {
+      }
+    }
+  }
+}
+
+function discard_child(at: string, now_ms: number): void {
+  try {
+    folder_use([at], (held) => {
+      discard_directory(held, now_ms)
+      fs.rmdirSync(at)
+    })
+  } catch {
+  }
 }
 
 function native_prune(directory: string, now_ms: number, written?: string): boolean {
