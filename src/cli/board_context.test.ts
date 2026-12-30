@@ -472,3 +472,34 @@ test('a page note keeps an emoji whole when agent output is cut', async () => {
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('pointer working copies left by a dead host are swept on the next open', async () => {
+  const home = temporary()
+  const id = 'acc4ecca1f00000c'
+  const other = 'aacb8acda6000014'
+  const { createHash } = await import('node:crypto')
+  const key = createHash('sha256').update(id).digest('hex')
+  const other_key = createHash('sha256').update(other).digest('hex')
+  const folder = path.join(home, '.board-folders')
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+  const live = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'])
+  const orphans = [
+    path.join(folder, `${key}.${dead}.tmp`),
+    path.join(folder, `${other_key}.${dead}.tmp`),
+  ]
+  const active = path.join(folder, `${key}.${live.pid}.tmp`)
+  try {
+    for (const file of [...orphans, active]) {
+      fs.writeFileSync(file, '1:2\nMechanics\n', { mode: 0o600 })
+    }
+    folder_ensure(home, id, 'Mechanics')
+    for (const file of orphans) expect(fs.existsSync(file)).toBe(false)
+    expect(fs.existsSync(active)).toBe(true)
+    expect(fs.existsSync(path.join(folder, key))).toBe(true)
+  } finally {
+    live.kill()
+    await live.exited
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

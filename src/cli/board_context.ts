@@ -183,9 +183,10 @@ function pointer_read(home: string, session: string): FolderPointer | null {
 function pointer_write(home: string, session: string, name: string, identity: string): void {
   try {
     fs.mkdirSync(pointer_folder(home), { recursive: true, mode: 0o700 })
-    folder_use([pointer_folder(home)], (held) =>
-      text_write(path.join(held, pointer_key(session)), `${identity}\n${name}\n`),
-    )
+    folder_use([pointer_folder(home)], (held) => {
+      temps_swept(held, () => true)
+      text_write(path.join(held, pointer_key(session)), `${identity}\n${name}\n`)
+    })
   } catch {}
 }
 
