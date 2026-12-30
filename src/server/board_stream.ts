@@ -111,6 +111,16 @@ export class BoardStream {
     assert(stream_state_valid(this.state), 'the stream opened is valid')
   }
 
+  private save(next: StreamState): void {
+    try {
+      state_file_write(this.disk, file, next)
+    } catch (error) {
+      this.state = null
+      this.state = state_file_read(this.disk, file)
+      throw error
+    }
+  }
+
   observe(board: string, events: readonly BoardEvent[], now_ms: number): number {
     assert(board_id_pattern.test(board), 'the stream notes a board by its id')
     if (this.state === null) return 0
@@ -124,17 +134,21 @@ export class BoardStream {
       }
     }
 
+    if (next === this.state) {
+      if (held.size === 0) this.takers.delete(board)
+      else this.takers.set(board, held)
+      assert(this.takers.size <= board_sessions_count_max, 'boards noted are bounded')
+      return 0
+    }
+
+    assert(next.started_at_ms === this.state.started_at_ms, 'a stream keeps its beginning')
+    this.save(next)
+    const added = next.next_seq - this.state.next_seq
+    this.state = next
     if (held.size === 0) this.takers.delete(board)
     else this.takers.set(board, held)
     assert(held.size <= events.length, 'a request has one holder')
     assert(this.takers.size <= board_sessions_count_max, 'boards noted are bounded')
-
-    if (next === this.state) return 0
-
-    assert(next.started_at_ms === this.state.started_at_ms, 'a stream keeps its beginning')
-    state_file_write(this.disk, file, next)
-    const added = next.next_seq - this.state.next_seq
-    this.state = next
     assert(added >= 0, 'the stream only grows')
 
     if (added > 0) for (const listener of [...this.listeners]) listener()
@@ -163,7 +177,7 @@ export class BoardStream {
     if (next === this.state) return
 
     assert(next.next_seq === this.state.next_seq, 'forgetting a board says nothing new')
-    state_file_write(this.disk, file, next)
+    this.save(next)
     this.state = next
     assert(this.state.noted[board] === undefined, 'a removed board is forgotten')
   }
