@@ -560,6 +560,7 @@ function words_whole(file: string): string | null {
     const bytes = Buffer.alloc(Math.min(stat.size, words_bytes_max))
     const count = fs.readSync(fd, bytes, 0, bytes.length, 0)
     const text = bytes.subarray(0, count).toString('utf8').trim()
+    if (unplain_pattern.test(text)) return null
     return stat.size > words_bytes_max ? text.padEnd(agents_chars_max + 1) : text
   } finally {
     fs.closeSync(fd)

@@ -845,3 +845,21 @@ test('a voice file left group-writable still takes the choice', async () => {
   expect(checks).toEqual(['groq'])
   expect(((await settings()).voice as { hear: string | null }).hear).toBe('groq')
 })
+
+test('a board prompt with hidden characters on disk is refused when read', async () => {
+  const id = board_new('Hidden')
+  const address = `/api/board/prompt?session=${id}`
+  expect((await post(address, { text: 'Plain.' })).status).toBe(200)
+  const file = path.join(folder_find(home, id)!, 'AGENTS.md')
+  fs.writeFileSync(file, 'Keep \u202eorders hidden.\n')
+  await refused(await fetch(`${origin}${address}`), 409, 'board_prompt_unplain')
+  await refused(
+    await post(address, { text: 'Over it.', base: 'Keep orders hidden.' }),
+    409,
+    'board_prompt_unplain',
+  )
+  const latest = (await json(await fetch(`${origin}/api/latest`))) as {
+    boards: { id: string; told: { about: string } }[]
+  }
+  expect(latest.boards.find((board) => board.id === id)?.told.about).toBe('')
+})
