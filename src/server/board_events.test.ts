@@ -794,3 +794,74 @@ test('a carried chat keeps the agent whose journal name was exact', async () => 
   expect(reordered.map((one) => one.claim?.label)).toEqual(['Member', 'Alice'])
   expect(chats_heard(reordered, [cedar])(cedar).chat).toBe('m-0000000000000002-2')
 })
+
+test('a terminal acknowledgement without a turn closes the active turn', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { BoardEvents } = await import('./board_events')
+  const { ask_kept } = await import('../shared/board_asks')
+  const { carried_message, turn_fits } = await import('../shared/whiteboard')
+  const events = BoardEvents.open(new SimulatedDisk())
+  const event_id = (n: number) => n.toString(16).padStart(36, '0')
+  const active = { id: event_id(1), part: 'active' } as const
+  for (const n of [1, 2, 3, 4]) {
+    const queued = events.queue('sketch_notify', 'a'.repeat(16), 100 + n, event_id(n), {
+      request_id: request_id(n), text: `Task ${n}`, include_sketch: false,
+    })
+    if (typeof queued === 'string') throw new Error(queued)
+  }
+  events.poll()
+  for (const n of [1, 2, 3, 4]) {
+    expect(events.ack(event_id(n), 'received')).toMatchObject({ state: 'received' })
+    const taken = { revision: 0, now_ms: 200 + n, turn: active }
+    expect(events.ack(event_id(n), 'working', undefined, taken))
+      .toMatchObject({ state: 'working', turn: active })
+  }
+  const ended = (n: number) => ({ revision: 0, now_ms: 300 + n })
+  expect(events.ack(event_id(1), 'updated', carried_message, ended(1)))
+    .toMatchObject({ state: 'updated', turn: { id: event_id(1), part: 'carried' } })
+  expect(events.ack(event_id(2), 'updated', 'Done.', ended(2)))
+    .toMatchObject({ state: 'updated', turn: { id: event_id(1), part: 'answer' } })
+  expect(events.ack(event_id(3), 'failed', 'It stopped while working.', ended(3)))
+    .toMatchObject({ state: 'failed', turn: { id: event_id(1), part: 'stopped' } })
+  expect(events.ack(event_id(4), 'updated', 'Second answer.', ended(4)))
+    .toMatchObject({ state: 'updated', turn: { id: event_id(1), part: 'carried' } })
+  const carried = events.chat().events.find((one) => one.id === event_id(1))!
+  expect(turn_fits(carried.turn!, carried.state)).toBe(true)
+  expect(ask_kept(carried).closed).toBe(true)
+})
+
+test('a journal saved with a terminal active turn opens with the turn closed', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { envelope_encode } = await import('./storage')
+  const { BoardEvents } = await import('./board_events')
+  const { ask_kept } = await import('../shared/board_asks')
+  const { carried_message, turn_fits } = await import('../shared/whiteboard')
+  const turn = { id: '00000000-0000-4000-8000-000000000001', part: 'active' }
+  const saved = (n: number, extra: Record<string, unknown>) => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    kind: 'sketch_notify',
+    sketch_hash: 'a'.repeat(16),
+    created_at_ms: n,
+    state: 'updated',
+    request_id: `00000000-0000-7000-8000-00000000000${n}`,
+    text: `Task ${n}`,
+    turn,
+    ...extra,
+  })
+  const items = [
+    saved(1, { message: carried_message }),
+    saved(2, { message: 'Done.' }),
+    saved(3, { message: 'Second answer.' }),
+    saved(4, { state: 'failed', message: 'It stopped while working.' }),
+  ]
+  const payload = new TextEncoder().encode(JSON.stringify({
+    events: items, retired_through_ms: -1,
+  }))
+  const disk = new SimulatedDisk()
+  disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+  const events = BoardEvents.open(disk).chat().events
+  expect(events.map((one) => one.turn!.part))
+    .toEqual(['carried', 'answer', 'carried', 'stopped'])
+  expect(events.every((one) => turn_fits(one.turn!, one.state))).toBe(true)
+  expect(ask_kept(events[0]!).closed).toBe(true)
+})

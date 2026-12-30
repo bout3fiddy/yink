@@ -37,6 +37,7 @@ import {
   work_said_valid,
   answer_after_said,
   type WorkStep,
+  carried_message,
   retired_message,
   stopped_message,
   workflow_mark_valid,
@@ -248,6 +249,27 @@ function state_moves(from: EventState, to: EventState): boolean {
   if (from === 'queued' && to !== 'received') return false
 
   return !(from === 'working' && !terminal(to) && to !== 'working')
+}
+
+function turn_closed(
+  prior: BoardEvent,
+  state: EventState,
+  message: string | undefined,
+  events: readonly BoardEvent[],
+): Turn | undefined {
+  const open = prior.turn
+  if (!terminal(state) || terminal(prior.state) || open?.part !== 'active') return undefined
+
+  const answer_held = events.some(
+    (event) => event.turn?.id === open.id && event.turn.part === 'answer',
+  )
+  const part: Turn['part'] = state === 'failed'
+    ? 'stopped'
+    : message === carried_message || answer_held ? 'carried' : 'answer'
+  const closed = { id: open.id, part }
+  assert(turn_fits(closed, state), 'a closed turn fits the state that ends it')
+  assert(turn_valid(closed), 'a closed turn keeps its request and part')
+  return closed
 }
 
 type Ending =
@@ -1132,7 +1154,7 @@ export class BoardEvents {
     if (!prior || lane(prior) !== (member ?? 'initial')) return 'missing'
 
     const text = message === undefined ? undefined : request_text_clean(message)
-    const turn = answered?.turn
+    const turn = answered?.turn ?? turn_closed(prior, state, message, this.events)
     if (turn && !this.turn_allowed(prior, state, turn, answered?.rebind)) return 'transition'
     const joined = turn !== undefined && !terminal(prior.state) && prior.turn?.id !== turn.id
     const restated = !terminal(state) && message !== undefined && message !== prior.message
@@ -2144,6 +2166,25 @@ function message_stored_clean(value: unknown, clean: MemberClean): unknown {
   return rest
 }
 
+function turns_repaired(events: readonly BoardEvent[]): BoardEvent[] {
+  const answered = new Set<string>()
+  for (const event of events) {
+    if (event.turn?.part === 'answer') answered.add(event.turn.id)
+  }
+  const repaired = events.map((event) => {
+    const open = event.turn
+    if (!open || open.part !== 'active' || !terminal(event.state)) return event
+    const part: Turn['part'] = event.state === 'failed'
+      ? 'stopped'
+      : event.message === carried_message || answered.has(open.id) ? 'carried' : 'answer'
+    if (part === 'answer') answered.add(open.id)
+    return { ...event, turn: { id: open.id, part } }
+  })
+  assert(repaired.length === events.length, 'turn repair keeps every request')
+  assert(repaired.every(event_valid), 'repaired turns fit their requests')
+  return repaired
+}
+
 function events_read(items: unknown, legacy: boolean, clean: MemberClean): BoardEvent[] {
   if (!Array.isArray(items) || items.length > events_count_max) {
     throw new StorageError('Event journal is malformed.')
@@ -2160,7 +2201,10 @@ function events_read(items: unknown, legacy: boolean, clean: MemberClean): Board
     throw new StorageError('Legacy journal contains protocol 2 fields.')
   }
 
-  const events = legacy ? stored.map((e) => ({ ...e, request_id: legacy_request_id(e) })) : stored
+  const repaired = turns_repaired(stored)
+  const events = legacy
+    ? repaired.map((e) => ({ ...e, request_id: legacy_request_id(e) }))
+    : repaired
   const drafts = events.flatMap((e) => e.approval ? [e.approval.draft] : [])
   if (new Set(drafts).size !== drafts.length) throw new StorageError('Duplicate guest approval.')
 
