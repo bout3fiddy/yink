@@ -213,13 +213,12 @@ export async function handshake_ensure(directory: string, names: Names): Promise
     const found = name_state(read.text.trim(), handshake_pattern, handshake_former_pattern)
     if (found.kind === 'migrated') {
       private_write(file, `${found.name}\n`)
-      return found.name
-    }
-    if (found.kind === 'current') cached = found.name
+      cached = found.name
+    } else if (found.kind === 'current') cached = found.name
   }
 
   const identity = identity_read(directory)
-  if (identity === null || 'refused' in identity) return cached
+  if (identity === null || 'refused' in identity) return null
 
   let handshake: string
   try {

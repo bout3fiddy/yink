@@ -1,5 +1,7 @@
 import { assert } from '../shared/assert'
+import { private_folder_ensure } from '../runtime/feed_fs'
 import { identity_read, identity_write, type Identity, type Names } from '../server/own_name'
+import { folder_use } from './context_files'
 import { machine_word } from './machine_word'
 
 export type HttpsSetup = {
@@ -43,6 +45,8 @@ export async function https_setup(setup: HttpsSetup): Promise<HttpsOutcome> {
 
 async function identity_ensure(setup: HttpsSetup): Promise<Identity | null> {
   try {
+    private_folder_ensure(setup.directory)
+    folder_use([setup.directory], () => {})
     const kept = identity_read(setup.directory)
 
     if (kept !== null && 'refused' in kept) {

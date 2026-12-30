@@ -105,3 +105,32 @@ test('an older identity that cannot be rewritten keeps install going', async () 
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a stopped first install keeps its identity before the data folder exists', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-install-missing-'))
+  const directory = path.join(root, 'data')
+  let claims = 0
+  const lines: string[] = []
+  try {
+    const outcome = await https_setup({
+      directory,
+      names: {
+        claim: async () => {
+          claims += 1
+          return claimed
+        },
+        handshake: async () => `${'b'.repeat(26)}.yink.app`,
+      },
+      port: null,
+      handshake: async () => null,
+      wait: async () => {},
+      say: (line) => void lines.push(line),
+    })
+    expect(outcome).toBe('not_running')
+    expect(identity_read(directory)).toEqual(claimed)
+    expect(claims).toBe(1)
+    expect(lines.at(-1)).toContain('ready to connect once the board runs')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

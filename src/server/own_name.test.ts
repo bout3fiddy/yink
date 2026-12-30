@@ -271,3 +271,45 @@ test('a stale cached handshake address is replaced from the names service', asyn
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a former-zone cached door is replaced from the names service', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-old-door-'))
+  const identity = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  const correct = `${'b'.repeat(26)}.yink.app`
+  const names = { claim: async () => identity, handshake: async () => correct }
+  try {
+    identity_write(dir, identity)
+    const stale = `${'c'.repeat(26)}.tldraw-sync.com`
+    fs.writeFileSync(path.join(dir, handshake_file), `${stale}\n`, { mode: 0o600 })
+    expect(await handshake_ensure(dir, names)).toBe(correct)
+    expect(fs.readFileSync(path.join(dir, handshake_file), 'utf8')).toBe(`${correct}\n`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a transient identity read failure skips a stale cached door', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-read-stale-'))
+  const identity = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  const correct = `${'b'.repeat(26)}.yink.app`
+  const stale = `${'c'.repeat(26)}.yink.app`
+  const names = { claim: async () => identity, handshake: async () => correct }
+  const real = fs.readSync
+  let reads = 0
+  try {
+    identity_write(dir, identity)
+    fs.writeFileSync(path.join(dir, handshake_file), `${stale}\n`, { mode: 0o600 })
+    fs.readSync = ((...args: Parameters<typeof real>) => {
+      reads += 1
+      if (reads === 2) {
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+      return real(...args)
+    }) as typeof fs.readSync
+    expect(await handshake_ensure(dir, names)).toBeNull()
+    expect(await handshake_ensure(dir, names)).toBe(correct)
+  } finally {
+    fs.readSync = real
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
