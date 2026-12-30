@@ -46,6 +46,7 @@ import {
   owner_pattern,
   request_id_pattern,
   request_size_bytes_max,
+  reply_size_bytes_max,
   reply_text_valid,
   request_page_valid,
   request_text_valid,
@@ -107,7 +108,7 @@ import {
   take_page_route,
 } from './http_takes'
 
-const ack_body_bytes_max = 64 * 1024
+const ack_body_bytes_max = 4 * reply_size_bytes_max + request_size_bytes_max + 1024
 
 export function event_public(event: BoardEvent) {
   const { id, kind, request_id, sketch_hash, created_at_ms, state, text, include_sketch } = event

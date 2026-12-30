@@ -776,12 +776,11 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
 
   if (untellable !== null) return usage(command, untellable)
 
-  const body = ack
-    ? JSON.stringify({ event: options.event, state: options.state, message, draft, heard, said })
-    : null
-  const answer = await ack_delivery(port, route, body, binding_headers(binding))
+  if (ack) {
+    return await ack_send(port, route, binding, options, { message, draft, heard, said })
+  }
 
-  if (ack) return acknowledged(answer, options, binding)
+  const answer = await ack_delivery(port, route, null, binding_headers(binding))
 
   if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
 
@@ -792,6 +791,81 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   if (!data) return invalid_reply()
 
   return success('polled', JSON.stringify(data), binding.session, data)
+}
+
+type AckWords = {
+  message?: string
+  draft?: string
+  heard?: string
+  said?: string
+}
+
+const ack_part_bytes_max = 64 * 1024
+
+const ack_body = (event: string | undefined, state: string | undefined, words: AckWords) =>
+  JSON.stringify({ event, state, ...words })
+
+function ack_split(
+  event: string | undefined,
+  state: string | undefined,
+  words: AckWords,
+): string[] {
+  const fields: Array<readonly [keyof AckWords, string | undefined]> = [
+    ['heard', words.heard],
+    ['message', words.message],
+    ['draft', words.draft],
+    ['said', words.said],
+  ]
+  const bodies: string[] = []
+  let current: AckWords = {}
+  for (const [name, value] of fields) {
+    if (value === undefined) continue
+    const next: AckWords = { ...current, [name]: value }
+    if (Object.keys(current).length > 0 &&
+      Buffer.byteLength(ack_body(event, state, next)) > ack_part_bytes_max) {
+      bodies.push(ack_body(event, state, current))
+      current = { [name]: value }
+    } else {
+      current = next
+    }
+  }
+  if (Object.keys(current).length > 0) bodies.push(ack_body(event, state, current))
+  return bodies
+}
+
+async function ack_send(
+  port: number,
+  route: string,
+  binding: Binding,
+  options: Options,
+  words: AckWords,
+): Promise<Outcome> {
+  const headers = binding_headers(binding)
+  const answer = await ack_delivery(
+    port,
+    route,
+    ack_body(options.event, options.state, words),
+    headers,
+  )
+
+  if (answer.kind !== 'answer' || answer.status !== 413) {
+    return acknowledged(answer, options, binding)
+  }
+
+  const parts = ack_split(options.event, options.state, words)
+
+  if (parts.length < 2) return acknowledged(answer, options, binding)
+
+  let last: ApiAnswer = answer
+
+  for (const part of parts) {
+    last = await ack_delivery(port, route, part, headers)
+    if (last.kind !== 'answer' || last.status !== 200) {
+      return acknowledged(last, options, binding)
+    }
+  }
+
+  return acknowledged(last, options, binding)
 }
 
 function acknowledged(answer: ApiAnswer, options: Options, binding: Binding): Outcome {

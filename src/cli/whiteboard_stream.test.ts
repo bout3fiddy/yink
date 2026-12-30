@@ -389,3 +389,52 @@ test('a streamed answer is saved once storage recovers during its received step'
     server.stop(true)
   }
 })
+
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { VirtualTime } from '../simulation/virtual_time'
+import { BoardRegistry } from '../server/board_registry'
+import { whiteboard_route } from '../server/http_whiteboard'
+import { whiteboard_protocol } from '../shared/whiteboard'
+
+test('a working ack with full valid draft and said text is accepted', async () => {
+  const key = '2'.repeat(64)
+  const event_id = '00000000-0000-7000-8000-000000000001'
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw Error(linked.kind)
+    const session = linked.session.id
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw Error(lookup.kind)
+    const queued = lookup.board.events.queue('sketch_notify', 'a'.repeat(16), 1, event_id, {
+      request_id: event_id, text: 'Answer this.',
+    })
+    if (typeof queued === 'string') throw Error(queued)
+    lookup.board.events.poll()
+    const token = registry.credential(key, session, 'owner')
+    const ack = (state: string, data: Record<string, unknown> = {}) => {
+      const body = JSON.stringify({ event: event_id, state, ...data })
+      const request = new Request(
+        `http://mac.local/api/whiteboard/ack?protocol=${whiteboard_protocol}&session=${session}`,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            authorization: `Bearer ${token}`,
+            'x-board-owner': 'owner',
+            'content-type': 'application/json',
+            'content-length': String(Buffer.byteLength(body)),
+          },
+        },
+      )
+      return whiteboard_route(request, registry, session, key, true)
+    }
+    expect((await ack('received')).status).toBe(200)
+    const statement = '"'.repeat(reply_size_bytes_max)
+    const response = await ack('working', { draft: statement, said: statement })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ session, event: event_id, state: 'working' })
+  } finally {
+    registry.close()
+  }
+})
