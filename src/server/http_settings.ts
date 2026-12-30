@@ -443,6 +443,10 @@ async function board_prompt_route(
 
   if (refusal !== null) return refusal
 
+  if (base !== undefined && typeof base !== 'string') {
+    return json_error(400, 'invalid_base', 'Send base as the words you read, or leave it out.')
+  }
+
   return board_prompt_keep(home, id, session.name, text as string, base)
 }
 

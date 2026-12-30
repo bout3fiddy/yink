@@ -672,3 +672,16 @@ test('a prompt is not written through a linked config folder', async () => {
   expect(response.status).toBe(503)
   expect(fatal).toHaveLength(0)
 })
+
+test('a board prompt write with a non-text base is refused and changes nothing', async () => {
+  const id = board_new('Guarded')
+  const address = `/api/board/prompt?session=${id}`
+  expect((await post(address, { text: 'Original words.' })).status).toBe(200)
+  const file = path.join(folder_find(home, id)!, 'AGENTS.md')
+  for (const base of [123, null, { text: 'Original words.' }, ['Original words.']]) {
+    await refused(await post(address, { text: 'Overwritten.', base }), 400, 'invalid_base')
+  }
+  expect(fs.readFileSync(file, 'utf8')).toBe('Original words.')
+  expect((await post(address, { text: 'Second words.', base: 'Original words.' })).status).toBe(200)
+  expect(fs.readFileSync(file, 'utf8')).toBe('Second words.')
+})
