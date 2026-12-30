@@ -395,3 +395,32 @@ test('a code link swapped while the board folder opens does not stop it', () => 
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a folder pointer is neither read nor written through a link in the board home', async () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const boards = path.join(home, 'boards')
+    const old = path.join(boards, `Old (${id})`)
+    const chosen = path.join(boards, `Chosen (${id})`)
+    fs.mkdirSync(old, { recursive: true, mode: 0o700 })
+    fs.mkdirSync(chosen, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(old, 'AGENTS.md'), '# Old\n\nAbout: Older words.\n')
+    const { createHash } = await import('node:crypto')
+    const key = createHash('sha256').update(id).digest('hex')
+    const stat = fs.lstatSync(chosen)
+    fs.writeFileSync(path.join(outside, key), `${stat.dev}:${stat.ino}\nChosen (${id})\n`)
+    fs.symlinkSync(outside, path.join(home, '.board-folders'))
+    const found = folder_find(home, id)
+    expect(found === null ? null : path.basename(found)).toBe(`Old (${id})`)
+    folder_ensure(home, id, 'Old')
+    expect(fs.readFileSync(path.join(outside, key), 'utf8')).toBe(
+      `${stat.dev}:${stat.ino}\nChosen (${id})\n`,
+    )
+    expect(fs.readdirSync(outside)).toEqual([key])
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

@@ -155,13 +155,23 @@ function folder_identity(folder: string): string | null {
 
 type FolderPointer = { identity: string; name: string }
 
-function pointer_file(home: string, session: string): string {
-  const key = createHash('sha256').update(session).digest('hex')
-  return path.join(home, '.board-folders', key)
+function pointer_folder(home: string): string {
+  return path.join(home, '.board-folders')
+}
+
+function pointer_key(session: string): string {
+  return createHash('sha256').update(session).digest('hex')
 }
 
 function pointer_read(home: string, session: string): FolderPointer | null {
-  const text = text_read(pointer_file(home, session), 1024)
+  let text: string | null = null
+  try {
+    text = folder_use([pointer_folder(home)], (held) =>
+      text_read(path.join(held, pointer_key(session)), 1024),
+    )
+  } catch {
+    return null
+  }
   if (text === null) return null
   const [identity, name] = text.split('\n')
   if (identity === undefined || name === undefined) return null
@@ -171,9 +181,20 @@ function pointer_read(home: string, session: string): FolderPointer | null {
 }
 
 function pointer_write(home: string, session: string, name: string, identity: string): void {
-  const file = pointer_file(home, session)
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  text_write(file, `${identity}\n${name}\n`)
+  try {
+    fs.mkdirSync(pointer_folder(home), { recursive: true, mode: 0o700 })
+    folder_use([pointer_folder(home)], (held) =>
+      text_write(path.join(held, pointer_key(session)), `${identity}\n${name}\n`),
+    )
+  } catch {}
+}
+
+function pointer_remove(home: string, session: string): void {
+  try {
+    folder_use([pointer_folder(home)], (held) => {
+      fs.rmSync(path.join(held, pointer_key(session)), { force: true })
+    })
+  } catch {}
 }
 
 export type BoardFolder = { folder: string; created: boolean }
@@ -309,7 +330,7 @@ export function folder_remove(home: string, session: string): boolean {
   }
 
   if (!removed) return false
-  fs.rmSync(pointer_file(home, session), { force: true })
+  pointer_remove(home, session)
   return true
 }
 
