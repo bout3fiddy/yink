@@ -174,3 +174,64 @@ test('a stroke kept only in memory returns after a visit that never syncs', asyn
       else Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('the latest unanswered edit to each record survives tab order', async () => {
+  const hold = await import('./page_hold')
+  type Pending = import('./page_hold').Pending
+  const values = new Map<string, string>()
+  const store = () => ({
+    get length() { return values.size },
+    key: (at: number) => [...values.keys()][at] ?? null,
+    getItem: (at: string) => values.get(at) ?? null,
+    setItem: (at: string, value: string) => void values.set(at, value),
+    removeItem: (at: string) => void values.delete(at),
+  })
+  const board = '0123456789abcdef', name = `strokes.${board}`
+  const shape = (x: number) => ({ id: 'shape:one', typeName: 'shape', x })
+  const moves = (x: number): Pending => ({
+    added: [], updated: [[shape(x - 1), shape(x)]], removed: [], store: 's'.repeat(21),
+  })
+  const client = {
+    speculativeChanges: {} as { added?: unknown; updated?: unknown; removed?: unknown },
+    pendingPushRequests: [] as unknown[], pushStoreId: 's'.repeat(21),
+  }
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'tlsync')
+  Object.defineProperty(globalThis, 'tlsync', { configurable: true, writable: true, value: client })
+  const x = () => (client.speculativeChanges.updated as Record<string, Pending['updated'][number]>)
+    ['shape:one']?.[1].x
+  const ids = (part: 'added' | 'removed') =>
+    Object.keys(client.speculativeChanges[part] as Record<string, unknown>)
+  const apply = () => expect(hold.strokes_restore(hold.strokes_take(board, store)!)).toBe(true)
+  let release = () => {}
+  try {
+    hold.strokes_write(name, moves(1), store)
+    hold.strokes_write(name, moves(2), store)
+    apply()
+    expect(x()).toBe(2)
+    hold.strokes_write(name, moves(3), store, 'tabA')
+    hold.strokes_write(name, moves(4), store, 'tabB')
+    apply()
+    expect(x()).toBe(4)
+    hold.strokes_dismiss(
+      name,
+      hold.pending_from_json(JSON.parse(values.get('yink.kept.' + name)!)),
+      store,
+    )
+    expect(hold.strokes_take(board, store)).toBeNull()
+    hold.strokes_write(name, { ...moves(0), updated: [], removed: [shape(0)] }, store, 'gone')
+    hold.strokes_write(name, { ...moves(0), updated: [], added: [shape(0)] }, store, 'back')
+    apply()
+    expect([ids('added'), ids('removed')]).toEqual([['shape:one'], []])
+    client.speculativeChanges = { added: { 'shape:one': shape(1) } }
+    release = hold.strokes_hold(board, undefined, (p, o) => hold.strokes_write(name, p, store, o))
+    release()
+    hold.strokes_write(name, { ...moves(0), updated: [], removed: [shape(0)] }, store, 'next')
+    apply()
+    expect([ids('added'), ids('removed')]).toEqual([[], ['shape:one']])
+  } finally {
+    release()
+    hold.strokes_dropped(board)
+    if (prior) Object.defineProperty(globalThis, 'tlsync', prior)
+    else Reflect.deleteProperty(globalThis, 'tlsync')
+  }
+})

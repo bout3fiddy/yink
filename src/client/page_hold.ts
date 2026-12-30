@@ -19,18 +19,55 @@ type Pair = [RecordLike, RecordLike]
 export type PendingPush = { clock: number; diff: Record<string, unknown> }
 export type Pending = {
   added: RecordLike[]; updated: Pair[]; removed: RecordLike[]
-  store?: string; pushes?: PendingPush[]
+  store?: string; pushes?: PendingPush[]; times?: Record<string, number>
 }
+type Kind = 'added' | 'updated' | 'removed'
+type Version = { at: number; order: number }
+type Edit = Version & { kind: Kind; value: RecordLike | Pair }
+let edit_clock = 0
+const edit_time = (): number => {
+  edit_clock = Math.max(Date.now(), edit_clock + 1)
+  return edit_clock
+}
+const record_time = (row: Pending, id: string, fallback: number): number =>
+  row.times?.[id] ?? fallback
 function pending_union(rows: readonly Pending[]): Pending {
-  const removed = rows.flatMap((row) => row.removed)
-  const gone = new Set(removed.map((row) => row.id))
-  const added = [...new Map(rows.flatMap((row) => row.added)
-    .filter((row) => !gone.has(row.id)).map((row) => [row.id, row])).values()]
-  const updated = rows.flatMap((row) => row.updated).filter((pair) => !gone.has(pair[1].id))
-  const receipt = rows.find((row) => (row.pushes?.length ?? 0) > 0) ??
-    rows.find((row) => row.store !== undefined)
+  const latest = new Map<string, Edit>()
+  const additions = new Map<string, Edit & { value: RecordLike }>()
+  let order = 0
+  const visit = (id: string, kind: Kind, value: RecordLike | Pair, at: number) => {
+    const edit = { at, order: order++, kind, value }
+    const old = latest.get(id)
+    if (old === undefined || at > old.at || (at === old.at && edit.order > old.order)) {
+      latest.set(id, edit)
+      if (kind === 'added') additions.set(id, edit as Edit & { value: RecordLike })
+      if (kind === 'removed') additions.delete(id)
+    }
+  }
+  rows.forEach((row, index) => {
+    for (const value of row.added)
+      visit(value.id, 'added', value, record_time(row, value.id, index))
+    for (const value of row.updated)
+      visit(value[1].id, 'updated', value, record_time(row, value[1].id, index))
+    for (const value of row.removed)
+      visit(value.id, 'removed', value, record_time(row, value.id, index))
+  })
+  const added: RecordLike[] = [], updated: Pair[] = [], removed: RecordLike[] = []
+  const times: Record<string, number> = {}
+  for (const [id, edit] of latest) {
+    times[id] = edit.at
+    if (edit.kind === 'removed') { removed.push(edit.value as RecordLike); continue }
+    const addition = additions.get(id)
+    if (addition !== undefined) added.push(addition.value)
+    if (edit.kind === 'updated') updated.push(edit.value as Pair)
+  }
+  let receipt: Pending | undefined
+  for (const row of [...rows].reverse()) {
+    if ((row.pushes?.length ?? 0) > 0) { receipt = row; break }
+    if (receipt === undefined && row.store !== undefined) receipt = row
+  }
   return {
-    added, updated, removed,
+    added, updated, removed, ...(latest.size === 0 ? {} : { times }),
     ...(receipt?.store === undefined ? {} : { store: receipt.store }),
     ...(receipt?.pushes === undefined ? {} : { pushes: receipt.pushes }),
   }
@@ -43,7 +80,8 @@ type Client = {
   pushStoreId?: string
   isConnectedToRoom?: boolean; socket?: { onReceiveMessage?: (run: () => void) => () => void }
 }
-type Holder = { released: boolean }
+type Holder = { released: boolean; prior?: Pending }
+const restored = new WeakMap<Client, Pending>()
 const kept = new Map<string, Map<Holder, Pending>>()
 const current = (): Client | null => (globalThis as { tlsync?: Client | null }).tlsync ?? null
 const is_record = (v: unknown): v is RecordLike =>
@@ -66,6 +104,12 @@ const push_store = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-zA-Z0-9_-]{21}$/.test(v)
 const push_clock = (v: unknown): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+function times_read(value: unknown): Record<string, number> | undefined {
+  if (!plain(value)) return undefined
+  const entries = Object.entries(value).filter((entry): entry is [string, number] =>
+    push_clock(entry[1]))
+  return entries.length === 0 ? undefined : Object.fromEntries(entries)
+}
 function pushes_read(value: unknown): PendingPush[] {
   return (Array.isArray(value) ? value : []).flatMap((p) =>
     plain(p) && push_clock(p.clock) && network_diff(p.diff)
@@ -84,10 +128,11 @@ function owner_new(): string {
 function pending_fields(v: unknown): Pending {
   const o = plain(v) ? v : {}
   const store = push_store(o.store) ? o.store : undefined
-  const pushes = pushes_read(o.pushes)
+  const pushes = pushes_read(o.pushes), times = times_read(o.times)
   return {
     added: records(o.added), updated: pairs(o.updated), removed: records(o.removed),
     ...(store === undefined ? {} : { store }), ...(pushes.length === 0 ? {} : { pushes }),
+    ...(times === undefined ? {} : { times }),
   }
 }
 function pending_none(p: Pending): boolean {
@@ -137,6 +182,24 @@ function unsent(client: Client | null): boolean {
     (p) => p !== null && typeof p === 'object' && Object.keys(p).length > 0)
 }
 export const strokes_unsent = (): boolean => unsent(flush(current()))
+function with_times(pending: Pending, prior?: Pending): Pending {
+  const times: Record<string, number> = { ...pending.times }
+  const same = (id: string, kind: Kind, value: unknown): boolean => {
+    if (prior === undefined) return false
+    const values = prior[kind] as unknown[]
+    return values.some((one) => JSON.stringify(one) === JSON.stringify(value)) &&
+      prior.times?.[id] !== undefined
+  }
+  const every: [Kind, RecordLike[] | Pair[]][] = [
+    ['added', pending.added], ['updated', pending.updated], ['removed', pending.removed],
+  ]
+  for (const [kind, values] of every) for (const value of values) {
+    const id = kind === 'updated' ? (value as Pair)[1].id : (value as RecordLike).id
+    if (times[id] === undefined)
+      times[id] = same(id, kind, value) ? prior!.times![id]! : edit_time()
+  }
+  return { ...pending, ...(Object.keys(times).length === 0 ? {} : { times }) }
+}
 function watch(session: string, holder: Holder, client: Client | null): void {
   const d = client?.speculativeChanges; if (d === undefined) return
   const added = records(d.added), updated = pairs(d.updated), removed = records(d.removed)
@@ -154,10 +217,12 @@ function watch(session: string, holder: Holder, client: Client | null): void {
   const store = push_store(client?.pushStoreId) ? client.pushStoreId : undefined
   const pushes = pushes_read((client?.pendingPushRequests ?? []).map((p) =>
     ({ clock: p?.clientClock, diff: p?.diff })))
-  next.set(holder, {
+  const pending = with_times({
     added, updated, removed,
     ...(store === undefined ? {} : { store }), ...(pushes.length === 0 ? {} : { pushes }),
-  })
+  }, holder.prior ?? (client === null ? undefined : restored.get(client)))
+  holder.prior = pending
+  next.set(holder, pending)
   kept.set(session, next)
 }
 function held_pending(session: string): Pending | null {
@@ -197,8 +262,10 @@ export function strokes_held(session: string): readonly RecordLike[] {
 }
 export type Taken = { pending: Pending | null; text: string | null }
 export function strokes_take_kept(session: string, store?: () => Store): Taken {
-  const memory = held_pending(session)
+  const held_rows = [...(kept.get(session)?.entries() ?? [])]
   kept.delete(session)
+  const stale = held_rows.filter(([holder]) => holder.released).map(([, row]) => row)
+  const live = held_rows.filter(([holder]) => !holder.released).map(([, row]) => row)
   let text: string | null = null
   try {
     text = (store ?? (() => window.localStorage))().getItem(kept_prefix + `strokes.${session}`)
@@ -208,7 +275,7 @@ export function strokes_take_kept(session: string, store?: () => Store): Taken {
   const found = text === null ? null : pending_from_json(kept_json(text))
   const rows: Pending[] = []
   const seen = new Set<string>()
-  for (const row of [...(memory === null ? [] : [memory]), ...(found === null ? [] : [found])]) {
+  for (const row of [...stale, ...(found === null ? [] : [found]), ...live]) {
     const json = JSON.stringify(row)
     if (seen.has(json)) continue
     seen.add(json)
@@ -221,20 +288,20 @@ export function strokes_take(session: string, store?: () => Store): Pending | nu
   return strokes_take_kept(session, store).pending
 }
 function pending_after_taking(whole: Pending, taken: Pending): Pending | null {
-  const gone = new Set(taken.removed.map((row) => row.id))
-  const marks = new Set(taken.updated.map((pair) => JSON.stringify(pair)))
-  const made = new Set(taken.added.map((row) => JSON.stringify(row)))
-  const added = whole.added
-    .filter((row) => !gone.has(row.id) && !made.has(JSON.stringify(row)))
-  const updated = whole.updated.filter((pair) =>
-    !gone.has(pair[1].id) && !marks.has(JSON.stringify(pair)))
-  const removed = whole.removed.filter((row) => !gone.has(row.id))
+  const taken_ids = new Set([...taken.added, ...taken.removed].map((row) => row.id)
+    .concat(taken.updated.map((pair) => pair[1].id)))
+  const older = (id: string) => taken_ids.has(id) &&
+    record_time(whole, id, 0) <= record_time(taken, id, 0)
+  const added = whole.added.filter((row) => !older(row.id))
+  const updated = whole.updated.filter((pair) => !older(pair[1].id))
+  const removed = whole.removed.filter((row) => !older(row.id))
   const taken_pushes = taken.pushes ?? []
   const pushes = (whole.pushes ?? []).filter((push) =>
     whole.store !== taken.store || !taken_pushes.some((one) => one.clock === push.clock))
   if (added.length + updated.length + removed.length === 0 && pushes.length === 0) return null
   return {
     added, updated, removed,
+    ...(whole.times === undefined ? {} : { times: whole.times }),
     ...(whole.store === undefined ? {} : { store: whole.store }),
     ...(pushes.length === 0 ? {} : { pushes }),
   }
@@ -262,10 +329,11 @@ export function strokes_dismiss(name: string, taken: Pending | null, store?: () 
 export function strokes_write(
   name: string, pending: Pending | null, store?: () => Store, owner?: string,
 ): void {
+  if (pending !== null && !pending_none(pending)) pending = with_times(pending)
   if (owner === undefined || owner === '') {
     if (pending === null) return
     const stale = kept_read(name, (text) => pending_from_json(kept_json(text)), store)
-    const rows = [pending, ...(stale === null ? [] : [stale])]
+    const rows = [...(stale === null ? [] : [stale]), pending]
     kept_write(name, JSON.stringify(rows.length === 1 ? rows[0]! : pending_union(rows)), store)
     return
   }
@@ -293,12 +361,15 @@ export function pending_from_json(value: unknown): Pending | null {
   if (value === null || typeof value !== 'object') return null
   const first = pending_fields(value)
   if (!plain(value) || !plain(value.owners)) return first
-  const rows: Pending[] = pending_none(first) ? [] : [first]
+  const owned: Pending[] = []
   for (const [id, one] of Object.entries(value.owners)) {
     if (!owner_ok(id) || !plain(one)) continue
     const p = pending_fields(one)
-    if (!pending_none(p)) rows.push(p)
+    if (!pending_none(p)) owned.push(p)
   }
+  const head = pending_none(first) ? [] : [first]
+  const rows = owner_ok(value.owner) && value.owner !== ''
+    ? [...owned.reverse(), ...head] : [...head, ...owned]
   if (rows.length === 0) return first
   return rows.length === 1 ? rows[0]! : pending_union(rows)
 }
@@ -306,6 +377,7 @@ export function pending_from_json(value: unknown): Pending | null {
 export function strokes_restore(pending: Pending): boolean | null {
   const client = current()
   if (!client || !push_store(pending.store) || client.pushStoreId !== pending.store) return false
+  restored.set(client, pending)
   const by = <T extends { id: string }>(rows: T[]) =>
     Object.fromEntries(rows.map((r) => [r.id, r]))
   client.speculativeChanges = {
