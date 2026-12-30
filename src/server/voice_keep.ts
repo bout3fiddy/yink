@@ -164,14 +164,25 @@ export class VoiceKeep {
           blob_root !== undefined,
         )
         const rows = index.prepare(
-          'SELECT line, file, sha256 FROM notes WHERE day = ? ORDER BY rowid',
+          'SELECT line, file, sha256, bytes FROM notes WHERE day = ? ORDER BY rowid',
         ).all(day)
         const named = new Set(['notes.jsonl', ...rows.map((row) => String(row.file))])
         const bare = new Map([...before_files].filter(([name]) => !named.has(name)))
         for (const row of rows) {
-          const blob = path.join(blobs_dir, String(row.sha256))
-          if (blob_files.lstat_sync(blob)?.is_file) {
-            await blob_hardlink_async(blob, path.join(active.held, String(row.file)))
+          const sha256 = String(row.sha256)
+          const bytes = Number(row.bytes)
+          if (!blob_sha_pattern.test(sha256) || !Number.isSafeInteger(bytes) || bytes <= 0) continue
+          const blob = path.join(blobs_dir, sha256)
+          const shown = path.join(active.held, String(row.file))
+          if (voice_file_usable(blob, sha256, bytes)) {
+            await blob_hardlink_async(blob, shown)
+            continue
+          }
+          const standing = blob_files.lstat_sync(blob)
+          if ((standing !== null && !standing.is_file) ||
+              blob_files.lstat_sync(blobs_dir)?.is_dir !== true) continue
+          if (voice_file_usable(shown, sha256, bytes)) {
+            await blob_hardlink_async(shown, blob)
           }
         }
         const text = rows.map((row) => `${row.line}\n`).join('')
@@ -301,6 +312,14 @@ function voice_file_complete(file: string, sha256: string, bytes: number): boole
   if (!stat?.is_file || stat.size !== bytes) return false
   const checked = file_sha256_sync(file, bytes)
   return checked.bytes === bytes && checked.sha256 === sha256
+}
+
+function voice_file_usable(file: string, sha256: string, bytes: number): boolean {
+  try {
+    return voice_file_complete(file, sha256, bytes)
+  } catch {
+    return false
+  }
 }
 
 type VoiceMigration = {

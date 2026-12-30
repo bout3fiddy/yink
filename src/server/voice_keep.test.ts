@@ -849,3 +849,84 @@ test('a lost day folder restores today’s kept recordings on the next save', as
     first.ref.sha256, second.ref.sha256,
   ])
 })
+
+test('opening a voice day does not replace a whole recording with a damaged blob', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const audio = new Uint8Array(64).fill(7)
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const recording = { ...note(sha), audio }
+  try {
+    const first = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(first.keep(recording)).toBe(true)
+    await first.settled()
+
+    const day = path.join(directory, telemetry_day(now))
+    const shown = path.join(day, `${recording.request_id}-${sha}.webm`)
+    const blob = path.join(root, 'blobs', sha)
+    expect(fs.statSync(shown).ino).toBe(fs.statSync(blob).ino)
+    fs.rmSync(shown)
+    fs.writeFileSync(shown, audio)
+    const damaged = Buffer.from(audio)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(blob, damaged)
+
+    const reopened = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(reopened.keep(recording)).toBe(true)
+    await reopened.settled()
+
+    expect(fs.readFileSync(shown)).toEqual(Buffer.from(audio))
+    expect(fs.readFileSync(blob)).toEqual(Buffer.from(audio))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('an unreadable shared blob does not stop a day from opening', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const audio = new Uint8Array(64).fill(7)
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const recording = { ...note(sha), audio }
+  try {
+    const first = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(first.keep(recording)).toBe(true)
+    await first.settled()
+
+    const day = path.join(directory, telemetry_day(now))
+    const shown = path.join(day, `${recording.request_id}-${sha}.webm`)
+    fs.rmSync(shown)
+    fs.writeFileSync(shown, audio)
+    const blob = path.join(root, 'blobs', sha)
+    fs.chmodSync(blob, 0o000)
+
+    const errors: string[] = []
+    const reopened = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: (line) => errors.push(line),
+    })
+    expect(reopened.keep(note('b'.repeat(64), 16))).toBe(true)
+    await reopened.settled()
+    expect(errors).toEqual([])
+
+    let kept: Buffer | null = null
+    try {
+      kept = fs.readFileSync(shown)
+    } catch {
+      kept = null
+    }
+    expect(kept).toEqual(Buffer.from(audio))
+
+    const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(2)
+    fs.chmodSync(blob, 0o644)
+    expect(fs.readFileSync(blob)).toEqual(Buffer.from(audio))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
