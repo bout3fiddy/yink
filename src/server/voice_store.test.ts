@@ -394,3 +394,47 @@ test('unversioned voice index migrates and newer layouts are refused untouched',
   expect(newer_errors).toHaveLength(1)
   expect(fs.readFileSync(newer_file)).toEqual(before)
 })
+
+test('a complete standalone recording migrates over a damaged blob owned by a board', async () => {
+  const root = directory
+  const voice = path.join(root, 'telemetry', 'voice')
+  const first = note(1)
+  const audio = first.audio
+  const hash = first.ref.sha256
+  const standalone = new VoiceKeep({
+    directory: voice, now_ms: () => now, log: () => undefined,
+  })
+  expect(standalone.keep(first)).toBe(true)
+  await standalone.settled()
+
+  fs.mkdirSync(path.join(root, 'blobs'), { recursive: true })
+  const damaged = Buffer.from(audio)
+  damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+  fs.writeFileSync(path.join(root, 'blobs', hash), damaged)
+  const media = sqlite_open(path.join(root, 'blobs.sqlite'))
+  try {
+    media.exec(`CREATE TABLE media (
+      session TEXT NOT NULL, kind TEXT NOT NULL, sha256 TEXT NOT NULL,
+      bytes INTEGER NOT NULL, modified_ms INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (session, kind, sha256)
+    )`)
+    media.prepare(
+      'INSERT INTO media (session, kind, sha256, bytes, modified_ms) VALUES (?,?,?,?,?)',
+    ).run('default', 'video', hash, audio.length, now)
+  } finally {
+    media.close()
+  }
+
+  const host = new VoiceKeep({
+    directory: voice, blob_root: root, now_ms: () => now, log: () => undefined,
+  })
+  expect(host.keep(note(2))).toBe(true)
+  await host.settled()
+  expect(fs.readFileSync(path.join(root, 'blobs', hash))).toEqual(Buffer.from(audio))
+  const db = sqlite_open(path.join(root, 'blobs.sqlite'))
+  try {
+    expect(db.prepare('SELECT 1 FROM notes WHERE sha256 = ?').get(hash)).not.toBeNull()
+  } finally {
+    db.close()
+  }
+})

@@ -930,3 +930,99 @@ test('an unreadable shared blob does not stop a day from opening', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('pruning removes oldest day when one day notes cannot be read', async () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-prune-probe-')))
+  const today = telemetry_day(now)
+  const size = 120 * 1024 * 1024
+  const days = [4, 3, 2, 1].map((n) => telemetry_day(now - n * day_ms))
+  try {
+    fs.mkdirSync(path.join(directory, 'blobs'), { recursive: true })
+    for (const [index, day] of days.entries()) {
+      const day_folder = path.join(directory, day)
+      fs.mkdirSync(day_folder)
+      const sha = (index + 1).toString(16).padStart(64, '0')
+      const blob = path.join(directory, 'blobs', sha)
+      fs.writeFileSync(blob, '')
+      fs.truncateSync(blob, size)
+      const file = `request-${index}-${sha}.webm`
+      fs.linkSync(blob, path.join(day_folder, file))
+      const line = JSON.stringify({
+        t: now,
+        session: '14e353d61400000b',
+        request_id: `request-${index}`,
+        file,
+        type: 'audio/webm',
+        seconds: 1,
+        bytes: size,
+        sha256: sha,
+      })
+      fs.writeFileSync(path.join(day_folder, 'notes.jsonl'), line + '\n')
+    }
+    const oldest = path.join(directory, days[0]!)
+    const notes = path.join(oldest, 'notes.jsonl')
+    const read = fs.promises.readFile.bind(fs.promises)
+    const failing = spyOn(fs.promises, 'readFile').mockImplementation(
+      ((file: string, ...rest: []) =>
+        String(file) === notes
+          ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+          : read(file, ...rest)) as typeof fs.promises.readFile,
+    )
+    try {
+      await voice_prune(directory, today, () => undefined)
+      expect(fs.existsSync(oldest)).toBe(false)
+    } finally {
+      failing.mockRestore()
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+test('a linked surviving day file counts against the day for the next recording', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  const sha = 'a'.repeat(64)
+  const size = voice_day_bytes_max - 64
+  const file = `request-1-${sha}.webm`
+  try {
+    fs.mkdirSync(path.join(directory, 'blobs'), { recursive: true })
+    fs.mkdirSync(day, { recursive: true })
+    const blob = path.join(directory, 'blobs', sha)
+    fs.writeFileSync(blob, '')
+    fs.truncateSync(blob, size)
+    fs.linkSync(blob, path.join(day, file))
+    const line = JSON.stringify({
+      t: now,
+      session: '14e353d61400000b',
+      request_id: 'request-1',
+      file,
+      type: 'audio/webm',
+      seconds: 1,
+      bytes: size,
+      sha256: sha,
+    })
+    fs.writeFileSync(path.join(day, 'notes.jsonl'), line.slice(0, -2))
+    const next = {
+      session: '14e353d61400000b',
+      request_id: 'request-2',
+      at_ms: now,
+      audio: new Uint8Array(64).fill(7),
+      ref: {
+        session: '14e353d61400000b',
+        type: 'audio/webm' as const,
+        seconds: 1,
+        bytes: 64,
+        sha256: 'b'.repeat(64),
+      },
+    }
+    const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(keep.keep(next)).toBe(true)
+    await keep.settled()
+    expect(fs.existsSync(path.join(day, `request-2-${'b'.repeat(64)}.webm`))).toBe(false)
+    const total = fs.readdirSync(day)
+      .reduce((sum, name) => sum + fs.statSync(path.join(day, name)).size, 0)
+    expect(total).toBeLessThanOrEqual(voice_day_bytes_max)
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

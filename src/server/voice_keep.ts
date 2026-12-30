@@ -296,7 +296,7 @@ async function index_open(directory: string, blob_root?: string): Promise<Sqlite
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
   const index = blob_index_open(db_file, true)
   try {
-    if (!index.prepare(has_notes).get() && blob_root !== undefined) {
+    if (blob_root !== undefined) {
       await migrate_standalone(index, directory, blobs_dir)
     }
     assert(index !== null, 'opened voice index is live')
@@ -371,6 +371,10 @@ async function migrate_import(
       blob_hold(target)
       held.push(target)
       await blob_link_once_async(source, target)
+      const standing = blob_files.lstat_sync(target)
+      if (!voice_file_complete(target, sha256, bytes) && standing?.is_file === true) {
+        await blob_hardlink_async(source, target)
+      }
       if (!voice_file_complete(target, sha256, bytes)) {
         damaged = true
         continue
@@ -412,7 +416,7 @@ async function migrate_standalone(
     ({ imported, damaged } = await migrate_import(rows, directory, blobs_dir, held))
     if (imported.length > 0) directory_sync(blobs_dir)
     sqlite_write(index, () => {
-      index.exec(schema)
+      if (!index.prepare(has_notes).get()) index.exec(schema)
       const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?, ?, ?)')
       for (const item of imported) add.run(item.day, item.line, item.charged)
     })
@@ -596,9 +600,10 @@ async function folder_files(
     if (stat?.is_file && stat.nlink !== 1) {
       const sha = /(?:^|-)([a-f0-9]{64})(?:\.[A-Za-z0-9]+)?$/.exec(name)?.[1] ?? null
       const blob = sha === null ? null : blob_files.lstat_sync(path.join(blobs_dir, sha))
+      const linked = blob?.dev === stat.dev && blob.ino === stat.ino
       const bytes = sha === null ? undefined : recorded.get(sha)
-      if (bytes === undefined || blob?.dev !== stat.dev || blob.ino !== stat.ino) size = 0
-      else size = Math.min(size, bytes)
+      if (!linked) size = 0
+      else if (bytes !== undefined) size = Math.min(size, bytes)
       const inode = `${stat.dev}:${stat.ino}`
       if (charged.has(inode)) size = 0
       else if (size > 0) charged.add(inode)
