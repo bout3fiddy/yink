@@ -1180,3 +1180,81 @@ test('a cut earlier chat line keeps whole characters and stays valid text', () =
   const ascii = earlier_lines(fern.id, [asked('x'.repeat(1600))], [], [moss])
   expect(ascii?.lines).toBe(`Person: ${'x'.repeat(1500)}…`)
 })
+async function boarded() {
+  const [{ BoardEvents }, { SimulatedDisk }, { initial_member }, { request_frame, request_line }] =
+    await Promise.all([
+      import('../server/board_events'), import('../simulation/simulated_disk'),
+      import('../shared/board_member'), import('../shared/request_stream'),
+    ])
+  const events = BoardEvents.open(new SimulatedDisk())
+  const { core, written, acks } = host()
+  const binding = { session: 's', owner: initial_member.id, token: 't' }
+  const tell = (actions: HostAction[]) => actions.flatMap((one) => {
+    if (one.kind !== 'ack') return []
+    const after = events.ack(one.id, one.state, one.message, { ...one, revision: 0, now_ms: 100 })
+    if (typeof after !== 'string') core.heard(one, 200)
+    return [typeof after === 'string' ? after : after.state]
+  })
+  const send = (n: number, text: string) => {
+    const request_id = `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`
+    const request = { request_id, text, include_sketch: false }
+    events.queue('sketch_notify', 'a'.repeat(16), n, id(n), request)
+    const event = events.poll().find((one) => one.id === id(n))!
+    const frame = request_line(request_frame('s', initial_member.id, event), binding)
+    const actions = core.request(JSON.parse(frame!))
+    tell(actions)
+    return written(actions)[0].uuid
+  }
+  return { core, written, acks, events, tell, send }
+}
+test('saved work echoed out of order gets its own turn and answer', async () => {
+  const { core, written, events, tell, send } = await boarded()
+  for (const [n, text] of [[1, 'First'], [2, 'Second'], [3, 'Third']] as const) {
+    tell(core.claude(replay(send(n, text))))
+  }
+  const stopped = send(4, 'Stop me')
+  expect(events.stop(id(4), 200)).toMatchObject({ state: 'failed', stopped: true })
+  expect(core.stop(id(4))).toEqual([])
+  expect(written(core.claude(replay(stopped)))[0].request.subtype).toBe('interrupt')
+  const ended = core.claude(result('', 'error_during_execution'))
+  const [again1, again2, again3] = written(ended)
+  expect(tell(core.claude(replay(again3.uuid)))).toEqual(['working'])
+  expect(tell(core.claude(replay(again2.uuid)))).toEqual(['working'])
+  expect(tell(core.claude(replay(again1.uuid)))).toEqual(['working'])
+  expect(tell(core.claude(result('Done.')))).toEqual(['updated', 'updated', 'updated'])
+  expect(core.idle()).toBe(true)
+})
+test('work outside a stopped group echoed in the interrupt keeps its own turn', () => {
+  const { core, written, acks } = host()
+  const [one] = written(core.request({ id: id(1), state: 'queued', text: 'A' }))
+  const [two] = written(core.request({ id: id(2), state: 'queued', text: 'B' }))
+  expect(core.stop(id(2))).toEqual([])
+  expect(written(core.claude(replay(two.uuid)))[0].request.subtype).toBe('interrupt')
+  expect(acks(core.claude(replay(one.uuid)))).toHaveLength(1)
+  const ended = core.claude(result('', 'error_during_execution'))
+  expect(acks(ended)).toEqual([])
+  const [again] = written(ended)
+  core.claude(replay(again.uuid))
+  const answer = acks(core.claude(result('Done.')))[0] as Extract<HostAction, { kind: 'ack' }>
+  expect(answer).toMatchObject({
+    kind: 'ack', id: id(1), state: 'updated', message: 'Done.',
+    turn: { id: id(1), part: 'answer' },
+  })
+  core.heard(answer, 200)
+  expect(core.idle()).toBe(true)
+})
+test('a stopped re-handed anchor does not refuse the work outside its group', async () => {
+  const { core, written, events, tell, send } = await boarded()
+  for (const [n, text] of [[1, 'One'], [2, 'Two']] as const) {
+    tell(core.claude(replay(send(n, text))))
+  }
+  const stop = send(4, 'Stop me')
+  expect(events.stop(id(4), 200)).toMatchObject({ state: 'failed', stopped: true })
+  core.stop(id(4))
+  expect(written(core.claude(replay(stop)))[0].request.subtype).toBe('interrupt')
+  const handed = written(core.claude(result('', 'error_during_execution')))
+  expect(events.stop(id(2), 200)).toMatchObject({ state: 'failed', stopped: true })
+  const three = send(3, 'Three')
+  tell(core.claude(replay(handed[1]!.uuid)))
+  expect(tell(core.claude(replay(three)))).toEqual(['working'])
+})

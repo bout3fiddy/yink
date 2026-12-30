@@ -1094,7 +1094,7 @@ export class BoardEvents {
     if (prior.asked || prior.guest_name !== undefined) return false
     const anchor = this.events.find(event => event.id === turn.id)
     if (!anchor) return terminal(state)
-    const opening = rebind === true && !terminal(anchor.state)
+    const opening = rebind === true
     return !anchor.asked && anchor.guest_name === undefined &&
       lane(anchor) === lane(prior) && (opening || !anchor.turn || anchor.turn.id === turn.id)
   }

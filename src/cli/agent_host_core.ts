@@ -235,6 +235,7 @@ export class HostCore {
 
   private readonly cuts = new Map<string, number>()
   private readonly rebounds = new Set<string>()
+  private readonly last_turn = new Map<string, string>()
   private readonly after_stop = new Map<string, ReadonlySet<string>>()
 
   private naming = false
@@ -289,6 +290,7 @@ export class HostCore {
   private remember_finished(id: string): void {
     if (this.cuts.delete(id)) this.write_kept(this.kept)
     this.rebounds.delete(id)
+    this.last_turn.delete(id)
     this.after_stop.delete(id)
     this.finished.delete(id)
     this.finished.add(id)
@@ -755,15 +757,26 @@ export class HostCore {
       return [interrupt(this.uuid())]
     }
 
+    if (this.turn.phase === 'interrupting' && !this.owned.has(id)) {
+      this.saved_work.add(id)
+    }
+
     const first = this.turn.requests.find(one => !this.owned.has(one.id))?.id
     if (first === undefined) return []
+    const last = this.last_turn.get(id)
+    if (last !== undefined && last !== first && !this.owned.has(id)) {
+      this.rebounds.add(id)
+    }
+    this.last_turn.set(id, first)
+    const rebound = (first === id ? false : this.rebounds.has(id)) ||
+      this.rebounds.has(first)
     return [
       {
         kind: 'ack',
         id,
         state: 'working',
         turn: { id: first, part: 'active' },
-        ...(first === id ? {} : this.rebound(id)),
+        ...(first !== id && rebound ? { rebind: true as const } : {}),
       },
       ...this.paused(),
     ]
@@ -958,18 +971,20 @@ export class HostCore {
     if (open.length === 0) return []
 
     if (interrupted) {
+      const open_rebound = first !== undefined && this.rebounds.has(first)
       return open.map((id) => ({
         kind: 'ack',
         id,
         state: 'failed',
         message: stopped_along_message,
         ...(first && { turn: { id: first, part: 'stopped' as const } }),
-        ...this.rebound(id),
+        ...(open_rebound && first !== id ? { rebind: true as const } : this.rebound(id)),
       }))
     }
 
     const failed = message.is_error === true || message.subtype !== 'success'
     const answer = answer_text(words, failed)
+    const open_rebound = first !== undefined && this.rebounds.has(first)
 
     const last = open.filter((id) => !this.owned.has(id)).at(-1) ?? open.at(-1)!
     return [
@@ -978,12 +993,12 @@ export class HostCore {
         .map((id): Ack => ({
           kind: 'ack', id, state: 'updated', message: carried_message,
           ...(first && { turn: { id: first, part: 'carried' } }),
-          ...this.rebound(id),
+          ...(open_rebound && first !== id ? { rebind: true as const } : this.rebound(id)),
         })),
       {
         kind: 'ack', id: last, state: failed ? 'failed' : 'updated', message: answer,
         ...(first && { turn: { id: first, part: 'answer' } }),
-        ...this.rebound(last),
+        ...(open_rebound && first !== last ? { rebind: true as const } : this.rebound(last)),
       },
     ]
   }
