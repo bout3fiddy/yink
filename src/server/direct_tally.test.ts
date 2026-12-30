@@ -345,3 +345,45 @@ test('a saved voice recording survives a power cut', async () => {
     else process.env.BOARD_DATA_DIR = old_data
   }
 })
+
+test('a tally kept stands after a power cut', async () => {
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const now_ms = 1_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller = {
+    uid,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const calls = ['readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+    'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync', 'lstatSync',
+    'unlinkSync', 'readdirSync']
+  const held = new Map<string, unknown>()
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+  const directory = '/home/person/board'
+  try {
+    files.make_folder(directory, 0o700, uid)
+    files.make_file(`${directory}/${tally_name}`, '{"opened": 2, "web_only": 1}\n', 0o600, uid)
+    const keep = tally_keep(directory, () => undefined)
+    keep('opened')
+    files.power_cut(() => 0)
+    expect(tally_read(directory).opened).toBe(3)
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+})

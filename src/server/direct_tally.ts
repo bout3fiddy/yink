@@ -1,7 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import { file_text_read, folder_use, temps_swept } from '../cli/context_files'
+import {
+  file_forced,
+  file_text_read,
+  folder_forced,
+  folder_use,
+  temporary_remove,
+  temps_swept,
+} from '../cli/context_files'
 import { why_words } from '../shared/direct_why'
 import type { Ended } from './direct'
 
@@ -51,11 +58,17 @@ export function tally_keep(directory: string, log: (line: string) => void): (how
         const file = path.join(held, tally_name)
         const temporary = `${file}.${process.pid}.tmp`
         fs.rmSync(temporary, { force: true })
-        fs.writeFileSync(temporary, `${JSON.stringify(tally, null, 2)}\n`, {
-          flag: 'wx',
-          mode: 0o600,
-        })
-        fs.renameSync(temporary, file)
+        try {
+          fs.writeFileSync(temporary, `${JSON.stringify(tally, null, 2)}\n`, {
+            flag: 'wx',
+            mode: 0o600,
+          })
+          file_forced(temporary)
+          fs.renameSync(temporary, file)
+          folder_forced(held)
+        } finally {
+          temporary_remove(temporary)
+        }
       })
     } catch (error) {
       log(`direct: the tally was not kept: ${(error as Error).message.slice(0, 120)}`)
