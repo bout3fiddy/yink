@@ -150,3 +150,27 @@ test('the switches are read from their own file, never a link in its place', () 
   expect(feature_is_on('workflows', home)).toBe(false)
   expect(feature_switch(home, 'workflows', true)).toBe(true)
 })
+
+function dead_pid(): number {
+  for (let pid = 999_000; pid < 1_000_000; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') return pid
+    }
+  }
+  throw new Error('no dead process id was found to name an orphaned working copy')
+}
+
+test('stale temporary switch files are swept when read or written', () => {
+  fs.mkdirSync(home, { recursive: true })
+  const read_orphan = `${features_file(home)}.${dead_pid()}.tmp`
+  fs.writeFileSync(read_orphan, '{"workflows":false}', { mode: 0o600 })
+  expect(features_switched(home)).toEqual({})
+  expect(fs.existsSync(read_orphan)).toBe(false)
+
+  const write_orphan = `${features_file(home)}.${dead_pid()}.tmp`
+  fs.writeFileSync(write_orphan, 'x', { mode: 0o600 })
+  expect(feature_switch(home, 'workflows', true)).toBe(true)
+  expect(fs.existsSync(write_orphan)).toBe(false)
+})

@@ -10,7 +10,7 @@ import {
   type Switched,
 } from '../shared/features'
 import { private_folder_ensure } from '../runtime/feed_fs'
-import { text_write } from './context_files'
+import { temps_swept, text_write } from './context_files'
 
 export function features_file(home: string): string {
   assert(path.isAbsolute(home), 'the switches are kept in a definite place')
@@ -19,6 +19,7 @@ export function features_file(home: string): string {
 
 export function features_switched(home: string | null): Switched {
   if (home === null) return {}
+  temps_swept(home, (base) => base === path.basename(features_file(home)))
 
   const bytes = Buffer.alloc(features_file_bytes_max + 1)
   let count = 0
@@ -59,6 +60,7 @@ export function feature_switch(home: string, name: Feature, on: boolean): boolea
   assert(feature_names.includes(name), 'a feature switched is on the list')
   const switched = { ...features_switched(home), [name]: on }
   private_folder_ensure(home)
+  temps_swept(home, (base) => base === path.basename(features_file(home)))
   text_write(features_file(home), `${JSON.stringify(switched, null, 2)}\n`)
   const read = features_switched(home)
   if (read[name] !== on) throw new Error('the switch did not read back')
