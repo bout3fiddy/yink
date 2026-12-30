@@ -74,11 +74,11 @@ export function block_read(meta: unknown): Block | null {
 }
 
 const label_valid = (label: string): boolean => {
+  if (label.length > block_label_length_max || label.trim() === '') return false
   const code_of = (char: string) => char.codePointAt(0) ?? 0
-  const printable = [...label].every(
+  return [...label].every(
     (char) => code_of(char) >= 0x20 && ![0x7f, 0x2028, 0x2029].includes(code_of(char)),
   )
-  return label.trim() !== '' && label.length <= block_label_length_max && printable
 }
 
 export function block_language(file: string): string | null {

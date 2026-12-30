@@ -280,3 +280,28 @@ test('the card reaches past the text by its head, gutter and margins, and holds 
   const narrow = block_overhang(9, 100, 18, 1)
   expect(narrow.left + 100 + narrow.right).toBeCloseTo(280)
 })
+
+test('an oversized block label is refused without scanning its characters', () => {
+  const original = String.prototype[Symbol.iterator]
+  let steps = 0
+  Object.defineProperty(String.prototype, Symbol.iterator, {
+    configurable: true,
+    writable: true,
+    value: function* (this: string) {
+      for (const character of original.call(this)) {
+        steps += 1
+        yield character
+      }
+    },
+  })
+  try {
+    expect(block_read({ block: { ...block, label: 'x'.repeat(200_000) } })).toBeNull()
+    expect(steps).toBe(0)
+  } finally {
+    Object.defineProperty(String.prototype, Symbol.iterator, {
+      configurable: true,
+      writable: true,
+      value: original,
+    })
+  }
+})
