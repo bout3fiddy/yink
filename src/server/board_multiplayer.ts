@@ -306,7 +306,7 @@ export function draft_bundle_hash(
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16)
 }
 
-function shape_sanitized(record: DocumentRecord): DocumentRecord {
+export function shape_sanitized(record: DocumentRecord): DocumentRecord {
   assert(record.typeName === 'shape', 'only shapes attach to a guest draft')
   const raw = record as DocumentRecord & { meta?: Record<string, unknown> }
   if (!raw.meta || typeof raw.meta !== 'object') {
@@ -318,6 +318,7 @@ function shape_sanitized(record: DocumentRecord): DocumentRecord {
   delete copy.meta!.sketch
   const stamp = shape_guest_stamp(copy)
   if (stamp !== null) copy.meta![guest_meta_key] = { id: stamp.id, name: stamp.name }
+  else delete copy.meta![guest_meta_key]
   return copy
 }
 

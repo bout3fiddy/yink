@@ -47,7 +47,7 @@ import { canvas_video_asset, canvas_video_playable, type CanvasVideo } from '../
 import type { VideoKept } from '../shared/chat_video'
 import { BoardEvents, chat_pictures, type HandoffCut } from './board_events'
 import type { BoardFile } from './board_file'
-import { BoardMultiplayer } from './board_multiplayer'
+import { BoardMultiplayer, shape_sanitized } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
 import { index_key, meta_object_problem, meta_record_migrate } from './canvas_records'
 import { shape_is_guest, type GuestStamp } from '../shared/multiplayer'
@@ -906,6 +906,7 @@ export class Board {
     assert(!this.closed, 'an evicted board cannot queue an accepted draft')
     assert(draft.text.length > 0, 'an accepted guest draft carries words')
     const frozen = [...new Map(draft.shapes.map((shape) => [shape.id, shape])).values()]
+      .map((shape) => shape.typeName === 'shape' ? shape_sanitized(shape) : shape)
     const order = frozen
       .map((shape, at) => ({ at, index: (shape as { index?: unknown }).index }))
       .filter((entry): entry is { at: number; index: string } => typeof entry.index === 'string')

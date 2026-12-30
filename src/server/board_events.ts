@@ -6,6 +6,7 @@ import {
 } from '../shared/chat_selection'
 import { assert, AssertionError } from '../shared/assert'
 import { chat_waiters_max, document_hash_pattern } from '../shared/constants'
+import { document_hash, type DocumentRecord } from '../shared/document_hash'
 import { pictures_count_max } from '../shared/chat_crop'
 import { drawn_pictures } from '../shared/drawn_asks'
 import { video_same, type VideoRef } from '../shared/chat_video'
@@ -54,6 +55,7 @@ import { journal_assemble, type JournalState } from './approval_journal'
 import { questions_held } from '../shared/open_questions'
 import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
 import { ask_kept_valid, asks_kept_max, type AskKept } from '../shared/board_asks'
+import { shape_sanitized } from './board_multiplayer'
 
 import {
   crop_images_read,
@@ -1768,6 +1770,34 @@ function event_words_cleaned(cleaned: BoardEvent, event: BoardEvent): void {
 
 const text_damaged = /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]/u
 
+function event_shapes_cleaned(cleaned: BoardEvent, event: BoardEvent): void {
+  if (event.approval === undefined) return
+
+  const shapes = event.selected_shapes
+  if (
+    !Array.isArray(shapes) ||
+    event.selection === undefined ||
+    event.sketch_hash !== event.selection.hash ||
+    !selection_delivery_valid(event.selection, shapes, event.include_sketch) ||
+    !shapes.every((shape) =>
+      shape !== null && typeof shape === 'object' &&
+      (shape as DocumentRecord).typeName === 'shape')
+  ) return
+
+  const sanitized = shapes.map((shape) => shape_sanitized(shape as DocumentRecord))
+  const hash = document_hash(sanitized)
+  if (hash === event.selection.hash) return
+
+  const selection = { ...event.selection, hash }
+  assert(
+    selection_delivery_valid(selection, sanitized, event.include_sketch),
+    'cleaned shapes match their selection',
+  )
+  cleaned.selected_shapes = sanitized
+  cleaned.selection = selection
+  cleaned.sketch_hash = hash
+}
+
 function event_stored_clean(value: unknown, clean: MemberClean): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
 
@@ -1825,6 +1855,7 @@ function event_stored_clean(value: unknown, clean: MemberClean): unknown {
     assert(repaired.id === workflow.id, 'cleaning keeps the workflow id')
   }
 
+  event_shapes_cleaned(cleaned, event)
   assert(cleaned.created_at_ms === event.created_at_ms, 'cleaning keeps the event time')
   assert(cleaned.request_id === event.request_id, 'cleaning keeps the replay key')
   return event_names_clean(cleaned, clean)
