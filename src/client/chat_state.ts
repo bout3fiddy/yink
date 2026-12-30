@@ -636,13 +636,23 @@ export function chat_kept<Shown extends ChatShown>(chat: Shown, chats: readonly 
   const members = all.filter((who) => kept(member_chat(who)))
   const items = chat.items?.filter((item) => kept(chat_of(all, item.claim, item.text))) ?? null
   const messages = chat.messages.filter((said) => kept(chat_of(all, said.author, null)))
-  const asked = chat.asked?.filter(
-    (one) =>
-      one.at !== undefined ? kept(chat_named(one.by, one.by_chat))
-        : one.from === undefined
-        ? kept(chat_named(one.by, one.by_chat)) || kept(chat_named(one.to, one.to_chat))
-        : kept(chat_named(one.to, one.to_chat)),
-  )
+  const anchored = new Set(members.map(member_chat))
+  for (const item of items ?? []) {
+    const chat = chat_of(all, item.claim, item.text)
+    if (chat !== null) anchored.add(chat)
+  }
+  for (const said of messages) {
+    const chat = chat_of(all, said.author, null)
+    if (chat !== null) anchored.add(chat)
+  }
+  const asked = chat.asked?.filter((one) => {
+    if (one.at !== undefined) return kept(chat_named(one.by, one.by_chat))
+    if (one.from !== undefined) return kept(chat_named(one.to, one.to_chat))
+    const asked_to = chat_named(one.to, one.to_chat)
+    if (kept(asked_to)) return true
+    const asked_by = chat_named(one.by, one.by_chat)
+    return asked_by !== null && anchored.has(asked_by)
+  })
   const here = new Set(members.map((who) => who.label))
   const heard = new Set(here)
   for (const item of items ?? []) if (item.claim) heard.add(item.claim.label)

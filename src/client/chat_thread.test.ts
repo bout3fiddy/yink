@@ -337,3 +337,72 @@ test("a question from another board sits in the asked agent’s lane, naming tha
   ]);
   expect(lane_entries(entries, "Code", reads)).toEqual([]);
 });
+
+test("a departed asker's question never opens an unkept asked chat", async () => {
+  const { chat_kept } = await import("./chat_state");
+  const { chat_rooms, lane_open, reads_none } = await import("./chat_lanes");
+  const reviewer = { id: "m-00000000000000ab-1", label: "Reviewer" };
+  const builder = { id: "m-00000000000000ab-2", label: "Builder" };
+  const asked: AskedItem = {
+    id: "00000009-0000-4000-8000-000000000000",
+    by: "Reviewer",
+    to: "Builder",
+    text: "Is the gap 48?",
+    state: "queued",
+    reply: null,
+    created_at_ms: 1,
+    answered_at_ms: null,
+    prior_answers: 0,
+    by_chat: reviewer.id,
+    to_chat: builder.id,
+  };
+  const chat = {
+    items: [],
+    messages: [],
+    asked: [asked],
+    agents: ["Builder"],
+    listening: ["Builder"],
+    answers_count: 0,
+    denied: false,
+    startable: [],
+    starting: null,
+    crew: ["Builder"],
+    members: [builder],
+    thinking: {},
+    gauges: {},
+  };
+  const kept = chat_kept(chat, [reviewer.id]);
+  const entries = thread_entries(
+    kept.items ?? [],
+    [],
+    0,
+    kept.messages,
+    kept.members,
+    kept.asked,
+  );
+  const rooms = chat_rooms(entries, kept.members, reads_none);
+  expect(entries.filter((entry) => entry.lane === builder.id)).toEqual([]);
+  expect(rooms.map((room) => room.lane)).not.toContain(builder.id);
+  expect(lane_open(rooms, kept.members, null, true)).not.toBe(builder.id);
+
+  const afar: AskedItem = {
+    ...asked,
+    id: "0000000a-0000-4000-8000-000000000000",
+    by: "Sprocket",
+    from: "Mechanics",
+    by_chat: undefined,
+    state: "updated",
+    reply: "48.",
+    answered_at_ms: 2,
+  };
+  const shown = chat_kept({ ...chat, members: [], asked: [afar] }, [builder.id]);
+  expect(shown.asked).toHaveLength(1);
+  expect(
+    thread_entries(shown.items ?? [], [], 0, shown.messages, shown.members, shown.asked)
+      .map((entry) => entry.lane),
+  ).toEqual([builder.id]);
+
+  expect(thread_entries([], [], 0, [], [], [asked]).map((entry) => entry.lane)).toEqual([
+    builder.id,
+  ]);
+});
