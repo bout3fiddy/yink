@@ -226,9 +226,10 @@ export function folder_ensure(
   const pages = path.join(folder, 'pages')
   folder_use_outer([boards, chosen], (held) => {
     const made = path.join(held, 'pages')
-    const named = fs.lstatSync(pages, { throwIfNoEntry: false })?.isSymbolicLink()
-    const seen = fs.lstatSync(made, { throwIfNoEntry: false })?.isSymbolicLink()
-    if (named || seen) fs.unlinkSync(made)
+    const named = fs.lstatSync(pages, { throwIfNoEntry: false })
+    const seen = fs.lstatSync(made, { throwIfNoEntry: false })
+    const blocked = (entry: fs.Stats | undefined) => entry !== undefined && !entry.isDirectory()
+    if (blocked(named) || blocked(seen)) fs.unlinkSync(made)
     fs.mkdirSync(made, { recursive: true, mode: 0o700 })
     temps_swept(held, (base) => board_temps.has(base))
     folder_use([made], (at) =>

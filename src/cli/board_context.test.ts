@@ -552,3 +552,30 @@ test('links in place of folders.txt are refused', () => {
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a board folder opens again when a file sits in place of pages', () => {
+  const home = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const { folder } = folder_ensure(home, id, 'Mechanics')
+    note_write(folder, 'Plan', 'What the plan is.')
+    expect(folder_ensure(home, id, 'Mechanics').folder).toBe(folder)
+    expect(note_read(folder, 'Plan')).toBe('What the plan is.')
+    const pages = path.join(folder, 'pages')
+    fs.rmSync(pages, { recursive: true })
+    fs.writeFileSync(pages, 'not a folder\n')
+    let failed = false
+    try {
+      folder_ensure(home, id, 'Mechanics')
+    } catch {
+      failed = true
+    }
+    expect({ failed, pages: fs.lstatSync(pages).isDirectory() }).toEqual({
+      failed: false,
+      pages: true,
+    })
+    expect(fs.readdirSync(pages)).toEqual([])
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
