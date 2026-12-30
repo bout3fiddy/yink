@@ -424,3 +424,13 @@ test('a folder pointer is neither read nor written through a link in the board h
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a region with more words than the brief shows says how many were left out', () => {
+  const records: SceneRecord[] = [page('page:a', 'Plan')]
+  for (let i = 0; i < 45; i++) {
+    records.push(shape(`shape:${i}`, 'page:a', i, 0, `word${i}`))
+  }
+  const text = brief_text({ board: 'Mechanics', records, agents: [], chat: [] }, new Date(0))
+  expect(text).toContain('word39 · … 5 more')
+  expect(text).not.toContain('word40')
+})

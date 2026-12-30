@@ -857,7 +857,7 @@ function regions_section(page: PageSeen, share: number): string {
   const each = Math.floor(room / page.regions.length)
   const lines = page.regions.map((region) => {
     const head = `- ${area_text(region.box)} (${region.ids.length})`
-    return `${head}${region_words(region.words.slice(0, page_words_max), each - head.length - 16)}`
+    return `${head}${region_words(region.words, each - head.length - 16)}`
   })
   return `${regions_heading}\n${lines.join('\n')}\n`
 }
@@ -867,7 +867,7 @@ function region_words(words: readonly string[], room: number): string {
   let used = 0
 
   for (const word of words) {
-    if (used + word.length + 3 > room) break
+    if (kept.length >= page_words_max || used + word.length + 3 > room) break
 
     kept.push(word)
     used += word.length + 3

@@ -106,11 +106,15 @@ export async function map_command(binding: Binding, options: Options): Promise<O
 
 export function page_map(records: readonly SceneRecord[], page: SceneRecord): PageMap {
   const items = page_items(records, page.id)
-  const regions = regions_of(items).map((region) => ({
-    area: area_text(region.box),
-    shapes: region.ids.length,
-    words: region.words.slice(0, region_words_max),
-  }))
+  const regions = regions_of(items).map((region) => {
+    const kept = region.words.slice(0, region_words_max)
+    const more = region.words.length - kept.length
+    return {
+      area: area_text(region.box),
+      shapes: region.ids.length,
+      words: more > 0 ? [...kept, `… ${more} more`] : kept,
+    }
+  })
   return { page: page.id, name: page.name ?? page.id, shapes: items.length, regions }
 }
 
