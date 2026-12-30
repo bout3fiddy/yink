@@ -1185,3 +1185,78 @@ test('a missing takes, asks or events file never hides or erases its whole copy'
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed restore of an earlier mirror never exposes the refused write', () => {
+  const directory = directory_temporary('undo-failed')
+  try {
+    const { old, refused } = old_files()
+    const file = board_file_open(directory, old)
+    const before_asks = kept('asks.state', '[1]')
+    const before_events = kept('events.state', JSON.stringify(counted))
+    file.write('asks.state', before_asks)
+    file.write('events.state', before_events)
+    const restore = old.restore
+    old.restore = (name, bytes) => {
+      if (name === 'asks.state' && bytes !== null) throw new StorageError('restore refused')
+      restore(name, bytes)
+    }
+    refused.add('events.state')
+    expect(() => file.transaction(() => {
+      file.write('asks.state', kept('asks.state', '[2]'))
+      const next = kept('events.state', JSON.stringify({ ...counted, changes_count: 2 }))
+      file.write('events.state', next)
+    })).toThrow('events.state refused')
+    expect(file.read('asks.state')).toEqual(before_asks)
+    expect(file.read('events.state')).toEqual(before_events)
+    file.close()
+    const reopened = board_file_open(directory, old)
+    expect(reopened.read('asks.state')).toEqual(before_asks)
+    expect(reopened.read('events.state')).toEqual(before_events)
+    reopened.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a transient read error after a committed wake write does not abort the change', async () => {
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { BoardWake } = await import('./board_wake')
+  const { wake_read } = await import('./wake_store')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const disk = env.disk as SimulatedDisk
+  const registry = BoardRegistry.open(env)
+  try {
+    const key = 'a'.repeat(64)
+    disk.write_atomic('whiteboard.key', Buffer.from(key))
+    const link = registry.link('owner')
+    if (link.kind !== 'created') throw new Error(link.kind)
+    const lookup = registry.board(link.session.id)
+    if (lookup.kind !== 'board') throw new Error(lookup.kind)
+    const wake = new BoardWake({ registry, disk, key, time, on_fatal: () => {} })
+    wake.recover()
+    expect(wake.enable(lookup.board, 'r')).toBeNull()
+    const read = disk.read.bind(disk)
+    let faults = 1
+    disk.read = (name) => {
+      if (name === 'wake.registry' && faults > 0) {
+        faults -= 1
+        throw new StorageError('Cannot read wake.registry.')
+      }
+      return read(name)
+    }
+    let failure: unknown = null
+    try {
+      wake.disable(lookup.board)
+    } catch (error) {
+      failure = error
+    }
+    disk.read = read
+    expect(failure).toBeNull()
+    expect(wake.status(lookup.board).enabled).toBe(false)
+    expect(wake_read(disk)).toEqual([])
+    await wake.close()
+  } finally {
+    registry.destroy()
+  }
+})

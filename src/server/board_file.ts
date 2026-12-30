@@ -183,6 +183,10 @@ type MirrorPriors = {
   readonly files: (Uint8Array | null)[]
   readonly headers: (string | null)[]
 }
+type MirrorRepair = {
+  readonly store: boolean
+  readonly files: readonly [HeldName, Uint8Array | null][]
+}
 type Canvas = { storage: SQLiteSyncStorage<TLRecord>; changed(): void; failed(): void }
 
 export function board_file_open(directory: string, old: OldFiles): BoardFile {
@@ -240,6 +244,8 @@ class BoardFile {
   private state: 'empty' | 'stale' | 'current' = 'empty'
   private pending?: Map<HeldName, Change>
   private canvas?: Canvas
+  private mirror_repair: MirrorRepair | null = null
+  private damaged = false
   private closed = false
 
   constructor(private readonly file: string, private readonly old: OldFiles) {
@@ -315,6 +321,7 @@ class BoardFile {
 
   read(name: HeldName): Uint8Array | null {
     assert(!this.closed, 'reads end when the board file closes')
+    if (this.damaged) throw new BoardFileError('Damaged board file.')
     assert(board_file_holds(name), 'only a held name can reach the old reader')
     const change = this.pending?.get(name)
     if (change) return new Uint8Array(change.bytes)
@@ -652,6 +659,7 @@ class BoardFile {
 
   transaction<T>(work: () => T, kind: 'files' | 'open' | 'room' | 'push' = 'files'): T {
     assert(!this.closed, 'transactions end when the board file closes')
+    if (this.damaged) throw new BoardFileError('Damaged board file.')
     const push = kind === 'push'
     assert(!push || (!!this.canvas && !this.pending), 'a page push owns its transaction')
     if (this.pending) {
@@ -706,6 +714,9 @@ class BoardFile {
       assert(opening || room === this.canvas, 'a transaction cannot replace its own room')
       if (changed) this.old.canvas_committed?.()
     } catch (error) {
+      const repair = this.mirror_repair
+      this.mirror_repair = null
+      if (repair) this.mirrors_repair(repair)
       const code = error instanceof Error && 'code' in error ? String(error.code) : ''
       if (changed || code.includes('SQLITE')) room?.failed()
       throw error
@@ -751,7 +762,16 @@ class BoardFile {
       try {
         this.old.write(name, change.bytes, change.approval)
       } catch (error) {
-        if (priors && this.mirrors_undo(entries, priors, i)) this.state = prior_state
+        if (priors) {
+          const { restored, repair } = this.mirrors_undo(entries, priors, i)
+          if (restored) this.state = prior_state
+          if (repair.length) {
+            this.mirror_repair = {
+              store: prior_state !== 'current',
+              files: repair.map((index) => [entries[index]![0], priors.files[index]!] as const),
+            }
+          }
+        }
         throw error
       }
     }
@@ -784,7 +804,7 @@ class BoardFile {
     entries: readonly [HeldName, Change][],
     priors: MirrorPriors,
     failed: number,
-  ): boolean {
+  ): { restored: boolean; repair: number[] } {
     assert(failed >= 0 && failed < entries.length, 'the failing mirror is in the batch')
     assert(priors.files.length === entries.length - 1, 'every earlier mirror has a prior copy')
     const [failed_name, failed_change] = entries[failed]!
@@ -800,11 +820,12 @@ class BoardFile {
     const target_header = board_file_header(failed_change.bytes)
     const last = failed === entries.length - 1
     if (last && prior_header !== target_header && header_ok && current_header === target_header) {
-      return false
+      return { restored: false, repair: [] }
     }
     let restored = header_ok && current_header === prior_header
     const end = !last && !restored ? failed : failed - 1
     if (!last && !restored) restored = true
+    const repair: number[] = []
     for (let i = end; i >= 0; i--) {
       const [name] = entries[i]!
       try {
@@ -812,9 +833,57 @@ class BoardFile {
       } catch (error) {
         if (error instanceof AssertionError) throw error
         restored = false
+        repair.push(i)
       }
     }
-    return restored
+    return { restored, repair }
+  }
+
+  private mirrors_repair(repair: MirrorRepair): void {
+    const db = this.db
+    let kept = db !== undefined && !repair.store
+    if (db && repair.store) {
+      try {
+        sqlite_write(db, () => {
+          if (this.state === 'empty') {
+            db.exec(schema)
+            for (const name of board_file_held) {
+              const prior = repair.files.find(([held]) => held === name)
+              let bytes = prior ? prior[1] : this.old.read(name)
+              if (bytes !== null && !imported_whole(name, bytes)) bytes = null
+              this.store(db, name, bytes)
+            }
+          } else {
+            for (const [name, bytes] of repair.files) this.store(db, name, bytes)
+          }
+        })
+        kept = true
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+      }
+    }
+    let failed = !kept
+    for (const [name] of repair.files) {
+      try {
+        this.old.restore(name, null)
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+        failed = true
+      }
+    }
+    if (failed) {
+      if (db) {
+        try {
+          sqlite_write(db, () => {
+            const remove = db.prepare('DELETE FROM stamp WHERE name=?')
+            for (const [name] of repair.files) remove.run(name)
+          })
+        } catch (error) {
+          if (error instanceof AssertionError) throw error
+        }
+      }
+      this.damaged = true
+    }
   }
 
   private store(

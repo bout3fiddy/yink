@@ -503,3 +503,38 @@ test('a failed pairing write still tells the listener of an expired code', () =>
   expect(at_ms(1000 + device_code_ms).pair(live)).toMatch(/^[0-9a-f]{64}$/)
   expect(changes).toBe(2)
 })
+
+test('a pairing whose directory sync fails returns the token for the saved device', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'devices-pair-sync-'))
+  try {
+    const disk = disk_open(directory)
+    const devices = Devices.open(disk, new VirtualTime())
+    const code = devices.code()
+    const sync = fs.fsyncSync.bind(fs)
+    const failing = spyOn(fs, 'fsyncSync').mockImplementation(
+      (fd: number, ...rest: unknown[]) => {
+        if (fs.fstatSync(fd).isDirectory()) {
+          const error = new Error('EIO') as NodeJS.ErrnoException
+          error.code = 'EIO'
+          throw error
+        }
+        return (sync as (fd: number, ...rest: unknown[]) => number)(fd, ...rest)
+      },
+    )
+    let token: string | null = null
+    let threw = false
+    try {
+      token = devices.pair(code, 'Phone')
+    } catch {
+      threw = true
+    } finally {
+      failing.mockRestore()
+    }
+    expect(threw).toBe(false)
+    expect(token).toEqual(expect.any(String))
+    expect(devices.list(token).some((device) => device.name === 'Phone' && device.this)).toBe(true)
+    expect(Devices.open(disk).list(token).some((device) => device.name === 'Phone')).toBe(true)
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

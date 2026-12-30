@@ -112,13 +112,9 @@ export function wake_save(disk: Disk, records: WakeRecord[]) {
   const payload = Buffer.from(JSON.stringify(records))
   const bytes = envelope_encode({ kind: 'wake', label: '-', payload })
   assert(bytes.length <= 8192, 'registry fits its bounded startup read')
-  let committed = false
-
   try {
     disk.write_atomic('wake.registry', bytes)
-    committed = true
-  } finally {
-
+  } catch (error) {
     let saved
 
     try {
@@ -127,7 +123,8 @@ export function wake_save(disk: Disk, records: WakeRecord[]) {
       assert(false, 'cannot determine durable wake authority; restart required')
     }
 
-    assert(committed === (!!saved && bytes_equal(bytes, saved)), 'ambiguous wake commit; restart')
+    assert(!(saved && bytes_equal(bytes, saved)), 'ambiguous wake commit; restart')
+    throw error
   }
 }
 

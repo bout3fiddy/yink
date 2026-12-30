@@ -239,11 +239,13 @@ export class Devices {
     assert(devices.length <= devices_max, 'the devices kept are few')
     try {
       this.write(devices, (store) => store.device_add(device, devices))
+      this.devices = devices
     } catch (error) {
-      if (exhausted || expired) this.listener?.()
-      throw error
+      if (!this.devices.some((kept) => kept.digest === device.digest)) {
+        if (exhausted || expired) this.listener?.()
+        throw error
+      }
     }
-    this.devices = devices
     assert(this.paired(token), 'a paired device is known at once')
     this.listener?.()
     return token
