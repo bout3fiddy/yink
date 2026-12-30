@@ -174,3 +174,37 @@ test('stale temporary switch files are swept when read or written', () => {
   expect(feature_switch(home, 'workflows', true)).toBe(true)
   expect(fs.existsSync(write_orphan)).toBe(false)
 })
+
+import { spyOn } from 'bun:test'
+
+test('an unreadable switch file is not rewritten with only the requested switch', () => {
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(
+    features_file(home),
+    JSON.stringify({ workflows: false, multiplayer: false }, null, 2) + '\n',
+    { mode: 0o600 },
+  )
+  const file = fs.statSync(features_file(home))
+  let fail_read = false
+  const real_read = fs.readSync
+  const read = spyOn(fs, 'readSync').mockImplementation(((...args: unknown[]) => {
+    try {
+      const held = fs.fstatSync(args[0] as number)
+      if (fail_read && held.dev === file.dev && held.ino === file.ino) {
+        fail_read = false
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EIO') throw error
+    }
+    return (real_read as (...args: unknown[]) => unknown)(...args)
+  }) as typeof fs.readSync)
+
+  try {
+    fail_read = true
+    expect(() => feature_switch(home, 'gifs', false)).toThrow()
+    expect(features_switched(home)).toEqual({ workflows: false, multiplayer: false })
+  } finally {
+    read.mockRestore()
+  }
+})
