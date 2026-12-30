@@ -54,30 +54,44 @@ function take_write<T>(live: Board, write: () => T): T {
 
 const guest_ended = () => json_error(401, 'guest_ended', 'Your guest session ended.')
 
-async function view_route(board: Board, url: URL, request: Request): Promise<Response> {
+async function view_route(
+  board: Board,
+  url: URL,
+  request: Request,
+  guest_id: string | null,
+): Promise<Response> {
+  if (guest_id !== null && admission_revoked(request)) return guest_ended()
   const id = url.searchParams.get('take') ?? ''
   const rev = url.searchParams.get('rev')
-  let view: TakeView | null = board.takes.view(id)
+  let view: TakeView | null = board.takes.view(id, guest_id)
   assert(rev === null || typeof rev === 'string', 'a reader may say what it last saw')
+  const current_rev = view?.rev ?? board.takes.now(guest_id).rev
 
-  if (view !== null && url.searchParams.get('wait') === '1' && rev === String(view.rev)) {
+  if (url.searchParams.get('wait') === '1' && rev === String(current_rev)) {
     await wait_for_change(request, board.takes, chat_wait_ms)
     if (admission_revoked(request)) return guest_ended()
-    view = board.takes.view(id)
+    view = board.takes.view(id, guest_id)
   }
 
   assert(view === null || view.id === id, 'the take read is the take asked for')
-  return view === null ? refused('gone') : json_no_store(view)
+  if (view !== null) return json_no_store(view)
+  return guest_id === null ? refused('gone') : json_no_store({})
 }
 
-async function now_route(board: Board, url: URL, request: Request): Promise<Response> {
-  let now = board.takes.now()
+async function now_route(
+  board: Board,
+  url: URL,
+  request: Request,
+  guest_id: string | null,
+): Promise<Response> {
+  if (guest_id !== null && admission_revoked(request)) return guest_ended()
+  let now = board.takes.now(guest_id)
   const rev = url.searchParams.get('rev')
 
   if (url.searchParams.get('wait') === '1' && rev === String(now.rev)) {
     await wait_for_change(request, board.takes, chat_wait_ms)
     if (admission_revoked(request)) return guest_ended()
-    now = board.takes.now()
+    now = board.takes.now(guest_id)
   }
 
   assert(now.take === null || !now.take.stopped, 'a take being recorded has not stopped')
@@ -96,7 +110,11 @@ export async function take_page_route(
   if (action === 'take/view' || action === 'take/now') {
     if (request.method !== 'GET') return json_error(405, 'take_method', 'Read a take with GET.')
 
-    return action === 'take/now' ? now_route(board, url, request) : view_route(board, url, request)
+    const access = body_grant(request)
+    const guest_id = access?.kind === 'guest' ? access.id : null
+    return action === 'take/now'
+      ? now_route(board, url, request, guest_id)
+      : view_route(board, url, request, guest_id)
   }
 
   if (request.method !== 'POST') {

@@ -543,10 +543,12 @@ export class BoardTakes {
     return 'kept'
   }
 
-  view(id: string): TakeView | null {
+  view(id: string, guest_id?: string | null): TakeView | null {
     const take = this.load().find((candidate) => candidate.id === id)
 
-    if (take === undefined) return null
+    if (take === undefined || (guest_id != null && (take.guest_id ?? null) !== guest_id)) {
+      return null
+    }
 
     const phrases = take.phrases.map((phrase) => {
       const interim = this.delivered.get(key(take.id, phrase.n))?.interim
@@ -569,16 +571,17 @@ export class BoardTakes {
     return said_of(take)
   }
 
-  now(): TakeNow {
+  now(guest_id?: string | null): TakeNow {
     const now_ms = this.time.elapsed_ms()
     const recording = this.load().filter((take) => {
+      if (guest_id != null && (take.guest_id ?? null) !== guest_id) return false
       const since_ms = now_ms - (this.pieced_ms.get(take.id) ?? Number.NEGATIVE_INFINITY)
       assert(since_ms >= 0, 'a piece already received is in the past')
       const phase = take.stopped ? 'stopped' : since_ms <= take_live_quiet_ms ? 'live' : 'quiet'
       return phase === 'live'
     })
     const newest = recording.at(-1)
-    const take = newest === undefined ? null : this.view(newest.id)
+    const take = newest === undefined ? null : this.view(newest.id, guest_id)
     assert(take === null || !take.stopped, 'a take being recorded has not stopped')
     assert(this.pieced_ms.size <= takes_kept_max, 'only kept takes are timed')
     return { rev: this.rev, take }

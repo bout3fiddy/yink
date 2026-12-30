@@ -309,3 +309,68 @@ test('a partial answer without the whole flag never settles a phrase', async () 
     registry.destroy()
   }
 })
+
+test('take reads show each guest only their own takes and the owner all', async () => {
+  const { grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const { take_page_route } = await import('./http_takes')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const lookup = registry.board('default')
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    const guest = grant_open({ kind: 'guest', id: 'b'.repeat(32), time })
+    const other = grant_open({ kind: 'guest', id: 'c'.repeat(32), time })
+    const own = '22222222-3333-4333-8444-555555555555'
+    const words = 'the private words sent to my agent'
+    const piece = (id: string) => ({
+      take: id,
+      page: 'page:page',
+      phrase: 1,
+      piece: 0,
+      start_ms: 0,
+      end_ms: 1000,
+      ids: ['shape:selected'],
+      closed: true,
+      audio: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8]).toString(
+        'base64',
+      ),
+    })
+    expect(board.takes.hear_next()).toBeNull()
+    expect(board.takes.piece(piece(take))).toBe('kept')
+    expect(board.takes.hear_next()).toMatchObject({ take, whole: true })
+    expect(board.takes.heard(take, 1, 1, words, true)).toBe('kept')
+    expect(board.takes.piece(piece(own), guest.id)).toBe('kept')
+
+    const read = async (action: 'take/now' | 'take/view', id: string, who?: typeof guest) => {
+      const query = action === 'take/now' ? '' : `&take=${id}`
+      const url = new URL(`http://mac.local/api/whiteboard/${action}?session=default${query}`)
+      const request = new Request(url)
+      if (who) body_admit(request, who)
+      const response = await take_page_route(action, board, url, request)
+      const text = await response.text()
+      return { status: response.status, text, value: JSON.parse(text) as Record<string, unknown> }
+    }
+
+    const guest_view = await read('take/view', take, guest)
+    expect(guest_view.status).toBe(200)
+    expect(guest_view.text).not.toContain(words)
+    expect(guest_view.text).not.toContain('shape:selected')
+    expect(await read('take/view', take, other)).toMatchObject({ status: 200, text: '{}' })
+    expect(await read('take/now', '', other)).toMatchObject({ status: 200, value: { take: null } })
+    expect(await read('take/view', own, other)).toMatchObject({ status: 200, text: '{}' })
+    expect(await read('take/view', own, guest)).toMatchObject({
+      status: 200, value: { id: own },
+    })
+    expect(await read('take/now', '', guest)).toMatchObject({ value: { take: { id: own } } })
+    expect(await read('take/view', own)).toMatchObject({ status: 200, value: { id: own } })
+    expect(await read('take/view', take)).toMatchObject({
+      status: 200,
+      value: { phrases: [{ text: words, ids: ['shape:selected'] }] },
+    })
+    expect(await read('take/now', '')).toMatchObject({ value: { take: { id: own } } })
+  } finally {
+    registry.destroy()
+  }
+})
