@@ -363,7 +363,8 @@ function voice_begin(): VoiceStart {
 
 function voice_state_same(left: VoiceState, right: VoiceState): boolean {
   if (left.kind !== right.kind) return false
-  if (left.kind !== 'text' || right.kind !== 'text') return true
+  if (left.kind === 'missing') return true
+  if (left.kind !== 'text' || right.kind !== 'text') return false
   return left.text === right.text && left.mode === right.mode && left.stamp === right.stamp
 }
 

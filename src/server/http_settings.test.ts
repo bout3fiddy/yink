@@ -765,3 +765,31 @@ test('two matching voice choices both succeed when the first check is slower', a
   checked.resolve(true)
   expect((await slow).status).toBe(200)
 })
+
+test('a later switch of a linked voice.toml to hear here wins over a slow key check', async () => {
+  const folder = path.dirname(voice_config_path())
+  const config = voice_config_path()
+  fs.writeFileSync(path.join(folder, 'voice-groq.toml'), `hear = "groq"\nkey = "${key_good}"\n`, {
+    mode: 0o600,
+  })
+  fs.writeFileSync(path.join(folder, 'voice-here.toml'), 'hear = "here"\n', { mode: 0o600 })
+  fs.symlinkSync('voice-groq.toml', config)
+  const started = Promise.withResolvers<void>()
+  const checked = Promise.withResolvers<boolean>()
+  settings_serve(home, async () => {
+    started.resolve()
+    return checked.promise
+  })
+  const keeping_groq = post('/api/settings/voice', { hear: 'groq', key: key_good })
+  await started.promise
+  const temporary = path.join(folder, 'voice.link')
+  fs.symlinkSync('voice-here.toml', temporary)
+  fs.renameSync(temporary, config)
+  checked.resolve(true)
+  const late = await keeping_groq
+  expect(late.status).toBe(409)
+  expect(JSON.parse(await late.text()).code).toBe('voice_changed')
+  expect(fs.lstatSync(config).isSymbolicLink()).toBe(true)
+  expect(fs.readFileSync(path.join(folder, 'voice-groq.toml'), 'utf8')).toContain('"groq"')
+  expect(fs.readFileSync(path.join(folder, 'voice-here.toml'), 'utf8')).toBe('hear = "here"\n')
+})
