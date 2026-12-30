@@ -84,3 +84,20 @@ test('a Giphy key in a folder other users can write is not used', () => {
     }
   })
 })
+
+test('a Giphy key in a folder whose parent others can write is refused', () => {
+  with_config(() => {
+    const root = process.env.XDG_CONFIG_HOME!
+    const folder = path.join(root, 'tldraw-sync')
+    const key = 'abcdefghijklmnopqrstuvwx'
+    fs.mkdirSync(folder, { mode: 0o700 })
+    fs.writeFileSync(giphy_config_path(), `key = "${key}"\n`, { mode: 0o600 })
+    fs.chmodSync(root, 0o777)
+
+    expect(giphy_key()).toBeNull()
+    expect(fs.readFileSync(giphy_config_path(), 'utf8')).toBe(`key = "${key}"\n`)
+    expect(() => giphy_key_keep('zyxwvutsrqponmlkjihgfedc')).toThrow()
+    expect(fs.readFileSync(giphy_config_path(), 'utf8')).toBe(`key = "${key}"\n`)
+    fs.chmodSync(root, 0o700)
+  })
+})

@@ -16,7 +16,33 @@ export function giphy_config_path(): string {
   return file
 }
 
+function ancestors_plain(folder: string, create: boolean): boolean {
+  const root = path.parse(folder).root
+  const uid = process.getuid?.()
+  let current = root
+
+  for (const part of path.dirname(folder).slice(root.length).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part)
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false })
+
+    if (!stat) {
+      if (create) continue
+      return false
+    }
+
+    if (
+      !stat.isDirectory() ||
+      (uid !== undefined && stat.uid !== uid && stat.uid !== 0) ||
+      ((stat.mode & 0o022) !== 0 && !(stat.uid === 0 && (stat.mode & 0o1000) !== 0))
+    ) return false
+  }
+
+  return true
+}
+
 function folder_open_plain(folder: string, create: boolean): number | null {
+  if (!ancestors_plain(folder, create)) return null
+
   if (create) {
     try {
       fs.mkdirSync(path.dirname(folder), { recursive: true, mode: 0o700 })
