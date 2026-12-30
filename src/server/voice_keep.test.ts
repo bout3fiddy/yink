@@ -1146,3 +1146,41 @@ test('a lost day file is restored from its complete shared voice blob', async ()
     }
   }
 })
+
+test('an unreadable older day folder does not stop a new recording being kept', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const prev = new Date(2026, 11, 16, 12).getTime()
+  const old_day = path.join(directory, telemetry_day(prev))
+  const make = (request_id: string, at_ms: number, sound: Uint8Array): VoiceNote => {
+    const sha256 = createHash('sha256').update(sound).digest('hex')
+    return {
+      session: '14e353d61400000b', request_id, at_ms, audio: sound,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm', seconds: 1,
+        bytes: sound.length, sha256,
+      },
+    }
+  }
+  const errors: string[] = []
+  try {
+    const first = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => prev, log: (line) => errors.push(line),
+    })
+    expect(first.keep(make('request-1', prev, new Uint8Array(64).fill(5)))).toBe(true)
+    await first.settled()
+    fs.chmodSync(old_day, 0o000)
+
+    const later = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: (line) => errors.push(line),
+    })
+    expect(later.keep(make('request-2', now, new Uint8Array(16).fill(7)))).toBe(true)
+    await later.settled()
+    expect(errors).toEqual([])
+    const today = path.join(directory, telemetry_day(now), 'notes.jsonl')
+    expect(fs.readFileSync(today, 'utf8')).toContain('request-2')
+  } finally {
+    fs.chmodSync(old_day, 0o700)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

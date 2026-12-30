@@ -692,11 +692,7 @@ async function prune_measure(
     for (const day of [...names].reverse()) {
       const standing = await blob_files.lstat_async(path.join(root.held, day))
       const guard = standing?.is_dir === true
-        ? await folder_hold(path.join(directory, day), false).catch(
-          (error: NodeJS.ErrnoException) => {
-            if (error.code === 'ELOOP' || error.code === 'ENOTDIR') return null
-            throw error
-          })
+        ? await folder_hold(path.join(directory, day), false).catch(() => null)
         : null
       if (guard === null) {
         measured.set(day, null)
