@@ -600,6 +600,38 @@ function installer_partial_patch(script: string): string {
   )
 }
 
+const installer_staging_write =
+  'printf \'%s %s\\n\' "$$" "$(process_started "$$")"' + ' >"$stage/.staging"'
+const installer_staging_anchor =
+  '  version_valid "$pkg_version" || fail "The download had no valid Yink version."'
+const installer_staging_check = `  if [ -e "$1/.staging" ] || [ -L "$1/.staging" ]; then
+    [ -f "$1/.staging" ] && [ ! -L "$1/.staging" ] &&
+      [ -n "$(find "$1/.staging" -prune -type f -links 1 2>/dev/null)" ] ||
+      fail "The download was not Yink."
+  fi`
+
+function installer_staging_patch(script: string): string {
+  let patched = script
+  const at = patched.indexOf(installer_staging_write)
+  if (at >= 0) {
+    const line_start = patched.lastIndexOf('\n', at) + 1
+    const guard = `${patched.slice(line_start, at)}rm -f "$stage/.staging"\n`
+    if (!patched.slice(0, line_start).endsWith(guard)) {
+      patched = `${patched.slice(0, line_start)}${guard}${patched.slice(line_start)}`
+    }
+  }
+  if (
+    patched.includes(installer_staging_anchor) &&
+    !patched.includes('"$1/.staging"')
+  ) {
+    patched = patched.replace(
+      installer_staging_anchor,
+      `${installer_staging_anchor}\n${installer_staging_check}`,
+    )
+  }
+  return patched
+}
+
 export function install_script_durable(script: string): string {
   if (!script.includes('settings_write() {')) return script
   const synced = script.includes('settings_sync_js=')
@@ -623,13 +655,15 @@ export function install_script_durable(script: string): string {
   const log_patch =
     script.includes('$home/data/server.log') ||
     (script.includes('board_keep() {') && !script.includes('log_ready() {'))
+  const staging_patch = installer_staging_patch(script) !== script
   if (
     !move_patch &&
     !restore_patch &&
     !page_patch &&
     !command_patch &&
     !partial_patch &&
-    !log_patch
+    !log_patch &&
+    !staging_patch
   ) {
     return script
   }
@@ -664,6 +698,7 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
   }
   if (partial_patch) durable = installer_partial_patch(durable)
   if (log_patch) durable = installer_log_patch(durable)
+  if (staging_patch) durable = installer_staging_patch(durable)
   return durable
 }
 

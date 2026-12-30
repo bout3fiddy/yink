@@ -360,3 +360,74 @@ test('the installer keeps the board log in the configured data folder', async ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a downloaded release cannot write through a staging link to an outside file', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-stage-link-')))
+  try {
+    const outside = path.join(root, 'outside.txt')
+    fs.writeFileSync(outside, 'keep this file whole\n', { mode: 0o600 })
+    const build = path.join(root, 'build', 'pkg')
+    fs.mkdirSync(path.join(build, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(build, 'dist'), { recursive: true })
+    fs.writeFileSync(path.join(build, 'package.json'), '{"name":"yink","version":"2.2.0"}\n')
+    fs.writeFileSync(path.join(build, 'lib', 'yink.mjs'), 'export {}\n')
+    fs.writeFileSync(path.join(build, 'dist', 'index.html'), '<!doctype html>\n')
+    fs.writeFileSync(path.join(build, 'dist', 'demo.html'), '<!doctype html>\n')
+    fs.symlinkSync(outside, path.join(build, '.staging'))
+    const archive = path.join(root, 'yink.tar.gz')
+    const pack = Bun.spawnSync(['tar', '-czf', archive, '-C', path.join(root, 'build'), 'pkg'])
+    expect(pack.exitCode, pack.stderr.toString()).toBe(0)
+    const home = path.join(root, 'home')
+    const tmp = path.join(root, 'tmp')
+    const rows = path.join(tmp, 'rows')
+    fs.mkdirSync(path.join(rows, '1'), { recursive: true })
+    fs.writeFileSync(path.join(tmp, 'runtime'), '/bin/true')
+    fs.mkdirSync(home, { recursive: true })
+    const commands = `
+      curl() {
+        while [ $# -gt 0 ]; do
+          if [ "$1" = -o ]; then cp ${JSON.stringify(archive)} "$2"; shift 2; else shift; fi
+        done
+        return 0
+      }
+      sleep() { :; }
+      systemctl() { return 0; }
+      loginctl() { return 0; }
+      tmp=${JSON.stringify(tmp)}
+      rows=${JSON.stringify(rows)}
+      row=1
+      home=${JSON.stringify(home)}
+      data=${JSON.stringify(path.join(root, 'data'))}
+      os=linux
+      ear=no
+      voice=here
+      install_target=native
+      container=''
+      agent=${JSON.stringify(path.join(root, 'no-agent'))}
+      settings_file=${JSON.stringify(path.join(home, 'settings.json'))}
+      bin=${JSON.stringify(path.join(root, 'bin'))}
+      board_path=/usr/bin
+      target_version=2.2.0
+      install_flags=''
+      job() { shift; "$@"; }
+      runtime_get() { :; }
+      uv_get() { :; }
+      rows_wait() { :; }
+      install_native
+    `
+    const ran = Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      cwd: root, env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, timeout: 15_000,
+    })
+    expect(ran.exitCode, ran.stderr.toString()).toBe(1)
+    expect(fs.readFileSync(outside, 'utf8')).toBe('keep this file whole\n')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
