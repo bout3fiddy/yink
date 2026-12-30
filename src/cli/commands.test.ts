@@ -100,3 +100,59 @@ test('fetch never writes through a link at the partial path or default output fo
     await board.close()
   }
 })
+
+test('status names a live stuck board process instead of denying it is running', async () => {
+  const { process_is_board } = await import('../server/server_state')
+  const { status } = await import('./commands')
+  const root = temp_dir('status-stuck-')
+  const data = path.join(root, 'data')
+  fs.mkdirSync(data)
+  const script = path.join(root, 'yink.mjs')
+  fs.writeFileSync(script, 'setInterval(() => {}, 1000)\n')
+  const child = Bun.spawn([process.execPath, script, 'serve'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  })
+  let status_answered = false
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    if (!status_answered && pathname === '/api/status') {
+      status_answered = true
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: child.pid, port, protocol: 4, session: 'default',
+        draw_url: `http://localhost:${port}/`, stage_url: `http://localhost:${port}/stage`,
+        stage_connected: false,
+      }))
+      return
+    }
+    req.socket.destroy()
+  })
+  try {
+    for (let tries = 0; tries < 200 && !process_is_board(child.pid); tries++) await Bun.sleep(10)
+    expect(process_is_board(child.pid)).toBe(true)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as { port: number }).port
+    fs.writeFileSync(
+      path.join(data, 'server.json'),
+      JSON.stringify({ pid: child.pid, port }),
+      { mode: 0o600 },
+    )
+    fs.writeFileSync(path.join(data, 'whiteboard.key'), 'a'.repeat(64), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+    const outcome = await status({ session: null } as Options, async () => null)
+    expect(outcome).toMatchObject({
+      kind: 'failure',
+      code: 'not_responding',
+      next_action: { action: 'ask_human' },
+    })
+    if (outcome.kind === 'failure') expect(outcome.message).toContain(String(child.pid))
+  } finally {
+    child.kill()
+    await child.exited
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

@@ -91,7 +91,9 @@ export async function session_find(session: string | null): Promise<SessionFound
   }
 
   const answer = await api_request(port, `${path_status}?${board_query(session)}`, null)
-  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+  if (answer.kind === 'unreachable') {
+    return board_recheck(`yink status --session ${session} --json`)
+  }
   if (answer.status === 404) return session_unknown(session)
   if (answer.status !== 200) {
     return failure('board_unavailable', `The board ${session} cannot be opened right now.`,
@@ -104,6 +106,18 @@ export async function session_find(session: string | null): Promise<SessionFound
   const status = answer.body
   assert(status.session === session, 'the status is of the board asked for')
   return { port, status }
+}
+
+export async function board_recheck(check: string): Promise<Outcome> {
+  const found = await board_find(data_directory())
+  if (found.kind === 'not_responding') return not_running(found)
+  if (found.kind === 'running') {
+    return failure('board_unavailable', 'The board did not answer.', {
+      action: 'retry',
+      command: check,
+    }, exit_codes.not_ready)
+  }
+  return not_running({ kind: 'not_running' })
 }
 
 export const invalid_response = (): Outcome =>
@@ -369,7 +383,7 @@ export async function image_current(options: Options): Promise<ImageCurrent | Ou
     if (image.kind === 'image') {
       return { bytes: image.bytes, document_hash: image.document_hash, port, session }
     }
-    if (image.kind === 'unreachable') return not_running({ kind: 'not_running' })
+    if (image.kind === 'unreachable') return board_recheck(retry)
     if (image.kind === 'unknown_session') return session_unknown(session)
     if (image.kind === 'empty') {
       return failure('board_empty', 'The board is empty.',
