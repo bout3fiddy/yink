@@ -594,6 +594,23 @@ function blob_seal_file_sync(blobs_dir: string, entry: AdoptedEntry): boolean {
   }
 }
 
+function blob_target_replace_sync(
+  blobs_dir: string, target: string, source: string,
+): void {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(target), 'replaced blob paths are absolute')
+  assert(path.isAbsolute(source) && path.dirname(target) === blobs_dir, 'source and blob named')
+  const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    blob_files.link_sync(source, temp)
+    blob_files.rename_sync(temp, target)
+  } finally {
+    blob_files.rm_sync(temp)
+    active_temps.delete(temp)
+  }
+  directory_sync(blobs_dir)
+}
+
 async function blob_target_replace_async(
   blobs_dir: string, target: string, source: string,
 ): Promise<void> {
@@ -620,7 +637,7 @@ function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
       const stat = blob_files.lstat_sync(target)
       assert(stat?.is_file === true, 'a sealed video blob exists before mirroring')
       if (entry.modified_ms > Math.round(stat.mtime_ms)) {
-        blob_files.utimes_sync(target, entry.modified_ms)
+        blob_target_replace_sync(blobs_dir, target, entry.file)
       }
       const dated = blob_files.lstat_sync(target)
       if (dated && Math.round(dated.mtime_ms) === entry.modified_ms) {
@@ -1012,7 +1029,7 @@ function videos_methods(
         const whole = mirror !== null && mirror.is_file && bytes > 0 &&
           bytes <= video_bytes_max && mirror.size === bytes
         const file_ms = whole ? Math.round(mirror.mtime_ms) : row_ms
-        return { name, bytes, modified_ms: Math.max(row_ms, file_ms) }
+        return { name, bytes, modified_ms: row_ms > 0 ? row_ms : file_ms }
       })
       return [...kept, ...video_partials(ctx.vid_dir)]
     },

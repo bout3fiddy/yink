@@ -234,3 +234,55 @@ test('revoking an upload after publication collects its uncommitted blob', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 15_000)
+
+test('renewing a shared video on one board leaves another board video eligible', async () => {
+  const { video_unsent_ms_max } = await import('../shared/chat_video')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { BoardVideos } = await import('./board_videos')
+  const a = '14e353d61400000b'
+  const b = '14e353d61400000c'
+  const webm = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 1)])
+  const hash = createHash('sha256').update(webm).digest('hex')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-shared-'))
+  const storage = session_storage(root)
+  const t0 = new VirtualTime().now_ms()
+  const t1 = t0 + 2 * video_unsent_ms_max
+  try {
+    const send = async (disk: Disk, at: number) => {
+      const upload = await disk.video_upload(at)
+      await upload.write(webm)
+      await upload.keep(hash, at)
+    }
+    const legacy_put = (directory: string, at: number) => {
+      fs.mkdirSync(directory, { recursive: true })
+      const file = path.join(directory, hash)
+      const temp = path.join(directory, '1'.repeat(32) + '.part')
+      fs.writeFileSync(temp, webm, { flag: 'wx' })
+      fs.utimesSync(temp, at / 1000, at / 1000)
+      fs.renameSync(temp, file)
+    }
+    const clock_at = (wall_ms: number) => {
+      const time = new VirtualTime()
+      time.wall_step(wall_ms - time.now_ms())
+      return time
+    }
+    await send(storage.disk_board(a), t0)
+    await send(storage.disk_board(b), t0)
+    legacy_put(path.join(root, 'sessions', a, 'videos'), t1)
+    const disk_a = storage.disk_board(a)
+    expect(disk_a.video_info(hash)?.modified_ms).toBe(t1)
+    const time = clock_at(t1)
+    const videos_a = new BoardVideos(disk_a, time, () => new Set())
+    expect(videos_a.sweep()).toBe(0)
+    const mirror_b = path.join(root, 'sessions', b, 'videos', hash)
+    expect(Math.round(fs.statSync(mirror_b).mtimeMs)).toBe(t0)
+    fs.writeFileSync(path.join(root, 'blobs.sqlite'), Buffer.alloc(4096, 0x5a))
+    const disk_b = storage.disk_board(b)
+    expect(disk_b.video_info(hash)?.modified_ms).toBe(t0)
+    const videos_b = new BoardVideos(disk_b, time, () => new Set())
+    expect(videos_b.sweep()).toBe(1)
+    expect(videos_b.kept_named(hash)).toBeNull()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
