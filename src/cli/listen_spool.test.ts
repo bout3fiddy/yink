@@ -232,3 +232,32 @@ test('a spooled request is still the whole line after a power cut', () => {
     expect(spool_take(directory)?.line).toBe(line)
   })
 })
+
+test('abandoned spool drafts disappear at open and while a listener runs', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-draft-'))
+  const drafts = path.join(directory, 'drafts')
+  const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+  let close = spool_open(directory)!
+  try {
+    const first = path.join(drafts, `${dead}-${crypto.randomUUID()}`)
+    const active = path.join(drafts, `${process.pid}-${crypto.randomUUID()}`)
+    fs.writeFileSync(first, '{}', { mode: 0o600 })
+    fs.writeFileSync(active, '{}', { mode: 0o600 })
+    close()
+    close = spool_open(directory)!
+    expect({ orphan: fs.existsSync(first), active: fs.existsSync(active) }).toEqual({
+      orphan: false,
+      active: true,
+    })
+
+    const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 10, text: 'wake up' })
+    spool_put(directory, line)
+    const second = path.join(drafts, `${dead}-${crypto.randomUUID()}`)
+    fs.writeFileSync(second, '{}', { mode: 0o600 })
+    spool_put(directory, line)
+    expect(fs.existsSync(second)).toBe(false)
+  } finally {
+    close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

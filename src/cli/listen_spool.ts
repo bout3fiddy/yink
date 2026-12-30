@@ -14,6 +14,7 @@ const wait_ms = 250
 const id_pattern = /^[0-9a-f-]{36}$/
 const claim_pattern = /^([1-9]\d{0,9}) ([0-9a-f-]{36})\n$/
 const pid_pattern = /^[1-9]\d{0,9}$/
+const draft_pattern = /^([1-9]\d{0,9})-[0-9a-f-]{36}$/
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 const ready_of = (directory: string) => path.join(directory, 'ready')
@@ -41,26 +42,78 @@ function draft_write(directory: string, text: string, at_ms: number): string {
 }
 
 function file_replace(directory: string, file: string, text: string, at_ms: number): void {
-  const draft = draft_write(directory, text, at_ms)
-  try {
-    fs.renameSync(draft, file)
-    folder_forced(path.dirname(file))
-  } finally {
-    fs.rmSync(draft, { force: true })
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let draft = ''
+    try {
+      draft = draft_write(directory, text, at_ms)
+    } catch (error) {
+      if (code_of(error) === 'ENOENT' && attempt === 0) continue
+      throw error
+    }
+    try {
+      try {
+        fs.renameSync(draft, file)
+      } catch (error) {
+        if (code_of(error) === 'ENOENT' && attempt === 0) continue
+        throw error
+      }
+      folder_forced(path.dirname(file))
+      return
+    } finally {
+      fs.rmSync(draft, { force: true })
+    }
   }
 }
 
 function file_create(directory: string, file: string, text: string, at_ms: number): boolean {
-  const draft = draft_write(directory, text, at_ms)
-  try {
-    fs.linkSync(draft, file)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let draft = ''
+    try {
+      draft = draft_write(directory, text, at_ms)
+    } catch (error) {
+      if (code_of(error) === 'ENOENT' && attempt === 0) continue
+      throw error
+    }
+    let linked = false
+    try {
+      try {
+        fs.linkSync(draft, file)
+        linked = true
+      } catch (error) {
+        if (code_of(error) === 'EEXIST') return false
+        if (code_of(error) === 'ENOENT' && attempt === 0) continue
+        throw error
+      }
+    } finally {
+      fs.rmSync(draft, { force: true })
+    }
+    if (!linked) return false
     folder_forced(path.dirname(file))
     return true
+  }
+  return false
+}
+
+function drafts_swept(directory: string): void {
+  const drafts = drafts_of(directory)
+  let names: string[]
+  try {
+    names = fs.readdirSync(drafts)
   } catch (error) {
-    if (code_of(error) !== 'EEXIST') throw error
-    return false
-  } finally {
-    fs.rmSync(draft, { force: true })
+    if (code_of(error) === 'ENOENT') return
+    throw error
+  }
+  const up_now_ms = uptime_ms()
+  for (const name of names) {
+    const match = draft_pattern.exec(name)
+    if (match === null) continue
+    const alive = process_alive(Number(match[1]))
+    const file = path.join(drafts, name)
+    if (alive) {
+      const stat = fs.statSync(file, { throwIfNoEntry: false })
+      if (stat === undefined || up_now_ms - stat.mtimeMs < spool_claim_stale_ms) continue
+    }
+    fs.rmSync(file, { force: true })
   }
 }
 
@@ -85,6 +138,7 @@ export function spool_open(directory: string): (() => void) | null {
 
   if (spool_listening(directory, uptime_ms())) return null
 
+  drafts_swept(directory)
   const beat = beat_of(directory)
   file_replace(directory, beat, `${process.pid}\n`, uptime_ms())
   const timer = setInterval(() => {
@@ -108,6 +162,7 @@ export function spool_put(directory: string, line: string): void {
   const { id, created_at_ms } = JSON.parse(line) as { id: string; created_at_ms: number }
   assert(id_pattern.test(id), 'a delivered request has a checked id')
   assert(Number.isSafeInteger(created_at_ms) && created_at_ms >= 0, 'and the time it was made')
+  drafts_swept(directory)
   const kept = path.join(taken_of(directory), `${id}.json`)
 
   if (fs.existsSync(kept)) return
@@ -281,6 +336,7 @@ export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | 
   fs.mkdirSync(claims_of(directory), { recursive: true, mode: 0o700 })
   fs.mkdirSync(taken_of(directory), { recursive: true, mode: 0o700 })
   fs.mkdirSync(drafts_of(directory), { recursive: true, mode: 0o700 })
+  drafts_swept(directory)
 
   for (const name of fs.readdirSync(ready_of(directory)).sort()) {
     const id = name.slice(17, -5)
