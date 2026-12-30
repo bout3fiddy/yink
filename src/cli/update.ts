@@ -523,6 +523,17 @@ function kept_release_whole(folder: string, version: string): boolean {
     if (!plain_dir_stat(folder, 'lib')) return false
     if (!lib_whole(folder)) return false
     if (!command_whole(folder, command)) return false
+    const entry = fs.lstatSync(path.join(folder, 'lib', 'yink.mjs'), {
+      throwIfNoEntry: false,
+    })
+    if (
+      command !== 'yink.mjs' &&
+      entry !== undefined &&
+      !entry.isDirectory() &&
+      !command_whole(folder, 'yink.mjs')
+    ) {
+      return false
+    }
     if (!plain_dir_stat(folder, 'dist')) return false
     const dist = path.join(folder, 'dist')
     const html = file_text_read(path.join(dist, 'index.html'), 1024 * 1024)

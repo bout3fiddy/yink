@@ -536,6 +536,13 @@ const command_check = String.raw`
   [ -f "$command_file" ] && [ ! -L "$command_file" ] && [ -s "$command_file" ] ||
     fail "Missing part of its command."
   command_refs=$(grep -oE '\.\.?/[A-Za-z0-9._~@+/-]+\.mjs' "$command_file" 2>/dev/null || true)
+  command_entry="$command_lib/yink.mjs"
+  if [ "$command_entry" != "$command_file" ] && [ -f "$command_entry" ]; then
+    [ ! -L "$command_entry" ] && [ -s "$command_entry" ] ||
+      fail "Missing part of its command."
+    command_refs="$command_refs
+$(grep -oE '\.\.?/[A-Za-z0-9._~@+/-]+\.mjs' "$command_entry" 2>/dev/null || true)"
+  fi
   for command_ref in $command_refs; do
     command_bare=$(printf '%s' "$command_ref" | sed 's|^\./||')
     command_target="$1/lib/$command_bare"

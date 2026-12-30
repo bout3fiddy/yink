@@ -514,3 +514,61 @@ test('the installer refuses a package whose speech script is a link outside it',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer checks the yink entry it will run', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-entry-run-')))
+  const check = (name: string, files: Record<string, string>, dir?: string) => {
+    const pkg = path.join(root, name)
+    const tmp = path.join(root, `${name}-tmp`)
+    fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+    fs.mkdirSync(tmp, { recursive: true })
+    fs.writeFileSync(
+      path.join(pkg, 'package.json'),
+      '{"name":"tldraw-sync","version":"9.9.9"}\n',
+    )
+    fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+    for (const [rel, text] of Object.entries(files)) {
+      fs.writeFileSync(path.join(pkg, rel), text)
+    }
+    if (dir !== undefined) fs.mkdirSync(path.join(pkg, dir))
+    const commands = [
+      'tty=no',
+      `tmp=${JSON.stringify(tmp)}`,
+      `pkg=${JSON.stringify(pkg)}`,
+      'data=',
+      'package_check "$pkg"',
+    ].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(check('ok', { 'lib/tldraw-sync.mjs': 'export {}\n' })).toBe(0)
+    expect(
+      check('escape', {
+        'lib/tldraw-sync.mjs': 'export {}\n',
+        'lib/yink.mjs': "import '../outside.mjs'\n",
+      }),
+    ).toBe(1)
+    expect(
+      check('chain', {
+        'lib/tldraw-sync.mjs': "import '../outside.mjs'\n",
+        'lib/yink.mjs': "import './tldraw-sync.mjs'\n",
+      }),
+    ).toBe(1)
+    expect(check('dir', { 'lib/tldraw-sync.mjs': 'export {}\n' }, 'lib/yink.mjs')).toBe(0)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
