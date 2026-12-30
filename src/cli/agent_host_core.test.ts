@@ -1286,3 +1286,18 @@ test('a long child job heartbeat stays a status line the board accepts', () => {
     { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 4 min' },
   ])
 })
+
+test('a message asked after Stop fails apart from the stopped turn', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Paint' }))
+  core.claude(replay(first!.uuid))
+  expect(written(core.stop(id(1)))[0].request.subtype).toBe('interrupt')
+  const [after] = written(core.request({ id: id(2), state: 'queued', text: 'Then this' }))
+  core.claude(replay(after!.uuid))
+  expect(core.claude(result('Painted.'))).toEqual([
+    {
+      kind: 'ack', id: id(2), state: 'failed', message: 'Stopped.',
+      turn: { id: id(1), part: 'stopped' },
+    },
+  ])
+})

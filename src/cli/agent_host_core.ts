@@ -14,6 +14,7 @@ import {
   reply_text_valid,
   reply_size_bytes_max,
   request_text_clean,
+  stopped_message,
   type WorkflowMark,
 } from '../shared/whiteboard'
 
@@ -882,9 +883,10 @@ export class HostCore {
     const stopped_turn = new Set(
       this.turn.requests.filter(({ id }) => this.stopped.has(id)).map(({ id }) => id),
     )
-    const after = interrupted && message.subtype !== 'success'
+    const after_requests = interrupted
       ? this.turn.requests.filter(({ id }) => this.is_after_stop(id, stopped_turn))
       : []
+    const after = message.subtype !== 'success' ? after_requests : []
     const after_ids = new Set(after.map(({ id }) => id))
 
     const pausing = this.turn.phase === 'pausing' && message.subtype !== 'success'
@@ -915,7 +917,7 @@ export class HostCore {
     if (turn.length === 0) return [...unasked_question(message, words), ...this.released()]
 
     const answered = this.answered(
-      open.filter((id) => !saved.includes(id)), interrupted, message, words, first,
+      open.filter((id) => !saved.includes(id)), interrupted, message, words, first, after_requests,
     )
     this.keep(turn, [
       ...answered.flatMap(answer =>
@@ -973,16 +975,18 @@ export class HostCore {
     message: Record<string, unknown>,
     words: string,
     first: string | undefined,
+    after_requests: readonly HostRequest[],
   ): Ack[] {
     if (open.length === 0) return []
 
     if (interrupted) {
       const open_rebound = first !== undefined && this.rebounds.has(first)
+      const after_ids = new Set(after_requests.map(({ id }) => id))
       return open.map((id) => ({
         kind: 'ack',
         id,
         state: 'failed',
-        message: stopped_along_message,
+        message: after_ids.has(id) ? stopped_message : stopped_along_message,
         ...(first && { turn: { id: first, part: 'stopped' as const } }),
         ...(open_rebound && first !== id ? { rebind: true as const } : this.rebound(id)),
       }))
