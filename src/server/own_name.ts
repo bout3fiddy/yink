@@ -165,6 +165,9 @@ export type Names = {
   handshake(identity: Identity): Promise<string>
 }
 
+class NamesRefusal extends Error {}
+class NamesAnswerError extends Error {}
+
 export function names_client(base = names_service, request = fetch): Names {
   assert(/^https?:\/\//.test(base), 'the phone book is a web address')
   assert(typeof request === 'function', 'the phone book is reached by a request')
@@ -175,7 +178,11 @@ export function names_client(base = names_service, request = fetch): Names {
       body: JSON.stringify(body),
     })
     const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
-    if (!response.ok) throw new Error(`names ${route}: ${response.status} ${answer.error ?? ''}`)
+    if (!response.ok) {
+      const message = `names ${route}: ${response.status} ${answer.error ?? ''}`
+      if (response.status >= 500) throw new Error(message)
+      throw new NamesRefusal(message)
+    }
     return answer
   }
 
@@ -194,7 +201,7 @@ export function names_client(base = names_service, request = fetch): Names {
       assert(name_pattern.test(identity.name), 'a handshake server is asked for by our own name')
       const handshake = String((await post('/door', identity)).door)
       if (!handshake_pattern.test(handshake)) {
-        throw new Error('names /door: an answer that is not a handshake name')
+        throw new NamesAnswerError('names /door: an answer that is not a handshake name')
       }
       assert(handshake !== identity.name, 'the handshake server is not the name')
       return handshake
@@ -208,12 +215,14 @@ export async function handshake_ensure(directory: string, names: Names): Promise
   const read = private_read(file, handshake_file, identity_bytes_max)
 
   let cached: string | null = null
+  let migrated = false
 
   if (read.kind === 'read') {
     const found = name_state(read.text.trim(), handshake_pattern, handshake_former_pattern)
     if (found.kind === 'migrated') {
       private_write(file, `${found.name}\n`)
       cached = found.name
+      migrated = true
     } else if (found.kind === 'current') cached = found.name
   }
 
@@ -224,7 +233,8 @@ export async function handshake_ensure(directory: string, names: Names): Promise
   try {
     handshake = await names.handshake(identity)
   } catch (error) {
-    if (error instanceof AssertionError) throw error
+    if (error instanceof AssertionError || error instanceof NamesAnswerError) throw error
+    if (error instanceof NamesRefusal && !migrated) throw error
     if (cached !== null) return cached
     throw error
   }

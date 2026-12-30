@@ -313,3 +313,22 @@ test('a transient identity read failure skips a stale cached door', async () => 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a names refusal or unusable answer is not served as a cached door', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-refused-door-'))
+  const identity = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  const stale = `${'c'.repeat(26)}.yink.app`
+  const unusable = names_client('https://names.test', (async () => {
+    return new Response(JSON.stringify({ door: 'not-a-door' }), { status: 200 })
+  }) as unknown as typeof fetch)
+  try {
+    identity_write(dir, identity)
+    fs.writeFileSync(path.join(dir, handshake_file), `${stale}\n`, { mode: 0o600 })
+    const book = phone_book()
+    await expect(handshake_ensure(dir, book.client)).rejects.toThrow(/names \/door: 403/)
+    await expect(handshake_ensure(dir, unusable)).rejects.toThrow(/not a handshake name/)
+    expect(fs.readFileSync(path.join(dir, handshake_file), 'utf8').trim()).toBe(stale)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
