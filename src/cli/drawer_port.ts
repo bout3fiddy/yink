@@ -13,6 +13,7 @@ export type PortAsk = { text: string; wait: boolean }
 type PortRefusal = { status: number; body: { code: string; answer: string } }
 
 export const port_bytes_max = text_code_points_max * 4
+const port_request_bytes_max = text_code_points_max * 6 + 128
 export const port_wait_s_max = 600
 
 export const port_file = (binding_file: string) => `${binding_file}.drawer`
@@ -46,7 +47,7 @@ export async function port_answer_read(
   for await (const chunk of request as AsyncIterable<Buffer>) {
     bytes += chunk.length
 
-    if (bytes > port_bytes_max) return refusal(413, 'too_long', 'What to draw is too long.')
+    if (bytes > port_request_bytes_max) return refusal(413, 'too_long', 'What to draw is too long.')
 
     chunks.push(chunk)
   }

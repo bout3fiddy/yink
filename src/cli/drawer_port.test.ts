@@ -127,3 +127,14 @@ test('a drawer port file other users can read is refused', () => {
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('a drawing of 4000 four-byte characters reaches its drawer', async () => {
+  const drawer = await port_open('word-emoji')
+  const text = '😀'.repeat(4000)
+  expect(await port_ask(drawer, text, 5)).toEqual({ code: 'drawn', answer: `Drew: ${text}` })
+  const escaped = '\u0001'.repeat(4000)
+  expect(await port_ask(drawer, escaped, 5)).toEqual({
+    code: 'drawn',
+    answer: `Drew: ${escaped}`,
+  })
+})
