@@ -222,8 +222,7 @@ function Conversation(props: ChatProps) {
         )}
       </div>
       <Newest away={!in_people && follow.away} fresh={follow.fresh} press={follow.newest} />
-      {!in_people && <Grow stands>{tray}</Grow>}
-      {!in_people && <PassedQuestion view={view} root={root} />}
+      {!in_people && <ChatStands view={view} root={root} tray={tray} />}
       {!in_people && <PlaceWalk turn={`${lane}:${entries.length}`} />}
       <ChatFoot props={{ ...props, waiting_shown, listed: listing }} carry={carry} />
     </div>
@@ -232,21 +231,27 @@ function Conversation(props: ChatProps) {
 
 type PassedProps = { view: ViewProps & { yes: YesThread | null }; root: RefObject<HTMLElement> }
 
-function PassedQuestion({ view, root }: PassedProps) {
-  const open = view.yes?.open ?? null
-  const waits = open !== null && open.passed && !left_chat(open.by, view)
+function ChatStands({ tray, ...props }: PassedProps & { tray: ReactNode }) {
   return (
     <Grow stands>
-      {waits && (
-        <QuestionWaiting
-          key={open.key}
-          open={open}
-          agents={view.named}
-          composer={view.composer}
-          root={root}
-        />
-      )}
+      {tray}
+      <PassedQuestion {...props} />
     </Grow>
+  )
+}
+
+function PassedQuestion({ view, root }: PassedProps) {
+  const open = view.yes?.open ?? null
+  if (open === null || !open.passed || left_chat(open.by, view)) return null
+
+  return (
+    <QuestionWaiting
+      key={open.key}
+      open={open}
+      agents={view.named}
+      composer={view.composer}
+      root={root}
+    />
   )
 }
 
