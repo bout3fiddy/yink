@@ -513,6 +513,18 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
       const size = Number(board_file_header(head).split(' ')[4])
       return head.indexOf(newline) + 1 + size === stat.size ? head : new Uint8Array()
     }
+
+    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+    const descriptor = fs.openSync(file, flags)
+    try {
+      const held = fs.fstatSync(descriptor)
+      if (!held.isFile() || held.nlink !== 1 || held.size > file_size_limits[name]!) {
+        throw new StorageError(`Invalid ${name} file.`)
+      }
+      return file_bytes_read(descriptor, held.size)
+    } finally {
+      fs.closeSync(descriptor)
+    }
   } else {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
     if (!stat) return null
@@ -531,8 +543,6 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
       fs.closeSync(descriptor)
     }
   }
-
-  return new Uint8Array(fs.readFileSync(file))
 }
 
 function events_read(file: string, size: number, header = false): Uint8Array {

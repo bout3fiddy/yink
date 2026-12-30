@@ -342,3 +342,37 @@ test('deleting a board keeps outside media when a media folder is swapped', asyn
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('a state file swapped for a link between its check and its read is refused', async () => {
+  const { spyOn } = await import('bun:test')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-swap-read-'))
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'board-swap-outside-'))
+  try {
+    const disk = disk_open(root)
+    const own = new TextEncoder().encode('the board owns these words\n')
+    const file = path.join(root, 'workflows.state')
+    const away = path.join(root, 'workflows.state.away')
+    const secret = path.join(outside, 'secret')
+    fs.writeFileSync(file, own)
+    fs.writeFileSync(secret, 'nobody else reads this\n')
+    const lstat = fs.lstatSync
+    let swapped = false
+    const swap = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      const stat = (lstat as (...values: unknown[]) => fs.Stats | undefined)(...args)
+      if (args[0] === file && !swapped) {
+        swapped = true
+        fs.renameSync(file, away)
+        fs.symlinkSync(secret, file)
+      }
+      return stat
+    }) as typeof fs.lstatSync)
+    try {
+      expect(() => disk.read('workflows.state')).toThrow()
+    } finally {
+      swap.mockRestore()
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
