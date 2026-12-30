@@ -162,6 +162,11 @@ function recording_of(owner: Owner) {
   return 'held' in current && current.phase !== 'saving' ? current.held : null
 }
 
+function recording_live(owner: Owner): boolean {
+  const now = owner.get()
+  return now.phase === 'recording' && !now.raw
+}
+
 type Start = {
   scope: ChatScope | null
   session: string
@@ -335,7 +340,7 @@ function use_recorder(
   }
   return {
     ...mends, ...acts, capture, said, stays: channel, listening: stays, listen_key: stay.token,
-    trouble_set: trouble.set,
+    live: () => recording_live(owner), trouble_set: trouble.set,
   }
 }
 
@@ -589,10 +594,14 @@ function recording_on(recorder: ReturnType<typeof use_recorder>) {
   return {
     restart: () => {
       const token = recorder.stays()
+      if (token === null || !recorder.live()) return
       recorder.discard()
       again(token)
     },
-    close: () => recorder.discard(),
+    close: () => {
+      if (recorder.stays() === null || !recorder.live()) return
+      recorder.discard()
+    },
     keep: recorder.keep,
   }
 }

@@ -1061,3 +1061,78 @@ test('a take sent from the board after its draft is edited stays in the board ch
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+function saving_voice(session: string, chat: string) {
+  const { doc, saved } = browser_install()
+  const gate = Promise.withResolvers<void>()
+  const piece = { session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3') }
+  const held = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, pause() {}, resume() {},
+    finish: async () => { await gate.promise; return piece }, cancel() {},
+  }
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  const values = new Map<string, string>()
+  const store = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  let voice: Voice | null = null
+  function Page({ listed = false }: { listed?: boolean }) {
+    const props = {
+      composer: { at: chat, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}) },
+      composer_props: { session, linked: true, online: true }, listed,
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  return { doc, saved, gate, Page, voice: () => voice! }
+}
+
+async function voice_save_route(
+  session: string,
+  chat: string,
+  route: (
+    voice: Voice,
+    root: ReturnType<typeof createRoot>,
+    Page: (props: { listed?: boolean }) => null,
+  ) => Promise<void>,
+) {
+  const { doc, saved, gate, Page, voice } = saving_voice(session, chat)
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page)) })
+    await act(async () => { voice().press(); await Bun.sleep(0) })
+    expect(voice().recording).toBe(true)
+    await route(voice(), root, Page)
+    await act(async () => { gate.resolve(); await Bun.sleep(20) })
+    expect(slot_get(session, chat).view.draft.voice).toBeDefined()
+  } finally {
+    await act(async () => { voice().discard(); root.unmount() })
+    slot_release(slot_get(session, chat))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+}
+
+test('a quiet restart after the chat stops listening keeps the saved recording', async () => {
+  await voice_save_route('dddddddddddddddd', 'm-1fd877e005778aba-1', async (voice, root, Page) => {
+    const mine = voice
+    await act(async () => { root.render(createElement(Page, { listed: true })) })
+    mine.close()
+    mine.restart()
+  })
+})
+
+test('a quiet restart or close while the recording saves keeps it in its draft', async () => {
+  await voice_save_route('eeeeeeeeeeeeeeee', 'm-1fd877e005778aba-1', async (voice) => {
+    await act(async () => { voice.send(); await Bun.sleep(0) })
+    voice.restart()
+    voice.close()
+  })
+})
