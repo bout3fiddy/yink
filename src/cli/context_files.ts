@@ -473,6 +473,27 @@ const command_check = String.raw`
       fail "Missing part of its command."
   done`
 
+const installer_settings_partial =
+  /^([ \t]*)partial="\$settings_file\.\$\$\.partial"[ \t]*$(?!\n[ \t]*rm -f "\$partial")/m
+const installer_agent_partial =
+  /^([ \t]*)cat >"\$agent\.partial" <<EOF[ \t]*$(?!\n[ \t]*rm -f "\$agent\.partial")/gm
+const installer_command_partial =
+  /^([ \t]*)printf.*>"\$bin\/\$name\.partial"[ \t]*$(?!\n[ \t]*rm -f "\$bin\/\$name\.partial")/m
+function installer_partial_patch(script: string): string {
+  let guarded = script.replace(
+    installer_settings_partial,
+    (line, indent: string) => `${line}\n${indent}rm -f "$partial"`,
+  )
+  guarded = guarded.replace(
+    installer_agent_partial,
+    (line, indent: string) => `${indent}rm -f "$agent.partial"\n${line}`,
+  )
+  return guarded.replace(
+    installer_command_partial,
+    (line, indent: string) => `${indent}rm -f "$bin/$name.partial"\n${line}`,
+  )
+}
+
 export function install_script_durable(script: string): string {
   if (!script.includes('settings_write() {')) return script
   const synced = script.includes('settings_sync_js=')
@@ -486,7 +507,16 @@ export function install_script_durable(script: string): string {
     script.includes('package_check() {') && !script.includes('Missing part of its page.')
   const command_patch =
     script.includes('package_check() {') && !script.includes('Missing part of its command.')
-  if (!move_patch && !restore_patch && !page_patch && !command_patch) return script
+  const partial_patch =
+    (script.includes('partial="$settings_file.$$.partial"') &&
+      !script.includes('rm -f "$partial"')) ||
+    (script.includes('cat >"$agent.partial" <<EOF') &&
+      !script.includes('rm -f "$agent.partial"')) ||
+    (script.includes('>"$bin/$name.partial"') &&
+      !script.includes('rm -f "$bin/$name.partial"'))
+  if (!move_patch && !restore_patch && !page_patch && !command_patch && !partial_patch) {
+    return script
+  }
   let durable = synced
     ? script
     : script.replace('settings_write() {', `${settings_sync}\nsettings_write() {`)
@@ -516,6 +546,7 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
     const anchor = '    fail "The download is missing its page."'
     durable = durable.replace(anchor, (matched) => `${matched}\n${command_check}`)
   }
+  if (partial_patch) durable = installer_partial_patch(durable)
   return durable
 }
 

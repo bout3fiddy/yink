@@ -191,3 +191,39 @@ test('board files are read and written in their own ordinary folder', async () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer settings partial is never written through a link', async () => {
+  const { install_script_durable } = await import('./context_files')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-partial-'))
+  try {
+    const home = path.join(root, 'home')
+    const settings = path.join(home, 'settings.json')
+    const outside = path.join(root, 'outside.txt')
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(outside, 'kept outside\n', { mode: 0o600 })
+    const commands = `
+      settings_file=${settings}
+      data=${root}/data
+      port=7357
+      voice_key=sk-secret-0123456789abcdef
+      mkdir -p "$(dirname "$settings_file")"
+      ln -s ${outside} "$settings_file.$$.partial"
+      settings_write
+    `
+    const ran = Bun.spawnSync(['sh', '-c', functions + '\n' + commands], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    })
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    expect(fs.readFileSync(outside, 'utf8')).toBe('kept outside\n')
+    expect(fs.lstatSync(settings).isSymbolicLink()).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
