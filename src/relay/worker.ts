@@ -231,7 +231,10 @@ export class Door {
     const app = this.core?.app_running ?? null
     if (app === null) return refusal({ status: 503, words: page_failed })
     const pack = await this.pack(app)
-    if (this.core?.app_running?.id !== app.id) return refusal(mac_outdated)
+    const running = this.core?.app_running ?? null
+    if (running === null || running.id !== app.id || running.generation !== app.generation) {
+      return refusal(mac_outdated)
+    }
     if (!(pack instanceof Response)) return app_page(pack, app, answer.cookie, head)
     if (answer.cookie !== null) pack.headers.append('set-cookie', answer.cookie)
     return pack

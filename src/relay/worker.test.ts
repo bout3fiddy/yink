@@ -496,3 +496,73 @@ test('an app admitted before the Mac reconnects is not served unnamed', async ()
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
   }
 })
+
+test('a page request across a reconnect carries no old build generation', async () => {
+  const index = new TextEncoder().encode('<html><body>x</body></html>')
+  const files = app_files(new Map([['/index.html', { bytes: index }]]))
+  const id = await app_id(files)
+  const pack = app_pack_encode(files)
+  const old_app = { id, generation: `n1-${'1'.repeat(32)}` }
+  const new_app = { id, generation: `n1-${'2'.repeat(32)}` }
+  const mac = stub_socket({ app: old_app, epoch: 0 })
+  const inside = stub_socket(null)
+  const sockets = [mac] as unknown as WebSocket[]
+  const values = new Map<string, unknown>([['origin', origin]])
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => void values.set(key, value),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket: (ws: WebSocket) => void sockets.push(ws),
+    getWebSockets: () => sockets,
+    getTags: () => ['mac'],
+  } as unknown as DurableObjectState
+  const entered = Promise.withResolvers<void>()
+  const gate = Promise.withResolvers<ArrayBuffer>()
+  const env = {
+    APP_RELEASES: 'https://releases.example/download/app/',
+    APPS: {
+      get: async () => {
+        entered.resolve()
+        return gate.promise
+      },
+      put: async () => undefined,
+    },
+  } as unknown as ConstructorParameters<typeof Door>[1]
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = stub_socket(null)
+    1 = inside
+  }
+  try {
+    const door = new Door(ctx, env)
+    await ready
+    const headers = { 'x-relay-origin': origin, cookie: `${device_cookie}=${token}` }
+    const visit = door.fetch(new Request(`${origin}/s/0123456789abcdef/draw`, { headers }))
+    const asked = mac.sent.map(frame_decode).find((f) => 'type' in f && f.type === frame.request)
+    if (asked === undefined || 'refused' in asked) throw new Error('no page asked')
+    const answer = frame_encode({ type: frame.response, id: asked.id, status: 200, headers: [] })
+    await door.webSocketMessage(mac as unknown as WebSocket, answer.slice().buffer as ArrayBuffer)
+    await entered.promise
+    const upgrade = { upgrade: 'websocket', 'x-relay-origin': origin }
+    const up = await door.fetch(new Request('https://handshake.internal/mac', { headers: upgrade }))
+    expect(up.status).toBe(101)
+    const named = frame_encode({
+      type: frame.app, id: 0, app: new_app.id, generation: new_app.generation,
+    })
+    await door.webSocketMessage(inside as unknown as WebSocket, named.slice().buffer as ArrayBuffer)
+    gate.resolve(pack.slice().buffer as ArrayBuffer)
+    const served = await visit
+    expect(served.status === 503 || (await served.text()).includes(new_app.generation)).toBe(true)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
+  }
+})
