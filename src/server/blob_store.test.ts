@@ -176,3 +176,61 @@ test('a whole mirror keeps the picture when the stored blob is damaged', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('revoking an upload after publication collects its uncommitted blob', async () => {
+  const { spyOn } = await import('bun:test')
+  const { time_real } = await import('../shared/time')
+  const { BoardRegistry } = await import('./board_registry')
+  const { body_admit } = await import('./http_body')
+  const { video_put_route } = await import('./http_video')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-revoked-blob-'))
+  const storage = session_storage(root)
+  let next_id = 0
+  const env = {
+    time: time_real,
+    disk: disk_open(root),
+    disk_board: storage.disk_board,
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  const original_link = fs.promises.link.bind(fs.promises)
+  let fault: ReturnType<typeof spyOn> | undefined
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const grant = registry.agent_grant(session, 'initial')
+    const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const target = path.join(root, 'blobs', sha256)
+    const request = new Request(`http://localhost/api/whiteboard/video?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length) },
+      body: bytes,
+    })
+    body_admit(request, grant)
+    fault = spyOn(fs.promises, 'link').mockImplementation(async (from, to) => {
+      await original_link(from, to)
+      if (String(to) === target) {
+        const key = '1'.repeat(64)
+        const revision = registry.membership_revision(key, session)
+        registry.change_members(key, session, null, 'initial', revision)
+      }
+    })
+    const response = await video_put_route(request, registry, session, () => true)
+    fault.mockRestore()
+    fault = undefined
+    expect(response.status).toBe(403)
+    const videos = path.join(root, 'sessions', session, 'videos')
+    expect(fs.readdirSync(videos)).toEqual([])
+    expect(fs.existsSync(target)).toBe(false)
+  } finally {
+    fault?.mockRestore()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 15_000)

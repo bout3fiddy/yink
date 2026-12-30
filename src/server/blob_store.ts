@@ -714,6 +714,7 @@ function video_upload_create(
   assert(path.dirname(part) === ctx.vid_dir, 'a partial lies in the videos directory')
   let open = true
   let size_bytes = 0
+  let published_hash: string | undefined
   const close = async () => {
     if (!open) return
     open = false
@@ -736,6 +737,7 @@ function video_upload_create(
       await blob_files.utimes_async(part, stamp())
       if (signal?.aborted) return
       ctx.use(true, () => undefined)
+      published_hash = hash
       const { target, created } = await blob_publish_file_async(ctx.blobs_dir, hash, part)
       let committed = false
       try {
@@ -752,6 +754,10 @@ function video_upload_create(
     async discard() {
       await close()
       await blob_files.rm_async(part)
+      if (published_hash !== undefined) {
+        const hash = published_hash
+        ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+      }
       assert(!open && !blob_files.lstat_sync(part), 'a discarded partial is gone')
     },
   }
