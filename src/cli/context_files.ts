@@ -603,6 +603,8 @@ $(printf '%s\n' "$command_loads" | sed -E -e "s/^[^\"']*[\"']//" -e "s/[?#].*//"
     done
   done <"$tmp/command-modules"`
 
+const tools_refs_check = 'tools_refs='
+
 const tools_check = String.raw`
   if [ -e "$1/tools" ] || [ -L "$1/tools" ]; then
     [ -d "$1/tools" ] && [ ! -L "$1/tools" ] ||
@@ -613,7 +615,22 @@ const tools_check = String.raw`
     command_bad=$(find "$1/tools" -type f -links +1 -print 2>/dev/null) ||
       fail "The download is missing its speech script."
     [ -z "$command_bad" ] || fail "The download is missing its speech script."
-  fi`
+  fi
+  tools_refs=''
+  for tools_file in "$1/lib/$pkg_name.mjs" "$1/lib/yink.mjs"; do
+    [ -f "$tools_file" ] || continue
+    tools_refs="$tools_refs
+$(grep -oE '"tools"[[:space:]]*,[[:space:]]*"[^"]+"' "$tools_file" 2>/dev/null |
+      sed -E 's/.*,[[:space:]]*"([^"]+)"$/\1/' || true)"
+  done
+  for tools_ref in $tools_refs; do
+    case $tools_ref in
+      *[!A-Za-z0-9._-]*) fail "The download is missing its speech script." ;;
+    esac
+    [ -s "$1/tools/$tools_ref" ] &&
+      [ -n "$(find "$1/tools/$tools_ref" -prune -type f -links 1 2>/dev/null)" ] ||
+      fail "The download is missing its speech script."
+  done`
 
 const installer_log_ready = `log_ready() {
   log=$1
@@ -765,6 +782,7 @@ function installer_checks_missing(script: string): boolean {
     !script.includes('Missing part of its page.') ||
     !script.includes('Missing part of its command.') ||
     !script.includes('The download is missing its speech script.') ||
+    !script.includes(tools_refs_check) ||
     !script.includes(command_entry_check) ||
     !script.includes(command_scan_check) ||
     !script.includes(manifest_check_marker)
@@ -778,9 +796,7 @@ function installer_checks_patch(durable: string): string {
   if (!durable.includes(command_scan_check)) {
     added += `\n${command_check}`
   }
-  if (!durable.includes('The download is missing its speech script.')) {
-    added += `\n${tools_check}`
-  }
+  if (!durable.includes(tools_refs_check)) added += `\n${tools_check}`
   let patched = durable.replace(anchor, (matched) => `${matched}${added}`)
   if (!patched.includes(manifest_check_marker)) {
     patched = patched.replace('package_check() {', `package_check() {${manifest_check}`)

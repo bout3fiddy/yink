@@ -581,7 +581,24 @@ function lib_whole(folder: string): boolean {
   return true
 }
 
+const tool_ref = /"tools"\s*,\s*"([^"]+)"/gu
+const tool_name = /^[\w.-]+$/u
+
+function tools_named_whole(folder: string, command: string): boolean {
+  const text = file_text_read(path.join(folder, 'lib', command), command_bytes_max)
+  if (text === null) return true
+  for (const match of text.matchAll(tool_ref)) {
+    const name = match[1]!
+    if (!tool_name.test(name)) return false
+    if (!plain_file_stat(path.join(folder, 'tools', name))) return false
+  }
+  return true
+}
+
 function tools_whole(folder: string): boolean {
+  for (const command of ['yink.mjs', 'tldraw-sync.mjs']) {
+    if (!tools_named_whole(folder, command)) return false
+  }
   const tools = path.join(folder, 'tools')
   const root = fs.lstatSync(tools, { throwIfNoEntry: false })
   if (root === undefined) return true

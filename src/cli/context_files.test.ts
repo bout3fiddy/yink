@@ -844,3 +844,55 @@ test('the installer refuses a nested library require that reaches outside lib', 
     fs.rmSync(tmp, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a package whose command runs a tool it does not ship', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-tool-gone-')))
+  const tool_call = 'const hear = path.join(root, "tools", "hear.py")\n'
+  const escape_call = 'const other = path.join(root, "tools", "../lib/yink.mjs")\n'
+  const make = (name: string, call: string, hear: boolean, entry = false) => {
+    const pkg = path.join(root, name)
+    fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+    fs.mkdirSync(path.join(pkg, 'tools'), { recursive: true })
+    const manifest = entry ? 'tldraw-sync' : 'yink'
+    fs.writeFileSync(
+      path.join(pkg, 'package.json'),
+      `{"name":"${manifest}","version":"9.9.9"}\n`,
+    )
+    fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), entry ? tool_call : call)
+    if (entry) fs.writeFileSync(path.join(pkg, 'lib', 'tldraw-sync.mjs'), 'export {}\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+    fs.writeFileSync(path.join(pkg, 'tools', 'auto_send.py'), 'print("ok")\n')
+    if (hear) fs.writeFileSync(path.join(pkg, 'tools', 'hear.py'), 'print("ok")\n')
+    const tmp = path.join(root, `${name}-tmp`)
+    fs.mkdirSync(tmp, { recursive: true })
+    const commands = [
+      'tty=no',
+      `tmp=${JSON.stringify(tmp)}`,
+      `pkg=${JSON.stringify(pkg)}`,
+      'data=',
+      'package_check "$pkg"',
+    ].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(make('gone', tool_call, false)).toBe(1)
+    expect(make('shipped', tool_call, true)).toBe(0)
+    expect(make('entry-gone', tool_call, false, true)).toBe(1)
+    expect(make('entry-shipped', tool_call, true, true)).toBe(0)
+    expect(make('escape', escape_call, true)).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
