@@ -503,3 +503,28 @@ test('pointer working copies left by a dead host are swept on the next open', as
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('the shared parts readme refuses links to outside files', () => {
+  const home = temporary()
+  const outside = temporary()
+  try {
+    const secret = path.join(outside, 'secret.md')
+    const words = 'Words outside the board folder.\n'
+    fs.writeFileSync(secret, words)
+    folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const readme = path.join(home, 'parts', 'README.md')
+    const make = [
+      () => fs.symlinkSync(secret, readme),
+      () => fs.linkSync(secret, readme),
+    ]
+    for (const link of make) {
+      fs.rmSync(readme, { force: true })
+      link()
+      expect(() => folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')).toThrow('EEXIST')
+      expect(fs.readFileSync(secret, 'utf8')).toBe(words)
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

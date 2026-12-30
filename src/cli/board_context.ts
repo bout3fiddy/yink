@@ -358,19 +358,12 @@ export function folders_ensure(folder: string, held = folder): void {
 export function parts_ensure(home: string): string {
   const parts = path.join(home, 'parts')
   fs.mkdirSync(parts, { recursive: true, mode: 0o700 })
-  file_ensure(path.join(parts, 'README.md'), parts_readme)
+  file_ensure_own(path.join(parts, 'README.md'), parts_readme)
   return parts
 }
 
 function readme_ensure(home: string): void {
-  file_ensure(path.join(home, 'README.md'), home_readme)
-}
-
-function file_ensure(file: string, text: string): void {
-  if (!fs.existsSync(file)) {
-    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
-    file_forced(file)
-  }
+  file_ensure_own(path.join(home, 'README.md'), home_readme)
 }
 
 function file_ensure_own(file: string, text: string): void {
