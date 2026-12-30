@@ -854,6 +854,14 @@ export class Board {
 
     if (selected_shapes && document_hash(selected_shapes) !== named) return 'stale_selection'
 
+    if (
+      selected_shapes &&
+      !request.text?.trim() &&
+      selected_shapes.every((shape) => shape_is_guest(shape))
+    ) {
+      return 'stale_selection'
+    }
+
     const current = sketch ? this.document_state() : null
 
     if (current && current.hash !== named) return 'syncing'

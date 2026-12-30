@@ -41,6 +41,7 @@ import {
 import { board_id_pattern, board_query } from '../shared/board_session'
 import { chat_wait_ms, document_hash_pattern, path_status } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
+import { shape_is_guest } from '../shared/multiplayer'
 import {
   event_kind_retired,
   event_kinds,
@@ -488,15 +489,17 @@ export function selection_of(
   session: string,
   selected: readonly string[],
 ): Selection {
-  if (!selected.length || selected.length > selection_count_max) {
+  const kept = [...selected].filter((id) => !shape_is_guest(editor.getShape(id as TLShapeId)))
+
+  if (!kept.length || kept.length > selection_count_max) {
     throw new SendError(`Select between 1 and ${selection_count_max} shapes.`)
   }
 
-  if (selected.some((id) => editor.isShapeHidden(id as TLShapeId))) {
+  if (kept.some((id) => editor.isShapeHidden(id as TLShapeId))) {
     throw new SendError('Attach only shapes visible in this view.')
   }
 
-  const ids = [...selected].sort()
+  const ids = kept.sort()
   const records = selection_read(ids, (id) => editor.getShape(id as TLShapeId))
 
   if (records === 'selection_too_large') throw new SendError(selection_too_large)

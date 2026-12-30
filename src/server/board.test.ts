@@ -371,3 +371,73 @@ test('words heard before a restart reach their message after a newer take', asyn
   const event = board().events.chat().events.find((one) => one.id === event_id)
   expect(event?.takes_heard).toBe('the words kept of the first take and the words of the second')
 })
+
+test('a sent selection leaves out an unapproved guest shape', async () => {
+  const { document_hash } = await import('../shared/document_hash')
+  const { geo_record, guest_sam } = await import('../../tests/fixtures/canvas_rules_table')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A guest selection')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const found = registry.board(made.session.id)
+  if (found.kind !== 'board') throw new Error(found.kind)
+  const board = found.board
+  const push = peer_open(board, 'owner')
+  push({ 'shape:guest_box': ['put', geo_record('shape:guest_box', 'Guest secret',
+    { guest: guest_sam })] })
+  push({ 'shape:owner_box': ['put', geo_record('shape:owner_box', 'Owner note')] })
+  const shapes = board.shapes()
+  const selection = { session: board.session, ids: shapes.map((shape) => shape.id),
+    hash: document_hash(shapes) }
+  const outcome = board.queue_event(null, {
+    request_id: '00000000-0000-7000-8000-000000000001',
+    include_sketch: false, text: 'Look here', selection,
+  })
+  expect(typeof outcome).not.toBe('string')
+  const pending = board.events.poll()
+  expect(pending).toHaveLength(1)
+  expect(pending[0]!.selection?.ids).toEqual(['shape:owner_box'])
+  expect(pending[0]!.selected_shapes?.map((shape) => shape.id)).toEqual(['shape:owner_box'])
+  expect(JSON.stringify(pending)).not.toContain('Guest secret')
+  const own = shapes.find((shape) => shape.id === 'shape:owner_box')!
+  const alone = board.queue_event(null, {
+    request_id: '00000000-0000-7000-8000-000000000002',
+    include_sketch: false, text: 'Owner only',
+    selection: { session: board.session, ids: [own.id], hash: document_hash([own]) },
+  })
+  expect(typeof alone).not.toBe('string')
+})
+
+test('a guest selection retries and stays hidden after restart', async () => {
+  const { document_hash } = await import('../shared/document_hash')
+  const { geo_record, guest_sam } = await import('../../tests/fixtures/canvas_rules_table')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A guest retry')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const session = made.session.id
+  const board = () => (registry.board(session) as { kind: 'board'; board: Board }).board
+  const shape = geo_record('shape:guest_box', 'Guest secret', { guest: guest_sam })
+  peer_open(board(), 'owner')({ [shape.id]: ['put', shape] })
+  const shapes = board().shapes()
+  const selection = { session, ids: shapes.map((one) => one.id), hash: document_hash(shapes) }
+  const request = {
+    request_id: '00000000-0000-7000-8000-000000000009',
+    include_sketch: false, text: 'Look here', selection,
+  }
+  const sent = board().queue_event(null, request)
+  if (typeof sent === 'string') throw new Error(sent)
+  const retried = board().queue_event(null, request)
+  expect(retried).toEqual(sent)
+  expect(sent.selection).toEqual(selection)
+  registry.close()
+  registry = BoardRegistry.open(env)
+  const pending = board().events.poll()
+  expect(pending.map((event) => event.id)).toEqual([sent.id])
+  expect(pending[0]!.selection).toBeUndefined()
+  expect(JSON.stringify(pending)).not.toContain('Guest secret')
+})

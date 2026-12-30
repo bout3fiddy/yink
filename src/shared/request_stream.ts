@@ -1,7 +1,7 @@
 import { board_id_pattern } from './board_session'
 import { person_name_clean } from './multiplayer'
 import { member_label_valid } from './board_member'
-import { selection_bytes_max, selection_delivery_valid } from './chat_selection'
+import { event_kept, selection_bytes_max, selection_delivery_valid } from './chat_selection'
 import { assert } from './assert'
 import { thinking_wanted_valid, type ThinkingWanted } from './agent_models'
 import { document_hash_pattern } from './constants'
@@ -38,17 +38,18 @@ export function request_frame(
   thinking?: ThinkingWanted,
   gifs?: readonly GifTold[],
 ): string {
-  const { id, kind, created_at_ms, state, request_id, include_sketch } = event
+  const kept = event_kept(event)
+  const { id, kind, created_at_ms, state, request_id, include_sketch } = kept
   assert(kind === 'sketch_notify', 'retired kinds never wake a listener')
-  assert(!event.unpolled, 'persist exposure before writing to the socket')
+  assert(!kept.unpolled, 'persist exposure before writing to the socket')
   assert(!event_state_terminal(state), 'answers never enter the request stream')
-  assert(event_request_complete(event), 'words alone must carry the request text')
-  assert(!event.selection || event.selection.session === session, 'stream only this board’s shapes')
-  assert(!event.crop || event.crop.session === session, 'stream only this board’s crop reference')
-  assert(!event.voice || event.voice.session === session, 'stream only this board’s recording')
-  assert(!event.video || event.video.session === session, 'stream only this board’s video')
-  assert(gifs === undefined || (!!event.crop && gifs_told_valid(gifs)), 'words are of its pictures')
-  const sketch_hash = include_sketch === false ? undefined : event.sketch_hash
+  assert(event_request_complete(kept), 'words alone must carry the request text')
+  assert(!kept.selection || kept.selection.session === session, 'stream only this board’s shapes')
+  assert(!kept.crop || kept.crop.session === session, 'stream only this board’s crop reference')
+  assert(!kept.voice || kept.voice.session === session, 'stream only this board’s recording')
+  assert(!kept.video || kept.video.session === session, 'stream only this board’s video')
+  assert(gifs === undefined || (!!kept.crop && gifs_told_valid(gifs)), 'words are of its pictures')
+  const sketch_hash = include_sketch === false ? undefined : kept.sketch_hash
   const frame = JSON.stringify({
     protocol: whiteboard_protocol,
     session,
@@ -58,28 +59,28 @@ export function request_frame(
     created_at_ms,
     state,
     request_id,
-    text: delivery_text(event),
-    workflow: event.workflow,
-    agent_sent: event.agent_sent,
-    guest_name: event.guest_name,
-    page: event.page,
-    page_name: event.page_name,
-    viewing_board: event.viewing_board,
-    viewing_board_name: event.viewing_board_name,
-    viewing_page: event.viewing_page,
-    viewing_page_name: event.viewing_page_name,
+    text: delivery_text(kept),
+    workflow: kept.workflow,
+    agent_sent: kept.agent_sent,
+    guest_name: kept.guest_name,
+    page: kept.page,
+    page_name: kept.page_name,
+    viewing_board: kept.viewing_board,
+    viewing_board_name: kept.viewing_board_name,
+    viewing_page: kept.viewing_page,
+    viewing_page_name: kept.viewing_page_name,
     include_sketch,
     sketch_hash,
-    crop: event.crop,
-    crops: event.crops,
+    crop: kept.crop,
+    crops: kept.crops,
     gifs,
-    voice: event.voice,
-    video: event.video,
-    selection: event.selection,
-    selected_shapes: event.selected_shapes,
+    voice: kept.voice,
+    video: kept.video,
+    selection: kept.selection,
+    selected_shapes: kept.selected_shapes,
 
-    asked_by: event.asked?.by.label,
-    asked_from: event.asked?.board,
+    asked_by: kept.asked?.by.label,
+    asked_from: kept.asked?.board,
     thinking,
   })
   assert(thinking === undefined || thinking_wanted_valid(thinking), 'a level chosen is whole')

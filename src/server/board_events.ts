@@ -1,7 +1,9 @@
 import { addressed_to } from '../shared/addressed'
 import { person_name_clean, person_name_length_max } from '../shared/multiplayer'
 import { createHash } from 'node:crypto'
-import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
+import {
+  event_kept, selection_delivery_valid, selection_equal,
+} from '../shared/chat_selection'
 import { assert, AssertionError } from '../shared/assert'
 import { chat_waiters_max, document_hash_pattern } from '../shared/constants'
 import { pictures_count_max } from '../shared/chat_crop'
@@ -76,6 +78,11 @@ const delivery = (event: BoardEvent) => {
   if (terminal(event.state)) return 'ended'
   if (event.unpolled) return 'fresh'
   return event.state === 'queued' ? 'exposed' : 'claimed'
+}
+
+const deliverable = (event: BoardEvent) => {
+  const kept = event_kept(event)
+  return kept === event || event_valid(kept)
 }
 
 const person_ask = (event: BoardEvent) =>
@@ -622,7 +629,7 @@ export class BoardEvents {
 
   outstanding(member?: string): BoardEvent[] {
     const pending = this.events.filter(
-      (e) => !terminal(e.state) && (member === undefined || lane(e) === member),
+      (e) => !terminal(e.state) && (member === undefined || lane(e) === member) && deliverable(e),
     )
     assert(pending.length <= events_count_max, 'the poll response fits the journal bound')
     assert(
@@ -634,7 +641,8 @@ export class BoardEvents {
 
   answering(member: string): BoardEvent[] {
     const named = this.events.filter(
-      (e) => e.unpolled === true && !terminal(e.state) && e.asked?.to.id === member,
+      (e) => e.unpolled === true && !terminal(e.state) && e.asked?.to.id === member &&
+        deliverable(e),
     )
     const answering = [...this.outstanding(member), ...named]
     assert(named.every((event) => lane(event) === null), 'an untaken question is in no lane')
@@ -664,7 +672,10 @@ export class BoardEvents {
     const taken: BoardEvent[] = []
 
     for (const event of this.events) {
-      if (!event.unpolled || terminal(event.state) || !this.open_to(event, member)) continue
+      if (
+        !event.unpolled || terminal(event.state) || !deliverable(event) ||
+        !this.open_to(event, member)
+      ) continue
 
       const named =
         event.asked !== undefined ||
@@ -768,7 +779,7 @@ export class BoardEvents {
       pending.every((event) => !event.unpolled),
       'all exposed work fences a handoff',
     )
-    return pending
+    return pending.map(event_kept)
   }
 
   stream_next(seen: Set<string>, claim?: BoardMember): BoardEvent | null {
@@ -852,7 +863,9 @@ export class BoardEvents {
     const { changes_count, answers_count } = this.counts
     assert(this.events.length <= events_count_max, 'the conversation fits the journal bound')
     assert(Number.isSafeInteger(changes_count) && changes_count >= 0, 'changes are counted')
-    return { changes_count, answers_count, events: this.events, messages: this.log.messages }
+    const kept = this.events.map(event_kept)
+    const events = kept.every((event, at) => event === this.events[at]) ? this.events : kept
+    return { changes_count, answers_count, events, messages: this.log.messages }
   }
 
   say(key: string, text: string, now_ms: number, author?: BoardMember) {

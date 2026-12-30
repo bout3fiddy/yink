@@ -2,6 +2,8 @@ import { assert } from './assert'
 import { board_id_pattern } from './board_session'
 import { document_hash_pattern } from './constants'
 import { document_hash, type DocumentRecord } from './document_hash'
+import { shape_is_guest } from './multiplayer'
+import type { BoardEvent } from './whiteboard'
 
 export const selection_count_max = 16
 export const selection_bytes_max = 12 * 1024
@@ -101,4 +103,20 @@ export function selection_delivery_valid(
 
     throw error
   }
+}
+
+export function event_kept(event: BoardEvent): BoardEvent {
+  if (event.selection === undefined || event.approval !== undefined) return event
+  const shapes = event.selected_shapes
+  if (shapes === undefined) return event
+  const kept = shapes.filter((shape) => !shape_is_guest(shape))
+  if (kept.length === shapes.length) return event
+  const { selection: _selection, selected_shapes: _selected_shapes, ...rest } = event
+  if (kept.length === 0) return { ...rest, sketch_hash: document_hash([]) }
+  const selection: Selection = {
+    session: event.selection.session,
+    ids: kept.map((shape) => shape.id),
+    hash: document_hash(kept),
+  }
+  return { ...rest, sketch_hash: selection.hash, selection, selected_shapes: kept }
 }

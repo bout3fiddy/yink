@@ -1,6 +1,6 @@
 import { Socket } from 'node:net'
 import { assert } from '../shared/assert'
-import { selection_delivery_valid } from '../shared/chat_selection'
+import { event_kept, selection_delivery_valid } from '../shared/chat_selection'
 import { event_request_complete, reply_text_valid, type BoardEvent } from '../shared/whiteboard'
 import { receiver_endpoint } from './receiver_endpoint'
 
@@ -14,25 +14,26 @@ type WakeResult =
   | { kind: 'uncertain'; reason: 'transport' | 'output' }
 
 export function wake_frame(session: string, event: BoardEvent) {
-  const { id, kind, request_id, text, selection, selected_shapes } = event
-  const include_sketch = event.include_sketch !== false
-  assert(kind === 'sketch_notify' && !event.unpolled, 'expose only fenced live requests')
+  const kept = event_kept(event)
+  const { id, kind, request_id, text, selection, selected_shapes } = kept
+  const include_sketch = kept.include_sketch !== false
+  assert(kind === 'sketch_notify' && !kept.unpolled, 'expose only fenced live requests')
   assert(
     selection_delivery_valid(selection, selected_shapes, include_sketch, session),
     'only the exact attached shape records may leave the board',
   )
-  assert(event_request_complete(event), 'the attached content is complete')
-  assert(!event.crop || event.crop.session === session, 'the image belongs to this board')
-  assert(!event.voice || event.voice.session === session, 'the recording belongs to this board')
-  assert(!event.video || event.video.session === session, 'the video belongs to this board')
-  const sketch_hash = include_sketch ? event.sketch_hash : undefined
+  assert(event_request_complete(kept), 'the attached content is complete')
+  assert(!kept.crop || kept.crop.session === session, 'the image belongs to this board')
+  assert(!kept.voice || kept.voice.session === session, 'the recording belongs to this board')
+  assert(!kept.video || kept.video.session === session, 'the video belongs to this board')
+  const sketch_hash = include_sketch ? kept.sketch_hash : undefined
   const frame =
     JSON.stringify({
-      version: event.crop || event.voice || event.video ? 2 : 1,
-      crop: event.crop,
-      crops: event.crops,
-      voice: event.voice,
-      video: event.video,
+      version: kept.crop || kept.voice || kept.video ? 2 : 1,
+      crop: kept.crop,
+      crops: kept.crops,
+      voice: kept.voice,
+      video: kept.video,
       session,
       id,
       kind,
