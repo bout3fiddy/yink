@@ -516,6 +516,28 @@ function lib_whole(folder: string): boolean {
   return true
 }
 
+function tools_whole(folder: string): boolean {
+  const tools = path.join(folder, 'tools')
+  const root = fs.lstatSync(tools, { throwIfNoEntry: false })
+  if (root === undefined) return true
+  if (!root.isDirectory()) return false
+  const pending = [tools]
+  while (pending.length > 0) {
+    const current = pending.pop()!
+    for (const name of fs.readdirSync(current)) {
+      const file = path.join(current, name)
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+      if (stat === undefined) return false
+      if (stat.isDirectory()) {
+        pending.push(file)
+        continue
+      }
+      if (!stat.isFile() || stat.nlink !== 1) return false
+    }
+  }
+  return true
+}
+
 function kept_release_whole(folder: string, version: string): boolean {
   try {
     const manifest = file_text_read(path.join(folder, 'package.json'), 64 * 1024)
@@ -529,6 +551,7 @@ function kept_release_whole(folder: string, version: string): boolean {
     const command = saved.name === 'yink' ? 'yink.mjs' : 'tldraw-sync.mjs'
     if (!plain_dir_stat(folder, 'lib')) return false
     if (!lib_whole(folder)) return false
+    if (!tools_whole(folder)) return false
     if (!command_whole(folder, command)) return false
     const entry = fs.lstatSync(path.join(folder, 'lib', 'yink.mjs'), {
       throwIfNoEntry: false,
