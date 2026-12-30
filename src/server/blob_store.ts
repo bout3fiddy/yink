@@ -310,7 +310,7 @@ export function blob_sweep_all(
     : null
   for (const name of blob_files.readdir_sync(blobs_dir)) {
     const file = path.join(blobs_dir, name)
-    if (name.startsWith(temp_prefix)) {
+    if (name.startsWith(temp_prefix) || name.startsWith(blob_link_prefix)) {
       if (!active_temps.has(file)) blob_files.rm_sync(file)
       continue
     }

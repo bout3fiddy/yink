@@ -751,3 +751,21 @@ test('a cut-short blob index is set aside and the picture is rebuilt', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('opening sweeps a crash-orphaned link working copy from the shared blobs folder', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orphan-link-temp-'))
+  try {
+    const bytes = Buffer.from('a picture kept beside a crashed link working copy')
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const disk = disk_open(root)
+    disk.picture_write(sha256, bytes, 1000)
+    const temp = path.join(root, 'blobs', `.link-${'a'.repeat(16)}`)
+    fs.writeFileSync(temp, Buffer.from('working copy left by a crash before rename'))
+    expect(fs.existsSync(temp)).toBe(true)
+
+    disk_open(root)
+    expect(fs.existsSync(temp)).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
