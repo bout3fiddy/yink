@@ -376,3 +376,173 @@ test('a state file swapped for a link between its check and its read is refused'
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('an unreadable profile mirror keeps the owner name', async () => {
+  const { spyOn } = await import('bun:test')
+  const { HomeFile } = await import('./home_file')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'storage-profile-read-failure-'))
+  const data = path.join(root, 'data')
+  const home = path.join(root, 'home')
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.mkdirSync(home, { mode: 0o700 })
+  const profile = path.join(home, 'profile.json')
+  fs.writeFileSync(profile, `${JSON.stringify({ name: 'Maya Lin' })}\n`, { mode: 0o600 })
+  const seeded = HomeFile.open(data, { home })
+  expect(seeded.setting_get('profile_name')).toBe('Maya Lin')
+  seeded.close()
+  const original_open = fs.openSync
+  const original_read_file = fs.readFileSync
+  const original_read = fs.readSync
+  let profile_fd: number | null = null
+  const open = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+    const fd = (original_open as (...values: unknown[]) => number)(...args)
+    if (String(args[0]) === profile) profile_fd = fd
+    return fd
+  }) as typeof fs.openSync)
+  const read_file = spyOn(fs, 'readFileSync').mockImplementation(((...args: unknown[]) => {
+    if (String(args[0]) === profile) {
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return (original_read_file as (...values: unknown[]) => unknown)(...args)
+  }) as typeof fs.readFileSync)
+  const read = spyOn(fs, 'readSync').mockImplementation(((...args: unknown[]) => {
+    if (profile_fd !== null && args[0] === profile_fd) {
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return (original_read as (...values: unknown[]) => number)(...args)
+  }) as typeof fs.readSync)
+  try {
+    let kept: string | null | 'refused'
+    try {
+      const reopened = HomeFile.open(data, { home })
+      kept = reopened.setting_get('profile_name')
+      reopened.close()
+    } catch {
+      kept = 'refused'
+    }
+    expect(kept).not.toBeNull()
+    expect(kept === 'refused' || kept === 'Maya Lin').toBe(true)
+  } finally {
+    read.mockRestore()
+    read_file.mockRestore()
+    open.mockRestore()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a home mirror swapped to a link before reading is refused', async () => {
+  const { spyOn } = await import('bun:test')
+  const { mirror_read } = await import('./storage')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-mirror-swap-'))
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'home-mirror-outside-'))
+  try {
+    const file = path.join(home, 'devices.registry')
+    const away = path.join(home, 'devices.registry.away')
+    const secret = path.join(outside, 'secret')
+    fs.writeFileSync(file, '{"devices":[]}\n')
+    fs.writeFileSync(secret, 'outside private words\n')
+    const lstat = fs.lstatSync
+    let swapped = false
+    const swap = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      const stat = (lstat as (...values: unknown[]) => fs.Stats | undefined)(...args)
+      if (args[0] === file && !swapped) {
+        swapped = true
+        fs.renameSync(file, away)
+        fs.symlinkSync(secret, file)
+      }
+      return stat
+    }) as typeof fs.lstatSync)
+    try {
+      let got: Uint8Array | null = null
+      let refused = false
+      try {
+        got = mirror_read(home, 'devices.registry')
+      } catch {
+        refused = true
+      }
+      expect(swapped).toBe(true)
+      expect(refused || got === null).toBe(true)
+      const whole = mirror_read(home, 'agents.state')
+      expect(whole).toBeNull()
+      fs.writeFileSync(path.join(home, 'agents.state'), '{"started":1}\n')
+      const kept = mirror_read(home, 'agents.state')
+      expect(kept === null ? '' : Buffer.from(kept).toString()).toBe('{"started":1}\n')
+    } finally {
+      swap.mockRestore()
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('a failed video renewal does not restore a released video', async () => {
+  const { spyOn } = await import('bun:test')
+  const { createHash } = await import('node:crypto')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { BoardRegistry } = await import('./board_registry')
+  const { video_put_route } = await import('./http_video')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-release-keep-')))
+  const time = new VirtualTime()
+  const storage = session_storage(root)
+  let next_id = 0
+  const env = {
+    time,
+    disk: disk_open(root),
+    disk_board: (id: string) => storage.disk_board(id),
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  const bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 7)])
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const entered = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  let mirror = ''
+  const link = fs.promises.link.bind(fs.promises)
+  const fault = spyOn(fs.promises, 'link').mockImplementation(async (from, to) => {
+    if (String(from) === mirror) {
+      entered.resolve()
+      await resume.promise
+    }
+    return link(from, to)
+  })
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    mirror = path.join(root, 'sessions', session, 'videos', hash)
+    const disk = storage.disk_board(session)
+    const first = await disk.video_upload(time.now_ms() - 1000)
+    await first.write(bytes)
+    await first.keep(hash, time.now_ms() - 1000)
+    const board = registry.board(session)
+    if (board.kind !== 'board') throw new Error(board.kind)
+    const event = board.board.queue_event(null, {
+      include_sketch: false,
+      request_id: '00000000-0000-7100-8000-000000000001',
+      video: { session, type: 'video/webm', bytes: bytes.length, sha256: hash },
+    })
+    if (typeof event === 'string') throw new Error(event)
+    const request = new Request(`http://localhost/api/whiteboard/video?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'video/webm', 'content-length': String(bytes.length) },
+      body: bytes,
+    })
+    const current = () => registry.members(session).length > 0
+    const answer = video_put_route(request, registry, session, current)
+    await entered.promise
+    expect(board.board.event_stop(event.id)).toMatchObject({ stopped: true })
+    resume.resolve()
+    await answer.catch(() => null)
+    expect(board.board.videos.bytes_kept()).toBe(0)
+  } finally {
+    resume.resolve()
+    fault.mockRestore()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

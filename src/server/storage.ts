@@ -447,23 +447,41 @@ export function mirror_read(directory: string, name: HomeMirror): Uint8Array | n
   assert(home_mirrors.includes(name), 'only a home file may be read')
   assert(path.isAbsolute(directory), 'a mirror has a definite directory')
   const file = path.join(directory, name)
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-  if (!stat) return null
-  if (name === 'profile.json') {
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > profile_bytes_max) return null
-    try {
-      const bytes = fs.readFileSync(file)
-      return bytes.length > profile_bytes_max ? null : bytes
-    } catch {
-      return null
+  const present = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!present) return null
+  const profile = name === 'profile.json'
+  const limit = profile
+    ? profile_bytes_max
+    : name === 'devices.registry' ? file_size_limits[name]! : 512 * 1024 + header_size_bytes_max
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  let descriptor: number
+  try {
+    descriptor = fs.openSync(file, flags)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR' || (profile && code === 'ELOOP')) return null
+    throw new StorageError(`Invalid ${name} file.`, { cause: error })
+  }
+  try {
+    const opened = fs.fstatSync(descriptor)
+    if (!opened.isFile() || opened.nlink !== 1 || opened.size > limit) {
+      if (profile) return null
+      throw new StorageError(`Invalid ${name} file.`)
     }
+    let bytes: Uint8Array
+    try {
+      bytes = file_bytes_read(descriptor, limit + 1)
+    } catch (error) {
+      throw new StorageError(`Cannot read ${name}.`, { cause: error })
+    }
+    if (bytes.length > limit) {
+      if (profile) return null
+      throw new StorageError(`Invalid ${name} file.`)
+    }
+    return bytes
+  } finally {
+    fs.closeSync(descriptor)
   }
-  const limit = name === 'devices.registry'
-    ? file_size_limits[name]! : 512 * 1024 + header_size_bytes_max
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) {
-    throw new StorageError(`Invalid ${name} file.`)
-  }
-  return fs.readFileSync(file)
 }
 
 export function mirror_write(directory: string, name: HomeMirror, bytes: Uint8Array | null) {

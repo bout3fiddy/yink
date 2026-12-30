@@ -971,6 +971,10 @@ function video_restore_prior(ctx: UploadContext, hash: string, keep: VideoKeep):
   assert(prior !== null, 'a restored video has a prior row')
   ctx.use_existing((db) => {
     if (!has_table(db, 'media')) return
+    const kept = db.prepare(
+      "SELECT 1 FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+    ).get(ctx.session, hash)
+    if (!kept) return
     sqlite_write(db, () => {
       db.prepare(`
         INSERT INTO media (session, kind, sha256, bytes, modified_ms)
