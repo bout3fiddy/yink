@@ -607,12 +607,14 @@ function blob_seal_file_sync(blobs_dir: string, entry: AdoptedEntry): boolean {
   const target = path.join(blobs_dir, entry.sha256)
   const existing = blob_files.lstat_sync(target)
   if (existing) {
-    if (!existing.is_file || existing.size !== entry.bytes) {
+    if (!existing.is_file) {
       throw new StorageError('Invalid blob file.')
     }
-    const max_bytes = entry.kind === 'picture' ? picture_bytes_max : video_bytes_max
-    const checked = file_sha256_sync(target, max_bytes)
-    if (checked.sha256 === entry.sha256 && checked.bytes === entry.bytes) return false
+    if (existing.size === entry.bytes) {
+      const max_bytes = entry.kind === 'picture' ? picture_bytes_max : video_bytes_max
+      const checked = file_sha256_sync(target, max_bytes)
+      if (checked.sha256 === entry.sha256 && checked.bytes === entry.bytes) return false
+    }
     const repair = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
     active_temps.add(repair)
     try {
@@ -623,6 +625,7 @@ function blob_seal_file_sync(blobs_dir: string, entry: AdoptedEntry): boolean {
       active_temps.delete(repair)
     }
     directory_sync(blobs_dir)
+    blob_mirrors_repair(blobs_dir, target, entry.sha256)
     return true
   }
   dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')

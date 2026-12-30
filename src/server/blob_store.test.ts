@@ -624,3 +624,29 @@ test('a failed video rollback leaves no rowless mirror when unlink fails', async
     expect(fs.existsSync(mirror)).toBe(false)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('a verified mirror repairs a truncated sealed blob at startup', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'truncated-sealed-blob-'))
+  try {
+    const bytes = Buffer.from('a whole picture paired with a truncated sealed blob')
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    const disk = disk_open(root)
+    disk.picture_write(sha, bytes)
+    const mirror = path.join(root, 'pictures', sha)
+    const blob = path.join(root, 'blobs', sha)
+    fs.rmSync(mirror)
+    fs.writeFileSync(mirror, bytes)
+    fs.writeFileSync(blob, bytes.subarray(0, bytes.length - 1))
+
+    let reopened: Disk | undefined
+    expect(() => {
+      reopened = disk_open(root)
+    }).not.toThrow()
+    expect(Buffer.from(reopened!.picture_read(sha) ?? [])).toEqual(bytes)
+    expect(fs.readFileSync(blob)).toEqual(bytes)
+    expect(fs.readFileSync(mirror)).toEqual(bytes)
+    expect(fs.statSync(blob).ino).toBe(fs.statSync(mirror).ino)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
