@@ -566,3 +566,35 @@ test('whiteboard-ack --stream refuses invalid UTF-8 on stdin', async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('whiteboard-ack --stream refuses heard, said and at instead of dropping them', async () => {
+  const base = temp_dir('stream-extra-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  const board = await mock_board()
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({
+      pid: process.pid, port: board.port,
+    }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    const extras = [
+      { heard: 'the words heard' },
+      { said: 'still thinking' },
+      { at: 'shape:a' },
+    ]
+    for (const extra of extras) {
+      const outcome = await whiteboard('whiteboard-ack', opts({
+        binding, event: event_id, stream: true, ...extra,
+      }))
+      expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+    expect(board.requests).toEqual([])
+  } finally {
+    await board.close()
+  }
+})
