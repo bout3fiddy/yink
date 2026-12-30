@@ -578,14 +578,7 @@ export class BoardRegistry {
     assert(this.find(board) === null, 'only a removed board takes its workflows')
     assert(!this.boards.has(board), 'a removed board is not held open')
 
-    try {
-      workflows_board_remove(this.environment.disk, board)
-    } catch (error) {
-      if (!(error instanceof StorageError)) throw error
-
-      console.error(`${error.message} The workflows of board ${board} were left.`)
-    }
-
+    workflows_board_remove(this.environment.disk, board)
     this.workflows_held?.workflows.forget()
   }
 

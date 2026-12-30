@@ -872,3 +872,40 @@ test('old member names that clean alike still open with every agent', () => {
   ])
   reopened.close()
 })
+test('a board removal whose workflow pruning fails stays pending until restart', async () => {
+  const { agents_serve } = await import('./http_agents')
+  const { Devices } = await import('./devices')
+  agents_serve(
+    Devices.open(new SimulatedDisk()),
+    () => ({ ended: new Promise(() => {}) }),
+    () => [],
+  )
+  const { env, registry } = fixture()
+  const id = create(registry, 'Plans')
+  const added = registry.workflows().add({
+    name: 'Nightly',
+    board: id,
+    recipe: 'Check the builds.',
+    schedule: null,
+  })
+  if (!added.ok || added.workflow === undefined) throw Error('workflow not added')
+  const write = env.disk.write_atomic.bind(env.disk)
+  let fail = true
+  env.disk.write_atomic = (name, bytes, approval) => {
+    if (fail && name === 'workflows.state') {
+      fail = false
+      throw new StorageError('The workflows file is full.')
+    }
+    return write(name, bytes, approval)
+  }
+  expect(() => registry.remove(id)).toThrow(StorageError)
+  env.disk.write_atomic = write
+  registry.destroy()
+  const reopened = BoardRegistry.open(env)
+  try {
+    expect(reopened.find(id)).toBeNull()
+    expect(reopened.workflows().read().workflows).toEqual([])
+  } finally {
+    reopened.destroy()
+  }
+})
