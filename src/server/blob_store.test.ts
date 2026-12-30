@@ -850,3 +850,79 @@ test('a damaged index entry in a header-valid blob index is rebuilt', async () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+const shared_video = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 7)])
+const shared_video_hash = createHash('sha256').update(shared_video).digest('hex')
+
+async function shared_video_save(disk: Disk, at: number) {
+  const upload = await disk.video_upload(at)
+  await upload.write(shared_video)
+  await upload.keep(shared_video_hash, at)
+}
+
+function shared_video_damage(file: string) {
+  const bytes = Buffer.from(shared_video)
+  bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1
+  fs.rmSync(file)
+  fs.writeFileSync(file, bytes)
+}
+
+test('repairing a damaged shared video blob preserves the other board date', async () => {
+  const a = '14e353d61400000b'
+  const b = '14e353d61400000c'
+  const t0 = 1_700_000_000_000
+  const t1 = t0 + 2000
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-video-repair-date-'))
+  try {
+    const storage = session_storage(root)
+    const mirrorA = path.join(root, 'sessions', a, 'videos', shared_video_hash)
+    const mirrorB = path.join(root, 'sessions', b, 'videos', shared_video_hash)
+    const blob = path.join(root, 'blobs', shared_video_hash)
+    await shared_video_save(storage.disk_board(a), t0)
+    await shared_video_save(storage.disk_board(b), t1)
+    shared_video_damage(blob)
+
+    const reopenedB = storage.disk_board(b)
+    expect(reopenedB.video_info(shared_video_hash)?.modified_ms).toBe(t1)
+    expect(fs.readFileSync(blob)).toEqual(shared_video)
+    expect(Math.round(fs.statSync(mirrorB).mtimeMs)).toBe(t1)
+    expect(Math.round(fs.statSync(mirrorA).mtimeMs)).toBe(t0)
+
+    fs.writeFileSync(path.join(root, 'blobs.sqlite'), Buffer.alloc(4096, 0x5a))
+    const reopenedA = storage.disk_board(a)
+    expect(reopenedA.video_info(shared_video_hash)?.modified_ms).toBe(t0)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('repairing a shared blob keeps a damaged other mirror date', async () => {
+  const a = '14e353d61400000b'
+  const b = '14e353d61400000c'
+  const t0 = 1_700_000_000_000
+  const t1 = t0 + 2000
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'damaged-other-mirror-date-'))
+  try {
+    const storage = session_storage(root)
+    const mirrorA = path.join(root, 'sessions', a, 'videos', shared_video_hash)
+    const mirrorB = path.join(root, 'sessions', b, 'videos', shared_video_hash)
+    const blob = path.join(root, 'blobs', shared_video_hash)
+    await shared_video_save(storage.disk_board(a), t0)
+    await shared_video_save(storage.disk_board(b), t1)
+    shared_video_damage(blob)
+    shared_video_damage(mirrorB)
+    expect(Math.round(fs.statSync(mirrorB).mtimeMs)).not.toBe(t1)
+
+    storage.disk_board(a)
+    expect(fs.readFileSync(blob)).toEqual(shared_video)
+    expect(fs.readFileSync(mirrorB)).toEqual(shared_video)
+    expect(Math.round(fs.statSync(mirrorB).mtimeMs)).toBe(t1)
+    expect(Math.round(fs.statSync(mirrorA).mtimeMs)).toBe(t0)
+    const reopened = storage.disk_board(b)
+    expect(reopened.video_info(shared_video_hash)?.modified_ms).toBe(t1)
+    expect(Math.round(fs.statSync(mirrorB).mtimeMs)).toBe(t1)
+    expect(Math.round(fs.statSync(mirrorA).mtimeMs)).toBe(t0)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
