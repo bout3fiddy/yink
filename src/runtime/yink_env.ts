@@ -36,15 +36,22 @@ export function install_home(package_root: string): string {
   return resolved
 }
 
-export function settings_read(file: string): Record<string, string> {
+type SettingsState =
+  | { kind: 'missing' }
+  | { kind: 'refused' }
+  | { kind: 'read'; values: Record<string, string> }
+
+function settings_state(file: string): SettingsState {
   let descriptor: number | null = null
   try {
     const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
     descriptor = fs.openSync(file, flags)
     const stat = fs.fstatSync(descriptor)
     const uid = process.getuid?.()
-    if (!stat.isFile() || (uid !== undefined && stat.uid !== uid) || stat.nlink !== 1) return {}
-    if (stat.size > settings_bytes_max || (stat.mode & 0o022) !== 0) return {}
+    if (!stat.isFile() || (uid !== undefined && stat.uid !== uid) || stat.nlink !== 1) {
+      return { kind: 'refused' }
+    }
+    if (stat.size > settings_bytes_max || (stat.mode & 0o022) !== 0) return { kind: 'refused' }
     const bytes = Buffer.alloc(stat.size)
     let count = 0
     while (count < bytes.length) {
@@ -52,18 +59,21 @@ export function settings_read(file: string): Record<string, string> {
       if (read === 0) break
       count += read
     }
-    if (count !== bytes.length) return {}
+    if (count !== bytes.length) return { kind: 'refused' }
     const parsed = JSON.parse(bytes.toString('utf8')) as unknown
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { kind: 'refused' }
+    }
     const entries = Object.entries(parsed)
-    if (entries.length > settings_entries_max) return {}
+    if (entries.length > settings_entries_max) return { kind: 'refused' }
     const out: Record<string, string> = {}
     for (const [key, value] of entries) {
       if (setting_key_valid(key) && typeof value === 'string') out[key] = value
     }
-    return out
-  } catch {
-    return {}
+    return { kind: 'read', values: out }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' }
+    return { kind: 'refused' }
   } finally {
     if (descriptor !== null) {
       try {
@@ -73,7 +83,15 @@ export function settings_read(file: string): Record<string, string> {
   }
 }
 
+export function settings_read(file: string): Record<string, string> {
+  const state = settings_state(file)
+  return state.kind === 'read' ? state.values : {}
+}
+
 export function settings_write(file: string, values: Readonly<Record<string, string>>): void {
+  if (settings_state(file).kind === 'refused') {
+    throw new Error('The settings file could not be read, so it was left unchanged.')
+  }
   const entries = Object.entries(values)
     .filter(([key, value]) => setting_key_valid(key) && typeof value === 'string')
     .sort(([a], [b]) => a.localeCompare(b))

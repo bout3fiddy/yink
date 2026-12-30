@@ -155,3 +155,32 @@ test('settings_write keeps saved settings when power goes after the rename', asy
     for (const [name, call] of held) real[name] = call
   }
 })
+
+test('settings_write refuses to replace a settings file it cannot read', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-refused-'))
+  try {
+    const file = path.join(root, settings_file_name)
+    const backup = path.join(root, 'settings.backup.json')
+    const boards = path.join(root, 'my boards')
+    const saved = { BOARD_DATA_DIR: boards, YINK_PORT: '8444', YINK_VOICE_KEY: 'sk-voice' }
+    settings_write(file, saved)
+    fs.linkSync(file, backup)
+    expect(settings_read(file)).toEqual({})
+    expect(() => settings_write(file, settings_collect({}, root, file))).toThrow(
+      'The settings file could not be read, so it was left unchanged.',
+    )
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(saved)
+    expect(JSON.parse(fs.readFileSync(backup, 'utf8'))).toEqual(saved)
+
+    const linked = path.join(root, 'linked.json')
+    const target = path.join(root, 'target.json')
+    settings_write(target, saved)
+    fs.symlinkSync(target, linked)
+    expect(() => settings_write(linked, settings_collect({}, root, linked))).toThrow(
+      'The settings file could not be read, so it was left unchanged.',
+    )
+    expect(JSON.parse(fs.readFileSync(target, 'utf8'))).toEqual(saved)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
