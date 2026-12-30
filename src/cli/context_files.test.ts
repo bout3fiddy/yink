@@ -431,3 +431,27 @@ test('a downloaded release cannot write through a staging link to an outside fil
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a config file is not written into a folder other users can write', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { config_file_write } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'config-write-open-')))
+  const folder = path.join(root, 'tldraw-sync')
+  const file = path.join(folder, 'voice.toml')
+  try {
+    fs.mkdirSync(folder, { mode: 0o700 })
+    expect(config_file_write(file, 'hear = "here"\n')).toBe(true)
+    fs.rmSync(file)
+    fs.chmodSync(folder, 0o777)
+    expect(config_file_write(file, 'hear = "groq"\nkey = "gsk_0123456789abcdef"\n')).toBe(false)
+    expect(fs.existsSync(file)).toBe(false)
+    fs.chmodSync(folder, 0o700)
+    fs.chmodSync(root, 0o777)
+    expect(config_file_write(file, 'hear = "here"\n')).toBe(false)
+    expect(fs.existsSync(file)).toBe(false)
+  } finally {
+    fs.chmodSync(root, 0o700)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

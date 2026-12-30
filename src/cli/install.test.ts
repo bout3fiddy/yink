@@ -580,3 +580,22 @@ test('pair and unpair name a storage failure instead of an unconfirmed save', as
     }
   }
 })
+
+test('a first install refuses a linked config folder without writing outside', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-link-')))
+  const config = path.join(root, 'config')
+  const outside = path.join(root, 'outside')
+  fs.mkdirSync(config, { mode: 0o700 })
+  fs.mkdirSync(outside, { mode: 0o700 })
+  fs.symlinkSync(outside, path.join(config, 'tldraw-sync'), 'dir')
+  const saved = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = config
+  try {
+    expect(await install_main(['--permissions', 'never-ask'])).toBe(1)
+    expect(fs.readdirSync(outside)).toEqual([])
+  } finally {
+    if (saved === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = saved
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

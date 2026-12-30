@@ -33,21 +33,58 @@ export function temporary_remove(file: string): void {
   fs.rmSync(file, { force: true })
 }
 
-function config_folder_open(directory: string): number | null {
-  const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
+function config_folder_safe(stat: fs.Stats, owner: number | undefined): boolean {
+  if (!stat.isDirectory()) return false
+  if (owner !== undefined && stat.uid !== owner && stat.uid !== 0) return false
+  return (stat.mode & 0o022) === 0 || (stat.uid === 0 && (stat.mode & 0o1000) !== 0)
+}
 
+function config_path_stat(file: string): fs.Stats | null {
   try {
-    return fs.openSync(directory, flags)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null
-  }
-
-  try {
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-    return fs.openSync(directory, flags)
+    return fs.statSync(file, { throwIfNoEntry: false }) ?? null
   } catch {
     return null
   }
+}
+
+function config_folder_checked(directory: string, owner: number | undefined): boolean {
+  const stat = config_path_stat(directory)
+  return stat !== null && config_folder_safe(stat, owner)
+}
+
+function config_folder_open(directory: string): number | null {
+  if (!path.isAbsolute(directory) || path.resolve(directory) !== directory) return null
+  const uid = process.getuid?.()
+  const leaf = config_path_stat(directory)
+  const owner = uid === 0 ? 0
+    : leaf?.uid ?? config_path_stat(path.dirname(directory))?.uid ?? uid
+  const root = path.parse(directory).root
+  let current = root
+  for (const part of directory.slice(root.length).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part)
+    let stat = config_path_stat(current)
+    if (stat === null) {
+      try {
+        fs.mkdirSync(current, { mode: 0o700 })
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
+      }
+      stat = config_path_stat(current)
+    }
+    if (stat === null || !config_folder_safe(stat, owner)) return null
+  }
+  const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
+  let folder: number
+  try {
+    folder = fs.openSync(directory, flags)
+  } catch {
+    return null
+  }
+  if (!config_folder_checked(directory, owner)) {
+    fs.closeSync(folder)
+    return null
+  }
+  return folder
 }
 
 function config_folder_base(folder: number, directory: string): string | null {

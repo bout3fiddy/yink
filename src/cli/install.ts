@@ -32,7 +32,7 @@ import {
   type Voice,
 } from './install_voice'
 import { machine_word } from './machine_word'
-import { file_forced, folder_forced } from './context_files'
+import { config_folder_use, file_forced } from './context_files'
 import {
   failure,
   outcome_print,
@@ -169,19 +169,17 @@ function agents_first_write(
   const here = { ...programs_here(), transcriber: transcriber() }
   const text = agents_default(permissions, shown, here)
   const folder = path.dirname(file)
-  try {
-    fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
-    file_forced(file)
-    folder_forced(folder)
-    return null
-  } catch (error) {
-    const cause = (error as Error).message.replace(/\.?$/, '')
-    return failure('agents_config', `agents_config: ${file} was not written: ${cause}.`, {
-      action: 'ask_human',
-      message: `Make ${folder} writable, then run yink install again.`,
-    })
-  }
+  const written = config_folder_use(file, (base) => {
+    const target = path.join(base, path.basename(file))
+    fs.writeFileSync(target, text, { mode: 0o600, flag: 'wx' })
+    file_forced(target)
+    return true
+  })
+  if (written === true) return null
+  return failure('agents_config', `agents_config: ${file} was not written.`, {
+    action: 'ask_human',
+    message: `Make ${folder} writable, then run yink install again.`,
+  })
 }
 
 function agents_refused(why: string, file: string, mode: OutputMode): 1 {
