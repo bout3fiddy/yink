@@ -120,3 +120,73 @@ test('voice settings saved by install stay whole when the power goes', () => {
   expect(text).toContain('hear = "groq"')
   expect(text).toContain(key)
 })
+
+test('switching voice.toml to here keeps the next recording from the old service', async () => {
+  const { spawn } = await import('node:child_process')
+  const net = await import('node:net')
+  const repo = path.resolve(import.meta.dir, '../..')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-switch-')))
+  const site = path.join(dir, 'site')
+  const home = path.join(dir, 'ear')
+  const config_dir = path.join(dir, 'config')
+  const config = path.join(config_dir, 'tldraw-sync', 'voice.toml')
+  const audio = path.join(dir, 'said.webm')
+  fs.mkdirSync(path.join(site, 'faster_whisper'), { recursive: true })
+  fs.mkdirSync(path.join(site, 'mlx_audio', 'stt'), { recursive: true })
+  fs.mkdirSync(path.dirname(config), { recursive: true })
+  fs.writeFileSync(path.join(site, 'numpy.py'), '')
+  fs.writeFileSync(path.join(site, 'faster_whisper', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'faster_whisper', 'audio.py'),
+    'def decode_audio(*a, **k):\n    return []\n')
+  fs.writeFileSync(path.join(site, 'mlx_audio', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', 'utils.py'),
+    'def load_audio(*a, **k):\n    return []\n')
+  let uploads = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => (uploads++, new Response('remote words\n')),
+  })
+  fs.writeFileSync(config, `${voice_text({ hear: 'groq', key })}` +
+    `url = "http://127.0.0.1:${server.port}/upload"\n`, { mode: 0o600 })
+  fs.writeFileSync(audio, 'audio bytes', { mode: 0o600 })
+  const daemon = spawn('python3', [path.join(repo, 'tools', 'hear.py'), '--ear'], {
+    cwd: repo,
+    env: { ...process.env, PYTHONPATH: site, XDG_CONFIG_HOME: config_dir,
+      YINK_EAR_HOME: home, YINK_VOICE_CLEANUP: '0' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  const exited = new Promise<void>((done) => daemon.on('close', () => done()))
+  const ready = Promise.withResolvers<void>()
+  let stderr = ''
+  daemon.stderr!.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk
+    if (stderr.includes('ear: hearing groq')) ready.resolve()
+  })
+  daemon.on('close', () => ready.reject(new Error(stderr)))
+  try {
+    await ready.promise
+    const temporary = `${config}.tmp`
+    fs.writeFileSync(temporary, voice_text({ hear: 'here' }), { mode: 0o600 })
+    fs.renameSync(temporary, config)
+    const later = new Date(Date.now() + 60_000)
+    fs.utimesSync(config, later, later)
+    await new Promise<void>((done) => {
+      const sock = net.createConnection({ path: path.join(home, 'ear.sock') })
+      sock.setEncoding('utf8')
+      sock.on('connect', () => sock.write(`${audio}\n`))
+      sock.on('data', (chunk) => {
+        if (chunk.includes('\n')) done()
+      })
+      sock.on('close', () => done())
+      sock.on('error', () => done())
+    })
+    expect(uploads).toBe(0)
+  } finally {
+    daemon.kill('SIGKILL')
+    await exited
+    server.stop(true)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}, 30_000)
