@@ -379,7 +379,13 @@ export async function blob_publish_async(
   try {
     try {
       await file_stage_bytes_async(temp, bytes)
-      await blob_link_once_async(temp, target)
+      const created = await blob_link_once_async(temp, target)
+      if (!created) {
+        const stat = blob_files.lstat_sync(target)
+        const whole = stat?.is_file === true && stat.size === bytes.byteLength &&
+          file_sha256_sync(target, bytes.byteLength).sha256 === sha256
+        if (!whole) await blob_files.rename_async(temp, target)
+      }
     } finally {
       try {
         await blob_files.rm_async(temp)
@@ -408,7 +414,19 @@ async function blob_publish_file_async(
   blob_hold(target)
   let published = false
   try {
-    const created = await blob_link_once_async(staged_file, target)
+    const staged = blob_files.lstat_sync(staged_file)
+    const size_bytes = staged?.is_file === true ? staged.size : 0
+    assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'staged video is bounded')
+    let created = await blob_link_once_async(staged_file, target)
+    if (!created) {
+      const stat = blob_files.lstat_sync(target)
+      const whole = stat?.is_file === true && stat.size === size_bytes &&
+        file_sha256_sync(target, size_bytes).sha256 === sha256
+      if (!whole) {
+        await blob_target_replace_async(blobs_dir, target, staged_file)
+        created = true
+      }
+    }
     directory_sync(blobs_dir)
     published = true
     return { target, created }
@@ -882,7 +900,9 @@ async function video_mirror_link(
     const stat = blob_files.lstat_sync(target)
     assert(stat?.is_file === true, 'an existing video blob is a regular file')
     const progress = Math.round(now_ms) - Math.round(stat.mtime_ms)
-    if (progress > 0) {
+    const usable = progress <= 0 && stat.size > 0 && stat.size <= video_bytes_max &&
+      file_sha256_sync(target, stat.size).sha256 === hash
+    if (!usable) {
       await blob_files.rename_async(part, dest)
       await blob_target_replace_async(path.dirname(target), target, dest)
     } else {

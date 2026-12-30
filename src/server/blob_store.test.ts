@@ -443,3 +443,79 @@ test('a failed video mirror sync leaves no kept video or blob', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a voice note publishes its recording over a damaged shared blob', async () => {
+  const { VoiceKeep } = await import('./voice_keep')
+  const { telemetry_day } = await import('./telemetry_store')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'damaged-voice-blob-'))
+  const at_ms = 1_700_000_000_000
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(96, 5)])
+  const sha256 = createHash('sha256').update(audio).digest('hex')
+  const errors: string[] = []
+  try {
+    const disk = disk_open(root)
+    const upload = await disk.video_upload(at_ms)
+    await upload.write(audio)
+    await upload.keep(sha256, at_ms)
+
+    const damaged = Buffer.from(audio)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(path.join(root, 'blobs', sha256), damaged)
+
+    const directory = path.join(root, 'telemetry', 'voice')
+    const store = new VoiceKeep({
+      directory,
+      blob_root: root,
+      now_ms: () => at_ms,
+      log: (line) => errors.push(line),
+    })
+    const note = {
+      session: '14e353d61400000b',
+      request_id: 'req1',
+      at_ms,
+      audio,
+      ref: {
+        session: '14e353d61400000b',
+        type: 'audio/webm' as const,
+        bytes: audio.length,
+        sha256,
+        seconds: 1,
+      },
+    }
+    expect(store.keep(note)).toBe(true)
+    await store.settled()
+    expect(errors).toEqual([])
+    const dayFile = path.join(directory, telemetry_day(at_ms), `req1-${sha256}.webm`)
+    expect(fs.readFileSync(dayFile)).toEqual(audio)
+    expect(fs.readFileSync(path.join(root, 'blobs', sha256))).toEqual(audio)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a video saved again at the same time repairs a damaged shared blob', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'damaged-video-blob-'))
+  const at_ms = 1_700_000_000_000
+  const bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(128, 9)])
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  try {
+    const disk = disk_open(root)
+    const save = async () => {
+      const upload = await disk.video_upload(at_ms)
+      await upload.write(bytes)
+      await upload.keep(sha256, at_ms)
+    }
+    await save()
+    const damaged = Buffer.from(bytes)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(path.join(root, 'blobs', sha256), damaged)
+
+    await save()
+    const kept = await disk.video_blob(sha256)
+    expect(kept).not.toBeNull()
+    expect(Buffer.from(await kept!.arrayBuffer())).toEqual(bytes)
+    expect(fs.readFileSync(path.join(root, 'blobs', sha256))).toEqual(bytes)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
