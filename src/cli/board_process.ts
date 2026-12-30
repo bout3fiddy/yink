@@ -7,6 +7,7 @@ import { assert } from '../shared/assert'
 import { run_sync } from '../runtime/runtime'
 import { private_folder_ensure } from '../runtime/feed_fs'
 import { install_home } from '../runtime/yink_env'
+import { folder_use } from './context_files'
 
 const module_file = fileURLToPath(import.meta.url)
 export const built = !module_file.endsWith('.ts')
@@ -190,12 +191,14 @@ export type Spawned =
 const log_read_bytes_max = 64 * 1024
 
 function log_path(directory: string): string {
-  return path.join(fs.realpathSync(directory), 'server.log')
+  return path.join(directory, 'server.log')
 }
 
 function log_open(directory: string): number {
   private_folder_ensure(directory)
+  const linked = fs.lstatSync(directory).isSymbolicLink()
   const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT |
+    (linked ? fs.constants.O_EXCL : 0) |
     fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
   let descriptor: number | null = null
   try {
@@ -266,7 +269,9 @@ export function server_spawn(port: number, directory: string): Spawned {
 
 export function log_tail(directory: string): string {
   try {
-    const text = log_read(log_path(directory)) ?? ''
+    const text = folder_use([directory], (held) =>
+      log_read(path.join(held, 'server.log')),
+    ) ?? ''
     return text.trim().split('\n').slice(-10).join('\n')
   } catch {
     return ''

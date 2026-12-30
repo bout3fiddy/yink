@@ -130,3 +130,27 @@ test('server.log is never written through a link or a replaced parent', async ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a linked data folder keeps the board log from being read or truncated outside', async () => {
+  const { log_tail, server_spawn } = await import('./board_process')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spawn-log-linked-'))
+  const saved = process.execPath
+  try {
+    const outside = path.join(root, 'outside')
+    const data = path.join(root, 'data')
+    fs.mkdirSync(outside)
+    const log = path.join(outside, 'server.log')
+    fs.writeFileSync(log, 'precious outside line\n', { mode: 0o600 })
+    fs.symlinkSync(outside, data, 'dir')
+
+    expect(log_tail(data)).toBe('')
+
+    process.execPath = path.join(root, 'no-such-bun')
+    expect(server_spawn(49152, data).ok).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(fs.readFileSync(log, 'utf8')).toBe('precious outside line\n')
+  } finally {
+    process.execPath = saved
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
