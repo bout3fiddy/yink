@@ -263,6 +263,7 @@ export class Door {
 
   private http_came(request: Request, admitted: { id: number; actions: HandshakeAction[] }) {
     const id = admitted.id
+    this.drop_pending(id)
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
     const answer = new Promise<Answer>((answered) => {
       this.pending.set(id, {
@@ -286,10 +287,7 @@ export class Door {
         const manual = encoded ? ({ encodeBody: 'manual' } as const) : {}
         return new Response(empty ? null : readable, { status: head.status, headers, ...manual })
       } catch {
-        const pending = this.pending.get(id)
-        this.pending.delete(id)
-        void pending?.writer.abort().catch(() => undefined)
-        void pending?.reader?.cancel().catch(() => undefined)
+        this.drop_pending(id)
         this.act(this.core!.visitor_gone(id))
         return refusal({ status: 503, words: 'The computer could not answer.' })
       }
@@ -453,15 +451,8 @@ export class Door {
         void p?.reader?.cancel().catch(() => undefined)
         return
       }
-      case 'fail': {
-        const p = this.pending.get(a.id)
-        this.pending.delete(a.id)
-        if (p === undefined) return
-        if (p.reply.phase === 'pending') p.reply.answered(null)
-        void p.writer.abort().catch(() => undefined)
-        void p.reader?.cancel().catch(() => undefined)
-        return
-      }
+      case 'fail':
+        return this.drop_pending(a.id)
       case 'pull':
         void this.pull(a.id)
         return
@@ -478,6 +469,15 @@ export class Door {
         for (const ws of this.open_sockets(`v:${a.id}`)) close_safely(ws, a.code, a.reason)
         return
     }
+  }
+
+  private drop_pending(id: number): void {
+    const p = this.pending.get(id)
+    this.pending.delete(id)
+    if (p === undefined) return
+    if (p.reply.phase === 'pending') p.reply.answered(null)
+    void p.writer.abort().catch(() => undefined)
+    void p.reader?.cancel().catch(() => undefined)
   }
 
   private mac_keep(core: HandshakeCore, state: MacState): void {

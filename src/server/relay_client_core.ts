@@ -4,10 +4,12 @@ import {
   frame_decode,
   frame_encode,
   headers_crossing,
+  headers_count_max,
   live_message_bytes_max,
   live_message_pieces_max,
   live_message_take,
   piece_bytes_max,
+  relay_token_header,
   close_code_ok,
   reason_cut,
   streams_max,
@@ -35,6 +37,7 @@ type Http = {
   recv_room: number
   send_credit: number
   answered: boolean
+  token: string | null
 }
 
 export class RelayClientCore {
@@ -84,15 +87,18 @@ export class RelayClientCore {
 
     if (f.type === frame.request) {
       const body = f.method !== 'GET' && f.method !== 'HEAD'
+      const token = f.headers.find(([name]) => name === relay_token_header)?.[1] ?? null
+      const headers = f.headers.filter(([name]) => name !== relay_token_header)
       this.streams.set(f.id, {
         kind: 'http',
         receiving: true,
         recv_room: window_pieces,
         send_credit: window_pieces,
         answered: false,
+        token,
       })
       assert(this.streams.size <= this.streams_cap, 'the streams are few')
-      const { id, method, path, headers } = f
+      const { id, method, path } = f
       return [...replaced, { kind: 'fetch', id, method, path, headers, body }]
     }
 
@@ -168,7 +174,12 @@ export class RelayClientCore {
     assert(Number.isInteger(status) && status >= 200 && status <= 599, 'an answer has a status')
     stream.answered = true
     assert(this.streams.get(id) === stream, 'the answer is for its own stream')
-    return [handshake({ type: frame.response, id, status, headers: headers_crossing(headers) })]
+    const crossed = headers_crossing(headers)
+    const said: Header[] =
+      stream.token !== null && crossed.length < headers_count_max
+        ? [...crossed, [relay_token_header, stream.token]]
+        : crossed
+    return [handshake({ type: frame.response, id, status, headers: said })]
   }
 
   local_piece(id: number, bytes: Uint8Array): ClientAction[] {

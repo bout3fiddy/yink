@@ -904,3 +904,54 @@ test('a Mac data answer with a non-Latin1 header is refused', async () => {
     globalThis.WebSocketRequestResponsePair = old_pair
   }
 })
+
+test('in a full handshake server another visitor takes an unfinished upload', () => {
+  const handshake = handshake_with_mac()
+  const mac = new RelayClientCore()
+  const stuck: Partial<Visit> = { method: 'POST', body: true, origin: own }
+  const fill = (n: number) => {
+    const at = handshake.visit(visit(`/api/status?session=0123456789abcdef&n=${n}`, [], stuck))
+    if (!('id' in at)) throw new Error('an upload was refused')
+    for (const bytes of frames_to_mac(at.actions)) mac.from_handshake(bytes)
+  }
+  for (let n = 0; n < 64; n++) fill(n)
+  expect(handshake.streams_open).toBe(64)
+
+  const held = handshake.visit(visit('/api/status?session=0123456789abcdef'))
+  expect('id' in held).toBe(true)
+  if (!('id' in held)) return
+  expect(handshake.streams_open).toBe(64)
+
+  const told = frames_to_mac(held.actions)
+  expect(told.length).toBe(1)
+  const said = frame_decode(told[0]!)
+  if (!('type' in said) || said.type !== frame.request) throw new Error('the Mac was only asked')
+  expect(said.id).toBe(1)
+  expect(said.headers.some(([name]) => name === 'x-relay-token')).toBe(true)
+  expect(mac.from_handshake(told[0]!).some((a) => a.kind === 'leave')).toBe(false)
+
+  const answers = mac.local_head(said.id, 200, [['content-type', 'application/json']])
+  const reply = answers.find((a) => a.kind === 'handshake')
+  if (reply?.kind !== 'handshake') throw new Error('the Mac answered nothing')
+  const head = handshake.from_mac(reply.bytes).find((a) => a.kind === 'head')
+  if (head?.kind !== 'head') throw new Error('the answer never arrived')
+  expect(head.headers.some(([name]) => name === 'x-relay-token')).toBe(false)
+
+  const open = handshake.visit(visit('/api/status?session=0123456789abcdef&b=1'))
+  if (!('id' in open)) throw new Error('a second visitor was refused')
+  const posted = handshake.visit(visit('/api/status?session=0123456789abcdef&c=1', [], stuck))
+  if (!('id' in posted)) throw new Error('an upload visitor was refused')
+  expect(posted.actions).toContainEqual({ kind: 'fail', id: 3 })
+  expect(posted.id).not.toBe(3)
+  expect(handshake.streams_open).toBe(64)
+
+  const stale = frame_encode({
+    type: frame.response,
+    id: open.id,
+    status: 200,
+    headers: [['content-type', 'application/json']],
+  })
+  expect(handshake.from_mac(stale)).toContainEqual({ kind: 'fail', id: open.id })
+  expect(handshake.streams_open).toBe(63)
+  expect(handshake.mac_here).toBe(true)
+})

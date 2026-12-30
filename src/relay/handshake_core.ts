@@ -8,7 +8,9 @@ import {
   frame,
   frame_decode,
   frame_encode,
+  headers_count_max,
   piece_bytes_max,
+  relay_token_header,
   streams_max,
   window_pieces,
   live_message_bytes_max,
@@ -65,6 +67,7 @@ type Http = {
   uploading: boolean
   send_credit: number
   recv_room: number
+  reused: string | null
 }
 
 export const nothing_here: Refusal = { status: 404, words: 'Nothing here.' }
@@ -112,12 +115,15 @@ type VisitResult =
   | { file: string; app: App }
   | { id: number; actions: HandshakeAction[] }
 
+type Opened = { id: number; token: string | null }
+
 export class HandshakeCore {
   private binding: { phase: 'waiting' } | { phase: 'bound'; app: App | null } =
     { phase: 'waiting' }
   private readonly streams = new Map<number, Http | LiveHeld>()
   private epoch = 0
   private seq = 0
+  private reuse_seq = 0
 
   constructor(
     private readonly own_origin: string,
@@ -242,17 +248,17 @@ export class HandshakeCore {
 
     if (route === 'file') return { file: v.path.split('?')[0]!, app: app! }
 
-    if (this.streams.size >= streams_max) return { refused: busy }
-
     const actions: HandshakeAction[] = []
-    const id = this.next_stream(actions)
-    if (id === null) return { refused: busy }
+    const opened = this.admit(v, actions)
+    if (opened === null) return { refused: busy }
+    const { id, token } = opened
 
     if (v.websocket) {
       partial_mark(this.own_origin, id, false)
       this.streams.set(id, { kind: 'live', phase: 'connecting', parts: [], part_bytes: 0 })
       const open = { type: frame.ws_open, id, path: v.path, headers: v.headers } as const
-      return { id, actions: [...actions, mac(open)] }
+      actions.push(mac(open))
+      return { id, actions }
     }
 
     const stream: Http = {
@@ -262,12 +268,56 @@ export class HandshakeCore {
       uploading: v.body,
       send_credit: window_pieces,
       recv_room: window_pieces,
+      reused: token,
     }
     this.streams.set(id, stream)
-    const request = { type: frame.request, id, method: v.method, path: v.path, headers: v.headers }
+    const extra: Header[] =
+      token === null ? v.headers : [...v.headers, [relay_token_header, token]]
+    const request = { type: frame.request, id, method: v.method, path: v.path, headers: extra }
     actions.push(mac(request as Frame))
-    actions.push(v.body ? { kind: 'pull', id } : mac({ type: frame.end, id }))
+    if (v.body) actions.push({ kind: 'pull', id })
+    else if (token === null) actions.push(mac({ type: frame.end, id }))
     return { id, actions }
+  }
+
+  private admit(v: Visit, extra: HandshakeAction[]): Opened | null {
+    const capped = this.streams.size >= streams_max
+    const victim = capped ? this.unfinished() : null
+    if (capped && victim === null) return null
+    const token = victim === null || v.websocket || v.body ? null : this.takeover(v)
+    if (token !== null) {
+      assert(victim !== null, 'a takeover takes an unfinished upload')
+      return { id: victim, token }
+    }
+    const id = this.next_stream(extra)
+    if (id === null) return null
+    if (victim !== null) this.evict(victim, extra)
+    return { id, token: null }
+  }
+
+  private unfinished(): number | null {
+    let answered: number | null = null
+    for (const [id, stream] of this.streams) {
+      if (stream.kind !== 'http' || !stream.uploading) continue
+      if (!stream.answering) return id
+      answered ??= id
+    }
+    return answered
+  }
+
+  private takeover(v: Visit): string | null {
+    this.reuse_seq = this.reuse_seq >= 0xffff_ffff ? 1 : this.reuse_seq + 1
+    const token = String(this.reuse_seq)
+    const head: Header[] = [...v.headers, [relay_token_header, token]]
+    if (head.length > headers_count_max) return null
+    return request_head_fits(v.method, v.path, head) ? token : null
+  }
+
+  private evict(id: number, actions: HandshakeAction[]): void {
+    const stream = this.streams.get(id)
+    assert(stream?.kind === 'http' && stream.uploading, 'only an unfinished upload gives way')
+    this.streams.delete(id)
+    actions.push({ kind: 'fail', id }, mac({ type: frame.abort, id }))
   }
 
   private next_stream(extra: HandshakeAction[]): number | null {
@@ -377,6 +427,17 @@ export class HandshakeCore {
 
   private http_frame(f: Frame, stream: Http): HandshakeAction[] {
     const id = f.id
+    if (stream.reused !== null) {
+      const said =
+        f.type === frame.response
+          ? f.headers.find(([name]) => name === relay_token_header)?.[1]
+          : undefined
+      if (said !== stream.reused) {
+        this.streams.delete(id)
+        return [{ kind: 'fail', id }, mac({ type: frame.abort, id })]
+      }
+      stream.reused = null
+    }
     switch (f.type) {
       case frame.response: {
         if (stream.answering) return this.violation('a second answer')

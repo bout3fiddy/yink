@@ -381,6 +381,7 @@ const hop = new Set([
 export const device_cookie = '__Host-tldraw-sync-device'
 
 export const relay_length_header = 'x-relay-length'
+export const relay_token_header = 'x-relay-token'
 
 export function headers_crossing(headers: Iterable<readonly [string, string]>): Header[] {
   const kept: Header[] = []
