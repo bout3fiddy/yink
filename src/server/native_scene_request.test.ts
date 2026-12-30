@@ -256,3 +256,62 @@ test('updates may name placeholder-shaped records that guests cannot create', as
     board.destroy()
   }
 })
+
+test('a record with metadata must carry a JSON object', async () => {
+  const hash = '0'.repeat(64)
+  const bad_metas: unknown[] = [null, [], 'words', 7, true]
+  for (const [index, meta] of bad_metas.entries()) {
+    const added = scene_request_parse(adds({ ...geo(`shape:new-meta-${index}`), meta }))
+    expect([meta, added.ok]).toEqual([meta, false])
+    if (!added.ok) expect(added.errors.join(' ')).toContain('meta')
+  }
+
+  for (const record of [
+    { id: 'shape:kept', type: 'geo', meta: null },
+    { id: 'binding:kept', type: 'arrow', fromId: 'shape:a', toId: 'shape:b', meta: [] },
+    { id: 'page:kept', name: 'Kept', meta: 'words' },
+  ]) {
+    const updated = scene_request_parse({
+      adds: [],
+      updates: [{ record, base_hash: hash }],
+      deletes: [],
+    })
+    expect([record.id, updated.ok]).toEqual([record.id, false])
+    if (!updated.ok) expect(updated.errors.join(' ')).toContain('meta')
+  }
+
+  expect(scene_request_parse(adds(geo('shape:new-meta-ok'))).ok).toBe(true)
+  expect(scene_request_parse({
+    adds: [],
+    updates: [{ record: { id: 'shape:kept', type: 'geo', x: 5 }, base_hash: hash }],
+    deletes: [],
+  }).ok).toBe(true)
+
+  const { record_schema_problem } = await import('./canvas_records')
+  const props = {
+    w: 100, h: 100, geo: 'rectangle', dash: 'draw', growY: 0, flipX: false, flipY: false,
+    url: '', scale: 1, color: 'black', labelColor: 'black', fill: 'none', size: 'm',
+    font: 'draw', align: 'middle', verticalAlign: 'middle',
+    richText: { type: 'doc', content: [{ type: 'paragraph' }] },
+  }
+  const linked = {
+    id: 'binding:native', typeName: 'binding', type: 'arrow', fromId: 'shape:a', toId: 'shape:b',
+    props: {
+      terminal: 'start', normalizedAnchor: { x: 0.5, y: 0.5 }, isExact: false, isPrecise: false,
+      snap: 'none',
+    },
+  }
+  const shape = {
+    id: 'shape:native', typeName: 'shape', type: 'geo', x: 0, y: 0, rotation: 0,
+    index: 'a1', parentId: 'page:native', isLocked: false, opacity: 1, props,
+  }
+  const page = { id: 'page:native', typeName: 'page', name: 'Page', index: 'a1' }
+  for (const meta of bad_metas) {
+    expect(record_schema_problem({ ...shape, meta } as never)).not.toBeNull()
+    expect(record_schema_problem({ ...linked, meta } as never)).not.toBeNull()
+    expect(record_schema_problem({ ...page, meta } as never)).not.toBeNull()
+  }
+  expect(record_schema_problem({ ...shape, meta: {} } as never)).toBeNull()
+  expect(record_schema_problem({ ...linked, meta: {} } as never)).toBeNull()
+  expect(record_schema_problem({ ...page, meta: {} } as never)).toBeNull()
+})

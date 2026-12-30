@@ -5,6 +5,7 @@ import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { wyhash } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
 import type { RevisionJournal } from './native_edit_revision'
+import { meta_record_migrate } from './canvas_records'
 import { revision_rows_read, revision_rows_write, revision_schema } from './revision_rows'
 import {
   journal_board_clear, journal_board_migrate_v1, journal_board_read, journal_board_schema,
@@ -485,6 +486,25 @@ class BoardFile {
       .run(bytes, digest, TLDOCUMENT_ID)
   }
 
+  private canvas_meta_migrate(db: Sqlite): void {
+    assert(db === this.db, 'the canvas metadata belongs to this board database')
+    const rows = db.prepare(`
+      SELECT id, state, lastChangedClock FROM canvas_documents
+      WHERE json_type(CAST(state AS TEXT), '$.meta') IS NOT NULL
+        AND json_type(CAST(state AS TEXT), '$.meta') <> 'object'
+    `).iterate()
+    const update = db.prepare(`UPDATE canvas_documents SET state=?, digest=? WHERE id=?`)
+    const decode = new TextDecoder('utf-8', { fatal: true })
+    for (const row of rows) {
+      if (!(row.state instanceof Uint8Array) || typeof row.id !== 'string' ||
+          typeof row.lastChangedClock !== 'number') throw Error('Invalid canvas record.')
+      const state = JSON.parse(decode.decode(row.state)) as Record<string, unknown>
+      assert(state.id === row.id, 'a repaired record keeps its id')
+      const bytes = text_encoder.encode(JSON.stringify(meta_record_migrate(state)))
+      update.run(bytes, row_digest('d', row.id, row.lastChangedClock, bytes), row.id)
+    }
+  }
+
   canvas_records_count(): number {
     assert(!this.closed && !!this.db && !!this.canvas, 'counts belong to an open canvas')
     const row = this.db.prepare('SELECT COUNT(*) AS count FROM canvas_documents').get()
@@ -583,6 +603,7 @@ class BoardFile {
         const remove = db.prepare('DELETE FROM canvas_documents WHERE id=?')
         for (const id of discarded) remove.run(id)
       }
+      if (current) this.canvas_meta_migrate(db)
       assert(!current || clock > storage.getClock(), 'a restart advances the stored clock')
       db.prepare(`UPDATE canvas_metadata
         SET documentClock=?, tombstoneHistoryStartsAtClock=?`).run(clock, clock)

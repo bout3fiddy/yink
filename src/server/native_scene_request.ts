@@ -271,6 +271,12 @@ function record_measured(reading: Reading, record: SceneRecord): SceneRecord | n
 function record_fields_problem(record: SceneRecord, partial: boolean): string | null {
   assert(['shape', 'binding', 'page'].includes(record.typeName), 'type name was checked')
 
+  const meta = record['meta']
+
+  if (meta !== undefined && (typeof meta !== 'object' || meta === null || Array.isArray(meta))) {
+    return `${record.id} meta must be an object`
+  }
+
   if (record.typeName === 'page') {
     const name = record['name']
 

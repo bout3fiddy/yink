@@ -62,7 +62,8 @@ export function record_valid(record: TLRecord, quiet = false): boolean {
     else if (record.typeName === 'binding') schema.types.binding.validate(record)
     else return false
 
-    return record_ink_problem(record) === null &&
+    return meta_object_problem(record) === null &&
+      record_ink_problem(record) === null &&
       record_rich_text_problem(record) === null &&
       proto_key_problem(record) === null
   } catch (error) {
@@ -80,6 +81,9 @@ export function record_schema_problem(record: TLRecord, before?: TLRecord): stri
     if (!Object.hasOwn(schema.types, record.typeName)) {
       return `Missing definition for record type ${record.typeName}`
     }
+    const meta_problem = meta_object_problem(record)
+    if (meta_problem !== null) return meta_problem
+
     const type: { validate(record: unknown, before?: TLRecord): unknown } =
       schema.types[record.typeName]
     type.validate(record, before)
@@ -94,6 +98,23 @@ export function record_schema_problem(record: TLRecord, before?: TLRecord): stri
   } catch (error) {
     return error_reason(error)
   }
+}
+
+export function meta_object_problem(record: unknown): string | null {
+  assert(record !== null && typeof record === 'object', 'a record to judge is an object')
+  const meta = (record as { meta?: unknown }).meta
+  if (meta === undefined) return null
+
+  const object = typeof meta === 'object' && meta !== null && !Array.isArray(meta)
+  const prototype = object ? (Object.getPrototypeOf(meta) as unknown) : undefined
+  const plain = prototype === Object.prototype || prototype === null
+  return object && plain ? null : 'Record metadata must be an object.'
+}
+
+export function meta_record_migrate(record: unknown): unknown {
+  assert(record !== null && typeof record === 'object', 'a record to inspect is an object')
+  if (meta_object_problem(record) === null) return record
+  return { ...(record as Record<string, unknown>), meta: {} }
 }
 
 function proto_key_problem(value: unknown): string | null {

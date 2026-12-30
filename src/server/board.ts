@@ -49,7 +49,7 @@ import { BoardEvents, chat_pictures, type HandoffCut } from './board_events'
 import type { BoardFile } from './board_file'
 import { BoardMultiplayer } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
-import { index_key } from './canvas_records'
+import { index_key, meta_object_problem, meta_record_migrate } from './canvas_records'
 import { shape_is_guest, type GuestStamp } from '../shared/multiplayer'
 import { VoiceEarly } from './voice_early'
 import {
@@ -288,7 +288,11 @@ export class Board {
       const session = environment.session ?? board_default_id
 
       const pictures = BoardPictures.open(environment.disk, environment.time)
-      const states = saved.documents.map((document) => document.state)
+      const saved_documents = saved.documents.map((document) => {
+        const state = meta_record_migrate(document.state) as TLRecord
+        return state === document.state ? document : { ...document, state }
+      })
+      const states = saved_documents.map((document) => document.state)
       const records = [...states, ...journal_records(journal)]
       const named = pictures_named(records)
       const talk = events.chat()
@@ -299,7 +303,7 @@ export class Board {
       const recent = pictures_recent_kept(pictures.unexpired(), records, session, media)
       const stayed = new Set([...named, ...said, ...recent])
       const kept = { ...media, pictures_named: stayed, videos_shown: shown }
-      const documents = saved.documents.filter(({ state }) => {
+      const documents = saved_documents.filter(({ state }) => {
         if (canvas_rules.record_stays(state, session, kept)) return true
         opening.discarded.push(state.id)
         return false
@@ -458,6 +462,7 @@ export class Board {
     }
     const decision = canvas_rules.record_authorize<T>(write, this.canvas)
     if (decision.kind === 'refused') return null
+    if (args.next !== null && meta_object_problem(decision.record) !== null) return null
     if (decision.kind === 'stamped') {
       assert(args.type === 'create', 'the room can rewrite only a new record')
       assert(write.guest !== null && args.next.typeName === 'shape', 'only guest ink is stamped')

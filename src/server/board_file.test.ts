@@ -1135,3 +1135,23 @@ test('an unknown SQLite journal layout never replaces its newer mirror', () => {
     fs.rmSync(donor, { recursive: true })
   }
 })
+
+test('a saved shape with non-object metadata opens with object metadata', () => {
+  const root = directory_temporary('meta-repair')
+  try {
+    Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
+    const time = new VirtualTime()
+    const board = Board.open({ disk: disk_open(root), time })
+    const shape = { ...sketch_square('shape:bad-meta', 1), meta: null }
+    board['room'].storage.transaction((tx) => tx.set(shape.id, shape as never))
+    board.close()
+    const reopened = Board.open({ disk: disk_open(root), time })
+    try {
+      expect(reopened['room'].getRecord('shape:bad-meta')?.meta).toEqual({})
+    } finally {
+      reopened.close()
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
