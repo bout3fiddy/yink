@@ -1885,3 +1885,31 @@ test('open and drops sweep crash-orphaned sleep copies while keeping live ones',
     registry.close()
   }
 })
+
+test('open and record sweeps remove old binding working copies and keep fresh ones', () => {
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000)
+  const stale = path.join(directory, `.${crypto.randomUUID()}.partial`)
+  const fresh = path.join(directory, `.${crypto.randomUUID()}.partial`)
+  const unrelated = path.join(directory, '.unfinished.partial')
+  for (const file of [stale, fresh, unrelated]) fs.writeFileSync(file, '{}', { mode: 0o600 })
+  fs.utimesSync(stale, old, old)
+  fs.utimesSync(unrelated, old, old)
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+    asleep.open()
+    expect(fs.existsSync(stale)).toBe(false)
+    expect(fs.existsSync(fresh)).toBe(true)
+    expect(fs.existsSync(unrelated)).toBe(true)
+
+    const later = path.join(directory, `.${crypto.randomUUID()}.partial`)
+    fs.writeFileSync(later, '{}', { mode: 0o600 })
+    fs.utimesSync(later, old, old)
+    time.advance(1000)
+    expect(fs.existsSync(later)).toBe(false)
+    expect(fs.existsSync(fresh)).toBe(true)
+  } finally {
+    registry.close()
+  }
+})

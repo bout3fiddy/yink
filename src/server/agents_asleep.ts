@@ -22,6 +22,7 @@ import {
   sleepers_sweep,
   type SleepRecord,
 } from './agent_sleep'
+import { binding_working_copies_sweep } from '../cli/whiteboard_file'
 import type { BoardRegistry } from './board_registry'
 import { idle_verdict } from './http_idle'
 import { blob_files, file_remove } from './storage'
@@ -86,6 +87,7 @@ export class AgentsAsleep {
     })
 
     sleep_temps_sweep(this.directory)
+    binding_working_copies_sweep(this.directory)
     sleepers_sweep(
       this.directory,
       (file, record) => {
@@ -506,6 +508,7 @@ export class AgentsAsleep {
 
   private records_sweep(): void {
     assert(this.records_timer !== null, 'the record sweep runs once opened')
+    binding_working_copies_sweep(this.directory)
     const late = new Set<string>()
     sleepers_sweep(
       this.directory,

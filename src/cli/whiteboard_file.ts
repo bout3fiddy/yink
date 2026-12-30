@@ -233,3 +233,34 @@ export function bindings_prune(directory: string, live: ReadonlySet<string>): nu
   assert(removed <= names.length, 'only bindings that were there go')
   return removed
 }
+
+const working_copy_lifetime_ms = 24 * 60 * 60 * 1000
+
+export function binding_working_copies_sweep(directory: string): void {
+  assert(path.isAbsolute(directory), 'bindings are swept by their full path')
+  let names: string[]
+
+  try {
+    names = fs.readdirSync(directory)
+  } catch {
+    return
+  }
+
+  for (const name of names) {
+    if (!installer_working_copy.test(name)) continue
+    const file = path.join(directory, name)
+    let stat: fs.Stats
+
+    try {
+      stat = fs.lstatSync(file)
+    } catch {
+      continue
+    }
+
+    if (!stat.isFile() || Date.now() - stat.mtimeMs < working_copy_lifetime_ms) continue
+
+    try {
+      fs.rmSync(file, { force: true })
+    } catch {}
+  }
+}
