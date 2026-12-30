@@ -1066,3 +1066,32 @@ test('a complete day file survives a damaged media-owned shared blob', async () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a linked voice folder leaves the notes and days it leads to untouched', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-root-link-')))
+  try {
+    const directory = path.join(root, 'telemetry', 'voice')
+    fs.mkdirSync(path.dirname(directory), { recursive: true })
+    const outside = path.join(root, 'outside')
+    fs.mkdirSync(outside)
+    const today = path.join(outside, telemetry_day(now))
+    fs.mkdirSync(today)
+    const notes = path.join(today, 'notes.jsonl')
+    fs.writeFileSync(notes, 'kept outside\n')
+    const old = path.join(outside, telemetry_day(now - voice_days_kept * day_ms))
+    fs.mkdirSync(old)
+    fs.writeFileSync(path.join(old, 'notes.jsonl'), 'old outside\n')
+    fs.symlinkSync(outside, directory)
+
+    const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(keep.keep(note('a'.repeat(64)))).toBe(true)
+    await keep.settled()
+    keep.tidy()
+    await keep.settled()
+
+    expect(fs.readFileSync(notes, 'utf8')).toBe('kept outside\n')
+    expect(fs.existsSync(old)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

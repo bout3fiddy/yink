@@ -50,6 +50,28 @@ type Deps = {
   readonly on?: () => boolean
 }
 
+function folder_unlinked(folder: string): string {
+  assert(path.isAbsolute(folder), 'a voice folder has a definite place')
+  const target = path.resolve(folder)
+  const root = path.parse(target).root
+  let current = root
+  for (const part of target.slice(root.length).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part)
+    let stat
+    try {
+      stat = blob_files.lstat_sync(current)
+    } catch {
+      break
+    }
+    if (stat === null) break
+    if (stat.is_dir) continue
+    if (process.platform !== 'darwin' || !['/etc', '/tmp', '/var'].includes(current)) {
+      return target
+    }
+  }
+  return folder_canonical(folder)
+}
+
 function store_paths(directory: string, blob_root?: string) {
   assert(path.isAbsolute(directory), 'voice directory is an absolute path')
   assert(blob_root === undefined || path.isAbsolute(blob_root), 'blob root is an absolute path')
@@ -78,7 +100,7 @@ export class VoiceKeep {
       'shared voice blobs live in a definite place',
     )
     this.deps = deps
-    this.folder = folder_canonical(deps.directory)
+    this.folder = folder_unlinked(deps.directory)
   }
 
   keep(note: VoiceNote): boolean {
