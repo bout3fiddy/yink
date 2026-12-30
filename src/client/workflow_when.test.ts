@@ -472,3 +472,83 @@ test('a queued Back save from a retired panel yields to a save begun after it', 
     env.restore()
   }
 })
+
+
+
+
+type Node = ReturnType<typeof root_container>
+
+function find_node(root: ReturnType<typeof createRoot>, test: (node: Node) => boolean) {
+  const found: Node[] = []
+  const walk = (node: Node) => {
+    if (test(node)) found.push(node)
+    node.childNodes.forEach(walk)
+  }
+  walk(root_container(root))
+  return found.at(-1) ?? null
+}
+
+function node_events(node: Node) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactProps$'))!
+  return (node as unknown as Record<string, Record<string, (event: never) => void>>)[key]!
+}
+
+test('a right press leaves a workflow day unpainted while a primary press paints', async () => {
+  const env = browser_install()
+  const resize0 = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  stub(env)
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    const sheet = { open: true, close() {}, pull: false, away() {}, turned: false, line: null }
+    await act(async () =>
+      root.render(createElement(WhenChoices, { workflow, sheet, done() {} })),
+    )
+    await press(root, 'On a schedule')
+    await press(root, 'weekday')
+    const week = find_node(root, (node) => node.attributes['aria-label'] === 'Days')!
+    const days = ['1', '2', '3', '4'].map((day) =>
+      find_node(root, (node) => node.attributes['data-day'] === day)!)
+    const painted = (day: number) => days[day - 1]!.attributes['aria-pressed']
+    expect(days.map((_, day) => painted(day + 1))).toEqual(['true', 'true', 'true', 'true'])
+    let under = '1'
+    Object.assign(env.doc, {
+      elementFromPoint: () => ({
+        closest: (selector: string) =>
+          selector === '[data-day]' ? { dataset: { day: under } } : null,
+      }),
+    })
+    const fire = (name: string, event: unknown) =>
+      act(async () => node_events(week)[name]!(event as never))
+    const down = (pointerId: number, button: number, primary = true) =>
+      fire('onPointerDown', {
+        pointerId, button, buttons: button === 0 ? 1 : 2, isPrimary: primary,
+        clientX: 10, clientY: 10, currentTarget: { setPointerCapture() {} },
+      })
+    const move = (pointerId: number) => fire('onPointerMove', { pointerId })
+    const up = (pointerId: number) => fire('onPointerUp', { pointerId })
+    await down(2, 2)
+    await up(2)
+    await down(3, 0, false)
+    expect(painted(1)).toBe('true')
+    await down(1, 0)
+    expect(painted(1)).toBe('false')
+    under = '2'
+    await move(2)
+    expect(painted(2)).toBe('true')
+    await move(1)
+    expect(painted(2)).toBe('false')
+    await up(2)
+    under = '3'
+    await move(1)
+    expect(painted(3)).toBe('false')
+    await up(1)
+    under = '4'
+    await move(1)
+    expect(painted(4)).toBe('true')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})

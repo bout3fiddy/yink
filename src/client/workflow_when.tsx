@@ -652,6 +652,7 @@ function PaintedWeek({ days, set }: PaintedWeekProps) {
 
 function use_paint(days: number[], set: (days: number[]) => void) {
   const painting = useRef<boolean | null>(null)
+  const pointer = useRef<number | null>(null)
   const current = useRef(days)
   current.current = days
   const paint = (day: number) => {
@@ -661,19 +662,29 @@ function use_paint(days: number[], set: (days: number[]) => void) {
 
     set(painting.current ? [...now, day] : now.filter((one) => one !== day))
   }
-  const end = () => (painting.current = null)
+  const end = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (pointer.current !== event.pointerId) return
+
+    pointer.current = null
+    painting.current = null
+  }
   return {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || !event.isPrimary || pointer.current !== null) return
+
       const day = day_at(event.clientX, event.clientY)
 
       if (day === null) return
 
+      pointer.current = event.pointerId
       painting.current = !current.current.includes(day)
       event.currentTarget.setPointerCapture(event.pointerId)
       paint(day)
     },
     onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
-      const day = painting.current === null ? null : day_at(event.clientX, event.clientY)
+      if (pointer.current !== event.pointerId) return
+
+      const day = day_at(event.clientX, event.clientY)
 
       if (day !== null) paint(day)
     },
@@ -863,15 +874,21 @@ type BeadDrag = {
 
 function use_bead_drag({ now, take, add, move, drop, off_set }: BeadDrag) {
   const drawing = useRef<'down' | 'along' | 'off' | null>(null)
+  const pointer = useRef<number | null>(null)
   const down = useRef({ x: 0, y: 0 })
-  const end = (dropped: boolean) => {
+  const end = (event: ReactPointerEvent<SVGSVGElement>, dropped: boolean) => {
+    if (pointer.current !== event.pointerId) return
+
     if (dropped && drawing.current === 'off') drop()
 
+    pointer.current = null
     drawing.current = null
     off_set(false)
   }
   return {
     onPointerDown: (event: ReactPointerEvent<SVGSVGElement>) => {
+      if (event.button !== 0 || !event.isPrimary || pointer.current !== null) return
+
       const { x, y } = arc_at(event)
       const near = bead_at(now.current.minutes, x, y)
 
@@ -880,12 +897,13 @@ function use_bead_drag({ now, take, add, move, drop, off_set }: BeadDrag) {
       if (near === null) add(arc_minute(x, y))
       else take(near)
 
+      pointer.current = event.pointerId
       drawing.current = 'down'
       down.current = { x, y }
       event.currentTarget.setPointerCapture(event.pointerId)
     },
     onPointerMove: (event: ReactPointerEvent<SVGSVGElement>) => {
-      if (drawing.current === null) return
+      if (drawing.current === null || pointer.current !== event.pointerId) return
 
       const { x, y } = arc_at(event)
 
@@ -899,8 +917,8 @@ function use_bead_drag({ now, take, add, move, drop, off_set }: BeadDrag) {
 
       if (!off) move(arc_minute(x, y))
     },
-    onPointerUp: () => end(true),
-    onPointerCancel: () => end(false),
+    onPointerUp: (event: ReactPointerEvent<SVGSVGElement>) => end(event, true),
+    onPointerCancel: (event: ReactPointerEvent<SVGSVGElement>) => end(event, false),
   }
 }
 
