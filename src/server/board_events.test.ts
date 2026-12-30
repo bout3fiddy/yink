@@ -722,3 +722,41 @@ test('a saved guest approval drops hidden stamp extras and keeps owner shapes', 
     registry.destroy()
   }
 })
+
+
+test('saved request text with old hidden controls opens repaired', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { envelope_encode, StorageError } = await import('./storage')
+  const { BoardEvents } = await import('./board_events')
+  const opened = (text: string) => {
+    const payload = new TextEncoder().encode(JSON.stringify({
+      events: [{
+        id: '00000000-0000-0000-0000-000000000001',
+        kind: 'sketch_notify',
+        sketch_hash: 'a'.repeat(16),
+        created_at_ms: 1,
+        state: 'received',
+        request_id: '00000000-0000-7000-8000-000000000001',
+        include_sketch: false,
+        text,
+      }],
+      retired_through_ms: -1,
+    }))
+    const disk = new SimulatedDisk()
+    disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+    try {
+      return BoardEvents.open(disk).chat().events[0]?.text
+    } catch (error) {
+      if (error instanceof StorageError) return 'damaged'
+      throw error
+    }
+  }
+
+  expect(opened('Hello\u0001\ud800World')).toBe('HelloWorld')
+  expect(opened('Hello\u200fWorld')).toBe('HelloWorld')
+  expect(opened('HelloWorld')).toBe('HelloWorld')
+  expect(opened('   \u200f')).toBe('(hidden text removed)')
+  expect(opened('\u0001')).toBe('damaged')
+  expect(opened('   \u0001')).toBe('damaged')
+  expect(opened('\ud800')).toBe('damaged')
+})

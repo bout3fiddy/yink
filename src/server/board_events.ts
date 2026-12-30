@@ -1805,10 +1805,11 @@ function event_stored_clean(value: unknown, clean: MemberClean): unknown {
   const cleaned = { ...event }
   event_fields_saved(cleaned, event)
 
-  if (typeof event.text === 'string' && !text_damaged.test(event.text)) {
+  if (typeof event.text === 'string') {
     const text = request_text_clean(event.text)
     if (text !== event.text) {
-      cleaned.text = text.trim() === '' ? '(hidden text removed)' : text
+      const kept = text.trim() !== '' || !text_damaged.test(event.text)
+      cleaned.text = kept ? (text.trim() === '' ? '(hidden text removed)' : text) : event.text
     }
   }
 
