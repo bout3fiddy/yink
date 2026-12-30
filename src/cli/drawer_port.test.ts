@@ -61,9 +61,14 @@ test('a port that is not there answers nothing, and its file reads as no drawer'
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'drawer-port-'))
   const binding = path.join(folder, 'a.binding')
   expect(port_read(binding)).toBeNull()
-  fs.writeFileSync(port_file(binding), 'not json')
+  fs.writeFileSync(port_file(binding), 'not json', { mode: 0o600 })
   expect(port_read(binding)).toBeNull()
-  fs.writeFileSync(port_file(binding), JSON.stringify({ port: 1, token: 'word' }))
+  fs.writeFileSync(port_file(binding), JSON.stringify({ port: 1, token: 'word' }), {
+    mode: 0o600,
+  })
+  fs.chmodSync(port_file(binding), 0o644)
+  expect(port_read(binding)).toBeNull()
+  fs.chmodSync(port_file(binding), 0o600)
   expect(port_read(binding)).toEqual({ port: 1, token: 'word' })
   expect(await port_ask({ port: 1, token: 'word' }, 'a card', 2)).toBeNull()
   fs.rmSync(folder, { recursive: true })
@@ -101,6 +106,23 @@ test('a drawer port file reached by a link or a second name is refused', () => {
 
     expect([linked, port_read(binding)]).toEqual([null, null])
     fs.rmSync(outside, { recursive: true, force: true })
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('a drawer port file other users can read is refused', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'drawer-port-'))
+  const binding = path.join(folder, 'a.binding')
+  const record = JSON.stringify({ port: 4321, token: 'word' })
+  try {
+    for (const mode of [0o640, 0o604, 0o644]) {
+      fs.writeFileSync(port_file(binding), record, { mode: 0o600 })
+      fs.chmodSync(port_file(binding), mode)
+      expect(port_read(binding)).toBeNull()
+    }
+    fs.chmodSync(port_file(binding), 0o600)
+    expect(port_read(binding)).toEqual({ port: 4321, token: 'word' })
   } finally {
     fs.rmSync(folder, { recursive: true, force: true })
   }

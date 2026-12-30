@@ -82,7 +82,11 @@ export function port_read(binding_file: string): { port: number; token: string }
   try {
     const stat = fs.fstatSync(fd)
 
-    if ((owners_uid !== undefined && stat.uid !== owners_uid) || stat.nlink !== 1) return null
+    if (
+      (owners_uid !== undefined && stat.uid !== owners_uid) ||
+      stat.nlink !== 1 ||
+      (stat.mode & 0o777) !== 0o600
+    ) return null
 
     const read = descriptor_read_bounded(fd, port_bytes_max)
     if (read.kind !== 'read') return null
