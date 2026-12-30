@@ -21,6 +21,7 @@ import {
   type TakeView,
 } from '../shared/take'
 import type { Time } from '../shared/time'
+import { text_code_points_max } from '../shared/whiteboard'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 const file = 'takes.state'
@@ -39,6 +40,8 @@ type Kept = Omit<Phrase, 'interim'> & {
   readonly last: number
   readonly deaf: boolean
 }
+type Retired = { readonly id: string; readonly words: string }
+
 type TakeKept = {
   readonly id: string
   readonly page: string
@@ -225,8 +228,12 @@ function take_saved(value: unknown): unknown {
   return { ...take, phrases }
 }
 
-function takes_read(bytes: Uint8Array | null): { takes: TakeKept[]; dropped: string[] } {
-  if (bytes === null) return { takes: [], dropped: [] }
+function takes_read(bytes: Uint8Array | null): {
+  takes: TakeKept[]
+  dropped: string[]
+  retired: Retired[]
+} {
+  if (bytes === null) return { takes: [], dropped: [], retired: [] }
 
   if (bytes.length > takes_file_bytes_max) throw new StorageError('Oversized takes file.')
 
@@ -267,9 +274,42 @@ function takes_read(bytes: Uint8Array | null): { takes: TakeKept[]; dropped: str
   if (!known) throw new StorageError('Takes file lists takes let go that are not one.')
 
   const names = dropped as string[]
+  const held: unknown = (saved as { retired?: unknown } | null)?.retired ?? []
+  const settled =
+    Array.isArray(held) &&
+    held.length <= takes_dropped_max &&
+    held.every((one: unknown) => {
+      if (one === null || typeof one !== 'object') return false
+      const { id, words } = one as { id?: unknown; words?: unknown }
+      return (
+        typeof id === 'string' &&
+        typeof words === 'string' &&
+        take_id_pattern.test(id) &&
+        [...words].length <= text_code_points_max
+      )
+    })
+  if (!settled) throw new StorageError('Takes file lists words kept that are not words.')
+  const kept_words = held as Retired[]
   assert(new Set(takes.map((take: TakeKept) => take.id)).size === takes.length, 'each take once')
   assert(new Set(names).size === names.length, 'each take let go once')
-  return { takes: takes as TakeKept[], dropped: names }
+  assert(new Set(kept_words.map((one: Retired) => one.id)).size === kept_words.length,
+    'each take kept for its words once')
+  return { takes: takes as TakeKept[], dropped: names, retired: kept_words }
+}
+
+function said_of(take: TakeKept): string {
+  const worded = take.phrases.every((p) => p.state !== 'heard' || p.text !== undefined)
+  assert(worded, 'a phrase heard has its words')
+  return take.phrases.flatMap((p) => (p.text === undefined ? [] : [p.text])).join(' ')
+}
+
+const said_kept = (words: string): string => {
+  const all = [...words]
+  const kept = all.length <= text_code_points_max
+    ? words
+    : `${all.slice(0, text_code_points_max - 1).join('').trimEnd()}…`
+  assert([...kept].length <= text_code_points_max, 'the words of a take let go fit a request')
+  return kept
 }
 
 type Delivery = {
@@ -287,11 +327,13 @@ export class BoardTakes {
 
   private readonly pieced_ms = new Map<string, number>()
   private dropped = new Set<string>()
+  private retired = new Map<string, string>()
   private rev: number
 
   constructor(
     private readonly disk: Disk,
     private readonly time: Time,
+    private readonly retained?: () => Iterable<string>,
   ) {
     this.rev = Math.max(0, Math.floor(time.now_ms()))
     assert(Number.isSafeInteger(this.rev), 'changes are counted exactly')
@@ -302,6 +344,7 @@ export class BoardTakes {
       const saved = takes_read(this.disk.read(file))
       this.takes = saved.takes
       this.dropped = new Set(saved.dropped)
+      this.retired = new Map(saved.retired.map((held) => [held.id, held.words]))
       const waiting = waiting_keys(saved.takes)
 
       for (const name of this.delivered.keys()) {
@@ -329,8 +372,18 @@ export class BoardTakes {
     retire?: string,
   ): void {
     assert(next.length <= takes_kept_max, 'a board keeps a few takes')
+    const leaving = retire === undefined
+      ? undefined
+      : this.load().find((take) => take.id === retire)
     const dropped = retire === undefined ? this.dropped : this.dropped_next(retire)
-    const saved = dropped.size === 0 ? { takes: next } : { takes: next, dropped: [...dropped] }
+    const retired = this.retired_next(leaving)
+    const saved = {
+      takes: next,
+      ...(dropped.size > 0 && { dropped: [...dropped] }),
+      ...(retired.size > 0 && {
+        retired: [...retired].map(([id, words]) => ({ id, words })),
+      }),
+    }
     const payload = new TextEncoder().encode(JSON.stringify(saved))
     assert(payload.length <= takes_file_bytes_max - 1024, 'the takes fit their file')
     try {
@@ -341,6 +394,7 @@ export class BoardTakes {
     }
     this.takes = next
     this.dropped = dropped
+    this.retired = retired
     if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.elapsed_ms)
     const waiting = waiting_keys(next)
 
@@ -360,6 +414,27 @@ export class BoardTakes {
     assert(hearer_fresh_ms > 0, 'a listener is fresh for a while')
     assert(!Number.isNaN(since_ms), 'the clock reads a time')
     return since_ms <= hearer_fresh_ms
+  }
+
+  private retired_next(leaving: TakeKept | undefined): Map<string, string> {
+    const needed = this.retained === undefined ? new Set<string>() : new Set(this.retained())
+    assert(needed.size <= takes_dropped_max, 'the takes a message waits on are a bounded few')
+    const next = new Map<string, string>()
+
+    for (const [id, words] of this.retired) {
+      if (needed.has(id)) next.set(id, words)
+    }
+
+    if (
+      leaving !== undefined &&
+      needed.has(leaving.id) &&
+      transcript_phase(leaving) === 'settled'
+    ) {
+      next.set(leaving.id, said_kept(said_of(leaving)))
+    }
+
+    assert(next.size <= needed.size, 'words are kept only while a message waits on them')
+    return next
   }
 
   private dropped_next(id: string): Set<string> {
@@ -487,11 +562,11 @@ export class BoardTakes {
   said(id: string): string | null {
     const take = this.load().find((candidate) => candidate.id === id)
 
-    if (take === undefined || transcript_phase(take) !== 'settled') return null
+    if (take === undefined) return this.retired.get(id) ?? null
 
-    const worded = take.phrases.every((p) => p.state !== 'heard' || p.text !== undefined)
-    assert(worded, 'a phrase heard has its words')
-    return take.phrases.flatMap((p) => (p.text === undefined ? [] : [p.text])).join(' ')
+    if (transcript_phase(take) !== 'settled') return null
+
+    return said_of(take)
   }
 
   now(): TakeNow {

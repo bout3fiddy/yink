@@ -225,7 +225,8 @@ export class Board {
     this.native = opened.native
     this.clock_opened = this.room.getCurrentDocumentClock()
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
-    this.takes = new BoardTakes(environment.disk, environment.time)
+    this.takes = new BoardTakes(environment.disk, environment.time, () =>
+      this.events.takes_unheard().flatMap((event) => takes_named(event.text)))
     this.multiplayer = new BoardMultiplayer(environment.time, environment.disk)
     this.early = new VoiceEarly(() => environment.time.elapsed_ms())
     events.videos_shown_by(() => this.videos_on_canvas())
@@ -328,6 +329,7 @@ export class Board {
       for (const event of events.chat().events) {
         if (event.approval) board.multiplayer.draft_approved(event.approval.draft)
       }
+      board.takes_words_keep()
       pictures.keep(stayed)
 
       board.videos.sweep()

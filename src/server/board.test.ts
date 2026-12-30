@@ -314,3 +314,60 @@ test('a failed picture save leaves the board room for the next one', async () =>
   expect(typeof next).toBe('object')
   if (typeof next === 'object') expect(board.picture_kept(next.hash)).toBe(true)
 })
+
+test('words heard before a restart reach their message after a newer take', async () => {
+  const { takes_kept_max, takes_text } = await import('../shared/take')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A take heard whole')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const session = made.session.id
+  const board = () => {
+    const found = registry.board(session)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    return found.board
+  }
+  const take = (n: number) => `0190f3a2-7c1e-7b0a-9d3e-${String(n).padStart(12, '0')}`
+  const spoken = (n: number, audio: string) => ({
+    take: take(n), page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 1000,
+    ids: [] as string[], closed: true, audio,
+  })
+  const sound = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    .toString('base64')
+  board().takes.hear_next()
+  expect(board().takes.piece(spoken(1, sound))).toBe('kept')
+  expect(board().takes.stop(take(1), 1000)).toBe('kept')
+  expect(board().takes.piece(spoken(2, sound))).toBe('kept')
+  expect(board().takes.stop(take(2), 1000)).toBe('kept')
+  for (let n = 3; n <= takes_kept_max; n += 1) {
+    expect(board().takes.piece(spoken(n, ''))).toBe('kept')
+  }
+  const ms = time.now_ms().toString(16).padStart(12, '0')
+  const queued = board().queue_event(null, {
+    request_id: `${ms.slice(0, 8)}-${ms.slice(8)}-7000-8000-0000000000a1`,
+    include_sketch: false,
+    text: takes_text([take(1), take(2)]),
+  })
+  if (typeof queued === 'string') throw new Error(queued)
+  const event_id = queued.id
+  expect(board().takes.hear_next()?.take).toBe(take(1))
+  expect(board().takes.heard(take(1), 1, 1, 'the words kept of the first take', true))
+    .toBe('kept')
+
+  registry.close()
+  registry = BoardRegistry.open(env)
+  registries.push(registry)
+  expect(board().takes.piece(spoken(takes_kept_max + 1, ''))).toBe('kept')
+  board().takes_words_keep()
+
+  registry.close()
+  registry = BoardRegistry.open(env)
+  registries.push(registry)
+  expect(board().takes.hear_next()?.take).toBe(take(2))
+  expect(board().takes.heard(take(2), 1, 1, 'and the words of the second', true)).toBe('kept')
+  board().takes_words_keep()
+  const event = board().events.chat().events.find((one) => one.id === event_id)
+  expect(event?.takes_heard).toBe('the words kept of the first take and the words of the second')
+})
