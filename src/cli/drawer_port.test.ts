@@ -138,3 +138,33 @@ test('a drawing of 4000 four-byte characters reaches its drawer', async () => {
     answer: `Drew: ${escaped}`,
   })
 })
+
+function port_dead_pid(): number {
+  for (let pid = 999_000; pid < 4_000_000; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return pid
+    }
+  }
+  throw Error('no dead process id was found to name an orphaned working copy')
+}
+
+test('a port read sweeps a dead working copy beside the binding and keeps a live one', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'drawer-port-sweep-'))
+  const binding = path.join(folder, 'a.binding')
+  const record = JSON.stringify({ port: 4321, token: 'word' })
+  const held = port_file(binding)
+  const dead = `${held}.${port_dead_pid()}.tmp`
+  const live = `${held}.${process.pid}.tmp`
+  try {
+    fs.writeFileSync(held, record, { mode: 0o600 })
+    fs.writeFileSync(dead, record, { mode: 0o600 })
+    fs.writeFileSync(live, record, { mode: 0o600 })
+    expect(port_read(binding)).toEqual({ port: 4321, token: 'word' })
+    expect(fs.existsSync(dead)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

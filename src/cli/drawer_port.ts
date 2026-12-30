@@ -1,7 +1,9 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import type http from 'node:http'
 import { assert } from '../shared/assert'
 import { descriptor_read_bounded } from './proposal_reader'
+import { temps_swept } from './context_files'
 import { text_code_points_max } from '../shared/whiteboard'
 
 export type PortAnswer = {
@@ -85,12 +87,14 @@ export function port_write(response: http.ServerResponse, status: number, body: 
 }
 
 export function port_read(binding_file: string): { port: number; token: string } | null {
+  const held = port_file(binding_file)
+  temps_swept(path.dirname(held), (base) => base === path.basename(held))
   const owners_uid = process.getuid?.()
   const flags = fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK | fs.constants.O_RDONLY
   let fd: number
 
   try {
-    fd = fs.openSync(port_file(binding_file), flags)
+    fd = fs.openSync(held, flags)
   } catch {
     return null
   }
