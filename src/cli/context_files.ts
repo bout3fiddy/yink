@@ -159,13 +159,30 @@ function process_live(pid: number): boolean {
   }
 }
 
-export function temps_swept(folder: string, keep: (base: string) => boolean): void {
+function folder_same(named: string, held: string): boolean {
+  try {
+    const at = fs.lstatSync(named)
+    if (!at.isDirectory()) return false
+    const open = fs.statSync(held)
+    return open.isDirectory() && at.dev === open.dev && at.ino === open.ino
+  } catch {
+    return false
+  }
+}
+
+export function temps_swept(
+  folder: string,
+  keep: (base: string) => boolean,
+  named?: string,
+): void {
+  const anchored = () => named === undefined || folder_same(named, folder)
   let names: string[]
   try {
     names = fs.readdirSync(folder)
   } catch {
     return
   }
+  if (!anchored()) return
   for (const name of names) {
     const match = temp_name.exec(name)
     if (match === null || !keep(match[1]!)) continue
@@ -184,6 +201,7 @@ export function temps_swept(folder: string, keep: (base: string) => boolean): vo
     } else if (Date.now() - info.mtimeMs < temp_hex_ms) {
       continue
     }
+    if (!anchored()) return
     try {
       fs.unlinkSync(file)
     } catch {}

@@ -232,9 +232,9 @@ export function folder_ensure(
     const same = entries_same(named, seen)
     pages_make(made, seen)
     if (!same) return
-    temps_swept(held, (base) => board_temps.has(base))
+    temps_swept(held, (base) => board_temps.has(base), folder)
     folder_use([made], (at) =>
-      temps_swept(at, (base) => base === '.seen.json' || base.endsWith('.md')),
+      temps_swept(at, (base) => base === '.seen.json' || base.endsWith('.md'), pages),
     )
     file_ensure_own(path.join(held, 'AGENTS.md'), agents_template(name ?? session))
     file_ensure_own(path.join(held, 'CLAUDE.md'), '@AGENTS.md\n')

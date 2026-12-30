@@ -643,3 +643,41 @@ test('a board folder swapped to a link as its pages folder opens does not stop i
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a board or pages folder moved while sweeping keeps its temp files outside', () => {
+  const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+  const id = 'acc4ecca1f00000c'
+  for (const place of ['board', 'pages'] as const) {
+    const root = temporary()
+    const home = path.join(root, 'home')
+    const away = path.join(root, 'away')
+    fs.mkdirSync(home)
+    fs.mkdirSync(away)
+    try {
+      const { folder } = folder_ensure(home, id, 'Mechanics')
+      const target = place === 'board' ? folder : path.join(folder, 'pages')
+      const name = place === 'board' ? `AGENTS.md.${dead}.tmp` : `Plan.md.${dead}.tmp`
+      fs.writeFileSync(path.join(target, name), 'working copy\n')
+      const moved = path.join(away, place)
+      const victim = path.join(moved, name)
+      const listed = fs.readdirSync
+      let moved_once = false
+      const swap = spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
+        if (!moved_once && typeof args[0] === 'string' && fs.realpathSync(args[0]) === target) {
+          moved_once = true
+          fs.renameSync(target, moved)
+        }
+        return (listed as (...values: unknown[]) => string[])(...args)
+      }) as typeof fs.readdirSync)
+      try {
+        folder_ensure(home, id, 'Mechanics')
+      } finally {
+        swap.mockRestore()
+      }
+      expect(moved_once).toBe(true)
+      expect(fs.existsSync(victim)).toBe(true)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
