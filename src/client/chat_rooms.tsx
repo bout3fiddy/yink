@@ -155,6 +155,8 @@ export function ChatSwitch(props: SwitchProps) {
   const sleeping = use_agent_status(room.here) === 'sleeping'
   const away = connected === false ? ', not connected' : sleeping ? ', sleeping' : ''
   const told = news > 0 ? `, ${news} new in other chats` : ''
+  const here_names = others.map((other) => room_name(other)).join(', ')
+  const here = room.here === null && others.length > 0 ? `, ${here_names} here` : ''
   const turned = use_turn<HTMLButtonElement>(`${open}:${room.lane}`)
   assert(others.length < rooms.length, 'the open chat is not among the others')
   return (
@@ -162,7 +164,7 @@ export function ChatSwitch(props: SwitchProps) {
       ref={turned}
       type="button"
       className="chat__agent chat__switch"
-      aria-label={`${name}${working(room) ? ', working' : ''}${away}${told}. Chats`}
+      aria-label={`${name}${working(room) ? ', working' : ''}${away}${told}${here}. Chats`}
       aria-expanded={open}
       aria-controls={rooms_sheet_id}
       data-working={working(room)}
@@ -174,7 +176,10 @@ export function ChatSwitch(props: SwitchProps) {
       {open ? (
         <span className="chat__switch-title">Chats</span>
       ) : (
-        <SwitchWho name={name} others={others} news={news} named={named} working={working} />
+        <>
+          <SwitchWho name={name} others={others} news={news} named={named} working={working} />
+          {here !== '' && <span className="visually-hidden">{here_names} here</span>}
+        </>
       )}
       <span className="chat__switch-caret" aria-hidden="true">
         {icon_fold}
