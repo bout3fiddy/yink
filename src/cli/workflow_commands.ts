@@ -295,6 +295,16 @@ async function post(options: Options, command: string, body: Record<string, unkn
 
   if (answer === null) return unconfirmed('yink workflow-list --json')
 
+  if (answer.status === 404 && answer.body.code === 'not_found') {
+    const message = typeof answer.body.message === 'string'
+      ? answer.body.message
+      : 'No such workflow.'
+    return failure('not_found', message, {
+      action: 'retry',
+      command: 'yink workflow-list --json',
+    })
+  }
+
   if (answer.status !== 200) {
     const refusal_statuses = [400, 403, 404, 409, 411, 412, 413, 415, 429]
     if (answer.status >= 500 || !refusal_statuses.includes(answer.status)) {

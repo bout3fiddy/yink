@@ -457,3 +457,59 @@ test('workflow commands name a live stuck board process instead of not running',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('absent workflow or run id on writes points to workflow list', async () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-absent-')))
+  fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/status') {
+        const port = Number(url.port)
+        return Response.json({
+          app: 'tldraw-sync',
+          pid: process.pid,
+          port,
+          protocol: 4,
+          session: null,
+          draw_url: `http://127.0.0.1:${port}/`,
+          stage_url: `http://127.0.0.1:${port}/`,
+          stage_connected: false,
+        })
+      }
+      if (url.pathname !== '/api/workflows') return new Response(null, { status: 404 })
+      const body = (await request.json()) as { action?: string }
+      const message = body.action === 'stop'
+        ? 'No such run on this board.'
+        : 'No such workflow on this board.'
+      return Response.json({ code: 'not_found', message }, { status: 404 })
+    },
+  })
+  cleanups.push(() => {
+    server.stop(true)
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  process.env.BOARD_DATA_DIR = directory
+  fs.writeFileSync(
+    path.join(directory, 'server.json'),
+    JSON.stringify({ pid: process.pid, port: server.port }),
+  )
+  const { workflow_command } = await import('./workflow_commands')
+  const absent = '0000000000000000'
+  const cases: [Parameters<typeof workflow_command>[0], Partial<Options>][] = [
+    ['workflow-play', { id: absent }],
+    ['workflow-stop', { run: absent }],
+    ['workflow-done', { id: absent, why: 'Finished.' }],
+    ['workflow-remove', { id: absent }],
+  ]
+  for (const [command, options] of cases) {
+    const outcome = await workflow_command(command, { binding: undefined, ...options } as Options)
+    expect(outcome).toMatchObject({
+      kind: 'failure',
+      code: 'not_found',
+      next_action: { action: 'retry', command: 'yink workflow-list --json' },
+    })
+  }
+})
