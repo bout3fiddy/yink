@@ -438,3 +438,73 @@ test('a working ack with full valid draft and said text is accepted', async () =
     registry.close()
   }
 })
+
+test('whiteboard-ack --message-file refuses a copied binding or drawer record', async () => {
+  const [fs, os, path, { whiteboard }, { show_source }] = await Promise.all([
+    import('node:fs'), import('node:os'), import('node:path'),
+    import('./whiteboard_commands'), import('./whiteboard_show'),
+  ])
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'filed-copy-')))
+  const requests: string[] = []
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === '/api/status') {
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session: binding.session, native_only: true }))
+      return
+    }
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', () => {
+      requests.push(url.pathname)
+      const parsed = JSON.parse(body) as { state: string }
+      res.end(JSON.stringify({ session: binding.session, event, state: parsed.state }))
+    })
+  })
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as { port: number }).port
+    const data = path.join(base, 'data')
+    fs.mkdirSync(data)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    const binding_path = path.join(base, 'cred.json')
+    const text = JSON.stringify(binding)
+    const drawer = JSON.stringify({ port: 4321, token: 'word' })
+    fs.writeFileSync(binding_path, text, { mode: 0o600 })
+    const write = (name: string, value: string) => {
+      const file = path.join(base, name)
+      fs.writeFileSync(file, value, { mode: 0o600 })
+      return file
+    }
+    const copy = write('notes.json', text)
+    const padded = write('padded.txt', `${text}\u00a0\ufeff\u2028\v`)
+    const wrapped = write('wrapped.txt', `Binding copy:\n${text}\nEnd.\n`)
+    const bad = [copy, write('drawer.txt', `${drawer}\u00a0`), padded, wrapped]
+    const ack = (filed: string) => whiteboard('whiteboard-ack', {
+      message: undefined, out: null, file: null, session: null, name: null, port: null,
+      terminal: false, no_open: false,
+      binding: binding_path, event, state: 'updated', 'message-file': filed,
+    } as unknown as Parameters<typeof whiteboard>[1])
+    for (const file of bad) {
+      expect(await ack(file)).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+    expect(requests).toEqual([])
+    expect(await ack(write('note.txt', 'All done.\n'))).toMatchObject({
+      kind: 'success', code: 'acknowledged' })
+    expect(requests).toEqual(['/api/whiteboard/ack'])
+    for (const file of [copy, padded, wrapped]) {
+      const shown = show_source({ file } as Parameters<typeof show_source>[0], base)
+      expect(shown).toBe('Not shown: it is a binding file.')
+    }
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

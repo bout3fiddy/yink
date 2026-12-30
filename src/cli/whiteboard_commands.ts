@@ -45,7 +45,7 @@ import {
   binding_read,
   path_real_or_null,
 } from './whiteboard_file'
-import { secret_named } from './whiteboard_show'
+import { credential_bytes, secret_named } from './whiteboard_show'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { ack_delivery, answer_stream } from './whiteboard_stream'
 import { port_ask, port_read, port_text_valid, port_wait_s_max } from './drawer_port'
@@ -247,6 +247,8 @@ function message_filed(options: Options): Options | string {
   const read = file_read_bounded(resolved, message_file_bytes_max)
 
   if (read.kind !== 'read') return message_file_hint
+
+  if (credential_bytes(read.bytes)) return message_file_secret
 
   try {
     const message = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes).trim()

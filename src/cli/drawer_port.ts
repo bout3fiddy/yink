@@ -27,6 +27,21 @@ const refusal = (status: number, code: string, answer: string): PortRefusal => (
   body: { code, answer },
 })
 
+export function port_record_valid(value: unknown): value is { port: number; token: string } {
+  const kept = value as { port?: unknown; token?: unknown } | null
+  const port = kept?.port
+  return (
+    !!kept &&
+    typeof kept === 'object' &&
+    typeof port === 'number' &&
+    Number.isInteger(port) &&
+    port > 0 &&
+    port < 65536 &&
+    typeof kept.token === 'string' &&
+    kept.token !== ''
+  )
+}
+
 export async function port_answer_read(
   request: http.IncomingMessage,
   token: string,
@@ -92,15 +107,8 @@ export function port_read(binding_file: string): { port: number; token: string }
     const read = descriptor_read_bounded(fd, port_bytes_max)
     if (read.kind !== 'read') return null
 
-    const kept = JSON.parse(new TextDecoder().decode(read.bytes)) as {
-      port?: unknown
-      token?: unknown
-    }
-    const port = kept.port
-    const known = typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536
-    return known && typeof kept.token === 'string' && kept.token !== ''
-      ? { port, token: kept.token }
-      : null
+    const kept: unknown = JSON.parse(new TextDecoder().decode(read.bytes))
+    return port_record_valid(kept) ? kept : null
   } catch {
     return null
   } finally {
