@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import package_json from '../../package.json'
 import {
   install_home,
@@ -538,6 +539,32 @@ function page_text_whole(file: string, text: string, dist: string): boolean {
   return true
 }
 
+const page_compressed_bytes_max = 64 * 1024 * 1024
+
+function page_bytes_read(file: string, bytes_max: number): Buffer | null {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (stat === undefined || !stat.isFile() || stat.nlink !== 1 || stat.size > bytes_max) return null
+  try {
+    return fs.readFileSync(file, { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW })
+  } catch {
+    return null
+  }
+}
+
+function page_compressed_whole(file: string): boolean {
+  for (const suffix of ['.br', '.gz']) {
+    const sidecar = `${file}${suffix}`
+    if (fs.lstatSync(sidecar, { throwIfNoEntry: false }) === undefined) continue
+    const packed = page_bytes_read(sidecar, page_compressed_bytes_max)
+    const plain = page_bytes_read(file, page_compressed_bytes_max)
+    if (packed === null || plain === null) return false
+    const opts = { maxOutputLength: page_compressed_bytes_max }
+    const open = suffix === '.br' ? brotliDecompressSync(packed, opts) : gunzipSync(packed, opts)
+    if (!open.equals(plain)) return false
+  }
+  return true
+}
+
 function dist_text_files(folder: string, files: string[]): boolean {
   const pending = [folder]
   while (pending.length > 0) {
@@ -547,9 +574,12 @@ function dist_text_files(folder: string, files: string[]): boolean {
       const stat = fs.lstatSync(file, { throwIfNoEntry: false })
       if (stat === undefined || (!stat.isFile() && !stat.isDirectory())) return false
       if (stat.isDirectory()) pending.push(file)
-      else if (page_source_name.test(entry.name)) {
-        files.push(file)
-        if (stat.size > page_file_bytes_max || files.length > page_files_max) return false
+      else {
+        if (!page_compressed_whole(file)) return false
+        if (page_source_name.test(entry.name)) {
+          files.push(file)
+          if (stat.size > page_file_bytes_max || files.length > page_files_max) return false
+        }
       }
     }
   }

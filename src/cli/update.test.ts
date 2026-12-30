@@ -1731,3 +1731,67 @@ test('a kept release missing a tool its command runs is discarded before use', (
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a kept release with a cut compressed page is discarded before use', async () => {
+  const zlib = await import('node:zlib')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-kept-packed-'))
+  try {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, 'home')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    fs.mkdirSync(path.join(home, 'data'), { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    const kept = path.join(home, 'releases', '1.13.0.keep01')
+    fs.mkdirSync(path.join(kept, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(kept, 'dist', 'assets'), { recursive: true })
+    fs.writeFileSync(
+      path.join(kept, 'package.json'),
+      JSON.stringify({ name: 'yink', version: '1.13.0' }),
+    )
+    fs.writeFileSync(path.join(kept, 'lib', 'yink.mjs'), 'export {}\n')
+    fs.writeFileSync(
+      path.join(kept, 'dist', 'index.html'),
+      '<script type="module" src="/assets/app-abc123.js"></script>\n',
+    )
+    fs.writeFileSync(path.join(kept, 'dist', 'demo.html'), '<!doctype html>\n')
+    const words = 'export const app = "kept-page-words"\n'
+    fs.writeFileSync(path.join(kept, 'dist', 'assets', 'app-abc123.js'), words)
+    const packed = zlib.brotliCompressSync(Buffer.from(words))
+    const br = path.join(kept, 'dist', 'assets', 'app-abc123.js.br')
+    fs.writeFileSync(br, packed.subarray(0, packed.byteLength >> 1))
+    const mark = path.join(root, 'seen')
+    fs.writeFileSync(
+      path.join(root, 'install.sh'),
+      '#!/bin/sh\nls -A "$YINK_HOME/releases" > "$MARK"\nexit 0\n',
+      { mode: 0o700 },
+    )
+    const run = () => {
+      const ran = Bun.spawnSync(
+        [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+        {
+          cwd: root,
+          env: {
+            HOME: root,
+            PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+            BOARD_DATA_DIR: path.join(home, 'data'),
+            MARK: mark,
+            TLDRAW_SYNC_INSTALL_URL: pathToFileURL(path.join(root, 'install.sh')).href,
+          },
+          stdout: 'pipe',
+          stderr: 'pipe',
+          timeout: 20_000,
+        },
+      )
+      expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+      return fs.readFileSync(mark, 'utf8').split('\n')
+    }
+    expect(run()).not.toContain('1.13.0.keep01')
+    fs.renameSync(`${kept}.incomplete`, kept)
+    fs.writeFileSync(br, packed)
+    expect(run()).toContain('1.13.0.keep01')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)

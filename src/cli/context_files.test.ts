@@ -896,3 +896,52 @@ test('the installer refuses a package whose command runs a tool it does not ship
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a package whose compressed page is cut short', async () => {
+  const zlib = await import('node:zlib')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-packed-page-')))
+  const plain = 'export const app = "packed-page-words"\n'.repeat(100)
+  const check = (name: string, br: 'whole' | 'cut') => {
+    const pkg = path.join(root, name)
+    const tmp = path.join(root, `${name}-tmp`)
+    fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(pkg, 'dist', 'assets'), { recursive: true })
+    fs.mkdirSync(tmp, { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"yink","version":"9.9.9"}\n')
+    fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), 'export {}\n')
+    fs.writeFileSync(
+      path.join(pkg, 'dist', 'index.html'),
+      '<!doctype html><script type="module" src="/assets/app.js"></script>\n',
+    )
+    fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), '<!doctype html>\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'assets', 'app.js'), plain)
+    const packed = zlib.brotliCompressSync(Buffer.from(plain))
+    const bytes = br === 'whole' ? packed : packed.subarray(0, packed.byteLength >> 1)
+    fs.writeFileSync(path.join(pkg, 'dist', 'assets', 'app.js.br'), bytes)
+    const commands = [
+      'tty=no',
+      `tmp=${JSON.stringify(tmp)}`,
+      `pkg=${JSON.stringify(pkg)}`,
+      `runtime=${JSON.stringify(process.execPath)}`,
+      'data=',
+      'package_check "$pkg"',
+    ].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(check('whole', 'whole')).toBe(0)
+    expect(check('cut', 'cut')).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -535,6 +535,70 @@ $page_js"
     done
   done <"$tmp/page-files"`
 
+const page_packed_check = `
+  if [ -n "$(find "$1/dist" -name '*.br' -print 2>/dev/null)" ] ||
+    [ -n "$(find "$1/dist" -name '*.gz' -print 2>/dev/null)" ]; then
+    page_packed_js='const fs = require("node:fs"), path = require("node:path")
+const zlib = require("node:zlib")
+const max = 64 * 1024 * 1024
+const read = (file) => {
+  const stat = fs.lstatSync(file)
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > max) return null
+  return fs.readFileSync(file, { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW })
+}
+const walk = (folder) => {
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    const file = path.join(folder, entry.name)
+    if (entry.isDirectory()) { if (!walk(file)) return false; continue }
+    if (!entry.isFile()) return false
+    for (const suffix of [".br", ".gz"]) {
+      let stat
+      try { stat = fs.lstatSync(file + suffix) } catch { continue }
+      if (!stat.isFile()) return false
+      const plain = read(file), packed = read(file + suffix)
+      if (plain === null || packed === null) return false
+      try {
+        const options = { maxOutputLength: max }
+        const open = suffix === ".br"
+          ? zlib.brotliDecompressSync(packed, options)
+          : zlib.gunzipSync(packed, options)
+        if (!open.equals(plain)) return false
+      } catch { return false }
+    }
+  }
+  return true
+}
+process.exit(walk(path.join(process.argv[1], "dist")) ? 0 : 1)'
+    page_packed_runtime=''
+    for page_packed_try in "\${runtime:-}" "$(cat "$tmp/runtime" 2>/dev/null || true)" \\
+      "$(command -v node 2>/dev/null || true)" "$(command -v bun 2>/dev/null || true)" \\
+      "\${BUN_INSTALL:-$HOME/.bun}/bin/bun"; do
+      if [ -n "$page_packed_try" ] && [ -x "$page_packed_try" ]; then
+        page_packed_runtime=$page_packed_try
+        break
+      fi
+    done
+    if [ -z "$page_packed_runtime" ] && [ "\${install_target:-native}" != container ]; then
+      page_packed_waited=0
+      for page_packed_row in \${rows_shown:-}; do
+        [ "$page_packed_row" = "\${row:-}" ] && continue
+        while [ -z "$page_packed_runtime" ] && [ "$page_packed_waited" -lt 300 ]; do
+          page_packed_try=$(cat "$tmp/runtime" 2>/dev/null || true)
+          if [ -n "$page_packed_try" ] && [ -x "$page_packed_try" ]; then
+            page_packed_runtime=$page_packed_try
+            break
+          fi
+          [ "$(cat "$rows/$page_packed_row/state" 2>/dev/null || true)" = run ] || break
+          page_packed_waited=$((page_packed_waited + 1))
+          sleep 1
+        done
+      done
+    fi
+    if [ -n "$page_packed_runtime" ]; then
+      "$page_packed_runtime" -e "$page_packed_js" "$1" || fail "Missing part of its page."
+    fi
+  fi`
+
 const command_check = String.raw`
   [ -d "$1/lib" ] && [ ! -L "$1/lib" ] || fail "Missing part of its command."
   command_lib=$(cd "$1/lib" && pwd -P) || fail "Missing part of its command."
@@ -785,7 +849,8 @@ function installer_checks_missing(script: string): boolean {
     !script.includes(tools_refs_check) ||
     !script.includes(command_entry_check) ||
     !script.includes(command_scan_check) ||
-    !script.includes(manifest_check_marker)
+    !script.includes(manifest_check_marker) ||
+    !script.includes('page_packed_js=')
   )
 }
 
@@ -797,6 +862,7 @@ function installer_checks_patch(durable: string): string {
     added += `\n${command_check}`
   }
   if (!durable.includes(tools_refs_check)) added += `\n${tools_check}`
+  if (!durable.includes('page_packed_js=')) added += `\n${page_packed_check}`
   let patched = durable.replace(anchor, (matched) => `${matched}${added}`)
   if (!patched.includes(manifest_check_marker)) {
     patched = patched.replace('package_check() {', `package_check() {${manifest_check}`)
