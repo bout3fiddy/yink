@@ -706,12 +706,15 @@ function installer_staging_patch(script: string): string {
   return patched
 }
 
+const command_entry_check = 'command_entry="$command_lib/yink.mjs"'
+
 function installer_checks_missing(script: string): boolean {
   if (!script.includes('package_check() {')) return false
   return (
     !script.includes('Missing part of its page.') ||
     !script.includes('Missing part of its command.') ||
-    !script.includes('The download is missing its speech script.')
+    !script.includes('The download is missing its speech script.') ||
+    !script.includes(command_entry_check)
   )
 }
 
@@ -719,7 +722,12 @@ function installer_checks_patch(durable: string): string {
   const anchor = '    fail "The download is missing its page."'
   let added = ''
   if (!durable.includes('Missing part of its page.')) added += `\n${page_check}`
-  if (!durable.includes('Missing part of its command.')) added += `\n${command_check}`
+  if (
+    !durable.includes('Missing part of its command.') ||
+    !durable.includes(command_entry_check)
+  ) {
+    added += `\n${command_check}`
+  }
   if (!durable.includes('The download is missing its speech script.')) {
     added += `\n${tools_check}`
   }
