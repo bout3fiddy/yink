@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { Time } from '../shared/time'
 import { assert } from '../shared/assert'
 import { repo_root } from '../cli/board_process'
+import { ear_refresh } from '../cli/install_voice'
 import { grant_open, type Grant } from './grant'
 import { body_read, body_revoked, body_timeout, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -89,6 +90,8 @@ export async function auto_send_route(request: Request, time: Time): Promise<Res
   if (!sound_form(body.value)) {
     return json_error(400, 'invalid_sound', 'Send the page, its taken flag and its sound.')
   }
+
+  ear_refresh()
 
   const { signal, cancel } = body_timeout(request, worker_timeout_ms, time)
   try {

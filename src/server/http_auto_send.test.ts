@@ -79,3 +79,50 @@ test('a sound that is not base64 is refused rather than blamed on the models', a
     else process.env.AUTO_SEND_PORT = port
   }
 })
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+test('auto-send heats the repointed voice file before asking the models', async () => {
+  const port = process.env.AUTO_SEND_PORT
+  const config_home = process.env.XDG_CONFIG_HOME
+  const ear_home = process.env.YINK_EAR_HOME
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'auto-send-voice-')))
+  const config_dir = path.join(dir, 'config')
+  const folder = path.join(config_dir, 'tldraw-sync')
+  const config = path.join(folder, 'voice.toml')
+  const ear = path.join(dir, 'ear')
+  const here = path.join(folder, 'voice-here.toml')
+  const when = new Date(1_600_000_000_000)
+  fs.mkdirSync(folder, { recursive: true })
+  fs.mkdirSync(ear, { recursive: true })
+  fs.writeFileSync(path.join(folder, 'voice-groq.toml'),
+    'hear = "groq"\nkey = "sk-proj-abcdefghijklmnop_1234"\nurl = "http://127.0.0.1:7791/upload"\n',
+    { mode: 0o600 })
+  fs.writeFileSync(here, 'hear = "here"\n', { mode: 0o600 })
+  fs.utimesSync(path.join(folder, 'voice-groq.toml'), when, when)
+  fs.utimesSync(here, when, when)
+  fs.symlinkSync('voice-groq.toml', config)
+  fs.writeFileSync(path.join(ear, 'ear.sock'), '')
+  process.env.XDG_CONFIG_HOME = config_dir
+  process.env.YINK_EAR_HOME = ear
+  process.env.AUTO_SEND_PORT = '0'
+  try {
+    fs.rmSync(config)
+    fs.symlinkSync('voice-here.toml', config)
+    const before = fs.statSync(here).mtimeMs
+    const response = await auto_send_route(
+      post({ page: 'voice-1', taken: false, sound: 'AAAA' }), time_real)
+    expect(response.status).toBe(503)
+    expect(fs.statSync(here).mtimeMs).toBeGreaterThan(before)
+  } finally {
+    if (port === undefined) delete process.env.AUTO_SEND_PORT
+    else process.env.AUTO_SEND_PORT = port
+    if (config_home === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = config_home
+    if (ear_home === undefined) delete process.env.YINK_EAR_HOME
+    else process.env.YINK_EAR_HOME = ear_home
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
