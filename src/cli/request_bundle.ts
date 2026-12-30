@@ -10,7 +10,7 @@ import { takes_held_max, takes_named, type LassoStroke } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { HostRequest } from './agent_host_core'
 import { api_request } from './board_client'
-import { box_of, place_of, shape_words, type SceneRecord } from './board_context'
+import { box_of, place_in_page, shape_words, type SceneRecord } from './board_context'
 import { data_directory } from './board_process'
 import type { Box } from './board_map'
 import { output_directory, output_directory_root, output_native_folders } from './commands'
@@ -97,6 +97,16 @@ function draw_pressure(shape: SceneRecord): number | null {
   return Math.round(zs[Math.floor(zs.length / 2)]! * 100) / 100
 }
 
+function relative_geom(shape: SceneRecord): string {
+  const parent = shape.parentId ?? 'unknown'
+  const known =
+    typeof shape.x === 'number' &&
+    Number.isFinite(shape.x) &&
+    typeof shape.y === 'number' &&
+    Number.isFinite(shape.y)
+  return `relative-to=${parent}${known ? ` at=${rounded(shape.x!)},${rounded(shape.y!)}` : ''}`
+}
+
 export function shape_summary_line(
   shape: SceneRecord,
   by_id: Map<string, SceneRecord>,
@@ -105,16 +115,18 @@ export function shape_summary_line(
 ): string {
   assert(shape.id.startsWith('shape:'), 'a summarized shape has a shape id')
   const props = shape.props ?? {}
-  const at = place_of(shape, by_id)
-  const box = rendered ?? box_of(shape, by_id)
+  const at = place_in_page(shape, by_id)
+  const box = rendered ?? (at === null ? null : box_of(shape, by_id))
   const geom =
-    box === null
-      ? `at=${rounded(at.x)},${rounded(at.y)}`
-      : `box=${rounded(box.x)},${rounded(box.y)} ${rounded(box.w)}x${rounded(box.h)} ` +
+    box !== null
+      ? `box=${rounded(box.x)},${rounded(box.y)} ${rounded(box.w)}x${rounded(box.h)} ` +
         `c=${rounded(box.x + box.w / 2)},${rounded(box.y + box.h / 2)}` +
-        (rounded(at.x) !== rounded(box.x) || rounded(at.y) !== rounded(box.y)
+        (at !== null && (rounded(at.x) !== rounded(box.x) || rounded(at.y) !== rounded(box.y))
           ? ` at=${rounded(at.x)},${rounded(at.y)}`
           : '')
+      : at !== null
+        ? `at=${rounded(at.x)},${rounded(at.y)}`
+        : relative_geom(shape)
   const look = style_keys.flatMap((key) => (typeof props[key] === 'string' ? [props[key]] : []))
   const scale = typeof props.scale === 'number' && Number.isFinite(props.scale) ? props.scale : null
   if (scale !== null && Math.abs(scale - 1) > 0.005) look.push(`scale=${scale.toFixed(2)}`)
@@ -149,8 +161,12 @@ export function selection_bundle_format(selected_shapes: unknown): string | null
   const by_id = new Map(shapes.map((shape) => [shape.id, shape]))
   const shown = shapes.slice(0, bundle_shapes_max)
   const more = shapes.length - shown.length
+  const partial = shown.some((shape) => place_in_page(shape, by_id) === null)
+  const geometry = partial
+    ? 'relative-to entries are in that parent; no board read performed'
+    : 'page coordinates; no board read performed'
   const lines = [
-    'Pre-computed geometry of selected_shapes (page coordinates; no board read performed):',
+    `Pre-computed geometry of selected_shapes (${geometry}):`,
     ...shown.map((shape) => shape_summary_line(shape, by_id)),
     ...(more > 0 ? [`… and ${more} more selected shapes in the JSON above.`] : []),
   ]

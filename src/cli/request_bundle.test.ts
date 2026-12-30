@@ -483,3 +483,31 @@ test('shape summaries keep whole characters when cutting text', () => {
     `"${'😀'.repeat(30)}"`,
   )
 })
+
+test('a selected child inside a frame reports no page box without its frame', () => {
+  const frame: SceneRecord = {
+    id: 'shape:frame',
+    typeName: 'shape',
+    type: 'frame',
+    parentId: 'page:page',
+    x: 500,
+    y: 500,
+    props: { w: 400, h: 400, name: 'Box' },
+  }
+  const child: SceneRecord = {
+    id: 'shape:child',
+    typeName: 'shape',
+    type: 'geo',
+    parentId: 'shape:frame',
+    x: 10,
+    y: 20,
+    props: { w: 120, h: 60, geo: 'rectangle', color: 'green', richText: rich('Inside') },
+  }
+  const only_child = selection_bundle_format([child])!
+  expect(only_child).not.toContain('page coordinates')
+  const child_line = only_child.split('\n').find((line) => line.startsWith('- shape:child'))!
+  expect(child_line).not.toContain('box=10,20 120x60')
+  expect(child_line).toContain('relative-to=shape:frame at=10,20')
+  const with_frame = selection_bundle_format([frame, child])!
+  expect(with_frame).toContain('box=510,520 120x60 c=570,550')
+})

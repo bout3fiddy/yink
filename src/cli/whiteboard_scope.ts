@@ -2,7 +2,7 @@ import path from 'node:path'
 import { generation_headers } from '../shared/generation'
 import { credential_pattern, type Binding } from '../shared/whiteboard'
 import { data_directory } from './board_process'
-import { binding_valid, private_text } from './whiteboard_file'
+import { binding_directory, binding_valid, private_text } from './whiteboard_file'
 import { port_record_valid } from './drawer_port'
 
 export function binding_headers(binding: Binding) {
@@ -14,8 +14,14 @@ export function binding_headers(binding: Binding) {
   }
 }
 
+function whiteboard_key(): string {
+  const file = path.join(data_directory(), 'whiteboard.key')
+  binding_directory(file, false)
+  return private_text(file)
+}
+
 export function machine_headers() {
-  const key = private_text(path.join(data_directory(), 'whiteboard.key'))
+  const key = whiteboard_key()
   return { authorization: `Bearer ${key}` }
 }
 
@@ -78,7 +84,7 @@ export function secret_text(text: string): boolean {
   let key: string
 
   try {
-    key = private_text(path.join(data_directory(), 'whiteboard.key')).trim().toLowerCase()
+    key = whiteboard_key().trim().toLowerCase()
   } catch {
     return false
   }

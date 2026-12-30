@@ -658,6 +658,29 @@ export function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): P
   return { x, y }
 }
 
+export function place_in_page(
+  shape: SceneRecord,
+  by_id: Map<string, SceneRecord>,
+): Place | null {
+  let x = shape.x ?? 0
+  let y = shape.y ?? 0
+  let parent = shape.parentId
+
+  for (let depth = 0; depth < 64; depth++) {
+    if (parent === undefined || parent.startsWith('page:')) return { x, y }
+
+    const record = by_id.get(parent)
+
+    if (record === undefined) return null
+
+    x += record.x ?? 0
+    y += record.y ?? 0
+    parent = record.parentId
+  }
+
+  return null
+}
+
 const font_units: Record<string, number> = { s: 18, m: 24, l: 36, xl: 44 }
 const note_units = 200
 
