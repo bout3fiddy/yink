@@ -1256,3 +1256,40 @@ test('an unreadable shared blob does not stop a day with no index row from openi
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('opening a later day repairs a damaged shared blob of an older day', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const yesterday = now - day_ms
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 5)])
+  const sha = createHash('sha256').update(audio).digest('hex')
+  try {
+    const first = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => yesterday, log: () => undefined,
+    })
+    expect(first.keep({ ...note(sha), audio, at_ms: yesterday })).toBe(true)
+    await first.settled()
+
+    const day = path.join(directory, telemetry_day(yesterday))
+    const shown = path.join(day, `${note(sha).request_id}-${sha}.webm`)
+    const blob = path.join(root, 'blobs', sha)
+    expect(fs.statSync(shown).ino).toBe(fs.statSync(blob).ino)
+    const damaged = Buffer.from(audio)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(path.join(root, 'blobs', 'damaged.tmp'), damaged)
+    fs.renameSync(path.join(root, 'blobs', 'damaged.tmp'), blob)
+    expect(fs.statSync(shown).ino).not.toBe(fs.statSync(blob).ino)
+
+    const later = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(later.keep({ ...note('b'.repeat(64)), at_ms: now })).toBe(true)
+    await later.settled()
+
+    expect(fs.readFileSync(shown)).toEqual(audio)
+    expect(fs.readFileSync(blob)).toEqual(audio)
+    expect(fs.statSync(shown).ino).toBe(fs.statSync(blob).ino)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

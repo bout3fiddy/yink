@@ -191,23 +191,7 @@ export class VoiceKeep {
         ).all(day)
         const named = new Set(['notes.jsonl', ...rows.map((row) => String(row.file))])
         const bare = new Map([...before_files].filter(([name]) => !named.has(name)))
-        for (const row of rows) {
-          const sha256 = String(row.sha256)
-          const bytes = Number(row.bytes)
-          if (!blob_sha_pattern.test(sha256) || !Number.isSafeInteger(bytes) || bytes <= 0) continue
-          const blob = path.join(blobs_dir, sha256)
-          const shown = path.join(active.held, String(row.file))
-          if (voice_file_usable(blob, sha256, bytes)) {
-            await blob_hardlink_async(blob, shown)
-            continue
-          }
-          const standing = blob_files.lstat_sync(blob)
-          if ((standing !== null && !standing.is_file) ||
-              blob_files.lstat_sync(blobs_dir)?.is_dir !== true) continue
-          if (voice_file_usable(shown, sha256, bytes)) {
-            await blob_hardlink_async(shown, blob)
-          }
-        }
+        await voice_rows_repair(index, directory, blobs_dir, day, active.held)
         const text = rows.map((row) => `${row.line}\n`).join('')
         const held_notes = path.join(active.held, 'notes.jsonl')
         if (!text) await blob_files.rm_async(held_notes)
@@ -299,6 +283,49 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 }
 
 export const voice_keep_current = (): VoiceKeep | null => current
+
+async function voice_rows_repair(
+  index: Sqlite, directory: string, blobs_dir: string, today: string, today_held: string,
+): Promise<void> {
+  assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'repairs use absolute paths')
+  assert(path.isAbsolute(today_held) && day_pattern.test(today), 'the open day is held')
+  const cutoff = days_before(today, voice_days_kept - 1)
+  const rows = index.prepare(
+    'SELECT day, file, sha256, bytes FROM notes WHERE day >= ? AND day <= ? ORDER BY day, rowid',
+  ).all(cutoff, today)
+  const guards: HeldFolder[] = []
+  const held = new Map<string, string | null>([[today, today_held]])
+  try {
+    for (const row of rows) {
+      const day = String(row.day)
+      if (!held.has(day)) {
+        const guard = await folder_hold(path.join(directory, day), false).catch(() => null)
+        if (guard !== null) guards.push(guard)
+        held.set(day, guard?.held ?? null)
+      }
+      const folder = held.get(day) ?? null
+      if (folder === null) continue
+      const sha256 = String(row.sha256)
+      const bytes = Number(row.bytes)
+      if (!blob_sha_pattern.test(sha256) || !Number.isSafeInteger(bytes) || bytes <= 0) continue
+      const blob = path.join(blobs_dir, sha256)
+      const shown = path.join(folder, String(row.file))
+      if (voice_file_usable(blob, sha256, bytes)) {
+        await blob_hardlink_async(blob, shown)
+        continue
+      }
+      const standing = blob_files.lstat_sync(blob)
+      if ((standing !== null && !standing.is_file) ||
+          blob_files.lstat_sync(blobs_dir)?.is_dir !== true) continue
+      if (voice_file_usable(shown, sha256, bytes)) {
+        await blob_hardlink_async(shown, blob)
+        directory_sync(blobs_dir)
+      }
+    }
+  } finally {
+    for (const guard of guards) guard.close()
+  }
+}
 
 async function notes_read(notes: string, guard: HeldFolder): Promise<string> {
   const held = path.join(guard.held, 'notes.jsonl')
