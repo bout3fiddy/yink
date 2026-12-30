@@ -211,6 +211,7 @@ export const UpdateWaiting = createContext(false)
 
 export function use_update_waiting(shown: boolean): boolean {
   const [known, known_set] = useState<boolean | null>(null)
+  const [tries, tries_set] = useState(0)
   use_visible_visit((here) => {
     if (!shown) {
       known_set(null)
@@ -218,7 +219,9 @@ export function use_update_waiting(shown: boolean): boolean {
     }
     if (known !== null) return
 
-    return ask_update(here, false, (read) => known_set(update_waits(read)), () => {})
-  }, [shown, known])
+    return ask_update(here, false, (read) => known_set(update_waits(read)), () =>
+      tries_set((count) => count + 1),
+    )
+  }, [shown, known, tries])
   return known ?? false
 }
