@@ -25,7 +25,7 @@ type Publication =
   | { phase: 'writing' | 'draining'; done: Promise<unknown> }
 
 async function stream_read(input: Chunks, on_piece: (text: string) => void): Promise<string> {
-  const decoder = new TextDecoder('utf-8')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
   let text = ''
   let raw_bytes = 0
   let seen_text = false
@@ -34,14 +34,27 @@ async function stream_read(input: Chunks, on_piece: (text: string) => void): Pro
     raw_bytes += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.byteLength
     if (raw_bytes > stream_bytes_max) return ''
 
-    const piece = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+    let piece: string
+    if (typeof chunk === 'string') {
+      piece = chunk
+    } else {
+      try {
+        piece = decoder.decode(chunk, { stream: true })
+      } catch {
+        return ''
+      }
+    }
     text += piece
     if (!seen_text && /\S/u.test(piece)) seen_text = true
     on_piece(text)
     if (seen_text && Buffer.byteLength(text.trim()) > reply_size_bytes_max) return ''
   }
 
-  return (text + decoder.decode()).trim()
+  try {
+    return (text + decoder.decode()).trim()
+  } catch {
+    return ''
+  }
 }
 
 const ack_attempts_max = 3

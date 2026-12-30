@@ -515,3 +515,54 @@ test('whiteboard-show refuses to publish its own binding file', async () => {
     await board.close()
   }
 })
+
+test('whiteboard-ack --stream refuses invalid UTF-8 on stdin', async () => {
+  const base = temp_dir('stream-utf8-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  const updated: unknown[] = []
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === '/api/status') {
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', () => {
+      const parsed = JSON.parse(body) as Record<string, unknown>
+      if (parsed.state === 'updated') updated.push(parsed.message)
+      res.end(JSON.stringify({ session, event: event_id, state: parsed.state }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    fs.mkdirSync(data)
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    const child = Bun.spawn([
+      process.execPath,
+      path.join(import.meta.dir, 'main.ts'),
+      'whiteboard-ack', '--binding', binding, '--event', event_id, '--stream', '--json',
+    ], {
+      env: { ...process.env, BOARD_DATA_DIR: data },
+      stdin: new Uint8Array([0xff, 0xfe, 0x41]),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const out = await new Response(child.stdout).text()
+    await child.exited
+    const printed = JSON.parse(out.trim().split('\n').at(-1)!) as Record<string, unknown>
+    expect(printed).toMatchObject({ status: 'failure', code: 'usage_error' })
+    expect(updated).toEqual([])
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
