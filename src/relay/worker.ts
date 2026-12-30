@@ -263,14 +263,23 @@ export class Door {
     return eager_promise(answer.then((head) => {
       if (head === null) return refusal({ status: 503, words: 'The computer could not answer.' })
       if ('page' in head) return this.page_shown(head.page, request.method === 'HEAD')
-      const headers = new Headers(head.headers)
-      for (const [name, value] of Object.entries(handshake_headers)) headers.set(name, value)
-      if (!request.headers.has('sec-fetch-dest')) headers.set('content-disposition', 'attachment')
-      const encoded = headers.has('content-encoding')
-      const nothing = head.status === 204 || head.status === 205 || head.status === 304
-      const empty = nothing || request.method === 'HEAD'
-      const manual = encoded ? ({ encodeBody: 'manual' } as const) : {}
-      return new Response(empty ? null : readable, { status: head.status, headers, ...manual })
+      try {
+        const headers = new Headers(head.headers)
+        for (const [name, value] of Object.entries(handshake_headers)) headers.set(name, value)
+        if (!request.headers.has('sec-fetch-dest')) headers.set('content-disposition', 'attachment')
+        const encoded = headers.has('content-encoding')
+        const nothing = head.status === 204 || head.status === 205 || head.status === 304
+        const empty = nothing || request.method === 'HEAD'
+        const manual = encoded ? ({ encodeBody: 'manual' } as const) : {}
+        return new Response(empty ? null : readable, { status: head.status, headers, ...manual })
+      } catch {
+        const pending = this.pending.get(id)
+        this.pending.delete(id)
+        void pending?.writer.abort().catch(() => undefined)
+        void pending?.reader?.cancel().catch(() => undefined)
+        this.act(this.core!.visitor_gone(id))
+        return refusal({ status: 503, words: 'The computer could not answer.' })
+      }
     }))
   }
 
@@ -299,11 +308,18 @@ export class Door {
       return refusal({ status: 503, words: 'The computer did not answer.' })
     }
 
+    let headers: Headers
+    try {
+      headers = new Headers()
+      if (protocol !== null) headers.set('sec-websocket-protocol', protocol)
+    } catch {
+      this.act(this.core!.visitor_gone(id))
+      return refusal({ status: 503, words: 'The computer did not answer.' })
+    }
     const [outside, inside] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(inside!, [`v:${id}`])
     this.socket_token.set(inside!, token)
     inside!.serializeAttachment({ id, partial: false })
-    const headers = protocol === null ? undefined : { 'sec-websocket-protocol': protocol }
     return new Response(null, { status: 101, webSocket: outside, headers })
   }
 

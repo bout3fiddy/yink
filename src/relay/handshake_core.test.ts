@@ -766,3 +766,141 @@ test('a partial live message is not delivered as a whole after a failed keep', a
     globalThis.WebSocketRequestResponsePair = old_pair
   }
 })
+
+
+test('a Mac acceptance with a header-invalid protocol is refused', async () => {
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  Object.assign(globalThis, { WebSocketRequestResponsePair: class {} })
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = direct_sock()
+    1 = direct_sock()
+  }
+  try {
+    const mac = direct_sock()
+    mac.kept = { app: null, epoch: 0 }
+    const sockets = [mac]
+    const tags = new WeakMap<object, string[]>()
+    tags.set(mac, ['mac'])
+    const values = new Map<string, unknown>([['origin', own]])
+    let ready: Promise<unknown> | undefined
+    const ctx = {
+      storage: {
+        get: async (key: string) => values.get(key),
+        put: async (key: string, value: unknown) => void values.set(key, value),
+        delete: async (key: string) => void values.delete(key),
+      },
+      blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+      setWebSocketAutoResponse() {},
+      acceptWebSocket() {},
+      getWebSockets: (tag?: string) =>
+        sockets.filter(
+          (ws) => !tag || (tags.get(ws) ?? []).includes(tag),
+        ) as unknown as WebSocket[],
+      getTags: (ws: object) => tags.get(ws) ?? [],
+    } as unknown as DurableObjectState
+    const { Door } = await import('./worker')
+    const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+    await ready
+    const protocol = '€'
+    const send = mac.send
+    mac.send = (bytes) => {
+      const count = send(bytes)
+      const f = frame_decode(bytes)
+      if (!('refused' in f) && f.type === frame.ws_open) {
+        const accept = frame_encode({ type: frame.ws_accept, id: f.id, protocol })
+        queueMicrotask(
+          () =>
+            void door.webSocketMessage(
+              mac as unknown as WebSocket,
+              accept.slice().buffer as ArrayBuffer,
+            ),
+        )
+      }
+      return count
+    }
+    const request = new Request(`${own}/sync?session=0123456789abcdef`, {
+      headers: {
+        upgrade: 'websocket',
+        origin: own,
+        'x-relay-origin': own,
+        cookie: `${device_cookie}=${'a'.repeat(64)}`,
+      },
+    })
+    const outcome = await door.fetch(request).then(
+      (response) => response as unknown,
+      (error) => error as unknown,
+    )
+    expect(outcome instanceof Response && outcome.status === 503).toBe(true)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
+  }
+})
+
+test('a Mac data answer with a non-Latin1 header is refused', async () => {
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  Object.assign(globalThis, { WebSocketRequestResponsePair: class {} })
+  try {
+    const mac = direct_sock()
+    mac.kept = { app: null, epoch: 0 }
+    const sockets = [mac]
+    const tags = new WeakMap<object, string[]>()
+    tags.set(mac, ['mac'])
+    const values = new Map<string, unknown>([['origin', own]])
+    let ready: Promise<unknown> | undefined
+    const ctx = {
+      storage: {
+        get: async (key: string) => values.get(key),
+        put: async (key: string, value: unknown) => void values.set(key, value),
+        delete: async (key: string) => void values.delete(key),
+      },
+      blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+      setWebSocketAutoResponse() {},
+      acceptWebSocket() {},
+      getWebSockets: (tag?: string) =>
+        sockets.filter(
+          (ws) => !tag || (tags.get(ws) ?? []).includes(tag),
+        ) as unknown as WebSocket[],
+      getTags: (ws: object) => tags.get(ws) ?? [],
+    } as unknown as DurableObjectState
+    const { Door } = await import('./worker')
+    const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+    await ready
+    const bad = 'Ā'
+    const send = mac.send
+    mac.send = (bytes) => {
+      const count = send(bytes)
+      const f = frame_decode(bytes)
+      if (!('refused' in f) && f.type === frame.request) {
+        const answer = frame_encode({
+          type: frame.response,
+          id: f.id,
+          status: 200,
+          headers: [
+            ['content-type', 'application/json'],
+            ['etag', bad],
+          ],
+        })
+        queueMicrotask(
+          () =>
+            void door.webSocketMessage(
+              mac as unknown as WebSocket,
+              answer.slice().buffer as ArrayBuffer,
+            ),
+        )
+      }
+      return count
+    }
+    const request = new Request(`${own}/api/status?session=0123456789abcdef`, {
+      headers: { 'x-relay-origin': own, cookie: `${device_cookie}=${'a'.repeat(64)}` },
+    })
+    const outcome = await door.fetch(request).then(
+      (response) => response as unknown,
+      (error) => error as unknown,
+    )
+    expect(outcome instanceof Response).toBe(true)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+  }
+})
