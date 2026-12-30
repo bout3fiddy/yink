@@ -793,3 +793,20 @@ test('a later switch of a linked voice.toml to hear here wins over a slow key ch
   expect(fs.readFileSync(path.join(folder, 'voice-groq.toml'), 'utf8')).toContain('"groq"')
   expect(fs.readFileSync(path.join(folder, 'voice-here.toml'), 'utf8')).toBe('hear = "here"\n')
 })
+
+test("reading a board's prompt sweeps an aged working copy and keeps a live one", async () => {
+  const id = board_new('Sweep')
+  const address = `/api/board/prompt?session=${id}`
+  expect((await post(address, { text: '# Sweep\n\nKeep it.' })).status).toBe(200)
+  const folder = folder_find(home, id)!
+  const held = path.join(folder, 'AGENTS.md')
+  const orphan = `${held}.0123456789abcdef.tmp`
+  const live = `${held}.${process.pid}.tmp`
+  const old = new Date(Date.now() - 48 * 60 * 60 * 1000)
+  fs.writeFileSync(orphan, 'stale', { mode: 0o600 })
+  fs.writeFileSync(live, 'live', { mode: 0o600 })
+  fs.utimesSync(orphan, old, old)
+  expect(await json(await fetch(`${origin}${address}`))).toEqual({ text: '# Sweep\n\nKeep it.' })
+  expect(fs.existsSync(orphan)).toBe(false)
+  expect(fs.existsSync(live)).toBe(true)
+})

@@ -14,6 +14,7 @@ import {
   config_file_write,
   config_folder_use,
   folder_use_outer,
+  temps_swept,
 } from '../cli/context_files'
 import {
   key_check,
@@ -517,7 +518,10 @@ function board_words_read(folder: string): string | null {
   assert(path.basename(path.dirname(folder)) === 'boards', 'a board folder is under boards')
   try {
     const chain = [path.dirname(folder), path.basename(folder)]
-    return folder_use_outer(chain, (held) => words_whole(path.join(held, 'AGENTS.md')))
+    return folder_use_outer(chain, (held) => {
+      temps_swept(held, (base) => base === 'AGENTS.md', folder)
+      return words_whole(path.join(held, 'AGENTS.md'))
+    })
   } catch (error) {
     if (error instanceof AssertionError) throw error
     return null
