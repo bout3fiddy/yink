@@ -544,3 +544,83 @@ test('a picture put on another board replaces a damaged existing blob', async ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed picture removal keeps its row for the next save to reopen', async () => {
+  const { spyOn } = await import('bun:test')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-remove-fault-'))
+  try {
+    const one = Buffer.from('a picture whose mirror cannot be removed')
+    const two = Buffer.from('a picture saved into a later slot')
+    const name = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+    const oneHash = name(one)
+    const twoHash = name(two)
+    const disk = disk_open(root)
+    disk.picture_write(oneHash, one, 1000)
+    const mirror = path.join(root, 'pictures', oneHash)
+    const remove = fs.rmSync.bind(fs)
+    let armed = true
+    const fault = spyOn(fs, 'rmSync').mockImplementation(((
+      target: fs.PathLike, options?: fs.RmOptions,
+    ) => {
+      if (armed && path.resolve(String(target)) === mirror) {
+        armed = false
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      }
+      return remove(target, options)
+    }) as typeof fs.rmSync)
+    let failed = false
+    try {
+      disk.picture_remove(oneHash)
+    } catch {
+      failed = true
+    } finally {
+      fault.mockRestore()
+    }
+    expect(failed).toBe(true)
+    expect(disk.picture_hashes()).toEqual([oneHash])
+    expect(disk.picture_modified_ms?.(oneHash)).toBe(1000)
+    expect(Buffer.from(disk.picture_read(oneHash) ?? [])).toEqual(one)
+    expect(fs.existsSync(mirror)).toBe(true)
+    disk.picture_write(twoHash, two, 2000)
+    const reopened = disk_open(root)
+    expect(reopened.picture_hashes()).toEqual([oneHash, twoHash].sort())
+    expect(Buffer.from(reopened.picture_read(oneHash) ?? [])).toEqual(one)
+    expect(Buffer.from(reopened.picture_read(twoHash) ?? [])).toEqual(two)
+    expect(fs.existsSync(mirror)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a failed picture insert leaves no orphaned mirror', async () => {
+  const { sqlite_open } = await import('../runtime/sqlite')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-insert-'))
+  try {
+    const disk = disk_open(root)
+    disk.picture_write('0'.repeat(64), Buffer.from('seed'))
+    const db = sqlite_open(path.join(root, 'blobs.sqlite'))
+    db.exec("CREATE TRIGGER refuse BEFORE INSERT ON media BEGIN SELECT RAISE(ABORT, 'no'); END")
+    expect(() => disk.picture_write('a'.repeat(64), Buffer.from('failed'))).toThrow()
+    db.close()
+    expect(fs.existsSync(path.join(root, 'pictures', 'a'.repeat(64)))).toBe(false)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a failed video rollback leaves no rowless mirror when unlink fails', async () => {
+  const { spyOn } = await import('bun:test')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-rollback-'))
+  try {
+    const upload = await disk_open(root).video_upload(1000)
+    const mirror = path.join(root, 'videos', 'a'.repeat(64))
+    await upload.write(Buffer.from('1a45dfa3', 'hex'))
+    const rename = fs.promises.rename.bind(fs.promises)
+    const bad = spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await rename(from, to)
+      if (String(to) === mirror) throw new Error('EIO')
+    })
+    const unlink = spyOn(fs, 'rmSync').mockImplementation(() => { throw new Error('EBUSY') })
+    await expect(upload.keep('a'.repeat(64), 1000)).rejects.toThrow()
+    for (const spy of [bad, unlink]) spy.mockRestore()
+    expect(fs.existsSync(mirror)).toBe(false)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})

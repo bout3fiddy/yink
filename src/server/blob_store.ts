@@ -875,7 +875,16 @@ function video_rollback(ctx: UploadContext, hash: string): void {
   assert(video_hash_pattern.test(hash), 'a rolled back video names a sha256')
   const has_dir = dir_check_sync(ctx.vid_dir, 'Unsafe videos directory.')
   ctx.use_existing((db) => {
-    if (has_table(db, 'media')) {
+    const has_media = has_table(db, 'media')
+    const row = has_media
+      ? db.prepare(
+        "SELECT bytes, modified_ms FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+      ).get(ctx.session, hash)
+      : undefined
+    const saved = row
+      ? { bytes: Number(row.bytes), modified_ms: Number(row.modified_ms) }
+      : null
+    if (has_media) {
       sqlite_write(db, () => {
         db.prepare(
           "DELETE FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
@@ -886,7 +895,25 @@ function video_rollback(ctx: UploadContext, hash: string): void {
       const file = path.join(ctx.vid_dir, hash)
       const stat = blob_files.lstat_sync(file)
       if (stat?.is_file) {
-        blob_files.rm_sync(file)
+        try {
+          blob_files.rm_sync(file)
+        } catch (error) {
+          const parked = path.join(ctx.vid_dir, `${blob_link_prefix}${random_hex()}`)
+          try {
+            blob_files.rename_sync(file, parked)
+          } catch {
+            if (saved !== null && blob_files.lstat_sync(file)) {
+              sqlite_write(db, () => {
+                db.prepare(`
+                  INSERT OR REPLACE INTO media (session, kind, sha256, bytes, modified_ms)
+                  VALUES (?, 'video', ?, ?, ?)
+                `).run(ctx.session, hash, saved.bytes, saved.modified_ms)
+              })
+            }
+            throw error
+          }
+          try { blob_files.rm_sync(parked) } catch {}
+        }
         try {
           directory_sync(ctx.vid_dir)
         } catch {}
@@ -1080,18 +1107,28 @@ function picture_store(
   ctx.use(true, () => undefined)
   const target = blob_publish_sync(ctx.blobs_dir, hash, bytes)
   dir_ensure_sync(pic_dir, 'Unsafe pictures directory.')
-  blob_hardlink_sync(target, path.join(pic_dir, hash))
-  directory_sync(pic_dir)
+  const existing = ctx.use(true, (db) => db.prepare(
+    "SELECT 1 FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
+  ).get(ctx.session, hash))
+  let inserted = false
   try {
-    ctx.use(true, (db) => sqlite_write(db, () => {
-      db.prepare(`
-        INSERT INTO media (session, kind, sha256, bytes, modified_ms)
-        VALUES (?, 'picture', ?, ?, ?)
-        ON CONFLICT(session, kind, sha256) DO NOTHING
-      `).run(ctx.session, hash, bytes.byteLength, modified_ms)
-    }))
+    if (!existing) {
+      ctx.use(true, (db) => sqlite_write(db, () => {
+        db.prepare(`
+          INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+          VALUES (?, 'picture', ?, ?, ?)
+        `).run(ctx.session, hash, bytes.byteLength, modified_ms)
+      }))
+      inserted = true
+    }
+    blob_hardlink_sync(target, path.join(pic_dir, hash))
+    directory_sync(pic_dir)
   } catch (error) {
-    ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+    if (inserted) {
+      try { picture_drop(ctx, pic_dir, hash) } catch {}
+    } else if (!existing) {
+      ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+    }
     throw error
   }
 }
@@ -1105,12 +1142,30 @@ function picture_drop(ctx: UploadContext, pic_dir: string, hash: string): void {
     directory_sync(pic_dir)
   }
   const dropped = ctx.use_existing((db) => {
+    const row = db.prepare(
+      "SELECT bytes, modified_ms FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
+    ).get(ctx.session, hash)
+    const saved = row
+      ? { bytes: Number(row.bytes), modified_ms: Number(row.modified_ms) }
+      : null
     sqlite_write(db, () => {
       db.prepare(
         "DELETE FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
       ).run(ctx.session, hash)
     })
-    unlink_mirror()
+    try {
+      unlink_mirror()
+    } catch (error) {
+      if (saved !== null && has_dir && blob_files.lstat_sync(path.join(pic_dir, hash))) {
+        sqlite_write(db, () => {
+          db.prepare(`
+            INSERT OR REPLACE INTO media (session, kind, sha256, bytes, modified_ms)
+            VALUES (?, 'picture', ?, ?, ?)
+          `).run(ctx.session, hash, saved.bytes, saved.modified_ms)
+        })
+      }
+      throw error
+    }
     blob_sweep_one(db, ctx.blobs_dir, hash)
     return true
   })
@@ -1196,6 +1251,12 @@ function video_drop(ctx: UploadContext, name: string): void {
     return
   }
   ctx.use_existing((db) => {
+    const row = db.prepare(
+      "SELECT bytes, modified_ms FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+    ).get(ctx.session, name)
+    const saved = row
+      ? { bytes: Number(row.bytes), modified_ms: Number(row.modified_ms) }
+      : null
     sqlite_write(db, () => {
       db.prepare(
         "DELETE FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
@@ -1205,8 +1266,20 @@ function video_drop(ctx: UploadContext, name: string): void {
       const file = path.join(ctx.vid_dir, name)
       const stat = blob_files.lstat_sync(file)
       if (stat?.is_file) {
-        blob_files.rm_sync(file)
-        directory_sync(ctx.vid_dir)
+        try {
+          blob_files.rm_sync(file)
+          directory_sync(ctx.vid_dir)
+        } catch (error) {
+          if (saved !== null && blob_files.lstat_sync(file)) {
+            sqlite_write(db, () => {
+              db.prepare(`
+                INSERT OR REPLACE INTO media (session, kind, sha256, bytes, modified_ms)
+                VALUES (?, 'video', ?, ?, ?)
+              `).run(ctx.session, name, saved.bytes, saved.modified_ms)
+            })
+          }
+          throw error
+        }
       }
     }
     blob_sweep_one(db, ctx.blobs_dir, name)
