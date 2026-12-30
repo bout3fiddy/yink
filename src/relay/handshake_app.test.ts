@@ -360,3 +360,134 @@ test('the handshake refusal page empties what the device kept', async () => {
   expect(removed.sort()).toEqual(['board-media-1', 'yink-app-1'])
   expect(page.headers.get('content-security-policy')).toContain("script-src 'unsafe-inline'")
 })
+
+test('concurrent claims from one address share the hourly limit', async () => {
+  const { names_handle } = await import('../names/worker')
+  const kv = new Map<string, string>()
+  const env = {
+    NAMES: {
+      get: async (key: string) => kv.get(key) ?? null,
+      put: async (key: string, value: string) => void kv.set(key, value),
+    },
+    ZONE_NAME: 'yink.app',
+  }
+  const now = 20 * 3_600_000 + 123_456
+  const claim = async () => {
+    const text = JSON.stringify({})
+    const request = new Request('https://names.yink.app/claim', {
+      method: 'POST',
+      headers: { 'content-length': String(text.length), 'cf-connecting-ip': '192.0.2.1' },
+      body: text,
+    })
+    return (await names_handle(request, env, now)).status
+  }
+  const statuses = await Promise.all(Array.from({ length: 20 }, () => claim()))
+  expect(statuses.filter((status) => status === 200).length).toBeLessThanOrEqual(10)
+})
+
+test('a woken handshake server keeps its release fetch budget', async () => {
+  const { Door } = await import('./worker')
+  const { device_cookie, frame, frame_encode } = await import('../shared/relay_frames')
+  const origin = 'https://example.yink.app'
+  const token = 'a'.repeat(64)
+  const sock = (): DirectMacSocket => {
+    const ws: DirectMacSocket = {
+      readyState: WebSocket.OPEN, attachment: null, sent: [],
+      serializeAttachment(value) { ws.attachment = value },
+      deserializeAttachment: () => ws.attachment,
+      send(bytes) { ws.sent.push(bytes) },
+      close() { ws.readyState = WebSocket.CLOSED },
+    }
+    return ws
+  }
+  const storage = new Map<string, unknown>([['origin', origin]])
+  const sockets: DirectMacSocket[] = [], tags = new Map<DirectMacSocket, string[]>()
+  const env = env_with() as unknown as ConstructorParameters<typeof Door>[1]
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => storage.get(key),
+      put: async (key: string, value: unknown) => void storage.set(key, value),
+      delete: async (key: string) => void storage.delete(key),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket(ws: DirectMacSocket, names?: string[]) {
+      tags.set(ws, names ?? []); sockets.push(ws)
+    },
+    getWebSockets: (tag?: string) =>
+      sockets.filter((ws) => !tag || (tags.get(ws) ?? []).includes(tag)),
+    getTags: (ws: DirectMacSocket) => tags.get(ws) ?? [],
+  } as unknown as DurableObjectState
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  const asked = published({})
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = sock()
+    1 = sock()
+  }
+  const fetch_named = async (door: InstanceType<typeof Door>, id: string) => {
+    await door.fetch(new Request('https://handshake.internal/mac', {
+      headers: { upgrade: 'websocket', 'x-relay-origin': origin },
+    }))
+    const mac = sockets.filter((ws) => (tags.get(ws) ?? []).includes('mac')).at(-1)!
+    const named = frame_encode({ type: frame.app, id: 0, app: id, generation: null })
+    await door.webSocketMessage(mac as unknown as WebSocket, named.slice().buffer as ArrayBuffer)
+    return door.fetch(new Request(`${origin}/assets/app.js`, {
+      headers: { 'x-relay-origin': origin, cookie: `${device_cookie}=${token}` },
+    }))
+  }
+  try {
+    const first = new Door(ctx, env)
+    await ready
+    for (let n = 0; n < 20; n++) await fetch_named(first, n.toString(16).padStart(64, '0'))
+    expect(asked.length).toBe(20)
+    const woken = new Door(ctx, env)
+    await ready
+    await fetch_named(woken, 'f'.repeat(64))
+    expect(asked.length).toBeLessThanOrEqual(20)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
+  }
+})
+
+test('a handshake server fetches at most twenty releases in a rolling minute', async () => {
+  const { app_builds } = await import('./handshake_app')
+  const asked = published({})
+  const env = env_with()
+  const builds = app_builds()
+  const ids = Array.from({ length: 40 }, (_, n) => n.toString(16).padStart(64, 'a'))
+  for (let n = 0; n < 20; n++) await app_pack(env, ids[n]!, 59_999, builds).catch(() => null)
+  for (let n = 20; n < 40; n++) await app_pack(env, ids[n]!, 60_001, builds).catch(() => null)
+  expect(asked.length).toBeLessThanOrEqual(20)
+})
+
+test('claims across an hour boundary share the hourly limit', async () => {
+  const { names_handle } = await import('../names/worker')
+  const kv = new Map<string, string>()
+  const env = {
+    NAMES: {
+      get: async (key: string) => kv.get(key) ?? null,
+      put: async (key: string, value: string) => void kv.set(key, value),
+    },
+    ZONE_NAME: 'yink.app',
+  }
+  const claim = async (now_ms: number) => {
+    const text = JSON.stringify({})
+    const request = new Request('https://names.yink.app/claim', {
+      method: 'POST',
+      headers: { 'content-length': String(text.length), 'cf-connecting-ip': '192.0.2.1' },
+      body: text,
+    })
+    return (await names_handle(request, env, now_ms)).status
+  }
+  const hour = 3_600_000
+  let granted = 0
+  for (let n = 0; n < 10; n++) if ((await claim(hour - 1)) === 200) granted += 1
+  for (let n = 0; n < 10; n++) if ((await claim(hour + 1)) === 200) granted += 1
+  expect(granted).toBeLessThanOrEqual(10)
+})

@@ -102,6 +102,8 @@ export class Door {
   private origin: string | null = null
   private direct_seen = false
   private direct_kept = false
+  private budget_text = ''
+  private budget_saving: Promise<void> = Promise.resolve()
   private readonly pending = new Map<number, Pending>()
   private readonly builds: Builds = app_builds()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
@@ -121,6 +123,9 @@ export class Door {
       const said = mac_state_said(macs.map((ws) => ws.deserializeAttachment()))
       this.direct_kept = (await ctx.storage.get<boolean>('direct')) === true
       this.direct_seen = this.direct_kept || said?.app?.direct === true
+      const kept_budget = await ctx.storage.get<unknown>('builds')
+      budget_restored(this.builds, kept_budget)
+      this.budget_text = JSON.stringify(budget_of(this.builds))
       this.origin = origin ?? null
       await ctx.storage.delete?.('keys')
       await ctx.storage.delete?.('keys_recovered')
@@ -232,6 +237,7 @@ export class Door {
       this.time.elapsed_ms(),
       this.builds,
     ).catch(() => undefined)
+    await this.budget_save()
     if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
     return pack ?? refusal({ status: 503, words: build_unknown })
   }
@@ -411,6 +417,19 @@ export class Door {
       await this.ctx.storage.put('direct', true)
       this.direct_kept = true
     } catch {}
+  }
+
+  private budget_save(): Promise<void> {
+    const kept = budget_of(this.builds)
+    const text = JSON.stringify(kept)
+    if (text === this.budget_text) return this.budget_saving
+    this.budget_saving = this.budget_saving.then(async () => {
+      try {
+        await this.ctx.storage.put('builds', kept)
+        this.budget_text = text
+      } catch {}
+    })
+    return this.budget_saving
   }
 
   private act(actions: HandshakeAction[]): void {
@@ -603,6 +622,36 @@ function close_safely(ws: WebSocket, code: number, reason: string): void {
     ws.close(code, reason)
   } catch {
     ws.close(1011, '')
+  }
+}
+
+const budget_entries_max = 64
+
+function budget_of(builds: Builds): Record<string, unknown> {
+  const kept: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(builds.counts)) {
+    if (key === 'loading') continue
+    kept[key] = Array.isArray(value) ? [...value] : value
+  }
+  return kept
+}
+
+function budget_restored(builds: Builds, kept: unknown): void {
+  if (kept === null || typeof kept !== 'object' || Array.isArray(kept)) return
+  const counts = builds.counts as Record<string, unknown>
+  const saved = kept as Record<string, unknown>
+  for (const key of Object.keys(counts)) {
+    if (key === 'loading') continue
+    const value = saved[key]
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      counts[key] = value
+    } else if (
+      Array.isArray(value) &&
+      value.length <= budget_entries_max &&
+      value.every((one) => typeof one === 'number' && Number.isFinite(one) && one >= 0)
+    ) {
+      counts[key] = [...value]
+    }
   }
 }
 

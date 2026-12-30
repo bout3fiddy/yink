@@ -24,9 +24,15 @@ export default {
   },
 }
 
-export async function names_handle(request: Request, env: Env, now_ms: number) {
-  assert(env.ZONE_NAME.length > 0, 'the phone book knows its zone')
+export function names_handle(request: Request, env: Env, now_ms: number): Promise<Response> {
   const url = new URL(request.url)
+  if (url.pathname !== '/claim') return names_handle_ready(request, url, env, now_ms)
+  const ip = claimant(request.headers.get('cf-connecting-ip') ?? 'unknown')
+  return claim_serial(ip, () => names_handle_ready(request, url, env, now_ms))
+}
+
+async function names_handle_ready(request: Request, url: URL, env: Env, now_ms: number) {
+  assert(env.ZONE_NAME.length > 0, 'the phone book knows its zone')
 
   if (request.method !== 'POST') return answer(405, { error: 'post_only' })
   if (Number(request.headers.get('content-length') ?? body_bytes_max + 1) > body_bytes_max) {
@@ -49,11 +55,12 @@ export async function names_handle(request: Request, env: Env, now_ms: number) {
 async function claim(request: Request, env: Env, now_ms: number): Promise<Response> {
   assert(now_ms > 0, 'a claim happens at a real time')
   const ip = claimant(request.headers.get('cf-connecting-ip') ?? 'unknown')
-  const hour = Math.floor(now_ms / 3_600_000)
-  const counter = `claims:${ip}:${hour}`
-  const count = Number((await env.NAMES.get(counter)) ?? 0)
-  if (count >= claims_per_hour_max) return answer(429, { error: 'too_many_claims' })
-  await env.NAMES.put(counter, String(count + 1), { expirationTtl: 7200 })
+  const counter = `claims:${ip}`
+  const kept = await env.NAMES.get(counter)
+  const times = claim_times(kept, now_ms)
+  if (times.length >= claims_per_hour_max) return answer(429, { error: 'too_many_claims' })
+  times.push(now_ms)
+  await env.NAMES.put(counter, JSON.stringify(times), { expirationTtl: 7200 })
 
   for (let tries = 0; tries < 4; tries++) {
     const label = random_label(label_length)
@@ -66,6 +73,25 @@ async function claim(request: Request, env: Env, now_ms: number): Promise<Respon
   }
 
   return answer(503, { error: 'no_free_name' })
+}
+
+const claim_window_ms = 3_600_000
+
+function claim_times(kept: string | null, now_ms: number): number[] {
+  if (kept === null) return []
+  try {
+    const parsed: unknown = JSON.parse(kept)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (at): at is number =>
+        typeof at === 'number' &&
+        Number.isFinite(at) &&
+        at <= now_ms &&
+        now_ms - at < claim_window_ms,
+    )
+  } catch {
+    return []
+  }
 }
 
 export function claimant(ip: string): string {
@@ -166,4 +192,21 @@ async function sha256_hex(text: string): Promise<string> {
 
 function hex(bytes: Uint8Array): string {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+const claim_turns = new Map<string, Promise<void>>()
+
+async function claim_serial(ip: string, run: () => Promise<Response>): Promise<Response> {
+  const before = claim_turns.get(ip) ?? Promise.resolve()
+  let release: () => void = () => {}
+  const done = new Promise<void>((resolve) => (release = resolve))
+  const turn = before.then(() => done)
+  claim_turns.set(ip, turn)
+  await before
+  try {
+    return await run()
+  } finally {
+    release()
+    if (claim_turns.get(ip) === turn) claim_turns.delete(ip)
+  }
 }

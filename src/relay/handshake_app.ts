@@ -48,7 +48,7 @@ type Held =
 export type Builds = {
   readonly held: Map<string, Held>
   readonly missing: Map<string, number>
-  readonly counts: { loading: number; fetched: number; window_ms: number }
+  readonly counts: { loading: number; fetches: number[] }
   readonly in_flight: Set<{ id: string; superseded: boolean }>
 }
 
@@ -56,7 +56,7 @@ export function app_builds(): Builds {
   return {
     held: new Map(),
     missing: new Map(),
-    counts: { loading: 0, fetched: 0, window_ms: 0 },
+    counts: { loading: 0, fetches: [] },
     in_flight: new Set(),
   }
 }
@@ -130,12 +130,15 @@ async function pack_load(
   if (known !== null && (await app_id(known)) === id) return pack_map(known)
 
   const { counts } = builds
-  if (now_ms - counts.window_ms >= fetch_window_ms) {
-    counts.fetched = 0
-    counts.window_ms = now_ms
+  const recent = counts.fetches.filter(
+    (at) => at <= now_ms && now_ms - at < fetch_window_ms,
+  )
+  if (recent.length >= fetches_max) {
+    counts.fetches = recent
+    throw new Busy('the releases were asked enough this minute')
   }
-  if (counts.fetched >= fetches_max) throw new Busy('the releases were asked enough this minute')
-  counts.fetched += 1
+  recent.push(now_ms)
+  counts.fetches = recent
 
   assert(/^https?:\/\/[^/]+\/(.*\/)?$/.test(env.APP_RELEASES), 'packs are published at an address')
   const answer = await fetch(`${env.APP_RELEASES}app-${id}.pack`, { redirect: 'follow' })
