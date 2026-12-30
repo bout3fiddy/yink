@@ -803,7 +803,15 @@ type UploadContext = {
   use_existing: <T>(work: (db: Sqlite) => T) => T | undefined
 }
 
-type VideoKeep = { key: string; base_prior: boolean; active: number; completed: number }
+type VideoPrior = {
+  bytes: number
+  modified_ms: number
+  mirror_ms: number | null
+  target_id: string | null
+}
+
+type VideoKeep = { key: string; prior: VideoPrior | null; active: number; completed: number }
+type VideoKeepOutcome = 'none' | 'rollback' | 'restore'
 const video_keep_waves = new Map<string, VideoKeep>()
 
 function video_keep_begin(ctx: UploadContext, hash: string): VideoKeep {
@@ -814,18 +822,38 @@ function video_keep_begin(ctx: UploadContext, hash: string): VideoKeep {
     existing.active += 1
     return existing
   }
-  const keep = { key, base_prior: video_row_present(ctx, hash), active: 1, completed: 0 }
+  const row = ctx.use_existing((db) => has_table(db, 'media') && db.prepare(
+    "SELECT bytes, modified_ms FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+  ).get(ctx.session, hash))
+  const mirror = blob_files.lstat_sync(path.join(ctx.vid_dir, hash))
+  const target = blob_files.lstat_sync(path.join(ctx.blobs_dir, hash))
+  const prior: VideoPrior | null = row ? {
+    bytes: Number(row.bytes),
+    modified_ms: Number(row.modified_ms),
+    mirror_ms: mirror?.is_file ? Math.round(mirror.mtime_ms) : null,
+    target_id: target?.is_file ? `${target.dev}:${target.ino}` : null,
+  } : null
+  const keep = { key, prior, active: 1, completed: 0 }
   video_keep_waves.set(key, keep)
   return keep
 }
 
-function video_keep_finish(keep: VideoKeep, kept: boolean): boolean {
+function video_keep_finish(keep: VideoKeep, kept: boolean): VideoKeepOutcome {
   keep.active -= 1
   assert(keep.active >= 0, 'a finished video keep leaves its wave once')
   if (kept) keep.completed += 1
-  const rollback = !kept && keep.active === 0 && !keep.base_prior && keep.completed === 0
-  if (keep.active === 0) video_keep_waves.delete(keep.key)
-  return rollback
+  if (keep.active > 0) return 'none'
+  video_keep_waves.delete(keep.key)
+  if (keep.completed > 0) return 'none'
+  return keep.prior === null ? 'rollback' : 'restore'
+}
+
+function video_keep_settle(
+  ctx: UploadContext, hash: string, keep: VideoKeep, kept: boolean,
+): void {
+  const outcome = video_keep_finish(keep, kept)
+  if (outcome === 'rollback') video_rollback(ctx, hash)
+  else if (outcome === 'restore') video_restore_prior(ctx, hash, keep)
 }
 
 function video_upload_create(
@@ -870,19 +898,19 @@ function video_upload_create(
         blob_release(target)
         if (!committed) {
           ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
-          video_keep_finish(keep, false)
+          video_keep_settle(ctx, hash, keep, false)
         }
       }
       try {
         if (!signal?.aborted)
           await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
         if (signal?.aborted) {
-          if (video_keep_finish(keep, false)) video_rollback(ctx, hash)
+          video_keep_settle(ctx, hash, keep, false)
           return
         }
-        video_keep_finish(keep, true)
+        video_keep_settle(ctx, hash, keep, true)
       } catch (error) {
-        if (video_keep_finish(keep, false)) video_rollback(ctx, hash)
+        video_keep_settle(ctx, hash, keep, false)
         throw error
       }
       assert(!open, 'a kept video is closed')
@@ -899,13 +927,34 @@ function video_upload_create(
   }
 }
 
-function video_row_present(ctx: UploadContext, hash: string): boolean {
-  assert(video_hash_pattern.test(hash), 'a checked video names a sha256')
-  const row = ctx.use_existing((db) => has_table(db, 'media') &&
-    db.prepare(
-      "SELECT 1 FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
-    ).get(ctx.session, hash))
-  return Boolean(row)
+function video_restore_prior(ctx: UploadContext, hash: string, keep: VideoKeep): void {
+  assert(video_hash_pattern.test(hash), 'a restored video names a sha256')
+  const prior = keep.prior
+  assert(prior !== null, 'a restored video has a prior row')
+  ctx.use_existing((db) => {
+    if (!has_table(db, 'media')) return
+    sqlite_write(db, () => {
+      db.prepare(`
+        INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+        VALUES (?, 'video', ?, ?, ?)
+        ON CONFLICT(session, kind, sha256) DO UPDATE
+          SET bytes = excluded.bytes, modified_ms = excluded.modified_ms
+      `).run(ctx.session, hash, prior.bytes, prior.modified_ms)
+    })
+    const file = path.join(ctx.vid_dir, hash)
+    const stat = blob_files.lstat_sync(file)
+    if (stat?.is_file !== true) return
+    const desired = prior.mirror_ms ?? prior.modified_ms
+    if (desired > 0 && Math.round(stat.mtime_ms) === desired) return
+    const target = blob_files.lstat_sync(path.join(ctx.blobs_dir, hash))
+    const shared = prior.target_id !== null && prior.target_id === `${stat.dev}:${stat.ino}` &&
+      target?.is_file === true && target.dev === stat.dev && target.ino === stat.ino
+    if (shared) blob_mirror_copy_sync(file, file, prior.bytes, desired)
+    else if (desired > 0) blob_files.utimes_sync(file, desired)
+    try {
+      directory_sync(ctx.vid_dir)
+    } catch {}
+  })
 }
 
 function video_rollback(ctx: UploadContext, hash: string): void {

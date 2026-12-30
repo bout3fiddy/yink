@@ -769,3 +769,45 @@ test('opening sweeps a crash-orphaned link working copy from the shared blobs fo
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed video renewal restores its date and mirror date', async () => {
+  const { spyOn } = await import('bun:test')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'failed-video-renewal-'))
+  try {
+    const disk = disk_open(root)
+    const bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 7)])
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const t0 = 1_700_000_000_000
+    const t1 = t0 + 2000
+    const first = await disk.video_upload(t0)
+    await first.write(bytes)
+    await first.keep(sha256, t0)
+    expect(disk.video_info(sha256)?.modified_ms).toBe(t0)
+
+    const renew = await disk.video_upload(t1)
+    await renew.write(bytes)
+    const mirror = path.join(root, 'videos', sha256)
+    const rename = fs.promises.rename.bind(fs.promises)
+    const fault = spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await rename(from, to)
+      if (String(to) === mirror) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+    })
+    let failed = false
+    try {
+      await renew.keep(sha256, t1)
+    } catch {
+      failed = true
+    } finally {
+      fault.mockRestore()
+    }
+    await renew.discard()
+    expect(failed).toBe(true)
+    expect(disk.video_info(sha256)?.modified_ms).toBe(t0)
+    expect(Math.round(fs.statSync(mirror).mtimeMs)).toBe(t0)
+    const reopened = disk_open(root)
+    expect(reopened.video_info(sha256)?.modified_ms).toBe(t0)
+    expect(Math.round(fs.statSync(mirror).mtimeMs)).toBe(t0)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
