@@ -79,7 +79,7 @@ function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
     ['pointerdown', (event: PointerEvent) => slide.down(event)],
     ['pointermove', (event: PointerEvent) => slide.move(event)],
     ['pointerup', (event: PointerEvent) => slide.up(event)],
-    ['pointercancel', () => slide.end(false)],
+    ['pointercancel', (event: PointerEvent) => slide.cancel(event.pointerId)],
     ['mousedown', (event: Event) => slide.still(event), { capture: true }],
     ['click', (event: Event) => slide.still(event), { capture: true }],
     ['touchmove', (event: Event) => slide.still(event), { passive: false }],
@@ -248,6 +248,12 @@ class Slide {
       return
     }
 
+    if (press.phase !== 'dragging') {
+      this.at = current
+      this.reveal(held, basis, null, false)
+      return
+    }
+
     const hit = row_hit(this.nav, this.y)
 
     if (hit === null) {
@@ -318,6 +324,12 @@ class Slide {
     else this.end(false)
   }
 
+  cancel(pointer: number): void {
+    if (this.press === null || this.press.pointer !== pointer) return
+
+    this.end(false)
+  }
+
   private lift(): void {
     const press = this.press
     assert(press !== null, 'a lift ends a live press')
@@ -347,7 +359,10 @@ class Slide {
 
     if (quiet) return
 
-    const kept = commit && shown !== null && !places_same(from, at) ? shown : null
+    const kept =
+      commit && press.phase === 'dragging' && shown !== null && !places_same(from, at)
+        ? shown
+        : null
     const asked = commit && kept === null && press.phase === 'held'
 
     this.show(null, () => {

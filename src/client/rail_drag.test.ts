@@ -192,3 +192,124 @@ test('a hold on a row removed before it lifts quietly clears the press', async (
     env.restore(); jest.useRealTimers()
   }
 })
+
+test('a held row released without dragging stays put and opens its menu', async () => {
+  jest.useFakeTimers()
+  const env = browser_install()
+  const frames = new Map<number, FrameRequestCallback>()
+  let next = 1
+  const win = window as any
+  win.requestAnimationFrame = (cb: FrameRequestCallback) => (frames.set(next, cb), next++)
+  win.cancelAnimationFrame = (id: number) => void frames.delete(id)
+  const rows: any[] = []
+  const tops: Record<string, number> = { [a]: 0, [added]: 88, [c]: 128 }
+  const box = { top: 0, bottom: 1000, left: 0, right: 100, width: 100, height: 1000 }
+  const nav = Object.assign(new EventTarget(), {
+    setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {},
+    querySelectorAll: () => rows, contains: () => true,
+    getBoundingClientRect: () => box,
+    clientTop: 0, scrollTop: 0,
+  }) as unknown as HTMLElement
+  const row = (id: string) => {
+    const el = env.doc.createElement('LI')
+    Object.defineProperties(el, {
+      dataset: { value: { board: id } },
+      closest: { value: () => null },
+      offsetTop: { get: () => tops[id] ?? 0 },
+      offsetHeight: { value: 40 },
+      offsetParent: { value: nav },
+    })
+    rows.push(el)
+  }
+  row(a); row(added); row(c)
+  const initial: Filing = { projects: [], loose: [a, added, c] }
+  let placed: Filing | null = null
+  const menus: any[] = []
+  let drag: Drag | null = null
+  const wiring = {
+    filing: initial, stand: null, folded: () => false, unfold() {}, rise() {},
+    place: (_held: any, _from: any, _to: any, nextFiling: Filing) => { placed = nextFiling },
+    menu: (held: any) => menus.push(held),
+  } as any
+  function Harness() {
+    drag = use_rail_drag(nav, wiring)
+    return null
+  }
+  const holder = env.doc.createElement('DIV')
+  env.doc.body.appendChild(holder)
+  const root = createRoot(holder as unknown as Element)
+  const flush = async () => {
+    await act(async () => {
+      const jobs = [...frames.values()]
+      frames.clear()
+      for (const job of jobs) job(0)
+    })
+  }
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    const target = { closest: (s: string) => s === '.rail__link' ? target
+      : s === '[data-board]' ? { dataset: { board: added } } : null }
+    nav.dispatchEvent(pointer('pointerdown', 118, target))
+    tops[a] = 0; tops[added] = 40; tops[c] = 80
+    await act(async () => { jest.advanceTimersByTime(350) })
+    await flush()
+    expect(drag).not.toBeNull()
+    await act(async () => { nav.dispatchEvent(pointer('pointerup', 118, nav)) })
+    expect(placed).toBeNull()
+    expect(menus).toEqual([null, { kind: 'board', id: added }])
+  } finally {
+    try { await act(async () => root.unmount()) } catch {}
+    env.restore()
+    jest.useRealTimers()
+  }
+})
+
+test('a cancelled other pointer leaves the held row to open its menu', async () => {
+  jest.useFakeTimers()
+  const env = browser_install()
+  const nav = Object.assign(new EventTarget(), {
+    setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {},
+    querySelectorAll: () => [], contains: () => true, clientTop: 0, scrollTop: 0,
+    getBoundingClientRect: () => ({
+      top: 0, bottom: 1000, left: 0, right: 100, width: 100, height: 1000,
+    }),
+  }) as unknown as HTMLElement
+  const menus: any[] = []
+  let drag: Drag | null = null
+  const wiring = {
+    filing: base, stand: null, folded: () => false, unfold() {}, rise() {},
+    place() {}, menu: (held: any) => menus.push(held),
+  } as any
+  function Harness() {
+    drag = use_rail_drag(nav, wiring)
+    return null
+  }
+  const holder = env.doc.createElement('DIV')
+  env.doc.body.appendChild(holder)
+  const root = createRoot(holder as unknown as Element)
+  const event = (type: string, id: number, y: number, target: any) => {
+    const e = new Event(type)
+    Object.defineProperties(e, {
+      target: { value: target }, button: { value: 0 }, isPrimary: { value: id === 1 },
+      pointerId: { value: id }, clientX: { value: 10 }, clientY: { value: y },
+    })
+    return e
+  }
+  const target: any = {
+    closest: (s: string) => s === '.rail__link' ? target
+      : s === '[data-board]' ? { dataset: { board: a } } : null,
+  }
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    await act(async () => { nav.dispatchEvent(event('pointerdown', 1, 20, target)) })
+    await act(async () => { jest.advanceTimersByTime(350) })
+    expect(drag).not.toBeNull()
+    await act(async () => { nav.dispatchEvent(event('pointercancel', 2, 20, nav)) })
+    await act(async () => { nav.dispatchEvent(event('pointerup', 1, 20, nav)) })
+    expect(menus).toEqual([null, { kind: 'board', id: a }])
+  } finally {
+    try { await act(async () => root.unmount()) } catch {}
+    env.restore()
+    jest.useRealTimers()
+  }
+})
