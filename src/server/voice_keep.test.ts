@@ -755,3 +755,35 @@ test('a voice note whose day append fails can be sent again without loss', async
   expect(fs.readFileSync(audio)).toHaveLength(64)
   fs.rmSync(directory, { recursive: true, force: true })
 })
+
+test('pruning ignores a linked day folder and linked files inside real days', async () => {
+  const root = folder()
+  const directory = path.join(root, 'voice')
+  const outside = path.join(root, 'outside')
+  const legit = path.join(directory, telemetry_day(now - 3 * day_ms))
+  const linked = path.join(directory, telemetry_day(now - 2 * day_ms))
+  const recent = path.join(directory, telemetry_day(now - day_ms))
+  const big = path.join(outside, 'big.bin')
+  try {
+    fs.mkdirSync(legit, { recursive: true })
+    fs.writeFileSync(path.join(legit, 'notes.jsonl'), 'kept\n')
+    fs.mkdirSync(recent)
+    fs.mkdirSync(outside)
+    fs.writeFileSync(big, 'outside\n')
+    fs.truncateSync(big, 600 * 1024 * 1024)
+    fs.symlinkSync(outside, linked)
+    fs.symlinkSync(big, path.join(recent, 'notes.jsonl'))
+    fs.linkSync(big, path.join(recent, 'filler.webm'))
+
+    const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    keep.tidy()
+    await keep.settled()
+
+    expect(fs.existsSync(legit)).toBe(true)
+    expect(fs.readFileSync(path.join(legit, 'notes.jsonl'), 'utf8')).toBe('kept\n')
+    expect(fs.lstatSync(linked).isSymbolicLink()).toBe(true)
+    expect(fs.lstatSync(big).size).toBe(600 * 1024 * 1024)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

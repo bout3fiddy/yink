@@ -151,7 +151,9 @@ export class VoiceKeep {
     try {
       await blob_files.rm_async(path.join(active.held, 'notes.jsonl.tmp'), true)
       mirror = await notes_read(notes, active)
-      const before_files = await folder_files(active.held, undefined, true)
+      const before_files = await folder_files(
+        active.held, blobs_dir, day_sha_bytes(mirror), new Set<string>(), day_folder,
+      )
       if (blob_root !== undefined) await blob_files.mkdir_async(blob_root, true)
       const opened = this.index === null
       const index = this.index ?? await index_open(directory, blob_root)
@@ -551,26 +553,96 @@ async function voice_additions_commit(
 }
 
 async function folder_files(
-  folder: string, skip?: Set<string>, missing_ok = true,
+  folder: string, blobs_dir: string, recorded: ReadonlyMap<string, number>,
+  charged: Set<string>, shown?: string,
 ): Promise<Map<string, number>> {
   assert(path.isAbsolute(folder), 'a folder is measured in a definite place')
-  let names: string[]
-  try {
-    names = await blob_files.readdir_async(folder)
-  } catch (error) {
-    if (missing_ok && (error as NodeJS.ErrnoException).code === 'ENOENT') return new Map()
-    throw error
+  const measured = new Map<string, number>()
+  const names = await blob_files.readdir_async(folder)
+  if (shown !== undefined) {
+    const visible = await blob_files.readdir_async(shown)
+    if (visible.length !== names.length) throw new Error('day inventory changed')
   }
-  const kept = names.filter((name) => !skip?.has(name))
-  const measured = await Promise.all(kept.map(async (name): Promise<[string, number]> => [
-    name, await blob_files.stat_size_async(path.join(folder, name)),
-  ]))
-  assert(measured.length === kept.length, 'every file in the folder was measured')
-  return new Map(measured)
+  for (const name of names) {
+    const stat = await blob_files.lstat_async(path.join(folder, name))
+    let size = stat?.is_file ? stat.size : 0
+    if (stat?.is_file && stat.nlink === 1 && shown !== undefined) {
+      size = await blob_files.stat_size_async(path.join(shown, name))
+      const after = await blob_files.lstat_async(path.join(folder, name))
+      if (after?.dev !== stat.dev || after.ino !== stat.ino || after.size !== size ||
+          after.nlink !== 1) throw new Error('day file changed')
+    }
+    if (stat?.is_file && stat.nlink !== 1) {
+      const sha = /(?:^|-)([a-f0-9]{64})(?:\.[A-Za-z0-9]+)?$/.exec(name)?.[1] ?? null
+      const blob = sha === null ? null : blob_files.lstat_sync(path.join(blobs_dir, sha))
+      const bytes = sha === null ? undefined : recorded.get(sha)
+      if (bytes === undefined || blob?.dev !== stat.dev || blob.ino !== stat.ino) size = 0
+      else size = Math.min(size, bytes)
+      const inode = `${stat.dev}:${stat.ino}`
+      if (charged.has(inode)) size = 0
+      else if (size > 0) charged.add(inode)
+    }
+    measured.set(name, size)
+  }
+  return measured
+}
+
+function day_sha_bytes(notes: string): Map<string, number> {
+  const recorded = new Map<string, number>()
+  for (const line of notes.split('\n')) {
+    if (!line) continue
+    try {
+      const { sha256: sha, bytes } = JSON.parse(line) as { sha256?: unknown; bytes?: unknown }
+      if (typeof sha === 'string' && blob_sha_pattern.test(sha) &&
+          Number.isSafeInteger(bytes) && Number(bytes) > 0 &&
+          Number(bytes) <= voice_day_bytes_max) recorded.set(sha, Number(bytes))
+    } catch { continue }
+  }
+  return recorded
 }
 
 const bytes_of = (files: Map<string, number>, ignore = '') =>
   [...files].reduce((sum, [name, size]) => sum + (name === ignore ? 0 : size), 0)
+
+type PrunedDay = { readonly bytes: number; readonly dev: number; readonly ino: number }
+
+async function prune_measure(
+  directory: string, today: string, blobs_dir: string,
+): Promise<Map<string, PrunedDay | null>> {
+  const measured = new Map<string, PrunedDay | null>()
+  const root = await folder_hold(directory, false)
+  if (root === null) return measured
+  const charged = new Set<string>()
+  try {
+    const names = (await blob_files.readdir_async(root.held))
+      .filter((name) => day_pattern.test(name) && name <= today).sort()
+    for (const day of [...names].reverse()) {
+      const standing = await blob_files.lstat_async(path.join(root.held, day))
+      const guard = standing?.is_dir === true
+        ? await folder_hold(path.join(directory, day), false).catch(
+          (error: NodeJS.ErrnoException) => {
+            if (error.code === 'ELOOP' || error.code === 'ENOTDIR') return null
+            throw error
+          })
+        : null
+      if (guard === null) {
+        measured.set(day, null)
+        continue
+      }
+      try {
+        const notes = await notes_read(path.join(directory, day, 'notes.jsonl'), guard)
+          .catch(() => '')
+        const files = await folder_files(guard.held, blobs_dir, day_sha_bytes(notes), charged)
+        measured.set(day, { bytes: bytes_of(files), dev: standing!.dev, ino: standing!.ino })
+      } finally {
+        guard.close()
+      }
+    }
+    return measured
+  } finally {
+    root.close()
+  }
+}
 
 export async function voice_prune(
   directory: string,
@@ -581,27 +653,28 @@ export async function voice_prune(
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'voice is pruned in a definite place')
   assert(day_pattern.test(today), 'today is named by its date')
-  const names = await blob_files.readdir_async(directory).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [] as string[]
-    throw error
-  })
-  const days = names.filter((name) => day_pattern.test(name) && name < today).sort()
-  const sizes = await Promise.all(
-    [...days, today].map(async (day) => bytes_of(await folder_files(path.join(directory, day)))),
-  )
+  const { blobs_dir } = store_paths(directory, blob_root)
+  const measured = await prune_measure(directory, today, blobs_dir)
+  const days = [...measured.keys()].filter((day) => day < today).sort()
   const cutoff = days_before(today, voice_days_kept - 1)
-  const today_bytes = sizes.pop()!
-  assert(sizes.length === days.length, 'each day before today was measured')
-  let kept_bytes = sizes.reduce((a, b) => a + b, Math.max(today_bytes, voice_day_bytes_max))
+  const today_bytes = measured.get(today)?.bytes ?? 0
+  let kept_bytes = days.reduce(
+    (sum, day) => sum + (measured.get(day)?.bytes ?? 0),
+    Math.max(today_bytes, voice_day_bytes_max),
+  )
   const kept = new Set(days)
   let gone = 0
   for (; gone < days.length; gone += 1) {
     const day = days[gone]!
     if (day >= cutoff && kept_bytes <= voice_kept_bytes_max) break
+    const before = measured.get(day)
+    const standing = blob_files.lstat_sync(path.join(directory, day))
+    if (!before || standing === null || !standing.is_dir || standing.dev !== before.dev ||
+        standing.ino !== before.ino) continue
     try {
       await blob_files.rm_async(path.join(directory, day), true)
       kept.delete(day)
-      kept_bytes -= sizes[gone]!
+      kept_bytes -= before.bytes
     } catch (error) {
       log(`voice keep: ${day} was left: ${String(error).slice(0, 120)}`)
     }
