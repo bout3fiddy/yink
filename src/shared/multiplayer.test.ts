@@ -239,3 +239,13 @@ test('shape_texts_extract shows nested prop keys and strings sent to the agent',
   expect(texts).toContain('second')
   expect(texts).not.toContain('red')
 })
+
+test('guest_name_clean ignores invisible characters in comparisons', () => {
+  expect(guest_name_clean('Maya\u200b', ['Birch'], 'Maya')).toBeNull()
+  expect(guest_name_clean('Owner\u2060', ['Birch'], 'Maya')).toBeNull()
+  expect(guest_name_clean('Host\u200b', ['Birch'], 'Maya')).toBeNull()
+  expect(guest_name_clean('Birch\u200d', ['Birch'], 'Maya')).toBeNull()
+  expect(guest_name_clean('Maya\u200b', ['Maya\u2060'], 'Sam')).toBeNull()
+  expect(guest_name_clean('Sam', ['Birch'], 'Maya')).toBe('Sam')
+  expect(guest_name_clean('Sam\u200b', ['Birch'], 'Maya')).toBe('Sam\u200b')
+})

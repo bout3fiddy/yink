@@ -36,6 +36,12 @@ const reserved_names = new Set([
   'all',
 ])
 
+const invisible_name_key_pattern =
+  /[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
+
+const folded_name_key = (value: string): string =>
+  value.replace(invisible_name_key_pattern, '').toLowerCase()
+
 export const unplain_pattern =
   /[\0-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
 
@@ -96,10 +102,10 @@ export function guest_name_clean(
   const cleaned = person_name_clean(value)
   if (cleaned === null) return null
 
-  const lower = cleaned.toLowerCase()
-  if (reserved_names.has(lower)) return null
-  if (owner_name !== null && lower === owner_name.trim().toLowerCase()) return null
-  if (agent_names.some((name) => name.trim().toLowerCase() === lower)) return null
+  const folded = folded_name_key(cleaned)
+  if (reserved_names.has(folded)) return null
+  if (owner_name !== null && folded === folded_name_key(owner_name)) return null
+  if (agent_names.some((name) => folded === folded_name_key(name))) return null
 
   assert(cleaned.length >= 1 && cleaned.length <= person_name_length_max, 'guest name is valid')
   return cleaned
