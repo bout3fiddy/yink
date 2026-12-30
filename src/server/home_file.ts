@@ -284,6 +284,15 @@ export class HomeFile {
         continue
       }
 
+      if (name === 'devices.registry' && stamps.has(name) && bytes === null) {
+        const devices = this.devices_list()
+        const repaired = registry_bytes(devices)
+        mirror_write(directory, name, repaired)
+        const stamp = stamp_of(repaired)
+        if (stamp !== stamps.get(name)) changes.push({ data: { name, devices }, stamp })
+        continue
+      }
+
       if (name === 'agents.state' && stamps.has(name) &&
           (bytes === null || !envelope_decode(bytes, 'agents')?.ok)) {
         const change = this.rebuild_kept(name, directory, stamps)

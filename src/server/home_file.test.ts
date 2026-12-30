@@ -1544,3 +1544,23 @@ test('a damaged agents state file is refused on the first upgrade', async () => 
     fixed.close()
   }
 })
+
+test('a missing devices registry mirror keeps the paired devices', async () => {
+  const { HomeFile } = await load_home_file()
+  const store = HomeFile.open(data_dir, { home: home_dir })
+  const first: DeviceRecord = { digest: sha('first'), name: 'iPad', paired_ms: 10, seen_ms: 10 }
+  const second: DeviceRecord = { digest: sha('second'), name: 'iPhone', paired_ms: 20, seen_ms: 20 }
+  store.device_add(first)
+  store.device_add(second)
+  store.close()
+
+  const mirror = path.join(data_dir, 'devices.registry')
+  fs.rmSync(mirror)
+  const reopened = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(reopened.devices_list()).toEqual([first, second])
+  } finally {
+    reopened.close()
+  }
+  expect(fs.existsSync(mirror)).toBe(true)
+})
