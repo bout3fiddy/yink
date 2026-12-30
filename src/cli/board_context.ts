@@ -40,6 +40,7 @@ const chat_lines_max = 12
 const chat_line_chars_max = 300
 const folder_name_chars_max = 60
 const note_chars_max = 2000
+const style_chars_max = 8000
 export const agents_chars_max = 8000
 export const agents_target_chars = 1000
 export const agents_rule = [
@@ -237,6 +238,7 @@ export function folder_ensure(
     )
     file_ensure_own(path.join(held, 'AGENTS.md'), agents_template(name ?? session))
     file_ensure_own(path.join(held, 'CLAUDE.md'), '@AGENTS.md\n')
+    style_cleared(held)
     folders_ensure(folder, held)
   })
   parts_ensure(home)
@@ -334,6 +336,25 @@ export function folder_remove(home: string, session: string): boolean {
   if (!removed) return false
   pointer_remove(home, session)
   return true
+}
+
+function style_cleared(held: string): void {
+  const file = path.join(held, 'style.md')
+  const kept = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (kept === undefined) return
+  const link = kept.isSymbolicLink() || (kept.isFile() && kept.nlink !== 1)
+  if (link) fs.unlinkSync(file)
+}
+
+export function style_swept(folder: string): void {
+  assert(path.isAbsolute(folder), 'a board folder has a definite place')
+  try {
+    folder_use_outer([path.dirname(folder), path.basename(folder)], style_cleared)
+  } catch {}
+}
+
+export function style_notes_read(folder: string): string | null {
+  return board_text_read(folder, path.join(folder, 'style.md'), style_chars_max)
 }
 
 export function folders_ensure(folder: string, held = folder): void {

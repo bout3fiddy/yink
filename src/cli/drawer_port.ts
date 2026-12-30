@@ -197,8 +197,10 @@ export function drawer_system(
           [
             `You work in the board's folder, ${board.folder}. ${style_file(board.folder)} says`,
             'how this board draws each kind of thing (a title, a card, a status, an arrow) in',
-            'tldraw props: draw by it. Write to it only when you draw a new kind of thing, a',
-            'line for the kind, in the same command as the edit; when there is none yet, take the',
+            'tldraw props: draw by it. The host reads it for you and sends its notes with each',
+            'drawing; never read that path yourself. When you draw a new kind of thing, a line',
+            'for the kind, update style.md by writing a new file in the board folder and renaming',
+            'it over style.md in the same command as the edit; when there is none yet, take the',
             'styles from the shapes of the page. Drawings worth drawing again are parts, kept for',
             `every board in ${board.parts}: a folder each, with a program that prints the adds`,
             'of an edit from a few values, and a README.md saying what it draws, what it takes',

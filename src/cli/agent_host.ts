@@ -68,6 +68,8 @@ import {
   note_read,
   pages_seen,
   parts_ensure,
+  style_notes_read,
+  style_swept,
   text_write,
   type PageSeen,
   type SceneRecord,
@@ -1314,6 +1316,12 @@ class AgentHost {
     this.port_server = server
   }
 
+  private drawing_style(): string | null {
+    if (this.board === null) return null
+    style_swept(this.board.folder)
+    return style_notes_read(this.board.folder)
+  }
+
   private port_draw({ text, wait }: PortAsk, answer: (answer: PortAnswer) => void) {
     const drawer = this.lane_for_drawing()
 
@@ -1322,7 +1330,9 @@ class AgentHost {
     }
 
     const id = crypto.randomUUID()
-    const words = `${this.name} hands you this to draw (job ${id}):\n\n${text}`
+    const style = this.drawing_style()
+    const notes = style === null ? [] : [`The board's style notes, read by the host:\n${style}`]
+    const words = [`${this.name} hands you this to draw (job ${id}):`, ...notes, text].join('\n\n')
     const since_ms = performance.now()
     if (wait) this.drawings.set(id, { phase: 'attached', since_ms, answer })
     else {

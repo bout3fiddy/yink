@@ -579,3 +579,33 @@ test('a board folder opens again when a file sits in place of pages', () => {
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a style file link is cleared on open but a real style or folder stays', () => {
+  const home = temporary()
+  const outside = temporary()
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const file = path.join(folder, 'style.md')
+    const secret = path.join(outside, 'secret.md')
+    const words = 'Words outside the board folder.\n'
+    fs.writeFileSync(secret, words)
+    for (const link of [() => fs.symlinkSync(secret, file), () => fs.linkSync(secret, file)]) {
+      fs.rmSync(file, { force: true })
+      link()
+      folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+      expect(fs.lstatSync(file, { throwIfNoEntry: false })).toBeUndefined()
+      expect(fs.readFileSync(secret, 'utf8')).toBe(words)
+    }
+    fs.writeFileSync(file, 'Cards are rounded.\n', { mode: 0o600 })
+    folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    expect(fs.readFileSync(file, 'utf8')).toBe('Cards are rounded.\n')
+    fs.rmSync(file)
+    fs.mkdirSync(path.join(file, 'kept'), { recursive: true })
+    fs.writeFileSync(path.join(file, 'kept', 'note'), 'Saved words.')
+    folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    expect(fs.readFileSync(path.join(file, 'kept', 'note'), 'utf8')).toBe('Saved words.')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
