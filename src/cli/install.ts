@@ -136,12 +136,8 @@ export async function install_main(args: string[]): Promise<number> {
 
   if (setup === 'first_run') {
     const permissions = given ?? permissions_choose()
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    const here = { ...programs_here(), transcriber: transcriber() }
-    const text = agents_default(permissions, shown, here)
-    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
-    file_forced(file)
-    folder_forced(path.dirname(file))
+    const wrote = agents_first_write(file, permissions, shown)
+    if (wrote !== null) return outcome_print(wrote, mode)
   }
 
   const agents = agents_read(file)
@@ -163,6 +159,29 @@ export async function install_main(args: string[]): Promise<number> {
   await https_install(say)
   say('')
   return pair_main(mode)
+}
+
+function agents_first_write(
+  file: string,
+  permissions: Permissions,
+  shown: string,
+): Outcome | null {
+  const here = { ...programs_here(), transcriber: transcriber() }
+  const text = agents_default(permissions, shown, here)
+  const folder = path.dirname(file)
+  try {
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
+    file_forced(file)
+    folder_forced(folder)
+    return null
+  } catch (error) {
+    const cause = (error as Error).message.replace(/\.?$/, '')
+    return failure('agents_config', `agents_config: ${file} was not written: ${cause}.`, {
+      action: 'ask_human',
+      message: `Make ${folder} writable, then run yink install again.`,
+    })
+  }
 }
 
 function agents_refused(why: string, mode: OutputMode): 1 {
@@ -246,7 +265,14 @@ async function voice_install(
     }
   }
 
-  voice_write(file, voice)
+  try {
+    voice_write(file, voice)
+  } catch (error) {
+    const why = (error as Error).message.replace(/\.?$/, '')
+    const folder = path.dirname(file)
+    say(`  ! Voice not saved: ${why}. Make ${folder} writable, then run yink install again`)
+    return
+  }
   const by = { here: `on this ${machine_word()}`, openai: 'by OpenAI', groq: 'by Groq' }[voice.hear]
   say(`  ✓ Voice is heard ${by}`)
 }

@@ -439,3 +439,69 @@ test('install, pair and unpair --json report a missing board as one JSON failure
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an install whose voice settings cannot be saved still reports it and pairs', async () => {
+  const bin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-bin-')))
+  fs.writeFileSync(path.join(bin, 'uv'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const saved_path = process.env.PATH
+  const said: string[] = []
+  const out_write = process.stdout.write
+  let threw = false
+  try {
+    const out = await with_install_home(
+      '[Claude]\nstart = "sh"\npermissions = "ask"\nfolder = "~"\n',
+      async () => {
+        const folder = path.join(process.env.XDG_CONFIG_HOME!, 'tldraw-sync')
+        fs.rmSync(path.join(folder, 'voice.toml'))
+        fs.chmodSync(folder, 0o500)
+        process.env.PATH = `${bin}:/usr/bin:/bin`
+        process.stdout.write = ((chunk: unknown) => (
+          said.push(String(chunk)),
+          true
+        )) as typeof out_write
+        try {
+          try {
+            return await install_main(['--permissions', 'ask', '--voice', 'here'])
+          } catch {
+            threw = true
+            return 1
+          }
+        } finally {
+          process.stdout.write = out_write
+          process.env.PATH = saved_path
+          fs.chmodSync(folder, 0o700)
+        }
+      },
+    )
+    expect(threw).toBe(false)
+    expect(out.code).toBe(1)
+    expect(said.join('').toLowerCase()).toContain('voice')
+    expect(said.join('')).toContain('writable')
+    expect(out.stderr).toContain('The board is not running.')
+  } finally {
+    process.env.PATH = saved_path
+    fs.rmSync(bin, { recursive: true, force: true })
+  }
+})
+
+test('a first install whose agents file cannot be saved reports its cause', async () => {
+  let threw = false
+  const out = await with_install_home(null, async () => {
+    const folder = path.join(process.env.XDG_CONFIG_HOME!, 'tldraw-sync')
+    fs.chmodSync(folder, 0o500)
+    try {
+      try {
+        return await install_main(['--permissions', 'ask'])
+      } catch {
+        threw = true
+        return 1
+      }
+    } finally {
+      fs.chmodSync(folder, 0o700)
+    }
+  })
+  expect(threw).toBe(false)
+  expect(out.code).toBe(1)
+  expect(out.stderr).toContain('agents_config')
+  expect(out.stderr).toContain('writable')
+})
