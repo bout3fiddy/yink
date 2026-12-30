@@ -1163,3 +1163,26 @@ test('a board-bound agent cannot read the owner global settings', async () => {
     setup.own.destroy()
   }
 })
+
+test('page files are refused from a writable folder or file', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'static-writable-')))
+  try {
+    const statics = path.join(root, 'static')
+    fs.mkdirSync(statics, { mode: 0o700 })
+    const index = path.join(statics, 'index.html')
+    const good = path.join(statics, 'good.html')
+    fs.writeFileSync(index, '<!doctype html>', { mode: 0o600 })
+    fs.writeFileSync(good, '<!doctype html>', { mode: 0o600 })
+    expect(static_files_load(statics).get('/index.html')).not.toBeNull()
+    fs.chmodSync(statics, 0o777)
+    expect(() => static_files_load(statics)).toThrow()
+    fs.chmodSync(statics, 0o700)
+    fs.chmodSync(index, 0o666)
+    const loaded = static_files_load(statics)
+    expect(loaded.has('/index.html')).toBe(false)
+    expect(loaded.has('/good.html')).toBe(true)
+  } finally {
+    fs.chmodSync(root, 0o700)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

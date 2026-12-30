@@ -864,6 +864,24 @@ export function directory_ordinary(directory: string): boolean {
   return fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
+export function directory_trusted(directory: string): boolean {
+  assert(path.isAbsolute(directory), 'the directory is named in full')
+  const uid = process.getuid?.()
+  const root = path.parse(directory).root
+  const parts = directory.slice(root.length).split(path.sep).filter(Boolean)
+  if (parts.length === 0) return false
+  let current = root
+  for (const [index, part] of parts.entries()) {
+    current = path.join(current, part)
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false })
+    if (!stat?.isDirectory()) return false
+    if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) return false
+    const sticky = stat.uid === 0 && (stat.mode & 0o1000) !== 0
+    if ((stat.mode & 0o022) !== 0 && (!sticky || index === parts.length - 1)) return false
+  }
+  return true
+}
+
 export type OwnedFile = { readonly descriptor: number; readonly size: number }
 
 export function file_open_owned(file: string, bytes_left: number): OwnedFile | null {
@@ -877,8 +895,13 @@ export function file_open_owned(file: string, bytes_left: number): OwnedFile | n
     return null
   }
 
+  const uid = process.getuid?.()
   const stat = fs.fstatSync(descriptor)
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_left) {
+  if (
+    !stat.isFile() || stat.nlink !== 1 || stat.size > bytes_left ||
+    (uid !== undefined && stat.uid !== uid && stat.uid !== 0) ||
+    (stat.mode & 0o022) !== 0
+  ) {
     fs.closeSync(descriptor)
     return null
   }

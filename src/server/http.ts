@@ -150,7 +150,7 @@ import { telemetry_route } from './http_telemetry'
 import { telemetry_path } from '../shared/telemetry'
 import { feed_route, is_feed_path } from './http_feeds'
 import type { SqliteFeedStore } from './sqlite_feed'
-import { directory_ordinary, file_bytes_read, file_open_owned, StorageError } from './storage'
+import { directory_trusted, file_bytes_read, file_open_owned, StorageError } from './storage'
 import type { TelemetryStore } from './telemetry_store'
 import { voice_keep_current, voice_keep_install, type VoiceKeep } from './voice_keep'
 import { update_path, update_route } from './http_update'
@@ -1589,7 +1589,7 @@ export function static_files_load(directory: string): StaticFiles {
 
   while (pending.length > 0) {
     const current = pending.pop() as string
-    if (!directory_ordinary(current)) {
+    if (!directory_trusted(current)) {
       if (current === directory)
         throw new Error('The static directory is not an ordinary directory.')
       continue
