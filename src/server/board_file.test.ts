@@ -1155,3 +1155,33 @@ test('a saved shape with non-object metadata opens with object metadata', () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a missing takes, asks or events file never hides or erases its whole copy', () => {
+  const root = directory_temporary('missing-held')
+  try {
+    const disk = disk_open(root)
+    expect(typeof BoardEvents.open(disk).say(key(1), 'Hello', now_ms)).toBe('object')
+    const takes = kept('takes.state', JSON.stringify({ takes: [1] }))
+    disk.write_atomic('takes.state', takes)
+    disk.write_atomic('asks.state', kept('asks.state', JSON.stringify({ asks: [1] })))
+    fs.rmSync(path.join(root, 'events.state'))
+    fs.rmSync(path.join(root, 'takes.state'))
+
+    expect(said(root)).toEqual(['Hello'])
+    expect(disk_open(root).read('takes.state')).toEqual(takes)
+
+    const asks = kept('asks.state', JSON.stringify({ asks: [2] }))
+    disk_open(root).write_atomic('asks.state', asks)
+    expect(said(root)).toEqual(['Hello'])
+    expect(disk_open(root).read('takes.state')).toEqual(takes)
+
+    expect(typeof BoardEvents.open(disk_open(root)).say(key(2), 'Again', now_ms)).toBe('object')
+    expect(said(root)).toEqual(['Hello', 'Again'])
+    expect(disk_open(root).read('takes.state')).toEqual(takes)
+
+    fs.rmSync(path.join(root, 'asks.state'))
+    expect(disk_open(root).read('asks.state')).toEqual(asks)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

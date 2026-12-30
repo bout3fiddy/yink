@@ -297,12 +297,15 @@ class BoardFile {
   }
 
   private old_read(name: HeldName): Uint8Array | null {
+    let bytes: Uint8Array | null = null
     try {
-      return this.old.read(name)
+      bytes = this.old.read(name)
     } catch (cause) {
       if (!journal_damaged(cause) || !this.db || !this.held_whole(this.db, name)) throw cause
       return this.stored(this.db, name)
     }
+    if (bytes !== null || !this.db || !this.held_whole(this.db, name)) return bytes
+    return this.stored(this.db, name)
   }
 
   private old_header(name: HeldName): string | null {
@@ -724,7 +727,6 @@ class BoardFile {
       for (const name of board_file_held) {
         if (pending.has(name)) continue
         let bytes
-        let refused = false
         try {
           bytes = this.old.read(name)
         } catch (error) {
@@ -732,9 +734,8 @@ class BoardFile {
           if (name === 'events.state' && (!journal_damaged(error) ||
               this.state === 'empty' || !this.held_whole(db, name))) throw error
           bytes = null
-          refused = true
         }
-        if (refused || (bytes && !imported_whole(name, bytes))) {
+        if (bytes === null || !imported_whole(name, bytes)) {
           if (this.state !== 'empty' && this.held_whole(db, name)) continue
           bytes = null
           complete = false
