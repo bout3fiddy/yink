@@ -1262,3 +1262,158 @@ test('a saving recording stays in its chat through a chat with no agent', async 
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+function memory_storage() {
+  const values = new Map<string, string>()
+  return {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() { return values.size },
+  }
+}
+
+function voice_piece(session: string, sound: number): VoiceDraft {
+  const unknown = [1, 255, 255, 255, 255, 255, 255, 255]
+  const element = (name: number[], body: number[]) => [...name, 0x80 | body.length, ...body]
+  const bytes = Uint8Array.from([
+    ...element([0x1a, 0x45, 0xdf, 0xa3], [0x42, 0x82, 0x84, 119, 101, 98, 109]),
+    ...[0x18, 0x53, 0x80, 0x67, ...unknown],
+    ...element([0x15, 0x49, 0xa9, 0x66], element([0x2a, 0xd7, 0xb1], [0x0f, 0x42, 0x40])),
+    ...element([0x16, 0x54, 0xae, 0x6b], [0xae, 0x80]),
+    ...[0x1f, 0x43, 0xb6, 0x75, ...unknown],
+    ...element([0xe7], [0]),
+    ...element([0xa3], [0x81, 0, 0, 0x80, sound]),
+  ])
+  return { session, type: 'audio/webm', seconds: 1,
+    audio: btoa(String.fromCharCode(...bytes)) }
+}
+
+test('a held take and recording sent together follow a board split', async () => {
+  const { use_talk_draft } = await import('./talk_card')
+  const { TalkBoard } = await import('./talk_board')
+  const { TalkTake } = await import('./talk_take')
+  const { doc, saved } = browser_install(), store = memory_storage()
+  Object.assign(window, { localStorage: store, sessionStorage: store,
+    location: { protocol: 'https:', host: 'example', reload() {} } })
+  const before = globalThis.fetch, id = '0190f3a2-7c1e-7b0a-9d3e-000000000001'
+  globalThis.fetch = (async () => Response.json({ id, page: 'page:page', length_ms: 1000,
+    stopped: true, hearing: false, rev: 1, phrases: [{ n: 1, start_ms: 0, end_ms: 1000,
+      ids: [], drawn_ms: [], state: 'heard', text: 'hi' }] })) as unknown as typeof fetch
+  const session = 'cafebabecafebabe'
+  const first = 'm-1fd877e005778aba-1', other = 'm-1fd877e005778aba-2'
+  const gate = Promise.withResolvers<VoiceDraft>()
+  const held: Recording = { levels: [0.5], pauses: [], seconds: () => 1, dead: () => false,
+    waking: () => false, heard: () => true, after: undefined, pause() {}, resume() {},
+    finish: () => gate.promise, cancel() {} }
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  const take = new TalkTake(session)
+  take.held.set([{ id, length_ms: 1000, mode: 'sketch', board_ready: Promise.resolve(true),
+    said: [{ n: 1, start_ms: 0, end_ms: 1000, ids: [], drawn_ms: [] }] }])
+  const joined = [{ id: first, label: 'Moss' }, { id: other, label: 'Pip' }]
+  const led: string[] = []
+  let voice: Voice | null = null, talk: { send: () => void } | null = null
+  function Page({ at }: { at: string | undefined }) {
+    const props = {
+      composer: {
+        at, text: '', voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}),
+        send_led: async (lead: string | readonly string[], dest?: string | null) => {
+          led.push(`${dest ?? 'board'}:${String(lead)}`); return true
+        },
+      },
+      composer_props: { session, linked: true, online: true },
+      chat: { agents: [], items: [], messages: [], members: joined },
+      lane: at === undefined ? null : at === first ? 'Moss' : 'Pip',
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    talk = use_talk_draft(props as unknown as ChatProps)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  const show = (at: string | undefined) => act(async () => {
+    root.render(createElement(TalkBoard.Provider,
+      { value: { session, editor: null, take, chat_open: true } }, createElement(Page, { at })))
+    await Bun.sleep(0)
+  })
+  try {
+    await show(undefined)
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    expect(voice!.recording).toBe(true)
+    await act(async () => { voice!.kept_then(talk!.send); await Bun.sleep(0) })
+    await show(first)
+    await act(async () => {
+      gate.resolve({ session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3') })
+      await Bun.sleep(30)
+    })
+    expect(led).toEqual([`${first}:${id}`])
+    expect(take.held.get()).toEqual([])
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    for (const at of [undefined, first, other]) slot_release(slot_get(session, at))
+    globalThis.fetch = before
+    for (const [key, prior] of saved) {
+      if (prior === undefined) Reflect.deleteProperty(globalThis, key)
+      else Object.defineProperty(globalThis, key, prior)
+    }
+  }
+})
+
+test('an older recording stays first and a discarded one stays out', async () => {
+  const { doc, saved } = browser_install()
+  const store = memory_storage()
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  const session = 'dadabadadabadaba'
+  const first = 'm-1fd877e005778aba-1'
+  const other = 'm-1fd877e005778aba-2'
+  const gates = [0, 1, 2].map(() => Promise.withResolvers<VoiceDraft>())
+  const pieces = [voice_piece(session, 1), voice_piece(session, 3), voice_piece(session, 9)]
+  let calls = 0
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async (): Promise<Recording> => {
+      const gate = gates[calls]!.promise
+      calls += 1
+      return { levels: [0.5], pauses: [], seconds: () => 1, dead: () => false,
+        waking: () => false, heard: () => true, after: undefined, pause() {}, resume() {},
+        finish: () => gate, cancel() {} }
+    } } as unknown as ChatScope
+  let voice: Voice | null = null
+  function Page({ at }: { at: string | undefined }) {
+    const props = {
+      composer: { at, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}) },
+      composer_props: { session, linked: true, online: true },
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  const show = (at: string | undefined) => act(async () => {
+    root.render(createElement(Page, { at })); await Bun.sleep(0)
+  })
+  const turn = () => act(async () => { voice!.press(); await Bun.sleep(0) })
+  try {
+    await show(first)
+    await turn(); await turn()
+    await show(other)
+    await turn(); await turn()
+    expect(calls).toBe(2)
+    await show(first)
+    await turn(); await turn()
+    expect(calls).toBe(3)
+    await act(async () => { gates[2]!.resolve(pieces[2]!); await Bun.sleep(20) })
+    expect(slot_get(session, first).view.draft.voice).toBeUndefined()
+    await act(async () => { voice!.discard(); gates[0]!.resolve(pieces[0]!); await Bun.sleep(20) })
+    expect(slot_get(session, first).view.draft.voice?.audio).toBe(pieces[0]!.audio)
+    await act(async () => { gates[1]!.resolve(pieces[1]!); await Bun.sleep(10) })
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    for (const at of [first, other]) slot_release(slot_get(session, at))
+    for (const [key, prior] of saved) {
+      if (prior === undefined) Reflect.deleteProperty(globalThis, key)
+      else Object.defineProperty(globalThis, key, prior)
+    }
+  }
+})

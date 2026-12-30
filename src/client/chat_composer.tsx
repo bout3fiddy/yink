@@ -199,7 +199,7 @@ function enter_send(talk: TalkDrafted, voice: Voice, words_send: (() => void) | 
 function talk_send(talk: TalkDrafted, voice: Voice): void {
   if (talk.blocked) return
 
-  if (voice.capturing) return voice.kept_then(talk.send)
+  if (voice.capturing) return voice.kept_then((chat) => talk.send_in(chat))
 
   talk.send()
 }

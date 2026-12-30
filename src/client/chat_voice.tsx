@@ -122,11 +122,71 @@ function use_trouble(
   return { text, set: trouble_set, move }
 }
 
+type SaveTurn = { readonly session: string; readonly place: Place; done: boolean }
+type SaveQueue = { readonly turns: SaveTurn[]; changed: Promise<void>; changed_end: () => void }
+
+const save_queues = new WeakMap<Owner, SaveQueue>()
+
+function save_queue_begin(): SaveQueue {
+  let end = () => {}
+  const changed = new Promise<void>((resolve) => (end = resolve))
+  return { turns: [], changed, changed_end: end }
+}
+
+function save_queue_wake(queue: SaveQueue): void {
+  queue.changed_end()
+  let end = () => {}
+  queue.changed = new Promise<void>((resolve) => (end = resolve))
+  queue.changed_end = end
+}
+
+function save_turn_begin(owner: Owner, session: string, place: Place): SaveTurn {
+  let queue = save_queues.get(owner)
+  if (queue === undefined) {
+    queue = save_queue_begin()
+    save_queues.set(owner, queue)
+  }
+  const turn: SaveTurn = { session, place, done: false }
+  queue.turns.push(turn)
+  return turn
+}
+
+function save_turn_same(one: SaveTurn, two: SaveTurn): boolean {
+  return one.session === two.session && one.place.chat === two.place.chat
+}
+
+async function save_turn_wait(owner: Owner, turn: SaveTurn): Promise<void> {
+  for (;;) {
+    const queue = save_queues.get(owner)
+    if (queue === undefined) return
+    const before = queue.turns.slice(0, queue.turns.indexOf(turn))
+    const blocking = before.some((one) => !one.done && save_turn_same(one, turn))
+    if (!blocking) return
+    await queue.changed
+  }
+}
+
+function save_turn_end(owner: Owner, turn: SaveTurn): void {
+  turn.done = true
+  const queue = save_queues.get(owner)
+  if (queue === undefined) return
+  const at = queue.turns.indexOf(turn)
+  if (at >= 0) queue.turns.splice(at, 1)
+  save_queue_wake(queue)
+  if (queue.turns.length === 0) save_queues.delete(owner)
+}
+
+function save_moved(owner: Owner): void {
+  const queue = save_queues.get(owner)
+  if (queue !== undefined) save_queue_wake(queue)
+}
+
 function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<Saved> {
   const current = owner.get()
   assert(current.phase === 'recording' || current.phase === 'paused', 'something is recorded')
   const { held, session, chat, raw } = current
   const place: Place = { chat }
+  const turn = save_turn_begin(owner, session, place)
   const done = (added: boolean, said = '') => {
     const now = owner.get()
     if (now.phase === 'saving' && now.held === held) owner.set({ phase: 'idle' })
@@ -136,16 +196,24 @@ function recording_save(owner: Owner, trouble_set: TroubleSet): Promise<Saved> {
     return added
   }
   const kept: Promise<Saved> = held.finish().then(
-    (piece) => {
-      if (discarded.has(held)) return { kept: false, chat: place.chat }
-
-      const added = voice_keep(session, place.chat, piece, held)
-      return { kept: added ? done(true) : done(false, unjoined_text), chat: place.chat }
+    async (piece) => {
+      try {
+        if (discarded.has(held)) return { kept: false, chat: place.chat }
+        await save_turn_wait(owner, turn)
+        if (discarded.has(held)) return { kept: false, chat: place.chat }
+        const added = voice_keep(session, place.chat, piece, held)
+        return { kept: added ? done(true) : done(false, unjoined_text), chat: place.chat }
+      } finally {
+        save_turn_end(owner, turn)
+      }
     },
-    (error) => {
-      if (!(error instanceof VoiceError)) throw error
-
-      return { kept: done(false, error.message), chat: place.chat }
+    async (error) => {
+      try {
+        if (!(error instanceof VoiceError)) throw error
+        return { kept: done(false, error.message), chat: place.chat }
+      } finally {
+        save_turn_end(owner, turn)
+      }
     },
   )
   const saving: Capture = { phase: 'saving', raw, held, session, chat, place, kept }
@@ -444,7 +512,10 @@ function use_leaving(
     else if (current.phase !== 'idle' && current.session === session) {
       const bound = current.phase === 'saving' ? current.place.chat : current.chat
       if (bound === undefined) {
-        if (current.phase === 'saving') current.place.chat = at
+        if (current.phase === 'saving') {
+          current.place.chat = at
+          save_moved(owner)
+        }
         owner.set({ ...current, chat: at })
       }
     }
@@ -576,10 +647,8 @@ export function use_voice(props: ChatProps, scope: ChatScope | null) {
     recording: capture.phase === 'recording',
     ...recording_on(recorder),
 
-    kept_then: (send: () => void) => {
-      const asked = composer.at
-      recorder.finish((chat) => (chat === asked ? send() : recorder.send_in(chat)()))
-    },
+    kept_then: (send: (chat: string | undefined) => void) =>
+      recorder.finish((chat) => send(chat)),
     primed: primes && scope !== null ? scope.primed : {},
     blocked,
     unsendable: blocked || composer.busy || !!composer.pending,

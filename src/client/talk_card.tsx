@@ -252,6 +252,56 @@ function send_place(pressed: PressedPlace, session: string): string | null | und
   return null
 }
 
+type TalkSendInput = {
+  readonly take: TalkTake | null
+  readonly blocked: boolean
+  readonly props: ChatProps
+  readonly live: boolean
+  readonly here: string | null
+  readonly kept: ReadonlySet<string> | null
+  readonly composer: ChatProps['composer']
+  readonly chat: ChatProps['chat']
+  readonly lane: string | null
+  readonly latest: { readonly current: ChatProps }
+  readonly change: (next: Submission) => void
+}
+
+async function send_takes(input: TalkSendInput) {
+  const { take, blocked, props, live, here, kept, composer, chat, lane, latest, change } = input
+
+  if (take === null || blocked) return
+
+  const pressed = place_pressed(props)
+  if (live) take.stop()
+  const takes = take.held_here(here, kept)
+
+  if (takes.length === 0) return
+
+  const ids = takes.map((held) => held.id)
+  const text = lane_addressed(takes_text(ids, composer.text), chat.agents, lane)
+  assert(takes_named(text).join() === ids.join(), 'the message names the takes it sends')
+  change({ phase: 'checking' })
+  const lost = await takes_lost(take.session, takes).catch((error: unknown) => {
+    change({ phase: 'held' })
+    throw error
+  })
+  if (lost.length > 0) {
+    const which = takes.length === 1 ? 'This take' : `Take ${lost.join(' and ')}`
+    const message =
+      `Not sent: ${which} could not be read from the computer. Discard it, or retry.`
+    return change({ phase: 'refused', message })
+  }
+
+  change({ phase: 'sending' })
+  try {
+    const now = latest.current
+    const at = send_place(pressed, take.session)
+    if (await now.composer.send_led(ids, at)) take.sent(ids)
+  } finally {
+    change({ phase: 'held' })
+  }
+}
+
 export function use_talk_draft(props: ChatProps) {
   const { composer, composer_props, chat, lane } = props
   const take = useContext(TalkBoard)?.take ?? null
@@ -285,42 +335,19 @@ export function use_talk_draft(props: ChatProps) {
     !!composer.pending ||
     offer.phase === 'checking' ||
     offer.phase === 'sending'
-  const send = async () => {
-    if (take === null || blocked) return
-
-    const pressed = place_pressed(props)
-    if (live) take.stop()
-    const takes = take.held_here(here, kept)
-
-    if (takes.length === 0) return
-
-    const ids = takes.map((held) => held.id)
-    const text = lane_addressed(takes_text(ids, composer.text), chat.agents, lane)
-    assert(takes_named(text).join() === ids.join(), 'the message names the takes it sends')
-    change({ phase: 'checking' })
-    const lost = await takes_lost(take.session, takes).catch((error: unknown) => {
-      change({ phase: 'held' })
-      throw error
-    })
-    if (lost.length > 0) {
-      const which = takes.length === 1 ? 'This take' : `Take ${lost.join(' and ')}`
-      const message =
-        `Not sent: ${which} could not be read from the computer. Discard it, or retry.`
-      return change({ phase: 'refused', message })
-    }
-
-    change({ phase: 'sending' })
-    try {
-      const now = latest.current
-      const at = send_place(pressed, take.session)
-      if (await now.composer.send_led(ids, at)) take.sent(ids)
-    } finally {
-      change({ phase: 'held' })
-    }
-  }
+  const send_now = useRef<() => void>(() => undefined)
+  const sends = useRef(new Map<string | undefined, () => void>())
+  const here_send = () => void send_takes({
+    take, blocked, props, live, here, kept, composer, chat, lane, latest, change,
+  })
+  send_now.current = here_send
+  sends.current.delete(composer.at)
+  sends.current.set(composer.at, here_send)
+  if (sends.current.size > 64) sends.current.delete(sends.current.keys().next().value)
+  const send_in = (chat: string | undefined) => (sends.current.get(chat) ?? send_now.current)()
   const held = takes.length === 0 ? null : takes
   const caption = held !== null || live ? refusal || null : null
-  return { take, held, live, blocked, send: () => void send(), caption }
+  return { take, held, live, blocked, send: () => send_now.current(), send_in, caption }
 }
 
 type HeldProps = { take: TalkTake; held: TalkHeld; place: TakePlace; unfold?: () => void }
