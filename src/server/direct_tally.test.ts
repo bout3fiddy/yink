@@ -225,3 +225,53 @@ test('reading and keeping the tally sweeps dead working copies, not live ones', 
   expect(fs.existsSync(live)).toBe(true)
   expect(tally_read(at).opened).toBe(3)
 })
+
+test('a deleted board folder and its notes stay gone after a power cut', async () => {
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const { folder_remove } = await import('../cli/board_context')
+  const now_ms = 1_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller = {
+    uid,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const calls = [
+    'readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+    'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync', 'lstatSync',
+    'unlinkSync', 'readdirSync', 'chmodSync', 'realpathSync', 'rmdirSync',
+  ]
+  const held = new Map<string, unknown>()
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+  const home = '/home/person/tldraw-sync'
+  const session = 'acc4ecca1f00000c'
+  const folder = `${home}/boards/Mechanics (${session})`
+  try {
+    files.make_folder(`${home}/boards`, 0o700, uid)
+    files.make_folder(folder, 0o700, uid)
+    files.make_file(`${folder}/AGENTS.md`, '# Mechanics\n\nAbout: \n', 0o600, uid)
+    files.make_file(`${folder}/brief.md`, 'The board now.\n', 0o600, uid)
+    expect(folder_remove(home, session)).toBe(true)
+    files.power_cut(() => 0)
+    expect(fs.existsSync(folder)).toBe(false)
+    expect(fs.existsSync(`${folder}/AGENTS.md`)).toBe(false)
+    expect(fs.existsSync(`${folder}/brief.md`)).toBe(false)
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+})

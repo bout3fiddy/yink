@@ -16,6 +16,7 @@ import { area_text, regions_of, type Box, type MapItem, type Region } from './bo
 import {
   board_write,
   folder_check,
+  folder_forced,
   file_forced,
   file_text_read,
   folder_use,
@@ -195,6 +196,7 @@ function pointer_remove(home: string, session: string): void {
   try {
     folder_use([pointer_folder(home)], (held) => {
       fs.rmSync(path.join(held, pointer_key(session)), { force: true })
+      folder_forced(held)
     })
   } catch {}
 }
@@ -361,6 +363,7 @@ export function folder_remove(home: string, session: string): boolean {
       const target = path.join(held, name)
       if (!fs.lstatSync(target).isDirectory()) return false
       fs.rmSync(target, { recursive: true, force: true })
+      folder_forced(held)
       return true
     })
   } catch {
