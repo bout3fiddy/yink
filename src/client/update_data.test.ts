@@ -230,3 +230,64 @@ test('a failed first update check is asked again and recovers on Settings', asyn
     env.restore()
   }
 })
+
+test('an open update view keeps the board answer past the poll bound', async () => {
+  const env = browser_install()
+  const timers = new Map<number, { run: () => void; every: boolean }>()
+  let next = 1
+  let reloads = 0
+  const win = globalThis.window as unknown as {
+    setInterval: (run: () => void) => number
+    clearInterval: (id: number) => void
+    setTimeout: (run: () => void) => number
+    clearTimeout: (id: number) => void
+    location: { reload: () => void }
+  }
+  win.setInterval = (run) => { const id = next++; timers.set(id, { run, every: true }); return id }
+  win.clearInterval = (id) => void timers.delete(id)
+  win.setTimeout = (run) => { const id = next++; timers.set(id, { run, every: false }); return id }
+  win.clearTimeout = (id) => void timers.delete(id)
+  win.location = { reload: () => void (reloads += 1) }
+  const tick = () => {
+    for (const [id, timer] of [...timers]) {
+      if (!timer.every) timers.delete(id)
+      timer.run()
+    }
+  }
+  const flush = () => act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
+  })
+  let version = '1'
+  let state: 'updating' | 'done' = 'updating'
+  const before = globalThis.fetch
+  globalThis.fetch = Object.assign(
+    async () => Response.json({ version, latest: '2', refused: null, state }),
+    { preconnect: before.preconnect },
+  ) as typeof fetch
+  const seen: { api: Api | null } = { api: null }
+  function Harness() {
+    seen.api = use_update()
+    return null
+  }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    await flush()
+    expect(seen.api!.update?.state).toBe('updating')
+    for (let turn = 0; turn < 310; turn += 1) {
+      tick()
+      await flush()
+    }
+    expect(seen.api!.update?.state).toBe('updating')
+    version = '2'
+    state = 'done'
+    tick()
+    await flush()
+    expect(reloads).toBe(1)
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    env.restore()
+  }
+})

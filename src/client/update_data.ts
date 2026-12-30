@@ -22,6 +22,7 @@ const updating_ask_ms = 2_000
 
 const updating_ms_max = 10 * 60_000
 const updating_asks_max = updating_ms_max / updating_ask_ms
+const updating_misses_max = 100
 
 const states: readonly UpdateState[] = ['idle', 'updating', 'done', 'failed']
 
@@ -165,8 +166,14 @@ export function use_update() {
           reload_when_free()
           return
         }
+        if (read !== null) {
+          polls = 0
+          phase = 'waiting'
+          update_set(read)
+          return
+        }
         polls += 1
-        if (polls >= updating_asks_max) {
+        if (polls >= updating_misses_max) {
           phase = 'reloading'
           window.clearInterval(timer)
           update_set((now) =>
@@ -175,7 +182,6 @@ export function use_update() {
           return
         }
         phase = 'waiting'
-        if (read) update_set(read)
       })
     }, updating_ask_ms)
     return () => window.clearInterval(timer)
