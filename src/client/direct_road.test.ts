@@ -678,3 +678,64 @@ test('a request waiting on a retry goes down a line looked for at once', async (
   expect(state.meetings).toBe(3)
   expect(Buffer.concat(lines[1]!.seen[0]!.body).toString()).toBe('board words')
 })
+
+function hold_fixture() {
+  const lines: ReturnType<typeof line_fixture>[] = []
+  const waits: { ms: number; end: () => void }[] = []
+  const handshake: string[] = []
+  const box = { pending: null as ((met: Met) => void) | null, hold: false, now: 100_000 }
+  const road = new DirectRoad({
+    origin,
+    fetch: async (input) => { handshake.push(String(input)); return new Response('handshake') },
+    meet: async (ended) => {
+      if (box.hold) return new Promise<Met>((done) => { box.pending = done })
+      const made = line_fixture()
+      lines.push(made)
+      const cut = made.cut; made.cut = () => { cut(); ended() }
+      return { line: made.line, close: made.cut, took_ms: 1 }
+    },
+    wait: (ms) => new Promise<void>((end) => waits.push({ ms, end })),
+    now_ms: () => box.now,
+  })
+  return { road, lines, waits, handshake, box }
+}
+
+test('board writes during replacement meetings stay off the handshake server', async () => {
+  const { road, lines, waits, handshake, box } = hold_fixture()
+  expect(await text(road.fetch('/api/first'))).toBe('/api/first')
+  box.now += 1000
+  box.hold = true
+  lines[0]!.cut()
+  await tick()
+  const short = text(road.fetch('/api/short-line', { method: 'POST', body: 'board words' }))
+  await tick()
+  waits.at(-1)!.end()
+  await tick()
+  box.pending!({ unmet: 'now' })
+  await tick()
+  expect(handshake).toEqual([])
+  box.hold = false
+  waits.at(-1)!.end()
+  await tick()
+  expect(await short).toBe('/api/short-line')
+  expect(Buffer.concat(lines[1]!.seen[0]!.body).toString()).toBe('board words')
+  box.now += 60_000
+  box.hold = true
+  lines[1]!.cut()
+  await tick()
+  const asked = text(road.fetch('/api/whiteboard', { method: 'POST', body: 'board words' }))
+  await tick()
+  const upload = road_send('/api/video', {}, new Blob(['video']), () => undefined, road)
+  await tick()
+  box.pending!({ unmet: 'off' })
+  await tick()
+  expect(handshake).toEqual([])
+  expect(road.now).toEqual({ at: 'unmet' })
+  box.hold = false
+  waits.at(-1)!.end()
+  await tick()
+  expect(await asked).toBe('/api/whiteboard')
+  expect((await upload.done).status).toBe(200)
+  const seen = lines[2]!.seen.map((one) => one.path).sort()
+  expect(seen).toEqual(['/api/video', '/api/whiteboard'])
+})

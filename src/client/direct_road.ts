@@ -40,6 +40,7 @@ export class DirectRoad {
   private failures = 0
   private opened_ms = 0
   private returning = false
+  private had_line = false
   private again: Promise<void> | null = null
   private again_end: (() => void) | null = null
   private readonly turned = new Set<() => void>()
@@ -63,31 +64,37 @@ export class DirectRoad {
     this.deps.noted?.(state)
   }
 
-  ready(): Promise<Route> {
+  ready(hold = true): Promise<Route> {
     if (this.open) return Promise.resolve(this.line!)
     if (this.state.at === 'blocked' && (this.meeting || this.again)) {
       return Promise.resolve('blocked')
     }
-    if (this.meeting !== null) return this.meeting
+    if (this.meeting !== null) {
+      const meeting = this.meeting
+      if (!this.had_line || !hold) return meeting
+      return meeting.then((route) => (route === 'handshake' ? this.ready() : route))
+    }
     if (this.state.at === 'off') return Promise.resolve('handshake')
     if (this.again !== null) {
-      const waiting = this.state.at === 'idle' || (this.state.at === 'unmet' && this.returning)
+      const waiting = this.state.at === 'idle' ||
+        (this.state.at === 'unmet' && this.had_line && hold)
       if (!waiting) return Promise.resolve('handshake')
-      return this.again.then(() => this.ready())
+      return this.again.then(() => this.ready(hold))
     }
 
     const meeting = this.met().finally(() => {
       if (this.meeting === meeting) this.meeting = null
     })
     this.meeting = meeting
-    return meeting
+    if (!this.had_line || !hold) return meeting
+    return meeting.then((route) => (route === 'handshake' ? this.ready() : route))
   }
 
   private async met(): Promise<Route> {
     if (this.state.at !== 'blocked') this.note({ at: 'meeting' })
     const met = await this.tried()
 
-    if ('unmet' in met && met.unmet === 'off') {
+    if ('unmet' in met && met.unmet === 'off' && !this.had_line) {
       this.note({ at: 'off' })
       return 'handshake'
     }
@@ -102,6 +109,7 @@ export class DirectRoad {
     this.line = met.line
     this.close = met.close
     this.opened_ms = this.deps.now_ms()
+    this.had_line = true
     if (this.returning) this.failures = 0
     this.returning = false
     this.note({ at: 'open' })
@@ -147,7 +155,7 @@ export class DirectRoad {
     const lasted = this.deps.now_ms() - this.opened_ms >= lasted_ms_min
     this.failures = lasted ? 0 : this.failures + 1
     this.returning ||= lasted
-    if (lasted) void this.ready()
+    if (lasted) void this.ready(false)
     else this.retry()
   }
 
@@ -167,7 +175,7 @@ export class DirectRoad {
       end()
       const { at } = this.state
       const tried = at === 'blocked' || at === 'idle' || (at === 'unmet' && this.returning)
-      if (!this.open && this.wanted && tried) void this.ready()
+      if (!this.open && this.wanted && tried) void this.ready(false)
     })
   }
 
@@ -190,7 +198,7 @@ export class DirectRoad {
       if (network || age_ms >= meeting_stale_ms || age_ms < 0) trying.anew()
       return
     }
-    void this.ready()
+    void this.ready(false)
   }
 
   rest(): void {
@@ -236,7 +244,7 @@ export class DirectRoad {
     } catch (error) {
       const reads = request.method === 'GET' || request.method === 'HEAD'
       if (!reads || request.signal.aborted || !line.ended) throw error
-      const anew = await given_up(this.ready(), request.signal)
+      const anew = await given_up(this.ready(false), request.signal)
       if (typeof anew === 'string') throw error
       return anew.fetch(request)
     }
