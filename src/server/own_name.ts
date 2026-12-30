@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import {
   file_forced,
   folder_forced,
@@ -59,39 +59,38 @@ export function private_read(file: string, label: string, bytes_max: number): Fi
 
       try {
         const stat = fs.fstatSync(fd)
+        const plain = stat.isFile() && stat.nlink === 1
+        const owned = stat.uid === process.getuid?.()
+        const mode_private = (stat.mode & 0o077) === 0
+        const size_ok = stat.size <= bytes_max
 
-        if (!stat.isFile() || stat.nlink !== 1) {
-          result = refused(`${label} is not a plain file`)
-          return
+        if (!plain) result = refused(`${label} is not a plain file`)
+        else if (!owned) result = refused(`${label} is not this user's`)
+        else if (!mode_private) result = refused(`${label} is readable by others`)
+        else if (!size_ok) result = refused(`${label} is too large`)
+        else {
+          const bytes = Buffer.alloc(stat.size)
+          const count = fs.readSync(fd, bytes, 0, bytes.length, 0)
+          result = count === bytes.length
+            ? { kind: 'read', text: bytes.toString('utf8') }
+            : refused(`${label} was cut short`)
         }
-        if (stat.uid !== process.getuid?.()) {
-          result = refused(`${label} is not this user's`)
-          return
-        }
-        if ((stat.mode & 0o077) !== 0) {
-          result = refused(`${label} is readable by others`)
-          return
-        }
-        if (stat.size > bytes_max) {
-          result = refused(`${label} is too large`)
-          return
-        }
-
-        const bytes = Buffer.alloc(stat.size)
-        const count = fs.readSync(fd, bytes, 0, bytes.length, 0)
-
-        if (count !== bytes.length) {
-          result = refused(`${label} was cut short`)
-          return
-        }
-
-        result = { kind: 'read', text: bytes.toString('utf8') }
-      } finally {
+      } catch {
+        result = refused(`${label} cannot be read`)
+      }
+      try {
         fs.closeSync(fd)
+      } catch {
+        result = refused(`${label} cannot be closed`)
       }
     })
-  } catch {
-    return { kind: 'missing' }
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    if (result.kind === 'missing') {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === undefined || code === 'ENOENT' || code === 'ENOTDIR') return { kind: 'missing' }
+    }
+    return refused(`${label} cannot be read`)
   }
   return result
 }

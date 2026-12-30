@@ -179,3 +179,79 @@ test('a linked data folder keeps identity files from being read or written outsi
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a transient identity read failure is refused instead of reported missing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-read-error-'))
+  const original = { name: 'k3f9q2mz7x4c.tldraw-sync.com', secret: 'a'.repeat(64) }
+  const file = path.join(dir, https_name_file)
+  fs.writeFileSync(file, `${JSON.stringify(original)}\n`, { mode: 0o600 })
+  const real = fs.readSync
+  let fail = true
+  fs.readSync = ((...args: Parameters<typeof real>) => {
+    if (fail) {
+      fail = false
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return real(...args)
+  }) as typeof fs.readSync
+  try {
+    expect(identity_read(dir)).toEqual({ refused: `${https_name_file} cannot be read` })
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${JSON.stringify(original)}\n`)
+    const current = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+    identity_write(dir, current)
+    fail = true
+    expect(identity_read(dir)).toEqual({ refused: `${https_name_file} cannot be read` })
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${JSON.stringify(current)}\n`)
+  } finally {
+    fs.readSync = real
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('transient folder failures refuse a kept identity', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-folder-'))
+  const original = { name: 'k3f9q2mz7x4c.tldraw-sync.com', secret: 'a'.repeat(64) }
+  const kept = `${JSON.stringify(original)}\n`
+  const file = path.join(dir, https_name_file)
+  fs.writeFileSync(file, kept, { mode: 0o600 })
+  const real = { open: fs.openSync, fstat: fs.fstatSync, close: fs.closeSync }
+  const error = () => Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+  try {
+    let once = true
+    fs.openSync = ((...args: Parameters<typeof real.open>) => {
+      if (!once || args[0] !== dir) return real.open(...args)
+      once = false
+      throw error()
+    }) as typeof fs.openSync
+    expect(identity_read(dir)).toEqual({ refused: `${https_name_file} cannot be read` })
+    fs.openSync = real.open
+
+    once = true
+    fs.fstatSync = ((...args: Parameters<typeof real.fstat>) => {
+      if (!once) return real.fstat(...args)
+      once = false
+      throw error()
+    }) as typeof fs.fstatSync
+    expect(identity_read(dir)).toEqual({ refused: `${https_name_file} cannot be read` })
+    fs.fstatSync = real.fstat
+
+    let dir_fd = -1
+    once = true
+    fs.openSync = ((...args: Parameters<typeof real.open>) => {
+      const fd = real.open(...args)
+      if (dir_fd === -1) dir_fd = fd
+      return fd
+    }) as typeof fs.openSync
+    fs.closeSync = ((...args: Parameters<typeof real.close>) => {
+      if (!once || args[0] !== dir_fd) return real.close(...args)
+      once = false
+      real.close(...args)
+      throw error()
+    }) as typeof fs.closeSync
+    expect(identity_read(dir)).toEqual({ refused: `${https_name_file} cannot be read` })
+    expect(fs.readFileSync(file, 'utf8')).toBe(kept)
+  } finally {
+    Object.assign(fs, { openSync: real.open, fstatSync: real.fstat, closeSync: real.close })
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
