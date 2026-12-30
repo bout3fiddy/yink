@@ -67,6 +67,12 @@ type AckTell = (state: string, fields?: Fields) => Promise<ApiAnswer>
 const ack_unavailable = (answer: ApiAnswer): boolean =>
   answer.kind === 'answer' && answer.status === 503
 
+const ack_confirmed = (answer: ApiAnswer): boolean =>
+  answer.kind === 'answer' && answer.status >= 200 && answer.status < 300
+
+const ack_retryable = (answer: ApiAnswer): boolean =>
+  answer.kind === 'unreachable' || ack_unavailable(answer)
+
 const ack_teller = (
   port: number,
   route: string,
@@ -99,6 +105,21 @@ async function ack_request(
     return { kind: 'unreachable', sent: true }
   }
   return answer
+}
+
+async function ack_recover(
+  tell: AckTell,
+  received: ApiAnswer,
+  working: ApiAnswer,
+): Promise<ApiAnswer | null> {
+  if (ack_confirmed(received) || ack_confirmed(working)) return null
+  if (!ack_retryable(received) && !ack_retryable(working)) return null
+
+  const received_again = await tell('received')
+  const working_again = await tell('working')
+  if (ack_confirmed(received_again) || ack_confirmed(working_again)) return null
+  if (ack_retryable(received_again)) return received_again
+  return ack_retryable(working_again) ? working_again : null
 }
 
 export const ack_delivery = (
@@ -166,8 +187,8 @@ export async function answer_stream(
   const query = `protocol=${whiteboard_protocol}&${board_query(binding.session)}`
   const route = `${whiteboard_path}ack?${query}`
   const tell = ack_teller(port, route, event, binding_headers(binding))
-  await tell('received')
-  await tell('working')
+  const received = await tell('received')
+  const working = await tell('working')
   let text = ''
   let shown = ''
   let failed: ApiAnswer | null = null
@@ -210,5 +231,10 @@ export async function answer_stream(
     })
   }
 
-  return answer_finish(port, route, binding, event, message, refusal)
+  const blocked = await ack_recover(tell, received, working)
+  const outcome = await answer_finish(port, route, binding, event, message, refusal)
+  if (blocked !== null && outcome.kind === 'failure' && outcome.code === 'invalid_transition') {
+    return refusal(blocked)
+  }
+  return outcome
 }

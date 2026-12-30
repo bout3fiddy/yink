@@ -726,8 +726,9 @@ function words_untellable(
 }
 
 function streamed(port: number, binding: Binding, options: Options): Promise<Outcome> | Outcome {
-  const lone = options.event && !options.state && !options.message && !options.draft &&
-    !options.heard && !options.said && !options.at
+  const lone = options.event !== undefined && options.event !== '' &&
+    options.state === undefined && options.message === undefined && options.draft === undefined &&
+    options.heard === undefined && options.said === undefined && options.at === undefined
   const lost = (answer: ApiAnswer) => acknowledged(answer, options, binding)
   return lone
     ? answer_stream(port, binding, options.event!, lost)

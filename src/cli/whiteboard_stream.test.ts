@@ -330,3 +330,62 @@ test('a refused received mark does not discard a working request answer', async 
     server.stop(true)
   }
 })
+
+import { StorageError } from '../server/storage'
+
+test('a streamed answer is saved once storage recovers during its received step', async () => {
+  const disk = new SimulatedDisk()
+  const events = BoardEvents.open(disk)
+  const queued = events.queue('sketch_notify', 'a'.repeat(16), 1, '1'.repeat(36), {
+    request_id: '00000000-0000-7000-8000-000000000001', text: 'Answer this.',
+  })
+  if (typeof queued === 'string') throw new Error(queued)
+  events.poll()
+  const write = disk.journal_write.bind(disk)
+  let faults = 3
+  disk.journal_write = (state, bytes, approval) => {
+    if (faults > 0) {
+      faults -= 1
+      throw new StorageError('Could not write the board journal.')
+    }
+    return write(state, bytes, approval)
+  }
+  let clock = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as { state: EventState; message?: string; draft?: string }
+      try {
+        const result = events.ack(
+          queued.id,
+          body.state,
+          body.message,
+          { revision: 0, now_ms: (clock += 1) },
+          undefined,
+          body.draft,
+        )
+        if (result === 'missing') return Response.json({ code: 'unknown_event' }, { status: 404 })
+        if (result === 'transition') {
+          return Response.json({ code: 'invalid_transition' }, { status: 409 })
+        }
+        return Response.json({ session: binding.session, event: result.id, state: result.state })
+      } catch (error) {
+        if (error instanceof StorageError) {
+          return Response.json({ code: 'storage_failure', message: error.message }, { status: 503 })
+        }
+        throw error
+      }
+    },
+  })
+  try {
+    const input = (async function* () { yield 'The complete answer.' })()
+    const outcome = await answer_stream(server.port!, binding, queued.id, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(events.chat().events.find((one) => one.id === queued.id)).toMatchObject({
+      state: 'updated', message: 'The complete answer.',
+    })
+  } finally {
+    server.stop(true)
+  }
+})

@@ -25,6 +25,8 @@ import {
 } from './commands'
 import { failure, success, type Outcome } from './output'
 
+const command_project_list = 'yink project-list --json'
+
 const agent_namer_headers = (): Record<string, string> =>
   process.env.YINK_BOARD !== undefined || process.env.TLDRAW_SYNC_BOARD !== undefined
     ? { 'x-board-namer': 'agent' }
@@ -196,6 +198,10 @@ function answer_failure(answer: Extract<ApiAnswer, { kind: 'answer' }>): Outcome
       action: 'fix_usage',
       command: 'yink session-create --help',
     })
+  }
+
+  if (code === 'malformed_project' || code === 'unknown_project') {
+    return failure(code, message, { action: 'retry', command: command_project_list })
   }
 
   return failure(code, message, { action: 'retry', command: command_session_list })

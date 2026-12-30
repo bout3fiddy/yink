@@ -138,3 +138,40 @@ test('session-list names a live stuck board process instead of not running', asy
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed board creation with a bad project points to a project step', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'session-project-cli-')))
+  fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html><html><body></body></html>')
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const server = await server_start({
+    registry,
+    port: 0,
+    hostname: '127.0.0.1',
+    static_files: static_files_load(root),
+    pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    fs.writeFileSync(path.join(root, 'server.json'), JSON.stringify({
+      pid: process.pid, port: server.port,
+    }))
+    process.env.BOARD_DATA_DIR = root
+    for (const project of ['not-a-project', '0000000000000000']) {
+      const outcome = await session_create({ project, name: null } as Options)
+      expect(outcome.kind).toBe('failure')
+      if (outcome.kind !== 'failure') continue
+      expect(outcome.next_action).toMatchObject({
+        action: 'retry', command: 'yink project-list --json',
+      })
+    }
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.stop(true)
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -598,3 +598,41 @@ test('whiteboard-ack --stream refuses heard, said and at instead of dropping the
     await board.close()
   }
 })
+
+test('whiteboard-ack --stream refuses empty acknowledgement flags', async () => {
+  const base = temp_dir('stream-empty-extra-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  const board = await mock_board()
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({
+      pid: process.pid, port: board.port,
+    }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    for (const flag of ['heard', 'said', 'at', 'message', 'draft', 'state']) {
+      const child = Bun.spawn([
+        process.execPath,
+        path.join(import.meta.dir, 'main.ts'),
+        'whiteboard-ack', '--binding', binding, '--event', event_id, '--stream',
+        `--${flag}`, '', '--json',
+      ], {
+        env: { ...process.env, BOARD_DATA_DIR: data },
+        stdin: new TextEncoder().encode('The complete answer.'),
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const out = await new Response(child.stdout).text()
+      await child.exited
+      const printed = JSON.parse(out.trim().split('\n').at(-1)!) as Record<string, unknown>
+      expect(printed).toMatchObject({ status: 'failure', code: 'usage_error' })
+    }
+    expect(board.requests).toEqual([])
+  } finally {
+    await board.close()
+  }
+})
