@@ -552,6 +552,18 @@ const command_check = String.raw`
       fail "Missing part of its command."
   done`
 
+const tools_check = String.raw`
+  if [ -e "$1/tools" ] || [ -L "$1/tools" ]; then
+    [ -d "$1/tools" ] && [ ! -L "$1/tools" ] ||
+      fail "The download is missing its speech script."
+    command_bad=$(find "$1/tools" \( ! -type d ! -type f \) -print 2>/dev/null) ||
+      fail "The download is missing its speech script."
+    [ -z "$command_bad" ] || fail "The download is missing its speech script."
+    command_bad=$(find "$1/tools" -type f -links +1 -print 2>/dev/null) ||
+      fail "The download is missing its speech script."
+    [ -z "$command_bad" ] || fail "The download is missing its speech script."
+  fi`
+
 const installer_log_ready = `log_ready() {
   log=$1
   case "$log" in /*) ;; *) fail "The board's log is in a definite place." ;; esac
@@ -687,6 +699,26 @@ function installer_staging_patch(script: string): string {
   return patched
 }
 
+function installer_checks_missing(script: string): boolean {
+  if (!script.includes('package_check() {')) return false
+  return (
+    !script.includes('Missing part of its page.') ||
+    !script.includes('Missing part of its command.') ||
+    !script.includes('The download is missing its speech script.')
+  )
+}
+
+function installer_checks_patch(durable: string): string {
+  const anchor = '    fail "The download is missing its page."'
+  let added = ''
+  if (!durable.includes('Missing part of its page.')) added += `\n${page_check}`
+  if (!durable.includes('Missing part of its command.')) added += `\n${command_check}`
+  if (!durable.includes('The download is missing its speech script.')) {
+    added += `\n${tools_check}`
+  }
+  return durable.replace(anchor, (matched) => `${matched}${added}`)
+}
+
 export function install_script_durable(script: string): string {
   if (!script.includes('settings_write() {')) return script
   const synced = script.includes('settings_sync_js=')
@@ -696,10 +728,7 @@ export function install_script_durable(script: string): string {
   const restore_done = script.includes('settings_sync "$settings_file.restore"')
   const move_patch = moves.length === 1 && !move_done
   const restore_patch = restores.length === 1 && !restore_done
-  const page_patch =
-    script.includes('package_check() {') && !script.includes('Missing part of its page.')
-  const command_patch =
-    script.includes('package_check() {') && !script.includes('Missing part of its command.')
+  const check_patch = installer_checks_missing(script)
   const partial_patch =
     (script.includes('partial="$settings_file.$$.partial"') &&
       !script.includes('rm -f "$partial"')) ||
@@ -714,8 +743,7 @@ export function install_script_durable(script: string): string {
   if (
     !move_patch &&
     !restore_patch &&
-    !page_patch &&
-    !command_patch &&
+    !check_patch &&
     !partial_patch &&
     !log_patch &&
     !staging_patch
@@ -743,14 +771,7 @@ ${indent}mv -f "$settings_file.restore" "$settings_file"
 ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
     durable = durable.replace(installer_settings_restore, restore)
   }
-  if (page_patch) {
-    const anchor = '    fail "The download is missing its page."'
-    durable = durable.replace(anchor, (matched) => `${matched}\n${page_check}`)
-  }
-  if (command_patch) {
-    const anchor = '    fail "The download is missing its page."'
-    durable = durable.replace(anchor, (matched) => `${matched}\n${command_check}`)
-  }
+  if (check_patch) durable = installer_checks_patch(durable)
   if (partial_patch) durable = installer_partial_patch(durable)
   if (log_patch) durable = installer_log_patch(durable)
   if (staging_patch) durable = installer_staging_patch(durable)

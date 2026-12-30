@@ -455,3 +455,62 @@ test('a config file is not written into a folder other users can write', async (
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a package whose speech script is a link outside it', async () => {
+  const { install_script_durable } = await import('./context_files')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-tools-link-')))
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const check = (name: string, setup: (pkg: string, outside: string) => void) => {
+    const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+    const pkg = path.join(root, name)
+    const tmp = path.join(root, `${name}-tmp`)
+    const outside = path.join(root, `${name}-outside.py`)
+    fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+    fs.mkdirSync(tmp, { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"yink","version":"9.9.9"}\n')
+    fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), 'export {}\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+    fs.writeFileSync(outside, 'print("outside")\n')
+    setup(pkg, outside)
+    const commands = [
+      'tty=no',
+      `tmp=${JSON.stringify(tmp)}`,
+      `pkg=${JSON.stringify(pkg)}`,
+      'data=',
+      `package_check "$pkg"`,
+    ].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(
+      check('plain', (pkg) => {
+        fs.mkdirSync(path.join(pkg, 'tools'))
+        fs.writeFileSync(path.join(pkg, 'tools', 'hear.py'), 'print("ok")\n')
+      }),
+    ).toBe(0)
+    expect(
+      check('lib-link', (pkg, outside) => {
+        fs.mkdirSync(path.join(pkg, 'tools'))
+        fs.writeFileSync(path.join(pkg, 'tools', 'hear.py'), 'print("ok")\n')
+        fs.symlinkSync(outside, path.join(pkg, 'lib', 'extra.mjs'))
+      }),
+    ).toBe(1)
+    expect(
+      check('tools-link', (pkg, outside) => {
+        fs.mkdirSync(path.join(pkg, 'tools'))
+        fs.symlinkSync(outside, path.join(pkg, 'tools', 'hear.py'))
+      }),
+    ).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
