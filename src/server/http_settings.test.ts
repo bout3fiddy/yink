@@ -685,3 +685,83 @@ test('a board prompt write with a non-text base is refused and changes nothing',
   expect((await post(address, { text: 'Second words.', base: 'Original words.' })).status).toBe(200)
   expect(fs.readFileSync(file, 'utf8')).toBe('Second words.')
 })
+
+test('a later choice to hear here wins over a key check still in flight', async () => {
+  fs.writeFileSync(voice_config_path(), 'hear = "here"\n', { mode: 0o600 })
+  const started = Promise.withResolvers<void>()
+  const checked = Promise.withResolvers<boolean>()
+  settings_serve(home, async () => {
+    started.resolve()
+    return checked.promise
+  })
+  const keeping_groq = post('/api/settings/voice', { hear: 'groq', key: key_good })
+  await started.promise
+  expect((await post('/api/settings/voice', { hear: 'here' })).status).toBe(200)
+  checked.resolve(true)
+  const late = await keeping_groq
+  expect(late.status).toBe(409)
+  expect(JSON.parse(await late.text()).code).toBe('voice_changed')
+  expect(fs.readFileSync(voice_config_path(), 'utf8')).toContain('hear = "here"')
+  expect(fs.readFileSync(voice_config_path(), 'utf8')).not.toContain(key_good)
+})
+test('a later key choice wins when its check finishes after an earlier one', async () => {
+  const groq = Promise.withResolvers<boolean>()
+  const openai = Promise.withResolvers<boolean>()
+  const both = Promise.withResolvers<void>()
+  let started = 0
+  settings_serve(home, async (hear) => {
+    if (++started === 2) both.resolve()
+    return hear === 'groq' ? groq.promise : openai.promise
+  })
+  const keeping_groq = post('/api/settings/voice', { hear: 'groq', key: key_good })
+  const keeping_openai = post('/api/settings/voice', { hear: 'openai', key: key_unasked })
+  await both.promise
+  groq.resolve(true)
+  expect((await keeping_groq).status).toBe(200)
+  openai.resolve(true)
+  expect((await keeping_openai).status).toBe(200)
+  expect(fs.readFileSync(voice_config_path(), 'utf8')).toContain('hear = "openai"')
+  expect(fs.readFileSync(voice_config_path(), 'utf8')).not.toContain(key_good)
+})
+test('an outside same-text touch is harmless while an outside rewrite is not', async () => {
+  const file = voice_config_path()
+  const keep_while = async (change: () => void, status: number) => {
+    fs.writeFileSync(file, 'hear = "here"\n', { mode: 0o600 })
+    const started = Promise.withResolvers<void>()
+    const checked = Promise.withResolvers<boolean>()
+    settings_serve(home, async () => {
+      started.resolve()
+      return checked.promise
+    })
+    const keeping = post('/api/settings/voice', { hear: 'groq', key: key_good })
+    await started.promise
+    change()
+    checked.resolve(true)
+    expect((await keeping).status).toBe(status)
+  }
+  await keep_while(() => fs.writeFileSync(file, 'hear = "here"\n', { mode: 0o600 }), 200)
+  expect(fs.readFileSync(file, 'utf8')).toContain('hear = "groq"')
+  await keep_while(() => {
+    const elsewhere = `${file}.elsewhere.tmp`
+    fs.writeFileSync(elsewhere, 'hear = "here"\n', { mode: 0o600 })
+    fs.renameSync(elsewhere, file)
+  }, 409)
+  expect(fs.readFileSync(file, 'utf8')).toBe('hear = "here"\n')
+})
+test('two matching voice choices both succeed when the first check is slower', async () => {
+  const first = Promise.withResolvers<void>()
+  const checked = Promise.withResolvers<boolean>()
+  let calls = 0
+  settings_serve(home, async () => {
+    if (++calls === 1) {
+      first.resolve()
+      return checked.promise
+    }
+    return true
+  })
+  const slow = post('/api/settings/voice', { hear: 'groq', key: key_good })
+  await first.promise
+  expect((await post('/api/settings/voice', { hear: 'groq', key: key_good })).status).toBe(200)
+  checked.resolve(true)
+  expect((await slow).status).toBe(200)
+})

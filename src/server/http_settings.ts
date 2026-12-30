@@ -65,11 +65,20 @@ const hears: readonly Hear[] = ['here', 'openai', 'groq']
 
 type Served = { readonly home: string; readonly check: KeyCheck }
 
+type VoiceState = ReturnType<typeof file_config_read>
+type VoiceStart = { readonly order: number; readonly state: VoiceState }
+
 let served: Served | null = null
+let voice_order = 0
+let voice_kept_order = 0
+let voice_kept_state: VoiceState | null = null
 
 export function settings_serve(home: string | null, check: KeyCheck = key_check): void {
   assert(home === null || path.isAbsolute(home), 'the folders are in a definite place')
   served = home === null ? null : { home, check }
+  voice_order = 0
+  voice_kept_order = 0
+  voice_kept_state = null
   assert((served === null) === (home === null), 'settings are served where there is a home')
 }
 
@@ -234,6 +243,7 @@ async function setting_post(
   file?: HomeFile,
 ) {
   assert(pathname !== path_settings && pathname !== path_board_prompt, 'one setting is posted')
+  const voice = pathname === path_voice ? voice_begin() : null
   const body = await body_read(request, settings_request_size_bytes_max)
 
   if (!body.ok) return body.response
@@ -249,7 +259,8 @@ async function setting_post(
   if (pathname === path_voice_keep) return recordings_keep(value, file)
 
   assert(pathname === path_voice, 'every setting posted is handled')
-  return voice_keep(value, request, check, unheard, time)
+  assert(voice !== null, 'a voice setting has its order and file state')
+  return voice_keep(value, request, check, unheard, time, voice)
 }
 
 function text_refusal(text: unknown, chars_max: number): Response | null {
@@ -342,18 +353,44 @@ function recordings_keep(value: Record<string, unknown>, file?: HomeFile): Respo
 const agents_sentence = (problem: { error: string }) =>
   problem.error.endsWith('.') ? problem.error : `${problem.error}.`
 
+function voice_begin(): VoiceStart {
+  assert(voice_order < Number.MAX_SAFE_INTEGER, 'voice choices stay ordered')
+  voice_order += 1
+  const file = voice_config_path()
+  assert(path.isAbsolute(file), 'the voice file is read from a definite place')
+  return { order: voice_order, state: file_config_read(file, config_bytes_max) }
+}
+
+function voice_state_same(left: VoiceState, right: VoiceState): boolean {
+  if (left.kind !== right.kind) return false
+  if (left.kind !== 'text' || right.kind !== 'text') return true
+  return left.text === right.text && left.mode === right.mode && left.stamp === right.stamp
+}
+
+function voice_state_desired(state: VoiceState, voice: Voice): boolean {
+  if (state.kind !== 'text' || state.mode !== 0o600) return false
+  try {
+    const parsed = toml_parse(state.text)
+    if (parsed.hear !== voice.hear) return false
+    return voice.hear === 'here' ? parsed.key === undefined : parsed.key === voice.key
+  } catch {
+    return false
+  }
+}
+
 async function voice_keep(
   value: Record<string, unknown>,
   request: Request,
   check: KeyCheck,
   unheard: boolean,
   time: Time,
+  start: VoiceStart,
 ): Promise<Response> {
   const hear = hears.find((known) => known === value.hear)
 
   if (hear === undefined) return json_error(400, 'invalid_hear', 'Send hear: here, openai or groq.')
 
-  if (hear === 'here') return voice_kept({ hear }, true)
+  if (hear === 'here') return voice_kept({ hear }, true, start)
 
   if (!unheard) {
     const message = 'Send a key over https only: open the board by its https address.'
@@ -376,26 +413,48 @@ async function voice_keep(
   if (taken === false) return json_error(403, 'key_refused', 'The service refused that key.')
 
   assert(taken === true || taken === null, 'the service took the key, or did not answer')
-  return voice_kept({ hear, key }, taken === true)
+  return voice_kept({ hear, key }, taken === true, start)
 }
 
-function voice_kept(voice: Voice, checked: boolean): Response {
+function voice_kept(voice: Voice, checked: boolean, start: VoiceStart): Response {
   const file = voice_config_path()
   assert(path.isAbsolute(file), 'the voice file is kept in a definite place')
   const written = config_folder_use(file, (base) => {
     const name = path.basename(file)
+    const desired = voice_text(voice)
+    const now = file_config_read(file, config_bytes_max)
+    if (voice_state_desired(now, voice)) {
+      if (start.order > voice_kept_order) {
+        voice_kept_order = start.order
+        voice_kept_state = now
+      }
+      return 'kept' as const
+    }
     const temporary = path.join(base, `${name}.${randomBytes(8).toString('hex')}.tmp`)
     try {
-      fs.writeFileSync(temporary, voice_text(voice), { mode: 0o600, flag: 'wx' })
+      fs.writeFileSync(temporary, desired, { mode: 0o600, flag: 'wx' })
       file_forced(temporary)
+      const same = voice_state_same(start.state, now)
+      const own = voice_kept_state !== null && voice_state_same(voice_kept_state, now)
+      const earlier_own = own && voice_kept_order < start.order
+      if (voice_kept_order > start.order || (!same && !earlier_own)) {
+        return 'changed' as const
+      }
       fs.renameSync(temporary, path.join(base, name))
-      return true
+      voice_kept_order = start.order
+      voice_kept_state = file_config_read(file, config_bytes_max)
+      return 'kept' as const
     } finally {
       temporary_remove(temporary)
     }
   })
 
-  if (written !== true || voice_hear_read(file) !== voice.hear) {
+  if (written === 'changed') {
+    const message = 'The hearing choice changed while the key was checked. Choose again.'
+    return json_error(409, 'voice_changed', message)
+  }
+
+  if (written !== 'kept' || voice_hear_read(file) !== voice.hear) {
     return setting_failure(new Error('the voice file was not kept'))
   }
 

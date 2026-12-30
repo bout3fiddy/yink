@@ -63,7 +63,12 @@ export function prompt_config_path(): string {
 type ConfigText =
   | { readonly kind: 'missing' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'text'; readonly text: string; readonly mode: number }
+  | {
+      readonly kind: 'text'
+      readonly text: string
+      readonly mode: number
+      readonly stamp: string
+    }
 
 function config_open(file: string, flags: number): number {
   return fs.openSync(file, flags)
@@ -112,7 +117,8 @@ export function file_config_read(file: string, bytes_max: number): ConfigText {
     const stat = config_file_stat(descriptor, file)
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_max) return { kind: 'refused' }
     const text = file_config_contents(descriptor, bytes_max)
-    return { kind: 'text', text, mode: stat.mode & 0o777 }
+    const stamp = `${stat.dev}:${stat.ino}:${stat.size}`
+    return { kind: 'text', text, mode: stat.mode & 0o777, stamp }
   } catch {
     return { kind: 'refused' }
   } finally {
