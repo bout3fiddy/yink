@@ -144,7 +144,7 @@ export function shape_has_script(record: Pick<CanvasRuleRecord, 'meta'>): boolea
   return typeof meta === 'object' && meta !== null && (script_key in meta || 'live' in meta)
 }
 
-const data_meta_keys = ['widget', 'bind', 'view_anchor', 'state_defaults'] as const
+const data_meta_keys = ['widget', 'bind', 'view_anchor', 'state_defaults', 'view'] as const
 
 function shape_has_data(record: Pick<CanvasRuleRecord, 'meta'>): boolean {
   const { meta } = record
@@ -258,10 +258,20 @@ function guest_parent_problem(
   guest: GuestStamp,
   context: RecordAuthContext,
 ): boolean {
-  const parent = typeof next.parentId === 'string' ? next.parentId : undefined
-  const held = parent === undefined ? undefined : context.record_get(parent)
-  if (held === undefined || held.typeName === 'page') return false
-  return held.typeName !== 'shape' || !guest_owns_shape(held, guest)
+  const visited = new Set<string>()
+  if (typeof next.id === 'string') visited.add(next.id)
+  let parent = typeof next.parentId === 'string' ? next.parentId : undefined
+
+  while (parent !== undefined) {
+    if (visited.has(parent)) return true
+    visited.add(parent)
+    const held = context.record_get(parent)
+    if (held === undefined) return !parent.startsWith('page:')
+    if (held.typeName === 'page') return false
+    if (held.typeName !== 'shape' || !guest_owns_shape(held, guest)) return true
+    parent = typeof held.parentId === 'string' ? held.parentId : undefined
+  }
+  return false
 }
 
 function shape_content_problem(next: CanvasRuleRecord, context: RecordAuthContext): boolean {

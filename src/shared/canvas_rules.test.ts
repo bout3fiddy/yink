@@ -600,3 +600,53 @@ test('guest shape writes refuse hidden marks that the draft path refuses', async
     record: owner_mark,
   })
 })
+
+test('record_authorize refuses a guest shape parented to itself', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: () => undefined,
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => 2,
+  }
+  const self_parent = { ...geo_record('shape:guest_self', 'Loop'), parentId: 'shape:guest_self' }
+  expect(record_authorize({ guest: guest_sam, prev: null, next: self_parent }, context)).toEqual({
+    kind: 'refused',
+  })
+  const on_page = geo_record('shape:guest_page', 'Box')
+  expect(record_authorize({ guest: guest_sam, prev: null, next: on_page }, context).kind).toBe(
+    'stamped',
+  )
+  const a = { ...geo_record('shape:a_cycle', 'A', { guest: guest_sam }), parentId: 'shape:b_cycle' }
+  const b = { ...geo_record('shape:b_cycle', 'B', { guest: guest_sam }), parentId: 'shape:a_cycle' }
+  const cycle_by_id = new Map<string, CanvasRecord>([
+    [a.id, a],
+    [b.id, b],
+  ])
+  const cycle_context: RecordAuthContext = { ...context, record_get: (id) => cycle_by_id.get(id) }
+  expect(record_authorize({ guest: guest_sam, prev: b, next: b }, cycle_context)).toEqual({
+    kind: 'refused',
+  })
+})
+
+test('guest shapes refuse view metadata while owner shapes keep it', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: () => undefined,
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => 2,
+  }
+  const mark = { view: { on_tap: { control: 'stage', value: 'build' } } }
+  const guest_marked = geo_record('shape:g_view', 'View', mark)
+  expect(record_authorize({ guest: guest_sam, prev: null, next: guest_marked }, context)).toEqual({
+    kind: 'refused',
+  })
+  const owner_marked = geo_record('shape:o_view', 'View', mark)
+  expect(record_authorize({ guest: null, prev: null, next: owner_marked }, context)).toEqual({
+    kind: 'kept',
+    record: owner_marked,
+  })
+})
