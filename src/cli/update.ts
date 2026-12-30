@@ -16,7 +16,12 @@ import {
 import { private_folder_ensure } from '../runtime/feed_fs'
 import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
-import { file_text_read, install_script_durable } from './context_files'
+import {
+  file_forced,
+  file_text_read,
+  folder_forced,
+  install_script_durable,
+} from './context_files'
 import { cli_entry, data_directory, repo_root } from './board_process'
 
 const releases_latest = 'https://github.com/bout3fiddy/yink/releases/latest'
@@ -168,12 +173,13 @@ export function update_record_write(record: UpdateRecord, directory = data_direc
   record_partials_swept(directory)
   const file = path.join(directory, record_file)
   const partial = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.partial`
-  fs.writeFileSync(partial, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
   try {
+    fs.writeFileSync(partial, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
+    file_forced(partial)
     fs.renameSync(partial, file)
-  } catch (error) {
+    folder_forced(directory)
+  } finally {
     fs.rmSync(partial, { force: true })
-    throw error
   }
 }
 

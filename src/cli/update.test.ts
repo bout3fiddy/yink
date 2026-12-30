@@ -1444,3 +1444,50 @@ test('a kept release whose command imports a plain script outside lib is discard
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('an update record stays saved after the power goes at once', async () => {
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const calls = ['readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+    'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync', 'lstatSync',
+    'unlinkSync', 'readdirSync', 'chmodSync']
+  const now_ms = 1_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller = {
+    uid, gone: false, umask: 0o022, cwd: '/', check: () => {}, changing: () => {},
+    changed: () => {}, output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const held = new Map<string, unknown>()
+  const directory = '/home/person/board'
+  files.make_folder(directory, 0o700, uid)
+  files.make_file(
+    `${directory}/update.json`,
+    JSON.stringify({ state: 'updating', from: '1.0.0', to: '2.0.0', at_ms: 1_000 }),
+    0o600,
+    uid,
+  )
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+  let kept: ReturnType<typeof update_record_read> = null
+  try {
+    update_record_write(
+      { state: 'done', from: '1.0.0', to: '2.0.0', at_ms: 2_000 },
+      directory,
+    )
+    files.power_cut(() => 0)
+    kept = update_record_read(directory)
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+  expect(kept).toMatchObject({
+    state: 'done', to: '2.0.0', at_ms: 2_000,
+  })
+})
