@@ -321,7 +321,7 @@ export function script_tone_read(value: unknown): Tone | null {
   if (!keys_only(asked, ['hz', 'at', 'for', 'gain', 'wave'])) return null
 
   const { hz, at = 0, gain = 0.5, wave = 'sine' } = asked
-  const length = asked.for ?? 0.25
+  const length = asked.for === undefined ? 0.25 : asked.for
   const valid =
     finite(hz) &&
     hz >= script_tone_hz_min &&
@@ -404,8 +404,8 @@ function paths_read(paths: unknown): SketchPaths | null {
     if (item === null || typeof item !== 'object') return null
     if (!keys_only(item, ['points', 'color', 'width'])) return null
     const entry = item as { points?: unknown; color?: unknown; width?: unknown }
-    const color = (entry.color ?? 'green') as SketchPathColor
-    const width = (entry.width ?? 'medium') as SketchPathWidth
+    const color = (entry.color === undefined ? 'green' : entry.color) as SketchPathColor
+    const width = (entry.width === undefined ? 'medium' : entry.width) as SketchPathWidth
     if (!sketch_path_colors.includes(color) || !sketch_path_widths.includes(width)) return null
     const points = path_points_read(entry.points, left)
     if (!points) return null

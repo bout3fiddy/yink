@@ -546,3 +546,30 @@ test('script words keep hidden marks out of labels edits props and failures', ()
     kind: 'failed', message: plain,
   })
 })
+
+test('a live preview error and event text keeps hidden marks off the board', async () => {
+  const [{ live_message }, { unplain_pattern }] = await Promise.all([
+    import('../client/live_frame_messages'),
+    import('./multiplayer'),
+  ])
+  const bad = 'safe\u202etext\x07'
+  const error = live_message({ kind: 'error', key: 'a', message: bad }, 'a')
+  expect(error).not.toBeNull()
+  if (error?.kind === 'error') expect(unplain_pattern.test(error.message)).toBe(false)
+  expect(live_message({ kind: 'event', key: 'a', name: bad, value: 'x' }, 'a')).toBeNull()
+  expect(live_message({ kind: 'event', key: 'a', name: 'pick', value: bad }, 'a')).toBeNull()
+  expect(live_message({ kind: 'event', key: 'a', name: 'pick', value: 'Monday' }, 'a')).toEqual({
+    kind: 'event', name: 'pick', value: 'Monday',
+  })
+})
+
+test('a tone and path field set to null is refused rather than defaulted', () => {
+  expect(script_tone_read({ hz: 440, for: null })).toBeNull()
+  expect(script_request_read({ kind: 'tone', tone: { hz: 440, for: null } })).toBeNull()
+  expect(script_request_read({ kind: 'tone', tone: { hz: 440 } })).toMatchObject({
+    kind: 'tone', tone: { for: 0.25 },
+  })
+  const line = [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+  expect(script_request_read({ kind: 'paths', paths: [{ points: line, color: null }] })).toBeNull()
+  expect(script_request_read({ kind: 'paths', paths: [{ points: line, width: null }] })).toBeNull()
+})

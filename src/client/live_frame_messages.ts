@@ -1,4 +1,5 @@
 import { png_header } from '../shared/chat_crop'
+import { unplain_pattern } from '../shared/multiplayer'
 
 export const live_source_bytes_max = 128 * 1024
 export const live_source_too_large =
@@ -39,16 +40,18 @@ export function live_message(input: unknown, key: string): LiveMessage | null {
   if (kind === 'still') return still_read(msg.png)
   if (kind === 'ready') return { kind }
   if (kind === 'error' && typeof message === 'string') {
+    const plain = message.split(unplain_pattern).join('')
     return {
-      kind, message: live_clip(message, live_error_code_points_max) || 'The component failed.',
+      kind, message: live_clip(plain, live_error_code_points_max) || 'The component failed.',
     }
   }
-  if (kind !== 'event' || typeof name !== 'string' || name.length < 1 || name.length > 64) {
+  if (kind !== 'event' || typeof name !== 'string' || name.length < 1 || name.length > 64 ||
+      unplain_pattern.test(name)) {
     return null
   }
   if (value === null || typeof value === 'boolean' ||
       (typeof value === 'number' && Number.isFinite(value)) ||
-      (typeof value === 'string' && value.length <= 512)) {
+      (typeof value === 'string' && value.length <= 512 && !unplain_pattern.test(value))) {
     return { kind, name, value }
   }
   return null

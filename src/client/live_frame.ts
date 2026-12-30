@@ -73,7 +73,8 @@ export function live_frame(
   function fail(message: string) {
     if (sessions.get(frame) !== stop) return
     stop()
-    notify({ kind: 'error', message })
+    const safe = live_message({ kind: 'error', message, key }, key)
+    notify(safe?.kind === 'error' ? safe : { kind: 'error', message: 'The component failed.' })
   }
   function listen(event: MessageEvent) {
     if (event.origin !== 'null' || sessions.get(frame) !== stop || !event.source) return
