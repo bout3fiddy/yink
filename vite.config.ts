@@ -20,7 +20,7 @@ const label_rewritten = `  measureHtml(html, opts) {
       elm.innerHTML = html;`
 const label_kept = `  measurementLabels = new Map();
   prepareText(html, opts) {
-    if (html.length <= 1024) this.prepareLabel(html, this.getMeasureStyles(opts), 1200);
+    if (html.length <= 1024) this.prepareLabel(html, this.getMeasureStyles(opts), 4096);
   }
   prepareLabel(html, styles, batch) {
     const labels = this.measurementLabels;

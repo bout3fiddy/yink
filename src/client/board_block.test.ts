@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { PageRecordType, toRichText, type Editor } from 'tldraw'
-import { label_batches } from './board_block'
+import { label_batches, labels_batch_max } from './board_block'
 
 const page = PageRecordType.createId('page')
 function labels(count: number, kind: string, short: number) {
@@ -21,7 +21,8 @@ function labels(count: number, kind: string, short: number) {
 test('small pages stay native and dense short labels share one bounded batch', () => {
   expect(labels(199, '', 199)).toHaveLength(0)
   expect(labels(720, '', 720)).toHaveLength(720)
-  expect(labels(2000, '', 2000)).toHaveLength(768)
+  expect(labels(2000, '', 2000)).toHaveLength(2000)
+  expect(labels(5000, '', 5000)).toHaveLength(labels_batch_max)
 })
 
 for (const kind of ['card', 'long', 'hidden']) {
@@ -65,8 +66,9 @@ test('the shape and text budgets bound mixed preparation independently', () => {
     }
     return label_batches(editor as unknown as Editor, page).mixed.length
   }
-  expect(prepare(1200, 16)).toBe(1200)
-  expect(prepare(1201, 16)).toBe(0)
+  expect(prepare(1858, 48)).toBe(1858)
+  expect(prepare(labels_batch_max, 16)).toBe(labels_batch_max)
+  expect(prepare(labels_batch_max + 1, 16)).toBe(0)
   expect(prepare(1024, 256)).toBe(1024)
   expect(prepare(1024, 257)).toBe(0)
   expect(prepare(256, 768)).toBe(256)

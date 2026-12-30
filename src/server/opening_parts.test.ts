@@ -304,3 +304,22 @@ test('a script can look up, move to or edit any shape immediately on opening', (
     expect(opening_parts(JSON.stringify(message), 'newest')).toBeNull()
   }
 })
+
+test('view switches on one page leave the page in front to arrive first', () => {
+  const diff = {
+    ...diff_of(
+      ...['a0', 'a1', 'a2'].map((index) => shape(`far-${index}`, { index, meta: summer })),
+      ...['a0', 'a1', 'a2'].map((index) => shape(`near-${index}`, { index, parent: 'page:near' })),
+      shape('near-winter', { index: 'a1V', parent: 'page:near', meta: winter }),
+    ),
+    'page:page': ['put', { ...page, index: 'a1' }],
+    'page:near': ['put', { id: 'page:near', typeName: 'page', index: 'a2' }],
+  } satisfies OpenDiff
+  const split = open_split(diff, 'page:near')!
+
+  expect(split.front).toBe('page:near')
+  expect(ids(split.first)).toEqual(expect.arrayContaining(
+    ['shape:near-a0', 'shape:near-a1', 'shape:near-a2', 'shape:far-a0', 'shape:far-a2'],
+  ))
+  expect(split.rest.flatMap(ids).sort()).toEqual(['shape:far-a1', 'shape:near-winter'])
+})

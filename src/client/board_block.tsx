@@ -58,8 +58,8 @@ function plain_length(rich: TLTextShape['props']['richText']): number | null {
   return typeof run.text === 'string' && run.text.length > 0 ? run.text.length : null
 }
 
-const small_batch = 768
-const mixed_batch = 1200
+const short_sample = 768
+export const labels_batch_max = 4096
 const mixed_letters_max = 256 * 1024
 
 export function label_batches(editor: Editor, parent: TLTextShape['parentId']) {
@@ -67,8 +67,8 @@ export function label_batches(editor: Editor, parent: TLTextShape['parentId']) {
   const short: TLTextShape[] = []
   const mixed: (TLTextShape | TLGeoShape)[] = []
   if (ids.length < 200) return { short, mixed }
-  const sample = Math.min(ids.length, small_batch)
-  const end = ids.length > mixed_batch ? sample : ids.length
+  const sample = Math.min(ids.length, short_sample)
+  const end = Math.min(ids.length, labels_batch_max)
   let cards = 0
   let letters = 0
   for (let n = 0; n < end; n++) {
@@ -77,13 +77,13 @@ export function label_batches(editor: Editor, parent: TLTextShape['parentId']) {
     if (editor.isShapeHidden(shape)) continue
     const length = plain_length(shape.props.richText)
     if (length === null || length > 768) continue
-    if (shape.type === 'text' && n < sample && length <= 128) short.push(shape)
+    if (shape.type === 'text' && length <= 128) short.push(shape)
     letters += length
     if (shape.type === 'geo') cards++
     mixed.push(shape)
   }
   const covered = cards >= 50 && mixed.length * 3 >= ids.length * 2
-  if (ids.length > mixed_batch || !covered || letters > mixed_letters_max) mixed.length = 0
+  if (ids.length > labels_batch_max || !covered || letters > mixed_letters_max) mixed.length = 0
   if (short.length < 200 || short.length * 2 < sample) short.length = 0
   return { short, mixed }
 }

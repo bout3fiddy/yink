@@ -94,7 +94,7 @@ function opening_read(diff: OpenDiff, kept?: string): Read | null {
   const document = diff[document_id]?.[1]
   const meta = document && typeof document === 'object' ? (document as { meta?: unknown }).meta : 0
   const controls = views_controls_read(meta)
-  const front = controls === null ? front_page(diff, kept) : undefined
+  const front = front_page(diff, kept)
 
   if (controls === null && !front) return null
 
@@ -115,12 +115,10 @@ function opening_read(diff: OpenDiff, kept?: string): Read | null {
       if (meta?.script) return null
       shapes.push({ id, parent: field(record, 'parentId'), index: field(record, 'index') })
       ties.push([id, field(record, 'parentId')])
-      if (effect) {
-        const view = shape_view_read((record as { meta?: unknown }).meta, effect.controls)
-        if (shape_view_shown(view, effect)) read.wanted.push(id)
-      } else if (field(record, 'parentId') === front) {
-        read.wanted.push(id)
-      }
+      const view = effect && shape_view_read(meta, effect.controls)
+      const shown = !view || shape_view_shown(view, effect)
+      const in_front = !front || field(record, 'parentId') === front
+      if (shown && in_front) read.wanted.push(id)
     } else if (type === 'binding') {
       ties.push([id, field(record, 'fromId')], [id, field(record, 'toId')])
       read.wanted.push(id)
