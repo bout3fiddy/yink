@@ -28,9 +28,11 @@ export function private_folder_ensure(directory: string): void {
   }
 }
 
-export function feed_dir_ensure(directory: string): void {
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  if (!fs.lstatSync(directory).isDirectory()) {
+export function feed_dir_check(directory: string): boolean {
+  let link: fs.Stats | undefined
+  try { link = fs.lstatSync(directory, { throwIfNoEntry: false }) } catch { return false }
+  if (link === undefined) return false
+  if (!link.isDirectory()) {
     throw new Error(`${directory} is not an ordinary folder.`)
   }
   const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants
@@ -38,14 +40,22 @@ export function feed_dir_ensure(directory: string): void {
   try {
     const stat = fs.fstatSync(descriptor)
     const uid = process.getuid?.()
-    if (uid === undefined) return
+    if (uid === undefined) return true
     if (stat.uid === uid) {
       if ((stat.mode & 0o077) !== 0) fs.chmodSync(directory, 0o700)
     } else if ((stat.mode & 0o077) !== 0) {
       throw new Error(`${directory} is not private.`)
     }
+    return true
   } finally {
     fs.closeSync(descriptor)
+  }
+}
+
+export function feed_dir_ensure(directory: string): void {
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  if (!feed_dir_check(directory)) {
+    throw new Error(`${directory} is not an ordinary folder.`)
   }
 }
 

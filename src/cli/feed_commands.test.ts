@@ -280,3 +280,33 @@ test('non-finite feed parameters are refused rather than bound as NULL', () => {
     }),
   ).not.toBeNull()
 })
+
+test('a foreign-owned loose feed folder is refused by feed reads', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feeds-foreign-'))
+  const previous = process.env.BOARD_DATA_DIR
+  const real = process.getuid
+  const feeds = path.join(root, 'feeds')
+  try {
+    fs.mkdirSync(feeds, { recursive: true, mode: 0o700 })
+    fs.chmodSync(feeds, 0o775)
+    const db = new Database(path.join(feeds, 'sample.sqlite'))
+    db.exec("CREATE TABLE items (label TEXT); INSERT INTO items VALUES ('Alpha');")
+    db.close()
+    process.env.BOARD_DATA_DIR = root
+    const own = real?.() ?? 1000
+    Object.defineProperty(process, 'getuid', { value: () => own + 4000, configurable: true })
+    const outcomes = [
+      feed_list().kind,
+      feed_schema({ ...base_opts, feed: 'sample' }).kind,
+      feed_query({ ...base_opts, feed: 'sample', sql: 'SELECT label FROM items' }).kind,
+    ]
+    expect(outcomes).toEqual(['failure', 'failure', 'failure'])
+    expect(fs.statSync(feeds).mode & 0o077).not.toBe(0)
+  } finally {
+    if (real === undefined) Reflect.deleteProperty(process, 'getuid')
+    else Object.defineProperty(process, 'getuid', { value: real, configurable: true })
+    if (previous === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

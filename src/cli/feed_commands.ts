@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { feed_dir_ensure } from '../runtime/feed_fs'
+import { feed_dir_check, feed_dir_ensure } from '../runtime/feed_fs'
 import { sqlite_open_readonly, sqlite_work_run, type Sqlite } from '../runtime/sqlite'
 import {
   compile_readonly_sql,
@@ -55,6 +55,13 @@ const scene_file_bytes_max = 64 * 1024 * 1024
 
 function feeds_dir(): string {
   return path.join(data_directory(), 'feeds')
+}
+
+function feeds_folder_guard(dir: string): void {
+  let entry: fs.Stats | undefined
+  try { entry = fs.lstatSync(dir, { throwIfNoEntry: false }) } catch { entry = undefined }
+  if (entry?.isFile()) return
+  feed_dir_check(dir)
 }
 
 function sentence(text: string): string {
@@ -164,18 +171,13 @@ function read_text_or_stdin(
 
 export function feed_list(): Outcome {
   const dir = feeds_dir()
-  let folder: fs.Stats | undefined
-  try { folder = fs.lstatSync(dir, { throwIfNoEntry: false }) } catch { folder = undefined }
-  if (folder !== undefined && !folder.isDirectory()) {
-    return failure('feed_error', sentence(`${dir} is not an ordinary folder.`),
-      { action: 'ask_human', message: `Check that ${dir} is a directory this user can read.` })
-  }
   let entries: string[]
   try {
-    entries = folder === undefined ? [] : fs.readdirSync(dir)
+    entries = feed_dir_check(dir) ? fs.readdirSync(dir) : []
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    return failure('feed_error', sentence(`Could not read feeds directory ${dir}: ${msg}`), {
+    const text = msg.includes(dir) ? msg : `Could not read feeds directory ${dir}: ${msg}`
+    return failure('feed_error', sentence(text), {
       action: 'ask_human',
       message: `Check that ${dir} is a directory this user can read.`,
     })
@@ -298,7 +300,17 @@ export function feed_schema(options: FeedOptions): Outcome {
     })
   }
 
-  const full = path.join(feeds_dir(), `${name}.sqlite`)
+  const dir = feeds_dir()
+  try {
+    feeds_folder_guard(dir)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return failure('feed_error', sentence(msg), {
+      action: 'ask_human',
+      message: `Check that ${dir} is a directory this user can read.`,
+    })
+  }
+  const full = path.join(dir, `${name}.sqlite`)
   if (!fs.existsSync(full)) {
     return failure('feed_not_found', `Feed "${name}" does not exist at ${full}.`, {
       action: 'run',
@@ -358,7 +370,13 @@ function run_single_sql(
   const compiled = compile_readonly_sql(sql, params)
   if (!compiled.ok) return { ok: false, error: compiled.error }
 
-  const full = path.join(feeds_dir(), `${feed}.sqlite`)
+  const dir = feeds_dir()
+  try {
+    feeds_folder_guard(dir)
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+  const full = path.join(dir, `${feed}.sqlite`)
   if (!fs.existsSync(full)) return { ok: false, error: `Feed "${feed}" not found at ${full}.` }
 
   const bounded = sqlite_work_run(full, [
