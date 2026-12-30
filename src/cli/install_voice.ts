@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { config_file_write } from './context_files'
 import type { Terminal } from './install_terminal'
 
 export type Hear = 'here' | 'openai' | 'groq'
@@ -128,6 +129,7 @@ export async function voice_ask(terminal: Terminal, check: KeyCheck): Promise<Vo
 
 export function voice_write(file: string, voice: Voice): void {
   assert(path.isAbsolute(file), 'the voice file has a definite place')
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  fs.writeFileSync(file, voice_text(voice), { mode: 0o600, flag: 'wx' })
+  const name = path.basename(file)
+  if (fs.existsSync(file)) throw new Error(`${name} is already written`)
+  if (!config_file_write(file, voice_text(voice))) throw new Error(`${name} was not kept`)
 }

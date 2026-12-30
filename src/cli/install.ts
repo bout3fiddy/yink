@@ -32,7 +32,7 @@ import {
   type Voice,
 } from './install_voice'
 import { machine_word } from './machine_word'
-import { file_forced } from './context_files'
+import { file_forced, folder_forced } from './context_files'
 import {
   failure,
   outcome_print,
@@ -141,6 +141,7 @@ export async function install_main(args: string[]): Promise<number> {
     const text = agents_default(permissions, shown, here)
     fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
     file_forced(file)
+    folder_forced(path.dirname(file))
   }
 
   const agents = agents_read(file)

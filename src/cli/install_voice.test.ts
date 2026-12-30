@@ -67,3 +67,56 @@ test('voice.toml says where, and is readable only by its person', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+import { Clock } from '../simulation/outside/clock'
+import { Files } from '../simulation/outside/files'
+import { FilesApi, type Caller } from '../simulation/outside/files_api'
+
+const voice_saved_calls = ['readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync',
+  'closeSync', 'fsyncSync', 'renameSync', 'mkdirSync', 'existsSync', 'lstatSync', 'fstatSync',
+  'readSync']
+
+function voice_after_power_cut(): string {
+  const now_ms = 1_000_000
+  const uid = 501
+  const files = new Files(() => now_ms, uid)
+  const caller: Caller = {
+    uid,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const pack = fs as unknown as Record<string, unknown>
+  const held = new Map<string, unknown>()
+  const folder = '/home/agent/.config/tldraw-sync'
+  const file = `${folder}/voice.toml`
+  files.make_folder(folder, 0o700, uid)
+  for (const name of voice_saved_calls) {
+    if (typeof pack[name] === 'function') held.set(name, pack[name])
+    if (typeof sim[name] === 'function') pack[name] = sim[name]
+  }
+  try {
+    voice_write(file, { hear: 'groq', key })
+    files.power_cut(() => 0)
+  } finally {
+    for (const [name, call] of held) pack[name] = call
+  }
+  try {
+    return String((sim.readFileSync as (at: string, how: string) => string)(file, 'utf8'))
+  } catch {
+    return ''
+  }
+}
+
+test('voice settings saved by install stay whole when the power goes', () => {
+  const text = voice_after_power_cut()
+  expect(text).toContain('hear = "groq"')
+  expect(text).toContain(key)
+})
