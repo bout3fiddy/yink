@@ -148,3 +148,70 @@ test('a closed chat stops asking the board for its held take', async () => {
     }
   }
 })
+test('a take hidden while opening the microphone never starts recording', async () => {
+  class Recorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    onstop?: () => void
+    start() { this.state = 'recording' }
+    stop() { this.state = 'inactive'; this.onstop?.() }
+  }
+  const saved: [string, PropertyDescriptor | undefined][] = []
+  const put = (values: Record<string, unknown>) => {
+    for (const [name, value] of Object.entries(values)) {
+      saved.push([name, Object.getOwnPropertyDescriptor(globalThis, name)])
+      Object.defineProperty(globalThis, name, { value, configurable: true })
+    }
+  }
+  const editor = { getCurrentPageId: () => 'page:test', isIn: () => false } as unknown as Editor
+  try {
+    for (const away of ['hidden', 'pagehide'] as const) {
+      let stops = 0
+      const track = Object.assign(new EventTarget(), {
+        readyState: 'live',
+        muted: false,
+        stop: () => { stops += 1 },
+      })
+      const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
+      const grant = Promise.withResolvers<MediaStream>()
+      const grants = [grant.promise]
+      const denied = () => Promise.reject(new DOMException('', 'NotAllowedError'))
+      const doc = Object.assign(new EventTarget(), { hidden: false, visibilityState: 'visible' })
+      const win = Object.assign(new EventTarget(), { isSecureContext: true })
+      put({
+        document: doc,
+        window: win,
+        MediaRecorder: Recorder,
+        navigator: {
+          audioSession: { type: 'auto' },
+          mediaDevices: { getUserMedia: () => grants.shift() ?? denied() },
+        },
+      })
+      const time = new VirtualTime()
+      const scope = chat_scope('default', time)
+      const take = new TalkTake('default', scope)
+      try {
+        take.start(editor, 'lasso')
+        if (away === 'hidden') {
+          Object.assign(doc, { hidden: true, visibilityState: 'hidden' })
+          doc.dispatchEvent(new Event('visibilitychange'))
+        } else {
+          win.dispatchEvent(new Event('pagehide'))
+        }
+        grant.resolve(stream as unknown as MediaStream)
+        await microtasks_drain()
+        expect(take.phase.get()).toBe('idle')
+        expect(stops).toBe(1)
+      } finally {
+        take.dispose()
+        scope.close()
+        await microphone_taken(time).catch(() => undefined)
+      }
+    }
+  } finally {
+    for (const [name, was] of saved.reverse()) {
+      was ? Object.defineProperty(globalThis, name, was)
+        : Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})

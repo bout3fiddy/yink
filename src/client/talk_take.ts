@@ -375,6 +375,8 @@ export class TalkTake implements TakeShown {
     this.clock.set({ seconds: 0, level: 0 })
     this.trouble.set('')
     this.capture.set({ phase: 'starting', gather })
+    document.addEventListener('visibilitychange', this.hidden)
+    window.addEventListener('pagehide', this.stop)
     rt.take_microphone().then(
       (held) => {
         if (held === null) {
@@ -382,6 +384,10 @@ export class TalkTake implements TakeShown {
           return
         }
         if (this.opening !== gather) return held_release(held)
+        if (document.hidden) {
+          this.unopen()
+          return held_release(held)
+        }
 
         try {
           this.begin(editor, gather, held, format, mode, scope)
@@ -404,6 +410,8 @@ export class TalkTake implements TakeShown {
   private unopen(): void {
     const gather = this.opening
     assert(gather !== null && this.run === null, 'only a take still starting is folded back')
+    document.removeEventListener('visibilitychange', this.hidden)
+    window.removeEventListener('pagehide', this.stop)
     gather.unlisten()
     this.mode.set('sketch')
     this.pending.set([])
