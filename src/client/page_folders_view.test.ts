@@ -70,3 +70,73 @@ test('deleting a held page keeps the remaining pages listed', async () => {
     env.restore(); jest.useRealTimers()
   }
 })
+
+test('a page held while its folder closes still offers its actions on release', async () => {
+  jest.useFakeTimers()
+  const env = browser_install('0ms')
+  const savedResize = (globalThis as any).ResizeObserver
+  ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
+  const proto: any = Object.getPrototypeOf(Object.getPrototypeOf(env.doc))
+  Object.assign(proto, {
+    setPointerCapture() {}, hasPointerCapture: () => false, getAnimations: () => [],
+    querySelectorAll: () => [], querySelector: () => null, closest: () => null,
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0,
+      width: 0, height: 0 }),
+  })
+  Object.defineProperty(proto, 'firstElementChild', { configurable: true,
+    get(this: any) { return (this.childNodes ?? []).find((c: any) => c.nodeType === 1) ?? null } })
+  const opening = (folders: readonly string[]) => ({
+    editor: {} as Editor, tree: folders_tree([folder], records),
+    listed: pages_listed(records, null), current: 'page:c', editable: true,
+    opening: folders, naming: false,
+    marks: () => ({ tally: tally_none, working: false, listening: false }),
+    onNamed() {}, onTurn() {}, onNewPage() {},
+  })
+  const pointer = (type: string, target: unknown) => {
+    const event = new Event(type)
+    Object.defineProperties(event, {
+      target: { value: target }, button: { value: 0 }, isPrimary: { value: true },
+      pointerId: { value: 1 }, clientX: { value: 10 }, clientY: { value: 10 },
+    })
+    return event
+  }
+  const react_props = (node: any) =>
+    node[Object.keys(node).find((name) => name.startsWith('__reactProps$'))!]
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(PagesTree, opening([folder.id]))))
+    const container = root_container(root)
+    const row = find(container, (n: any) => n.tagName === 'LI' && n.textContent.includes('A'))
+    const nav = find(container, (n: any) => n.tagName === 'NAV')
+    expect(row).not.toBeNull(); expect(nav).not.toBeNull()
+    const target: any = {
+      closest: (s: string) => s === '.rail__link' ? target
+        : s === '[data-board]' ? { dataset: { board: row.attributes['data-board'] } }
+        : null,
+    }
+    nav.dispatchEvent(pointer('pointerdown', target))
+    await act(async () => { jest.advanceTimersByTime(350) })
+    await act(async () => root.render(createElement(PagesTree, opening([]))))
+    await act(async () => { nav.dispatchEvent(pointer('pointerup', nav)) })
+    const menu = find(container, (n: any) =>
+      n.attributes?.role === 'menu' && n.attributes?.['aria-label'] === 'Actions for A')
+    expect(menu).not.toBeNull()
+    expect(find(container, (n: any) =>
+      n.attributes?.role === 'menu' && n.attributes?.['aria-label'] === 'Actions for B')).toBeNull()
+    const item = find(menu, (n: any) => n.tagName === 'BUTTON' && n.textContent.includes('Rename'))
+    expect(item).not.toBeNull()
+    await act(async () => {
+      react_props(item).onClick()
+      react_props(menu).onClick()
+    })
+    const field = find(container, (n: any) =>
+      n.tagName === 'INPUT' && n.attributes?.['aria-label'] === 'Page name')
+    expect(field).not.toBeNull()
+  } finally {
+    try { await act(async () => root.unmount()) } catch {}
+    env.restore()
+    if (savedResize === undefined) delete (globalThis as any).ResizeObserver
+    else (globalThis as any).ResizeObserver = savedResize
+    jest.useRealTimers()
+  }
+})

@@ -217,6 +217,13 @@ export function PagesTree(props: TreeProps) {
     return folds[id] ?? (pages.length === 0 || props.opening.includes(id))
   }
   const fold = (id: string, open: boolean) => folds_set((all) => ({ ...all, [id]: open }))
+  const menu_page = (held: Held | null) => {
+    if (held?.kind === 'board') {
+      const project = map.filing.projects.find((one) => one.boards.includes(held.id))
+      if (project !== undefined) fold(project.id, true)
+    }
+    menu_set(held)
+  }
   const drag = use_rail_drag(editable ? nav : null, {
     filing: map.filing,
     reconcile: (shown) => filing_current(shown, map.filing, map.pages),
@@ -230,12 +237,12 @@ export function PagesTree(props: TreeProps) {
         tree,
         tree_of(filing_current(next, map.filing, map.pages), map.pages),
       ),
-    menu: menu_set,
+    menu: menu_page,
     flat: true,
   })
   const shown =
     drag === null ? map.filing : filing_current(drag.filing, map.filing, map.pages)
-  const parts = { props, map, drag, menu, menu_set, opened, fold }
+  const parts = { props, map, drag, menu, menu_set: menu_page, opened, fold }
   return (
     <nav
       className="rail__nav folders"
