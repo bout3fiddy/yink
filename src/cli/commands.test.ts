@@ -156,3 +156,52 @@ test('status names a live stuck board process instead of denying it is running',
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+function dead_process_id(): number {
+  for (let pid = 999_000; pid < 1_000_000; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return pid
+    }
+  }
+  throw new Error('no dead process id was found')
+}
+
+test('fetch sweeps dead drawing partial while keeping a live one', async () => {
+  const base = temp_dir('fetch-orphan-')
+  const data = path.join(base, 'data')
+  const session = '0123456789abcdef'
+  const board = await mock_board(session)
+  const keeper = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  })
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    const state = JSON.stringify({ pid: process.pid, port: board.port })
+    fs.writeFileSync(path.join(data, 'server.json'), state)
+    process.env.BOARD_DATA_DIR = data
+    const output_root = path.join(base, 'out')
+    const folder = path.join(output_root, 'sessions', session)
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
+    const drawing = path.join(folder, 'drawing.png')
+    const orphan = `${drawing}.${dead_process_id()}.partial`
+    const live = `${drawing}.${keeper.pid}.partial`
+    fs.writeFileSync(orphan, 'stale', { mode: 0o600 })
+    fs.writeFileSync(live, 'live', { mode: 0o600 })
+    const saved = await fetch_drawing(
+      { session, out: null, no_open: true } as Options,
+      output_root,
+    )
+    expect(saved).toMatchObject({ kind: 'success', code: 'image_saved' })
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+    expect(fs.readFileSync(drawing, 'utf8')).toBe('picture')
+  } finally {
+    keeper.kill()
+    await keeper.exited
+    await board.close()
+  }
+})
