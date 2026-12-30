@@ -135,3 +135,42 @@ test('a long prompt is cut with a sign within its limit', async () => {
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('settings read nothing outside when the held config folder is unreadable', async () => {
+  const { prompt_read } = await import('./agents_config')
+  const root = fs.mkdtempSync('/tmp/agents-read-held-')
+  const moved = `${root}/moved`
+  const outside = `${root}/outside`
+  const folder = `${root}/tldraw-sync`
+  try {
+    fs.mkdirSync(folder)
+    fs.mkdirSync(outside)
+    fs.writeFileSync(`${folder}/prompt.md`, 'Inside words.', { mode: 0o600 })
+    fs.writeFileSync(`${outside}/prompt.md`, 'Outside words.', { mode: 0o600 })
+    const pack = fs as unknown as Record<string, unknown>
+    const real_open = pack.openSync
+    let opened = false
+    pack.openSync = ((...args: unknown[]) => {
+      const descriptor = (real_open as (...a: unknown[]) => number)(...args)
+      if (args[0] === folder && !opened) {
+        opened = true
+        fs.renameSync(folder, moved)
+        fs.chmodSync(moved, 0o000)
+        fs.symlinkSync(outside, folder)
+      }
+      return descriptor
+    }) as typeof fs.openSync
+
+    try {
+      expect(prompt_read(`${folder}/prompt.md`)).toBeNull()
+      expect(fs.readFileSync(`${outside}/prompt.md`, 'utf8')).toBe('Outside words.')
+    } finally {
+      pack.openSync = real_open
+      fs.chmodSync(moved, 0o700)
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true })
+    throw error
+  }
+})

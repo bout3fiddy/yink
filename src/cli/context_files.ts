@@ -51,13 +51,14 @@ function config_folder_open(directory: string): number | null {
 }
 
 function config_folder_base(folder: number, directory: string): string | null {
-  const held = folder_held(folder, directory)
+  const held = folder_resolve(folder, directory)
+  if (held === null) return null
   try {
     const descriptor = fs.openSync(held, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
     fs.closeSync(descriptor)
     return held
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? directory : null
+  } catch {
+    return null
   }
 }
 
@@ -236,6 +237,24 @@ export function folder_check(folder: string): void {
   if ((stat.mode & 0o022) !== 0 && !(stat.uid === 0 && (stat.mode & 0o1000) !== 0)) {
     throw new Error(`${folder} is not private`)
   }
+}
+
+export function folder_resolve(fd: number, folder: string): string | null {
+  assert(typeof folder === 'string' && path.isAbsolute(folder), 'the folder has a definite place')
+  let stat: fs.Stats
+  try {
+    stat = fs.fstatSync(fd)
+  } catch {
+    return folder
+  }
+  if (!stat.isDirectory()) return folder
+  const { dev, ino } = stat
+  for (const held of [`/proc/self/fd/${fd}`, `/.vol/${dev}/${ino}`]) {
+    if (!fs.existsSync(held)) continue
+    const place = fs.statSync(held, { throwIfNoEntry: false })
+    if (place !== undefined && place.isDirectory()) return held
+  }
+  return null
 }
 
 export function folder_real(folder: string): void {

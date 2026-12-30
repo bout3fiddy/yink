@@ -9,7 +9,7 @@ import type { CodexThread } from '../cli/codex_bridge'
 import {
   config_folder_use,
   file_forced,
-  folder_held,
+  folder_resolve,
   temporary_remove,
 } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
@@ -99,15 +99,9 @@ export function file_config_read(file: string, bytes_max: number): ConfigText {
   }
   let descriptor: number
   try {
-    let base = directory
-    try {
-      const held = folder_held(folder, directory)
-      if (held !== directory) {
-        config_close(config_open(held, config_folder_flags & ~fs.constants.O_NOFOLLOW))
-        base = held
-      }
-    } catch {}
-    descriptor = config_open(path.join(base, path.basename(file)), config_file_flags)
+    const held = folder_resolve(folder, directory)
+    if (held === null) return { kind: 'refused' }
+    descriptor = config_open(path.join(held, path.basename(file)), config_file_flags)
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'
       ? { kind: 'missing' } : { kind: 'refused' }
