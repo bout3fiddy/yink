@@ -227,11 +227,11 @@ export function folder_ensure(
   const pages = path.join(folder, 'pages')
   folder_use_outer([boards, chosen], (held) => {
     const made = path.join(held, 'pages')
-    const named = fs.lstatSync(pages, { throwIfNoEntry: false })
-    const seen = fs.lstatSync(made, { throwIfNoEntry: false })
-    const blocked = (entry: fs.Stats | undefined) => entry !== undefined && !entry.isDirectory()
-    if (blocked(named) || blocked(seen)) fs.unlinkSync(made)
-    fs.mkdirSync(made, { recursive: true, mode: 0o700 })
+    const named = entry_at(pages)
+    const seen = entry_at(made)
+    const same = entries_same(named, seen)
+    pages_make(made, seen)
+    if (!same) return
     temps_swept(held, (base) => board_temps.has(base))
     folder_use([made], (at) =>
       temps_swept(at, (base) => base === '.seen.json' || base.endsWith('.md')),
@@ -244,6 +244,40 @@ export function folder_ensure(
   parts_ensure(home)
   readme_ensure(home)
   return { folder, created }
+}
+
+function entry_at(file: string): fs.Stats | undefined {
+  try {
+    return fs.lstatSync(file, { throwIfNoEntry: false })
+  } catch {
+    return undefined
+  }
+}
+
+function entries_same(one: fs.Stats | undefined, other: fs.Stats | undefined): boolean {
+  if (one === undefined || other === undefined) return one === other
+  return one.dev === other.dev && one.ino === other.ino
+}
+
+function pages_remove(made: string): void {
+  try {
+    fs.unlinkSync(made)
+  } catch (error) {
+    const now = entry_at(made)
+    if (now === undefined || now.isDirectory()) return
+    throw error
+  }
+}
+
+function pages_make(made: string, seen: fs.Stats | undefined): void {
+  if (seen?.isDirectory() === true) return
+  if (seen !== undefined) pages_remove(made)
+  try {
+    fs.mkdirSync(made, { mode: 0o700 })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    if (entry_at(made)?.isDirectory() !== true) throw error
+  }
 }
 
 function folder_place(

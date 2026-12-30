@@ -609,3 +609,37 @@ test('a style file link is cleared on open but a real style or folder stays', ()
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a board folder swapped to a link as its pages folder opens does not stop it', () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const { folder } = folder_ensure(home, id, 'Mechanics')
+    const pages = path.join(folder, 'pages')
+    fs.mkdirSync(path.join(outside, 'target'))
+    fs.symlinkSync(path.join(outside, 'target'), path.join(outside, 'pages'))
+    const real = fs.lstatSync
+    let swapped = false
+    const spy = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      if (!swapped && args[0] === pages) {
+        swapped = true
+        fs.renameSync(folder, `${folder} away`)
+        fs.symlinkSync(outside, folder)
+      }
+      return (real as (...a: unknown[]) => fs.Stats)(...args)
+    }) as typeof fs.lstatSync)
+    try {
+      expect(() => folder_ensure(home, id, 'Mechanics')).not.toThrow()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(swapped).toBe(true)
+    expect(fs.lstatSync(pages).isSymbolicLink()).toBe(true)
+    expect(fs.readdirSync(path.join(outside, 'target'))).toEqual([])
+    expect(fs.lstatSync(`${folder} away`).isDirectory()).toBe(true)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
