@@ -169,6 +169,7 @@ export function sleep_claim(file: string): SleepRecord | null {
     throw error
   }
 
+  folder_forced(path.dirname(file))
   assert(!fs.existsSync(file) || record === null, 'a record taken is gone')
   return record
 }

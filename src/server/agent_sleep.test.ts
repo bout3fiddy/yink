@@ -145,3 +145,54 @@ test('a dead binding removes the drawer port working copies', async () => {
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+async function sleep_file_gone_after_cut(use: (file: string) => void): Promise<boolean> {
+  const { Clock } = await import('../simulation/outside/clock')
+  const { Files } = await import('../simulation/outside/files')
+  const { FilesApi } = await import('../simulation/outside/files_api')
+  const now_ms = 1_000_000
+  const uid = process.getuid?.() ?? 501
+  const files = new Files(() => now_ms, uid)
+  const caller = {
+    uid, gone: false, umask: 0o022, cwd: '/', check: () => {}, changing: () => {},
+    changed: () => {}, output: () => {},
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  const calls = ['readFileSync', 'statSync', 'writeFileSync', 'rmSync', 'openSync', 'closeSync',
+    'fsyncSync', 'renameSync', 'mkdirSync', 'fstatSync', 'readSync', 'existsSync', 'lstatSync',
+    'unlinkSync', 'readdirSync', 'chmodSync', 'realpathSync']
+  const held = new Map<string, unknown>()
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+  const directory = '/home/person/agents'
+  const session = 'a'.repeat(16)
+  const file = `${directory}/${session}-${crypto.randomUUID()}.sleep`
+  const record: SleepRecord = {
+    session, member: `m-${session}-1`, agent: 'Claude', model: 'fable', effort: 'high',
+    resume: crypto.randomUUID(), last_active_ms: 1,
+  }
+  try {
+    files.make_folder(directory, 0o700, uid)
+    files.make_file(file, JSON.stringify(record), 0o600, uid)
+    use(file)
+    files.power_cut(() => 0)
+    return files.read(file) === null
+  } finally {
+    for (const [name, call] of held) real[name] = call
+  }
+}
+
+test('claimed and dropped sleep records stay gone after an abrupt stop', async () => {
+  const { sleep_claim, sleep_drop } = await import('./agent_sleep')
+  expect(await sleep_file_gone_after_cut((file) => {
+    expect(sleep_claim(file)).not.toBeNull()
+  })).toBe(true)
+  expect(await sleep_file_gone_after_cut((file) => {
+    sleep_drop(file)
+  })).toBe(true)
+})

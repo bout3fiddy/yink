@@ -581,6 +581,8 @@ function events_read(file: string, size: number, header = false): Uint8Array {
 export function file_remove(file: string): void {
   assert(path.isAbsolute(file), 'a file is removed by its whole name')
   fs.rmSync(file, { force: true })
+  const parent = path.dirname(file)
+  if (fs.existsSync(parent)) directory_sync(parent)
   assert(!fs.existsSync(file), 'the file is gone')
 }
 
