@@ -697,3 +697,72 @@ test('a direct Mac reconnecting without its flag still carries no board', () => 
   legacy.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }))
   expect('id' in legacy.visit(status)).toBe(true)
 })
+
+test('a partial live message is not delivered as a whole after a failed keep', async () => {
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  Object.assign(globalThis, { WebSocketRequestResponsePair: class {} })
+  try {
+    const { Door } = await import('./worker')
+    const make = (kept: unknown, fail = false) => {
+      const ws = {
+        readyState: WebSocket.OPEN as number,
+        kept,
+        sent: [] as (string | Uint8Array)[],
+        closed: null as { code: number; reason: string } | null,
+        serializeAttachment: (value: unknown) => {
+          if (fail) throw new Error('no')
+          ws.kept = value
+        },
+        deserializeAttachment: () => ws.kept,
+        send: (data: string | Uint8Array) => ws.sent.push(data),
+        close: (code = 1000, reason = '') => {
+          ws.readyState = WebSocket.CLOSED
+          ws.closed = { code, reason }
+        },
+      }
+      return ws
+    }
+    const mac = make({ app: null, epoch: 0 })
+    const visitor = make({ id: 1, partial: false }, true)
+    const sockets = [mac, visitor]
+    const tags = new WeakMap<object, string[]>()
+    tags.set(mac, ['mac'])
+    tags.set(visitor, ['v:1'])
+    const wake = async () => {
+      const values = new Map<string, unknown>([['origin', own]])
+      let ready: Promise<unknown> | undefined
+      const ctx = {
+        storage: {
+          get: async (key: string) => values.get(key),
+          put: async (key: string, value: unknown) => void values.set(key, value),
+          delete: async (key: string) => void values.delete(key),
+        },
+        blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+        setWebSocketAutoResponse() {},
+        acceptWebSocket() {},
+        getWebSockets: (tag?: string) =>
+          sockets.filter((ws) => !tag || (tags.get(ws) ?? []).includes(tag)),
+        getTags: (ws: object) => tags.get(ws) ?? [],
+      } as unknown as DurableObjectState
+      const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+      await ready
+      return door
+    }
+    const first = await wake()
+    const head = frame_encode({
+      type: frame.ws_data, id: 1, binary: false, more: true,
+      bytes: new TextEncoder().encode('{"type":'),
+    })
+    await first.webSocketMessage(mac as unknown as WebSocket, head.slice().buffer as ArrayBuffer)
+    const second = await wake()
+    const tail = frame_encode({
+      type: frame.ws_data, id: 1, binary: false, more: false,
+      bytes: new TextEncoder().encode('"v":1}'),
+    })
+    await second.webSocketMessage(mac as unknown as WebSocket, tail.slice().buffer as ArrayBuffer)
+    expect(visitor.sent).toEqual([])
+    expect(visitor.closed).not.toBeNull()
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+  }
+})

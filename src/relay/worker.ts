@@ -314,7 +314,7 @@ export class Door {
       this.act(core.from_mac(message))
       const f = frame_decode(message)
       if (!('refused' in f) && f.type === frame.ws_data) {
-        this.live_keep(f.id, core.live_partial(f.id))
+        this.live_keep(core, f.id, core.live_partial(f.id))
       }
       await this.direct_save()
       return
@@ -343,14 +343,17 @@ export class Door {
     }
   }
 
-  private live_keep(id: number, partial: boolean): void {
+  private live_keep(core: HandshakeCore, id: number, partial: boolean): void {
     for (const ws of this.open_sockets(`v:${id}`)) {
       if (!this.owns_live(ws, id)) continue
       const kept = ws.deserializeAttachment() as { id?: number; partial?: boolean } | null
       if (typeof kept?.id !== 'number' || kept.partial === partial) continue
       try {
         ws.serializeAttachment({ id: kept.id, partial })
-      } catch {}
+      } catch {
+        this.act(core.visitor_gone(id, 1011, 'The handshake server lost its place.'))
+        return
+      }
     }
   }
 
