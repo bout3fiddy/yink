@@ -270,6 +270,12 @@
 
 .visual-choice > .button {
   position: relative;
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
 }
 
 .visual-choice > .button[aria-checked='true'] {
@@ -596,6 +602,15 @@
 
 .visual-button {
   align-self: flex-start;
+}
+
+.visual-button.button,
+.visual-send__line > .button[data-kind='action'] {
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .visual-send {

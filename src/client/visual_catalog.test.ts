@@ -154,3 +154,10 @@ test('one being written shows its whole parts, and nothing of what is cut off', 
   expect(seen.filter((one, at) => one !== seen[at - 1])).toEqual([null, 'a', 'ab', 'abc'])
   expect(visual_read(text.slice(0, -4), { builds: true }).ok).toBe(false)
 })
+
+test('a long label or option is drawn, not refused', () => {
+  const long = 'x'.repeat(113)
+  const props = { label: long, bind: '/way', options: [long, 'No'] }
+  const spec = JSON.stringify({ root: 'a', elements: { a: { type: 'Choice', props } } })
+  expect(visual_read(spec, { builds: true })).toMatchObject({ ok: true })
+})

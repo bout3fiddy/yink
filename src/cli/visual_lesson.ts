@@ -11,11 +11,17 @@ export const visual_example =
   '{"kind":"line","points":[[84,30],[156,30]],"arrow":true},' +
   '{"kind":"circle","x":180,"y":30,"r":20,"label":"B","fill":"green"}]}}}}'
 
+const length_limits = [
+  'Most letters: a label or option 400 (keep it to a few words); titles, names, values, hints 80;',
+  'notes and cells 400; Text and Words 2000. One past it and the whole visual shows as code.',
+]
+
 const instructions_first = [
   'Where seeing beats reading (numbers compared, change over time,',
   'a route, a mechanism, a shape), put one ```visual block of JSON among your words. Words alone',
   'for the rest. Say the point in words first; the visual shows it, never repeats it. Real',
   'numbers only. The parts, ? optional:',
+  ...length_limits,
   'Column, Row {title?,note?} hold children (Row wraps on a phone); only these two do.',
   'Words {text,quiet?} | Number {value,label,note?,tone?} | Meter {label,value,max?,said?,tone?}',
   'Steps {items:[{label,note?,state?:done|now|next|failed}]} | Table {head:[],rows:[[]]}',
@@ -56,6 +62,7 @@ const instructions_build = [
   'children: Box {direction?:down|across,gap?:none|small|medium|large,align?:start|center|end|',
   'spread,ground?:well|TONE,grow?,title?,note?}, Grid {columns:1-4,gap?,title?,note?} (folds on a',
   'phone), Column, Row {title?,note?}, Option.',
+  ...length_limits,
   'To see: Text {text,role?:title|heading|body|small|figure|code,tone?,align?} | Number',
   '{value,label,note?,tone?} | Meter {label,value,max?,said?,tone?} | Steps {items:[{label,note?,',
   'state?:done|now|next|failed}]} | Table {head:[],rows:[[]]} | Icon {name,tone?} | Rule {} |',

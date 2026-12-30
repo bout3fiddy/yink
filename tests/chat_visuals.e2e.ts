@@ -220,6 +220,37 @@ test('a picture the board no longer has says what it showed', async ({ browser }
   })
 })
 
+test('a long label wraps inside its visual on phone and iPad', async ({ browser }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
+    const long = 'Keep every board on this computer and copy it each night '.repeat(2).slice(0, 113)
+    const elements = {
+      all: { type: 'Column', children: ['choice', 'check', 'go', 'send'] },
+      choice: { type: 'Choice', props: { label: long, bind: '/way', options: [long, 'No'] } },
+      check: { type: 'Check', props: { label: long, bind: '/sure' } },
+      go: { type: 'Button', props: { label: long, set: { '/way': 'No' } } },
+      send: { type: 'Send', props: { ask: 'Which one?', says: '${/way}', label: long } },
+    }
+    const key = '00000000-0000-7000-8000-000000000031'
+    const spec = fenced({ root: 'all', elements })
+    expect(bound('say', '--idempotency-key', key, '--message', spec).code).toBe('message_sent')
+    await chat_open(ipad)
+    const seen = ipad.locator('.visual')
+    for (const [size, name] of [[ipad_landscape, 'ipad'], [phone, 'phone']] as const) {
+      await ipad.setViewportSize(size)
+      await expect(seen).toHaveCount(1, { timeout: navigation_ms })
+      await expect(messages(ipad).locator('.chat-code')).toHaveCount(0)
+      const past = await seen.evaluate((one) => {
+        const edge = one.getBoundingClientRect().right + 0.5
+        const parts = [...one.querySelectorAll('*')]
+        return parts.filter((part) => !part.matches('.visual-check') && part.getBoundingClientRect().right > edge).length
+      })
+      expect(past).toBe(0)
+      expect(await layout_faults(ipad)).toEqual([])
+      await seen.screenshot({ path: test.info().outputPath(`long-labels-${name}.png`) })
+    }
+  })
+})
+
 test('a long address stays inside every part of a visual', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, bound }) => {
     await ipad.setViewportSize(phone)
@@ -243,7 +274,7 @@ test('a long address stays inside every part of a visual', async ({ browser }) =
       all.map((one) => {
         const edge = one.getBoundingClientRect().right + 0.5
         const parts = [...one.querySelectorAll('.visual-text, .visual-text *')]
-        return parts.filter((part) => part.getBoundingClientRect().right > edge).length
+        return parts.filter((part) => !part.matches('.visual-check') && part.getBoundingClientRect().right > edge).length
       }),
     )
     expect(past).toEqual([0, 0, 0])

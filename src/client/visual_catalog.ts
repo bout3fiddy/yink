@@ -22,6 +22,7 @@ const marks_max = 160
 
 const words = z.string().max(400)
 const short = z.string().max(80)
+const label = words
 const figure = z.number().finite().min(-1e12).max(1e12)
 const tone = z.enum(['ink', 'quiet', 'green', 'blue', 'amber', 'rose'])
 export type Tone = z.infer<typeof tone>
@@ -29,7 +30,7 @@ export type Tone = z.infer<typeof tone>
 const place = z.number().finite().min(-2000).max(2000)
 const point = z.tuple([place, place])
 const line_look = { tone: tone.optional(), dashed: z.boolean().optional() }
-const shape_look = { ...line_look, fill: tone.optional(), label: short.optional() }
+const shape_look = { ...line_look, fill: tone.optional(), label: label.optional() }
 
 export const mark = z.discriminatedUnion('kind', [
   z.object({
@@ -85,12 +86,12 @@ const parts_first = {
   Words: z.object({ text: z.string().max(2000), quiet: z.boolean().optional() }),
   Number: z.object({
     value: z.union([short, figure]),
-    label: short,
+    label,
     note: short.optional(),
     tone: tone.optional(),
   }),
   Meter: z.object({
-    label: short,
+    label,
     value: figure.min(0),
     max: figure.positive().optional(),
     said: short.optional(),
@@ -100,7 +101,7 @@ const parts_first = {
     items: z
       .array(
         z.object({
-          label: short,
+          label,
           note: words.optional(),
           state: z.enum(['done', 'now', 'next', 'failed']).optional(),
         }),
@@ -158,10 +159,10 @@ const parts_first = {
     marks: z.array(mark).min(1).max(marks_max),
   }),
   Choice: z.object({
-    label: short,
-    value: short.optional(),
+    label,
+    value: label.optional(),
     bind: bind.optional(),
-    options: z.array(short).min(2).max(6),
+    options: z.array(label).min(2).max(6),
   }),
 } as const
 
@@ -192,10 +193,10 @@ const parts_build = {
     alt: words.min(1),
     of: shapes_named.optional(),
   }),
-  Option: z.object({ bind, value: short, label: short.optional() }),
-  Check: z.object({ label: short, bind, note: words.optional() }),
+  Option: z.object({ bind, value: label, label: label.optional() }),
+  Check: z.object({ label, bind, note: words.optional() }),
   Field: z.object({
-    label: short,
+    label,
     bind,
     hint: short.optional(),
     lines: z.number().int().min(1).max(8).optional(),
@@ -204,7 +205,7 @@ const parts_build = {
   }),
   Slider: z
     .object({
-      label: short,
+      label,
       bind,
       min: figure,
       max: figure,
@@ -214,7 +215,7 @@ const parts_build = {
     .refine(({ min, max }) => min < max, 'a slider goes from less to more'),
   Button: z
     .object({
-      label: short.min(1),
+      label: label.min(1),
       set: z.record(z.string(), z.unknown()).optional(),
       of: shapes_named.optional(),
       icon: z.enum(visual_icon_names).optional(),
@@ -229,7 +230,7 @@ const parts_build = {
   Send: z.object({
     ask: z.string().refine(drawn_ask_valid, 'a short question'),
     says: z.string().min(1).max(drawn_says_max),
-    label: short.optional(),
+    label: label.optional(),
   }),
   Start: z.object({
     board: z.string().regex(board_id_pattern),
