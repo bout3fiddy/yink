@@ -95,6 +95,7 @@ type Segment = {
   slices: Blob[]
   sent: number
   spoken: boolean
+  ended: boolean
   stage: SegmentStage
 }
 
@@ -384,7 +385,7 @@ export class TalkTake implements TakeShown {
           return
         }
         if (this.opening !== gather) return held_release(held)
-        if (document.hidden) {
+        if (document.hidden || editor.getCurrentPageId() !== gather.page) {
           this.unopen()
           return held_release(held)
         }
@@ -576,6 +577,7 @@ export class TalkTake implements TakeShown {
       slices: [],
       sent: 0,
       spoken: false,
+      ended: false,
       stage: { phase: 'recording' },
     }
     segment.recorder.ondataavailable = (event) => {
@@ -585,6 +587,7 @@ export class TalkTake implements TakeShown {
       this.flush(run, segment)
     }
     segment.recorder.onstop = () => {
+      segment.ended = true
       if (segment.stage.phase !== 'closing') return
       segment.stage.phase = 'stopped'
       this.flush(run, segment)
@@ -747,10 +750,12 @@ export class TalkTake implements TakeShown {
       segment.stage = { phase: 'discarded' }
     }
 
-    if (segment.recorder.state !== 'inactive') return segment.recorder.stop()
+    if (!segment.ended && segment.recorder.state !== 'inactive') return segment.recorder.stop()
 
-    if (segment.stage.phase === 'closing') segment.stage.phase = 'stopped'
-    this.flush(run, segment)
+    if (segment.ended && segment.stage.phase === 'closing') {
+      segment.stage.phase = 'stopped'
+      this.flush(run, segment)
+    }
   }
 
   private flush(run: Run, source: Segment): void {

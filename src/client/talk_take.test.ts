@@ -215,3 +215,155 @@ test('a take hidden while opening the microphone never starts recording', async 
     }
   }
 })
+
+async function page_during_opening(change: boolean): Promise<{
+  phase: string
+  starts: number
+  stops: number
+}> {
+  let starts = 0
+  let stops = 0
+  class Recorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    onstop?: () => void
+    start() { starts += 1; this.state = 'recording' }
+    stop() { this.state = 'inactive'; this.onstop?.() }
+  }
+  const track = Object.assign(new EventTarget(), {
+    readyState: 'live', muted: false, stop: () => { stops += 1 },
+  })
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
+  const grant = Promise.withResolvers<MediaStream>()
+  const grants = [grant.promise]
+  const denied = () => Promise.reject(new DOMException('', 'NotAllowedError'))
+  const saved: [string, PropertyDescriptor | undefined][] = []
+  const put = (values: Record<string, unknown>) => {
+    for (const [name, value] of Object.entries(values)) {
+      saved.push([name, Object.getOwnPropertyDescriptor(globalThis, name)])
+      Object.defineProperty(globalThis, name, { value, configurable: true })
+    }
+  }
+  let page = 'page:one'
+  const editor = { getCurrentPageId: () => page, isIn: () => false } as unknown as Editor
+  try {
+    put({
+      document: Object.assign(new EventTarget(), { hidden: false, visibilityState: 'visible' }),
+      window: Object.assign(new EventTarget(), { isSecureContext: true }),
+      MediaRecorder: Recorder,
+      navigator: {
+        audioSession: { type: 'auto' },
+        mediaDevices: { getUserMedia: () => grants.shift() ?? denied() },
+      },
+    })
+    const time = new VirtualTime()
+    const scope = chat_scope('default', time)
+    const take = new TalkTake('default', scope)
+    try {
+      take.start(editor, 'lasso')
+      if (change) page = 'page:two'
+      grant.resolve(stream as unknown as MediaStream)
+      await microtasks_drain()
+      return { phase: take.phase.get(), starts, stops }
+    } finally {
+      take.dispose()
+      scope.close()
+      await microphone_taken(time).catch(() => undefined)
+    }
+  } finally {
+    for (const [name, was] of saved.reverse()) {
+      was ? Object.defineProperty(globalThis, name, was)
+        : Reflect.deleteProperty(globalThis, name)
+    }
+  }
+}
+
+test('a take whose page changes while opening the microphone never records', async () => {
+  const moved = await page_during_opening(true)
+  expect(moved.phase).toBe('idle')
+  expect(moved.starts).toBe(0)
+  expect(moved.stops).toBe(1)
+  const stayed = await page_during_opening(false)
+  expect(stayed.phase).toBe('running')
+  expect(stayed.starts).toBe(1)
+  expect(stayed.stops).toBe(0)
+})
+
+async function recorder_error_trial(): Promise<{ audio?: string; closed?: boolean }[]> {
+  const time = new VirtualTime()
+  const encode = (word: string) => new TextEncoder().encode(word)
+  const first = encode('first'), second = encode('second'), last = encode('last')
+  class Recorder {
+    static isTypeSupported = () => true
+    state = 'inactive'
+    ondataavailable?: (event: { data: Blob }) => void
+    onstop?: () => void; onerror?: () => void
+    private give(bytes: Uint8Array) {
+      this.ondataavailable?.({ data: new Blob([new Uint8Array(bytes)]) })
+    }
+    start(): void {
+      this.state = 'recording'
+      time.timeout_set(() => this.give(first), 1000)
+      time.timeout_set(() => this.give(second), 2000)
+      time.timeout_set(() => {
+        if (this.state !== 'recording') return; this.state = 'inactive'
+        time.timeout_set(() => { this.onerror?.(); this.give(last); this.onstop?.() }, 20)
+      }, 2200)
+    }
+    stop(): void {
+      this.state = 'inactive'; time.timeout_set(() => { this.give(last); this.onstop?.() }, 20)
+    }
+  }
+  const track = Object.assign(new EventTarget(), { readyState: 'live', stop: () => {} })
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
+  const grants = [Promise.resolve(stream as unknown as MediaStream)]
+  const denied = () => Promise.reject(new DOMException('', 'NotAllowedError'))
+  const saved: [string, PropertyDescriptor | undefined][] = []
+  const put = (values: Record<string, unknown>) => {
+    for (const [name, value] of Object.entries(values)) {
+      saved.push([name, Object.getOwnPropertyDescriptor(globalThis, name)])
+      Object.defineProperty(globalThis, name, { value, configurable: true })
+    }
+  }
+  const before = globalThis.fetch; const posts: { audio?: string; closed?: boolean }[] = []
+  globalThis.fetch = Object.assign(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (!init?.body) return new Response(null, { status: 404 })
+    posts.push(JSON.parse(String(init.body)) as { audio?: string; closed?: boolean })
+    return new Response(null, { status: 200 })
+  }, { preconnect: before.preconnect }) as typeof fetch
+  put({
+    document: Object.assign(new EventTarget(), { hidden: false, visibilityState: 'visible' }),
+    window: Object.assign(new EventTarget(), { isSecureContext: true }),
+    MediaRecorder: Recorder, navigator: {
+      audioSession: { type: 'auto' },
+      mediaDevices: { getUserMedia: () => grants.shift() ?? denied() },
+    },
+  })
+  const scope = chat_scope('default', time)
+  const editor = { getCurrentPageId: () => 'page:test', isIn: () => false } as unknown as Editor
+  const take = new TalkTake('default', scope)
+  try {
+    take.start(editor, 'lasso')
+    await microtasks_drain()
+    const end = time.elapsed_ms() + 2600
+    while (time.run_next_elapsed(end)) await microtasks_drain()
+    await microtasks_drain()
+    return posts
+  } finally {
+    take.dispose(); scope.close()
+    await microphone_taken(time).catch(() => undefined)
+    globalThis.fetch = before
+    for (const [name, was] of saved.reverse()) {
+      was ? Object.defineProperty(globalThis, name, was)
+        : Reflect.deleteProperty(globalThis, name)
+    }
+  }
+}
+
+test('a recorder error keeps the final sound before closing the phrase', async () => {
+  const posts = await recorder_error_trial()
+  const last = Buffer.from('last').toString('base64')
+  const at = posts.findIndex((body) => body.audio === last)
+  expect(at).toBeGreaterThanOrEqual(0)
+  expect(posts.findIndex((body) => body.closed === true)).toBeGreaterThan(at)
+})
