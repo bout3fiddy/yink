@@ -170,13 +170,31 @@ export class BoardStream {
   forget(board: string): void {
     assert(board_id_pattern.test(board), 'a board forgotten is named by its id')
     this.takers.delete(board)
-    if (this.state === null) return
+    const open = this.state !== null
+    let state = this.state
 
-    const next = stream_board_forget(this.state, board)
+    if (state === null) {
+      try {
+        state = state_file_read(this.disk, file)
+      } catch (error) {
+        if (!(error instanceof StorageError)) throw error
+        return
+      }
+    }
 
-    if (next === this.state) return
+    if (state === null) return
 
-    assert(next.next_seq === this.state.next_seq, 'forgetting a board says nothing new')
+    const next = stream_board_forget(state, board)
+
+    if (next === state) return
+
+    assert(next.next_seq === state.next_seq, 'forgetting a board says nothing new')
+
+    if (!open) {
+      state_file_write(this.disk, file, next)
+      return
+    }
+
     this.save(next)
     this.state = next
     assert(this.state.noted[board] === undefined, 'a removed board is forgotten')

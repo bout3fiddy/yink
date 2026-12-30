@@ -48,3 +48,21 @@ test('a stream write that fails after rename still records the request holder', 
   expect(stream.taker(board, request_id)).toBe(held.label)
   expect(stream.after(0, 10).entries.map((entry) => entry.request)).toEqual(['event-one'])
 })
+
+test('a board forgotten while the stream is closed leaves no saved note', async () => {
+  const { envelope_decode } = await import('./storage')
+  const disk = new SimulatedDisk()
+  const board = '0123456789abcdef'
+  const first = new BoardStream(disk)
+  first.open(1)
+  first.observe(board, [event('one')], 2)
+  const closed = new BoardStream(disk)
+  closed.forget(board)
+  expect(closed.opened()).toBe(false)
+  const decoded = envelope_decode(disk.read('stream.state')!, 'stream')
+  if (!decoded.ok) throw Error(decoded.reason)
+  const saved = JSON.parse(new TextDecoder().decode(decoded.envelope.payload)) as {
+    noted: Record<string, unknown>
+  }
+  expect(saved.noted[board]).toBeUndefined()
+})
