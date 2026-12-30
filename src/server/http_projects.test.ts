@@ -164,3 +164,53 @@ test('a full place of 64 boards can still be put in order', async () => {
   expect((await post('/api/sessions/order', order)).status).toBe(200)
   expect(await json(await post('/api/sessions/order', order))).toEqual(order)
 })
+test('a removal refuses a shown nesting that changed and the client sends its own', async () => {
+  const made = async (name: string, parent?: string) =>
+    (
+      await json(
+        await post('/api/projects', parent === undefined ? { name } : { name, parent }),
+      )
+    ).project
+  const here = await made('Here')
+  const there = await made('There')
+  const project = await made('Tempo', here.id)
+  const kept = await made('Kept', there.id)
+  const board = (
+    await json(await post('/api/sessions', { name: 'Plans', project: project.id }))
+  ).session.id as string
+  const shown = { ...project }
+  const bad = { project: project.id, name: 'Tempo', from: 7 }
+  expect((await post('/api/projects/delete', bad)).status).toBe(400)
+
+  const original = globalThis.fetch
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' && input.startsWith('/') ? `${origin}${input}` : input
+    return original(url, init)
+  }) as typeof fetch
+  const { project_delete } = await import('../client/board_sessions')
+  try {
+    expect(await project_delete(kept)).toBe(true)
+    const move = { project: project.id, to: there.id, from: here.id, index: 0 }
+    expect((await post('/api/projects/move', move)).status).toBe(200)
+    const unnamed = await post('/api/projects/delete', { project: project.id, name: 'Tempo' })
+    expect(unnamed.status).toBe(409)
+    expect(await json(unnamed)).toMatchObject({ code: 'project_changed' })
+    const stale = { project: project.id, name: 'Tempo', from: here.id }
+    expect((await post('/api/projects/delete', stale)).status).toBe(409)
+    expect(await project_delete(shown)).toBe(false)
+  } finally {
+    globalThis.fetch = original
+  }
+
+  const file = { session: board, project: there.id, from: project.id, index: 0 }
+  expect((await post('/api/sessions/move', file)).status).toBe(200)
+  const board_gone = { session: board, name: 'Plans' }
+  expect((await post('/api/sessions/delete', board_gone)).status).toBe(409)
+  expect(
+    await json(await post('/api/sessions/delete', { ...board_gone, project: there.id })),
+  ).toEqual({ deleted: board })
+  const project_gone = { project: project.id, name: 'Tempo', from: there.id }
+  expect(await json(await post('/api/projects/delete', project_gone))).toEqual({
+    deleted: project.id,
+  })
+})

@@ -228,18 +228,13 @@ export async function session_delete_route(request: Request, registry: BoardRegi
     return json_error(409, 'name_changed', 'The board was renamed. Check the name and try again.')
   }
 
-  if (value && 'project' in value && value.project !== null) {
-    if (typeof value.project !== 'string' || !project_id_pattern.test(value.project)) {
-      return json_error(400, 'malformed_project', 'Name the project with its id, or null.')
-    }
+  const shown = value !== null && 'project' in value ? value.project : null
+
+  if (shown !== null && (typeof shown !== 'string' || !project_id_pattern.test(shown))) {
+    return json_error(400, 'malformed_project', 'Name the project with its id, or null.')
   }
 
-  if (
-    session &&
-    value &&
-    'project' in value &&
-    (project_of(registry.projects(), id)?.id ?? null) !== value.project
-  ) {
+  if (session && (project_of(registry.projects(), id)?.id ?? null) !== shown) {
     return json_error(
       409,
       'project_changed',
@@ -247,9 +242,17 @@ export async function session_delete_route(request: Request, registry: BoardRegi
     )
   }
 
-  const result = registry.remove(id)
+  const result = registry.remove(id, shown)
 
   if (result === 'not_found') return lookup_error({ kind: 'not_found' })
+
+  if (result === 'stale') {
+    return json_error(
+      409,
+      'project_changed',
+      'That changed since it was listed. List the boards again.',
+    )
+  }
 
   guests_store().end_board(id)
   assert(result === 'removed', 'cleanup completed before the acknowledgement')

@@ -159,13 +159,18 @@ function order(fields: Record<string, unknown>, registry: BoardRegistry): Respon
 
 function remove(id: string, fields: Record<string, unknown>, registry: BoardRegistry): Response {
   const { name } = fields
+  const from = fields.from ?? null
 
   if (typeof name !== 'string') {
     return json_error(400, 'invalid_name', 'Send the name the project was listed with.')
   }
 
+  if (!place_valid(from)) {
+    return json_error(400, 'malformed_project', 'Name the parent with its id, or null.')
+  }
+
   const boards_before = registry.list().length
-  const result = registry.project_remove(id, name)
+  const result = registry.project_remove(id, name, from)
 
   if (result === 'not_found') return unknown_project()
 

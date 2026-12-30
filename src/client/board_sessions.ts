@@ -323,7 +323,11 @@ export async function project_rename(id: string, name: string): Promise<BoardPro
 }
 
 export async function project_delete(project: BoardProject): Promise<boolean> {
-  const response = await post(path_projects_delete, { project: project.id, name: project.name })
+  const response = await post(path_projects_delete, {
+    project: project.id,
+    name: project.name,
+    from: project.parent ?? null,
+  })
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === project.id
 }
 

@@ -1376,14 +1376,24 @@ export class BoardRegistry {
     return { kind: 'project', project: this.project_find(id)! }
   }
 
-  project_remove(id: string, name: string): 'removed' | 'not_found' | 'stale' {
+  project_remove(
+    id: string,
+    name: string,
+    from?: string | null,
+  ): 'removed' | 'not_found' | 'stale' {
     assert(project_id_pattern.test(id), 'a removed project has a valid id')
     assert(typeof name === 'string', 'deleting a project names it')
+    assert(
+      from === undefined || from === null || project_id_pattern.test(from),
+      'a parent is a project',
+    )
     const previous = this.project_find(id)
 
     if (previous === null) return 'not_found'
 
     if (previous.name !== name) return 'stale'
+
+    if (from !== undefined && (previous.parent ?? null) !== from) return 'stale'
 
     const boards_before = this.sessions.length
     this.commit_projects(projects_removed(this.filed, id))
@@ -1466,11 +1476,22 @@ export class BoardRegistry {
     )
   }
 
-  remove(id: string): 'removed' | 'not_found' {
-
+  remove(id: string, from?: string | null): 'removed' | 'not_found' | 'stale' {
+    assert(
+      from === undefined || from === null || project_id_pattern.test(from),
+      'a project is a project id or none',
+    )
     const retry = this.pending === id
 
     if (!retry && this.find(id) === null) return 'not_found'
+
+    if (
+      !retry &&
+      from !== undefined &&
+      (project_of(this.filed, id)?.id ?? null) !== from
+    ) {
+      return 'stale'
+    }
 
     this.cleanup()
 
