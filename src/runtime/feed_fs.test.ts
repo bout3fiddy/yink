@@ -64,3 +64,25 @@ test('a feed watcher refuses a link or a file in the folder place', async () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a private folder refuses an other-owned loose folder and tightens own loose', async () => {
+  const { private_folder_ensure } = await import('./feed_fs')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-private-fs-')))
+  const real = process.getuid
+  const own = real?.() ?? 1000
+  try {
+    fs.chmodSync(root, 0o775)
+    Object.defineProperty(process, 'getuid', { value: () => own + 4000, configurable: true })
+    expect(() => private_folder_ensure(root)).toThrow()
+    expect(fs.statSync(root).mode & 0o077).toBe(0o075)
+
+    if (real === undefined) Reflect.deleteProperty(process, 'getuid')
+    else Object.defineProperty(process, 'getuid', { value: real, configurable: true })
+    private_folder_ensure(root)
+    expect(fs.statSync(root).mode & 0o077).toBe(0)
+  } finally {
+    if (real === undefined) Reflect.deleteProperty(process, 'getuid')
+    else Object.defineProperty(process, 'getuid', { value: real, configurable: true })
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

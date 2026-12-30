@@ -20,8 +20,11 @@ export function private_folder_ensure(directory: string): void {
       throw new Error(`${directory} is not an ordinary folder.`)
     }
     const uid = process.getuid?.()
-    if (uid !== undefined && stat.uid === uid && (stat.mode & 0o077) !== 0) {
-      fs.chmodSync(directory, 0o700)
+    if (uid === undefined) return
+    if (stat.uid === uid) {
+      if ((stat.mode & 0o077) !== 0) fs.chmodSync(directory, 0o700)
+    } else if ((stat.mode & 0o077) !== 0) {
+      throw new Error(`${directory} is not private.`)
     }
   } finally {
     fs.closeSync(descriptor)
