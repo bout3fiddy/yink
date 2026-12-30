@@ -1128,3 +1128,64 @@ test('an unreadable live server claim is never removed as stale', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('a board deleted while its first video publish refuses with 403', async () => {
+  const { spyOn } = await import('bun:test')
+  const { AssertionError } = await import('../shared/assert')
+  const { time_real } = await import('../shared/time')
+  const { BoardRegistry } = await import('./board_registry')
+  const { video_put_route } = await import('./http_video')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-delete-publish-')))
+  const storage = session_storage(root)
+  let next_id = 0
+  const registry = BoardRegistry.open({
+    time: time_real,
+    disk: disk_open(root),
+    disk_board: (id: string) => storage.disk_board(id),
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  })
+  const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+  const blobs = path.join(root, 'blobs')
+  const held = Promise.withResolvers<void>()
+  const go = Promise.withResolvers<void>()
+  const mkdir = fs.promises.mkdir.bind(fs.promises)
+  try {
+    expect(fs.existsSync(blobs)).toBe(false)
+    const fault = spyOn(fs.promises, 'mkdir').mockImplementation(((value: fs.PathLike) => {
+      if (path.resolve(String(value)) !== blobs) return mkdir(value, { recursive: true })
+      held.resolve()
+      return go.promise.then(() => mkdir(value, { recursive: true }))
+    }) as typeof fs.promises.mkdir)
+    try {
+      const linked = registry.link('owner')
+      if (linked.kind !== 'created') throw new Error(linked.kind)
+      const request = new Request(
+        `http://localhost/api/whiteboard/video?session=${linked.session.id}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length) },
+          body: bytes,
+        },
+      )
+      const current = () => registry.members(linked.session.id).length > 0
+      const answer = video_put_route(request, registry, linked.session.id, current)
+      await held.promise
+      expect(registry.remove(linked.session.id)).toBe('removed')
+      go.resolve()
+      const outcome = await answer.catch((error: unknown) => error as Response)
+      expect(outcome).not.toBeInstanceOf(AssertionError)
+      expect(outcome.status).toBe(403)
+    } finally {
+      fault.mockRestore()
+    }
+  } finally {
+    go.resolve()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

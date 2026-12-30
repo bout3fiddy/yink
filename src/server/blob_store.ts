@@ -475,7 +475,8 @@ async function blob_publish_file_async(
   let published = false
   try {
     const staged = blob_files.lstat_sync(staged_file)
-    const size_bytes = staged?.is_file === true ? staged.size : 0
+    if (!staged || !staged.is_file) throw new StorageError('The video partial is gone.')
+    const size_bytes = staged.size
     assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'staged video is bounded')
     let created = await blob_link_once_async(staged_file, target)
     if (!created) {

@@ -137,14 +137,24 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
       throw error
     }
     if (signal?.aborted) return body_revoked(request)!
+    if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+    const after = registry.board(session)
+    if (after.kind !== 'board') return lookup_error(after)
+    const board = after.board
     kept = true
     if (received.video.type === pdf_type) {
       assert(arrival.pdf, 'only a PDF upload can store a document')
-      const stored = lookup.board.videos.pdf(received.video.sha256)
-      assert(stored?.bytes === declared, 'a whole PDF is on disk before sharing its hash')
+      if (board.videos.pdf(received.video.sha256)?.bytes !== declared) {
+        const settled = registry.board(session)
+        assert(settled.kind !== 'board', 'a whole PDF is on disk before sharing its hash')
+        return lookup_error(settled)
+      }
       return json_no_store({ session, pdf: received.video })
     }
-    assert(lookup.board.videos.kept(received.video), 'the board holds what it says it kept')
+    if (!board.videos.kept(received.video)) {
+      if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+      assert(board.videos.kept(received.video), 'the board holds what it says it kept')
+    }
     return json_no_store({ status: 'success', code: 'video_kept', session, video: received.video })
   } finally {
     release()
