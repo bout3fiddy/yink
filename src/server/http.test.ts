@@ -954,3 +954,83 @@ test('a device pairing refused by the disk is answered as a storage error', asyn
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+async function claim_setup_server() {
+  const key = '07'.repeat(32)
+  const own = BoardRegistry.open(registry_environment_simulated(time_real))
+  const serving = await server_start({
+    registry: own, port: 0, hostname: '127.0.0.1', machine_key: key,
+    static_files: static_files_load(directory),
+    pairing: pairing_create('127.0.0.1', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  const agent_made = own.create('Agent board'), other_made = own.create('Other board')
+  if (agent_made.kind !== 'created' || other_made.kind !== 'created') {
+    throw new Error('boards not created')
+  }
+  const agent_board = agent_made.session.id, other = other_made.session.id
+  const added = own.change_members(key, agent_board, 'Birch')
+  if (typeof added === 'string' || added.member === null) throw new Error('member not added')
+  const agent = added.member.id
+  const credential = own.credential(key, agent_board, agent)
+  await test_pen_draw(serving.port as number, 'shape:other', () => {
+    const found = own.board(other)
+    return found.kind === 'board' && found.board.shapes().length > 0
+  }, other)
+  const claim = { authorization: `Bearer ${credential}`, 'x-board-owner': agent }
+  return { own, serving, agent_board, other, agent, claim }
+}
+
+test('a claimed request naming another board is refused on every board route', async () => {
+  const setup = await claim_setup_server()
+  const at = `http://127.0.0.1:${setup.serving.port}`
+  const { agent_board, other, claim } = setup
+  try {
+    const lookup = setup.own.board(other)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const hash = lookup.board.document_state().hash
+    for (const route of [
+      `/api/drawing.json?session=${other}`, `/api/status?session=${other}`,
+      `${path_stage_preview}?session=${other}`,
+      `/api/drawing.png?session=${other}&document_hash=${hash}`,
+      `/sync?session=${other}&role=draw`,
+    ]) {
+      const asked = await fetch(`${at}${route}`, { headers: claim })
+      expect(asked.status).toBe(403)
+      await asked.arrayBuffer()
+    }
+    const post = { method: 'POST', headers: { ...claim, 'content-type': 'application/json' } }
+    const picture = await fetch(`${at}/api/picture?session=${other}`, { ...post, body: '{}' })
+    expect(picture.status).toBe(403)
+    const sketch = JSON.stringify({ id: 'shape:x', revision: '00', edit: {} })
+    const refused = await fetch(`${at}/api/sketches?session=${other}`, { ...post, body: sketch })
+    expect(refused.status).toBe(403)
+    const bare = await fetch(`${at}/api/board/prompt?session=${other}`, {
+      headers: { authorization: claim.authorization },
+    })
+    expect(bare.status).toBe(403)
+    const prompt = await fetch(`${at}/api/board/prompt?session=${other}`, { headers: claim })
+    expect(prompt.status).toBe(403)
+    for (const route of [
+      `/api/sessions?session=${agent_board}`, `/api/pairing?session=${agent_board}`,
+    ]) {
+      expect((await fetch(`${at}${route}`, { headers: claim })).status).toBe(403)
+    }
+    const mine = await fetch(`${at}/api/drawing.json?session=${agent_board}`, { headers: claim })
+    expect(mine.status).toBe(200)
+    const plain = await fetch(`${at}/api/drawing.json?session=${other}`)
+    expect(plain.status).toBe(200)
+    const shapes = (await plain.json()) as Array<{ id: string }>
+    expect(shapes.map((one) => one.id)).toContain('shape:other')
+    const host = await fetch(`${at}/api/sessions`, { headers: { 'x-board-owner': setup.agent } })
+    expect(host.status).toBe(403)
+    const host_plain = await fetch(`${at}/api/sessions`)
+    expect(host_plain.status).toBe(200)
+    const body = (await host_plain.json()) as { sessions: { id: string }[] }
+    expect(body.sessions.map((one) => one.id)).toContain(agent_board)
+  } finally {
+    setup.serving.stop(true)
+    setup.own.destroy()
+  }
+})
+

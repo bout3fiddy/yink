@@ -56,7 +56,7 @@ const path_prompt = '/api/settings/prompt'
 const path_agent = '/api/settings/agent'
 const path_voice = '/api/settings/voice'
 const path_voice_keep = '/api/settings/voice-keep'
-const path_board_prompt = '/api/board/prompt'
+export const path_board_prompt = '/api/board/prompt'
 const paths_setting = [path_prompt, path_agent, path_voice, path_voice_keep]
 export const settings_paths = [path_settings, ...paths_setting, path_board_prompt]
 

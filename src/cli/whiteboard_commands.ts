@@ -10,8 +10,8 @@ import { asker_valid, guest_valid } from '../shared/request_stream'
 import { gifs_told_valid } from '../shared/gifs'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
-import { board_sessions_count_max, document_hash_pattern, path_sessions } from '../shared/constants'
-import { board_id_pattern, board_query } from '../shared/board_session'
+import { document_hash_pattern, path_status } from '../shared/constants'
+import { board_query } from '../shared/board_session'
 import {
   event_message_valid,
   event_carried_here,
@@ -668,43 +668,37 @@ async function linked_binding(
 }
 
 async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
-  const { session, owner, generation } = binding
-  const headers = { 'x-board-owner': owner, ...generation_headers(generation) }
-  const registry = await api_request(port, path_sessions, null, headers)
-
-  if (registry.kind === 'unreachable' || registry.status !== 200) return refusal(registry)
-
-  const { sessions } = registry.body
-
-  if (!Array.isArray(sessions) || sessions.length > board_sessions_count_max) return invalid_reply()
-
-  let present = false
-
-  for (const entry of sessions) {
-    if (typeof entry?.id !== 'string' || !board_id_pattern.test(entry.id)) return invalid_reply()
-
-    if (entry.id === session) present = true
-  }
-
-  if (present) {
-    return failure('not_authorized', 'The board exists but rejected this host binding.', {
-      action: 'ask_human',
-      message: 'Check the host owner and binding file. The board link grants no host control.',
-    })
-  }
-
-  return failure(
-    'binding_session_missing',
-    `The bound board ${session} is not in this computer’s board registry.`,
-    {
-      action: 'ask_human',
-      message:
-        'Keep the binding file and check the board’s data directory. To start a new link, ' +
-        'confirm with the user and rerun whiteboard-link with a new private binding path.',
-    },
-    1,
-    { session },
+  const { session, generation } = binding
+  const answer = await api_request(
+    port,
+    `${path_status}?${board_query(session)}`,
+    null,
+    generation_headers(generation),
   )
+
+  if (answer.kind !== 'answer') return refusal(answer)
+
+  if (answer.status === 404) {
+    return failure(
+      'binding_session_missing',
+      `The bound board ${session} is not in this computer’s board registry.`,
+      {
+        action: 'ask_human',
+        message:
+          'Keep the binding file and check the board’s data directory. To start a new link, ' +
+          'confirm with the user and rerun whiteboard-link with a new private binding path.',
+      },
+      1,
+      { session },
+    )
+  }
+
+  if (answer.status !== 200) return refusal(answer)
+
+  return failure('not_authorized', 'The board exists but rejected this host binding.', {
+    action: 'ask_human',
+    message: 'Check the host owner and binding file. The board link grants no host control.',
+  })
 }
 
 const draft_tellable = (state: string | undefined, draft: string) =>

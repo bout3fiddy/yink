@@ -137,7 +137,7 @@ import { path_workflows } from '../shared/workflows'
 import { path_starts } from '../shared/starts'
 import { path_todos } from '../shared/todos'
 import { gifs_paths, gifs_route } from './http_gifs'
-import { settings_home, settings_paths, settings_route } from './http_settings'
+import { path_board_prompt, settings_home, settings_paths, settings_route } from './http_settings'
 import { voice_report_route } from './http_voice_report'
 import { voice_report_path } from '../shared/chat_voice'
 import { telemetry_route } from './http_telemetry'
@@ -686,6 +686,14 @@ function person_route(
 ) {
   const asker = settings_asker(request, url, server, options)
   if (settings_paths.includes(url.pathname)) {
+    if (
+      url.pathname === path_board_prompt &&
+      request.method === 'GET' &&
+      url.searchParams.get('session') !== null
+    ) {
+      const refused = board_refused(request, options, url.searchParams.get('session')!)
+      if (refused !== null) return refused
+    }
     return settings_route(request, url, { ...options, ...asker })
   }
 
@@ -854,6 +862,8 @@ async function sessions_route(request: Request, registry: BoardRegistry): Promis
 
 function sketch_route(request: Request, target: string | null, options: ServerOptions) {
   if (!target) return json_error(400, 'missing_board', 'Choose a board.')
+  const refused = board_refused(request, options, target)
+  if (refused !== null) return refused
   return sketches_route(request, options.registry, target).catch((error) => {
     if (error instanceof AssertionError) options.on_fatal(error)
     return json_error(503, 'storage_failure', 'Check the board before trying again.')
@@ -868,6 +878,42 @@ const board_storage_error = (method: string) =>
       ? 'Board operation failed. Check storage and retry.'
       : 'Save unconfirmed. Check the board before trying again.',
   )
+
+function board_whiteboard_route(
+  request: Request, registry: BoardRegistry, id: string, local: boolean, options: ServerOptions,
+): Promise<Response> {
+  const { machine_key: key, prepare_binding, wake } = options
+  const result = whiteboard_route(request, registry, id, key, local, prepare_binding, wake)
+  return result.catch((error) => {
+    if (error instanceof AssertionError) options.on_fatal(error)
+
+    return board_storage_error(request.method)
+  })
+}
+
+function board_refused(
+  request: Request,
+  options: ServerOptions,
+  session: string,
+): Response | null {
+  if (!agent_header_claimed(request, options.machine_key)) return null
+  if (bound_agent(request, options.registry)?.board === session) return null
+
+  return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+}
+
+function owner_wide_claim(
+  request: Request,
+  url: URL,
+  options: ServerOptions,
+): Response | null {
+  if (request_writes(request)) return null
+  if (!agent_header_claimed(request, options.machine_key)) return null
+  if (url.pathname.startsWith(whiteboard_path)) return null
+  if (!registry_paths.includes(url.pathname) && url.pathname !== path_pairing) return null
+
+  return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+}
 
 function board_route(
   request: Request,
@@ -892,14 +938,11 @@ function board_route(
   }
 
   if (pathname.startsWith(whiteboard_path)) {
-    const { machine_key: key, prepare_binding, wake } = options
-    const result = whiteboard_route(request, registry, id, key, local, prepare_binding, wake)
-    return result.catch((error) => {
-      if (error instanceof AssertionError) options.on_fatal(error)
-
-      return board_storage_error(request.method)
-    })
+    return board_whiteboard_route(request, registry, id, local, options)
   }
+
+  const refused = board_refused(request, options, id)
+  if (refused !== null) return refused
 
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, options, local)
 
@@ -1618,6 +1661,19 @@ const feature_gate = (request: Request, url: URL) => {
   })
 }
 
+function registry_write_refused(
+  request: Request,
+  url: URL,
+  options: ServerOptions,
+): Response | null {
+  if (!request_writes(request) || !registry_paths.includes(url.pathname)) return null
+  if (!agent_header_claimed(request, options.machine_key)) return null
+
+  return bound_agent(request, options.registry) === null
+    ? json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+    : json_error(403, 'person_only', 'Only the person can manage boards.')
+}
+
 function route_access(
   request: Request,
   url: URL,
@@ -1676,14 +1732,12 @@ function route_access(
   if (request_writes(request) && !local_writer(request, url)) return foreign()
   const claim = agent_claim(request, url, options, mac, paired)
   if (claim !== null) return refuse(claim)
-  if (request_writes(request) && registry_paths.includes(url.pathname) &&
-    agent_header_claimed(request, options.machine_key)) {
-    return refuse(
-      bound_agent(request, options.registry) === null
-        ? json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
-        : json_error(403, 'person_only', 'Only the person can manage boards.'),
-    )
-  }
+  const write_refusal = registry_write_refused(request, url, options)
+  if (write_refusal !== null) return refuse(write_refusal)
+
+  const claimed = owner_wide_claim(request, url, options)
+  if (claimed !== null) return refuse(claimed)
+
   assert(local === true, 'loopback owner request passed origin check')
   return null
 }
