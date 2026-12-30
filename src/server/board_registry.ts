@@ -52,7 +52,7 @@ import {
   owner_pattern,
   request_id_pattern,
 } from '../shared/whiteboard'
-import type { BoardEvent } from '../shared/whiteboard'
+import type { Binding, BoardEvent } from '../shared/whiteboard'
 import {
   helpers_at_work,
   helpers_same,
@@ -1752,7 +1752,7 @@ export class BoardRegistry {
     return this.boards.size
   }
 
-  bindings_live(): Set<string> {
+  bindings_live(key?: string): Set<string> & { keeps: (binding: Binding) => boolean } {
     const live = new Set<string>()
 
     for (const id of this.owners.keys()) {
@@ -1761,9 +1761,16 @@ export class BoardRegistry {
       if (epoch !== undefined) live.add(epoch)
     }
 
+    const keeps = (binding: Binding): boolean => {
+      const member = this.member_for_owner(binding.session, binding.owner)
+      if (member === null) return false
+      if (key === undefined) return true
+      return binding.token === this.credential(key, binding.session, binding.owner)
+    }
+
     assert(live.size <= this.owners.size, 'a binding is held by a host of a board')
     assert([...live].every((epoch) => credential_pattern.test(epoch)), 'a binding names a term')
-    return live
+    return Object.assign(live, { keeps })
   }
 
   close(): void {

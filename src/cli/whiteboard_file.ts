@@ -206,7 +206,11 @@ export function binding_install(file: string, binding: Binding): void {
 const bindings_scanned_max = 10_000
 const installer_working_copy = /^\.[0-9a-f-]{36}\.partial$/u
 
-export function bindings_prune(directory: string, live: ReadonlySet<string>): number {
+export type LiveBindings = ReadonlySet<string> & {
+  keeps?: (binding: Binding) => boolean
+}
+
+export function bindings_prune(directory: string, live: LiveBindings): number {
   assert(path.isAbsolute(directory), 'bindings are pruned by their full path')
   let names: string[]
 
@@ -218,7 +222,7 @@ export function bindings_prune(directory: string, live: ReadonlySet<string>): nu
     throw error
   }
 
-  let removed = 0
+  let stale = 0
 
   for (const name of names.slice(0, bindings_scanned_max)) {
     const revision = /^([0-9a-f]{64})\.json$/u.exec(name)?.[1]
@@ -226,12 +230,25 @@ export function bindings_prune(directory: string, live: ReadonlySet<string>): nu
 
     if (revision === undefined ? !working_copy : live.has(revision)) continue
 
-    fs.rmSync(path.join(directory, name), { force: true })
-    removed += 1
+    const file = path.join(directory, name)
+    stale += 1
+
+    if (revision !== undefined && live.keeps !== undefined) {
+      let binding: Binding | null = null
+
+      try {
+        const data = JSON.parse(private_text(file, true)) as unknown
+        if (binding_valid(data)) binding = data
+      } catch {}
+
+      if (binding !== null && live.keeps(binding)) continue
+    }
+
+    fs.rmSync(file, { force: true })
   }
 
-  assert(removed <= names.length, 'only bindings that were there go')
-  return removed
+  assert(stale <= names.length, 'only stale bindings that were there count')
+  return stale
 }
 
 const working_copy_lifetime_ms = 24 * 60 * 60 * 1000

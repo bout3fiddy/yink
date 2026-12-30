@@ -81,3 +81,30 @@ test('pruning sweeps abandoned binding working copies along with stale bindings'
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('a live link binding is kept when stale bindings are pruned', async () => {
+  const { bindings_prune } = await import('./whiteboard_file')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { time_real } = await import('../shared/time')
+  const key = 'a'.repeat(64)
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-link-live-')))
+
+  try {
+    const linked = registry.link(owner)
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const live = registry.credential(key, session, owner)
+    const file = path.join(folder, `${'b'.repeat(64)}.json`)
+    binding_install(file, { session, owner, token: live })
+
+    expect(registry.bindings_live(key).size).toBe(0)
+    expect(bindings_prune(folder, registry.bindings_live(key))).toBe(1)
+    expect(fs.existsSync(file)).toBe(true)
+    expect(binding_read(file)).toEqual({ session, owner, token: live })
+  } finally {
+    registry.close()
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

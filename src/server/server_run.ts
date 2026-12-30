@@ -210,7 +210,7 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
     registry,
     wake,
     machine_key: key,
-    prepare_binding: binding_archive(options.data_directory, () => registry.bindings_live()),
+    prepare_binding: binding_archive(options.data_directory, () => registry.bindings_live(key)),
     hostname: '0.0.0.0',
     static_files: options.static_files,
     pairing,
@@ -247,7 +247,7 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
     return { kind: 'port_busy' }
   }
   new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
-  sweep_install(options.data_directory, registry, work, shared.voice_keep, on_fatal)
+  sweep_install(options.data_directory, registry, key, work, shared.voice_keep, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
   shutdown_install(options.data_directory, servers, work, wake, registry, file, shared.feeds,
@@ -359,6 +359,7 @@ const sweep_ms = 60_000
 function sweep_install(
   root: string,
   registry: BoardRegistry,
+  key: string,
   work: HttpWork,
   voice: VoiceKeep,
   on_fatal: (error: Error) => void,
@@ -372,7 +373,7 @@ function sweep_install(
     try {
       for (const failure of registry.boards_close_idle()) console.error(failure)
 
-      bindings_prune(path.join(root, 'bindings'), registry.bindings_live())
+      bindings_prune(path.join(root, 'bindings'), registry.bindings_live(key))
       voice.tidy()
     } catch (error) {
       if (error instanceof AssertionError) return on_fatal(error)
