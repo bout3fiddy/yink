@@ -387,3 +387,59 @@ test('a failed voice publication sweeps its uncommitted sealed blob', async () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed video mirror sync leaves no kept video or blob', async () => {
+  const { spyOn } = await import('bun:test')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { BoardVideos, video_admit } = await import('./board_videos')
+  const session = '14e353d61400000b'
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-mirror-fault-'))
+  try {
+    const disk = session_storage(root).disk_board(session)
+    const time = new VirtualTime()
+    const videos = new BoardVideos(disk, time, () => new Set())
+    const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(500, 3)])
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    const videos_dir = path.join(root, 'sessions', session, 'videos')
+    const room = video_admit(session, videos, bytes.length)
+    if (typeof room === 'string') throw new Error(room)
+    const upload = await videos.upload()
+    await upload.write(bytes)
+    const dir_stat = fs.statSync(videos_dir)
+    const sync = fs.fsyncSync.bind(fs)
+    const fault = spyOn(fs, 'fsyncSync').mockImplementation(((fd: number) => {
+      const stat = fs.fstatSync(fd)
+      if (stat.isDirectory() && stat.dev === dir_stat.dev && stat.ino === dir_stat.ino) {
+        throw Object.assign(new Error('directory sync failed'), { code: 'EIO' })
+      }
+      return sync(fd)
+    }) as typeof fs.fsyncSync)
+    let failed = false
+    try {
+      await videos.keep(upload, sha256)
+    } catch {
+      failed = true
+    } finally {
+      fault.mockRestore()
+      room()
+    }
+    if (failed) await upload.discard()
+    expect(failed).toBe(true)
+    expect(videos.kept_named(sha256)).toBeNull()
+    expect(videos.bytes_kept()).toBe(0)
+    expect(fs.existsSync(path.join(root, 'blobs', sha256))).toBe(false)
+    expect(fs.existsSync(path.join(videos_dir, sha256))).toBe(false)
+    const next = video_admit(session, videos, bytes.length)
+    if (typeof next === 'string') throw new Error(next)
+    try {
+      const retry = await videos.upload()
+      await retry.write(bytes)
+      await videos.keep(retry, sha256)
+    } finally {
+      next()
+    }
+    expect(videos.kept_named(sha256)).not.toBeNull()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

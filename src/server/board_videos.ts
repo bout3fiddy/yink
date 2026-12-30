@@ -1,5 +1,5 @@
 import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { canvas_video_hash } from '../shared/canvas_video'
 import { shape_shows_media } from '../shared/multiplayer'
 import {
@@ -25,6 +25,7 @@ const ages_by_disk = new WeakMap<Disk, Map<string, Age>>()
 
 export class BoardVideos {
   private readonly ages: Map<string, Age>
+  private readonly keeps = new Map<string, { prior: boolean; active: number; done: number }>()
 
   constructor(
     private readonly disk: Disk,
@@ -148,13 +149,37 @@ export class BoardVideos {
 
   async keep(upload: VideoUpload, sha256: string, signal?: AbortSignal): Promise<void> {
     assert(video_hash_pattern.test(sha256), 'a video is kept under its sha256')
-    await upload.keep(sha256, this.time.now_ms(), signal, () => this.time.now_ms())
-    if (signal?.aborted) return
-    const kept = this.disk.video_info(sha256)
-    assert(kept !== null, 'a kept video is on disk')
-    this.ages.set(sha256, { modified_ms: kept.modified_ms, started: this.steady_now() })
-    this.sweep(sha256)
-    assert(this.disk.video_info(sha256) !== null, 'a kept video stays at least until swept')
+    let wave = this.keeps.get(sha256)
+    if (wave === undefined) {
+      wave = { prior: this.disk.video_info(sha256) !== null, active: 0, done: 0 }
+      this.keeps.set(sha256, wave)
+    }
+    wave.active += 1
+    let kept = false
+    let uploaded = false
+    try {
+      await upload.keep(sha256, this.time.now_ms(), signal, () => this.time.now_ms())
+      if (signal?.aborted) return
+      uploaded = true
+      const info = this.disk.video_info(sha256)
+      assert(info !== null, 'a kept video is on disk')
+      this.ages.set(sha256, { modified_ms: info.modified_ms, started: this.steady_now() })
+      try {
+        this.sweep(sha256)
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+        assert(this.disk.video_info(sha256) !== null, 'a kept video stays after a failed sweep')
+      }
+      assert(this.disk.video_info(sha256) !== null, 'a kept video stays at least until swept')
+      kept = true
+    } finally {
+      wave.active -= 1
+      if (kept) wave.done += 1
+      if (wave.active === 0) {
+        this.keeps.delete(sha256)
+        if (!kept && uploaded && !wave.prior && wave.done === 0) this.disk.video_remove(sha256)
+      }
+    }
   }
 }
 

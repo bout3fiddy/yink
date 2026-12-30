@@ -726,6 +726,31 @@ type UploadContext = {
   use_existing: <T>(work: (db: Sqlite) => T) => T | undefined
 }
 
+type VideoKeep = { key: string; base_prior: boolean; active: number; completed: number }
+const video_keep_waves = new Map<string, VideoKeep>()
+
+function video_keep_begin(ctx: UploadContext, hash: string): VideoKeep {
+  assert(path.isAbsolute(ctx.blobs_dir) && video_hash_pattern.test(hash), 'a keep has a key')
+  const key = `${ctx.blobs_dir}\0${ctx.session}\0${hash}`
+  const existing = video_keep_waves.get(key)
+  if (existing !== undefined) {
+    existing.active += 1
+    return existing
+  }
+  const keep = { key, base_prior: video_row_present(ctx, hash), active: 1, completed: 0 }
+  video_keep_waves.set(key, keep)
+  return keep
+}
+
+function video_keep_finish(keep: VideoKeep, kept: boolean): boolean {
+  keep.active -= 1
+  assert(keep.active >= 0, 'a finished video keep leaves its wave once')
+  if (kept) keep.completed += 1
+  const rollback = !kept && keep.active === 0 && !keep.base_prior && keep.completed === 0
+  if (keep.active === 0) video_keep_waves.delete(keep.key)
+  return rollback
+}
+
 function video_upload_create(
   ctx: UploadContext, name: string, handle: StagedUpload,
 ): VideoUpload {
@@ -740,7 +765,6 @@ function video_upload_create(
     open = false
     await handle.close()
   }
-
   return {
     async write(chunk) {
       assert(open, 'a video is written only while it arrives')
@@ -759,6 +783,7 @@ function video_upload_create(
       ctx.use(true, () => undefined)
       published_hash = hash
       const { target, created } = await blob_publish_file_async(ctx.blobs_dir, hash, part)
+      const keep = video_keep_begin(ctx, hash)
       let committed = false
       try {
         if (signal?.aborted) return
@@ -766,9 +791,23 @@ function video_upload_create(
         committed = true
       } finally {
         blob_release(target)
-        if (!committed) ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+        if (!committed) {
+          ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+          video_keep_finish(keep, false)
+        }
       }
-      await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
+      try {
+        if (!signal?.aborted)
+          await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
+        if (signal?.aborted) {
+          if (video_keep_finish(keep, false)) video_rollback(ctx, hash)
+          return
+        }
+        video_keep_finish(keep, true)
+      } catch (error) {
+        if (video_keep_finish(keep, false)) video_rollback(ctx, hash)
+        throw error
+      }
       assert(!open, 'a kept video is closed')
     },
     async discard() {
@@ -781,6 +820,40 @@ function video_upload_create(
       assert(!open && !blob_files.lstat_sync(part), 'a discarded partial is gone')
     },
   }
+}
+
+function video_row_present(ctx: UploadContext, hash: string): boolean {
+  assert(video_hash_pattern.test(hash), 'a checked video names a sha256')
+  const row = ctx.use_existing((db) => has_table(db, 'media') &&
+    db.prepare(
+      "SELECT 1 FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+    ).get(ctx.session, hash))
+  return Boolean(row)
+}
+
+function video_rollback(ctx: UploadContext, hash: string): void {
+  assert(video_hash_pattern.test(hash), 'a rolled back video names a sha256')
+  const has_dir = dir_check_sync(ctx.vid_dir, 'Unsafe videos directory.')
+  ctx.use_existing((db) => {
+    if (has_table(db, 'media')) {
+      sqlite_write(db, () => {
+        db.prepare(
+          "DELETE FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+        ).run(ctx.session, hash)
+      })
+    }
+    if (has_dir) {
+      const file = path.join(ctx.vid_dir, hash)
+      const stat = blob_files.lstat_sync(file)
+      if (stat?.is_file) {
+        blob_files.rm_sync(file)
+        try {
+          directory_sync(ctx.vid_dir)
+        } catch {}
+      }
+    }
+    blob_sweep_one(db, ctx.blobs_dir, hash)
+  })
 }
 
 function video_row_commit(
