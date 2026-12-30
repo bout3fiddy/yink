@@ -196,3 +196,16 @@ test('a long or hidden-character tool request is still a question the board acce
   expect(question_valid(ask('\u202e' + 'x'.repeat(200), { file_path: hidden }))).toBe(true)
   expect(question_valid(ask('Bash', { payload: hidden }))).toBe(true)
 })
+
+test('a crash-orphaned work working copy is swept when its kept work is read', () => {
+  agents_folder((binding) => {
+    const file = work_kept_file(binding)
+    work_store(file).write([{ id: id(1) }])
+    const temporary = `${file}.tmp`
+    fs.writeFileSync(temporary, '{"kept":[', { mode: 0o600 })
+    expect(work_store(file).read()).toEqual([{ id: id(1) }])
+    expect(fs.existsSync(temporary)).toBe(false)
+    expect(fs.existsSync(file)).toBe(true)
+    expect(fs.readdirSync(path.dirname(file))).toEqual([path.basename(file)])
+  })
+})

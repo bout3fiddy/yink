@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { AssertionError } from '../shared/assert'
 import { event_message_valid, reply_size_bytes_max, turn_fits } from '../shared/whiteboard'
@@ -34,6 +35,7 @@ function cuts_read(value: unknown): Readonly<Record<string, number>> | null {
 function work_read(file: string): ParsedWork {
   const empty: ParsedWork = { kept: [], cuts: {} }
   try {
+    fs.rmSync(`${file}.tmp`, { force: true })
     const raw: unknown = JSON.parse(private_text(file, false, work_bytes_max))
     const wrapped = !Array.isArray(raw)
     if (wrapped && (raw === null || typeof raw !== 'object')) return empty
