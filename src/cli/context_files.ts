@@ -356,6 +356,8 @@ const page_check = String.raw`
   if [ -n "$(find "$1/dist" ! -type d ! -type f -print 2>/dev/null)" ]; then
     fail "Missing part of its page."
   fi
+  [ -f "$1/dist/demo.html" ] && [ -s "$1/dist/demo.html" ] ||
+    fail "Missing part of its page."
   find "$1/dist" -type f \
     \( -iname '*.js' -o -iname '*.mjs' -o -iname '*.css' -o -iname '*.html' \
       -o -iname '*.json' -o -iname '*.webmanifest' \) >"$tmp/page-files" 2>/dev/null || true

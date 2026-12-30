@@ -477,6 +477,8 @@ function kept_release_whole(folder: string, version: string): boolean {
     const dist = path.join(folder, 'dist')
     const html = file_text_read(path.join(dist, 'index.html'), 1024 * 1024)
     if (html === null || html.trim() === '') return false
+    const demo = file_text_read(path.join(dist, 'demo.html'), page_file_bytes_max)
+    if (demo === null || demo.trim() === '') return false
     const files: string[] = []
     if (!dist_text_files(dist, files)) return false
     for (const file of files) {

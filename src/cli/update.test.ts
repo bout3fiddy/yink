@@ -1137,3 +1137,81 @@ test('a kept release missing a referenced command file is discarded before use',
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a kept release missing its demo page is discarded before use', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-kept-demo-'))
+  try {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, 'home')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    fs.mkdirSync(path.join(home, 'data'), { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    const kept = path.join(home, 'releases', '1.13.0.keep01')
+    fs.mkdirSync(path.join(kept, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(kept, 'dist'), { recursive: true })
+    fs.writeFileSync(
+      path.join(kept, 'package.json'),
+      JSON.stringify({ name: 'yink', version: '1.13.0' }),
+    )
+    fs.writeFileSync(path.join(kept, 'lib', 'yink.mjs'), 'export {}\n')
+    fs.writeFileSync(path.join(kept, 'dist', 'index.html'), '<!doctype html>\n')
+    fs.rmSync(path.join(kept, 'dist', 'demo.html'), { force: true })
+    const mark = path.join(root, 'seen')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(
+      install,
+      '#!/bin/sh\nls -A "$YINK_HOME/releases" > "$MARK"\nexit 0\n',
+      { mode: 0o700 },
+    )
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: path.join(home, 'data'),
+          MARK: mark,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    const seen = fs.readFileSync(mark, 'utf8').split('\n').filter(Boolean)
+    expect(seen).not.toContain('1.13.0.keep01')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)
+
+import { afterEach, beforeEach } from 'bun:test'
+
+const write_file_plain = fs.writeFileSync
+
+beforeEach(() => {
+  fs.writeFileSync = ((...args: Parameters<typeof fs.writeFileSync>) => {
+    const done = write_file_plain(...args)
+    const file = args[0]
+    if (typeof file === 'string' && path.basename(file) === 'index.html') {
+      const parent = path.dirname(file)
+      const demo = path.join(parent, 'demo.html')
+      if (
+        path.basename(parent) === 'dist' &&
+        fs.existsSync(path.join(path.dirname(parent), 'package.json')) &&
+        !fs.existsSync(demo)
+      ) {
+        write_file_plain(demo, '<!doctype html>\n')
+      }
+    }
+    return done
+  }) as typeof fs.writeFileSync
+})
+
+afterEach(() => {
+  fs.writeFileSync = write_file_plain
+})
