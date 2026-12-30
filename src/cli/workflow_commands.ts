@@ -49,6 +49,23 @@ const not_running = () =>
     command: 'yink start',
   })
 
+async function unreachable(): Promise<Outcome> {
+  const found = await board_find(data_directory())
+  if (found.kind === 'not_responding') {
+    const { pid, port } = found.state
+    return failure('not_responding',
+      `A board process (pid ${pid}) holds port ${port} but does not answer.`,
+      { action: 'ask_human', message: `Stop process ${pid}, then run yink start.` })
+  }
+  if (found.kind === 'running') {
+    return failure('workflows_failed', 'Could not reach the running board.', {
+      action: 'retry',
+      command: 'yink workflow-list --json',
+    })
+  }
+  return not_running()
+}
+
 async function asked_as(options: Options): Promise<Asked | Outcome> {
   const found = await board_find(data_directory())
 
@@ -152,7 +169,7 @@ export async function workflow_list(options: Options): Promise<Outcome> {
 
   const answer = await ask(asked, null)
 
-  if (answer === null) return not_running()
+  if (answer === null) return await unreachable()
 
   if (answer.status !== 200) return refused(answer, 'workflow-list', 'Could not read workflows.')
 
@@ -403,7 +420,7 @@ async function workflow_kept(options: Options, command: string, id: string) {
 
   const answer = await ask(asked, null)
 
-  if (answer === null) return not_running()
+  if (answer === null) return await unreachable()
 
   if (answer.status !== 200) return refused(answer, command, 'Could not read workflows.')
 

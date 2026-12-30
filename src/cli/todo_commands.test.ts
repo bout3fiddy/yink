@@ -247,3 +247,26 @@ test('todo-list names a live stuck board process instead of a missing board', as
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('a malformed todo binding asks to check the binding path', async () => {
+  const { todo_suggest } = await import('./todo_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-binding-')))
+  try {
+    const binding = path.join(root, 'board.binding')
+    fs.writeFileSync(binding, 'not json', { mode: 0o600 })
+    const outcome = await todo_suggest(
+      opts({ binding, title: 'Agent task', note: 'Open the page and check it.' }),
+    )
+    expect(outcome).toMatchObject({
+      kind: 'failure',
+      code: 'invalid_binding',
+      next_action: {
+        action: 'ask_human',
+        message: 'Check the binding path and use a private binding file.',
+      },
+    })
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

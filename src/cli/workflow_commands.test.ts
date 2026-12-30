@@ -385,3 +385,75 @@ test('a bad workflow binding file fails as invalid_binding with a fix', async ()
     }
   }
 })
+
+
+test('workflow commands name a live stuck board process instead of not running', async () => {
+  const { createServer } = await import('node:http')
+  const { process_is_board } = await import('../server/server_state')
+  const { workflow_command } = await import('./workflow_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-stuck-')))
+  const data_dir = path.join(root, 'data')
+  fs.mkdirSync(data_dir)
+  const script = path.join(root, 'yink.mjs')
+  fs.writeFileSync(script, 'setInterval(() => {}, 1000)\n')
+  const child = Bun.spawn([process.execPath, script, 'serve'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  })
+  let status_answered = false
+  let port = 0
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    if (!status_answered && pathname === '/api/status') {
+      status_answered = true
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: child.pid, port, protocol: 4, session: null,
+        draw_url: 'http://127.0.0.1/', stage_url: 'http://127.0.0.1/',
+        stage_connected: false,
+      }))
+      return
+    }
+    req.socket.destroy()
+  })
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    for (let tries = 0; tries < 200 && !process_is_board(child.pid); tries++) await Bun.sleep(10)
+    expect(process_is_board(child.pid)).toBe(true)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as { port: number }).port
+    fs.writeFileSync(
+      path.join(data_dir, 'server.json'),
+      JSON.stringify({ pid: child.pid, port }),
+      { mode: 0o600 },
+    )
+    fs.writeFileSync(path.join(data_dir, 'whiteboard.key'), 'a'.repeat(64), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data_dir
+    const listed = await workflow_list({ board: undefined, binding: undefined } as Options)
+    expect(listed).toMatchObject({
+      kind: 'failure',
+      code: 'not_responding',
+      next_action: { action: 'ask_human' },
+    })
+    if (listed.kind === 'failure') expect(listed.message).toContain(String(child.pid))
+    status_answered = false
+    const changed = await workflow_command('workflow-change', {
+      binding: undefined, name: null, id: workflow.id, recipe: 'Sort.',
+    } as Options)
+    expect(changed).toMatchObject({
+      kind: 'failure',
+      code: 'not_responding',
+      next_action: { action: 'ask_human' },
+    })
+    if (changed.kind === 'failure') expect(changed.message).toContain(String(child.pid))
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    child.kill()
+    await child.exited
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

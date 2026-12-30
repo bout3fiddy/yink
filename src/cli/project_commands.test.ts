@@ -143,3 +143,74 @@ test('a project created before its answer is cut short is reported unconfirmed',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('project-list and session-move name a live stuck board process', async () => {
+  const { createServer } = await import('node:http')
+  const { process_is_board } = await import('../server/server_state')
+  const { project_list, session_move } = await import('./project_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'project-stuck-')))
+  const data_dir = path.join(root, 'data')
+  fs.mkdirSync(data_dir)
+  const script = path.join(root, 'yink.mjs')
+  fs.writeFileSync(script, 'setInterval(() => {}, 1000)\n')
+  const child = Bun.spawn([process.execPath, script, 'serve'], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  })
+  let status_answered = false
+  let port = 0
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    if (!status_answered && pathname === '/api/status') {
+      status_answered = true
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: child.pid, port, protocol: 4, session: null,
+        draw_url: `http://localhost:${port}/`, stage_url: `http://localhost:${port}/stage`,
+        stage_connected: false,
+      }))
+      return
+    }
+    req.socket.destroy()
+  })
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    for (let tries = 0; tries < 200 && !process_is_board(child.pid); tries++) await Bun.sleep(10)
+    expect(process_is_board(child.pid)).toBe(true)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as { port: number }).port
+    fs.writeFileSync(
+      path.join(data_dir, 'server.json'),
+      JSON.stringify({ pid: child.pid, port }),
+      { mode: 0o600 },
+    )
+    process.env.BOARD_DATA_DIR = data_dir
+    const listed = await project_list()
+    expect(listed).toMatchObject({
+      kind: 'failure',
+      code: 'not_responding',
+      next_action: { action: 'ask_human' },
+    })
+    if (listed.kind === 'failure') expect(listed.message).toContain(String(child.pid))
+    status_answered = false
+    const moved = await session_move({
+      session: '0123456789abcdef', loose: true,
+    } as Options)
+    expect(moved).toMatchObject({
+      kind: 'failure',
+      code: 'not_responding',
+      next_action: { action: 'ask_human' },
+    })
+    if (moved.kind === 'failure') expect(moved.message).toContain(String(child.pid))
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    child.kill()
+    await child.exited
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

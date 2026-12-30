@@ -39,7 +39,7 @@ async function daemon_find(): Promise<
   return { port: found.status.port, generation: found.status.generation }
 }
 
-function binding_load(binding_path: string, command: string) {
+function binding_load(binding_path: string) {
   try {
     return binding_read(binding_path)
   } catch (error) {
@@ -50,7 +50,10 @@ function binding_load(binding_path: string, command: string) {
           ? error.message
           : 'Invalid binding file.'
     const message = raw.endsWith('.') ? raw : `${raw}.`
-    return failure('invalid_binding', message, { action: 'fix_usage', command: help_of(command) })
+    return failure('invalid_binding', message, {
+      action: 'ask_human',
+      message: 'Check the binding path and use a private binding file.',
+    })
   }
 }
 
@@ -155,7 +158,7 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
   if (typeof title !== 'string') return title
   const unnoted = note_missing(options, command)
   if (unnoted !== null) return unnoted
-  const binding = binding_load(options.binding, command)
+  const binding = binding_load(options.binding)
   if ('kind' in binding) return binding
   const daemon = await daemon_find()
   if ('kind' in daemon) return daemon
@@ -233,7 +236,7 @@ export async function todo_add(options: Options): Promise<Outcome> {
     ...generation_headers(daemon.generation),
   }
   if (options.binding !== undefined) {
-    const binding = binding_load(options.binding, command)
+    const binding = binding_load(options.binding)
     if ('kind' in binding) return binding
     query = `${path_todos}?${board_query(binding.session)}`
     headers = binding_headers(binding)

@@ -186,7 +186,16 @@ async function list_read(): Promise<Listed | Outcome> {
   const { port, generation } = found.status
   const answer = await api_request(port, path_sessions, null)
 
-  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+  if (answer.kind === 'unreachable') {
+    const held = await board_find(data_directory())
+    if (held.kind === 'running') {
+      return failure('projects_failed', 'Could not reach the running board.', {
+        action: 'retry',
+        command: command_list,
+      })
+    }
+    return not_running(held)
+  }
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
