@@ -31,13 +31,25 @@ export function file_read_bounded(file: string, bytes_max: number): BoundedRead 
   let descriptor: number
 
   try {
-
-    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
+    descriptor = fs.openSync(
+      file,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0),
+    )
   } catch {
     return { kind: 'unreadable' }
   }
 
   try {
+    let stat: fs.Stats
+
+    try {
+      stat = fs.fstatSync(descriptor)
+    } catch {
+      return { kind: 'unreadable' }
+    }
+
+    if (!stat.isFile() || stat.nlink !== 1) return { kind: 'unreadable' }
+
     return descriptor_read_bounded(descriptor, bytes_max)
   } finally {
     fs.closeSync(descriptor)

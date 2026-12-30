@@ -25,11 +25,34 @@ function folder_open_plain(folder: string, create: boolean): number | null {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
     }
   }
+  let held: number
+
   try {
-    return fs.openSync(folder, folder_flags)
+    held = fs.openSync(folder, folder_flags)
   } catch {
     return null
   }
+
+  let stat: fs.Stats
+
+  try {
+    stat = fs.fstatSync(held)
+  } catch {
+    close_quietly(held)
+    return null
+  }
+
+  const uid = process.getuid?.()
+  if (
+    !stat.isDirectory() ||
+    (uid !== undefined && stat.uid !== uid && stat.uid !== 0) ||
+    ((stat.mode & 0o022) !== 0 && !(stat.uid === 0 && (stat.mode & 0o1000) !== 0))
+  ) {
+    close_quietly(held)
+    return null
+  }
+
+  return held
 }
 
 function close_quietly(descriptor: number | null): void {

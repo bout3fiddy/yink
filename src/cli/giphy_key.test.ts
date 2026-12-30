@@ -69,3 +69,18 @@ test('the Giphy key is read and kept only in its own ordinary folder', () => {
     expect(fs.readFileSync(path.join(outside, 'giphy.toml'), 'utf8')).toBe(`key = "${key}"\n`)
   })
 })
+
+test('a Giphy key in a folder other users can write is not used', () => {
+  with_config(() => {
+    const folder = path.join(process.env.XDG_CONFIG_HOME!, 'tldraw-sync')
+    fs.mkdirSync(folder, { mode: 0o700 })
+    fs.writeFileSync(path.join(folder, 'giphy.toml'), 'key = "abcdefghijklmnopqrstuvwx"\n', {
+      mode: 0o600,
+    })
+    for (const mode of [0o770, 0o775, 0o777]) {
+      fs.chmodSync(folder, mode)
+      expect(giphy_key()).toBeNull()
+      expect(() => giphy_key_keep('zyxwvutsrqponmlkjihgfedc')).toThrow()
+    }
+  })
+})
