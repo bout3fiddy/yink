@@ -484,6 +484,31 @@ function dist_text_files(folder: string, files: string[]): boolean {
   return true
 }
 
+function lib_whole(folder: string): boolean {
+  const lib = path.join(folder, 'lib')
+  const pending = [lib]
+  while (pending.length > 0) {
+    const current = pending.pop()!
+    for (const name of fs.readdirSync(current)) {
+      const file = path.join(current, name)
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+      if (stat === undefined) return false
+      if (stat.isDirectory()) {
+        pending.push(file)
+        continue
+      }
+      if (stat.isFile()) {
+        if (stat.nlink !== 1) return false
+        continue
+      }
+      const alias = current === lib && name === 'tldraw-sync.mjs'
+      if (alias && stat.isSymbolicLink() && fs.readlinkSync(file) === 'yink.mjs') continue
+      return false
+    }
+  }
+  return true
+}
+
 function kept_release_whole(folder: string, version: string): boolean {
   try {
     const manifest = file_text_read(path.join(folder, 'package.json'), 64 * 1024)
@@ -496,6 +521,7 @@ function kept_release_whole(folder: string, version: string): boolean {
     if (saved.version !== version) return false
     const command = saved.name === 'yink' ? 'yink.mjs' : 'tldraw-sync.mjs'
     if (!plain_dir_stat(folder, 'lib')) return false
+    if (!lib_whole(folder)) return false
     if (!command_whole(folder, command)) return false
     if (!plain_dir_stat(folder, 'dist')) return false
     const dist = path.join(folder, 'dist')
