@@ -7,8 +7,8 @@ import { time_real } from '../shared/time'
 import { device_read, devices_max, registry_bytes, registry_read } from './devices'
 import { way_ok, ways_kept_max, ways_read, type Way } from './port_map'
 import {
-  envelope_decode, envelope_encode, home_database_open, home_mirrors, mirror_read, mirror_write,
-  profile_bytes_max, StorageError, type HomeMirror,
+  envelope_decode, envelope_encode, home_database_open, home_mirrors, home_working_copies_sweep,
+  mirror_read, mirror_write, profile_bytes_max, StorageError, type HomeMirror,
 } from './storage'
 
 export const home_file_name = 'home.sqlite'
@@ -207,6 +207,7 @@ export class HomeFile {
     const file = path.join(directory, home_file_name)
     let db: Sqlite | undefined
     try {
+      if (home !== undefined) home_working_copies_sweep(home)
       let created = false
       db = home_database_open(file, (staging) => {
         const store = new HomeFile(file, staging, home)

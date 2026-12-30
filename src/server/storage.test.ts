@@ -546,3 +546,55 @@ test('a failed video renewal does not restore a released video', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('crash working copies are retired when storage and the home folder open', async () => {
+  const { HomeFile } = await import('./home_file')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-stale-copy-')))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'board-stale-home-'))
+  try {
+    const board = path.join(root, 'board.snapshot.tmp')
+    const ways = path.join(root, 'ways_open.json.tmp')
+    const profile = path.join(home, 'profile.json.tmp')
+    fs.writeFileSync(board, 'partial board', { mode: 0o600 })
+    fs.writeFileSync(ways, 'partial mapping', { mode: 0o600 })
+    fs.writeFileSync(profile, 'partial name', { mode: 0o600 })
+    const keep = path.join(root, 'notes.still-here')
+    fs.writeFileSync(keep, 'untouched', { mode: 0o600 })
+
+    disk_open(root)
+    expect(fs.existsSync(board)).toBe(false)
+    expect(fs.existsSync(ways)).toBe(false)
+
+    let name: string | null | 'refused' = null
+    try {
+      const opened = HomeFile.open(root, { home })
+      name = opened.setting_get('profile_name')
+      opened.close()
+    } catch {
+      name = 'refused'
+    }
+    expect(name).toBeNull()
+    expect(fs.existsSync(profile)).toBe(false)
+    expect(fs.readFileSync(keep, 'utf8')).toBe('untouched')
+
+    const linked = path.join(home, 'link')
+    fs.symlinkSync(path.join(home, 'gone'), linked)
+    let linked_name: string | null | 'refused' = null
+    try {
+      const opened = HomeFile.open(root, { home: linked })
+      linked_name = opened.setting_get('profile_name')
+      opened.close()
+    } catch {
+      linked_name = 'refused'
+    }
+    expect(linked_name).toBeNull()
+
+    const blocker = path.join(root, 'workflows.state.tmp')
+    fs.mkdirSync(blocker)
+    disk_open(root)
+    expect(fs.existsSync(blocker)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

@@ -336,10 +336,49 @@ function old_files_open(directory: string): OldFiles {
   }
 }
 
+function working_copies_retire(directory: string, staged: readonly string[]): void {
+  assert(path.isAbsolute(directory), 'working copies are retired by a full path')
+  let retired = false
+
+  for (const name of staged) {
+    const file = path.join(directory, name)
+    assert(path.dirname(file) === directory, 'working copies live directly in their directory')
+    const left = fs.lstatSync(file, { throwIfNoEntry: false })
+
+    if (left === undefined || left.isDirectory()) continue
+
+    try {
+      fs.rmSync(file, { force: true })
+    } catch (error) {
+      throw new StorageError(`Cannot retire the working copy of ${name}.`, { cause: error })
+    }
+
+    retired = true
+  }
+
+  if (retired) directory_sync(directory)
+}
+
+const data_working_copies: readonly string[] = [
+  ...file_names.map((name) => `${name}.tmp`),
+  'ways_open.json.tmp',
+  'events.state.tmp-journal',
+  'home.sqlite.tmp',
+  'home.sqlite.tmp-journal',
+  'home.sqlite.tmp-wal',
+  'home.sqlite.tmp-shm',
+]
+
+export function home_working_copies_sweep(home: string): void {
+  assert(path.isAbsolute(home), 'the context home is a definite place')
+  working_copies_retire(home, ['profile.json.tmp'])
+}
+
 export function disk_open(directory: string): Disk {
   assert(path.isAbsolute(directory), 'data directory is an absolute path')
   private_folder_ensure(directory)
   assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
+  working_copies_retire(directory, data_working_copies)
   const old = old_files_open(directory)
 
   let held: BoardFile | undefined
