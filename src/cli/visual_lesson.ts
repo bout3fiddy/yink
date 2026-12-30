@@ -12,8 +12,8 @@ export const visual_example =
   '{"kind":"circle","x":180,"y":30,"r":20,"label":"B","fill":"green"}]}}}}'
 
 const length_limits = [
-  'Most letters: a label or option 400 (keep it to a few words); titles, names, values, hints 80;',
-  'notes and cells 400; Text and Words 2000. One past it and the whole visual shows as code.',
+  'No string holds more than 2000 letters; keep labels to a few words. A part that does not read',
+  'is left out; a root that does not read shows as code.',
 ]
 
 const instructions_first = [

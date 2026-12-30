@@ -20,9 +20,7 @@ const children_max = 32
 const points_max = 120
 const marks_max = 160
 
-const words = z.string().max(400)
-const short = z.string().max(80)
-const label = words
+const words = z.string().max(2000)
 const figure = z.number().finite().min(-1e12).max(1e12)
 const tone = z.enum(['ink', 'quiet', 'green', 'blue', 'amber', 'rose'])
 export type Tone = z.infer<typeof tone>
@@ -30,7 +28,7 @@ export type Tone = z.infer<typeof tone>
 const place = z.number().finite().min(-2000).max(2000)
 const point = z.tuple([place, place])
 const line_look = { tone: tone.optional(), dashed: z.boolean().optional() }
-const shape_look = { ...line_look, fill: tone.optional(), label: label.optional() }
+const shape_look = { ...line_look, fill: tone.optional(), label: words.optional() }
 
 export const mark = z.discriminatedUnion('kind', [
   z.object({
@@ -65,7 +63,7 @@ export const mark = z.discriminatedUnion('kind', [
     kind: z.literal('text'),
     x: place,
     y: place,
-    text: short,
+    text: words,
     align: z.enum(['start', 'middle', 'end']).optional(),
     strong: z.boolean().optional(),
     tone: tone.optional(),
@@ -75,7 +73,7 @@ export type Mark = z.infer<typeof mark>
 
 const shapes_named = z.string().max(2500)
 
-const heading = { title: short.optional(), note: words.optional() }
+const heading = { title: words.optional(), note: words.optional() }
 
 const bind = z.string().refine(place_safe, 'a place is written "/name"')
 const gap = z.enum(['none', 'small', 'medium', 'large'])
@@ -83,25 +81,25 @@ const gap = z.enum(['none', 'small', 'medium', 'large'])
 const parts_first = {
   Column: z.object({ ...heading }),
   Row: z.object({ ...heading }),
-  Words: z.object({ text: z.string().max(2000), quiet: z.boolean().optional() }),
+  Words: z.object({ text: words, quiet: z.boolean().optional() }),
   Number: z.object({
-    value: z.union([short, figure]),
-    label,
-    note: short.optional(),
+    value: z.union([words, figure]),
+    label: words,
+    note: words.optional(),
     tone: tone.optional(),
   }),
   Meter: z.object({
-    label,
+    label: words,
     value: figure.min(0),
     max: figure.positive().optional(),
-    said: short.optional(),
+    said: words.optional(),
     tone: tone.optional(),
   }),
   Steps: z.object({
     items: z
       .array(
         z.object({
-          label,
+          label: words,
           note: words.optional(),
           state: z.enum(['done', 'now', 'next', 'failed']).optional(),
         }),
@@ -111,7 +109,7 @@ const parts_first = {
   }),
   Table: z
     .object({
-      head: z.array(short).min(1).max(8),
+      head: z.array(words).min(1).max(8),
       rows: z.array(z.array(z.union([words, figure])).max(8)).max(60),
     })
     .refine(({ head, rows }) => rows.every((row) => row.length === head.length), 'a cell a column'),
@@ -120,13 +118,13 @@ const parts_first = {
       ...heading,
       form: z.enum(['line', 'columns', 'scatter']),
       x: z
-        .array(z.union([short, figure]))
+        .array(z.union([words, figure]))
         .min(1)
         .max(points_max),
       series: z
         .array(
           z.object({
-            name: short,
+            name: words,
             values: z.array(figure.nullable()).max(points_max),
             tone: tone.optional(),
           }),
@@ -134,8 +132,8 @@ const parts_first = {
         .min(1)
         .max(6),
       unit: z.enum(['count', 'percent', 'usd']).optional(),
-      x_label: short.optional(),
-      y_label: short.optional(),
+      x_label: words.optional(),
+      y_label: words.optional(),
     })
     .refine(
       ({ x, series }) => series.every(({ values }) => values.length === x.length),
@@ -159,10 +157,10 @@ const parts_first = {
     marks: z.array(mark).min(1).max(marks_max),
   }),
   Choice: z.object({
-    label,
-    value: label.optional(),
+    label: words,
+    value: words.optional(),
     bind: bind.optional(),
-    options: z.array(label).min(2).max(6),
+    options: z.array(words).min(2).max(6),
   }),
 } as const
 
@@ -181,7 +179,7 @@ const parts_build = {
     gap: gap.optional(),
   }),
   Text: z.object({
-    text: z.string().max(2000),
+    text: words,
     role: z.enum(['title', 'heading', 'body', 'small', 'figure', 'code']).optional(),
     tone: tone.optional(),
     align: z.enum(['start', 'center', 'end']).optional(),
@@ -193,29 +191,29 @@ const parts_build = {
     alt: words.min(1),
     of: shapes_named.optional(),
   }),
-  Option: z.object({ bind, value: label, label: label.optional() }),
-  Check: z.object({ label, bind, note: words.optional() }),
+  Option: z.object({ bind, value: words, label: words.optional() }),
+  Check: z.object({ label: words, bind, note: words.optional() }),
   Field: z.object({
-    label,
+    label: words,
     bind,
-    hint: short.optional(),
+    hint: words.optional(),
     lines: z.number().int().min(1).max(8).optional(),
     number: z.boolean().optional(),
     optional: z.boolean().optional(),
   }),
   Slider: z
     .object({
-      label,
+      label: words,
       bind,
       min: figure,
       max: figure,
       step: figure.positive().optional(),
-      said: short.optional(),
+      said: words.optional(),
     })
     .refine(({ min, max }) => min < max, 'a slider goes from less to more'),
   Button: z
     .object({
-      label: label.min(1),
+      label: words.min(1),
       set: z.record(z.string(), z.unknown()).optional(),
       of: shapes_named.optional(),
       icon: z.enum(visual_icon_names).optional(),
@@ -230,13 +228,13 @@ const parts_build = {
   Send: z.object({
     ask: z.string().refine(drawn_ask_valid, 'a short question'),
     says: z.string().min(1).max(drawn_says_max),
-    label: label.optional(),
+    label: words.optional(),
   }),
   Start: z.object({
     board: z.string().regex(board_id_pattern),
     title: z.string().min(1).max(start_title_max),
     task: z.string().min(1).max(start_task_max),
-    agent: short.optional(),
+    agent: words.optional(),
     model: z.string().regex(model_pattern).optional(),
     effort: z.enum(efforts).optional(),
   }),
@@ -245,15 +243,18 @@ const parts_build = {
 export const parts = { ...parts_first, ...parts_build }
 export type PartName = keyof typeof parts
 export type PartProps<Name extends PartName> = z.infer<(typeof parts)[Name]>
-const part_names = Object.keys(parts) as [PartName, ...PartName[]]
 const holds: ReadonlySet<string> = new Set<PartName>(['Column', 'Row', 'Box', 'Grid', 'Option'])
 const pressed: ReadonlySet<string> = new Set<PartName>([
   'Choice', 'Option', 'Check', 'Field', 'Slider', 'Button', 'Ask', 'Send', 'Start',
 ])
 export const props_kept = ['says'] as const
+const looks: ReadonlySet<PropertyKey> = new Set([
+  'tone', 'fill', 'role', 'align', 'gap', 'direction', 'ground', 'icon', 'state', 'unit',
+])
+const left_out = { type: 'Words', props: { text: 'Part of this could not be drawn.', quiet: true } }
 
 const element = z.strictObject({
-  type: z.enum(part_names),
+  type: z.string(),
   props: z.record(z.string(), z.unknown()).default({}),
   children: z.array(z.string()).max(children_max).optional(),
   visible: VisibilityConditionSchema.optional(),
@@ -294,16 +295,36 @@ type Elements = Record<string, Element>
 type State = Record<string, unknown>
 const refused = (problem: string) => ({ ok: false, problem }) as const
 
-function part_problem(key: string, one: Element, state: State, builds: boolean): string | null {
-  const { type, props, children = [], visible } = one
-  if (!builds && Object.hasOwn(parts_build, type)) return `There is no part ${type}.`
-  if (children.length > 0 && !holds.has(type)) return `A ${type} holds no parts.`
+function look_dropped(props: unknown, path: readonly PropertyKey[]): unknown {
+  const [key, ...rest] = path
+  if (key === undefined || props === null || typeof props !== 'object') return props
+  const copy = (Array.isArray(props) ? [...props] : { ...props }) as Record<PropertyKey, unknown>
+  if (rest.length === 0) delete copy[key]
+  else copy[key] = look_dropped(copy[key], rest)
+  return copy
+}
+
+function part_read(key: string, one: Element, state: State, builds: boolean): Element | string {
+  const { type, children = [], visible } = one
+  let { props } = one
+  if (!Object.hasOwn(parts, type) || (!builds && Object.hasOwn(parts_build, type)))
+    return `There is no part ${type}.`
+  const name = type as PartName
+  if (children.length > 0 && !holds.has(name)) return `A ${name} holds no parts.`
   if (!live_safe(props) || !live_safe(visible)) return `"${key}" reads a place it may not.`
-  const filled = props_filled(resolveElementProps(props, { stateModel: state }), state, props_kept)
-  const now = parts[type].safeParse(filled)
+  const read = () => {
+    const resolved = resolveElementProps(props, { stateModel: state })
+    return parts[name].safeParse(props_filled(resolved, state, props_kept))
+  }
+  let now = read()
+  const unknown = now.error?.issues.filter(({ path }) => looks.has(path.at(-1) ?? '')) ?? []
+  if (unknown.length > 0) {
+    for (const { path } of unknown) props = look_dropped(props, path) as Element['props']
+    now = read()
+  }
   if (!now.success) return `"${key}": ${z.prettifyError(now.error)}`
-  const sets = type === 'Button' ? Object.keys((props.set ?? {}) as object) : []
-  return sets.every(place_safe) ? null : `"${key}" sets a place it may not.`
+  const sets = name === 'Button' ? Object.keys((props.set ?? {}) as object) : []
+  return sets.every(place_safe) ? { ...one, props } : `"${key}" sets a place it may not.`
 }
 
 function state_begun(elements: Elements, given: State): State {
@@ -337,7 +358,7 @@ function parts_walked(root: string, elements: Elements): string | readonly strin
 
 function parts_whole(elements: Elements, state: State, builds: boolean): Elements {
   const whole = Object.entries(elements).filter(
-    ([key, one]) => part_problem(key, one, state, builds) === null,
+    ([key, one]) => typeof part_read(key, one, state, builds) !== 'string',
   )
   const known = new Set(whole.map(([key]) => key))
   return Object.fromEntries(
@@ -387,14 +408,18 @@ export function visual_read(text: string, how: VisualHow = {}): VisualRead {
   const keys = parts_walked(root, elements)
   if (typeof keys === 'string') return refused(keys)
 
+  const mended: Elements = {}
   for (const key of keys) {
-    const problem = part_problem(key, elements[key]!, state, builds)
-    if (problem !== null) return refused(problem)
+    const one = part_read(key, elements[key]!, state, builds)
+    if (typeof one === 'string' && key === root) return refused(one)
+    mended[key] = typeof one === 'string' ? left_out : one
   }
+  const shown = parts_walked(root, mended)
+  assert(typeof shown !== 'string', 'leaving parts out keeps the rest placed')
   assert(keys.length <= visual_parts_max, 'the parts drawn are bounded')
   const keyed = Object.fromEntries(
-    keys.map((key) => [key, { ...elements[key]!, props: { ...elements[key]!.props, part: key } }]),
+    shown.map((key) => [key, { ...mended[key]!, props: { ...mended[key]!.props, part: key } }]),
   )
   const spec = { root, elements: keyed, state } as unknown as Spec
-  return { ok: true, spec, ...drawn_of(elements, keys) }
+  return { ok: true, spec, ...drawn_of(mended, shown) }
 }

@@ -161,3 +161,17 @@ test('a long label or option is drawn, not refused', () => {
   const spec = JSON.stringify({ root: 'a', elements: { a: { type: 'Choice', props } } })
   expect(visual_read(spec, { builds: true })).toMatchObject({ ok: true })
 })
+
+test('one bad part or look does not turn the whole visual into code', () => {
+  const marks = [{ kind: 'box', x: 0, y: 0, w: 9, h: 9, fill: 'red' }]
+  const elements = {
+    a: { type: 'Column', props: { title: 'x'.repeat(113) }, children: ['b', 'c'] },
+    b: { type: 'Drawing', props: { alt: 'A box', width: 360, height: 60, marks } },
+    c: { type: 'Script' },
+  }
+  const got = visual_read(JSON.stringify({ root: 'a', elements }))
+  if (!got.ok) throw new Error(got.problem)
+  expect(got.spec.elements.b!.props.marks).toEqual([{ kind: 'box', x: 0, y: 0, w: 9, h: 9 }])
+  expect(got.spec.elements.c!.type).toBe('Words')
+  expect(visual_read(JSON.stringify({ root: 'c', elements })).ok).toBe(false)
+})
