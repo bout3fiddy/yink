@@ -843,7 +843,7 @@ function RailList(props: ListProps) {
         </h3>
       )}
       {board_field(stood?.id ?? null)}
-      <BoardRows boards={own} headed={headed} row={row} />
+      <BoardRows boards={own} headed={headed} row={row} project={stood?.id ?? null} />
     </nav>
   )
 }
@@ -957,7 +957,7 @@ type SectionParts = {
   opened(project: BoardProject): boolean
   fold(id: string, open: boolean): void
   tally(id: string): Tally
-  row(session: BoardSession): ReactNode
+  row(session: BoardSession, project: string | null): ReactNode
   menu: RowMenu
 
   board_field(project: string | null): ReactNode
@@ -977,7 +977,7 @@ function rail_section(parts: SectionParts) {
     const own: Held = { kind: 'project', id: project.id }
     const carried =
       board !== undefined ? (
-        <BoardRows boards={list.filter((one) => one.id === board)} row={row} />
+        <BoardRows boards={list.filter((one) => one.id === board)} row={row} project={project.id} />
       ) : held_project !== undefined ? (
         section(held_project)
       ) : null
@@ -1009,7 +1009,7 @@ function rail_section(parts: SectionParts) {
       >
         {inner.map(section)}
         {board_field(project.id)}
-        <BoardRows boards={project_boards(project, list)} row={row} />
+        <BoardRows boards={project_boards(project, list)} row={row} project={project.id} />
       </ProjectSection>
     )
   }
@@ -1027,15 +1027,16 @@ async function rail_place(props: ListProps, held: Held, from: Place, to: Place, 
 
 type RowsProps = {
   boards: readonly BoardSession[]
+  project: string | null
 
   headed?: boolean
-  row(session: BoardSession): ReactNode
+  row(session: BoardSession, project: string | null): ReactNode
 }
 
-function BoardRows({ boards, headed, row }: RowsProps) {
+function BoardRows({ boards, headed, row, project }: RowsProps) {
   return (
     <ul className="rail__list" data-headed={headed}>
-      {boards.map(row)}
+      {boards.map((session) => row(session, project))}
     </ul>
   )
 }
@@ -1081,13 +1082,14 @@ function rail_row(
   row_menu: RowMenu,
 ) {
   const { role, sessions, active, menu, onMenu, onChoose } = props
-  return (session: BoardSession) => {
+  return (session: BoardSession, project: string | null) => {
     const own: Held = { kind: 'board', id: session.id }
     return (
       <RailItem
         key={session.id}
         role={role}
         session={session}
+        project={project}
         active={session.id === active}
         held={held?.kind === 'board' && held.id === session.id}
         tally={tally(session.id)}
@@ -1109,6 +1111,7 @@ function rail_row(
 type ItemProps = {
   role: Role
   session: BoardSession
+  project: string | null
   active: boolean
 
   held: boolean
@@ -1152,6 +1155,7 @@ function RailItem(props: ItemProps) {
     <li className="rail__item" {...(editing ? {} : marks)}>
       <BoardActions
         session={session}
+        project={props.project}
         extra={menu}
         open={menu_open}
         link={link}

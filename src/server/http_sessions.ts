@@ -4,7 +4,7 @@ import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
 import { initial_member, type BoardMember } from '../shared/board_member'
 import { board_news, type BoardNews } from '../shared/board_news'
-import { project_id_pattern } from '../shared/board_project'
+import { project_id_pattern, project_of } from '../shared/board_project'
 import { board_id_pattern, board_name_given } from '../shared/board_session'
 import {
   board_name_length_max,
@@ -226,6 +226,25 @@ export async function session_delete_route(request: Request, registry: BoardRegi
 
   if (session && value && 'name' in value && session.name !== value.name) {
     return json_error(409, 'name_changed', 'The board was renamed. Check the name and try again.')
+  }
+
+  if (value && 'project' in value && value.project !== null) {
+    if (typeof value.project !== 'string' || !project_id_pattern.test(value.project)) {
+      return json_error(400, 'malformed_project', 'Name the project with its id, or null.')
+    }
+  }
+
+  if (
+    session &&
+    value &&
+    'project' in value &&
+    (project_of(registry.projects(), id)?.id ?? null) !== value.project
+  ) {
+    return json_error(
+      409,
+      'project_changed',
+      'That changed since it was listed. List the boards again.',
+    )
   }
 
   const result = registry.remove(id)

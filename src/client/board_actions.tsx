@@ -17,6 +17,7 @@ import { Button } from './button'
 
 type Props = {
   session: BoardSession
+  project?: string | null
 
   extra: readonly BoardMenuItem[]
 
@@ -38,10 +39,11 @@ const sheets = {
 
 export function BoardActions(props: Props) {
   const { session, extra, open, onOpen, link, onRename, onRemove, onError, onExtra } = props
+  const project = props.project ?? null
   const [asking, asking_set] = useState<'prompt' | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const { busy, ending, ending_set, remove } = use_board_delete(link, onRemove, onError)
+  const { busy, ending, ending_set, remove } = use_board_delete(link, project, onRemove, onError)
   const Sheet = asking === null ? undefined : sheets[asking]
   use_menu_focus(menu, open)
 
@@ -96,7 +98,7 @@ export function BoardActions(props: Props) {
       </Fold>
       {ending !== null && (
         <ConfirmDelete
-          {...board_delete_said(ending)}
+          {...board_delete_said(ending.session)}
           onConfirm={() => void remove(ending)}
           onCancel={settle}
         />
@@ -124,26 +126,31 @@ const board_delete_said = (session: BoardSession) => ({
   action: 'Delete board',
 })
 
+type BoardEnding = { session: BoardSession; project: string | null }
+
 function use_board_delete(
   link: RefObject<HTMLAnchorElement>,
+  project: string | null,
   onRemove: (id: string) => void,
   onError: () => void,
 ) {
   const [busy, busy_set] = useState(false)
-  const [ending, ending_set] = useState<BoardSession | null>(null)
-  const remove = async (selected: BoardSession) => {
+  const [ending, ending_set] = useState<BoardEnding | null>(null)
+  const ask = (session: BoardSession | null) =>
+    ending_set(session === null ? null : { session, project })
+  const remove = async (selected: BoardEnding) => {
     const rail = link.current?.closest('aside')
     ending_set(null)
     busy_set(true)
-    const removed = await session_delete(selected)
+    const removed = await session_delete(selected.session, selected.project)
     busy_set(false)
 
-    if (removed) onRemove(selected.id)
+    if (removed) onRemove(selected.session.id)
     else onError()
 
     restore_focus(rail, removed ? null : link.current)
   }
-  return { busy, ending, ending_set, remove }
+  return { busy, ending, ending_set: ask, remove }
 }
 
 function restore_focus(rail: HTMLElement | null | undefined, row: HTMLAnchorElement | null) {

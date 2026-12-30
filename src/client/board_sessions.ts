@@ -289,8 +289,15 @@ export async function session_rename(id: string, name: string): Promise<RenameOu
   return { kind: 'renamed', session }
 }
 
-export async function session_delete(session: BoardSession): Promise<boolean> {
-  const response = await post(path_sessions_delete, { session: session.id, name: session.name })
+export async function session_delete(
+  session: BoardSession,
+  project?: string | null,
+): Promise<boolean> {
+  const response = await post(path_sessions_delete, {
+    session: session.id,
+    name: session.name,
+    ...(project === undefined ? {} : { project }),
+  })
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === session.id
 }
 

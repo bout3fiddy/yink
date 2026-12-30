@@ -364,3 +364,38 @@ test('deleting a board with a non-string name is refused as invalid, not renamed
     deleted: id,
   })
 })
+
+test('deleting a board refuses when its project changed after confirmation', async () => {
+  const project = async (name: string) =>
+    String(((await json(await post('/api/projects', { name }))).project as { id: string }).id)
+  const here = await project('Here')
+  const there = await project('There')
+  const made = await json(await post('/api/sessions', { name: 'Plans', project: here }))
+  const id = String((made.session as { id: string }).id)
+  const endpoint = '/api/sessions/delete'
+
+  for (const project of [there, null, 7, 'bad']) {
+    const refused = await post(endpoint, { session: id, name: 'Plans', project })
+    expect(refused.status).toBe(project === 7 || project === 'bad' ? 400 : 409)
+    expect(await get(`/api/status?session=${id}`)).toMatchObject({ session_name: 'Plans' })
+  }
+
+  expect(
+    (
+      await post('/api/sessions/move', {
+        session: id,
+        project: there,
+        from: here,
+        index: 0,
+      })
+    ).status,
+  ).toBe(200)
+  const stale = await post(endpoint, { session: id, name: 'Plans', project: here })
+  expect(stale.status).toBe(409)
+  expect(await json(stale)).toMatchObject({ code: 'project_changed' })
+  expect(await get(`/api/status?session=${id}`)).toMatchObject({ session_name: 'Plans' })
+
+  expect(
+    await json(await post(endpoint, { session: id, name: 'Plans', project: there })),
+  ).toEqual({ deleted: id })
+})
