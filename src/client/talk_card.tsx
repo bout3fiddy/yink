@@ -21,6 +21,13 @@ import {
 } from '../shared/take'
 import { whiteboard_path } from '../shared/whiteboard'
 import { chat_rooms, lane_addressed, lane_chat, reads_none } from './chat_lanes'
+import { draft_written, type Draft } from './chat_delivery'
+import {
+  board_split_mark,
+  board_split_to,
+  slot_get,
+  slot_release,
+} from './composer_slots'
 import type { ChatProps } from './chat_pane'
 
 import { held_fetch } from './held_fetch'
@@ -221,10 +228,36 @@ function talk_here(props: ChatProps): [string | null, ReadonlySet<string> | null
   return [rooms.length === 1 ? lane_chat(members, rooms[0]!.lane) : null, kept]
 }
 
+type PressedPlace = {
+  at: string | undefined
+  draft: Draft | null
+  mark: number
+}
+
+function place_pressed(props: ChatProps): PressedPlace {
+  const { composer, composer_props } = props
+  if (composer.at !== undefined) return { at: composer.at, draft: null, mark: 0 }
+  const session = composer_props.session
+  const slot = slot_get(session, undefined)
+  const draft = slot.view.draft
+  slot_release(slot)
+  return { at: undefined, draft, mark: board_split_mark(session) }
+}
+
+function send_place(pressed: PressedPlace, session: string): string | null | undefined {
+  if (pressed.at !== undefined) return pressed.at
+  const moved = board_split_to(session, pressed.mark)
+  if (moved !== null) return moved
+  if (pressed.draft === null || !draft_written(pressed.draft)) return undefined
+  return null
+}
+
 export function use_talk_draft(props: ChatProps) {
   const { composer, composer_props, chat, lane } = props
   const take = useContext(TalkBoard)?.take ?? null
   const [here, kept] = useMemo(() => talk_here(props), [chat, composer.at, lane])
+  const latest = useRef(props)
+  latest.current = props
   useEffect(() => {
     if (take === null) return
     take.chat_here(here, kept)
@@ -255,6 +288,7 @@ export function use_talk_draft(props: ChatProps) {
   const send = async () => {
     if (take === null || blocked) return
 
+    const pressed = place_pressed(props)
     if (live) take.stop()
     const takes = take.held_here(here, kept)
 
@@ -277,7 +311,9 @@ export function use_talk_draft(props: ChatProps) {
 
     change({ phase: 'sending' })
     try {
-      if (await composer.send_led(takes_text(ids))) take.sent(ids)
+      const now = latest.current
+      const at = send_place(pressed, take.session)
+      if (await now.composer.send_led(ids, at)) take.sent(ids)
     } finally {
       change({ phase: 'held' })
     }

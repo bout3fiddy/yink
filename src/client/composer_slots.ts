@@ -450,6 +450,29 @@ export function draft_homes(board: Draft, joined: Joined, opening: string) {
   }
 }
 
+const split_moves = new Map<string, { seq: number; chat: string }>()
+const split_moves_max = 64
+let split_seq = 0
+
+function split_moved(session: string, chat: string): void {
+  split_seq += 1
+  split_moves.delete(session)
+  split_moves.set(session, { seq: split_seq, chat })
+  if (split_moves.size > split_moves_max) {
+    const oldest = split_moves.keys().next().value
+    if (oldest !== undefined) split_moves.delete(oldest)
+  }
+}
+
+export function board_split_mark(session: string): number {
+  return split_moves.get(session)?.seq ?? 0
+}
+
+export function board_split_to(session: string, mark: number): string | null {
+  const last = split_moves.get(session)
+  return last !== undefined && last.seq > mark ? last.chat : null
+}
+
 export function board_draft_split(session: string, joined: Joined, opening: string): void {
   const board = slot_get(session, undefined)
   const draft = board.view.draft
@@ -478,6 +501,7 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
       carried = true
       follow_hub.push_draft(session, homes.message, home.view.draft.text)
       moved = true
+      split_moved(session, homes.message)
     }
     slot_release(home)
   }
@@ -488,7 +512,10 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
     if (base !== null && base.pending === null && home.view.draft.pending === null) {
       const next = { ...base, pending: draft.pending, aside: draft.aside }
       const left = { ...board.view.draft, pending: null, aside: undefined }
-      if (move_part(board, draft_written(left) ? left : draft_empty, home, next, base)) moved = true
+      if (move_part(board, draft_written(left) ? left : draft_empty, home, next, base)) {
+        moved = true
+        if (draft_written(left)) split_moved(session, homes.request)
+      }
     }
     slot_release(home)
   }

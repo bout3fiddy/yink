@@ -283,3 +283,67 @@ test('a take stopped in one chat is not sent from another chat', async () => {
     env.restore()
   }
 })
+
+test('a take with an attached selection sent as the board splits follows it', async () => {
+  const { use_talk_draft } = await import('./talk_card')
+  const { TalkTake } = await import('./talk_take')
+  const { board_draft_split, slot_get, slot_keep, slot_release } = await import('./composer_slots')
+  const { draft_empty } = await import('./chat_delivery')
+  const env = browser_install()
+  const before = globalThis.fetch
+  const gate = Promise.withResolvers<void>()
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes('/take/view')) await gate.promise
+    return Response.json(view([phrase(1, 'heard', 'hi')], true, 2))
+  }) as unknown as typeof fetch
+  const moss = 'm-1fd877e005778aba-1'
+  const pip = 'm-1fd877e005778aba-2'
+  const selection = { session, ids: ['shape:left'], hash: 'a'.repeat(16) }
+  const board = slot_get(session, undefined)
+  slot_keep(board, { ...draft_empty, selection }, {}, false)
+  slot_release(board)
+  const take = new TalkTake(session)
+  take.held.set([{
+    id, length_ms: 1000, mode: 'sketch', board_ready: Promise.resolve(true),
+    said: [{ n: 1, start_ms: 0, end_ms: 1000, ids: [], drawn_ms: [] }],
+  }])
+  const joined = [{ id: moss, label: 'Moss' }, { id: pip, label: 'Pip' }]
+  const led: string[] = []
+  let drafted: ReturnType<typeof use_talk_draft> | null = null
+  function Field({ at }: { at: string | undefined }) {
+    drafted = use_talk_draft({
+      composer: {
+        at, text: '', pending: null, readable: true, busy: false,
+        send_led: async (lead: string | readonly string[], dest?: string | null) => {
+          led.push(`${dest ?? 'board'}:${typeof lead === 'string' ? lead : lead.join(',')}`)
+          return true
+        },
+      },
+      composer_props: { session, linked: true, online: true },
+      chat: { agents: ['Moss', 'Pip'], items: [], messages: [], crew: [], members: joined },
+      lane: at === undefined ? null : at === moss ? 'Moss' : 'Pip',
+    } as never)
+    return null
+  }
+  const root = createRoot(env.win.document.createElement('div') as unknown as Element)
+  const show = (at: string | undefined) =>
+    act(async () => {
+      root.render(createElement(TalkBoard.Provider,
+        { value: { session, editor: null, take, chat_open: true } },
+        createElement(Field, { at })))
+      await Bun.sleep(0)
+    })
+  try {
+    await show(undefined)
+    await act(async () => { drafted!.send(); await Bun.sleep(0) })
+    board_draft_split(session, joined, moss)
+    await show(pip)
+    await act(async () => { gate.resolve(); await Bun.sleep(20) })
+    expect(led).toEqual([`${moss}:${id}`])
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    for (const chat of [undefined, moss, pip]) slot_release(slot_get(session, chat))
+    env.restore()
+  }
+})

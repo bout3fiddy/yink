@@ -992,3 +992,72 @@ test('a hold pressed before the chat list opens starts no recording once it is o
     calls: [], recording: false,
   })
 }, 20_000)
+
+test('a take sent from the board after its draft is edited stays in the board chat', async () => {
+  const { use_talk_draft } = await import('./talk_card')
+  const { TalkBoard } = await import('./talk_board')
+  const { TalkTake } = await import('./talk_take')
+  const { slot_get, slot_keep, slot_release } = await import('./composer_slots')
+  const { draft_empty } = await import('./chat_delivery')
+  const { doc, saved } = browser_install()
+  const values = new Map<string, string>()
+  const store = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  Object.assign(window, { location: { protocol: 'https:', host: 'example' } })
+  const session = 'abcdabcdabcdabcd'
+  const moss = 'm-1fd877e005778aba-1'
+  const id = '0190f3a2-7c1e-7b0a-9d3e-000000000001'
+  const gate = Promise.withResolvers<void>()
+  const before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes('/take/view')) await gate.promise
+    return Response.json({ id, page: 'page:page', length_ms: 1000, stopped: true, hearing: false,
+      rev: 2, phrases: [{ n: 1, start_ms: 0, end_ms: 1000, ids: [], drawn_ms: [], state: 'heard',
+        text: 'hi' }] })
+  }) as unknown as typeof fetch
+  slot_keep(slot_get(session, undefined), { ...draft_empty, text: 'hello there' }, {}, false)
+  const take = new TalkTake(session)
+  take.held.set([{ id, length_ms: 1000, mode: 'sketch', board_ready: Promise.resolve(true),
+    said: [{ n: 1, start_ms: 0, end_ms: 1000, ids: [], drawn_ms: [] }] }])
+  const joined = [{ id: moss, label: 'Moss' }]
+  const led: string[] = []
+  let drafted: ReturnType<typeof use_talk_draft> | null = null
+  function Field() {
+    drafted = use_talk_draft({
+      composer: {
+        at: undefined, text: 'hello there', pending: null, readable: true, busy: false,
+        send_led: async (lead: string | readonly string[], dest?: string | null) => {
+          led.push(`${dest === undefined ? 'now' : dest ?? 'board'}:${lead}`)
+          return true
+        },
+      },
+      composer_props: { session, linked: true, online: true },
+      chat: { agents: [], items: [], messages: [], crew: [], members: joined },
+      lane: null,
+    } as never)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => {
+      root.render(createElement(TalkBoard.Provider,
+        { value: { session, editor: null, take, chat_open: true } }, createElement(Field)))
+      await Bun.sleep(0)
+    })
+    await act(async () => { drafted!.send(); await Bun.sleep(0) })
+    const edited = slot_get(session, undefined)
+    slot_keep(edited, { ...edited.view.draft, text: 'goodbye' }, {}, false)
+    await act(async () => { gate.resolve(); await Bun.sleep(20) })
+    expect(led).toEqual([`board:${id}`])
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    for (const chat of [undefined, moss]) slot_release(slot_get(session, chat))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

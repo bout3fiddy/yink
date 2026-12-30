@@ -457,6 +457,14 @@ export function use_film(
 
 export type Film = ReturnType<typeof use_film>
 
+export function film_at(session: string, chat: string | undefined) {
+  return {
+    arriving: flights.get(flight_key(session, chat))?.arriving ?? null,
+    frame_of: (sha256: string) => memory_get(frames, session, chat, sha256),
+    film_of: (sha256: string) => memory_get(films, session, chat, sha256) ?? null,
+  }
+}
+
 export function film_length(seconds: number): string {
   const whole = Math.max(1, Math.round(seconds))
   const minutes = Math.floor(whole / 60)

@@ -55,14 +55,14 @@ import { request_time_ms, thread_entries, type Local } from './chat_thread'
 import { drawn_reply } from '../shared/drawn_asks'
 import { yes_chat, yes_held, yes_held_lines, type YesOpen } from './chat_yes'
 import { yes_replied, yes_reply, type YesPicks } from '../shared/answer_yes'
-import { takes_named } from '../shared/take'
+import { takes_named, takes_text } from '../shared/take'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
 import { gif_shown } from './gif_held'
 import { media_forget, media_keep } from './media_kept'
 import { voice_joined, voice_strip } from './voice_kept'
-import { use_film, type Film, type FilmLanded } from './chat_film'
+import { film_at, use_film, type Film, type FilmLanded } from './chat_film'
 import {
   board_draft_split,
   draft_voiced,
@@ -785,8 +785,15 @@ function use_composer(props: ComposerProps) {
   const film = use_film(session, on, choosable, carried.video_set, film_landed)
   const flight = { props, slot, thumbs_kept, film }
   const send = () => void composer_send({ ...flight, slot: slot_get(session, slot.chat) })
-  const send_led = (lead: string) =>
-    composer_send_led({ ...flight, slot: slot_get(session, slot.chat) }, lead)
+  const send_led = (lead: string | readonly string[], at?: string | null) => {
+    const target = at === undefined ? slot.chat : at ?? undefined
+    const lane =
+      at === undefined ? props.lane : at === null ? null : lane_named(props.chat.members, at)
+    const to = at === undefined ? props : { ...props, lane }
+    const text = typeof lead === 'string' ? lead : takes_text(lead)
+    const film = film_at(session, target)
+    return composer_send_led({ ...flight, props: to, slot: slot_get(session, target), film }, text)
+  }
   const retry = () => void composer_retry(flight)
   const discard = () => composer_discard(flight)
 
