@@ -22,7 +22,7 @@ import { createPortal } from 'react-dom'
 import { answer_yes, yes_repeats, type YesPicks } from '../shared/answer_yes'
 import { AnswerText, SlipText, YesRows } from './chat_message'
 import { receipt_words } from './chat_mine'
-import { yes_chat, yes_only, type YesThread } from './chat_yes'
+import { yes_chat, yes_only, yes_open_for, type YesThread } from './chat_yes'
 import { DrawnReplies, type DrawnReply, type DrawnTold } from './drawn_reply'
 import { YesTold, YesWaiting } from './yes_rows'
 import { page_carry, place_carry } from './place_arrive'
@@ -598,8 +598,9 @@ function Reply({
   const lone = held === null && only !== null && to === only
   use_turn_to_sent(talk, ask.board, asks, onOpen, only !== null)
   const yes = talk.chat.items === null ? null : yes_chat(talk.chat, talk.composer.locals, talk.lane)
+  const open = yes === null ? null : yes_open_for(yes, answer_key(ask))
   use_told(ask, yes, told_set)
-  use_say(talk.composer.say, ask, yes?.open ?? null, say_set, (held !== null && !gone) || lone)
+  use_say(talk.composer.say, ask, open, say_set, (held !== null && !gone) || lone)
 
   if (talk.chat.items === null) return null
 
@@ -616,7 +617,6 @@ function Reply({
   }
 
   const { composer } = talk
-  const open = yes === null ? null : yes.open
   const waits = open !== null && open.key === answer_key(ask)
   return (
     <>

@@ -54,10 +54,18 @@ export type YesTold = {
 export type YesThread = {
   readonly open: YesOpen | null
 
+  readonly opens?: readonly YesOpen[]
+
   readonly told: ReadonlyMap<string, YesTold>
 
   readonly rest: ReadonlyMap<string, string>
 }
+
+export const yes_opens = (yes: YesThread): readonly YesOpen[] =>
+  yes.opens ?? (yes.open === null ? [] : [yes.open])
+
+export const yes_open_for = (yes: YesThread, key: string): YesOpen | null =>
+  yes_opens(yes).find((open) => open.key === key) ?? null
 
 const answer_open = (entry: Answer, builds: boolean): YesOpen | null => {
   if (entry.writing === true || entry.failed) return null
@@ -84,13 +92,7 @@ function aside_open(entry: Asked, builds: boolean): YesOpen | null {
   return { key: aside_key(entry.seq), asks: drawn, drawn, ...place }
 }
 
-function question_after(open: YesOpen | null, entry: Entry, builds: boolean): YesOpen | null {
-  const asked = entry.type === 'answer'
-    ? answer_open(entry, builds)
-    : entry.type === 'asked' ? aside_open(entry, builds) : null
-  if (asked !== null) return asked
-  return open === null || open.passed || work_docked(entry) ? open : { ...open, passed: true }
-}
+const passed = (open: YesOpen): YesOpen => (open.passed ? open : { ...open, passed: true })
 
 export function yes_thread(
   entries: readonly Entry[],
@@ -100,10 +102,16 @@ export function yes_thread(
 ): YesThread {
   const told = new Map<string, YesTold>()
   const rest = new Map<string, string>()
-  let open: YesOpen | null = null
+  let opens: YesOpen[] = []
 
   for (const entry of entries) {
-    if (entry.type !== 'mine') open = question_after(open, entry, builds)
+    if (entry.type !== 'mine') {
+      const asked = entry.type === 'answer'
+        ? answer_open(entry, builds)
+        : entry.type === 'asked' ? aside_open(entry, builds) : null
+      if (asked !== null) opens = [...opens.map(passed), asked]
+      else if (!work_docked(entry)) opens = opens.map(passed)
+    }
 
     if (
       entry.type !== 'mine' ||
@@ -114,31 +122,36 @@ export function yes_thread(
       continue
     }
 
-    if (open?.aside) {
-      open = null
-      continue
-    }
-
+    if (opens.length === 0) continue
     const words = entry.text === null ? '' : lane_words(entry.text, names, lane_names)
-    const drawn = open?.drawn ? drawn_replied(open.drawn, words) : null
-    const replied = open === null || open.drawn ? null : yes_replied(open.asks, words)
 
-    if (open !== null && drawn !== null) {
+    for (const open of opens) {
+      if (open.aside) continue
+
+      if (open.drawn === undefined) {
+        const replied = yes_replied(open.asks, words)
+        if (replied === null) continue
+        told.set(open.key, { picks: replied.picks, by: entry })
+        rest.set(entry.key, replied.rest)
+        continue
+      }
+
+      const drawn = drawn_replied(open.drawn, words)
+      if (drawn === null) continue
       told.set(open.key, { picks: yes_picks_none(open.asks), by: entry, drawn })
       rest.set(entry.key, '')
     }
 
-    if (open !== null && replied !== null) {
-      told.set(open.key, { picks: replied.picks, by: entry })
-      rest.set(entry.key, replied.rest)
-    }
-
-    open = null
+    opens = []
   }
 
-  assert(told.size === rest.size, 'each answer told was told by one message')
+  const open = opens.at(-1) ?? null
+  assert(
+    [...told.values()].every((one) => rest.has(one.by.key)),
+    'each answer told was told by one message',
+  )
   assert(open === null || !told.has(open.key), 'an answer that was told no longer waits')
-  return { open, told, rest }
+  return { open, ...(opens.length > 1 && { opens }), told, rest }
 }
 
 type YesChat = {

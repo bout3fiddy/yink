@@ -89,3 +89,24 @@ test('words that ask an agent something in a reply to it are not the person’s 
   note(1, 'Done.\n\n**Shall I push?**')
   expect(open()).toEqual([])
 })
+
+test('two questions in one chat stay open until the person writes', () => {
+  const { events, person, open } = journal()
+  person(1, 'Draw one.')
+  person(2, 'Draw two.')
+  const answer = (n: number, message: string) => {
+    events.poll(wren)
+    events.ack(id(n), 'received', undefined, undefined, wren.id)
+    events.ack(id(n), 'updated', message, { revision: 0, now_ms: 2000 + n }, wren.id)
+  }
+  answer(1, visual('Shall I push?'))
+  answer(2, visual('Shall I merge?'))
+  const opened = open()
+  expect(opened.map((one) => one.asks[0]!.text).sort()).toEqual([
+    'Shall I merge?', 'Shall I push?',
+  ])
+  const { events: all } = events.chat()
+  const asks = asks_questioned(board, board_asks(board, all, [], [wren], 3000, 0), opened)
+  expect(asks.find((one) => one.id === id(1))?.yes?.text).toBe('Shall I push?')
+  expect(asks.find((one) => one.id === id(2))?.yes?.text).toBe('Shall I merge?')
+})

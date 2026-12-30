@@ -41,7 +41,9 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, YesRows } from './chat_message'
 import { DrawnReplies, type DrawnReply } from './drawn_reply'
-import { aside_key, yes_only, yes_thread, type YesThread } from './chat_yes'
+import {
+  aside_key, yes_only, yes_open_for, yes_opens, yes_thread, type YesThread,
+} from './chat_yes'
 import { YesTold, YesWaiting } from './yes_rows'
 import { use_features } from './features_data'
 import { PlaceWalk } from './place_walk'
@@ -241,17 +243,22 @@ function ChatStands({ tray, ...props }: PassedProps & { tray: ReactNode }) {
 }
 
 function PassedQuestion({ view, root }: PassedProps) {
-  const open = view.yes?.open ?? null
-  if (open === null || !open.passed || left_chat(open.by, view)) return null
+  const opens = view.yes === null ? [] : yes_opens(view.yes)
+  const passed = opens.filter((open) => open.passed && !left_chat(open.by, view))
+  if (passed.length === 0) return null
 
   return (
-    <QuestionWaiting
-      key={open.key}
-      open={open}
-      agents={view.named}
-      composer={view.composer}
-      root={root}
-    />
+    <>
+      {passed.map((open) => (
+        <QuestionWaiting
+          key={open.key}
+          open={open}
+          agents={view.named}
+          composer={view.composer}
+          root={root}
+        />
+      ))}
+    </>
   )
 }
 
@@ -764,17 +771,18 @@ const left_chat = (name: string | undefined, { joined }: Pick<ChatProps, 'joined
 const asker_left = (answer: Answer, props: ViewProps) => left_chat(answer.author, props)
 
 function yes_rows(answer: Answer, yes: YesThread | null, props: ViewProps) {
-  if (yes?.open?.key === answer.key && yes.open.drawn) return null
+  const open = yes === null ? null : yes_open_for(yes, answer.key)
+  if (open?.drawn) return null
 
   const read = yes === null || answer.writing ? null : answer_yes(answer.text)
 
   if (yes === null || read === null) return null
 
-  if (yes.open?.key === answer.key) {
+  if (open !== null) {
     if (asker_left(answer, props)) return <YesTold asks={read.asks} picks={null} when={null} />
 
     const { session } = props.composer_props
-    return <YesWaiting session={session} open={yes.open} send={props.composer.yes} />
+    return <YesWaiting session={session} open={open} send={props.composer.yes} />
   }
 
   const told = yes.told.get(answer.key)
@@ -791,8 +799,8 @@ function drawn_of(
 ): DrawnReply {
   const { text, key } = answer
   const told = yes?.told.get(key)
-  const waits =
-    yes?.open?.key === key && yes.open.drawn !== undefined && !asker_left(answer, props)
+  const open = yes === null ? null : yes_open_for(yes, key)
+  const waits = open !== null && open.drawn !== undefined && !asker_left(answer, props)
   return {
     text,
     key,
@@ -805,8 +813,10 @@ function drawn_of(
 
 function aside_reply(asked: Asked, yes: YesThread | null, props: ViewProps): DrawnReply | null {
   const { reply, seq } = asked
-  const open = yes?.open
-  if (reply === null || seq === undefined || !open?.aside || open.row !== asked.key) return null
+  const open = yes === null || seq === undefined
+    ? null
+    : yes_opens(yes).find((one) => one.aside && one.row === asked.key) ?? null
+  if (reply === null || seq === undefined || open === null) return null
   if (left_chat(asked.to, props)) return null
 
   const { session } = props.composer_props

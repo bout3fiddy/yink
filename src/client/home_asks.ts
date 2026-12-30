@@ -151,7 +151,10 @@ function check_latest(asks: readonly Ask[]): Ask[] {
     if (ahead) best.set(key, ask)
   }
 
-  const kept = asks.filter((ask) => ask.who === null || best.get(`${ask.board} ${ask.who}`) === ask)
+  const kept = asks.filter(
+    (ask) =>
+      ask.who === null || ask_wants_yes(ask) || best.get(`${ask.board} ${ask.who}`) === ask,
+  )
   assert(kept.length <= asks.length, 'to-check entries are only folded')
   return kept
 }

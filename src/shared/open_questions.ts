@@ -60,26 +60,18 @@ export function questions_open(
     ...events.map((event) => event_question(event, () => chat(event.claim, event.text))),
     ...messages.map((said) => said_question(said, () => chat(said.author))),
   ]
-  const newest = new Map<string | null, OpenQuestion>()
-
-  for (const question of asked) {
-    if (question === null) continue
-    const was = newest.get(question.chat)
-    if (was === undefined || question.seq > was.seq) newest.set(question.chat, question)
-  }
-
-  const replies = newest.size === 0
-    ? []
-    : events.filter(person_said).map((event) => ({ event, chat: chat(event.claim, event.text) }))
-  const open = [...newest.values()].filter(
-    (question) =>
+  const replies = asked.some((question) => question !== null)
+    ? events.filter(person_said).map((event) => ({ event, chat: chat(event.claim, event.text) }))
+    : []
+  const open = asked.filter(
+    (question): question is OpenQuestion =>
+      question !== null &&
       !replies.some(
         (one) =>
           (one.chat === null || question.chat === null || one.chat === question.chat) &&
           follows(one.event, question),
       ),
   )
-  assert(open.length <= newest.size, 'a chat holds one open question')
   assert(open.every((one) => (one.event === null) !== (one.said === null)), 'it was asked once')
   return open
 }

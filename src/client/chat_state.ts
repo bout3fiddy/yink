@@ -53,7 +53,7 @@ import {
 } from './chat_lanes'
 import { request_time_ms, thread_entries, type Local } from './chat_thread'
 import { drawn_reply } from '../shared/drawn_asks'
-import { yes_chat, yes_held, yes_held_lines, type YesOpen } from './chat_yes'
+import { yes_chat, yes_held, yes_held_lines, yes_opens, type YesOpen } from './chat_yes'
 import { yes_replied, yes_reply, type YesPicks } from '../shared/answer_yes'
 import { takes_named, takes_text } from '../shared/take'
 import type { Selection } from '../shared/chat_selection'
@@ -1489,10 +1489,11 @@ export async function yes_from_afar(
   const chosen = member === undefined ? null : lane_named(members, member_chat(member))
   const lane = lane_open(chat_rooms(entries, members, reads_none), members, chosen)
   const slot = slot_get(session, composer_chat(lane, members))
-  const { open } = yes_chat(chat, composer_locals(slot.view.sent, null, false, ''), lane)
+  const thread = yes_chat(chat, composer_locals(slot.view.sent, null, false, ''), lane)
+  const open = yes_opens(thread).find((one) => one.key === answer) ?? null
 
   if (
-    open?.key !== answer ||
+    open === null ||
     open.asks.length !== 1 ||
     open.asks[0]!.choices !== undefined ||
     open.drawn?.[0]?.free
