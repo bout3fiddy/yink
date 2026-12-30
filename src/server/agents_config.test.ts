@@ -205,3 +205,22 @@ test('agents and prompt are not read from a writable folder or file', async () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('reading a private config sweeps a crash-orphaned key working copy', async () => {
+  const { file_config_read } = await import('./agents_config')
+  const { config_bytes_max } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync('/tmp/config-voice-temp-'))
+  try {
+    const file = `${root}/voice.toml`
+    const orphaned = `${root}/voice.toml.0123456789abcdef.tmp`
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000)
+    fs.writeFileSync(file, 'hear = "here"\n', { mode: 0o600 })
+    fs.writeFileSync(orphaned, 'hear = "openai"\nkey = "secret-key"\n', { mode: 0o600 })
+    fs.utimesSync(orphaned, old, old)
+
+    expect(file_config_read(file, config_bytes_max)).toMatchObject({ kind: 'text' })
+    expect(fs.existsSync(orphaned)).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

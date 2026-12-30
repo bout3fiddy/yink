@@ -10,6 +10,7 @@ import {
   config_folder_use,
   file_forced,
   folder_resolve,
+  temps_swept,
   temporary_remove,
 } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
@@ -135,6 +136,7 @@ export function file_config_read(file: string, bytes_max: number): ConfigText {
     if (!config_folder_private(folder_stat, directory)) return { kind: 'refused' }
     const held = folder_resolve(folder, directory)
     if (held === null) return { kind: 'refused' }
+    temps_swept(held, (base) => base === path.basename(file))
     descriptor = config_open(path.join(held, path.basename(file)), config_file_flags)
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'
