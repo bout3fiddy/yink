@@ -741,3 +741,34 @@ test('a living sketch role reports its own size when rotated', async () => {
     expect.objectContaining({ kind: 'label', id: pad.id, text: '200x150 150x200' }),
   )
 })
+
+test('a scene sketch run with --source gets the living-sketch harness', async () => {
+  const pad = shape('shape:scene-pad', 10)
+  const cap = shape('shape:scene-cap', 0, {
+    sketch: {
+      action: 'Play',
+      source: 'board.on("scene", () => {})',
+      roles: { Pad: ['shape:scene-pad'] },
+      controls: ['Pad'],
+      writable: [],
+    },
+  })
+  const scene = file('run-scene.json', {
+    session: 'x', base_sequence: 1, records: [page, pad, cap],
+  })
+  const own = path.join(root, 'run-source.js')
+  fs.writeFileSync(own,
+    `board.on('scene', () => board.paths([{ points: [{ x: 0, y: 0 }, { x: 10, y: 0 }], ` +
+    `color: 'amber', width: 'thick' }]))`)
+  const ran = await cli(
+    '--scene', scene, '--shape', 'shape:scene-cap', '--source', own, '--seconds', '0.2',
+  )
+  expect(ran.code).toBe(0)
+  expect(ran.json.errors).toEqual([])
+  expect(ran.json.calls).toContainEqual(
+    expect.objectContaining({
+      kind: 'paths',
+      paths: [expect.objectContaining({ color: 'amber' })],
+    }),
+  )
+}, 15_000)

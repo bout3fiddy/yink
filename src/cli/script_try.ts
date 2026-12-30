@@ -1387,7 +1387,12 @@ async function records_laid(scene: unknown, edit: Json | null): Promise<Read<Map
 
 type Program = { readonly source: string; readonly sketch: Sketch | null }
 
-function program_read(edit: Json | null, shape: string, file: string | undefined): Read<Program> {
+function program_read(
+  edit: Json | null,
+  laid: ReadonlyMap<string, Json>,
+  shape: string,
+  file: string | undefined,
+): Read<Program> {
   const adds = Array.isArray(edit?.adds) ? edit.adds : []
   const updates = Array.isArray(edit?.updates) ? edit.updates : []
   const written = [...adds, ...updates.map((u: Json) => u?.record)]
@@ -1408,6 +1413,17 @@ function program_read(edit: Json | null, shape: string, file: string | undefined
     const meta = override !== undefined && raw && typeof raw === 'object'
       ? { sketch: { ...raw, source: override } }
       : carried.meta
+    const checked = sketch_check(meta)
+    if (!checked.ok) return { problem: `${shape} ${checked.error}.` }
+    return { value: { source: checked.sketch.source, sketch: checked.sketch } }
+  }
+
+  const planned = laid.get(shape)
+  if (override !== undefined && planned !== undefined && sketch_present(planned.meta)) {
+    const raw = (planned.meta as { sketch?: Record<string, unknown> }).sketch
+    const meta = raw !== undefined && typeof raw === 'object'
+      ? { sketch: { ...raw, source: override } }
+      : planned.meta
     const checked = sketch_check(meta)
     if (!checked.ok) return { problem: `${shape} ${checked.error}.` }
     return { value: { source: checked.sketch.source, sketch: checked.sketch } }
@@ -1560,7 +1576,7 @@ async function given_read(asked: Asked): Promise<Read<Given>> {
   const laid = await records_laid(scene.value, written)
   if ('problem' in laid) return laid
 
-  const program = program_read(written, asked.shape, asked.source)
+  const program = program_read(written, laid.value, asked.shape, asked.source)
   const touches = touches_read(asked.touches, seconds)
   const quick = quick_tap_read(asked.tap, seconds)
 
