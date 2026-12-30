@@ -317,7 +317,9 @@ async function chat_read(
 export const read_key = (session: string) => `tldraw-sync.chat.read.${session}`
 const read_lanes_key = (session: string) => `tldraw-sync.chat.read.lanes.${session}`
 
-export function use_chat_read(session: string, chat: Chat, viewing: boolean, lane: string | null) {
+export function use_chat_read(
+  session: string, chat: Chat, viewing: boolean, lane: string | null, can_read = true,
+) {
   const [reads, reads_set] = useState<Reads>(() => reads_stored(session))
   const [visible, visible_set] = useState(() => !window.document.hidden)
   const remote_tick = use_follow_reads_tick()
@@ -344,7 +346,7 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
   }, [session])
 
   useEffect(() => {
-    if (!loaded) return
+    if (!loaded || !can_read) return
 
     const seen_now = viewing && (!follow_hub.active() || visible)
     const chat_on = lane === null ? null : lane_chat(joined, lane)
@@ -368,6 +370,7 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
   }, [
     session,
     loaded,
+    can_read,
     viewing,
     visible,
     lane,
@@ -678,8 +681,9 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const items = shown.items
   const linked_page = { session, board, editor: props.editor, items, joined, lane_set: lane_keep }
   const lane_set = use_chat_page(linked_page)
-  const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
-  const composer_props = { ...props, chat, lane }
+  const can_read = !chats || lane !== null
+  const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane, can_read)
+  const composer_props = { ...props, chat: shown, lane }
   const composer = use_composer(composer_props)
   const asking = props.linked_asking === true && props.online
   const present = asking ? null : agents_present(shown, linked, props.online)

@@ -875,3 +875,58 @@ test('a send refused after a split returns its words and refusal to the chat', a
     env.restore()
   }
 })
+
+test('a kept workflow chat with no selected chats leaves unread answers alone', async () => {
+  const state = await import('./chat_state')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'fedcba987654321c'
+  const bob = { id: 'm-00000000000000cc-1', label: 'Bob' }
+  const env = draft_browser_install()
+  window.localStorage.setItem(state.read_key(session), '2')
+  const fetch_before = globalThis.fetch
+  const full = {
+    protocol: whiteboard_protocol, session, changes_count: 1, answers_count: 5,
+    items: [{
+      id: '00000005-0000-4000-8000-000000000000',
+      request_id: '00000005-0000-7000-8000-000000000000', kind: 'sketch_notify',
+      include_sketch: false, text: 'Job five', sketch_hash: null, shapes_count: null,
+      created_at_ms: 5000, state: 'updated', status: null, reply: 'Done five.',
+      answer_seq: 5, answered_at_ms: 5001, canvas_revision: null, claim: bob,
+    }],
+    messages: [], asked: [], listening: ['Bob'], crew: ['Bob'], members: [bob],
+    agents: ['Bob'], startable: [],
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/whiteboard/chat') && !url.includes('since=')) {
+      return Response.json(full)
+    }
+    if (url.includes('/api/whiteboard/chat')) return Response.json({ ...full, items: null })
+    return Response.json({})
+  }) as typeof fetch
+  let board: ReturnType<typeof state.use_board_chat> | null = null
+  let items: unknown = null
+  function Page() {
+    board = state.use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true, chats: [] },
+      'sheet',
+    )
+    items = board.chat.items
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  try {
+    await act(async () => root.render(createElement(Page)))
+    for (let turn = 0; turn < 100 && items === null; turn += 1) {
+      await act(async () => Bun.sleep(2))
+    }
+    await act(async () => Bun.sleep(20))
+    expect(state.reads_stored(session).all).toBe(2)
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})
