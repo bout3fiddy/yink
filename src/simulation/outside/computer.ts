@@ -134,6 +134,12 @@ export class Computer {
       this.not_simulated(`the program ${file}`)
       throw file_error('ENOENT', 'spawn', file)
     }
+    const program = this.program_new(file, args, given)
+    this.clock.after(this.random.below(4), program, () => stand_run(program, stand))
+    return program
+  }
+
+  program_new(file: string, args: readonly string[], given: Started): Program {
     assert(this.programs.size < programs_max, 'the programs at work are bounded')
     const name = given.name ?? program_name(file, args)
     this.starts_count += 1
@@ -151,7 +157,6 @@ export class Computer {
     })
     this.programs.set(program.pid, program)
     this.on_program_start?.(program)
-    this.clock.after(this.random.below(4), program, () => stand_run(program, stand))
     return program
   }
 

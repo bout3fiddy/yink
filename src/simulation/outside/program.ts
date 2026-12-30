@@ -170,6 +170,21 @@ export class Program implements Owner, Caller {
     if (this.gone || this.stands_still) throw new Gone(`${this.name} has stopped`)
   }
 
+  run_through(run: () => void): { readonly ending: Ending; readonly until_ms: number } {
+    try {
+      run()
+    } catch (error) {
+      if (this.stands_still) this.waiting_until_ms = Infinity
+      else if (!(error instanceof Gone)) {
+        this.output(2, Buffer.from(`${inspect(error)}\n`))
+        this.finish({ code: 1, signal: null, error: null })
+      }
+    }
+    if (this.timers.size > 0) throw this.not_simulated('a script with timers that is waited for')
+    this.finish({ code: 0, signal: null, error: null })
+    return { ending: this.ending!, until_ms: this.waiting_until_ms }
+  }
+
   failed(error: unknown, kind: 'uncaughtException' | 'unhandledRejection'): void {
     if (this.gone || error instanceof Gone) return
     const heard = this.listeners.get(kind) ?? []

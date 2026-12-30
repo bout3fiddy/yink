@@ -410,11 +410,11 @@ function node_told<T>(make: () => T): T {
   }
 }
 
-function node_row(row: Row): Row {
+function node_row(row: Row, big: boolean): Row {
   const made = Object.create(null) as Row
   for (const [name, value] of Object.entries(row)) {
-    const exact = typeof value !== 'bigint' ? value : Number(value)
-    if (typeof value === 'bigint' && !Number.isSafeInteger(exact)) {
+    const exact = typeof value !== 'bigint' || big ? value : Number(value)
+    if (typeof exact === 'number' && typeof value === 'bigint' && !Number.isSafeInteger(exact)) {
       const message = `Value is too large to be represented as a JavaScript number: ${value}`
       throw Object.assign(new RangeError(message), { code: 'ERR_OUT_OF_RANGE' })
     }
@@ -459,16 +459,20 @@ export function database_node_class(
         this.check('statement has been finalized')
         return node_told(make)
       }
-      const all = (...params: unknown[]) => call(() => statement.all(...params).map(node_row))
+      let big = false
+      const read = (row: Row) => node_row(row, big)
       return {
-        all,
+        all: (...params: unknown[]) => call(() => statement.all(...params).map(read)),
         get: (...params: unknown[]) => call(() => {
           const row = statement.get(...params)
-          return row === null ? undefined : node_row(row)
+          return row === null ? undefined : read(row)
         }),
         run: (...params: unknown[]) => call(() => statement.run(...params)),
         iterate: (...params: unknown[]) => call(() =>
-          [...statement.iterate(...params)].map(node_row))[Symbol.iterator](),
+          [...statement.iterate(...params)].map(read))[Symbol.iterator](),
+        setReadBigInts: (on: boolean) => {
+          big = on
+        },
         sourceSQL: sql,
       }
     }

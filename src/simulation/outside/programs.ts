@@ -31,6 +31,7 @@ export type Answer = {
 export type Stand = {
   readonly answer?: (asked: Asked) => Answer | null
   readonly live?: (program: Program) => void
+  readonly script?: (program: Program, source: string) => void
 }
 
 type Options = {
@@ -275,12 +276,15 @@ export function spawn_sync(
     return said(null, {}, file_error('ENOENT', `spawnSync ${name}`))
   }
   const stand = computer.stand_at(found)
-  if (stand?.answer === undefined) throw program.not_simulated(`waiting for ${name}`)
   const input = options.input === undefined ? null : Buffer.from(options.input)
-  const answer = stand.answer({
+  const asked: Asked = {
     computer, file: found, args, env: options.env ?? program.globals_env(),
     cwd: String(options.cwd ?? program.cwd), input,
-  })
+  }
+  const answer = stand?.script !== undefined && args[0] === '-e'
+    ? script_waited(program, asked, stand.script, options.timeout)
+    : stand?.answer?.(asked)
+  if (answer === undefined) throw program.not_simulated(`waiting for ${name}`)
   if (answer === null) {
     const late = Object.assign(new Error(`spawnSync ${name} ETIMEDOUT`), { code: 'ETIMEDOUT' })
     return said(null, {}, late, options.killSignal ?? 'SIGTERM')
@@ -290,7 +294,30 @@ export function spawn_sync(
     const more = Object.assign(new Error(`spawnSync ${name} ENOBUFS`), { code: 'ENOBUFS' })
     return said(null, answer, more, options.killSignal ?? 'SIGTERM')
   }
+  if ('killed_by' in answer) return said(null, answer, undefined, answer.killed_by)
   return said(answer.code, answer)
+}
+
+type Waited = Answer | (Omit<Answer, 'code'> & { readonly killed_by: string })
+
+function script_waited(
+  program: Program, asked: Asked, run: Stand['script'] & object, timeout_ms = Infinity,
+): Waited | null {
+  const { computer, file, args, env, cwd, input } = asked
+  const out: Uint8Array[] = []
+  const err: Uint8Array[] = []
+  const started = computer.program_new(file, args, {
+    parent: program, group: program.group, env, cwd, stdin: input === null ? 'none' : 'open',
+    outputs: [(bytes) => void out.push(bytes), (bytes) => void err.push(bytes)],
+  })
+  if (input !== null) for (const bytes of [input, null]) started.input(bytes)
+  const start_ms = computer.random.between(1, answer_ms_max)
+  started.waits(computer.clock.elapsed_ms() + start_ms, start_ms)
+  const { ending, until_ms } = started.run_through(() => run(started, args[1] ?? ''))
+  if (!program.waits(until_ms, timeout_ms)) return null
+  const said = { stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString() }
+  return ending.signal === null ? { ...said, code: ending.code ?? 1 }
+    : { ...said, killed_by: ending.signal }
 }
 
 export function stand_run(program: Program, stand: Stand): void {

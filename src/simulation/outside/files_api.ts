@@ -21,6 +21,7 @@ export type Caller = {
   readonly typed?: string[]
 }
 
+const input_part_bytes = 64 * 1024
 type Name = string | URL | Uint8Array
 type Options = Record<string, unknown> | string | null | undefined
 type Calls = Record<string, (...args: never[]) => unknown>
@@ -339,6 +340,16 @@ export class FilesApi {
     return bytes.length
   }
 
+  private input_whole(): Buffer {
+    const parts: Uint8Array[] = []
+    for (;;) {
+      const part = new Uint8Array(input_part_bytes)
+      const count = this.caller.input_read!(part)
+      if (count === 0) return Buffer.concat(parts)
+      parts.push(part.subarray(0, count))
+    }
+  }
+
   private write_fd(fd: number, bytes: Uint8Array, position: number | null): number {
     if (fd === 1 || fd === 2 || this.terminals.has(fd)) {
       this.caller.check()
@@ -360,6 +371,9 @@ export class FilesApi {
 
   read_file(given: Name | number, options?: Options) {
     const { encoding, flag } = options_of(options)
+    if (given === 0 && this.caller.input_read !== undefined) {
+      return read_as(this.input_whole(), encoding)
+    }
     if (typeof given === 'number') {
       const open = this.held(given, 'read')
       if (!open.reads) throw file_error('EBADF', 'read')

@@ -74,7 +74,20 @@ const runtimes = { node: '/opt/homebrew/bin/node', bun: '/opt/homebrew/bin/bun' 
 export function runtime_install(
   computer: Computer, packs: Packs, runtime: keyof typeof runtimes,
 ): void {
-  computer.install(runtimes[runtime], { live: (program) => yink_run(program, packs) })
+  computer.install(runtimes[runtime], {
+    live: (program) => yink_run(program, packs),
+    script: (program, source) => void script_pack(source).start(program, '[eval]'),
+  })
+}
+
+const scripts = new Map<string, Pack>()
+const scripts_max = 20
+
+function script_pack(source: string): Pack {
+  const made = scripts.get(source) ?? new Pack('script', source)
+  assert(scripts.size < scripts_max, 'Yink has a few scripts of its own')
+  scripts.set(source, made)
+  return made
 }
 
 export function runtime_file(computer: Computer): string {
