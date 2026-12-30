@@ -3,6 +3,7 @@ import { assert } from './assert'
 import { rows_valid, window_rows } from './block_window'
 import { scene_record_bytes_max } from './constants'
 import { segment_points } from './ink_points'
+import { unplain_pattern } from './multiplayer'
 
 export const block_key = 'block'
 
@@ -193,10 +194,13 @@ export type BlockPlace = {
   readonly index: string
 }
 
+const hidden_marks = new RegExp(unplain_pattern.source, 'gu')
+
 export function block_shape(lines: readonly string[], block: Block, place: BlockPlace) {
   assert(lines.length >= 1 && lines.length <= block_lines_max, 'a block holds a bounded count')
   assert(block_read({ [block_key]: block }) !== null, 'a block is written as it is read')
-  const columns = Math.max(...lines.map((line) => line.length))
+  const shown = lines.map((line) => line.replace(hidden_marks, ''))
+  const columns = Math.max(...shown.map((line) => line.length))
   return {
     id: 'shape:new-block',
     typeName: 'shape',
@@ -217,13 +221,14 @@ export function block_shape(lines: readonly string[], block: Block, place: Block
       autoSize: true,
       scale: block_scale,
       w: Math.ceil(columns * block_size_px * advance_ratio) + 1,
-      richText: toRichText(lines.join('\n')),
+      richText: toRichText(shown.join('\n')),
     },
   }
 }
 
 function block_meta(block: Block) {
-  const { language, label, first, rows } = block
+  const { language, first, rows } = block
+  const label = block.label.replace(hidden_marks, '')
   assert(rows === null || rows_valid(rows), 'a window is written within its bounds')
   assert(first >= 1, 'lines are counted from 1')
   return rows === null ? { language, label, first } : { language, label, first, rows }
@@ -231,6 +236,23 @@ function block_meta(block: Block) {
 
 type Json = Record<string, unknown>
 export type Extent = { left: number; top: number; right: number; bottom: number }
+
+const text_lines = (paragraphs: unknown, props: Json): string[] => {
+  const held = typeof props.text === 'string' && props.text !== ''
+  const legacy = held ? (props.text as string).split(' / ') : ['']
+
+  if (!Array.isArray(paragraphs)) return legacy
+
+  const lines = paragraphs.map((paragraph) => {
+    const content = (paragraph as { content?: unknown } | null)?.content
+    if (!Array.isArray(content)) return ''
+    return content
+      .map((run) => (run as { text?: unknown }).text)
+      .filter((text): text is string => typeof text === 'string')
+      .join('')
+  })
+  return lines.join('') === '' ? legacy : lines
+}
 
 const number_of = (value: unknown, otherwise: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : otherwise
@@ -320,7 +342,15 @@ export function shape_extent(shape: Json, origin: { x: number; y: number }): Ext
     const lines_count = Array.isArray(paragraphs) ? Math.max(1, paragraphs.length) : 1
     const rows = window_rows(block_read(shape.meta)?.rows ?? null, lines_count)
     w *= scale
-    h = (rows ?? lines_count) * (size_px[String(props.size)] ?? size_px.m!) * line_ratio * scale
+    const letter = (size_px[String(props.size)] ?? size_px.m!) * scale * 0.55
+    const tight = props.autoSize === false && w > 0 && Number.isFinite(w * letter)
+    const wrapped = tight
+      ? text_lines(paragraphs, props).reduce(
+          (sum, line) => sum + Math.max(1, Math.ceil((line.length * letter) / w)),
+          0,
+        )
+      : lines_count
+    h = (rows ?? wrapped) * (size_px[String(props.size)] ?? size_px.m!) * line_ratio * scale
   }
 
   const xs = [0, w, ...points.map((point) => point.x)]

@@ -305,3 +305,49 @@ test('an oversized block label is refused without scanning its characters', () =
     })
   }
 })
+
+test('a block whose lines and label carry marks still reaches the board as plain text', () => {
+  const taken = block_text('\u001b[31mred\u001b[0m\nplain\n', null, null)
+  expect(taken.ok).toBe(true)
+  if (!taken.ok) return
+  const shown = block_shape(
+    taken.lines,
+    { language: null, label: 'logs\u202e.txt', first: 1, rows: null },
+    { x: 0, y: 0, parent: 'page:page', index: 'a1' },
+  )
+  const kept = { ...shown, id: 'shape:block' } as unknown as CanvasRecord
+  expect(canvas_records_problem([kept])).toBeNull()
+  expect(block_read(shown.meta)).toMatchObject({ label: 'logs.txt' })
+})
+
+test('a new block goes under a fixed-width text shape wrapped over many lines', () => {
+  const text = Array.from({ length: 40 }, () => 'word').join(' ')
+  const page = { id: 'page:page', typeName: 'page', index: 'a1' }
+  const words = {
+    id: 'shape:wrapped',
+    typeName: 'shape',
+    type: 'text',
+    parentId: 'page:page',
+    index: 'a1',
+    x: 0,
+    y: 0,
+    rotation: 0,
+    meta: {},
+    props: {
+      color: 'black',
+      size: 'm',
+      font: 'sans',
+      textAlign: 'start',
+      autoSize: false,
+      scale: 1,
+      w: 20,
+      richText: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+      },
+    },
+  }
+  const rows = Math.ceil((text.length * (24 * 0.55)) / 20)
+  const shown_bottom = rows * 24 * 1.35
+  expect(block_place([page, words], 1).y).toBeGreaterThanOrEqual(shown_bottom + block_gap_px)
+})
