@@ -573,3 +573,65 @@ test('a tone and path field set to null is refused rather than defaulted', () =>
   expect(script_request_read({ kind: 'paths', paths: [{ points: line, color: null }] })).toBeNull()
   expect(script_request_read({ kind: 'paths', paths: [{ points: line, width: null }] })).toBeNull()
 })
+
+test('an oversized edit props string is refused before it is stringified whole', () => {
+  const encoder = TextEncoder.prototype as unknown as { encode: (input?: string) => Uint8Array }
+  const encode = encoder.encode
+  let largest = 0
+  let read: unknown = undefined
+  encoder.encode = function (this: TextEncoder, input?: string) {
+    if (typeof input === 'string' && input.length > largest) largest = input.length
+    return encode.call(this, input)
+  }
+  try {
+    read = script_request_read({
+      kind: 'edit',
+      call: 1,
+      edit: { update: [{ id: 'shape:a', props: { note: 'x'.repeat(1_000_000) } }] },
+    })
+  } finally {
+    encoder.encode = encode
+  }
+  expect(read).toBeNull()
+  expect(largest).toBeLessThan(100_000)
+})
+
+test('boxed String and Number props are measured as their JSON text, not as tables', () => {
+  const encoder = TextEncoder.prototype as unknown as { encode: (input?: string) => Uint8Array }
+  const encode = encoder.encode
+  let largest = 0
+  encoder.encode = function (this: TextEncoder, input?: string) {
+    if (typeof input === 'string' && input.length > largest) largest = input.length
+    return encode.call(this, input)
+  }
+  let boxed: unknown = undefined
+  try {
+    boxed = script_request_read({
+      kind: 'edit',
+      call: 1,
+      edit: {
+        update: [
+          { id: 'shape:a', props: { note: new String('x'.repeat(1_000_000)) } },
+        ],
+      },
+    })
+  } finally {
+    encoder.encode = encode
+  }
+  expect(boxed).toBeNull()
+  expect(largest).toBeLessThan(100_000)
+  const small = script_request_read({
+    kind: 'edit',
+    call: 1,
+    edit: { update: [{ id: 'shape:a', props: { count: new Number(1), on: new Boolean(true) } }] },
+  })
+  expect(small).not.toBeNull()
+  const many = Array.from({ length: 4000 }, () => new Number(10000000000))
+  expect(
+    script_request_read({
+      kind: 'edit',
+      call: 2,
+      edit: { update: [{ id: 'shape:a', props: { list: many } }] },
+    }),
+  ).toBeNull()
+})

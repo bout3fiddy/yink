@@ -231,6 +231,88 @@ function change_problem(value: unknown): string | null {
   return null
 }
 
+const json_escape_twins = [0x08, 0x09, 0x0a, 0x0c, 0x0d]
+
+const json_words = (text: string, left: number): number | null => {
+  if (text.length + 2 > left) return null
+  let bytes = 2
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at)
+    const next = at + 1 < text.length ? text.charCodeAt(at + 1) : 0
+    let step = 3
+    if (unit >= 0xd800 && unit <= 0xdbff) step = next >= 0xdc00 && next <= 0xdfff ? 4 : 6
+    else if (unit >= 0xdc00 && unit <= 0xdfff) step = 6
+    else if (unit < 0x20) step = json_escape_twins.includes(unit) ? 2 : 6
+    else if (unit === 0x22 || unit === 0x5c) step = 2
+    else if (unit < 0x80) step = 1
+    else if (unit < 0x800) step = 2
+    if (step === 4) at += 1
+    bytes += step
+    if (bytes > left) return null
+  }
+  return bytes
+}
+
+const held_omitted = (held: unknown): boolean =>
+  held === undefined || typeof held === 'function' || typeof held === 'symbol'
+
+const props_list = (value: readonly unknown[], left: number): number | null => {
+  let bytes = 2
+  for (let at = 0; at < value.length; at += 1) {
+    const held = value[at]
+    const gap = at === 0 ? 0 : 1
+    const part = held === undefined ? 4 : props_bytes(held, left - bytes - gap)
+    if (part === null || bytes + gap + part > left) return null
+    bytes += gap + part
+  }
+  return bytes > left ? null : bytes
+}
+
+const props_table = (value: object, left: number): number | null => {
+  let bytes = 2
+  let first = true
+  for (const key of Object.keys(value)) {
+    const key_bytes = json_words(key, left - bytes)
+    if (key_bytes === null) return null
+    const held = (value as Record<string, unknown>)[key]
+    if (held_omitted(held)) continue
+    const gap = first ? 0 : 1
+    const room = left - bytes - gap - key_bytes - 1
+    const held_bytes = props_bytes(held, room)
+    if (held_bytes === null || held_bytes > room) return null
+    bytes += gap + key_bytes + 1 + held_bytes
+    first = false
+  }
+  return bytes > left ? null : bytes
+}
+
+const props_bytes = (value: unknown, left: number): number | null => {
+  if (value === null) return 4
+  if (value instanceof String) return json_words(String(value), left)
+  if (value instanceof Number || value instanceof Boolean) {
+    const json = JSON.stringify(value)
+    return json === undefined || json.length > left ? null : json.length
+  }
+  if (typeof value === 'string') return json_words(value, left)
+  if (typeof value === 'undefined' || typeof value === 'symbol') return null
+  if (typeof value === 'function') return null
+  if (typeof value === 'boolean') return value ? 4 : 5
+  if (typeof value === 'bigint') return null
+  if (typeof value === 'number') {
+    const json = JSON.stringify(value)
+    return json === undefined || json.length > left ? null : json.length
+  }
+  if (value instanceof Date) {
+    const json = JSON.stringify(value)
+    return json === undefined ? null : byte_length(json)
+  }
+  if (Array.isArray(value)) return props_list(value, left)
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+    return value.byteLength > left ? null : props_table(value, left)
+  }
+  return props_table(value, left)
+}
+
 function props_valid(value: unknown): boolean {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
 
@@ -239,6 +321,7 @@ function props_valid(value: unknown): boolean {
   let bytes = Infinity
 
   try {
+    if (props_bytes(value, script_props_bytes_max) === null) return false
     let plain = true
     const json = JSON.stringify(value, (key, held) => {
       if (!words_plain(key) || (typeof held === 'string' && !words_plain(held))) plain = false
