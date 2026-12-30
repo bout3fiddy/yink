@@ -528,3 +528,27 @@ test('the shared parts readme refuses links to outside files', () => {
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('links in place of folders.txt are refused', () => {
+  const home = temporary()
+  const outside = temporary()
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const file = path.join(folder, 'folders.txt')
+    const secret = path.join(outside, 'secret.md')
+    const words = 'Words outside the board folder.\n'
+    fs.writeFileSync(secret, words)
+    for (const link of [
+      () => fs.symlinkSync(secret, file),
+      () => fs.linkSync(secret, file),
+    ]) {
+      fs.rmSync(file, { force: true })
+      link()
+      expect(() => folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')).toThrow('EEXIST')
+      expect(fs.readFileSync(secret, 'utf8')).toBe(words)
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

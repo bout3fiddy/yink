@@ -337,7 +337,11 @@ export function folder_remove(home: string, session: string): boolean {
 
 export function folders_ensure(folder: string, held = folder): void {
   const file = path.join(held, 'folders.txt')
-  if (fs.lstatSync(file, { throwIfNoEntry: false })) return
+  const plain = () => {
+    const entry = fs.lstatSync(file, { throwIfNoEntry: false })
+    return entry !== undefined && entry.isFile() && entry.nlink === 1
+  }
+  if (plain()) return
 
   const link = path.join(held, 'code')
   let hint = ''
@@ -351,7 +355,7 @@ export function folders_ensure(folder: string, held = folder): void {
   try {
     fs.writeFileSync(file, hint, { mode: 0o600, flag: 'wx' })
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !plain()) throw error
   }
 }
 
