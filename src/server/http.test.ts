@@ -1064,3 +1064,64 @@ test('an agent claim with an upgrade header cannot mint a pairing code', async (
     setup.own.destroy()
   }
 })
+
+test('a board-bound agent cannot query data feeds that the owner reads', async () => {
+  const { Database } = await import('bun:sqlite')
+  const { feed_api_prefix } = await import('../shared/data_feed')
+  const { SqliteFeedStore } = await import('./sqlite_feed')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-feed-'))
+  const feeds = path.join(root, 'feeds')
+  fs.mkdirSync(feeds)
+  const database = new Database(path.join(feeds, 'live.sqlite'))
+  const secret = 'owner-only-secret-row'
+  database.exec(`CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('${secret}');`)
+  database.close()
+  const store = new SqliteFeedStore(feeds)
+  const key = '07'.repeat(32)
+  const own = BoardRegistry.open(registry_environment_simulated(time_real))
+  const serving = await server_start({
+    registry: own, feeds: store, port: 0, hostname: '127.0.0.1', machine_key: key,
+    static_files: static_files_load(directory),
+    pairing: pairing_create('127.0.0.1', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  try {
+    const made = own.create('Agent board')
+    if (made.kind !== 'created') throw new Error('board not made')
+    const id = made.session.id
+    const added = own.change_members(key, id, 'Birch')
+    if (typeof added === 'string' || added.member === null) throw new Error('member not added')
+    const agent = added.member.id
+    const credential = own.credential(key, id, agent)
+    const at = `http://127.0.0.1:${serving.port}`
+    const query = JSON.stringify({ queries: [{ id: 'q', sql: 'SELECT x FROM t' }] })
+    const claims: Record<string, string>[] = [
+      { authorization: `Bearer ${credential}`, 'x-board-owner': agent },
+      { authorization: `Bearer ${credential}` },
+    ]
+    for (const headers of claims) {
+      const post = await fetch(`${at}${feed_api_prefix}live/query?session=${id}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: query,
+      })
+      expect(post.status).toBe(403)
+      expect(await post.text()).not.toContain(secret)
+      const stream = await fetch(`${at}${feed_api_prefix}live/stream?session=${id}`, { headers })
+      expect(stream.status).toBe(403)
+      await stream.body?.cancel()
+    }
+    const owner = await fetch(`${at}${feed_api_prefix}live/query`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: query,
+    })
+    expect(owner.status).toBe(200)
+    expect(await owner.text()).toContain(secret)
+  } finally {
+    serving.stop(true)
+    own.destroy()
+    store.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

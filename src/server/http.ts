@@ -743,6 +743,9 @@ function api_route(
     })
   }
   if (is_feed_path(url.pathname)) {
+    if (agent_header_claimed(request, options.machine_key)) {
+      return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
+    }
     return feed_route(request, url, options.feeds)
   }
   if (workspace_paths.includes(url.pathname)) return workspace_route(request, url, options)
