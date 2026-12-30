@@ -151,7 +151,12 @@ import type { Options } from './commands'
 import { membership_command } from './whiteboard_members'
 import { binding_read } from './whiteboard_file'
 import { listen_hosted, type HostedListener } from './whiteboard_listen'
-import { binding_headers, machine_headers } from './whiteboard_scope'
+import {
+  binding_headers,
+  machine_headers,
+  private_credential_refusal,
+  secret_text,
+} from './whiteboard_scope'
 import { run_sync, sleep, uuid_v7 } from '../runtime/runtime'
 
 const naming_wait_ms = 45_000
@@ -1553,13 +1558,19 @@ class AgentHost {
   }
 
   private async ack_send(action: Ack) {
+    const fields = [action.message, action.said]
+      .filter((text): text is string => text !== undefined)
+    const leaked = fields.some(secret_text) || secret_text(fields.join(''))
+    const safe = (text: string | undefined) =>
+      text !== undefined && leaked ? private_credential_refusal : text
+    const said = safe(action.said)
     const body = {
       event: action.id,
       state: action.state,
-      message: action.message,
+      message: safe(action.message),
       turn: action.turn,
       rebind: action.rebind,
-      ...(action.said === undefined ? {} : { said: action.said }),
+      ...(said === undefined ? {} : { said }),
     }
 
     let retry_ms = 500
@@ -1656,6 +1667,7 @@ class AgentHost {
   }
 
   private async say(message: string): Promise<number | null> {
+    if (secret_text(message)) return null
     const binding = this.binding
 
     const port = await host_port(this.place)
@@ -2526,20 +2538,19 @@ export function question_of(action: Ask, folder: string) {
   const { tool, input } = action
   const command = typeof input.command === 'string' ? input.command : null
   const file = typeof input.file_path === 'string' ? input.file_path : null
+  const raw = command ?? file ?? JSON.stringify(input) ?? ''
   const text =
     command !== null
       ? 'wants to run'
       : file !== null
         ? 'wants to change'
         : question_words(`wants to use ${tool}`, question_text_max, 'wants to use a tool')
-  const detail = question_words(
-    command ?? file ?? JSON.stringify(input) ?? '',
-    question_detail_max,
-    'No details given.',
-  )
+  const detail = secret_text(raw)
+    ? private_credential_refusal
+    : question_words(raw, question_detail_max, 'No details given.')
   return {
     key: action.key,
-    text,
+    text: secret_text(text) ? private_credential_refusal : text,
     detail,
     ...(command !== null && { shell: true as const }),
     folder: path.basename(folder),

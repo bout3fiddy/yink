@@ -29,7 +29,7 @@ import { digest, refusal } from './native_commands'
 import { failure, success, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
 import { binding_valid, path_real_or_null } from './whiteboard_file'
-import { binding_headers } from './whiteboard_scope'
+import { binding_headers, secret_text } from './whiteboard_scope'
 import { port_record_valid } from './drawer_port'
 
 const show_help = 'yink whiteboard-show --help'
@@ -150,7 +150,8 @@ export function credential_text(text: string): boolean {
 
 export function credential_bytes(bytes: Uint8Array): boolean {
   try {
-    return credential_text(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return credential_text(text) || secret_text(text)
   } catch {
     return false
   }

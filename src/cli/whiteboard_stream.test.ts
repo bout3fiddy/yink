@@ -568,3 +568,83 @@ test('whiteboard-ack refuses updated and failed states without answer text', asy
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+async function keyed(prefix: string) {
+  const [fs, os, path] = await Promise.all([
+    import('node:fs'), import('node:os'), import('node:path'),
+  ])
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)))
+  const data = path.join(base, 'data')
+  fs.mkdirSync(data, { mode: 0o700 })
+  const machine = 'b'.repeat(64)
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine, { mode: 0o600 })
+  const prior = process.env.BOARD_DATA_DIR
+  process.env.BOARD_DATA_DIR = data
+  const done = () => {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+  return { fs, path, base, machine, done }
+}
+test('a streamed answer or shown file carrying the machine key is refused', async () => {
+  const world = await keyed('stream-key-')
+  const { show_source } = await import('./whiteboard_show')
+  const posts: string[] = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    async fetch(request) {
+      const body = await request.json() as { state?: string; message?: string; draft?: string }
+      if (body.message !== undefined || body.draft !== undefined) posts.push(body.state ?? '')
+      return Response.json({ session: binding.session, event, state: body.state })
+    },
+  })
+  try {
+    const digest = '503a2bc21fa9ed8a3882cee637e6ee780040a45259d460022c216cdce998cdbf'
+    for (const secret of [
+      world.machine,
+      `${world.machine.slice(0, 32)}\n${world.machine.slice(32)}`,
+      Buffer.from(world.machine, 'hex').toString('base64url'), '%62'.repeat(64), '\\142'.repeat(64),
+    ]) {
+      const input = (async function* () { yield `${secret}\n` })()
+      expect(await answer_stream(server.port!, binding, event, () => refused, input))
+        .toMatchObject({ kind: 'failure', code: 'usage_error' })
+      const file = world.path.join(world.base, 'encoded.txt')
+      world.fs.writeFileSync(file, `${secret}\n`, { mode: 0o600 })
+      const shown = show_source({ file } as Parameters<typeof show_source>[0], world.base)
+      expect(String(shown)).toContain('Not shown')
+    }
+    const digest_input = (async function* () { yield `${digest}\n` })()
+    expect(await answer_stream(server.port!, binding, event, () => refused, digest_input))
+      .toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(posts).toEqual(['updated'])
+    const digest_file = world.path.join(world.base, 'digest.txt')
+    world.fs.writeFileSync(digest_file, `${digest}\n`, { mode: 0o600 })
+    expect(show_source({ file: digest_file } as Parameters<typeof show_source>[0], world.base))
+      .toMatchObject({ lines: [digest] })
+  } finally {
+    server.stop(true)
+    world.done()
+  }
+})
+test('a whiteboard edit carrying the machine key is refused before it is sent', async () => {
+  const world = await keyed('edit-key-')
+  const { native_edit } = await import('./native_commands')
+  const edit_file = world.path.join(world.base, 'edit.json')
+  world.fs.writeFileSync(edit_file, JSON.stringify({
+    request_id: 'edit-key-0001',
+    adds: [{ id: 'shape:new-text', type: 'text', props: { text: world.machine } }],
+  }), { mode: 0o600 })
+  let posts = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch() { posts += 1; return Response.json({}) },
+  })
+  try {
+    expect(await native_edit(server.port!, binding, { file: edit_file } as never))
+      .toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(posts).toBe(0)
+  } finally {
+    server.stop(true)
+    world.done()
+  }
+})

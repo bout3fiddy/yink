@@ -31,7 +31,11 @@ import {
 import { file_text_read, folder_make, folder_use, temps_swept, text_write } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stdin_read_bounded } from './proposal_reader'
-import { binding_headers } from './whiteboard_scope'
+import {
+  binding_headers,
+  private_credential_refusal,
+  secret_text,
+} from './whiteboard_scope'
 
 const scene_help = 'yink whiteboard-scene --help'
 const edit_help = 'yink whiteboard-edit --help'
@@ -121,6 +125,15 @@ function edit_read(file: string) {
     : file_read_bounded(file, native_edit_bytes_max)
 }
 
+function strings_of(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') out.push(value)
+  else if (Array.isArray(value)) for (const item of value) strings_of(item, out)
+  else if (typeof value === 'object' && value !== null) {
+    for (const item of Object.values(value)) strings_of(item, out)
+  }
+  return out
+}
+
 export async function native_edit(port: number, binding: Binding, options: Options) {
   if (!options.file) return usage('Name the edit file with --file <path>.')
 
@@ -142,6 +155,8 @@ export async function native_edit(port: number, binding: Binding, options: Optio
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return usage('The edit file is one JSON object.')
   }
+
+  if (secret_text(strings_of(value).join(''))) return usage(private_credential_refusal)
 
   const lists = { adds: [], updates: [], deletes: [] }
   const fields: Record<string, unknown> = { ...lists, ...(value as Record<string, unknown>) }
