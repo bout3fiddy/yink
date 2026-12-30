@@ -796,7 +796,7 @@ export class HostCore {
 
   heartbeat(message: string): HostAction[] {
     const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
-    const text = message.trim()
+    const text = status_line(message)
 
     if (id === undefined || this.naming || text === '' || text === this.said.get(id)) return []
 
@@ -1228,6 +1228,17 @@ function status_text(value: string): string {
   }
 
   return `${cut}${tail}`
+}
+
+function status_line(message: string): string {
+  const clean = request_text_clean(message).trim()
+  if (clean.length <= message_length_max) return clean
+  let text = ''
+  for (const character of clean) {
+    if (text.length + character.length > message_length_max) break
+    text += character
+  }
+  return text
 }
 
 export function answer_text(words: string, failed: boolean): string {

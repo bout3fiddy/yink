@@ -1270,3 +1270,19 @@ test('a stopped re-handed anchor does not refuse the work outside its group', as
   tell(core.claude(replay(handed[1]!.uuid)))
   expect(tell(core.claude(replay(three)))).toEqual(['working'])
 })
+
+test('a long child job heartbeat stays a status line the board accepts', () => {
+  const { core, written } = host()
+  const [message] = written(core.request({ id: id(1), state: 'queued', text: 'Work' }))
+  core.claude(replay(message.uuid))
+  const long = `Running ${'x'.repeat(300)}, 5 min`
+  const [ack] = core.heartbeat(long).filter((action) => action.kind === 'ack')
+  expect(ack?.kind).toBe('ack')
+  const said = (ack as Extract<HostAction, { kind: 'ack' }>).message ?? ''
+  expect(said.length).toBeLessThanOrEqual(280)
+  expect(said).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff]/u)
+  expect(core.heartbeat(long)).toEqual([])
+  expect(core.heartbeat('Waiting on gate, 4 min')).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 4 min' },
+  ])
+})

@@ -1,4 +1,5 @@
 import { assert } from '../shared/assert'
+import { message_length_max } from '../shared/whiteboard'
 import { age_ms } from './codex_bridge'
 
 export const engine_boot_grace_ms = 30_000
@@ -125,5 +126,11 @@ export function child_job_heartbeat(jobs: readonly LiveChildJob[]): string | nul
   const picked = pool.reduce((best, one) => (one.elapsed_ms > best.elapsed_ms ? one : best))
   const label = child_job_label(picked.args)
   const mins = Math.max(1, Math.round(picked.elapsed_ms / 60_000))
-  return `${label}, ${mins} min`
+  const tail = `, ${mins} min`
+  const room = message_length_max - tail.length
+  const points = [...label]
+  const short = points.length <= room
+    ? label
+    : `${points.slice(0, Math.max(0, room - 1)).join('')}…`
+  return `${short}${tail}`
 }
