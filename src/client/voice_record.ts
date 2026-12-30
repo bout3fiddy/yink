@@ -799,8 +799,8 @@ function pieces_pausing(
   let paused = false
   const back = (stream: MediaStream) => {
     assert(!paused, 'a paused recording opens no replacement microphone')
-    clock.go()
     begin(stream, levels().length)
+    clock.go()
   }
   const pause = () => {
     if (paused) return
@@ -822,8 +822,8 @@ function pieces_pausing(
 
     if (recorder?.state !== 'paused') return
 
-    clock.go()
     recorder.resume()
+    clock.go()
   }
   const discard = (piece: Piece | undefined) => {
     while (owners.length > 0 && owners.at(-1) === piece) {

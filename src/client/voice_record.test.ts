@@ -621,3 +621,40 @@ test('voice_report shares the five-decoder budget without hanging when full', as
     env.restore()
   }
 })
+
+test('a failed microphone replacement stops the recording clock', async () => {
+  const time = new VirtualTime()
+  const first = source()
+  const next = source()
+  let made = 0
+  class FailingRecorder extends Recorder {
+    constructor() {
+      super()
+      made += 1
+      if (made === 2) throw new DOMException('no', 'NotSupportedError')
+    }
+  }
+  const { restore } = page(
+    [Promise.resolve(first.stream), Promise.resolve(next.stream)],
+    FailingRecorder,
+  )
+  const scope = chat_scope('default', time)
+  const advance = async (ms: number) => {
+    const end = time.elapsed_ms() + ms
+    while (time.run_next_elapsed(end)) await microtasks_drain()
+    await microtasks_drain()
+  }
+  try {
+    const recording = await scope.record(() => {})
+    await microtasks_drain()
+    await advance(2000)
+    expect(recording!.seconds()).toBe(2)
+    first.track.dispatchEvent(new Event('ended'))
+    await advance(5000)
+    expect(recording!.seconds()).toBe(2)
+  } finally {
+    scope.close()
+    await microtasks_drain()
+    restore()
+  }
+})
