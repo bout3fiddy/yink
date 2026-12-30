@@ -811,3 +811,42 @@ test('a failed video renewal restores its date and mirror date', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a damaged index entry in a header-valid blob index is rebuilt', async () => {
+  const { sqlite_open } = await import('../runtime/sqlite')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'damaged-index-entry-'))
+  try {
+    const items = Array.from({ length: 5 }, (_, i) => {
+      const bytes = Buffer.from(`small picture ${i}`)
+      return { bytes, hash: createHash('sha256').update(bytes).digest('hex') }
+    })
+    const disk = disk_open(root)
+    for (const [i, item] of items.entries()) disk.picture_write(item.hash, item.bytes, 1000 + i)
+    const file = path.join(root, 'blobs.sqlite')
+    const db = sqlite_open(file)
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    const rootpage = Number(db.prepare(
+      "SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_media_1'",
+    ).get()?.rootpage)
+    db.close()
+    for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(file + suffix, { force: true })
+    const bytes = fs.readFileSync(file)
+    const start = (rootpage - 1) * 4096
+    const at = bytes.indexOf(Buffer.from(items[0]!.hash, 'latin1'), start)
+    expect(at).toBeGreaterThanOrEqual(start)
+    const corrupt = Buffer.from(bytes)
+    corrupt[at - 16] = corrupt[at - 16]! ^ 0xff
+    fs.writeFileSync(file, corrupt)
+
+    let reopened: Disk | undefined
+    expect(() => {
+      reopened = disk_open(root)
+    }).not.toThrow()
+    expect(reopened!.picture_hashes()).toEqual(items.map((item) => item.hash).sort())
+    for (const item of items) {
+      expect(Buffer.from(reopened!.picture_read(item.hash) ?? []).equals(item.bytes)).toBe(true)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

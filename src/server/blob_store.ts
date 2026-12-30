@@ -131,7 +131,7 @@ function sqlite_damage(error: unknown): boolean {
 }
 
 function blob_index_intact(db: Sqlite): boolean {
-  return db.prepare('PRAGMA quick_check(1)').get()?.quick_check === 'ok'
+  return db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check === 'ok'
 }
 
 function blob_index_open_checked(file: string, create: boolean): Sqlite {
