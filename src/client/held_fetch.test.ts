@@ -469,11 +469,15 @@ test('a pinned chat keeps chat and status reads across switches; Home stops unpi
   await expect(leaving_home).rejects.toMatchObject({ name: 'AbortError' })
 })
 
+const own_path = './held_fetch?own'
+const own_module = async () => (await import(own_path)) as typeof import('./held_fetch')
+
 test('the held connection keeps its backoff through wall steps and machine sleep', async () => {
   const keys = ['window', 'document', 'WebSocket', 'performance', 'fetch'] as const
   const saved: Record<string, PropertyDescriptor | undefined> = Object.fromEntries(
     keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const),
   )
+  const { held_fetch } = await own_module()
   const wires: Wire[] = []
   const today = Date.now()
   const before_now = Date.now
