@@ -1523,3 +1523,73 @@ test('an answer still reaches the board when server.json has a second name', asy
     await host.exited
   }
 }, 120_000)
+test('a cold leaving host runs the request its person chose to run again', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Again')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const request = '00000000-0001-7aaa-8000-000000000311'
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`, "import fs from 'node:fs'",
+    "import { createInterface } from 'node:readline'", 'let first = true',
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    'const m = JSON.parse(line)', "if (m.type !== 'user') continue",
+    "console.log(JSON.stringify({ type: 'user', isReplay: true, uuid: m.uuid }))",
+    "const t = m.message.content.map((part) => part.text ?? '').join(' ')",
+    "if (t.includes('Choose')) {",
+    "  console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Wren' }));",
+    '  continue', '}',
+    'if (first) { first = false',
+    `  fs.writeFileSync(${JSON.stringify(at('seen'))}, 'seen')`,
+    `  while (!fs.existsSync(${JSON.stringify(at('go'))})) await Bun.sleep(10) }`,
+    "console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Ran it.' }))",
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n')
+  const agents = at('agents')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let woken = 0
+  try {
+    expect(await until(async () =>
+      (await board.run('whiteboard-members', '--session', session)).listening?.length === 1,
+    25_000)).toBe(true)
+    const binding = path.join(agents,
+      fs.readdirSync(agents).find((name) => name.endsWith('.binding'))!)
+    expect((await fetch(`${board.origin}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        kind: 'sketch_notify', text: 'Make the report.', include_sketch: false,
+        request_id: request }) })).status).toBe(200)
+    expect(await until(() => fs.existsSync(at('seen')))).toBe(true)
+    host.kill('SIGHUP'); await host.exited
+    const firstLog = `${session}-${host.pid}.log`
+    const otherLogs = () => fs.existsSync(agents)
+      ? fs.readdirSync(agents).filter((name) => name.endsWith('.log') && name !== firstLog) : []
+    expect(await until(async () => otherLogs().length === 1 &&
+      (await board.run('whiteboard-members', '--session', session)).listening?.length === 1,
+    25_000)).toBe(true)
+    woken = Number(otherLogs()[0]!.slice(session.length + 1, -'.log'.length))
+    type Item = { id: string; request_id?: string; reply?: string; question?: { key: string } }
+    const item = async () => ((await (await fetch(
+      `${board.origin}/api/whiteboard/chat?session=${session}`)).json()) as { items?: Item[] })
+      .items?.find((one) => one.request_id === request)
+    expect(await until(async () => (await item())?.question?.key !== undefined, 15_000)).toBe(true)
+    const shown = (await item())!
+    const route = `${board.origin}/api/whiteboard/event/choose?session=${session}`
+    const chosen = await fetch(route, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        id: shown.id, key: shown.question!.key, choice: 1 }) })
+    expect(chosen.status).toBe(200)
+    fs.writeFileSync(at('go'), 'go')
+    expect(await until(async () => (await item())?.reply === 'Ran it.', 15_000)).toBe(true)
+    expect(await until(() =>
+      !fs.existsSync(binding) && !fs.existsSync(work_kept_file(binding)), 10_000)).toBe(true)
+  } finally {
+    host.kill('SIGKILL')
+    if (woken > 0) try { process.kill(woken, 'SIGKILL') } catch {}
+  }
+}, 90_000)

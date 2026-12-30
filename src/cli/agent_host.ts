@@ -1481,9 +1481,9 @@ class AgentHost {
   }
 
   private write(line: string) {
-    if (this.thinker.phase === 'hibernated' && !this.ending) {
-      const id = this.thinker.resume
-      this.log(`waking ${this.place.agent.name} (${id})`)
+    if ((this.thinker.phase === 'hibernated' || this.thinker.phase === 'cold') && !this.ending) {
+      const id = this.thinker.phase === 'hibernated' ? this.thinker.resume : undefined
+      if (id !== undefined) this.log(`waking ${this.place.agent.name} (${id})`)
       this.claude_start(id)
     }
 
