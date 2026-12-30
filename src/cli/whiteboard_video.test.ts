@@ -78,3 +78,39 @@ test('an interrupted video download leaves no file and a later save succeeds', a
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)
+
+test('downloading a video sweeps orphaned partials and keeps live ones', async () => {
+  const board = await fake_board()
+  board.set_full(true)
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-cli-')))
+  try {
+    fs.writeFileSync(path.join(dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: board.port }))
+    const binding = path.join(dir, 'binding')
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'owner', token: 'a'.repeat(64) }),
+      { mode: 0o600 })
+    const out = path.join(dir, 'film.mp4')
+    let dead = 999_000
+    for (; dead < 1_000_000; dead++) {
+      try {
+        process.kill(dead, 0)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EPERM') break
+      }
+    }
+    expect(dead).toBeLessThan(1_000_000)
+    const orphan = `${out}.${dead}.partial`
+    const live = `${out}.${process.pid}.partial`
+    fs.writeFileSync(orphan, 'stale', { mode: 0o600 })
+    fs.writeFileSync(live, 'live', { mode: 0o600 })
+    const run = download(dir, binding, out)
+    const stdout = await new Response(run.stdout).text()
+    await run.exited
+    expect(JSON.parse(stdout)).toMatchObject({ code: 'video_saved', bytes: video.length, sha256 })
+    expect({ orphan: fs.existsSync(orphan), live: fs.existsSync(live) })
+      .toEqual({ orphan: false, live: true })
+  } finally {
+    board.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
