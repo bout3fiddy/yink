@@ -1095,3 +1095,54 @@ test('a linked voice folder leaves the notes and days it leads to untouched', as
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a lost day file is restored from its complete shared voice blob', async () => {
+  for (const damaged of [false, true]) {
+    const root = folder()
+    const directory = path.join(root, 'telemetry', 'voice')
+    const day = path.join(directory, telemetry_day(now))
+    const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 5)])
+    const sha = createHash('sha256').update(audio).digest('hex')
+    const file = `request-1-${sha}.webm`
+    try {
+      fs.mkdirSync(path.join(root, 'blobs'), { recursive: true })
+      fs.writeFileSync(path.join(root, 'blobs', sha), audio)
+      fs.mkdirSync(day, { recursive: true })
+      const line = {
+        t: now, session: '14e353d61400000b', request_id: 'request-1', file,
+        type: 'audio/webm', seconds: 1, bytes: audio.length, sha256: sha,
+      }
+      fs.writeFileSync(path.join(day, 'notes.jsonl'), JSON.stringify(line) + '\n')
+      if (damaged) {
+        const broken = Buffer.from(audio)
+        broken[broken.length - 1] = broken[broken.length - 1]! ^ 1
+        fs.writeFileSync(path.join(day, file), broken)
+      }
+      const next_audio = new Uint8Array(16).fill(damaged ? 8 : 7)
+      const next_sha = createHash('sha256').update(next_audio).digest('hex')
+      const next: VoiceNote = {
+        session: '14e353d61400000b',
+        request_id: 'request-2',
+        at_ms: now,
+        audio: next_audio,
+        ref: {
+          session: '14e353d61400000b', type: 'audio/webm', seconds: 1,
+          bytes: next_audio.length, sha256: next_sha,
+        },
+      }
+      const errors: string[] = []
+      const keep = new VoiceKeep({
+        directory, blob_root: root, now_ms: () => now, log: (text) => errors.push(text),
+      })
+      expect(keep.keep(next)).toBe(true)
+      await keep.settled()
+      expect(errors).toEqual([])
+      const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+      expect(lines.map((text) => JSON.parse(text).sha256)).toEqual([sha, next_sha])
+      expect(fs.readFileSync(path.join(day, file))).toEqual(audio)
+      expect(fs.readFileSync(path.join(root, 'blobs', sha))).toEqual(audio)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+})

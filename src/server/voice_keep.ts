@@ -180,11 +180,12 @@ export class VoiceKeep {
       const opened = this.index === null
       const index = this.index ?? await index_open(directory, blob_root)
       try {
-        await voice_prune(directory, day, log, blob_root, index)
+        await voice_prune(directory, day, log, blob_root, index, false)
         await reconcile_voice_days(
           index, directory, blobs_dir, day, active, mirror, was_absent,
           blob_root !== undefined,
         )
+        voice_sweep(directory, blob_root, index)
         const rows = index.prepare(
           'SELECT line, file, sha256, bytes FROM notes WHERE day = ? ORDER BY rowid',
         ).all(day)
@@ -484,10 +485,10 @@ type VoiceAdditionFit = 'skip' | 'keep' | 'repair'
 function voice_addition_fit(
   shown: string, target: string, sha256: string, bytes: number, verified: boolean,
 ): VoiceAdditionFit {
-  const stat = blob_files.lstat_sync(shown)
-  if (!stat?.is_file || stat.size !== bytes) return 'skip'
-  const existing = blob_files.lstat_sync(target)
   if (!verified) {
+    const stat = blob_files.lstat_sync(shown)
+    if (!stat?.is_file || stat.size !== bytes) return 'skip'
+    const existing = blob_files.lstat_sync(target)
     const linked = existing?.is_file === true &&
       existing.dev === stat.dev && existing.ino === stat.ino
     if (existing === null || linked) return 'keep'
@@ -495,10 +496,15 @@ function voice_addition_fit(
     return existing.is_file && voice_file_complete(shown, sha256, bytes)
       ? 'repair' : 'keep'
   }
+  const existing = blob_files.lstat_sync(target)
+  if (existing?.is_file === true && voice_file_complete(target, sha256, bytes)) {
+    return blob_files.lstat_sync(shown)?.is_dir === true ? 'skip' : 'keep'
+  }
+  if (existing !== null && !existing.is_file) return 'skip'
+  const stat = blob_files.lstat_sync(shown)
+  if (!stat?.is_file || stat.size !== bytes) return 'skip'
   if (!voice_file_complete(shown, sha256, bytes)) return 'skip'
-  if (existing === null) return 'keep'
-  if (!existing.is_file) return 'skip'
-  return voice_file_complete(target, sha256, bytes) ? 'keep' : 'repair'
+  return existing === null ? 'keep' : 'repair'
 }
 
 async function reconcile_voice_days(
@@ -584,7 +590,8 @@ async function voice_additions_commit(
         const target = path.join(blobs_dir, item.sha256)
         blob_hold(target)
         held.push(target)
-        item.created = await blob_link_once_async(item.shown, target)
+        item.created = blob_files.lstat_sync(item.shown)?.is_file === true &&
+          await blob_link_once_async(item.shown, target)
         if (!item.created && item.repair) {
           await blob_target_replace_async(blobs_dir, target, item.shown)
         }
@@ -716,6 +723,7 @@ export async function voice_prune(
   log: (line: string) => void,
   blob_root?: string,
   open_index?: Sqlite,
+  sweep = true,
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'voice is pruned in a definite place')
   assert(day_pattern.test(today), 'today is named by its date')
@@ -749,7 +757,45 @@ export async function voice_prune(
   assert(days.every((day) => day < today), 'today is never pruned')
   assert(first <= today, "today's rows stay")
   assert(kept_bytes >= voice_day_bytes_max, 'today stays counted as full')
-  voice_indexes_prune(directory, blob_root, today, kept, open_index)
+  voice_indexes_prune(directory, blob_root, today, kept, open_index, sweep)
+}
+
+function sweep_indexes(
+  index: Sqlite | null,
+  legacy: Sqlite | null,
+  blobs_dir: string,
+  legacy_blobs: string,
+): void {
+  const same_blobs = path.resolve(blobs_dir) === path.resolve(legacy_blobs)
+  if (index && legacy && same_blobs) {
+    blob_sweep_all(index, blobs_dir, legacy)
+  } else {
+    if (index) blob_sweep_all(index, blobs_dir)
+    if (legacy) blob_sweep_all(legacy, legacy_blobs)
+  }
+}
+
+function voice_sweep(
+  directory: string,
+  blob_root: string | undefined,
+  open_index?: Sqlite,
+): void {
+  const { blobs_dir, db_file } = store_paths(directory, blob_root)
+  const legacy_db = blob_root === undefined ? null : path.join(directory, 'notes.sqlite')
+  const legacy_blobs = path.join(directory, blob_directory)
+  let index: Sqlite | null = null
+  let legacy: Sqlite | null = null
+  try {
+    if (open_index) index = open_index
+    else if (blob_files.lstat_sync(db_file)) index = blob_index_open(db_file, false)
+    if (legacy_db !== null && blob_files.lstat_sync(legacy_db)?.is_file) {
+      legacy = blob_index_open(legacy_db, false)
+    }
+    sweep_indexes(index, legacy, blobs_dir, legacy_blobs)
+  } finally {
+    if (!open_index) index?.close()
+    legacy?.close()
+  }
 }
 
 function voice_indexes_prune(
@@ -758,12 +804,12 @@ function voice_indexes_prune(
   today: string,
   kept: ReadonlySet<string>,
   open_index?: Sqlite,
+  sweep = true,
 ): void {
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
   const legacy_db = blob_root === undefined ? null : path.join(directory, 'notes.sqlite')
   assert(!kept.has(today), 'only days before today are kept or dropped')
   const legacy_blobs = path.join(directory, blob_directory)
-  const same_blobs = path.resolve(blobs_dir) === path.resolve(legacy_blobs)
   let index: Sqlite | null = null
   let legacy: Sqlite | null = null
   try {
@@ -785,12 +831,7 @@ function voice_indexes_prune(
     }
     if (index) prune_rows(index)
     if (legacy) prune_rows(legacy)
-    if (index && legacy && same_blobs) {
-      blob_sweep_all(index, blobs_dir, legacy)
-    } else {
-      if (index) blob_sweep_all(index, blobs_dir)
-      if (legacy) blob_sweep_all(legacy, legacy_blobs)
-    }
+    if (sweep) sweep_indexes(index, legacy, blobs_dir, legacy_blobs)
   } finally {
     if (!open_index) index?.close()
     legacy?.close()
