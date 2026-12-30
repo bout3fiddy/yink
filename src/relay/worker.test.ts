@@ -425,3 +425,74 @@ test('a wake closes the stream whose message start was lost, and keeps one whole
   expect(visitor_keeps.closed).toEqual([])
   expect(mac_keeps.sent.map((bytes) => frame_decode(bytes))).toEqual([])
 })
+
+import { app_files, app_id, app_pack_encode } from '../shared/app_pack'
+
+test('an app admitted before the Mac reconnects is not served unnamed', async () => {
+  const script = 'console.log("checked build")'
+  const files = app_files(
+    new Map([['/assets/app.js', { bytes: new TextEncoder().encode(script) }]]),
+  )
+  const app = { id: await app_id(files), generation: null }
+  const pack = app_pack_encode(files)
+  const mac = stub_socket({ app, epoch: 0 })
+  const sockets = [mac] as unknown as WebSocket[]
+  const tags = (ws: WebSocket) => (ws === (mac as unknown as WebSocket) ? ['mac'] : [])
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let entered: () => void = () => {}
+  const started = new Promise<void>((resolve) => (entered = resolve))
+  const values = new Map<string, unknown>([['origin', origin]])
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => void values.set(key, value),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket() {},
+    getWebSockets: (tag?: string) => sockets.filter((ws) => !tag || tags(ws).includes(tag)),
+    getTags: tags,
+  } as unknown as DurableObjectState
+  const env = {
+    APPS: {
+      get: async (key: string) => {
+        entered()
+        await gate
+        return key === `app:${app.id}` ? pack.slice().buffer : null
+      },
+      put: async () => undefined,
+    },
+    APP_RELEASES: 'https://releases.example/download/app/',
+  } as unknown as ConstructorParameters<typeof Door>[1]
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = stub_socket(null)
+    1 = stub_socket(null)
+  }
+  try {
+    const door = new Door(ctx, env)
+    await ready
+    const headers = { 'x-relay-origin': origin, cookie: device_cookie + '=' + token }
+    const visit = door.fetch(new Request(origin + '/assets/app.js', { headers }))
+    await started
+    const up = await door.fetch(
+      new Request('https://handshake.internal/mac', {
+        headers: { upgrade: 'websocket', 'x-relay-origin': origin },
+      }),
+    )
+    expect(up.status).toBe(101)
+    const fresh = await door.fetch(new Request(origin + '/assets/app.js', { headers }))
+    expect(fresh.status).toBe(503)
+    release()
+    expect((await visit).status).toBe(503)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws
+  }
+})

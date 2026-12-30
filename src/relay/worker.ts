@@ -12,7 +12,7 @@ import { app_file, app_page, app_pack, direct_said, mac_state_said } from './han
 import { build_unknown, handshake_headers } from './handshake_app'
 import { pair_first } from './handshake_app'
 import type { AppEnv } from './handshake_app'
-import { HandshakeCore, nothing_here } from './handshake_core'
+import { HandshakeCore, mac_outdated, nothing_here } from './handshake_core'
 import type { HandshakeAction, MacState, Refusal } from './handshake_core'
 
 export const handshake_label_pattern = /^[a-km-np-z2-9]{26}$/
@@ -212,6 +212,7 @@ export class Door {
 
   private async file_came(request: Request, file: string, app: App): Promise<Response> {
     const pack = await this.pack(app)
+    if (this.core?.app_running?.id !== app.id) return refusal(mac_outdated)
     const head = request.method === 'HEAD'
     return pack instanceof Response ? pack : app_file(pack, file, head)
   }
@@ -228,8 +229,10 @@ export class Door {
       return refusal(answer.status === 404 ? nothing_here : { status: 503, words: page_failed })
     }
     const app = this.core?.app_running ?? null
-    const pack = app === null ? refusal({ status: 503, words: page_failed }) : await this.pack(app)
-    if (!(pack instanceof Response)) return app_page(pack, app!, answer.cookie, head)
+    if (app === null) return refusal({ status: 503, words: page_failed })
+    const pack = await this.pack(app)
+    if (this.core?.app_running?.id !== app.id) return refusal(mac_outdated)
+    if (!(pack instanceof Response)) return app_page(pack, app, answer.cookie, head)
     if (answer.cookie !== null) pack.headers.append('set-cookie', answer.cookie)
     return pack
   }
