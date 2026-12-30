@@ -226,3 +226,107 @@ test('a refused acknowledgement marks its retried delivery as sent', async () =>
   expect(updates).toBe(1)
   expect(outcome).toMatchObject({ kind: 'unreachable', sent: true })
 })
+
+test('a refused preview write does not stop the final streamed answer', async () => {
+  let draft_posts = 0
+  let final_message: string | undefined
+  const third = Promise.withResolvers<void>()
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        state: EventState
+        event: string
+        message?: string
+        draft?: string
+      }
+      if (body.state === 'working' && body.draft !== undefined) {
+        draft_posts += 1
+        if (draft_posts === 3) third.resolve()
+        return Response.json({ code: 'storage_failure' }, { status: 503 })
+      }
+      if (body.state === 'updated') final_message = body.message
+      return Response.json({
+        session: binding.session, event: body.event, state: body.state,
+      })
+    },
+  })
+  try {
+    const input = (async function* () {
+      yield 'First part.'
+      await third.promise
+      yield ' Second part.'
+    })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(draft_posts).toBe(3)
+    expect(outcome).toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(final_message).toBe('First part. Second part.')
+  } finally {
+    server.stop(true)
+  }
+})
+
+test('a refused working mark does not discard the streamed answer', async () => {
+  let final_message: string | undefined
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        state: EventState
+        event: string
+        message?: string
+      }
+      if (body.state === 'working') {
+        return Response.json({ code: 'storage_failure' }, { status: 503 })
+      }
+      if (body.state === 'updated') final_message = body.message
+      return Response.json({
+        session: binding.session, event: body.event, state: body.state,
+      })
+    },
+  })
+  try {
+    const input = (async function* () {
+      yield 'The complete answer.'
+    })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(final_message).toBe('The complete answer.')
+  } finally {
+    server.stop(true)
+  }
+})
+
+test('a refused received mark does not discard a working request answer', async () => {
+  let final_message: string | undefined
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        state: EventState
+        event: string
+        message?: string
+      }
+      if (body.state === 'received') {
+        return Response.json({ code: 'storage_failure' }, { status: 503 })
+      }
+      if (body.state === 'updated') final_message = body.message
+      return Response.json({
+        session: binding.session, event: body.event, state: body.state,
+      })
+    },
+  })
+  try {
+    const input = (async function* () {
+      yield 'The handed-off answer.'
+    })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(final_message).toBe('The handed-off answer.')
+  } finally {
+    server.stop(true)
+  }
+})

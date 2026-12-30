@@ -166,10 +166,8 @@ export async function answer_stream(
   const query = `protocol=${whiteboard_protocol}&${board_query(binding.session)}`
   const route = `${whiteboard_path}ack?${query}`
   const tell = ack_teller(port, route, event, binding_headers(binding))
-  const receipt = await tell('received')
-  if (ack_unavailable(receipt)) return refusal(receipt)
-  const working = await tell('working')
-  if (ack_unavailable(working)) return refusal(working)
+  await tell('received')
+  await tell('working')
   let text = ''
   let shown = ''
   let failed: ApiAnswer | null = null
@@ -205,7 +203,6 @@ export async function answer_stream(
     await stream.current.done
   }
 
-  if (failed !== null) return refusal(failed)
   if (message === '' || !reply_text_valid(message)) {
     return failure('usage_error', 'The answer piped in is up to 16 KiB of text.', {
       action: 'fix_usage',
