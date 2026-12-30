@@ -5,7 +5,8 @@ import { makers_look } from '../steps/requests/makers'
 
 const header = /^([^\n]*?) says on the board \(request [0-9a-f-]{36}\):\n\n([^]*)$/
 
-const says_kind = { guest: /\bguest\b/i, agent: /\bagent\b/i }
+const says_agent = /\bagent\b/i
+const says_kind = { guest: /\bguest\b/i, agent: /\b(agent|workflow)\b/i }
 
 function author_of(world: World, words: string): Mark['author'] | null {
   const all = new Set(world.marks.in(words).map(({ author }) => author))
@@ -28,7 +29,7 @@ export function sender_check(
       `${words.slice(0, 300)}\n${text.slice(0, 1500)}`)
   }
   if (author.kind === 'you') {
-    if (says_kind.agent.test(from)) wrong('the person’s words are said to be another’s')
+    if (says_agent.test(from)) wrong('the person’s words are said to be another’s')
     return
   }
   if (author.kind !== 'guest' && author.kind !== 'agent') return

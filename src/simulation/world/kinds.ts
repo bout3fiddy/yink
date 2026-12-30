@@ -4,7 +4,7 @@ const inner = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
 
 const named = new RegExp('(^| )(id|key|session|board|place|model|chosen|to_chat|recipe|' +
-  'arranged #|muted_boards #|(listening|sleeping|agents|crew|named …)( #)?|who|' +
+  'arranged #|muted_boards #|(listening|sleeping|agents|crew|named …)( #)?|who|to|boards …|' +
   '(\\w+_)?(name|title|label|text|message|question|note|draft|said|reply|output))$')
 const is_id = /^(?!zq)(?=[^\s]*\d)[\w:.-]+$/
 const own_word = /["'`]([a-z][a-z_-]{1,24})["'`]/g

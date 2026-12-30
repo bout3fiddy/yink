@@ -13,8 +13,8 @@ import { board_made } from '../boards'
 import { cut_answer, request_cause, run_cause } from './causes'
 import { flows_read, type Run } from './flows'
 import {
-  agent_start, board_some, chat_read, ended, free, open, question_answered, request_noted,
-  staffed, there, whiteboard, type Chat, type Item,
+  agent_start, board_some, chat_read, ended, free, question_answered, questions_open,
+  request_noted, staffed, there, whiteboard, type Chat, type Item,
 } from './life'
 import { ais_of, events, fits, hosts_of, type Work } from './moment_events'
 import { handed_unsure } from './receivers'
@@ -152,9 +152,8 @@ async function rests(work: Work): Promise<void> {
     await waited(world, () => world.serving(), 30_000)
     const chat = await chat_read(world.stage, board)
     const items = items_of(work, chat)
-    for (const item of chat?.items ?? []) {
-      if (!open(item) || ended(item)) continue
-      await question_answered(world, prng, world.stage, board, item)
+    for (const one of questions_open(chat)) {
+      await question_answered(world, prng, world.stage, board, one)
     }
     const over = chat !== null && items.length === work.requests.length && items.every(ended)
     if (over && work.command?.gone !== false &&

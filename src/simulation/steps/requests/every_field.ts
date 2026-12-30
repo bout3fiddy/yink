@@ -164,6 +164,11 @@ const seen_of = (text: string): string =>
   [...text].filter((one) => !is_unseen(one)).join('').replace(/\p{Cs}|\ufffd/gu, '')
 
 const cut = /…$/
+function cut_of(told: string, whole: string, word: string): boolean {
+  const text = seen_of(told.replace(cut, ''))
+  const from = Math.max(0, text.indexOf(word) - whole.indexOf(word))
+  return cut.test(told) && whole.startsWith(text.slice(from))
+}
 
 function whole_check(world: World, taken: readonly Written[], strings: readonly string[]): void {
   const by_word = new Map<string, string[]>()
@@ -175,9 +180,7 @@ function whole_check(world: World, taken: readonly Written[], strings: readonly 
     const all = by_word.get(word) ?? []
     const whole = seen_of(given)
     if (all.length === 0 || all.some((one) => seen_of(one).includes(whole))) continue
-    if (all.every((one) => cut.test(one) && whole.startsWith(seen_of(one.replace(cut, ''))))) {
-      continue
-    }
+    if (all.every((one) => cut_of(one, whole, word))) continue
     told_all ||= strings.map(seen_of).join('\n')
     const lines = given.split(/\p{Zl}|\p{Zp}|\p{Cc}/u).map(seen_of)
     if (lines.every((line) => told_all.includes(line))) continue

@@ -14,7 +14,9 @@ function agent_named(world: World, board: string, chat: Chat, label: string) {
 
 function asks_unseen(world: World, board: string, chat: Chat, label: string): string | null {
   const asked = (chat.asked ?? []).filter((one) => one.to === label && !ended(one))
-  if (asked.some(({ id }) => question_on(world, id))) return seen_by_none
+  if (asked.some(({ id, question }) => question === undefined && question_on(world, id))) {
+    return seen_by_none
+  }
   const agent = agent_named(world, board, chat, label)
   if (agent === undefined ||
     ![...ledger_of(world).asking].some((one) => one.agent === agent) ||

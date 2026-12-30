@@ -22,7 +22,7 @@ const rule = 'what the documentation promises'
 
 type Code = {
   readonly code: string; readonly board: string; readonly by: Someone; readonly made: Moment
-  over: string | null
+  over: string | null; knock: string | null
 }
 type Someone = {
   readonly browser: Browser; readonly person: Person
@@ -131,7 +131,7 @@ async function invited(door: Door): Promise<void> {
   if (!answer.ok || code === undefined) return
   world.secret(code, 'guest link', by.person)
   by.person.links.add(board)
-  codes.push({ code, board, by, made: moment(world), over: null })
+  codes.push({ code, board, by, made: moment(world), over: null, knock: null })
   const live = codes.filter((one) => one.board === board && door.live(one) !== false)
   for (const old of live.slice(0, -most.codes)) old.over = 'the oldest of three'
 }
@@ -140,7 +140,15 @@ async function looked(door: Door): Promise<void> {
   if (door.codes.length === 0) return
   const one = pick(door.prng, door.codes)
   const answer = await one.by.browser.ask(`${path}/invite-info?code=${one.code}`)
-  if (answer.status !== 0) code_judged(door, one, answer.ok, 'read')
+  const may_come_back = one.over === 'used'
+  if (answer.status !== 0 && !may_come_back) code_judged(door, one, answer.ok, 'read')
+}
+
+function codes_end(door: Door, why: string, board: string | null): void {
+  for (const code of door.codes) {
+    if (board !== null && code.board !== board) continue
+    if (code.over === null || code.over === 'used') code.over = why
+  }
 }
 
 function code_judged(door: Door, code: Code, ok: boolean, how: string): void {
@@ -187,9 +195,12 @@ async function knocked(door: Door): Promise<void> {
   }
   const waiting = ((await door.chat(board))?.knocks ?? []).length
   if (answer.status === 429 && waiting >= most.knocks) return
+  const id = answer.json?.id as string | undefined
+  if (answer.ok && id !== undefined && id === code.knock) return
   code_judged(door, code, answer.ok, 'knock')
   if (!answer.ok) return
   code.over = 'used'
+  code.knock = id ?? null
   Object.assign(by, { state: 'waiting', board, name, knock: answer.json as Someone['knock'] })
 }
 
@@ -299,7 +310,7 @@ async function sent_away(door: Door): Promise<void> {
     each.person.end(door.world.clock.elapsed_ms())
   }
   if (!all) return
-  for (const code of door.codes) if (code.board === one.board) code.over ??= 'the room was ended'
+  codes_end(door, 'the room was ended', one.board)
   for (const each of door.people) {
     if (each.board === one.board && each.state === 'waiting') each.state = 'unsure'
   }
@@ -324,7 +335,7 @@ async function while_passes(door: Door): Promise<void> {
 async function begun_again(door: Door): Promise<void> {
   await restarted(door.world, door.prng)
   door.forget()
-  for (const code of door.codes) code.over ??= 'the board was started again'
+  codes_end(door, 'the board was started again', null)
   for (const one of door.people) {
     if (one.state === 'inside') one.why = 'the board was started again'
     if (one.state === 'inside') one.state = 'gone'

@@ -2,6 +2,7 @@ import { record_hash, type SceneRecord } from '../../server/native_room_view'
 import type { RecordLike } from '../pen/ledger'
 import { settled, waited } from '../world/run'
 import { pen_open, pens_of } from '../steps/requests/drawing'
+import { is_unseen } from '../world/classes'
 import type { World } from '../world/world'
 import type { Json } from './commands'
 
@@ -12,6 +13,7 @@ type Wrong = (what: string) => void
 const step_ms_max = 10_000
 const words_sure = 100
 const words_max = 40
+const name_sure = 50
 const found_max = 40
 const drawn = new Set(['page', 'shape', 'binding'])
 
@@ -40,14 +42,18 @@ export async function drawing_mark(world: World, board: string): Promise<unknown
 const of_guest = ({ meta }: RecordLike): boolean =>
   (meta as { guest?: unknown } | undefined)?.guest !== undefined
 
+const squashed = (text: string) => text.replace(/[\s/]+/g, ' ').trim()
+const name_seen = (name: unknown): string =>
+  squashed([...String(name)].filter((one) => !is_unseen(one)).join('')).slice(0, name_sure).trim()
+const name_of = ({ id, name }: RecordLike): string => name_seen(name) || name_seen(id)
+
 function plainly(record: RecordLike): unknown {
   const { props, ...rest } = record as RecordLike & { props?: Json }
+  if (record.typeName === 'page') return { ...rest, name: name_of(record) }
   if (props === undefined) return rest
   const { segments, ...others } = props
   return { ...rest, props: others }
 }
-
-const squashed = (text: string) => text.replace(/[\s/]+/g, ' ').trim()
 
 export function text_of(record: RecordLike): string {
   const { richText, text, name } = (record.props ?? {}) as Json
@@ -127,7 +133,9 @@ export function map_look(world: World, drawing: Drawing, map: Json, wrong: Wrong
   const pages = [...drawing.values()].filter(({ typeName }) => typeName === 'page')
   for (const told of map.pages as PageTold[]) {
     const page = pages.find(({ id }) => id === told.page)
-    if (page === undefined || page.name !== told.name) wrong(`no page ${told.page} ${told.name}`)
+    if (page === undefined || name_of(page) !== name_seen(told.name)) {
+      wrong(`no page ${told.page} ${told.name}`)
+    }
     const mine = [...drawing.values()].filter((record) => record.typeName === 'shape' &&
       !of_guest(record) && page_of(drawing, record) === told.page)
     const count = mine.filter(({ type }) => type !== 'group').length

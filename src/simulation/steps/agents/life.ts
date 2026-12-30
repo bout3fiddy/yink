@@ -26,13 +26,17 @@ export type Chat = {
   starting?: string
   thinking?: Record<string, { efforts: string[] }>
 }
-type Asked = { id: string; state: string; by: string; to: string; text: string | null }
+type Question = { key: string; choices: string[]; chosen?: number; detail?: string }
+type Asked = {
+  id: string; state: string; by: string; to: string; text: string | null; question?: Question
+}
 export type Item = {
   id: string; request_id: string | null; state: string; text: string | null; reply: string | null
   created_at_ms: number; stopped?: true; status: string | null
   claim?: { id: string; label: string }; workflow?: { id: string }
-  question?: { key: string; choices: string[]; chosen?: number; detail?: string }
+  question?: Question
 }
+type Asking = { id: string; state: string; question?: Question }
 
 export const there = (chat: Chat | null): string[] =>
   [...chat?.listening ?? [], ...chat?.sleeping ?? []]
@@ -153,8 +157,9 @@ export async function board_rests(
     left = waits.filter((item) => !ledger_of(world).told_apart(item.id))
     if (chat !== null && left.length === 0) return
     if (left.length > 0) cause = request_cause(world, board, chat!, left[0]!)
-    for (const item of waits) if (open(item)) {
-      await question_answered(world, prng, browser, board, item)
+    const asked = chat === null ? [] : asks_left(chat)
+    for (const one of [...waits, ...asked]) if (open(one)) {
+      await question_answered(world, prng, browser, board, one)
       wait_ms = 100
     }
     await settled(world, wait_ms)
@@ -174,11 +179,11 @@ async function answered(
   const id = answer.json?.id as string | undefined
   if (!world.calm || id === undefined) return
   let last: Item | undefined
-  await looked(world, browser, board, ({ items }) => {
-    for (const item of items ?? []) {
-      if (open(item)) void question_answered(world, prng, browser, board, item)
+  await looked(world, browser, board, (chat) => {
+    for (const one of questions_open(chat)) {
+      void question_answered(world, prng, browser, board, one)
     }
-    last = items?.find((item) => item.id === id)
+    last = chat.items?.find((item) => item.id === id)
     return last !== undefined && ended(last)
   })
   if (!well() || (last?.state !== 'updated' && await handed_unsure(world, board))) return
@@ -325,7 +330,14 @@ async function item_some(
   return board === null || some.length === 0 ? null : { board, item: pick(prng, some) }
 }
 
-export const open = ({ question }: Item) => question !== undefined && question.chosen === undefined
+export const open = ({ question }: Asking): boolean =>
+  question !== undefined && question.chosen === undefined
+
+const askings = (chat: Chat | null): Asking[] => [...chat?.items ?? [], ...chat?.asked ?? []]
+
+export const questions_open = (chat: Chat | null): Asking[] =>
+  askings(chat).filter((one) => !ended(one) && open(one))
+
 export function answerable(
   world: World, { claim, text, workflow }: Item, chat: Chat,
 ): boolean {
@@ -363,24 +375,24 @@ export async function question_answered(
   prng: Prng,
   browser: Browser,
   board: string,
-  item: Item,
+  { id, question }: Asking,
 ): Promise<void> {
-  const { key, choices, detail } = item.question!
+  const { key, choices, detail } = question!
   const { answering } = ledger_of(world)
   if (world.calm && answering.has(key)) return
   answering.add(key)
   const choice = prng.below(choices.length)
   ledger_of(world).choices.push({
-    board, id: item.id, shown: detail ?? '', said: choices[choice]!,
+    board, id, shown: detail ?? '', said: choices[choice]!,
     at_ms: world.clock.elapsed_ms(), used: false,
   })
   const answer = await browser.ask(`${whiteboard}event/choose?session=${board}`,
-    { json: { id: item.id, key, choice } })
+    { json: { id, key, choice } })
   if (!answer.ok) answering.delete(key)
-  world.note(`${item.id} is answered “${choices[choice]}”: ${answer.status} ${
+  world.note(`${id} is answered “${choices[choice]}”: ${answer.status} ${
     answer.json?.code ?? ''}`)
   if (answer.json?.code === 'already_chosen') return
-  const there = answer.ok ? [] : (await chat_read(browser, board))?.items ?? []
+  const there = answer.ok ? [] : askings(await chat_read(browser, board))
   if (!answer.ok && !there.some(({ question }) => question?.key === key)) return
   world.works('answer what an agent asks', answer)
 }
@@ -389,9 +401,11 @@ const question_chosen: Step = {
   name: 'what an agent asks is answered', weight: 5,
   run: async (world, prng) => {
     const browser = yours(world, prng)
-    const found = await item_some(world, prng, browser, open)
-    if (found === null) return
-    await question_answered(world, prng, browser, found.board, found.item)
+    const board = await board_some(world, prng, browser)
+    const chat = board === null ? null : await chat_read(browser, board)
+    const waiting = questions_open(chat)
+    if (board === null || waiting.length === 0) return
+    await question_answered(world, prng, browser, board, pick(prng, waiting))
   },
 }
 

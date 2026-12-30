@@ -47,7 +47,7 @@ const errors_meant = [
   [503, 'POST /api/telemetry'], [503, 'POST /api/whiteboard/render'], [503, 'POST /api/update'],
   [502, 'GET /api/gifs'], [502, 'GET /api/gifs/file'], [502, 'POST /api/gifs/key'],
 ] as const
-const for_people = /"code":"(invalid_name|key_in_clear|text_not_plain|unknown_model)"/
+const for_people = /"code":"(invalid_(name|key)|key_in_clear|text_not_plain|unknown_model)"/
 
 export type Recorded = {
   readonly by: Person

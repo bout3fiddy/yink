@@ -45,12 +45,25 @@ const furthest_of = (world: World): Map<string, number> => {
   return all
 }
 
+const draft_left = (board: string, { chat }: Json, value: unknown): Left => {
+  const name = `${draft_place}${board}${typeof chat === 'string' && chat ? `:${chat}` : ''}`
+  return { name, value, read: draft, board }
+}
+
+const draft_conditions = ['order', 'epoch', 'expected_seq', 'expected_text']
+
+function draft_not_taken({ json }: Asked, { changed, state }: Json): Left[] {
+  const { board } = json
+  const asks_always = draft_conditions.every((name) => json[name] === undefined)
+  if (changed !== false || asks_always || typeof board !== 'string') return []
+  const left = draft_left(board, json, '')
+  const held = (state as Follow).drafts[left.name.slice(draft_place.length)]
+  return [{ ...left, value: held?.text ?? '' }]
+}
+
 function sets(_: World, { json }: Asked): Left[] {
-  const { kind, board, chat, text } = json
-  if (kind === 'draft' && typeof board === 'string') {
-    const name = `${draft_place}${board}${typeof chat === 'string' && chat ? `:${chat}` : ''}`
-    return [{ name, value: text, read: draft, board }]
-  }
+  const { kind, board, text } = json
+  if (kind === 'draft' && typeof board === 'string') return [draft_left(board, json, text)]
   if (kind !== 'place') return []
   return [
     { name: 'where the person is', value: board, read: at_board },
@@ -59,7 +72,9 @@ function sets(_: World, { json }: Asked): Left[] {
   ]
 }
 
-function makes(world: World, { json }: Asked): Left[] {
+function makes(world: World, asked: Asked, answer: Json): Left[] {
+  const { json } = asked
+  if (json.kind === 'draft') return draft_not_taken(asked, answer)
   if (json.kind !== 'read') return []
   const { board, chat, all, seq, lanes } = json
   const furthest = furthest_of(world)

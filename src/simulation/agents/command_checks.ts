@@ -163,6 +163,8 @@ function said_there(text: string, word: string): boolean {
   return JSON.stringify(said).includes(word)
 }
 
+const says_unsure = /"code":"(\w+_)?unconfirmed"|\bdid not confirm the \w+/
+
 async function leaves_check(
   world: World,
   { leaves, dry, name, args }: Made & { readonly name: string },
@@ -178,7 +180,7 @@ async function leaves_check(
     return world.works(`keep what ${name} wrote`, { ok: there, status: 0, text: shown })
   }
   const right_taken = args.includes('--wait') && shown.includes('"not_authorized"')
-  if (!there || right_taken || /"code":"(\w+_)?unconfirmed"/.test(shown)) return
+  if (!there || right_taken || says_unsure.test(shown)) return
   world.finding('every request is done once', `done all the same: ${name}`,
     dry === true ? `The command ${name} was to try only, and did it.`
       : `The command ${name} said it failed, and did it all the same.`, shown)

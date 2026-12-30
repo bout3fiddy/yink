@@ -10,7 +10,7 @@ import {
 } from './causes'
 import { flows_read, type Flows, type Run } from './flows'
 import {
-  answerable, asks_left, chat_read, ended, open, question_answered, there, type Chat,
+  answerable, asks_left, chat_read, ended, question_answered, questions_open, there, type Chat,
 } from './life'
 import { receivers_rest } from './receivers'
 
@@ -77,10 +77,9 @@ function coming_back(ledger: Ledger, chats: Boards): boolean {
 
 async function questions_answered(world: World, prng: Prng, chats: Boards): Promise<boolean> {
   let some = false
-  for (const [board, { items }] of chats) {
-    for (const item of items ?? []) {
-      if (ended(item) || !open(item)) continue
-      await question_answered(world, prng, world.stage, board, item)
+  for (const [board, chat] of chats) {
+    for (const one of questions_open(chat)) {
+      await question_answered(world, prng, world.stage, board, one)
       some = true
     }
   }

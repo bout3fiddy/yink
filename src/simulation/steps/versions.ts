@@ -53,32 +53,45 @@ async function updated(world: World, to: string, ...named: string[]): Promise<bo
   return false
 }
 
-const names_in = (value: unknown, names = new Set<string>()): Set<string> => {
-  if (typeof value !== 'object' || value === null) return names
-  for (const [name, inner] of Object.entries(value)) names_in(inner, names.add(name))
-  return names
+type Place = (at: string, name: string) => string
+const by_name: Place = (_, name) => name
+const one_of_many = /^\d+$|[0-9a-f]{8}|^default$/
+const by_place: Place = (at, name) => `${at} ${one_of_many.test(name) ? '#' : name}`
+
+function places_in(
+  value: unknown, place: Place, at = '', places = new Set<string>(),
+): Set<string> {
+  if (typeof value !== 'object' || value === null) return places
+  for (const [name, inner] of Object.entries(value)) {
+    const there = place(at, name)
+    places_in(inner, place, there, places.add(there))
+  }
+  return places
 }
 
-function in_common(world: World, was: View, now: View): View {
-  const kept = (value: unknown, names: Set<string>): unknown => {
+function in_common(world: World, was: View, now: View, place: Place): View {
+  const kept = (value: unknown, places: Set<string>, at = ''): unknown => {
     if (typeof value === 'string') {
       const words = world.marks.in(value).map(({ word }) => word)
       return words.length > 0 ? words.join(' ') : value
     }
     if (typeof value !== 'object' || value === null) return value
-    if (Array.isArray(value)) return value.map((one) => kept(one, names))
+    if (Array.isArray(value)) return value.map((one) => kept(one, places, place(at, '0')))
     return Object.fromEntries(Object.entries(value)
-      .filter(([name]) => names.has(name) || /[0-9a-f]{8}|^default$/.test(name))
+      .filter(([name]) => places.has(place(at, name)) || /[0-9a-f]{8}|^default$/.test(name))
       .filter(([name]) => !name.endsWith('_id'))
-      .map(([name, inner]) => [name, kept(inner, names)]))
+      .map(([name, inner]) => [name, kept(inner, places, place(at, name))]))
   }
   return view_of(was, [...was].flatMap(([at, value]) =>
-    now.has(at) ? [[at, kept(value, names_in(now.get(at)))]] : []))
+    now.has(at) ? [[at, kept(value, places_in(now.get(at), place))]] : []))
 }
 
-function same_said(world: World, was: View, now: View, words: string, key: string): void {
+function same_said(
+  world: World, was: View, now: View, words: string, key: string, place = by_name,
+): void {
   const [before, after] = own_asks(world, was, now)
-  differences(world, in_common(world, before, after), in_common(world, after, before),
+  const common = (one: View, other: View) => in_common(world, one, other, place)
+  differences(world, common(before, after), common(after, before),
     { words, key, exempt: of_the_release, others: true })
 }
 
@@ -226,7 +239,7 @@ const way_back: Check = async (world, prng) => {
   }
   if (!(await updated(world, world.newest))) return
   await page_again(world)
-  same_said(world, was, there, `Yink went back to ${kept_back}`, `back to ${kept_back}`)
+  same_said(world, was, there, `Yink went back to ${kept_back}`, `back to ${kept_back}`, by_place)
   if (works) return
   const again = await told(world)
   if (world.agents_did > agents_did) return

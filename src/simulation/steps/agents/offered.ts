@@ -39,7 +39,7 @@ const offer_started: Step = {
     if (startable.length === 0) return
     const mark = world.mark('request', browser.person, board)
     const ask: StartAsk = {
-      key: `event:${mark.word} s`, from: pick(prng, all), board,
+      key: `event:${mark.word.slice(2)} s`, from: pick(prng, all), board,
       title: 'Look at this', task: `Find why, and fix it: ${mark.word}`,
       ...(prng.chance(0.5) && { agent: pick(prng, startable) }),
     }

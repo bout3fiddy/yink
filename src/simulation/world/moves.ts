@@ -1,6 +1,6 @@
 export const of_the_program = [
   /^\/api\/update (from|latest|state|words)$/,
-  /^\/api\/gifs found\b/,
+  /^\/api\/gifs( found\b|$)/,
   /^\/api\/workflows (version|cursor|runs\b.*|workflows \S+ schedule due_ms)$/,
   /^\/api\/workflows workflows \S+ thinking$/,
   /^\/api\/status document_hash$/,
