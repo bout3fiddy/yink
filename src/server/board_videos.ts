@@ -11,7 +11,9 @@ import {
   type VideoKept,
 } from '../shared/chat_video'
 import type { Time } from '../shared/time'
-import { video_part_pattern, type Disk, type VideoFile, type VideoUpload } from './storage'
+import {
+  StorageError, video_part_pattern, type Disk, type VideoFile, type VideoUpload,
+} from './storage'
 
 function retention(age_ms: number) {
   assert(Number.isSafeInteger(age_ms), 'a video ages in whole milliseconds')
@@ -162,7 +164,7 @@ export class BoardVideos {
       if (signal?.aborted) return
       uploaded = true
       const info = this.disk.video_info(sha256)
-      assert(info !== null, 'a kept video is on disk')
+      if (info === null) throw new StorageError('The kept video is no longer on disk.')
       this.ages.set(sha256, { modified_ms: info.modified_ms, started: this.steady_now() })
       try {
         this.sweep(sha256)

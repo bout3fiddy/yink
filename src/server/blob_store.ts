@@ -515,7 +515,7 @@ function blob_hardlink_sync(target: string, dest: string): void {
 export async function blob_hardlink_async(target: string, dest: string): Promise<void> {
   assert(path.isAbsolute(target) && path.isAbsolute(dest), 'mirror links use absolute paths')
   const want = await blob_files.lstat_async(target)
-  assert(want?.is_file === true, 'only regular sealed blobs are mirrored')
+  if (want?.is_file !== true) throw new StorageError('The shared media blob is gone.')
   const have = await blob_files.lstat_async(dest)
   if (have?.is_file && have.dev === want.dev && have.ino === want.ino) return
   const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)

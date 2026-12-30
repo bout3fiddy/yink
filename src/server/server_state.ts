@@ -21,8 +21,9 @@ function read_state_file(file: string, second_name: boolean): string | null {
     descriptor = fs.openSync(
       file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
     )
-  } catch {
-    return null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
   }
   try {
     const stat = fs.fstatSync(descriptor)
@@ -40,20 +41,12 @@ function read_state_file(file: string, second_name: boolean): string | null {
     }
     if (size > state_size_bytes_max) return null
     return buffer.subarray(0, size).toString('utf8')
-  } catch {
-    return null
   } finally {
     fs.closeSync(descriptor)
   }
 }
 
-export function server_state_read(
-  data_directory: string,
-  access: { readonly second_name?: true } = {},
-): ServerState | null {
-  assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
-  const file = path.join(data_directory, state_file_name)
-  const text = read_state_file(file, access.second_name === true)
+const state_parse = (text: string | null): ServerState | null => {
   if (text === null) return null
   assert(text.length <= state_size_bytes_max, 'the state text stays within its bound')
   try {
@@ -68,6 +61,19 @@ export function server_state_read(
   }
 }
 
+export function server_state_read(
+  data_directory: string,
+  access: { readonly second_name?: true } = {},
+): ServerState | null {
+  assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
+  const file = path.join(data_directory, state_file_name)
+  try {
+    return state_parse(read_state_file(file, access.second_name === true))
+  } catch {
+    return null
+  }
+}
+
 export function server_state_claim(data_directory: string, state: ServerState): Claim {
   assert(path.isAbsolute(data_directory), 'data directory is an absolute path')
   assert(state.pid === process.pid, 'a process claims only for itself')
@@ -77,7 +83,7 @@ export function server_state_claim(data_directory: string, state: ServerState): 
 
   for (let attempt = 0; attempt < claim_attempts_count_max; attempt += 1) {
     if (file_create_exclusive(file, `${JSON.stringify(state)}\n`)) return { kind: 'claimed' }
-    const holder = server_state_read(data_directory)
+    const holder = state_parse(read_state_file(file, false))
     if (holder !== null && holder.pid !== process.pid && process_is_board(holder.pid)) {
       return { kind: 'held', state: holder }
     }

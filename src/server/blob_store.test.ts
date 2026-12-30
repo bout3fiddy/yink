@@ -954,3 +954,177 @@ test('an unreadable shared video blob is repaired from a whole mirror on open', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('deleting a board during a same-time video renewal refuses cleanly', async () => {
+  const { spyOn } = await import('bun:test')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { AssertionError } = await import('../shared/assert')
+  const { BoardRegistry } = await import('./board_registry')
+  const { video_put_route } = await import('./http_video')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-renew-delete-')))
+  const time = new VirtualTime()
+  const storage = session_storage(root)
+  let next_id = 0
+  const env = {
+    time,
+    disk: disk_open(root),
+    disk_board: (id: string) => storage.disk_board(id),
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const entered = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const target = path.join(root, 'blobs', hash)
+  let armed = false
+  const lstat = fs.promises.lstat
+  const fault = spyOn(fs.promises, 'lstat').mockImplementation(new Proxy(lstat, {
+    apply(read, receiver, args) {
+      if (armed && String(args[0]) === target) {
+        entered.resolve()
+        return resume.promise.then(() => {
+          armed = false
+          return Reflect.apply(read, receiver, args)
+        })
+      }
+      return Reflect.apply(read, receiver, args)
+    },
+  }))
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const disk = storage.disk_board(session)
+    const first = await disk.video_upload(time.now_ms())
+    await first.write(bytes)
+    await first.keep(hash, time.now_ms())
+    const request = new Request(`http://localhost/api/whiteboard/video?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length) },
+      body: bytes,
+    })
+    const current = () => registry.members(session).length > 0
+    armed = true
+    const answer = video_put_route(request, registry, session, current)
+    await entered.promise
+    expect(registry.remove(session)).toBe('removed')
+    resume.resolve()
+    const outcome = await answer.catch((error: unknown) => error)
+    expect(outcome).not.toBeInstanceOf(AssertionError)
+    expect(outcome instanceof Response ? outcome.status : 0).toBe(403)
+  } finally {
+    resume.resolve()
+    fault.mockRestore()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deleting a board with another video file during keep refuses cleanly', async () => {
+  const { spyOn } = await import('bun:test')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { AssertionError } = await import('../shared/assert')
+  const { BoardRegistry } = await import('./board_registry')
+  const { video_put_route } = await import('./http_video')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-keep-delete-')))
+  const time = new VirtualTime()
+  const storage = session_storage(root)
+  let next_id = 0
+  const env = {
+    time,
+    disk: disk_open(root),
+    disk_board: (id: string) => storage.disk_board(id),
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const entered = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  let mirror = ''
+  const rename = fs.promises.rename.bind(fs.promises)
+  const fault = spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+    await rename(from, to)
+    if (String(to) === mirror) {
+      entered.resolve()
+      await resume.promise
+    }
+  })
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    mirror = path.join(root, 'sessions', session, 'videos', hash)
+    fs.mkdirSync(path.dirname(mirror), { recursive: true })
+    fs.writeFileSync(path.join(path.dirname(mirror), 'notes.txt'), 'mine')
+    const request = new Request(`http://localhost/api/whiteboard/video?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length) },
+      body: bytes,
+    })
+    const current = () => registry.members(session).length > 0
+    const answer = video_put_route(request, registry, session, current)
+    await entered.promise
+    expect(registry.remove(session)).toBe('removed')
+    resume.resolve()
+    const outcome = await answer.catch((error: unknown) => error)
+    expect(outcome).not.toBeInstanceOf(AssertionError)
+    expect(outcome instanceof Response ? outcome.status : 0).toBe(403)
+  } finally {
+    resume.resolve()
+    fault.mockRestore()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('an unreadable live server claim is never removed as stale', async () => {
+  const { spyOn } = await import('bun:test')
+  const { process_is_board, server_state_claim } = await import('./server_state')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'server-state-read-error-'))
+  const directory = path.join(root, 'data')
+  const program = path.join(root, 'yink.mjs')
+  const file = path.join(directory, 'server.json')
+  fs.mkdirSync(directory)
+  fs.writeFileSync(program, "console.log('ready')\nsetInterval(() => {}, 1000)\n")
+  const holder = Bun.spawn([process.execPath, program, 'serve'], { stdout: 'pipe' })
+  const reader = holder.stdout.getReader()
+  await reader.read()
+  await reader.cancel()
+  if (holder.pid === undefined) throw new Error('the holder has no pid')
+  const original = `${JSON.stringify({ pid: holder.pid, port: 7357 })}\n`
+  let fail_read = false
+  const real_read = fs.readSync
+  const read = spyOn(fs, 'readSync').mockImplementation(((...args: unknown[]) => {
+    if (fail_read) {
+      fail_read = false
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return (real_read as (...args: unknown[]) => unknown)(...args)
+  }) as typeof fs.readSync)
+  try {
+    fs.writeFileSync(file, original)
+    expect(process_is_board(holder.pid)).toBe(true)
+    expect(server_state_claim(directory, { pid: process.pid, port: 7358 })).toEqual({
+      kind: 'held',
+      state: { pid: holder.pid, port: 7357 },
+    })
+    fail_read = true
+    expect(() => server_state_claim(directory, { pid: process.pid, port: 7358 })).toThrow()
+    expect(fs.readFileSync(file, 'utf8')).toBe(original)
+  } finally {
+    read.mockRestore()
+    holder.kill()
+    await holder.exited
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
