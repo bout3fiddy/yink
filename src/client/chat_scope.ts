@@ -85,8 +85,12 @@ function scope_primer(life: Lifetime, time: Time) {
       if (held !== null) held_release(held)
     }, () => undefined)
   }
-  const prime = (event?: Pick<PointerEvent, 'pointerType'>): void => {
+  const prime = (
+    event?: Partial<Pick<PointerEvent, 'pointerType' | 'button' | 'isPrimary'>>,
+  ): void => {
     if (event?.pointerType === 'touch') return
+    if (event?.button !== undefined && event.button !== 0) return
+    if (event?.isPrimary === false) return
     if (life.phase !== 'live' || primed.phase !== 'cold') return
     if (voice_ability() !== 'ready' || microphone_access() !== 'granted') return
 
