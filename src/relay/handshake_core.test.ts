@@ -677,3 +677,23 @@ test('a live message lost across a wake closes, while an idle connection stays',
     ),
   ).toEqual([{ kind: 'live', id, data: 'whole' }])
 })
+
+test('a direct Mac reconnecting without its flag still carries no board', () => {
+  const handshake = new HandshakeCore(own)
+  handshake.restore([], false, null)
+  handshake.mac_open()
+  handshake.from_mac(frame_encode({ type: frame.app, id: 0, app, generation, direct: true }))
+  const status = visit('/api/status?session=aaaaaaaaaa000001')
+  expect(handshake.visit(status)).toEqual({ refused: not_carried })
+
+  handshake.mac_closed()
+  handshake.mac_open()
+  handshake.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }))
+  expect(handshake.visit(status)).toEqual({ refused: not_carried })
+
+  const legacy = new HandshakeCore(own)
+  legacy.restore([], false, null)
+  legacy.mac_open()
+  legacy.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }))
+  expect('id' in legacy.visit(status)).toBe(true)
+})

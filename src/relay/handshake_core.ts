@@ -233,7 +233,7 @@ export class HandshakeCore {
     const app = this.binding.app
 
     const board = route === 'data' || route === 'live'
-    const direct = app?.direct === true || (app === null && this.direct_seen)
+    const direct = app?.direct === true || this.direct_seen
     if (board && direct && (v.websocket || !handshake_carries(v.method, v.path))) {
       return { refused: not_carried }
     }
