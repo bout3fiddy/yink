@@ -718,3 +718,40 @@ test('a standalone migration keeps its mirror out of a linked day folder', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a voice note whose day append fails can be sent again without loss', async () => {
+  const directory = folder()
+  let at_ms = now
+  const errors: string[] = []
+  const keep = new VoiceKeep({ directory, now_ms: () => at_ms, log: (line) => errors.push(line) })
+  const sha = 'a'.repeat(64)
+  const fault = spyOn(blob_files, 'append_text_async').mockRejectedValueOnce(new Error('EIO'))
+  try {
+    expect(keep.keep(note(sha))).toBe(true)
+    await keep.settled()
+  } finally {
+    fault.mockRestore()
+  }
+  expect(errors).toHaveLength(1)
+  const first_day = path.join(directory, telemetry_day(now))
+  expect(fs.existsSync(path.join(directory, 'blobs', sha))).toBe(false)
+  const first_lines = fs.existsSync(path.join(first_day, 'notes.jsonl'))
+    ? fs.readFileSync(path.join(first_day, 'notes.jsonl'), 'utf8') : ''
+  expect(first_lines).not.toContain(sha)
+
+  at_ms += day_ms
+  const next_sha = 'b'.repeat(64)
+  expect(keep.keep(note(next_sha))).toBe(true)
+  await keep.settled()
+  expect(fs.readFileSync(path.join(directory, telemetry_day(at_ms), 'notes.jsonl'), 'utf8'))
+    .toContain(next_sha)
+
+  at_ms = now
+  expect(keep.keep(note(sha))).toBe(true)
+  await keep.settled()
+  const lines = fs.readFileSync(path.join(first_day, 'notes.jsonl'), 'utf8').trim().split('\n')
+  expect(lines.map((line) => JSON.parse(line).sha256)).toEqual([sha])
+  const audio = path.join(first_day, `${note(sha).request_id}-${sha}.webm`)
+  expect(fs.readFileSync(audio)).toHaveLength(64)
+  fs.rmSync(directory, { recursive: true, force: true })
+})
