@@ -335,15 +335,13 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   assert(/^(?:scene|render|bundle)-/u.test(base), 'only outputs are pruned beside')
   assert(agents === null || path.isAbsolute(agents), 'agent logs are named by their full path')
   const sessions = path.dirname(path.dirname(directory))
+  const current = session_board_of(directory)
   const wall_now = Math.min(now_ms, monotonic_wall_ms())
-  const now = path.basename(sessions) === 'sessions'
-    ? anchored_now_ms(sessions, wall_now)
-    : wall_now
+  const now = current === null ? wall_now : anchored_now_ms(sessions, wall_now)
   if (!native_prune(directory, now, base)) return
 
-  if (path.basename(sessions) !== 'sessions') return
+  if (current === null) return
 
-  const current = path.basename(path.dirname(directory))
   let swept = false
   try {
     folder_use([path.dirname(sessions), 'sessions'], (held_sessions) => {
@@ -374,14 +372,20 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   if (swept && agents !== null) agent_logs_prune(agents, now)
 }
 
+function session_board_of(directory: string): string | null {
+  const board = path.basename(path.dirname(directory))
+  const sessions = path.dirname(path.dirname(directory))
+  const named = /^[0-9a-f]{16}$/u.test(board) && path.basename(sessions) === 'sessions'
+  return path.basename(directory) === 'native' && named ? board : null
+}
+
 function native_prune(directory: string, now_ms: number, written?: string): boolean {
   assert(path.isAbsolute(directory), 'outputs are pruned by their full path')
   const board = path.dirname(directory)
   const parent = path.dirname(board)
-  const folders =
-    path.basename(parent) === 'sessions'
-      ? [path.dirname(parent), 'sessions', path.basename(board), path.basename(directory)]
-      : [board, path.basename(directory)]
+  const folders = session_board_of(directory) === null
+    ? [board, path.basename(directory)]
+    : [path.dirname(parent), 'sessions', path.basename(board), path.basename(directory)]
 
   try {
     folder_use(folders, (held) => prune_held(held, now_ms, written))
