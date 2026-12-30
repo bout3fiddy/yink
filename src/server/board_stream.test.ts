@@ -26,3 +26,25 @@ test('an unconfirmed stream write is not overwritten by the next board', () => {
   const seen = reopened.after(0, 10).entries.map((entry) => entry.request)
   expect(seen).toEqual(['one', 'two'])
 })
+
+test('a stream write that fails after rename still records the request holder', () => {
+  const disk = new SimulatedDisk()
+  const stream = new BoardStream(disk)
+  stream.open(1)
+  const board = '0123456789abcdef'
+  const request_id = '01a2842e-0f13-7f76-89f9-0123456789ab'
+  const held = { id: 'm-00000000000000aa-1', label: 'Agent One' }
+  const write_atomic = disk.write_atomic.bind(disk)
+  let armed = true
+  disk.write_atomic = (name, bytes, approval) => {
+    write_atomic(name, bytes, approval)
+    if (armed && name === 'stream.state') {
+      armed = false
+      throw new Error('directory sync failed')
+    }
+  }
+  const held_event: BoardEvent = { ...event('event-one'), request_id, held_for: held }
+  expect(() => stream.observe(board, [held_event], 2)).toThrow('directory sync failed')
+  expect(stream.taker(board, request_id)).toBe(held.label)
+  expect(stream.after(0, 10).entries.map((entry) => entry.request)).toEqual(['event-one'])
+})
