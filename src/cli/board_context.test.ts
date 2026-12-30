@@ -376,7 +376,7 @@ test('a code link swapped while the board folder opens does not stop it', () => 
         !swapped &&
         typeof args[0] === 'string' &&
         args[0].endsWith(`${path.sep}code`) &&
-        args[0].includes(`${path.sep}fd${path.sep}`)
+        !args[0].startsWith(folder)
       ) {
         swapped = true
         fs.unlinkSync(args[0])
