@@ -852,7 +852,9 @@ export class HostCore {
 
       const input = (block.input ?? {}) as Record<string, unknown>
       const step =
-        typeof block.line === 'string' ? block.line : step_text(String(block.name), input)
+        typeof block.line === 'string'
+          ? status_text(block.line)
+          : step_text(String(block.name), input)
 
       if (step === null) continue
 
@@ -1195,14 +1197,37 @@ export function step_text(tool: string, input: Record<string, unknown>): string 
 
   if (said === null) return null
 
-  const line = said.replace(/\s+/gu, ' ').trim()
-  const points = [...line]
+  return status_text(said)
+}
 
-  if (points.length <= message_length_max) return line
+function status_text(value: string): string {
+  const line = request_text_clean(value.replace(/\r\n?/gu, '\n')).replace(/\s+/gu, ' ').trim()
 
-  const cut = points.slice(0, message_length_max - 2).join('')
+  if (line.length <= message_length_max) return line
+
+  const safe_cut = (size: number) => {
+    const cut = line.slice(0, Math.max(0, size))
+    const last = cut.charCodeAt(cut.length - 1)
+    return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut
+  }
+
+  let cut = safe_cut(message_length_max - 2)
   const open = (cut.match(/`/gu) ?? []).length % 2 === 1
-  return open ? `${cut}…\`` : `${cut}${points[message_length_max - 2]}…`
+
+  if (open) return `${cut}…\``
+
+  const tail_of = (at: number) => {
+    const next = line.codePointAt(at)
+    return next === undefined ? '…' : `${String.fromCodePoint(next)}…`
+  }
+  let tail = tail_of(cut.length)
+
+  if (cut.length + tail.length > message_length_max) {
+    cut = safe_cut(message_length_max - tail.length)
+    tail = tail_of(cut.length)
+  }
+
+  return `${cut}${tail}`
 }
 
 export function answer_text(words: string, failed: boolean): string {

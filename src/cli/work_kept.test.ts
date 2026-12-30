@@ -144,3 +144,30 @@ test('a failed store write sends nothing to the vendor and leaves the request re
   failed = false
   expect(core.request(request).map(action => action.kind)).toEqual(['ack', 'write'])
 })
+
+import { event_message_valid } from '../shared/whiteboard'
+
+test('a tool step of astral characters is a status line the board accepts', () => {
+  const core = new HostCore(() => id(2))
+  const sent = core.request({ id: id(1), state: 'received', text: 'Do the work' })
+  const wrote = sent.find(action => action.kind === 'write')
+  if (wrote?.kind !== 'write') throw new Error('no user line was sent')
+  core.claude({ type: 'user', isReplay: true, uuid: JSON.parse(wrote.line).uuid })
+  const actions = core.claude({
+    type: 'assistant',
+    message: {
+      content: [
+        {
+          type: 'tool_use',
+          id: 'tool',
+          name: 'Bash',
+          input: { description: '😀'.repeat(150) },
+        },
+      ],
+    },
+  })
+  const ack = actions.find(action => action.kind === 'ack')
+  if (ack?.kind !== 'ack') throw new Error('no working status was sent')
+  expect(event_message_valid('working', ack.message)).toBe(true)
+  expect(ack.message!.length).toBeLessThanOrEqual(280)
+})
