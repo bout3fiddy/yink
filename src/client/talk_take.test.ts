@@ -367,3 +367,52 @@ test('a recorder error keeps the final sound before closing the phrase', async (
   expect(at).toBeGreaterThanOrEqual(0)
   expect(posts.findIndex((body) => body.closed === true)).toBeGreaterThan(at)
 })
+
+test('a discard the board never receives keeps the take and tells the person', async () => {
+  const time = new VirtualTime()
+  const scope = chat_scope('default', time)
+  const before = globalThis.fetch
+  const window_before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', {
+    value: { isSecureContext: false }, configurable: true,
+  })
+  let offline = true
+  let posts = 0
+  globalThis.fetch = Object.assign(async () => {
+    posts += 1
+    if (offline) throw new Error('offline')
+    return new Response(null, { status: 200 })
+  }, { preconnect: before.preconnect }) as typeof fetch
+  const take = new TalkTake('default', scope)
+  const held = {
+    id: 'take-one',
+    length_ms: 1000,
+    mode: 'sketch' as const,
+    board_ready: Promise.resolve(true),
+    said: [],
+  }
+  try {
+    take.held.set([held])
+    take.discard(held.id)
+    for (let step = 0; step < 10; step += 1) {
+      await microtasks_drain()
+      time.advance(1000)
+    }
+    expect(posts).toBe(4)
+    expect(take.held.get().map((item) => item.id)).toEqual([held.id])
+    expect(take.trouble.get()).not.toBe('')
+    offline = false
+    take.discard(held.id)
+    for (let step = 0; step < 5; step += 1) {
+      await microtasks_drain()
+      time.advance(1000)
+    }
+    expect(take.held.get()).toEqual([])
+  } finally {
+    take.dispose()
+    scope.close()
+    globalThis.fetch = before
+    if (window_before) Object.defineProperty(globalThis, 'window', window_before)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})

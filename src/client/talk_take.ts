@@ -955,8 +955,13 @@ export class TalkTake implements TakeShown {
       run.board_known(false)
       run.upload = { phase: 'failed' }
     }
-    this.forget([id])
-    void take_post(this.session, { take: id, discard: true }, this.time_now())
+    void take_post(this.session, { take: id, discard: true }, this.time_now()).then(
+      (refusal) => {
+        if (refusal === null) return this.forget([id])
+        if (this.held.get().some((held) => held.id === id)) this.trouble.set(refusal)
+      },
+      () => undefined,
+    )
   }
 
   sent = (ids: readonly string[]): void => this.forget(ids)
