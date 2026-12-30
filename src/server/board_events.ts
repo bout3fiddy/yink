@@ -1875,6 +1875,13 @@ type MemberClean = {
   readonly known: boolean
   readonly labels: Map<string, string>
   readonly used: Set<string>
+  readonly minted: Map<string, string>
+  readonly raw_labels: Map<string, string>
+}
+
+type MemberRaw = {
+  readonly id: string
+  readonly raw: string
 }
 
 function member_placeholder(used: ReadonlySet<string>): string {
@@ -1897,16 +1904,94 @@ const member_label_used = (value: unknown, used: Set<string>): void => {
   if (clean !== null) used.add(clean.toLowerCase())
 }
 
-const event_members_used = (value: unknown, used: Set<string>): void => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+const event_members = (value: unknown): readonly unknown[] => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return []
   const event = value as Record<string, unknown>
-  member_label_used(event.claim, used)
-  member_label_used(event.held_for, used)
   const asked = event.asked as Record<string, unknown> | null | undefined
-  member_label_used(asked?.by, used)
-  member_label_used(asked?.to, used)
   const approval = event.approval as Record<string, unknown> | null | undefined
-  member_label_used(approval?.target, used)
+  return [event.claim, event.held_for, asked?.by, asked?.to, approval?.target]
+}
+
+const event_members_used = (value: unknown, used: Set<string>): void => {
+  for (const member of event_members(value)) member_label_used(member, used)
+}
+
+function member_raw_placements(events: unknown, chat: unknown): MemberRaw[] {
+  const found: MemberRaw[] = []
+  const note = (value: unknown) => {
+    const member = value as Partial<BoardMember> | null
+    if (!member || typeof member !== 'object' || Array.isArray(member)) return
+    if (!member_id_valid(member.id)) return
+    found.push({ id: member.id, raw: typeof member.label === 'string' ? member.label : '' })
+  }
+  if (Array.isArray(events)) {
+    for (const event of events) for (const value of event_members(event)) note(value)
+  }
+  const messages = (chat as { messages?: unknown } | null | undefined)?.messages
+  if (Array.isArray(messages)) {
+    for (const message of messages) {
+      note((message as { author?: unknown } | null | undefined)?.author)
+    }
+  }
+  return found
+}
+
+const member_raw_label = (raw: string): string | null => {
+  const saved = saved_name(raw, 64)
+  return saved !== null && saved.length > 0 ? saved : null
+}
+
+function member_names_assigned(
+  members: readonly BoardMember[] | undefined,
+  placements: readonly MemberRaw[],
+  owned: boolean,
+  known: boolean,
+  used: Set<string>,
+): { minted: Map<string, string>; raw: Map<string, string> } {
+  const minted = new Map<string, string>()
+  const raw_labels = new Map<string, string>()
+  const roster = new Set((members ?? []).map((member) => member.id))
+  const groups = new Map<string, Map<string, string[]>>()
+  const group = (label: string, raw_label: string, id: string) => {
+    let by_raw = groups.get(label)
+    if (by_raw === undefined) {
+      by_raw = new Map<string, string[]>()
+      groups.set(label, by_raw)
+    }
+    const ids = by_raw.get(raw_label)
+    if (ids === undefined) by_raw.set(raw_label, [id])
+    else ids.push(id)
+  }
+  for (const member of members ?? []) {
+    raw_labels.set(member.label, member.label)
+    group(member.label, member.label, member.id)
+  }
+  const first = new Map<string, MemberRaw>()
+  for (const placement of placements) {
+    if (roster.has(placement.id) || placement.id === initial_member.id) continue
+    if (!first.has(placement.id)) first.set(placement.id, placement)
+  }
+  for (const [id, placement] of first) {
+    const label = member_raw_label(placement.raw)
+    if (label === null) continue
+    const reserved = id !== initial_member.id &&
+      label === initial_member.label &&
+      (owned || (!known && placement.raw !== initial_member.label))
+    if (reserved) continue
+    group(label, placement.raw, id)
+  }
+  for (const [label, by_raw] of groups) {
+    const owner = by_raw.has(label) ? label : (by_raw.keys().next().value as string)
+    for (const [raw_label, ids] of by_raw) {
+      const kept = raw_label === owner ? label : member_placeholder(used)
+      used.add(kept.toLowerCase())
+      raw_labels.set(raw_label, kept)
+      if (raw_label !== owner) for (const id of ids) minted.set(id, kept)
+    }
+  }
+  assert(minted.size <= first.size, 'only a named member is minted')
+  assert(raw_labels.size <= placements.length + (members?.length ?? 0), 'names stay bounded')
+  return { minted, raw: raw_labels }
 }
 
 function member_clean_open(
@@ -1935,10 +2020,15 @@ function member_clean_open(
   }
   const messages_count = Array.isArray(messages) ? messages.length : 0
   assert(
-    used.size <= 2 * roster_count + 10 * events_count + 2 * messages_count + 64,
+    used.size <= 3 * roster_count + 15 * events_count + 3 * messages_count + 64,
     'a journal uses bounded names',
   )
-  return { owned: labels.has(initial_member.id), known: members !== undefined, labels, used }
+  const owned = labels.has(initial_member.id)
+  const known = members !== undefined
+  const placements = member_raw_placements(events, chat)
+  const { minted, raw } = member_names_assigned(members, placements, owned, known, used)
+  assert(raw.size <= placements.length + roster_count, 'resolved names stay bounded')
+  return { owned, known, labels, used, minted, raw_labels: raw }
 }
 
 function member_kept(value: unknown, clean: MemberClean): BoardMember | null {
@@ -1946,6 +2036,7 @@ function member_kept(value: unknown, clean: MemberClean): BoardMember | null {
   if (!member || typeof member !== 'object' || Array.isArray(member)) return null
   if (!member_id_valid(member.id)) return null
   const raw_label = typeof member.label === 'string' ? member.label : ''
+  const raw_chat = typeof member.chat === 'string' ? member.chat : undefined
   const placeholder = (): string =>
     member.id === initial_member.id ? initial_member.label : member_placeholder(clean.used)
   const saved = member_saved(value, placeholder)
@@ -1957,14 +2048,26 @@ function member_kept(value: unknown, clean: MemberClean): BoardMember | null {
     const saved_chat = saved_name(member.chat, 64)
     chat = saved_chat !== null && saved_chat.length > 0 ? saved_chat : undefined
   }
-  label = clean.labels.get(member.id) ?? label
+  if (raw_chat !== undefined && !member_id_valid(raw_chat)) {
+    const mapped = clean.raw_labels.get(raw_chat)
+    if (mapped !== undefined) chat = mapped
+  }
+  const known = clean.labels.get(member.id)
+  label = known ?? label
   assert(label !== undefined, 'a member has a label')
   const reserved = member.id !== initial_member.id &&
     label === initial_member.label &&
     (clean.owned || (!clean.known && raw_label !== initial_member.label))
-  if (reserved && !clean.labels.has(member.id)) {
+  if (known === undefined && reserved) {
     if (chat !== undefined) clean.used.add(chat.toLowerCase())
     label = member.id === initial_member.id ? initial_member.label : member_placeholder(clean.used)
+  }
+  if (known === undefined) {
+    const minted = clean.minted.get(member.id)
+    if (minted !== undefined) {
+      assert(!reserved, 'a minted name is not reserved')
+      label = minted
+    }
   }
   const carried = chat !== undefined && chat !== label && chat !== member.id ? chat : undefined
   const read: BoardMember =

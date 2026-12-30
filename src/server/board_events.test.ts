@@ -760,3 +760,37 @@ test('saved request text with old hidden controls opens repaired', async () => {
   expect(opened('   \u0001')).toBe('damaged')
   expect(opened('\ud800')).toBe('damaged')
 })
+
+test('a carried chat keeps the agent whose journal name was exact', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { chats_heard } = await import('../shared/board_news')
+  const { BoardEvents } = await import('./board_events')
+  const { envelope_encode } = await import('./storage')
+  const journal = (labels: readonly string[]) => {
+    const disk = new SimulatedDisk()
+    const events = labels.map((label, index) => ({
+      id: `${String(index + 1).padStart(8, '0')}-0000-7000-8000-000000000001`,
+      kind: 'sketch_notify',
+      sketch_hash: 'a'.repeat(16),
+      created_at_ms: index + 1,
+      state: 'received',
+      claim: { id: `m-000000000000000${index + 1}-${index + 1}`, label },
+    }))
+    const payload = new TextEncoder().encode(JSON.stringify({
+      events,
+      retired_through_ms: -1,
+    }))
+    disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+    return disk
+  }
+  const cedar = { id: 'm-0000000000000003-3', label: 'Cedar', chat: 'Alice' }
+  const exact = BoardEvents.open(journal(['Alice', 'Al\u200fice']), undefined, [cedar])
+  const events = exact.chat().events
+  expect(events.map((one) => one.claim?.label)).toEqual(['Alice', 'Member'])
+  expect(chats_heard(events, [cedar])(cedar).chat).toBe('m-0000000000000001-1')
+
+  const later = BoardEvents.open(journal(['Al\u200fice', 'Alice']), undefined, [cedar])
+  const reordered = later.chat().events
+  expect(reordered.map((one) => one.claim?.label)).toEqual(['Member', 'Alice'])
+  expect(chats_heard(reordered, [cedar])(cedar).chat).toBe('m-0000000000000002-2')
+})
