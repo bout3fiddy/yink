@@ -2,7 +2,7 @@ import { chat_wait_ms } from '../shared/constants'
 import { news_same, news_version_read } from '../shared/news'
 import { held_fetch } from './held_fetch'
 import {
-  kept_listen, kept_refuse, refusal_emptied, refusal_reload_begin, refusal_reload_clear,
+  kept_listen, kept_refuse, kept_refused, refusal_reload, refusal_reload_clear,
 } from './kept'
 import { ListEdits } from './list_edits'
 import { poll_fetch } from './poll_fetch'
@@ -58,6 +58,7 @@ export function list_read(
       redirect: 'error', cache: 'no-store', signal: signal_within(ms, gone),
     }
     try {
+      const refused_at = kept_refused()
       const response = await (since === null
         ? plain(path, init)
         : held_fetch(`${path}?since=${since}`, init))
@@ -66,6 +67,7 @@ export function list_read(
         if (body?.code === 'unpaired') refused()
       }
       if (!response.ok) return null
+      if (!refused_at && kept_refused()) return null
       refusal_reload_clear()
       return await response.text()
     } catch {
@@ -78,9 +80,7 @@ function device_refused(): void {
   try {
     kept_refuse()
   } finally {
-    if (typeof window === 'undefined' || typeof window.location?.reload !== 'function') return
-    if (!refusal_reload_begin()) return
-    void refusal_emptied().then(() => window.location.reload())
+    refusal_reload()
   }
 }
 
@@ -133,6 +133,7 @@ export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
     const epoch = source.epoch
     const text = await read(since, signal, device_refused)
     if (signal.aborted || epoch !== source.epoch) return list_soon_ms
+    if (text !== null && kept_refused()) return (shown = null, refused?.(), list_soon_ms)
     if (received(text, since, generation)) return list_soon_ms
     return Math.max(list_soon_ms, list_every_ms - (waits.now_ms() - asked_ms))
   }

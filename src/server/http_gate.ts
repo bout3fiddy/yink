@@ -75,27 +75,36 @@ export function gate_path(pathname: string): GatePath {
   return 'open'
 }
 
+export const kept_forget_script = `var yinkRescued = {}
+try { localStorage.setItem('yink.refused.signal', '1') } catch {}
+try {
+  for (const name of Object.keys(localStorage)) {
+    const kept = name.startsWith('yink.data-feed.v1.') || name.startsWith('yink.chat.drawn.')
+    if (kept) try { yinkRescued[name] = localStorage.getItem(name) } catch {}
+    if (kept || name.startsWith('yink.kept.') || name.startsWith('yink-page-visits-') ||
+      name === 'yink-page-visit-order') localStorage.removeItem(name)
+  }
+} catch {}
+try { localStorage.setItem('yink.refused.signal', '1') } catch {}
+try {
+  if (typeof caches !== 'undefined') {
+    Promise.all([caches.delete('yink-app-1'), caches.delete('board-media-1')]).catch(() => {})
+  }
+} catch {}`
+
 const cookie_restore = `try {
   const token = localStorage.getItem('tldraw-sync.device')
   if (token && /^[0-9a-f]{64}$/.test(token) && !sessionStorage.getItem('tldraw-sync.restore')) {
     sessionStorage.setItem('tldraw-sync.restore', '1')
     fetch('/api/devices/cookie', { method: 'POST', headers: { '${device_header}': token } })
-      .then((answer) => { if (answer.ok) location.reload() })
-  }
-} catch {}`
-
-export const kept_forget_script = `try {
-  for (const name of Object.keys(localStorage)) {
-    if (
-      name.startsWith('yink.kept.') ||
-      name.startsWith('yink-page-visits-') ||
-      name === 'yink-page-visit-order'
-    ) localStorage.removeItem(name)
-  }
-} catch {}
-try {
-  if (typeof caches !== 'undefined') {
-    Promise.all([caches.delete('yink-app-1'), caches.delete('board-media-1')]).catch(() => {})
+      .then((answer) => {
+        if (!answer.ok) return
+        localStorage.removeItem('yink.refused.signal')
+        try {
+          for (const [name, value] of Object.entries(yinkRescued)) localStorage.setItem(name, value)
+        } catch {}
+        location.reload()
+      })
   }
 } catch {}`
 

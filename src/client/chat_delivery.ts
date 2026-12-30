@@ -17,6 +17,7 @@ import {
   type CropNamed,
 } from '../shared/chat_crop'
 import { page_generation, page_write, reply_unused } from './page_generation'
+import { refusal_reload_clear } from './kept'
 import { signal_within } from './signal_within'
 import { picture_named } from './gif_held'
 import { board_poll, held_fetch } from './held_fetch'
@@ -748,6 +749,7 @@ export async function device_pair(code: string): Promise<'paired' | 'kept' | 're
 
   const kept = window.localStorage.getItem(device_key) === answer.token
   window.localStorage.setItem(device_key, answer.token)
+  refusal_reload_clear()
   return kept ? 'kept' : 'paired'
 }
 

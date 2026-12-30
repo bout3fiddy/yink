@@ -125,3 +125,82 @@ test('a refused device forgets the page names kept in visit history', async () =
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
+const window_with = (room: ReturnType<typeof storage>, extra = {}) => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', { configurable: true,
+    value: { localStorage: room.at(), addEventListener() {}, ...extra } })
+  return () => prior
+    ? Object.defineProperty(globalThis, 'window', prior)
+    : Reflect.deleteProperty(globalThis, 'window')
+}
+const flush = async (n = 80) => { for (let i = 0; i < n; i += 1) await Promise.resolve() }
+function pair_local(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    [`${kept_prefix}latest`]: 'host', 'yink.data-feed.v1.0123456789abcdef': 'rows',
+    'yink.chat.drawn.0123456789abcdef': 'drawn', 'tldraw-sync.chat.1': 'a draft',
+    'tldraw-sync.device': 'a'.repeat(64), ...extra,
+    getItem(this: Record<string, unknown>, n: string) { return this[n] ?? null },
+    setItem(this: Record<string, unknown>, n: string, v: string) { this[n] = v },
+    removeItem(this: Record<string, unknown>, n: string) { delete this[n] },
+  }
+}
+async function pair_script(local: object, fetch: () => Promise<Response>, reload: () => void) {
+  const { runInNewContext } = await import('node:vm')
+  const { pair_page } = await import('../server/http_gate')
+  const html = await pair_page(false).text()
+  for (const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
+    runInNewContext(m[1]!, { localStorage: local, fetch, location: { reload },
+      sessionStorage: { getItem: () => null, setItem() {} },
+      caches: { delete: async () => true } })
+  }
+}
+test('a refused device forgets host rows but keeps guest strokes', async () => {
+  const { kept_refuse } = await import('./kept')
+  const room = storage()
+  room.held.set('yink.data-feed.v1.0123456789abcdef', '{"secret":"board-row"}')
+  const restore = window_with(room)
+  try {
+    kept_refuse()
+    kept_write('strokes.guest:0123456789abcdef', '{"rows":{}}', room.at)
+    expect([...room.held.keys()]).toEqual([
+      'yink.refused.signal', 'yink.kept.strokes.guest:0123456789abcdef'])
+  } finally { restore() }
+})
+test('the pair page clears host data before restore settles and keeps it on pairing', async () => {
+  const pending = pair_local({ 'yink.refused.signal': 'old' })
+  let reloads = 0
+  await pair_script(pending, () => new Promise(() => {}), () => void reloads++)
+  expect([pending['yink.refused.signal'], pending['tldraw-sync.chat.1']]).toEqual(['1', 'a draft'])
+  expect(Object.keys(pending).filter((n) => n.startsWith('yink.') &&
+    n !== 'yink.refused.signal')).toEqual([])
+  const paired = pair_local()
+  await pair_script(paired, async () => new Response(null, { status: 204 }),
+    () => void reloads++)
+  await flush(20)
+  expect([reloads, paired['yink.refused.signal'], paired['yink.data-feed.v1.0123456789abcdef'],
+    paired['yink.chat.drawn.0123456789abcdef']]).toEqual([1, undefined, 'rows', 'drawn'])
+})
+test('a feed reply that lands after refusal keeps no rows', async () => {
+  const { DataFeedStore } = await import('./data_feed')
+  const { kept_refuse } = await import('./kept')
+  const room = storage()
+  const restore = window_with(room)
+  const prior_fetch = globalThis.fetch
+  let release!: (res: Response) => void
+  globalThis.fetch = (() => new Promise<Response>((r) => { release = r })) as unknown as
+    typeof fetch
+  const feed = new DataFeedStore('0123456789abcdef')
+  feed.register('runs', 'SELECT secret FROM t', {})
+  try {
+    await flush(20)
+    kept_refuse()
+    release(Response.json({ feed: 'runs', rev: 1, updated_ms: 1000,
+      results: { q0: { ok: true, rows: [{ secret: 'board-row' }] } } }))
+    await flush()
+    expect([...feed.results.get().values()]).toEqual([])
+  } finally {
+    feed.dispose()
+    globalThis.fetch = prior_fetch
+    restore()
+  }
+})

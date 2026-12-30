@@ -2,6 +2,7 @@ import { createContext } from 'react'
 import { assert } from '../shared/assert'
 import type { DrawnReplied } from '../shared/drawn_asks'
 import type { AsideOutcome } from './chat_state'
+import { kept_refused } from './kept'
 
 export type DrawnTold = DrawnReplied & { readonly when: string }
 export type DrawnReply = {
@@ -22,6 +23,7 @@ const kept_max = 8
 const kept_length_max = 4_096
 
 function kept_all(session: string): Record<string, unknown> {
+  if (kept_refused()) return {}
   try {
     const text = window.localStorage.getItem(kept_key(session)) ?? '{}'
     const read: unknown = text.length > (kept_max + 1) * kept_length_max ? {} : JSON.parse(text)
@@ -41,6 +43,7 @@ export function drawn_kept(session: string, name: string): State | null {
 
 export function drawn_keep(session: string, name: string, state: State): void {
   assert(name !== '', 'what is kept is of one visual')
+  if (kept_refused()) return
   if (JSON.stringify(state).length > kept_length_max) return
   const { [name]: _, ...others } = kept_all(session)
   const next = [...Object.entries(others).slice(-(kept_max - 1)), [name, state] as const]

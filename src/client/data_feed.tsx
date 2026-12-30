@@ -18,6 +18,7 @@ import {
 } from '../shared/data_feed'
 import { feed_cache_prefix, feeds_chars, feeds_drop } from './device_marks'
 import { feed_follow } from './feed_stream'
+import { kept_refused } from './kept'
 import { page_write, reply_unused } from './page_generation'
 import { camera_glide } from './view_glide'
 
@@ -83,6 +84,7 @@ function body_chunks(batch: readonly FeedQueryItem[]): FeedQueryItem[][] {
 }
 
 function read_cache(session: string): Map<string, FeedQueryResult> {
+  if (kept_refused()) return new Map()
   try {
     const raw = localStorage.getItem(cache_prefix + session)
     if (!raw) return new Map()
@@ -96,6 +98,7 @@ function read_cache(session: string): Map<string, FeedQueryResult> {
 function write_cache(session: string, results: ReadonlyMap<string, FeedQueryResult>): void {
   try {
     const key = cache_prefix + session
+    if (kept_refused()) return localStorage.removeItem(key)
     const entries = [...results.entries()].slice(-120)
     const text = JSON.stringify(Object.fromEntries(entries))
 
@@ -376,7 +379,7 @@ export class DataFeedStore {
 
   private open_stream(name: string): () => void {
     return feed_follow(name, (ping) => {
-      if (this.disposed) return
+      if (this.disposed || kept_refused()) return
       this.newest.set(name, mark_of(ping))
       this.schedule_flush(name)
     })
@@ -474,7 +477,7 @@ export class DataFeedStore {
   }
 
   private async flush_feed(feed: string): Promise<void> {
-    if (this.disposed) return
+    if (this.disposed || kept_refused()) return
     const batch: FeedQueryItem[] = []
     const id_to_key = new Map<string, string>()
     const unaskable = new Map<string, FeedQueryResult>()
@@ -505,12 +508,14 @@ export class DataFeedStore {
           body: JSON.stringify({ queries: chunk }),
         })
         if (this.disposed) return reply_unused(res)
+        if (kept_refused()) return reply_unused(res)
         if (!res.ok) {
           reply_unused(res)
           this.failed_request(feed)
           return
         }
         const payload = (await res.json()) as FeedBatchResponse
+        if (this.disposed || kept_refused()) return
         const mark = mark_of(payload)
         const newest = this.newest.get(feed)
         if (!newest || (mark.epoch === newest.epoch && mark.rev >= newest.rev)) {
@@ -521,6 +526,7 @@ export class DataFeedStore {
           if (key) found.set(key, { result, mark })
         }
       }
+      if (this.disposed || kept_refused()) return
       const next_results = new Map(this.results.get())
       const newest = this.newest.get(feed)
       for (const [key, { result, mark }] of found) {
