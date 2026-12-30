@@ -532,6 +532,18 @@ function media_rows_of(db: Sqlite, session: string): Map<string, ExistingRow> {
   return existing
 }
 
+function media_file_checked(
+  file: string, name: string, max_bytes: number,
+): { bytes: number; modified_ms: number } | null {
+  assert(path.isAbsolute(file), 'checked media uses an absolute path')
+  const stat = blob_files.lstat_sync(file)
+  if (!stat?.is_file || stat.size === 0 || stat.size > max_bytes) return null
+  const checked = file_sha256_sync(file, max_bytes)
+  return checked.bytes === stat.size && checked.sha256 === name
+    ? { bytes: checked.bytes, modified_ms: Math.round(stat.mtime_ms) }
+    : null
+}
+
 function board_reconcile_plan(
   existing: Map<string, ExistingRow>, blobs_dir: string, board_dir: string, adopt = false,
   fresh_wm: number | null = null,
@@ -574,21 +586,20 @@ function board_reconcile_plan(
           continue
         }
       }
-      if (!stat.is_file || stat.size === 0 || stat.size > max_bytes) {
-        if (kind === 'picture') throw new StorageError('Invalid picture file.')
-        continue
-      }
-      const checked = file_sha256_sync(file, max_bytes)
-      if (checked.bytes !== stat.size || checked.sha256 !== name) {
-        if (kind === 'picture') throw new StorageError(`Picture ${name} is damaged.`)
-        continue
+      const mirror = media_file_checked(file, name, max_bytes)
+      const source = mirror ?? (blob?.is_file
+        ? media_file_checked(path.join(blobs_dir, name), name, max_bytes) : null)
+      if (source === null) {
+        if (kind === 'video') continue
+        const invalid = !stat.is_file || stat.size === 0 || stat.size > max_bytes
+        throw new StorageError(invalid ? 'Invalid picture file.' : `Picture ${name} is damaged.`)
       }
       present.add(key)
       upsert.push({
         kind,
         sha256: name,
-        bytes: checked.bytes,
-        modified_ms: Math.round(stat.mtime_ms),
+        bytes: source.bytes,
+        modified_ms: source.modified_ms,
         file,
       })
     }

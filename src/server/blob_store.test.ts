@@ -650,3 +650,30 @@ test('a verified mirror repairs a truncated sealed blob at startup', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a whole blob repairs a damaged video mirror on reopen', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'damaged-video-mirror-'))
+  try {
+    const bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 7)])
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const disk = disk_open(root)
+    const upload = await disk.video_upload(1000)
+    await upload.write(bytes)
+    await upload.keep(hash, 1000)
+    const mirror = path.join(root, 'videos', hash)
+    fs.rmSync(mirror)
+    const damaged = Buffer.from(bytes)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(mirror, damaged)
+
+    const reopened = disk_open(root)
+    expect(reopened.video_info(hash)).toMatchObject({ name: hash, bytes: bytes.length })
+    const kept = await reopened.video_blob(hash)
+    expect(kept).not.toBeNull()
+    expect(Buffer.from(await kept!.arrayBuffer())).toEqual(bytes)
+    expect(fs.readFileSync(mirror)).toEqual(bytes)
+    expect(fs.statSync(mirror).ino).toBe(fs.statSync(path.join(root, 'blobs', hash)).ino)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
