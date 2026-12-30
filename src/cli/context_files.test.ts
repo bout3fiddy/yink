@@ -290,3 +290,73 @@ test('the installer refuses a command reached through a link or second name', as
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer keeps the board log in the configured data folder', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-log-'))
+  const home_data = path.join(root, 'installed', 'data')
+  const data = path.join(root, 'boards-data')
+  const run = (commands: string) =>
+    Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      cwd: root, env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, timeout: 10_000,
+    })
+  try {
+    fs.mkdirSync(home_data, { recursive: true })
+    fs.mkdirSync(data)
+    fs.chmodSync(data, 0o755)
+    fs.writeFileSync(path.join(home_data, 'server.log'), 'stray place\n')
+    fs.writeFileSync(path.join(data, 'server.log'), 'real board reason\n')
+    const base = `
+      curl() { return 7; }
+      sleep() { :; }
+      systemctl() { return 0; }
+      loginctl() { return 0; }
+      tmp=$HOME/tmp; rows=$tmp/rows; mkdir -p "$rows/1"; row=1
+      os=linux; unit=tldraw-sync.service; label=com.tldraw-sync.board; domain=gui/0
+      home=${root}/installed; data=${data}; runtime=/bin/true; entry=$home/lib/yink.mjs
+      bin=/bin; port=49199
+      agent=$HOME/config/tldraw-sync.service; settings_file=$home/settings.json
+      board_path=/usr/bin
+    `
+    const kept = run(`${base}\nboard_keep`)
+    expect(kept.exitCode).not.toBe(0)
+    expect(kept.stdout.toString()).toContain('real board reason')
+    expect(kept.stdout.toString()).not.toContain('stray place')
+    expect(fs.statSync(data).mode & 0o777).toBe(0o700)
+    const unit = fs.readFileSync(path.join(root, 'config', 'tldraw-sync.service'), 'utf8')
+    expect(unit).toContain(`${data}/server.log`)
+    expect(unit).not.toContain(`${home_data}/server.log`)
+    const tmp = path.join(root, 'restore-tmp')
+    fs.mkdirSync(tmp)
+    const old_unit =
+      `[Service]\nStandardOutput=append:${home_data}/server.log\n` +
+      `StandardError=append:${home_data}/server.log\n`
+    fs.writeFileSync(path.join(tmp, 'service'), old_unit)
+    const agent = path.join(root, 'restored.service')
+    const restored = run(`
+      ${base}
+      tmp=${tmp}
+      agent=${agent}
+      restore=yes
+      discard_stage=no
+      stage=''
+      old_link=''
+      target_version=''
+      board_stop() { :; }
+      board_up() { return 0; }
+      install_finish
+    `)
+    expect(restored.exitCode, restored.stderr.toString()).toBe(0)
+    const kept_unit = fs.readFileSync(agent, 'utf8')
+    expect(kept_unit).toContain(`StandardOutput=append:${data}/server.log`)
+    expect(kept_unit).not.toContain(`${home_data}/server.log`)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

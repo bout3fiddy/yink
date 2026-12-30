@@ -489,6 +489,88 @@ const command_check = String.raw`
       fail "Missing part of its command."
   done`
 
+const installer_log_ready = `log_ready() {
+  log=$1
+  case "$log" in /*) ;; *) fail "The board's log is in a definite place." ;; esac
+  if find "$log" -prune -type f -links 1 -user "$(id -un)" 2>/dev/null | grep -q .; then
+    chmod 600 "$log" || fail "The board's log at $log is not private."
+    return 0
+  fi
+  rm -f "$log" || fail "The board's log at $log is not an ordinary file."
+  (umask 077; : >"$log") || fail "The board's log at $log cannot be written."
+}
+service_log_keep() {
+  service_file=$1
+  log_path=\${data:-$home/data}/server.log
+  if [ "$os" = mac ]; then
+    SERVICE_LOG=$(xml "$log_path") awk '
+      BEGIN { target = ENVIRON["SERVICE_LOG"] }
+      {
+        if (index($0, "<key>StandardOutPath</key>") > 0 ||
+            index($0, "<key>StandardErrorPath</key>") > 0) {
+          i = index($0, "<string>"); j = index($0, "</string>")
+          if (i > 0 && j > i) $0 = substr($0, 1, i + 7) target substr($0, j)
+        }
+        print
+      }
+    ' "$service_file" >"$service_file.new" &&
+      cat "$service_file.new" >"$service_file" &&
+      rm -f "$service_file.new" || fail "The saved board service cannot be kept."
+  else
+    SERVICE_LOG=$(unit_escaped "$log_path") awk '
+      BEGIN { target = ENVIRON["SERVICE_LOG"] }
+      {
+        if ($0 ~ /^[[:space:]]*StandardOutput=append:/) {
+          match($0, /^[[:space:]]*/)
+          $0 = substr($0, 1, RLENGTH) "StandardOutput=append:" target
+        }
+        if ($0 ~ /^[[:space:]]*StandardError=append:/) {
+          match($0, /^[[:space:]]*/)
+          $0 = substr($0, 1, RLENGTH) "StandardError=append:" target
+        }
+        print
+      }
+    ' "$service_file" >"$service_file.new" &&
+      cat "$service_file.new" >"$service_file" &&
+      rm -f "$service_file.new" || fail "The saved board service cannot be kept."
+  fi
+}
+`
+
+const installer_board_dirs =
+  /^([ \t]*)mkdir -p "\$\(dirname "\$agent"\)" "\$home\/data" "\$data"\n[ \t]*chmod[^\n]*/m
+const installer_restore_service = /^([ \t]*)cp -p "\$tmp\/service" "\$agent"$/m
+
+function installer_log_patch(script: string): string {
+  const dirs = script
+    .replaceAll('$home/data/server.log', '${data:-$home/data}/server.log')
+    .replace(
+      installer_board_dirs,
+      (_line, indent: string) =>
+        `${indent}mkdir -p "$(dirname "$agent")" "$home/data" "$data"\n` +
+        `${indent}chmod go-w "$home" "$home/data"\n` +
+        `${indent}chmod 700 "$data"\n` +
+        `${indent}log_ready "\${data:-$home/data}/server.log"`,
+    )
+  const restore_service = dirs.includes('service_log_keep "$tmp/service"')
+    ? dirs
+    : dirs.replace(
+        installer_restore_service,
+        (_line, indent: string) =>
+          `${indent}mkdir -p "\${data:-$home/data}"\n` +
+          `${indent}chmod 700 "\${data:-$home/data}"\n` +
+          `${indent}service_log_keep "$tmp/service"\n` +
+          `${indent}log_ready "\${data:-$home/data}/server.log"\n` +
+          `${indent}cp -p "$tmp/service" "$agent"`,
+      )
+  return restore_service.includes('log_ready() {')
+    ? restore_service
+    : restore_service.replace(
+        /^board_keep\(\) \{$/m,
+        (start) => `${installer_log_ready}\n${start}`,
+      )
+}
+
 const installer_settings_partial =
   /^([ \t]*)partial="\$settings_file\.\$\$\.partial"[ \t]*$(?!\n[ \t]*rm -f "\$partial")/m
 const installer_agent_partial =
@@ -530,7 +612,17 @@ export function install_script_durable(script: string): string {
       !script.includes('rm -f "$agent.partial"')) ||
     (script.includes('>"$bin/$name.partial"') &&
       !script.includes('rm -f "$bin/$name.partial"'))
-  if (!move_patch && !restore_patch && !page_patch && !command_patch && !partial_patch) {
+  const log_patch =
+    script.includes('$home/data/server.log') ||
+    (script.includes('board_keep() {') && !script.includes('log_ready() {'))
+  if (
+    !move_patch &&
+    !restore_patch &&
+    !page_patch &&
+    !command_patch &&
+    !partial_patch &&
+    !log_patch
+  ) {
     return script
   }
   let durable = synced
@@ -563,6 +655,7 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
     durable = durable.replace(anchor, (matched) => `${matched}\n${command_check}`)
   }
   if (partial_patch) durable = installer_partial_patch(durable)
+  if (log_patch) durable = installer_log_patch(durable)
   return durable
 }
 
