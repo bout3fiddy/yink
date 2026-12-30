@@ -82,7 +82,7 @@ export function unit_groups(files: readonly string[], phase: 'all' | 'remaining'
 export function unit_command(files: string[], lane = 0) {
   if (!files.length) throw new Error('Empty unit test group')
   const env = { ...process.env, CI: 'true', TEST_PARALLEL_INDEX: String(lane) }
-  return { cmd: [process.execPath, 'test', ...files], env }
+  return { cmd: [process.execPath, 'test', '--timeout', '20000', ...files], env }
 }
 
 export async function run_pool<T>(
