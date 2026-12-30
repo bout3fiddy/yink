@@ -1136,3 +1136,74 @@ test('a quiet restart or close while the recording saves keeps it in its draft',
     voice.close()
   })
 })
+
+test('a microphone granted during a slow chat leave starts nothing', async () => {
+  const { doc, saved } = browser_install()
+  const { useLayoutEffect } = await import('react')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const values = new Map<string, string>()
+  const store = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() { return values.size },
+  }
+  Object.assign(window, { localStorage: store, sessionStorage: store })
+  const session = 'abcdabcdabcdabcd', chat = 'm-1fd877e005778aba-1'
+  const piece: VoiceDraft = {
+    session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3'),
+  }
+  let opened: ((value: Recording) => void) | null = null
+  let voice: Voice | null = null
+  let cancelled = 0
+  let armed = false
+  const held: Recording = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, after: undefined, pause() {}, resume() {},
+    finish: async () => piece,
+    cancel() { cancelled += 1 },
+  }
+  const scope = {
+    primed: {}, after: () => () => {}, every: () => () => {},
+    record: () => new Promise<Recording>((resolve) => { opened = resolve }),
+  } as unknown as ChatScope
+  function Page({ at, listed }: { at: string | undefined; listed: boolean }) {
+    const props = {
+      composer: {
+        at, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}),
+      },
+      composer_props: { session, linked: true, online: true },
+      listed,
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    useLayoutEffect(() => {
+      if (!armed || (at === chat && !listed)) return
+      const until = Date.now() + 12
+      while (Date.now() < until) {}
+      opened?.(held)
+    }, [at, listed])
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    for (const next of [{ at: 'm-1fd877e005778aba-2', listed: false },
+      { at: undefined, listed: false }, { at: chat, listed: true }]) {
+      await act(async () => { root.render(createElement(Page, { at: chat, listed: false })) })
+      opened = null; cancelled = 0
+      await act(async () => { voice!.press() })
+      expect(voice!.phase).toBe('starting')
+      armed = true
+      root.render(createElement(Page, next))
+      await Bun.sleep(50)
+      expect(cancelled).toBe(1)
+      expect(slot_get(session, chat).view.draft.voice).toBeUndefined()
+    }
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    slot_release(slot_get(session, chat))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

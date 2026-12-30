@@ -174,12 +174,13 @@ type Start = {
   spent: VoiceSpent
   raw: boolean
   full: () => void
+  still: (chat: string | undefined) => boolean
   trouble_set: TroubleSet
 }
 
 async function recording_start(
   owner: Owner,
-  { scope, session, chat, spent, raw, full, trouble_set }: Start,
+  { scope, session, chat, spent, raw, full, still, trouble_set }: Start,
 ) {
   if (scope === null) return
 
@@ -195,7 +196,7 @@ async function recording_start(
 
   const opening = () => {
     const now = owner.get()
-    return now.phase === 'starting' && now.press === press ? now : null
+    return now.phase === 'starting' && now.press === press && still(now.chat) ? now : null
   }
   try {
     let begun: Recording | null = null
@@ -286,9 +287,8 @@ function use_recorder(
   const sole = joined?.length === 1 ? member_chat(joined[0]!) : undefined
   const trouble = use_trouble(session, composer.at, threadless === true, sole)
   const stay = use_stays(scope, session, composer.at, listed === true, viewing !== false)
-  const stays = stay.stays
   const listen = useRef<symbol | null>(null)
-  const channel = () => (listen.current !== null && stays() ? listen.current : null)
+  const channel = () => (listen.current !== null && stay.stays() ? listen.current : null)
   const recording = () => recording_of(owner)
   const save = () => {
     dead_set(false)
@@ -300,11 +300,12 @@ function use_recorder(
     else if (owner.get().phase === 'starting') owner.set({ phase: 'idle' })
   }
   const start = (spent: Start['spent'], raw = false) => {
-    if (!stays()) return
+    if (!stay.stays()) return
+    const origin = composer.at, from = stay.token()
     listen.current = Symbol()
     return recording_start(owner, {
-      scope, session, chat: composer.at, spent, raw, full: () => void save(),
-      trouble_set: trouble.set,
+      scope, session, chat: origin, spent, raw, full: () => void save(),
+      still: (at) => stay.admits(at, origin, from), trouble_set: trouble.set,
     })
   }
   const release = () => recording_release(owner, () => void save())
@@ -339,7 +340,7 @@ function use_recorder(
     finish, keep: () => recording_kept(owner, save), send_in: use_sends(composer.at, composer.send),
   }
   return {
-    ...mends, ...acts, capture, said, stays: channel, listening: stays, listen_key: stay.token,
+    ...mends, ...acts, capture, said, stays: channel, listening: stay.stays, listen_key: stay.token,
     live: () => recording_live(owner), trouble_set: trouble.set,
   }
 }
@@ -399,14 +400,21 @@ function use_stays(
       live.current.alive = false
     }
   }, [])
+  const current = () =>
+    live.current.alive &&
+    live.current.shown &&
+    !live.current.listed &&
+    live.current.scope === scope &&
+    live.current.session === session
   return {
-    stays: () =>
-      live.current.alive &&
-      live.current.shown &&
-      !live.current.listed &&
-      live.current.scope === scope &&
-      live.current.session === session &&
-      live.current.chat === chat,
+    stays: () => current() && live.current.chat === chat,
+    admits: (at: string | undefined, origin: string | undefined, from: number) =>
+      current() &&
+      (live.current.generation === from
+        ? live.current.chat === at
+        : origin === undefined &&
+          live.current.generation === from + 1 &&
+          (at === undefined ? live.current.chat !== undefined : live.current.chat === at)),
     token: () => live.current.generation,
   }
 }
