@@ -320,8 +320,10 @@ export function folders_ensure(folder: string, held = folder): void {
   const link = path.join(held, 'code')
   let hint = ''
   if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    const target = path.resolve(folder, fs.readlinkSync(link))
-    if (!/[\r\n]/u.test(target)) hint = `? ${target}\n`
+    try {
+      const target = path.resolve(folder, fs.readlinkSync(link))
+      if (!/[\r\n]/u.test(target)) hint = `? ${target}\n`
+    } catch {}
   }
 
   try {

@@ -359,3 +359,39 @@ test('a link or a second name in place of the board words is refused', () => {
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a code link swapped while the board folder opens does not stop it', () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const { folder } = folder_ensure(home, id, 'Mechanics')
+    fs.rmSync(path.join(folder, 'folders.txt'))
+    fs.symlinkSync(outside, path.join(folder, 'code'))
+    const real = fs.lstatSync
+    let swapped = false
+    const spy = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      const seen = (real as (...a: unknown[]) => fs.Stats)(...args)
+      if (
+        !swapped &&
+        typeof args[0] === 'string' &&
+        args[0].endsWith(`${path.sep}code`) &&
+        args[0].includes(`${path.sep}fd${path.sep}`)
+      ) {
+        swapped = true
+        fs.unlinkSync(args[0])
+        fs.mkdirSync(args[0])
+      }
+      return seen
+    }) as typeof fs.lstatSync)
+    try {
+      expect(() => folder_ensure(home, id, 'Mechanics')).not.toThrow()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(swapped).toBe(true)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
