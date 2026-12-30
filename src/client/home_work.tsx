@@ -45,6 +45,7 @@ let press: Press = { phase: 'ready' }
 export function press_opens(open: () => void) {
   return {
     onPointerDown: (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0) return
       press = { phase: 'pressed', id: event.pointerId, open }
     },
     onPointerCancel: (event: PointerEvent) => {
