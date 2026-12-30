@@ -479,3 +479,67 @@ test('a future stamped update record does not stretch its shown windows', () => 
     update_answer({ ...failed, at_ms: at(-2 * 24 * 60) }, '9.9.9', null, now_ms).state,
   ).toBe('idle')
 })
+
+test('a reader joining the update lookup during a press reports the fresh update', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-reader-'))
+  const [data, home, bin] = [
+    path.join(root, 'data'),
+    path.join(root, 'home'),
+    path.join(root, 'bin'),
+  ]
+  const launcher = path.join(root, 'launcher')
+  fs.mkdirSync(home)
+  fs.mkdirSync(bin)
+  fs.mkdirSync(data, { recursive: true })
+  fs.writeFileSync(launcher, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+  fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n')
+  fs.chmodSync(path.join(bin, 'systemd-run'), 0o700)
+
+  let release: (() => void) | null = null
+  const seen = Promise.withResolvers<void>()
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      seen.resolve()
+      return new Promise<Response>((done) => {
+        release = () =>
+          done(new Response(null, { status: 302, headers: { location: '/tag/v99.0.0' } }))
+      })
+    },
+  })
+
+  const keys = [
+    'HOME', 'PATH', 'BOARD_DATA_DIR', 'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+  ] as const
+  const saved_exec = process.execPath
+  const saved_env = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+  try {
+    process.execPath = launcher
+    process.env.HOME = home
+    process.env.PATH = bin
+    process.env.BOARD_DATA_DIR = data
+    process.env.TLDRAW_SYNC_RELEASES_URL = `${server.url}latest`
+    process.env.TLDRAW_SYNC_INSTALL_URL = 'https://example.invalid/install'
+    const module_path = './http_update?reader-joining-update-press'
+    const { update_route: route } = await import(module_path)
+
+    const press = route(new Request('http://local/api/update', { method: 'POST' }), true, 'test')
+    await seen.promise
+    const read = route(new Request('http://local/api/update?fresh=1'), true, 'test')
+    await Bun.sleep(25)
+    release!()
+    const [press_reply, read_reply] = await Promise.all([press, read])
+    expect(press_reply.status).toBe(200)
+    expect(await press_reply.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
+    expect(await read_reply.json()).toMatchObject({ state: 'updating', latest: '99.0.0' })
+  } finally {
+    server.stop(true)
+    process.execPath = saved_exec
+    for (const k of keys) {
+      if (saved_env[k] === undefined) delete process.env[k]
+      else process.env[k] = saved_env[k]
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

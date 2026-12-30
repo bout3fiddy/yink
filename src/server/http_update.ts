@@ -127,11 +127,12 @@ export async function update_route(request: Request, writer: boolean, who: strin
     if (fresh || lookup.latest === null) await body_wait(request, latest_ask(elapsed_ms))
     else if (elapsed_ms - lookup.latest.at_ms > latest_fresh_ms) void latest_ask(elapsed_ms)
 
+    const answered_ms = time.now_ms()
     const answer = update_answer(
-      update_record_or_lock(undefined, now_ms),
+      update_record_or_lock(undefined, answered_ms),
       lookup.latest?.version ?? null,
       update_refused(),
-      now_ms,
+      answered_ms,
     )
     return json_no_store(answer)
   }
