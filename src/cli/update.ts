@@ -411,7 +411,8 @@ function plain_dir_stat(folder: string, name: string): boolean {
 }
 
 const command_bytes_max = 32 * 1024 * 1024
-const command_ref = /["'`](\.\.?\/[^"'`\r\n]*\.mjs)["'`]/g
+const command_ref =
+  /["'`](\.\.?\/[^"'`\r\n]*?\.(?:mjs|js|cjs|node))(?:[?#][^"'`\r\n]*)?["'`]/gi
 
 function command_whole(folder: string, command: string): boolean {
   const lib = path.resolve(folder, 'lib')
