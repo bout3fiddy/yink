@@ -1161,9 +1161,18 @@ export async function folder_hold(
         fd = opened
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code
-        if (create || (code !== 'ENOENT' && code !== 'ENOTDIR')) throw error
-        fs.closeSync(fd)
-        return null
+        if (create) throw error
+        if (code === 'ENOENT') {
+          fs.closeSync(fd)
+          return null
+        }
+        if (code === 'ENOTDIR' || code === 'ELOOP') {
+          if (fs.lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink() !== true) {
+            fs.closeSync(fd)
+            return null
+          }
+        }
+        throw error
       }
       current = path.join(current, part)
       held = folder_held(fd, current)

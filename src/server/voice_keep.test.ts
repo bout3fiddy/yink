@@ -1359,3 +1359,37 @@ test('standalone migration takes no recording through a linked blobs folder', as
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a linked voice folder keeps its outside index untouched when tidied', async () => {
+  const root = folder()
+  try {
+    const outside = path.join(root, 'outside')
+    const directory = path.join(root, 'telemetry', 'voice')
+    fs.mkdirSync(path.dirname(directory), { recursive: true })
+    const old_ms = now - 2 * day_ms
+    const first = new VoiceKeep({ directory: outside, now_ms: () => old_ms, log: () => undefined })
+    expect(first.keep({ ...note('a'.repeat(64)), at_ms: old_ms })).toBe(true)
+    await first.settled()
+    const { sqlite_open } = await import('../runtime/sqlite')
+    const read = () => {
+      const db = sqlite_open(path.join(outside, 'notes.sqlite'))
+      try {
+        return db.prepare('SELECT day, line FROM notes ORDER BY rowid').all()
+      } finally {
+        db.close()
+      }
+    }
+    const before = read()
+    expect(before).toHaveLength(1)
+    const day = path.join(outside, String(before[0]!.day))
+    const kept = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8')
+    fs.symlinkSync(outside, directory)
+    const later = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    later.tidy()
+    await later.settled()
+    expect(fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8')).toBe(kept)
+    expect(read()).toEqual(before)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
