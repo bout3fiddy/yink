@@ -765,7 +765,12 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
 
   const message = focused ?? options.message
 
-  if (ack && state !== undefined && !event_message_valid(state, message)) {
+  if (
+    ack &&
+    state !== undefined &&
+    ((event_state_terminal(state) && message === undefined) ||
+      !event_message_valid(state, message))
+  ) {
     return event_state_terminal(state)
       ? usage(command, 'Give --message as an answer of up to 16 KiB of text.')
       : usage(command, `Keep a --message for ${state} to ${message_length_max} characters.`)

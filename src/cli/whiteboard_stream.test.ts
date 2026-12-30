@@ -508,3 +508,63 @@ test('whiteboard-ack --message-file refuses a copied binding or drawer record', 
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Options } from './commands'
+import { whiteboard } from './whiteboard_commands'
+
+test('whiteboard-ack refuses updated and failed states without answer text', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ack-no-answer-')))
+  const data = path.join(base, 'data')
+  const binding_file = path.join(base, 'cred.json')
+  const requests: string[] = []
+  let port = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/status') {
+        return Response.json({
+          app: 'tldraw-sync', pid: process.pid, port, session: binding.session, native_only: true,
+        })
+      }
+      const body = await request.json() as { event: string; state: string }
+      requests.push(url.pathname)
+      return Response.json({ session: binding.session, event: body.event, state: body.state })
+    },
+  })
+  port = server.port!
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    fs.mkdirSync(data, { mode: 0o700 })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding_file, JSON.stringify({
+      session: binding.session, owner: binding.owner, token: binding.token,
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+    const options = (extra: Record<string, unknown>) => ({
+      out: null, file: null, session: null, name: null, port: null, terminal: false,
+      no_open: false, ...extra,
+    }) as unknown as Options
+    for (const state of ['updated', 'failed']) {
+      const outcome = await whiteboard('whiteboard-ack', options({
+        binding: binding_file, event, state,
+      }))
+      expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+    expect(requests).toEqual([])
+    const answered = await whiteboard('whiteboard-ack', options({
+      binding: binding_file, event, state: 'updated', message: 'All done.',
+    }))
+    expect(answered).toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(requests).toEqual(['/api/whiteboard/ack'])
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.stop(true)
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
