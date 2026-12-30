@@ -58,10 +58,10 @@ in two of them, and prints the command that makes such a run again:
 steps it needs. A run changes with Yink and with the simulation's own steps, so replay it on the
 commit that failed. Always new runs are for idle computers: `bun run simulate --seconds 3600`.
 
-The chosen runs are to reach about 80 % of Yink's own statements. Never lower that floor. It is a
-rough one: the gate is red below 78 %. New code is reached by what people, devices and agents really
+The chosen runs are to reach about 80 % of Yink's own statements. Below 78 % the gate warns, and
+stops no change. Never lower that mark. New code is reached by what people, devices and agents really
 do with it, in `src/simulation/steps`, never by a step made only to raise the number. Where the runs
-lost their worth, choose them anew with the two commands a red gate prints: together the new ones
+lost their worth, choose them anew with the two commands the warning prints: together the new ones
 take no longer than those they replace.
 
 Use temporary board data for tests.

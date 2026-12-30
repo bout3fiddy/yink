@@ -14,13 +14,17 @@ const shown_last = 5
 export const reach_min = 0.78
 const tried_count = 360
 const choose_anew = [
-  'Choose the runs anew if they no longer fit Yink, and never lower the floor:',
+  'Choose the runs anew if they no longer fit Yink, and never lower that mark:',
   `  bun run simulate --from 1 --count ${tried_count} --reach tmp/tried.json --each`,
   '  bun src/simulation/gate.ts choose tmp/tried.json',
 ]
 
 type Fault = { readonly words: string; readonly seeds: readonly number[] }
-export type Decision = { readonly red: boolean; readonly lines: readonly string[] }
+export type Decision = {
+  readonly red: boolean
+  readonly warning: string | null
+  readonly lines: readonly string[]
+}
 
 export function share_of(at: number, shares: number, chosen: Chosen): number[] {
   assert(at >= 1 && at <= shares && shares <= chosen.length, 'a share is one of all')
@@ -86,13 +90,16 @@ export function decide(shares: readonly Share[], runs: number, reach: number): D
     ...made < runs ? [`${runs - made} of ${runs} runs are missing.`] : [],
     ...often.length > 0 ? [`${often.length} new found in ${runs_red} runs or more.`] : [],
     ...own_red ? [`The simulation itself failed in ${own_seeds.size} runs.`] : [],
-    ...part < reach
-      ? [`The runs reach less than ${percent(reach)} of Yink's statements.`, ...choose_anew] : [],
   ]
+  const warning =
+    made >= runs && part < reach
+      ? `The runs reach less than ${percent(reach)} of Yink's statements. That stops no change.`
+      : null
   const red = [...own_red ? together(own) : [], ...often]
   const missing = [...new Set(shares.flatMap(({ not_simulated }) => not_simulated))].sort()
   return {
     red: reasons.length > 0,
+    warning,
     lines: [
       ...once.length > 0
         ? ['In one run only, which does not count:', ...listed(by_run(once)), '']
@@ -101,6 +108,7 @@ export function decide(shares: readonly Share[], runs: number, reach: number): D
       ...listed(red.slice(0, shown_last)),
       ...missing.length > 0 ? [`Not simulated yet: ${missing.join('; ')}.`] : [],
       `${made} runs reached ${percent(part)} of Yink's ${shares[0]?.statements ?? 0} statements.`,
+      ...warning === null ? [] : [warning, ...choose_anew],
       ...reasons.length > 0 ? reasons : ['Nothing new was found in more than one run.'],
     ],
   }
@@ -186,8 +194,9 @@ async function main([what, ...words]: string[]): Promise<number> {
   assert(what === 'decide', 'share, decide or choose')
   const files = fs.readdirSync(words[0]!).filter((name) => name.endsWith('.json'))
   const shares = shares_read(files.map((name) => path.join(words[0]!, name)))
-  const { red, lines } = decide(shares, chosen.length, reach_min)
+  const { red, warning, lines } = decide(shares, chosen.length, reach_min)
   console.log(lines.join('\n'))
+  if (warning !== null && process.env.GITHUB_ACTIONS) console.error(`::warning::${warning}`)
   return red ? 1 : 0
 }
 

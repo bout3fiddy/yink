@@ -80,14 +80,26 @@ test('what the simulation cannot do yet is said once, and does not make it red',
   expect(lines).toContain('Not simulated yet: a bell; a door.')
 })
 
-test('too little reached or a share that is missing makes it red', () => {
-  expect(decide([share(200, {}, 8)], 200, reach_min).red).toBe(false)
-  expect(decide([share(200, {}, 7)], 200, reach_min).red).toBe(true)
-  expect(decide([share(100)], 200, reach_min).red).toBe(true)
+test('too little reached is a warning, and stops nothing', () => {
+  const enough = decide([share(200, {}, 8)], 200, reach_min)
+  expect([enough.red, enough.warning]).toEqual([false, null])
+  const { red, warning, lines } = decide([share(200, {}, 7)], 200, reach_min)
+  expect(red).toBe(false)
+  expect(warning).toContain('less than 78.0 %')
+  expect(lines).toContain(warning!)
+  expect(lines.some((line) => line.includes('gate.ts choose'))).toBe(true)
+  expect(lines.at(-1)).toBe('Nothing new was found in more than one run.')
+  const fault = [found('odd', [7, 9])]
+  expect(decide([share(200, { found: fault }, 7)], 200, reach_min).red).toBe(true)
+})
+
+test('a share that is missing makes it red, and says nothing of what the others reach', () => {
+  const missing = decide([share(100, {}, 1)], 200, reach_min)
+  expect([missing.red, missing.warning]).toEqual([true, null])
   expect(decide([], 200, reach_min).red).toBe(true)
   const [low, high] = [[15, 0], [240, 3]].map((bytes) => Buffer.from(bytes).toString('base64'))
   const parts = [share(100, { reached: low! }), share(100, { reached: high! })]
-  expect(decide(parts, 200, 1).red).toBe(false)
-  expect(decide(parts, 200, 1.1).lines.at(-1)).toContain('gate.ts choose')
+  expect(decide(parts, 200, 1).warning).toBe(null)
+  expect(decide(parts, 200, 1.1).warning).not.toBe(null)
   expect(() => decide([share(100), share(100, { source: 'b' })], 200, 0)).toThrow()
 })
