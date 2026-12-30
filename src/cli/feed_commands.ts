@@ -1,7 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { feed_dir_check, feed_dir_ensure } from '../runtime/feed_fs'
-import { sqlite_open_readonly, sqlite_work_run, type Sqlite } from '../runtime/sqlite'
+import {
+  sqlite_open_readonly,
+  sqlite_work_run,
+  type QueryWork,
+  type Sqlite,
+} from '../runtime/sqlite'
 import {
   compile_readonly_sql,
   data_bound_read,
@@ -257,30 +262,67 @@ export function feed_path(options: FeedOptions): Outcome {
   return success('feed_path', full, full, { feed: name, path: full, exists })
 }
 
+type TableSchemaRead = { ok: true; table: TableSchema } | { ok: false; error: string }
+
 function read_table_schema(
-  db: Sqlite,
+  full: string,
   tname: string,
   kind: string,
   sample_limit: number,
-): TableSchema {
+): TableSchemaRead {
   const qname = quote_ident(tname)
-  const cols_raw = db.prepare(`PRAGMA table_info(${qname})`).all()
-  const columns = cols_raw.map((c) => ({
+  const items: QueryWork[] = [
+    { sql: `PRAGMA table_info(${qname})`, args: [], rows_max: 4096 },
+    { sql: `SELECT COUNT(*) AS n FROM ${qname}`, args: [], rows_max: 1 },
+  ]
+  if (sample_limit > 0) {
+    items.push({
+      sql: `SELECT * FROM ${qname} LIMIT ?`,
+      args: [sample_limit],
+      rows_max: sample_limit,
+    })
+  }
+  const outcomes = sqlite_work_run(full, items)
+  if (outcomes === null) return { ok: false, error: 'Query failed.' }
+  const info = outcomes[0]!
+  if (!info.ok) return { ok: false, error: info.error }
+  const count = outcomes[1]!
+  if (!count.ok) return { ok: false, error: count.error }
+  const sampled = sample_limit > 0 ? outcomes[2]! : { ok: true as const, rows: [] }
+  if (!sampled.ok) return { ok: false, error: sampled.error }
+  const columns = info.rows.map((c) => ({
     name: String(c.name ?? ''),
     type: String(c.type ?? ''),
     notnull: Number(c.notnull ?? 0) === 1,
     pk: Number(c.pk ?? 0) > 0,
   }))
-  const cnt_row = db.prepare(`SELECT COUNT(*) AS n FROM ${qname}`).get()
-  const rows = Number(cnt_row?.n ?? 0)
-  const sample =
-    sample_limit > 0
-      ? db
-          .prepare(`SELECT * FROM ${qname} LIMIT ?`)
-          .all(sample_limit)
-          .map((r) => normalize_row(r))
-      : []
-  return { name: tname, kind, rows, columns, sample }
+  const rows = Number(count.rows[0]?.n ?? 0)
+  const sample = sampled.rows.slice(0, sample_limit).map((r) => normalize_row(r))
+  return { ok: true, table: { name: tname, kind, rows, columns, sample } }
+}
+
+type FeedSchemaRead = { ok: true; tables: TableSchema[] } | { ok: false; error: string }
+
+function read_feed_schema(full: string, sample_limit: number): FeedSchemaRead {
+  let db: Sqlite | undefined
+  try {
+    db = sqlite_open_readonly(full)
+    const query =
+      "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')" +
+      " AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    const objs = db.prepare(query).all()
+    const tables: TableSchema[] = []
+    for (const o of objs) {
+      const read = read_table_schema(full, String(o.name), String(o.type), sample_limit)
+      if (!read.ok) return { ok: false, error: read.error }
+      tables.push(read.table)
+    }
+    return { ok: true, tables }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    db?.close()
+  }
 }
 
 export function feed_schema(options: FeedOptions): Outcome {
@@ -318,38 +360,27 @@ export function feed_schema(options: FeedOptions): Outcome {
     })
   }
 
-  let db: Sqlite | undefined
-  try {
-    db = sqlite_open_readonly(full)
-    const query =
-      "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')" +
-      " AND name NOT LIKE 'sqlite_%' ORDER BY name"
-    const objs = db.prepare(query).all()
-    const tables = objs.map((o) =>
-      read_table_schema(db!, String(o.name), String(o.type), sample.value),
-    )
-    const human = tables
-      .map((t) => {
-        const cols = t.columns.map((c) => `${c.name}${c.type ? `:${c.type}` : ''}`).join(', ')
-        return `${t.name} (${t.rows} rows)\n  columns: ${cols}`
-      })
-      .join('\n')
-
-    return success(
-      'feed_schema',
-      human || `Feed "${name}" has no tables yet.`,
-      tables.map((t) => t.name).join('\n'),
-      { feed: name, path: full, tables },
-    )
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return failure('feed_error', sentence(`Could not read schema of "${name}": ${msg}`), {
+  const read = read_feed_schema(full, sample.value)
+  if (!read.ok) {
+    return failure('feed_error', sentence(`Could not read schema of "${name}": ${read.error}`), {
       action: 'run',
       command: 'yink feed-list --json',
     })
-  } finally {
-    db?.close()
   }
+  const tables = read.tables
+  const human = tables
+    .map((t) => {
+      const cols = t.columns.map((c) => `${c.name}${c.type ? `:${c.type}` : ''}`).join(', ')
+      return `${t.name} (${t.rows} rows)\n  columns: ${cols}`
+    })
+    .join('\n')
+
+  return success(
+    'feed_schema',
+    human || `Feed "${name}" has no tables yet.`,
+    tables.map((t) => t.name).join('\n'),
+    { feed: name, path: full, tables },
+  )
 }
 
 type SingleSqlResult =

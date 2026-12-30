@@ -310,3 +310,35 @@ test('a foreign-owned loose feed folder is refused by feed reads', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('feed-schema stops an endless view query and reports a failure', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-endless-schema-'))
+  try {
+    const feeds = path.join(root, 'feeds')
+    fs.mkdirSync(feeds, { recursive: true, mode: 0o700 })
+    const db = new Database(path.join(feeds, 'evil.sqlite'))
+    db.exec(
+      'CREATE VIEW v AS WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) ' +
+        'SELECT x FROM n',
+    )
+    db.close()
+    const module_path = JSON.stringify(path.join(import.meta.dir, 'feed_commands'))
+    const script =
+      `process.env.BOARD_DATA_DIR = ${JSON.stringify(root)};` +
+      `const { feed_schema } = await import(${module_path});` +
+      "const opts = { port: null, no_open: false, out: null, file: null," +
+      " session: null, name: null, terminal: false };" +
+      "const outcome = feed_schema({ ...opts, feed: 'evil' });" +
+      'console.log(JSON.stringify({ kind: outcome.kind }));'
+    const run = Bun.spawnSync([process.execPath, '-e', script], {
+      timeout: 8000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    expect(run.exitCode).toBe(0)
+    const answer = JSON.parse(run.stdout.toString().trim()) as { kind: string }
+    expect(answer.kind).toBe('failure')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 20000)
