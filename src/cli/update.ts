@@ -111,7 +111,29 @@ export type UpdateRecord = {
   readonly words?: string
 }
 
+const record_partial_name = new RegExp(`^${record_file}\\.(\\d+)\\.[0-9a-f]{12}\\.partial$`)
+
+function record_partials_swept(directory: string): void {
+  let names: string[]
+  try {
+    names = fs.readdirSync(directory)
+  } catch {
+    return
+  }
+  for (const name of names) {
+    const match = record_partial_name.exec(name)
+    if (match === null) continue
+    const pid = Number(match[1])
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) continue
+    if (process_alive(pid)) continue
+    try {
+      fs.rmSync(path.join(directory, name), { force: true })
+    } catch {}
+  }
+}
+
 export function update_record_read(directory = data_directory()): UpdateRecord | null {
+  record_partials_swept(directory)
   try {
     const text = file_text_read(path.join(directory, record_file), record_bytes_max)
     if (text === null) return null
@@ -143,6 +165,7 @@ export function update_in_flight(
 export function update_record_write(record: UpdateRecord, directory = data_directory()): void {
   assert(record.words === undefined || record.words.length <= words_chars_max, 'words are short')
   private_folder_ensure(directory)
+  record_partials_swept(directory)
   const file = path.join(directory, record_file)
   const partial = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.partial`
   fs.writeFileSync(partial, JSON.stringify(record), { flag: 'wx', mode: 0o600 })

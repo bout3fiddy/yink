@@ -1241,3 +1241,32 @@ test('a board data folder made by the updater is owner-only despite umask', () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+function dead_process_id(): number {
+  for (let pid = 999_000; pid < 1_000_000; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') return pid
+    }
+  }
+  throw new Error('no unused process id was found')
+}
+
+test('writing the update record sweeps dead partials and keeps a live one', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-orphan-'))
+  const held = path.join(folder, 'update.json')
+  const orphan = `${held}.${dead_process_id()}.abcdef012345.partial`
+  const live = `${held}.${process.pid}.abcdef012345.partial`
+  const record = { state: 'done' as const, from: '1.0.0', to: '1.0.1', at_ms: 1 }
+  try {
+    fs.writeFileSync(orphan, 'stale', { mode: 0o600 })
+    fs.writeFileSync(live, 'live', { mode: 0o600 })
+    update_record_write(record, folder)
+    expect(update_record_read(folder)).toEqual(record)
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
