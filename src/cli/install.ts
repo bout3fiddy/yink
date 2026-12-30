@@ -13,7 +13,7 @@ import {
 import { assert } from '../shared/assert'
 import { sleep, which } from '../runtime/runtime'
 import { data_directory, repo_root } from './board_process'
-import { api_request, board_find, type Found } from './board_client'
+import { api_request, board_find, type ApiAnswer, type Found } from './board_client'
 import { machine_headers } from './whiteboard_scope'
 import { pairing_device, pairing_terminal } from '../server/pairing'
 import { path_draw, path_pairing, path_status } from '../shared/constants'
@@ -330,6 +330,23 @@ function board_not_ready(found: Found): Outcome | null {
   })
 }
 
+function board_refused(
+  answer: Extract<ApiAnswer, { kind: 'answer' }>,
+  fallback: { code: string; message: string },
+): Outcome {
+  const code = typeof answer.body.code === 'string' && /^[a-z_]+$/.test(answer.body.code)
+    ? answer.body.code
+    : fallback.code
+  const raw = typeof answer.body.message === 'string' && answer.body.message.length > 0
+    ? answer.body.message
+    : fallback.message
+  const message = raw.endsWith('.') ? raw : `${raw}.`
+  const next = code === 'storage_failure'
+    ? { action: 'ask_human' as const, message: 'Check storage, then retry.' }
+    : { action: 'ask_human' as const, message: 'Restart the board, then try again.' }
+  return failure(code, message, next)
+}
+
 export async function unpair_main(mode: OutputMode = 'human'): Promise<number> {
   const found = await board_find(data_directory())
   const not_ready = board_not_ready(found)
@@ -352,10 +369,19 @@ export async function unpair_main(mode: OutputMode = 'human'): Promise<number> {
     )
   }
 
-  const refused = (answer.kind === 'answer' && answer.status >= 400 && answer.status < 500) ||
+  const refused = (answer.kind === 'answer' && answer.status >= 400) ||
     (answer.kind === 'unreachable' && !answer.sent)
 
   if (refused) {
+    if (answer.kind === 'answer') {
+      return outcome_print(
+        board_refused(answer, {
+          code: 'unpair_refused',
+          message: 'The board did not forget them.',
+        }),
+        mode,
+      )
+    }
     return outcome_print(
       failure('unpair_refused', 'The board did not forget them.', {
         action: 'ask_human',
@@ -387,9 +413,18 @@ export async function pair_main(mode: OutputMode = 'human'): Promise<number> {
 
   if (typeof code !== 'string' || !/^[0-9a-f]{32}$/.test(code)) {
     const refused = answer.kind === 'answer'
-      ? answer.status >= 400 && answer.status < 500
+      ? answer.status >= 400
       : !answer.sent
     if (refused) {
+      if (answer.kind === 'answer') {
+        return outcome_print(
+          board_refused(answer, {
+            code: 'pair_refused',
+            message: 'The board did not give a pairing code.',
+          }),
+          mode,
+        )
+      }
       return outcome_print(
         failure('pair_refused', 'The board did not give a pairing code.', {
           action: 'ask_human',

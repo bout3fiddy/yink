@@ -514,3 +514,69 @@ test('a malformed agents file names the file and how to repair it', async () => 
     expect(out.stderr).toMatch(/edit or delete .*agents\.toml/i)
   }
 })
+
+test('pair and unpair name a storage failure instead of an unconfirmed save', async () => {
+  const http = await import('node:http')
+  const { json_error } = await import('../server/http_body')
+  const { pair_main, unpair_main } = await import('./install')
+  const refusal = json_error(
+    503,
+    'storage_failure',
+    'Cannot write devices.registry. Check storage and retry.',
+  )
+  const refusal_text = await refusal.text()
+
+  for (const run of [
+    { pathname: '/api/devices/forget', main: unpair_main },
+    { pathname: '/api/devices/code', main: pair_main },
+  ]) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-storage-failure-')))
+    const data = path.join(root, 'data')
+    fs.mkdirSync(data, { mode: 0o700 })
+    fs.writeFileSync(path.join(data, 'whiteboard.key'), 'a'.repeat(64), { mode: 0o600 })
+    let port = 0
+    const server = http.createServer((request, response) => {
+      const pathname = new URL(request.url!, 'http://127.0.0.1').pathname
+      if (pathname === '/api/status') {
+        response.setHeader('content-type', 'application/json')
+        response.end(JSON.stringify({ app: 'tldraw-sync', pid: process.pid, port, session: null }))
+        return
+      }
+      request.resume()
+      request.on('end', () => {
+        response.writeHead(refusal.status, {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+        })
+        response.end(refusal_text)
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as { port: number }).port
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    const saved = process.env.BOARD_DATA_DIR
+    process.env.BOARD_DATA_DIR = data
+    const said: string[] = []
+    const write = process.stderr.write
+    process.stderr.write = ((chunk: unknown) => (said.push(String(chunk)), true)) as typeof write
+    try {
+      let thrown: unknown = null
+      let code: number | null = null
+      try {
+        code = await run.main()
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeNull()
+      expect(code).toBe(1)
+      expect(said.join('')).toMatch(/storage|devices\.registry/i)
+    } finally {
+      process.stderr.write = write
+      if (saved === undefined) delete process.env.BOARD_DATA_DIR
+      else process.env.BOARD_DATA_DIR = saved
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
