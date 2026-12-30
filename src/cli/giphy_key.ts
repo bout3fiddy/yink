@@ -3,7 +3,7 @@ import path from 'node:path'
 import { toml_parse } from '../runtime/runtime'
 import { assert } from '../shared/assert'
 import { text_write } from './board_context'
-import { folder_held } from './context_files'
+import { folder_held, temps_swept } from './context_files'
 import { key_plain, voice_config_path } from './install_voice'
 
 const folder_flags =
@@ -92,10 +92,12 @@ export function giphy_key(): string | null {
   const folder = path.dirname(giphy_config_path())
   const held = folder_open_plain(folder, false)
   if (held === null) return null
+  const base = folder_held(held, folder)
+  temps_swept(base, (name) => name === 'giphy.toml')
   let descriptor: number | null = null
 
   try {
-    descriptor = fs.openSync(path.join(folder_held(held, folder), 'giphy.toml'), file_flags)
+    descriptor = fs.openSync(path.join(base, 'giphy.toml'), file_flags)
     const stat = fs.fstatSync(descriptor)
 
     if (

@@ -101,3 +101,29 @@ test('a Giphy key in a folder whose parent others can write is refused', () => {
     fs.chmodSync(root, 0o700)
   })
 })
+
+function dead_pid(): number {
+  for (let pid = 4_000_000; pid < 4_100_000; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return pid
+    }
+  }
+  throw new Error('no dead pid found')
+}
+
+test('the Giphy key sweeps a dead writer working copy', () => {
+  with_config(() => {
+    const folder = path.join(process.env.XDG_CONFIG_HOME!, 'tldraw-sync')
+    fs.mkdirSync(folder, { mode: 0o700 })
+    fs.writeFileSync(path.join(folder, 'giphy.toml'), 'key = "abcdefghijklmnopqrstuvwx"\n', {
+      mode: 0o600,
+    })
+    const orphaned = path.join(folder, `giphy.toml.${dead_pid()}.tmp`)
+    fs.writeFileSync(orphaned, 'key = "zyxwvutsrqponmlkjihgfedc"\n', { mode: 0o600 })
+
+    expect(giphy_key()).toBe('abcdefghijklmnopqrstuvwx')
+    expect(fs.existsSync(orphaned)).toBe(false)
+  })
+})
