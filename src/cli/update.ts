@@ -434,18 +434,66 @@ function plain_dir_stat(folder: string, name: string): boolean {
 }
 
 const command_bytes_max = 32 * 1024 * 1024
+const command_files_max = 1024
+const command_code = /\.(?:js|mjs|cjs)$/iu
 const command_ref =
   /["'`](\.\.?\/[^"'`\r\n]*?\.(?:mjs|js|cjs|node))(?:[?#][^"'`\r\n]*)?["'`]/gi
+const command_load =
+  /(?:require|import)\s*\(\s*["'`](\.\.?\/[^"'`\r\n]*)["'`]/gi
+
+function command_module_whole(lib: string, file: string): boolean {
+  const text = file_text_read(file, command_bytes_max)
+  if (text === null) return false
+  const folder = path.dirname(file)
+  for (const pattern of [command_ref, command_load]) {
+    for (const match of text.matchAll(pattern)) {
+      const ref = match[1]!.split(/[?#]/u, 1)[0]!
+      const target = path.resolve(folder, ref)
+      if (!target.startsWith(lib + path.sep) || !plain_file_stat(target)) return false
+    }
+  }
+  return true
+}
 
 function command_whole(folder: string, command: string): boolean {
   const lib = path.resolve(folder, 'lib')
-  const file = path.join(lib, command)
-  if (!plain_file_stat(file)) return false
-  const text = file_text_read(file, command_bytes_max)
-  if (text === null) return false
-  for (const match of text.matchAll(command_ref)) {
-    const target = path.resolve(lib, match[1]!)
-    if (!target.startsWith(lib + path.sep) || !plain_file_stat(target)) return false
+  if (!plain_file_stat(path.join(lib, command))) return false
+  for (const name of fs.readdirSync(folder)) {
+    if (name === 'node_modules') return false
+    const stat = fs.lstatSync(path.join(folder, name), { throwIfNoEntry: false })
+    if (stat === undefined) return false
+    if (stat.isDirectory()) continue
+    if (!stat.isFile() || stat.nlink !== 1) return false
+  }
+  const pending = [lib]
+  let entries = 0
+  while (pending.length > 0) {
+    const current = pending.pop()!
+    for (const name of fs.readdirSync(current)) {
+      entries += 1
+      if (entries > command_files_max) return false
+      if (name === 'node_modules') return false
+      const file = path.join(current, name)
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+      if (stat === undefined) return false
+      if (stat.isDirectory()) {
+        pending.push(file)
+        continue
+      }
+      if (!stat.isFile()) {
+        if (
+          current === lib &&
+          name === 'tldraw-sync.mjs' &&
+          stat.isSymbolicLink() &&
+          fs.readlinkSync(file) === 'yink.mjs'
+        ) {
+          continue
+        }
+        return false
+      }
+      if (stat.nlink !== 1) return false
+      if (command_code.test(name) && !command_module_whole(lib, file)) return false
+    }
   }
   return true
 }

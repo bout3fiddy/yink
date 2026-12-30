@@ -538,48 +538,70 @@ $page_js"
 const command_check = String.raw`
   [ -d "$1/lib" ] && [ ! -L "$1/lib" ] || fail "Missing part of its command."
   command_lib=$(cd "$1/lib" && pwd -P) || fail "Missing part of its command."
+  command_root=$(cd "$1" && pwd -P) || fail "Missing part of its command."
   command_alias="$command_lib/tldraw-sync.mjs"
-  command_bad=$(find "$command_lib" ! -type d ! -type f -print 2>/dev/null) ||
+  command_bad=$(find "$command_root" -name node_modules -print 2>/dev/null) ||
     fail "Missing part of its command."
-  if [ -n "$command_bad" ]; then
-    [ "$command_bad" = "$command_alias" ] && [ -L "$command_alias" ] ||
-      fail "Missing part of its command."
-  fi
+  [ -z "$command_bad" ] || fail "Missing part of its command."
+  command_bad=$(find "$command_root" ! -type d ! -type f \
+    ! -path "$command_alias" -print 2>/dev/null) ||
+    fail "Missing part of its command."
+  [ -z "$command_bad" ] || fail "Missing part of its command."
   if [ -L "$command_alias" ]; then
     [ "$(readlink "$command_alias")" = "yink.mjs" ] ||
       fail "Missing part of its command."
   fi
-  command_bad=$(find "$command_lib" -type f -links +1 -print 2>/dev/null) ||
+  command_bad=$(find "$command_root" -type f -links +1 -print 2>/dev/null) ||
     fail "Missing part of its command."
   [ -z "$command_bad" ] || fail "Missing part of its command."
   command_file="$command_lib/$pkg_name.mjs"
   [ -f "$command_file" ] && [ ! -L "$command_file" ] && [ -s "$command_file" ] ||
     fail "Missing part of its command."
-  command_refs=$(grep -oiE '\.\.?/[A-Za-z0-9._~@+/-]+\.(mjs|js|cjs|node)' \
-    "$command_file" 2>/dev/null || true)
   command_entry="$command_lib/yink.mjs"
   if [ "$command_entry" != "$command_file" ] && [ -f "$command_entry" ]; then
     [ ! -L "$command_entry" ] && [ -s "$command_entry" ] ||
       fail "Missing part of its command."
-    command_refs="$command_refs
-$(grep -oiE '\.\.?/[A-Za-z0-9._~@+/-]+\.(mjs|js|cjs|node)' \
-  "$command_entry" 2>/dev/null || true)"
   fi
-  for command_ref in $command_refs; do
-    command_bare=$(printf '%s' "$command_ref" | sed 's|^\./||')
-    command_target="$1/lib/$command_bare"
-    command_dir=$(dirname "$command_target")
-    command_base=$(basename "$command_target")
-    command_real=$(cd "$command_dir" 2>/dev/null && pwd -P) ||
-      fail "Missing part of its command."
-    case $command_real in
-      "$command_lib" | "$command_lib"/*) ;;
-      *) fail "Missing part of its command." ;;
-    esac
-    [ -f "$command_real/$command_base" ] && [ ! -L "$command_real/$command_base" ] &&
-      [ -s "$command_real/$command_base" ] ||
-      fail "Missing part of its command."
-  done`
+  command_big=$(find "$command_lib" -type f -size +32768k \
+    \( -iname '*.js' -o -iname '*.mjs' -o -iname '*.cjs' \) -print 2>/dev/null) ||
+    fail "Missing part of its command."
+  [ -z "$command_big" ] || fail "Missing part of its command."
+  find "$command_lib" -type f \
+    \( -iname '*.js' -o -iname '*.mjs' -o -iname '*.cjs' \) -print \
+    >"$tmp/command-modules" 2>/dev/null ||
+    fail "Missing part of its command."
+  command_modules=0
+  while IFS= read -r command_source; do
+    [ -n "$command_source" ] || continue
+    command_modules=$((command_modules + 1))
+    [ "$command_modules" -le 1024 ] || fail "Missing part of its command."
+    command_grep=0
+    command_found=$(grep -aoiE '\.\.?/[A-Za-z0-9._~@+/-]+\.(mjs|js|cjs|node)' \
+      "$command_source" 2>/dev/null) || command_grep=$?
+    [ "$command_grep" -le 1 ] || fail "Missing part of its command."
+    command_grep=0
+    command_loads=$(grep -aoiE "(require|import)[[:space:]]*\([[:space:]]*[\"']\.\.?/[^\"']*" \
+      "$command_source" 2>/dev/null) || command_grep=$?
+    [ "$command_grep" -le 1 ] || fail "Missing part of its command."
+    if [ -n "$command_loads" ]; then
+      command_found="$command_found
+$(printf '%s\n' "$command_loads" | sed -E -e "s/^[^\"']*[\"']//" -e "s/[?#].*//")"
+    fi
+    for command_ref in $command_found; do
+      command_target="$(dirname "$command_source")/$command_ref"
+      command_dir=$(dirname "$command_target")
+      command_base=$(basename "$command_target")
+      command_real=$(cd "$command_dir" 2>/dev/null && pwd -P) ||
+        fail "Missing part of its command."
+      case $command_real in
+        "$command_lib" | "$command_lib"/*) ;;
+        *) fail "Missing part of its command." ;;
+      esac
+      [ -f "$command_real/$command_base" ] && [ ! -L "$command_real/$command_base" ] &&
+        [ -s "$command_real/$command_base" ] ||
+        fail "Missing part of its command."
+    done
+  done <"$tmp/command-modules"`
 
 const tools_check = String.raw`
   if [ -e "$1/tools" ] || [ -L "$1/tools" ]; then
@@ -735,6 +757,7 @@ function installer_staging_patch(script: string): string {
 }
 
 const command_entry_check = 'command_entry="$command_lib/yink.mjs"'
+const command_scan_check = '"$tmp/command-modules"'
 
 function installer_checks_missing(script: string): boolean {
   if (!script.includes('package_check() {')) return false
@@ -743,6 +766,7 @@ function installer_checks_missing(script: string): boolean {
     !script.includes('Missing part of its command.') ||
     !script.includes('The download is missing its speech script.') ||
     !script.includes(command_entry_check) ||
+    !script.includes(command_scan_check) ||
     !script.includes(manifest_check_marker)
   )
 }
@@ -751,10 +775,7 @@ function installer_checks_patch(durable: string): string {
   const anchor = '    fail "The download is missing its page."'
   let added = ''
   if (!durable.includes('Missing part of its page.')) added += `\n${page_check}`
-  if (
-    !durable.includes('Missing part of its command.') ||
-    !durable.includes(command_entry_check)
-  ) {
+  if (!durable.includes(command_scan_check)) {
     added += `\n${command_check}`
   }
   if (!durable.includes('The download is missing its speech script.')) {

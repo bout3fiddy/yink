@@ -764,3 +764,83 @@ test('the installer refuses a package whose page file has a second name outside 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a nested library import that reaches outside lib', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-nested-lib-')))
+  const outside = path.join(root, 'outside.mjs')
+  fs.writeFileSync(outside, 'export {}\n')
+  const check = (name: string, worker: string, root_file: string | null, link: boolean) => {
+    const pkg = path.join(root, name)
+    const tmp = path.join(root, `${name}-tmp`)
+    fs.mkdirSync(path.join(pkg, 'lib', 'nested'), { recursive: true })
+    fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+    fs.mkdirSync(tmp, { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"yink","version":"9.9.9"}\n')
+    fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), "import './nested/worker.mjs'\n")
+    fs.writeFileSync(path.join(pkg, 'lib', 'nested', 'worker.mjs'), worker)
+    fs.writeFileSync(path.join(pkg, 'lib', 'nested', 'helper.mjs'), 'export {}\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+    if (root_file !== null) {
+      if (link) fs.symlinkSync(outside, path.join(pkg, root_file))
+      else fs.writeFileSync(path.join(pkg, root_file), 'export {}\n')
+    }
+    const commands = ['tty=no', `tmp=${JSON.stringify(tmp)}`, `pkg=${JSON.stringify(pkg)}`,
+      'data=', 'package_check "$pkg"'].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(check('inside', "import './helper.mjs'\n", null, false)).toBe(0)
+    expect(check('nested-outside', "import '../../outside.js'\n", 'outside.js', false)).toBe(1)
+    expect(check('linked-outside', "import '../../outside.mjs'\n", 'outside.mjs', true)).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the installer refuses a nested library require that reaches outside lib', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const fresh = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const old_style = fresh.replace(/  command_big=.*  done <"\$tmp\/command-modules"/s, '')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-nested-require-')))
+  const pkg = path.join(root, 'pkg')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-nested-require-tmp-'))
+  fs.mkdirSync(path.join(pkg, 'lib', 'nested'), { recursive: true })
+  fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"yink","version":"9.9.9"}\n')
+  fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), "import './nested/worker.cjs'\n")
+  fs.writeFileSync(path.join(pkg, 'lib', 'nested', 'worker.cjs'), "require('../../../evil')\n")
+  fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+  fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+  const run = (script: string) => {
+    const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+    const commands = ['tty=no', `tmp=${JSON.stringify(tmp)}`, `pkg=${JSON.stringify(pkg)}`,
+      'data=', 'package_check "$pkg"'].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(run(old_style)).toBe(0)
+    expect(run(fresh)).toBe(1)
+    expect(run(install_script_durable(old_style))).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
