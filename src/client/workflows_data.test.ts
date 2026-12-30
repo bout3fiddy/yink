@@ -119,3 +119,74 @@ test('a damaged workflows file says what is wrong instead of only offline', asyn
     }
   }
 })
+
+test('a play whose reply is lost keeps its key for the next press', async () => {
+  const id = '000000000000000b'
+  const other = '000000000000000d'
+  const posts: Record<string, unknown>[] = []
+  const lost = () => {
+    throw new TypeError('lost reply')
+  }
+  const lost_body = () =>
+    new Response(
+      new ReadableStream({ start: (controller) => controller.error(new TypeError('lost')) }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  const run = {
+    id: '000000000000000c', workflow: id, board: 'default', phase: 'started',
+    request_id: '00000000-0000-7000-8000-000000000001',
+    by: { kind: 'person' }, started_at_ms: 1, outcome: null,
+  }
+  const state_with = (key: string) => ({
+    state: { version: 1, cursor: 0, workflows: [], runs: [{ ...run, cause: `play:${key}` }] },
+  })
+  let played_key = ''
+  const replies: (() => Response)[] = [
+    lost,
+    () => Response.json({}),
+    lost_body,
+    () => Response.json({}),
+    () => Response.json({ code: 'invalid_key', message: 'Bad key.' }, { status: 400 }),
+    () => Response.json({}),
+    lost,
+    () => Response.json(state_with(played_key)),
+    () => Response.json({}),
+  ]
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return new Response(null, { status: 503 })
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>
+    posts.push(body)
+    if (body.action === 'play' && body.id === id) played_key = String(body.key)
+    return replies.shift()!()
+  }) as typeof fetch
+  try {
+    const first = await workflow_play(id)
+    const replayed = await workflow_play(id)
+    expect(first.ok).toBe(false)
+    expect(replayed.ok).toBe(true)
+    expect(posts).toHaveLength(2)
+    expect(posts[1]?.key === posts[0]?.key).toBe(true)
+    await workflow_play(id)
+    const after_body_lost = await workflow_play(id)
+    expect(after_body_lost.ok).toBe(true)
+    expect(posts).toHaveLength(4)
+    expect(posts[3]?.key === posts[2]?.key).toBe(true)
+    const refused = await workflow_play(id)
+    const fresh = await workflow_play(id)
+    expect(refused.ok).toBe(false)
+    expect(fresh.ok).toBe(true)
+    expect(posts).toHaveLength(6)
+    expect(posts[5]?.key !== posts[4]?.key).toBe(true)
+    const settled_lost = await workflow_play(id)
+    expect(settled_lost.ok).toBe(false)
+    const other_play = await workflow_play(other)
+    expect(other_play.ok).toBe(true)
+    const after_settle = await workflow_play(id)
+    expect(after_settle.ok).toBe(true)
+    expect(posts).toHaveLength(9)
+    expect(posts[8]?.key !== posts[6]?.key).toBe(true)
+  } finally {
+    globalThis.fetch = fetch_before
+  }
+})

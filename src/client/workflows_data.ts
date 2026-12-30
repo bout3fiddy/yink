@@ -45,8 +45,19 @@ const listeners = new Set<() => void>()
 let timer: number | null = null
 let reading: AbortController | null = null
 
+const pending_plays = new Map<string, string>()
+
+function settle_plays(state: WorkflowState): void {
+  if (pending_plays.size === 0) return
+  for (const run of state.runs) {
+    if (!run.cause.startsWith('play:')) continue
+    if (pending_plays.get(run.workflow) === run.cause.slice(5)) pending_plays.delete(run.workflow)
+  }
+}
+
 function publish(next: Feed): void {
   feed = next
+  if (next.state !== null) settle_plays(next.state)
   if (next.phase === 'current') kept_write('workflows', JSON.stringify(next.state))
   if (next.phase === 'closed') kept_write('workflows', '')
   for (const listener of listeners) listener()
@@ -170,7 +181,10 @@ export type WorkflowWrite =
   | { readonly ok: true; readonly run?: Run }
   | { readonly ok: false; readonly code: string | null; readonly message: string }
 
-async function workflow_post(payload: Record<string, unknown>): Promise<WorkflowWrite> {
+async function workflow_post(
+  payload: Record<string, unknown>,
+  on_reply?: (status: number, parsed: boolean) => void,
+): Promise<WorkflowWrite> {
   try {
     const response = await page_write(path_workflows, {
       method: 'POST',
@@ -185,6 +199,7 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
       code?: string
       message?: string
     } | null
+    on_reply?.(response.status, body !== null)
 
     if (!response.ok) {
       const message = body?.message ?? 'Could not save that change.'
@@ -221,8 +236,15 @@ function play_key(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-export const workflow_play = (id: string) =>
-  workflow_post({ action: 'play', id, key: play_key() })
+export const workflow_play = async (id: string): Promise<WorkflowWrite> => {
+  const key = pending_plays.get(id) ?? play_key()
+  pending_plays.set(id, key)
+  const settle = (status: number, parsed: boolean) => {
+    const decided = (status >= 400 && status < 500) || (status < 400 && parsed)
+    if (decided && pending_plays.get(id) === key) pending_plays.delete(id)
+  }
+  return workflow_post({ action: 'play', id, key }, settle)
+}
 
 export const workflow_stop = async (run: string) => {
   const stopped = await workflow_post({ action: 'stop', run })
