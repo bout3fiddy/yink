@@ -205,7 +205,7 @@ function ButtonDrawn({ label, icon, quiet, press }: ButtonLook & { press: () => 
       onKeyDown={keys_kept}
     >
       {icon && visual_icon(icon)}
-      {label}
+      <span className="visual-worded">{label}</span>
     </Button>
   )
 }
@@ -303,7 +303,7 @@ export function SendPart({ ask, says, label, head, optional, labels }: SendProps
         ) : (
           <Button kind="action" disabled={!ready} onClick={press}>
             {icon_send}
-            {label}
+            <span className="visual-worded">{label}</span>
           </Button>
         )}
       </div>

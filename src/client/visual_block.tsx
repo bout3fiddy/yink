@@ -67,7 +67,7 @@ function Choice(props: PartProps<'Choice'> & { path: string | undefined }) {
           aria-checked={option === value}
           onClick={() => change(option)}
         >
-          {option}
+          <span className="visual-worded">{option}</span>
         </Button>
       ))}
     </div>
