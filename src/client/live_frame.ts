@@ -49,6 +49,21 @@ function run_key() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+function early_message(
+  data: unknown,
+  key: string,
+  ready: boolean,
+  captured: boolean,
+  take: () => boolean,
+): 'drop' | 'excess' | null {
+  const raw = data as { kind?: unknown; key?: unknown } | null
+  if (raw?.key !== key) return null
+  if (raw.kind === 'ready') return ready ? 'drop' : null
+  if (raw.kind !== 'still') return null
+  if (!ready || captured) return 'drop'
+  return take() ? null : 'excess'
+}
+
 export function live_frame(
   frame: HTMLIFrameElement,
   source: string,
@@ -61,7 +76,6 @@ export function live_frame(
   let ready = false
   let captured = false
   const take = live_event_budget()
-
   function stop() {
     if (sessions.get(frame) !== stop) return
     sessions.delete(frame)
@@ -80,16 +94,17 @@ export function live_frame(
     if (event.origin !== 'null' || sessions.get(frame) !== stop || !event.source) return
     const outer = frame.contentWindow
     if (!outer || (event.source !== outer[0] && event.source !== outer)) return
+    const early = early_message(event.data, key, ready, captured, take)
+    if (early === 'drop') return
+    if (early === 'excess') return fail('Too many component events.')
     const msg = live_message(event.data, key)
     if (!msg) return
     if (msg.kind === 'error') return fail(msg.message)
     if (event.source === outer) return
     if (msg.kind === 'ready') {
-      if (ready) return
       clearTimeout(timer)
       ready = true
     } else if (msg.kind === 'still') {
-      if (!ready || captured) return
       captured = true
     } else {
       if (!ready) return

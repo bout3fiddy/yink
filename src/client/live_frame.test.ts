@@ -192,3 +192,68 @@ test('huge error text from a frame is clipped without reading it whole', () => {
     kind: 'error', message: 'The component failed.',
   })
 })
+
+test('an unplain error tail stops after a bounded scan', () => {
+  const original = String.prototype[Symbol.iterator]
+  let steps = 0
+  Object.defineProperty(String.prototype, Symbol.iterator, {
+    configurable: true,
+    writable: true,
+    value: function* (this: string) {
+      for (const character of original.call(this)) {
+        steps += 1
+        yield character
+      }
+    },
+  })
+  let out: LiveMessage | null = null
+  try {
+    out = live_message(
+      { kind: 'error', key: 'k', message: 'a'.repeat(300) + '\u0000'.repeat(500_000) },
+      'k',
+    )
+  } finally {
+    Object.defineProperty(String.prototype, Symbol.iterator, {
+      configurable: true,
+      writable: true,
+      value: original,
+    })
+  }
+  expect(steps).toBeLessThan(100_000)
+  expect(out).toEqual({ kind: 'error', message: 'a'.repeat(299) + '…' })
+})
+
+test('duplicate stills are dropped before decoding their header', () => {
+  const png = btoa(String.fromCharCode(...png_blank()))
+  with_frame(({ play, jobs, send }) => {
+    const stop = play()
+    try {
+      const job = jobs[0]!
+      job.answer()
+      send(job.key, { kind: 'ready' })
+      send(job.key, { kind: 'still', png })
+      const original = String.prototype.startsWith
+      let headers = 0
+      Object.defineProperty(String.prototype, 'startsWith', {
+        configurable: true,
+        writable: true,
+        value: function (this: string, search: string, ...rest: unknown[]) {
+          if (search === 'iVBORw0KGgo') headers += 1
+          return original.call(this, search, ...rest as [number?])
+        },
+      })
+      try {
+        for (let n = 0; n < 1000; n += 1) send(job.key, { kind: 'still', png })
+      } finally {
+        Object.defineProperty(String.prototype, 'startsWith', {
+          configurable: true,
+          writable: true,
+          value: original,
+        })
+      }
+      expect(headers).toBeLessThan(100)
+    } finally {
+      stop()
+    }
+  })
+})

@@ -550,12 +550,11 @@ export function script_request_read(value: unknown): ScriptRequest | null {
   }
 
   if (kind === 'failed') {
-    try {
-      const said = String(message).slice(0, 200).split(unplain).join('')
-      return { kind, message: said }
-    } catch {
-      return null
-    }
+    const bounded = typeof message === 'string' || typeof message === 'number' ||
+      typeof message === 'boolean' || message === null || message === undefined
+    if (!bounded) return null
+    const said = String(message).slice(0, 200).split(unplain).join('')
+    return { kind, message: said }
   }
 
   if (kind === 'hush' || kind === 'end') return { kind }

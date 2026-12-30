@@ -30,9 +30,18 @@ export type LiveMessage =
   | { kind: 'error'; message: string }
   | { kind: 'event'; name: string; value: boolean | number | string | null }
 
+const error_code_points_scanned_max = live_error_code_points_max * 2
+
 function error_text(message: string): string {
   const kept: string[] = []
+  let scanned = 0
   for (const character of message) {
+    scanned += 1
+    if (scanned > error_code_points_scanned_max) {
+      if (kept.length === 0) return ''
+      kept.pop()
+      return kept.join('') + '…'
+    }
     if (unplain_pattern.test(character)) continue
     if (kept.length === live_error_code_points_max) {
       kept.pop()

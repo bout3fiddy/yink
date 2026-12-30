@@ -635,3 +635,29 @@ test('boxed String and Number props are measured as their JSON text, not as tabl
     }),
   ).toBeNull()
 })
+
+test('a failed request refuses large values without expanding them', () => {
+  const message = new Array(100_000)
+  const original = Array.prototype.join
+  let joins = 0
+  Object.defineProperty(Array.prototype, 'join', {
+    configurable: true,
+    writable: true,
+    value: function (this: unknown[], ...args: unknown[]) {
+      if (this === message) joins += 1
+      return original.apply(this, args as [string?])
+    },
+  })
+  let read: unknown
+  try {
+    read = script_request_read({ kind: 'failed', message })
+  } finally {
+    Object.defineProperty(Array.prototype, 'join', {
+      configurable: true,
+      writable: true,
+      value: original,
+    })
+  }
+  expect(joins).toBe(0)
+  expect(read).toBeNull()
+})
