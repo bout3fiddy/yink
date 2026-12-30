@@ -190,3 +190,72 @@ test('switching voice.toml to here keeps the next recording from the old service
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a repointed voice.toml link keeps the next recording off the old service', async () => {
+  const { hearer_each } = await import('./listen_ear')
+  const repo = path.resolve(import.meta.dir, '../..')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-link-')))
+  const site = path.join(dir, 'site')
+  const home = path.join(dir, 'ear')
+  const config_dir = path.join(dir, 'config')
+  const folder = path.join(config_dir, 'tldraw-sync')
+  const config = path.join(folder, 'voice.toml')
+  const audio = path.join(dir, 'said.webm')
+  const script = path.join(dir, 'transcriber.sh')
+  fs.mkdirSync(path.join(site, 'ctranslate2'), { recursive: true })
+  fs.mkdirSync(path.join(site, 'faster_whisper'), { recursive: true })
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(site, 'numpy.py'), '')
+  fs.writeFileSync(path.join(site, 'ctranslate2', '__init__.py'),
+    'def get_cuda_device_count():\n    return 0\n')
+  fs.writeFileSync(path.join(site, 'faster_whisper', '__init__.py'),
+    'class WhisperModel:\n    def __init__(self, *a, **k):\n        pass\n' +
+      '    def transcribe(self, sound, **kw):\n        return [], None\n')
+  fs.writeFileSync(path.join(site, 'faster_whisper', 'audio.py'),
+    'def decode_audio(*a, **k):\n    return []\n')
+  fs.writeFileSync(script, ['#!/bin/sh', `export XDG_CONFIG_HOME='${config_dir}'`,
+    `export YINK_EAR_HOME='${home}'`, 'export YINK_VOICE_CLEANUP=0',
+    `export PYTHONPATH='${site}'`,
+    `exec python3 '${path.join(repo, 'tools', 'hear.py')}' "$@"`].join('\n') + '\n',
+    { mode: 0o755 })
+  let uploads = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => (uploads++, new Response('remote words\n')),
+  })
+  const when = new Date(1_600_000_000_000)
+  const groq = `hear = "groq"\nkey = "${key}"\nurl = "http://127.0.0.1:${server.port}/upload"\n`
+  fs.writeFileSync(path.join(folder, 'voice-groq.toml'), groq, { mode: 0o600 })
+  fs.writeFileSync(path.join(folder, 'voice-here.toml'), 'hear = "here"\n', { mode: 0o600 })
+  fs.utimesSync(path.join(folder, 'voice-groq.toml'), when, when)
+  fs.utimesSync(path.join(folder, 'voice-here.toml'), when, when)
+  fs.symlinkSync('voice-groq.toml', config)
+  fs.writeFileSync(audio, 'audio bytes', { mode: 0o600 })
+  const before_config = process.env.XDG_CONFIG_HOME
+  const before_ear = process.env.YINK_EAR_HOME
+  process.env.XDG_CONFIG_HOME = config_dir
+  process.env.YINK_EAR_HOME = home
+  try {
+    const hear = hearer_each(script, new AbortController().signal)
+    await hear(audio)
+    fs.rmSync(config)
+    fs.symlinkSync('voice-here.toml', config)
+    await hear(audio)
+    expect(uploads).toBe(1)
+  } finally {
+    for (const entry of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue
+      try {
+        const environ = fs.readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0')
+        if (environ.includes(`YINK_EAR_HOME=${home}`)) process.kill(Number(entry), 'SIGKILL')
+      } catch {}
+    }
+    server.stop(true)
+    if (before_config === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = before_config
+    if (before_ear === undefined) delete process.env.YINK_EAR_HOME
+    else process.env.YINK_EAR_HOME = before_ear
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}, 30_000)

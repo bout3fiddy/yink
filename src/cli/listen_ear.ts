@@ -16,6 +16,7 @@ import {
   type Binding,
 } from '../shared/whiteboard'
 import { api_request } from './board_client'
+import { ear_refresh } from './install_voice'
 import { voice_fetch } from './whiteboard_voice'
 import { voice_early_pattern } from '../shared/chat_voice'
 import { binding_headers } from './whiteboard_scope'
@@ -271,7 +272,11 @@ export function hearer_staying(
 
   return (file) => {
     assert(path.isAbsolute(file) && !file.includes('\n'), 'the recording is named on one line')
-    const heard = turn.then(() => (grant.live ? hear(file) : null))
+    const heard = turn.then(() => {
+      if (!grant.live) return null
+      ear_refresh()
+      return hear(file)
+    })
     turn = heard
     return heard
   }
@@ -284,6 +289,7 @@ function transcribed(program: string, file: string, owner: EarOwner): Promise<st
     close()
     return Promise.resolve(null)
   }
+  ear_refresh()
 
   return new Promise((resolve) => {
     let worker_ref: Worker | null = null

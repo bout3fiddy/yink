@@ -133,3 +133,70 @@ export function voice_write(file: string, voice: Voice): void {
   if (fs.existsSync(file)) throw new Error(`${name} is already written`)
   if (!config_file_write(file, voice_text(voice))) throw new Error(`${name} was not kept`)
 }
+
+
+function ear_cache_folder(): string {
+  const folder = process.env.YINK_EAR_HOME ?? path.join(os.homedir(), '.cache', 'tldraw-sync')
+  assert(path.isAbsolute(folder), 'the ear folder is in a definite place')
+  return folder
+}
+
+function voice_choice_key(file: string): string | null {
+  try {
+    const resolved = fs.realpathSync(file)
+    const info = fs.statSync(resolved, { bigint: true })
+    return [resolved, String(info.dev), String(info.ino), String(info.size),
+      String(info.mtimeNs), String(info.ctimeNs)].join('\0')
+  } catch {
+    return null
+  }
+}
+
+function choice_seen_read(): string | null | undefined {
+  try {
+    const held = JSON.parse(fs.readFileSync(path.join(ear_cache_folder(), 'voice.seen'), 'utf8'))
+    return typeof held === 'string' || held === null ? held : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function choice_seen_write(value: string | null): void {
+  try {
+    fs.mkdirSync(ear_cache_folder(), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(ear_cache_folder(), 'voice.seen'), JSON.stringify(value), {
+      mode: 0o600,
+    })
+  } catch {}
+}
+
+function choice_heat(file: string): void {
+  try {
+    const target = fs.realpathSync(file)
+    const info = fs.statSync(target)
+    const at = new Date(Math.max(Date.now(), info.mtimeMs + 1000))
+    fs.utimesSync(target, at, at)
+  } catch {}
+}
+
+export function ear_refresh(): void {
+  const file = voice_config_path()
+  const socket = fs.statSync(path.join(ear_cache_folder(), 'ear.sock'), {
+    bigint: true,
+    throwIfNoEntry: false,
+  })
+  const current = voice_choice_key(file)
+  const held = choice_seen_read()
+
+  if (socket === undefined) {
+    if (current !== null && held !== current) choice_seen_write(current)
+    return
+  }
+  if (held === current) return
+  if (current === null) {
+    choice_seen_write(null)
+    return
+  }
+  choice_heat(file)
+  choice_seen_write(voice_choice_key(file))
+}
