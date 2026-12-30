@@ -650,3 +650,63 @@ test('guest shapes refuse view metadata while owner shapes keep it', async () =>
     record: owner_marked,
   })
 })
+
+test('record_authorize refuses guest binding cycles while allowing deletes', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const arrow_a = { ...geo_record('shape:arrow_a', 'A', { guest: guest_sam }), type: 'arrow' }
+  const arrow_b = { ...geo_record('shape:arrow_b', 'B', { guest: guest_sam }), type: 'arrow' }
+  const by_id = new Map<string, CanvasRecord>(seed.records.map((rec) => [rec.id, rec]))
+  by_id.set(arrow_a.id, arrow_a)
+  by_id.set(arrow_b.id, arrow_b)
+  const base = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id: string) => by_id.get(id),
+    guest_shapes_count: () => 2,
+    canvas_records_count: () => seed.records.length,
+  }
+  const self_bound = binding_record('binding:self_cycle', arrow_a.id, arrow_a.id)
+  expect(record_authorize({ guest: guest_sam, prev: null, next: self_bound }, base)).toEqual({
+    kind: 'refused',
+  })
+  const a_to_b = binding_record('binding:a_to_b', arrow_a.id, arrow_b.id)
+  const b_to_a = binding_record('binding:b_to_a', arrow_b.id, arrow_a.id)
+  const cycle = {
+    ...base,
+    bindings_from: (id: string) => (id === arrow_b.id ? [b_to_a] : []),
+  }
+  expect(record_authorize({ guest: guest_sam, prev: null, next: a_to_b }, cycle)).toEqual({
+    kind: 'refused',
+  })
+  const graph_cycle = {
+    ...base,
+    binding_graph: () => new Map([[arrow_b.id, [b_to_a]]]),
+  }
+  expect(record_authorize({ guest: guest_sam, prev: null, next: a_to_b }, graph_cycle)).toEqual({
+    kind: 'refused',
+  })
+  expect(record_authorize({ guest: guest_sam, prev: b_to_a, next: null }, cycle)).toEqual({
+    kind: 'kept',
+    record: b_to_a,
+  })
+  let scanned = 0
+  const full = {
+    ...base,
+    canvas_records_count: () => canvas_records_count_max,
+    bindings_from: () => {
+      scanned += 1
+      return []
+    },
+  }
+  const cap_bound = binding_record('binding:cap_cycle', arrow_a.id, arrow_b.id)
+  expect(record_authorize({ guest: guest_sam, prev: null, next: cap_bound }, full)).toEqual({
+    kind: 'refused',
+  })
+  expect(scanned).toBe(0)
+  const valid = binding_record('binding:valid', arrow_a.id, seed.shape_owner_target.id)
+  expect(record_authorize({ guest: guest_sam, prev: null, next: valid }, base)).toEqual({
+    kind: 'kept',
+    record: valid,
+  })
+})

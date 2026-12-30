@@ -152,6 +152,7 @@ export class Board {
   private readonly waiters = new Set<(result: ImageResult) => void>()
   private document_state_cached: DocumentState | null = null
   private records_cached?: { clock: number; records: DocumentRecord[] }
+  private binding_graph_in_push?: Map<string, canvas_rules.CanvasRuleRecord[]>
   private guest_count_in_push?: number
   private records_count_in_push?: number
   private pages_count_in_push?: number
@@ -203,6 +204,7 @@ export class Board {
       canvas_records_count: () => this.records_count_in_push ??= this.file.canvas_records_count(),
       pages_count: () => this.pages_count_in_push ??= this.document_records('push')
         .filter((record) => record.typeName === 'page').length,
+      binding_graph: () => this.binding_graph(),
     }
 
     const authorize = this.authorize
@@ -486,7 +488,48 @@ export class Board {
         this.guest_count_in_push--
       }
     }
+    this.binding_graph_update(args.prev, args.next)
     return decision.record
+  }
+
+  private binding_graph(): ReadonlyMap<string, readonly canvas_rules.CanvasRuleRecord[]> {
+    if (this.binding_graph_in_push === undefined) {
+      const graph = new Map<string, canvas_rules.CanvasRuleRecord[]>()
+      for (const record of this.document_records('push')) {
+        if (record.typeName !== 'binding') continue
+        this.binding_graph_add(graph, record as unknown as canvas_rules.CanvasRuleRecord)
+      }
+      this.binding_graph_in_push = graph
+    }
+    return this.binding_graph_in_push
+  }
+
+  private binding_graph_add(
+    graph: Map<string, canvas_rules.CanvasRuleRecord[]>,
+    record: canvas_rules.CanvasRuleRecord,
+  ): void {
+    if (typeof record.fromId !== 'string' || typeof record.toId !== 'string') return
+    const edges = graph.get(record.fromId)
+    if (edges === undefined) graph.set(record.fromId, [record])
+    else edges.push(record)
+  }
+
+  private binding_graph_update(prev: TLRecord | null, next: TLRecord | null): void {
+    const graph = this.binding_graph_in_push
+    if (graph === undefined) return
+    for (const record of [prev, next]) {
+      if (record?.typeName !== 'binding') continue
+      const binding = record as unknown as canvas_rules.CanvasRuleRecord
+      if (typeof binding.fromId !== 'string') continue
+      const edges = graph.get(binding.fromId)
+      if (edges === undefined) continue
+      const kept = edges.filter((edge) => edge.id !== binding.id)
+      if (kept.length === 0) graph.delete(binding.fromId)
+      else graph.set(binding.fromId, kept)
+    }
+    if (next?.typeName === 'binding') {
+      this.binding_graph_add(graph, next as unknown as canvas_rules.CanvasRuleRecord)
+    }
   }
 
   session_open(
@@ -566,12 +609,14 @@ export class Board {
     if (this.connection(session_id, socket) !== 'current') return
     this.commit_failed = false
     this.page_idle_arm(session_id)
+    this.binding_graph_in_push = undefined
     this.guest_count_in_push = undefined
     this.records_count_in_push = undefined
     this.pages_count_in_push = undefined
     try {
       this.room.handleSocketMessage(session_id, message)
     } finally {
+      this.binding_graph_in_push = undefined
       this.guest_count_in_push = undefined
       this.records_count_in_push = undefined
       this.pages_count_in_push = undefined

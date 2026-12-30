@@ -31,6 +31,7 @@ export type CanvasRuleRecord = {
   readonly props?: unknown
   readonly meta?: Record<string, unknown>
   readonly fromId?: unknown
+  readonly toId?: unknown
 }
 
 export type CanvasMedia = {
@@ -49,6 +50,8 @@ export type RecordAuthContext = CanvasMedia & {
   readonly guest_shapes_count: () => number
   readonly canvas_records_count: () => number
   readonly pages_count?: () => number
+  readonly binding_graph?: () => ReadonlyMap<string, readonly CanvasRuleRecord[]>
+  readonly bindings_from?: (shape_id: string) => readonly CanvasRuleRecord[]
 }
 
 export type RecordWrite<T extends CanvasRuleRecord = CanvasRuleRecord> = {
@@ -232,6 +235,55 @@ function holds_unplain_mark(value: unknown): boolean {
   return false
 }
 
+function guest_binding_stays(
+  record: CanvasRuleRecord,
+  prev: CanvasRuleRecord | null,
+  next: CanvasRuleRecord | null,
+  guest: GuestStamp | null,
+  context: RecordAuthContext,
+): boolean {
+  if (guest === null) return true
+  if (prev !== null) {
+    if (typeof prev.fromId !== 'string') return false
+    if (!guest_owns_shape(context.record_get(prev.fromId), guest)) return false
+  }
+  if (typeof record.fromId !== 'string') return false
+  if (!guest_owns_shape(context.record_get(record.fromId), guest)) return false
+  if (next === null) return true
+  if (prev === null && (canvas_records_full(context) || reserved(record.id))) return false
+  if (typeof record.toId !== 'string') return false
+  if (record.toId === record.fromId) return false
+  return !binding_cycle(record, context)
+}
+
+function binding_cycle(record: CanvasRuleRecord, context: RecordAuthContext): boolean {
+  assert(record.typeName === 'binding', 'only a binding joins shapes')
+  const from = record.fromId
+  const to = record.toId
+  if (typeof from !== 'string' || typeof to !== 'string' || from === to) return true
+  const graph = context.binding_graph?.()
+  const bindings_from = context.bindings_from
+  if (graph === undefined && bindings_from === undefined) return false
+  const seen = new Set<string>()
+  const pending = [to]
+  let steps = 0
+
+  while (pending.length > 0) {
+    const id = pending.pop()!
+    if (id === from) return true
+    if (seen.has(id)) continue
+    seen.add(id)
+    steps += 1
+    if (steps > canvas_records_count_max) return true
+    const edges = graph === undefined ? bindings_from?.(id) : graph.get(id)
+    for (const edge of edges ?? []) {
+      if (edge.id === record.id) continue
+      if (typeof edge.toId === 'string') pending.push(edge.toId)
+    }
+  }
+  return false
+}
+
 function reserved(id: unknown): boolean {
   assert(typeof id === 'string' || id === undefined || id === null, 'a record id is a string')
   assert(scene_placeholder_pattern instanceof RegExp, 'placeholder ids have a pattern')
@@ -310,15 +362,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
       }
       return { kind: 'kept', record }
     case 'binding':
-      if (guest !== null) {
-        if (prev !== null) {
-          if (typeof prev.fromId !== 'string') return refused
-          if (!guest_owns_shape(context.record_get(prev.fromId), guest)) return refused
-        }
-        if (typeof record.fromId !== 'string') return refused
-        if (!guest_owns_shape(context.record_get(record.fromId), guest)) return refused
-        if (prev === null && (canvas_records_full(context) || reserved(record.id))) return refused
-      }
+      if (!guest_binding_stays(record, prev, next, guest, context)) return refused
       return { kind: 'kept', record }
     case 'shape':
       break
