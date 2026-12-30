@@ -112,3 +112,36 @@ test('the sleep sweep and claim keep only private single-name regular records', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a dead binding removes the drawer port working copies', async () => {
+  const path = await import('node:path')
+  const os = await import('node:os')
+  const { binding_drop } = await import('./agent_sleep')
+  const { port_file } = await import('../cli/drawer_port')
+  const dead = (() => {
+    for (let pid = 900_000; pid < 1_000_000; pid += 1) {
+      try {
+        process.kill(pid, 0)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EPERM') return pid
+      }
+    }
+    throw Error('no dead process id was found')
+  })()
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-drop-'))
+  try {
+    const session = '0123456789abcdef'
+    const binding = path.join(folder, `${session}-${crypto.randomUUID()}.binding`)
+    const drawer = port_file(binding)
+    const orphan = `${drawer}.${dead}.tmp`
+    fs.writeFileSync(binding, '{}', { mode: 0o600 })
+    fs.writeFileSync(drawer, '{"port":4567,"token":"5f6', { mode: 0o600 })
+    fs.writeFileSync(orphan, '{"port":4568,"token":"0f3', { mode: 0o600 })
+    binding_drop(binding)
+    expect(fs.existsSync(binding)).toBe(false)
+    expect(fs.existsSync(drawer)).toBe(false)
+    expect(fs.existsSync(orphan)).toBe(false)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

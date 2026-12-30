@@ -279,7 +279,8 @@ export function binding_drop(binding: string) {
     'a dropped binding is named whole',
   )
   const sleep = path.basename(sleep_file(binding))
-  temps_swept(path.dirname(binding), (base) => base === sleep)
+  const port = path.basename(port_file(binding))
+  temps_swept(path.dirname(binding), (base) => base === sleep || base === port)
   const work = work_kept_file(binding)
   for (const file of [`${work}.tmp`, work, port_file(binding), binding]) {
     try {
