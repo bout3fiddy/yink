@@ -15,6 +15,7 @@ const stray_px = 14
 
 export type Hold = {
   able: () => boolean
+  same?: () => unknown
   sure: () => void
   held: () => void
   let_go: () => void
@@ -24,7 +25,12 @@ type Pressed = { readonly pointer: number; readonly x: number; readonly y: numbe
 
 type HoldState =
   | { phase: 'idle' | 'consumed' }
-  | { phase: 'press' | 'preview'; from: Pressed; timers: ReturnType<typeof setTimeout>[] }
+  | {
+      phase: 'press' | 'preview'
+      from: Pressed
+      timers: ReturnType<typeof setTimeout>[]
+      key: unknown
+    }
 
 export class PressHold {
   private state: HoldState = { phase: 'idle' }
@@ -34,21 +40,25 @@ export class PressHold {
   down({ pointerId, clientX, clientY, button, isPrimary }: PointerDown): void {
     if ('from' in this.state) return
     this.state = { phase: 'idle' }
-    if (button !== 0 || isPrimary === false || !this.hold().able()) return
+    const hold = this.hold()
+    if (button !== 0 || isPrimary === false || !hold.able()) return
 
     const from = { pointer: pointerId, x: clientX, y: clientY }
+    const key = hold.same?.()
     const preview = () => {
       if (this.state.phase !== 'press' || this.state.from !== from) return
+      if (!this.still(key)) return this.end()
       this.state.phase = 'preview'
       this.hold().sure()
     }
     const finish = () => {
       if (this.state.phase !== 'preview' || this.state.from !== from) return
+      if (!this.still(key)) return this.end()
       this.clear('consumed')
       this.hold().held()
     }
     const timers = [setTimeout(preview, hold_sure_ms), setTimeout(finish, hold_ms)]
-    this.state = { phase: 'press', from, timers }
+    this.state = { phase: 'press', from, timers, key }
   }
 
   move({ pointerId, clientX, clientY }: PointerAt): void {
@@ -70,6 +80,16 @@ export class PressHold {
     const consumed = this.state.phase === 'consumed'
     if (consumed) this.state = { phase: 'idle' }
     return event.detail === 0 || !consumed
+  }
+
+  same(same?: () => unknown): boolean {
+    if (!('from' in this.state)) return true
+    return this.state.key === same?.()
+  }
+
+  private still(key: unknown): boolean {
+    const hold = this.hold()
+    return hold.able() && hold.same?.() === key
   }
 
   private clear(phase: 'idle' | 'consumed'): void {
@@ -98,7 +118,7 @@ export function use_press_hold(hold: Hold) {
     return () => away.abort()
   }, [press])
   useEffect(() => {
-    if (!hold.able()) press.end()
+    if (!hold.able() || !press.same(hold.same)) press.end()
   })
   const events = {
     onPointerDown: (event: PointerEvent) => press.down(event),

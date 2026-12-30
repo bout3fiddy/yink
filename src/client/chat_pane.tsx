@@ -100,6 +100,7 @@ export type ChatProps = {
 
   waiting_shown?: boolean
   listed?: boolean
+  viewing?: boolean
 
   people?: PeopleRoom
 

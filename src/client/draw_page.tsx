@@ -651,6 +651,7 @@ function DrawChat(props: DrawChatProps) {
         <ChatPane
           role="draw"
           title={title}
+          viewing={chat.viewing}
           turned_in={turned}
           drawer_keys={drawer_keys(close)}
           linked={chat.linked}

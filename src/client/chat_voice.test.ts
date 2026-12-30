@@ -912,3 +912,83 @@ test('an auto-send save stops listening when the chat list opens', async () => {
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+const hold_list_page = `
+process.on('unhandledRejection', () => {})
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+${StubNode.toString()}
+${StubDoc.toString()}
+${browser_install.toString()}
+const { doc } = browser_install()
+Object.assign(doc, { createElementNS: (_ns, tag) => doc.createElement(tag),
+  visibilityState: 'visible' })
+doc.documentElement.dataset = {}
+StubNode.prototype.setPointerCapture = () => {}
+Object.assign(navigator, { platform: '', userAgent: '' })
+const values = new Map([
+  ['yink.kept.features', JSON.stringify({ features: { hold_record: true } })],
+])
+const store = {
+  getItem: (name) => values.get(name) ?? null,
+  setItem: (name, value) => void values.set(name, value),
+  removeItem: (name) => void values.delete(name),
+  key: (index) => [...values.keys()][index] ?? null,
+  get length() { return values.size },
+}
+Object.assign(window, { localStorage: store, sessionStorage: store, navigator })
+for (const [name, value] of Object.entries({
+  HTMLElement: StubNode, getComputedStyle: () => ({ getPropertyValue: () => '0ms' }),
+  requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
+})) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
+const { use_voice, VoiceButton } = await import('./chat_voice')
+const calls = []
+const held = {
+  levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+  heard: () => true, pause() {}, resume() {}, cancel() {},
+  finish: async () => ({ session: 'abcdabcdabcdabcd', type: 'audio/webm', seconds: 1,
+    audio: btoa('\\x1a\\x45\\xdf\\xa3') }),
+}
+const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+  record: async (_full, _spent, raw) => { calls.push(raw); return held } }
+let voice = null
+function Page({ listed }) {
+  const props = {
+    composer: { at: 'a', voice: undefined, pending: null, readable: true, busy: false,
+      send() {}, voice_set() {}, without() {} },
+    composer_props: { session: 'abcdabcdabcdabcd', linked: true, online: true },
+    listed,
+  }
+  voice = use_voice(props, scope)
+  return createElement(VoiceButton, { voice })
+}
+const root = createRoot(doc.createElement('DIV'))
+await act(async () => { root.render(createElement(Page, { listed: false })) })
+await act(async () => { await Bun.sleep(0) })
+const container = root._internalRoot.containerInfo
+const find = (node) => node.nodeName === 'BUTTON' ? node
+  : node.childNodes.map(find).find((found) => found !== null) ?? null
+const button = find(container)
+const key = Object.keys(button).find((name) => name.startsWith('__reactProps$'))
+await act(async () => {
+  button[key].onPointerDown({ type: 'pointerdown', pointerId: 1, clientX: 300, clientY: 0,
+    timeStamp: 0, button: 0, isPrimary: true, pointerType: 'mouse', currentTarget: button })
+})
+await act(async () => {
+  root.render(createElement(Page, { listed: true }))
+  await Bun.sleep(0)
+})
+await act(async () => { await Bun.sleep(420) })
+const result = { calls, recording: voice.recording }
+await act(async () => { root.unmount() })
+console.log(JSON.stringify(result)); process.exit(0)
+`
+
+test('a hold pressed before the chat list opens starts no recording once it is open', () => {
+  const run = Bun.spawnSync([process.execPath, '-e', hold_list_page], {
+    cwd: import.meta.dir, stdout: 'pipe', stderr: 'pipe', timeout: 15_000,
+  })
+  expect(JSON.parse(run.stdout.toString().trim().split('\n').at(-1) ?? '')).toEqual({
+    calls: [], recording: false,
+  })
+}, 20_000)

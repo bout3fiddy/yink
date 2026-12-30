@@ -242,6 +242,7 @@ export class Flick {
 type Flicks = {
   readonly pill: RefObject<HTMLElement | null>
   readonly holdable: boolean
+  readonly listen_key?: () => unknown
   readonly sounding: boolean
   readonly locked: boolean
   readonly sounds: () => boolean
@@ -302,6 +303,7 @@ export function use_voice_flick(voice: Flicks) {
 
   const press = use_press_hold({
     able: () => latest.current.holdable,
+    same: () => latest.current.listen_key?.(),
     sure: () => flick.sure(),
     held: () => {
       latest.current.hold()

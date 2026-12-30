@@ -269,7 +269,7 @@ async function recording_kept(owner: Owner, save: () => Promise<Saved>) {
 }
 
 function use_recorder(
-  { composer, composer_props, listed, joined, threadless }: ChatProps,
+  { composer, composer_props, listed, viewing, joined, threadless }: ChatProps,
   scope: ChatScope | null,
 ) {
   const [owner] = useState<Owner>(() => atom<Capture>('chat recorder', { phase: 'idle' }))
@@ -280,11 +280,11 @@ function use_recorder(
   const { session } = composer_props
   const sole = joined?.length === 1 ? member_chat(joined[0]!) : undefined
   const trouble = use_trouble(session, composer.at, threadless === true, sole)
-  const stays = use_stays(scope, session, composer.at, listed === true)
+  const stay = use_stays(scope, session, composer.at, listed === true, viewing !== false)
+  const stays = stay.stays
   const listen = useRef<symbol | null>(null)
   const channel = () => (listen.current !== null && stays() ? listen.current : null)
   const recording = () => recording_of(owner)
-  const send_in = use_sends(composer.at, composer.send)
   const save = () => {
     dead_set(false)
     return recording_save(owner, trouble.set)
@@ -294,11 +294,12 @@ function use_recorder(
     if (recording()) void save()
     else if (owner.get().phase === 'starting') owner.set({ phase: 'idle' })
   }
-  const full = () => void save()
   const start = (spent: Start['spent'], raw = false) => {
+    if (!stays()) return
     listen.current = Symbol()
     return recording_start(owner, {
-      scope, session, chat: composer.at, spent, raw, full, trouble_set: trouble.set,
+      scope, session, chat: composer.at, spent, raw, full: () => void save(),
+      trouble_set: trouble.set,
     })
   }
   const release = () => recording_release(owner, () => void save())
@@ -311,7 +312,9 @@ function use_recorder(
   const finish = (then: (chat: string | undefined) => void) =>
     recording_finish(owner, save, composer.at, then)
 
-  use_leaving(session, composer.at, owner, leave, listed === true, scope, trouble.move)
+  use_leaving(
+    session, composer.at, owner, leave, listed === true || viewing === false, scope, trouble.move,
+  )
   use_watched(capture.phase === 'recording', scope, () => {
     dead_set(recording()?.dead() ?? false)
     waking_set(recording()?.waking() ?? false)
@@ -319,7 +322,6 @@ function use_recorder(
 
   const reload = () => {
     const again = () => window.location.reload()
-
     if (recording()?.heard()) return void save().then(again)
 
     discard()
@@ -327,12 +329,14 @@ function use_recorder(
   }
   const said = trouble.text || (dead ? silent_text : '')
   const mends = { waking: waking && capture.phase === 'recording', reload: dead ? reload : null }
-  const keep = () => recording_kept(owner, save)
-  const sounds = () => sound_taken(owner.get())
   const acts = {
-    recording, sounds, start, release, pause, resume, discard, finish, keep, send_in,
+    recording, sounds: () => sound_taken(owner.get()), start, release, pause, resume, discard,
+    finish, keep: () => recording_kept(owner, save), send_in: use_sends(composer.at, composer.send),
   }
-  return { ...mends, ...acts, capture, said, stays: channel, trouble_set: trouble.set }
+  return {
+    ...mends, ...acts, capture, said, stays: channel, listening: stays, listen_key: stay.token,
+    trouble_set: trouble.set,
+  }
 }
 
 function use_sends(chat: string | undefined, send: () => void) {
@@ -367,24 +371,39 @@ function use_stays(
   session: string,
   chat: string | undefined,
   listed: boolean,
+  shown: boolean,
 ) {
-  const live = useRef({ scope, session, chat, listed, alive: true })
+  const live = useRef({ scope, session, chat, listed, shown, alive: true, generation: 0 })
+  if (
+    live.current.scope !== scope ||
+    live.current.session !== session ||
+    live.current.chat !== chat ||
+    live.current.listed !== listed ||
+    live.current.shown !== shown
+  ) {
+    live.current.generation += 1
+  }
   live.current.scope = scope
   live.current.session = session
   live.current.chat = chat
   live.current.listed = listed
+  live.current.shown = shown
   useLayoutEffect(() => {
     live.current.alive = true
     return () => {
       live.current.alive = false
     }
   }, [])
-  return () =>
-    live.current.alive &&
-    !live.current.listed &&
-    live.current.scope === scope &&
-    live.current.session === session &&
-    live.current.chat === chat
+  return {
+    stays: () =>
+      live.current.alive &&
+      live.current.shown &&
+      !live.current.listed &&
+      live.current.scope === scope &&
+      live.current.session === session &&
+      live.current.chat === chat,
+    token: () => live.current.generation,
+  }
 }
 
 function use_leaving(
@@ -472,11 +491,16 @@ function use_holds(
   joins: boolean,
 ) {
   const on = use_features()?.hold_record === true
-  const holdable = on && able && (waits ? !!waits.raw && joins : idle)
+  const listening = recorder.listening
+  const listen_key = recorder.listen_key
+  const holdable = on && able && listening() && (waits ? !!waits.raw && joins : idle)
   const [locked, locked_set] = useState(false)
   const [away, away_set] = useState(false)
   const pill = useRef<HTMLDivElement>(null)
-  const hold = () => void recorder.start(voice_spent(waits), true)
+  const hold = () => {
+    if (!listening()) return
+    void recorder.start(voice_spent(waits), true)
+  }
   const lock = () => locked_set(true)
   const { sounds, release } = recorder
   const sounding = sound_taken(recorder.capture)
@@ -484,7 +508,7 @@ function use_holds(
     if (!sounding) locked_set(false)
   }, [sounding])
   const acts = { hold, lock, release, sounds, away_set }
-  return { flicks: on, holdable, locked, away, pill, sounding, ...acts }
+  return { flicks: on, holdable, listen_key, locked, away, pill, sounding, ...acts }
 }
 
 function voice_remove(composer: ChatProps['composer']) {

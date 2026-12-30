@@ -42,6 +42,7 @@ export function WorkflowChat({ workflow, why, sheet, back, open_board, typed }: 
         <ChatPane
           role="stage"
           title={workflow.name}
+          viewing={sheet.open}
           linked={linked}
           linked_asking={linked_asking}
           online
