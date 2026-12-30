@@ -780,3 +780,54 @@ test('a video left on its way holds the page until it is let go', async () => {
     win.close()
   }
 })
+
+test('a split keeps unsaved member words when their save once failed', () => {
+  local.set(
+    `${draft_key(session)}.to.${moss.id}`,
+    JSON.stringify({ ...draft_empty, text: 'old', chat: moss.id }),
+  )
+  const home = slot_get(session, moss.id)
+  const set = storage.setItem
+  let fail = 8
+  storage.setItem = (key, value) => {
+    if (fail > 0 && key === `${draft_key(session)}.to.${moss.id}`) {
+      fail -= 1
+      throw Error('quota')
+    }
+    set(key, value)
+  }
+  try {
+    slot_keep(home, { ...home.view.draft, text: 'old\n\nxyz' })
+    slot_release(home)
+    expect(home.view.stored).toBe(false)
+  } finally {
+    storage.setItem = set
+  }
+  const board = slot_get(session, undefined)
+  slot_keep(board, { ...draft_empty, text: 'hello', pending: send_prepare('hello') })
+  slot_release(board)
+  board_draft_split(session, joined, moss.id)
+  expect(slot_get(session, moss.id).view.draft.text).toContain('xyz')
+})
+
+test('a split moves refused send feedback to the shown chat without draft words', () => {
+  const board = slot_get(session, undefined)
+  const request = send_prepare('take words')
+  const returned = { send: request, message: 'The agent queue is full.' }
+  slot_set(board, {
+    refusal: 'The agent queue is full.',
+    doubt: 'Waiting for the agent.',
+    returned,
+  })
+  board_draft_split(session, joined, moss.id)
+  expect(slot_get(session, moss.id).view).toMatchObject({
+    refusal: 'The agent queue is full.',
+    doubt: 'Waiting for the agent.',
+    returned,
+  })
+  expect(slot_get(session, undefined).view).toMatchObject({
+    refusal: null,
+    doubt: '',
+    returned: null,
+  })
+})

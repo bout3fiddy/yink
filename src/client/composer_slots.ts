@@ -478,8 +478,10 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
   const draft = board.view.draft
   const quiet = board.view.readable && !board.view.busy
   const held = draft_written(draft) || draft.pending !== null
+  const answered =
+    board.view.refusal !== null || board.view.doubt !== '' || board.view.returned !== null
 
-  if (!quiet || !held) {
+  if (!quiet || (!held && !answered)) {
     if (quiet && !held) film_carried(session, opening)
     return slot_release(board)
   }
@@ -520,8 +522,18 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
     slot_release(home)
   }
 
+  if (!held && answered) {
+    const home = slot_get(session, opening)
+    if (move_feedback(board, home)) moved = true
+    slot_release(home)
+  }
+
   if (!carried && homes.message === null) film_carried(session, opening)
   const emptied = moved && board.view.draft.text === ''
+  const left = board.view.draft
+  if (moved && !draft_written(left) && left.pending === null) {
+    slot_set(board, { refusal: null, doubt: '', returned: null })
+  }
   slot_release(board)
   if (emptied) follow_hub.push_draft(session, null, '')
 }
@@ -554,8 +566,26 @@ function move_part(
   const kept = { ...next, chat: home.chat }
   if (move_saved(board, left, home, kept, restore) !== 'moved') return false
   slot_set(board, { draft: left, stored: true })
-  slot_set(home, { draft: kept, stored: true })
+  slot_set(home, { draft: kept, stored: true, ...feedback_carried(board, home) })
   return true
+}
+
+function move_feedback(board: Slot, home: Slot): boolean {
+  assert(board.chat === undefined && home.chat !== undefined, 'a board answer moves to a chat')
+  if (home.view.busy || !home.view.readable) return false
+  const carried = feedback_carried(board, home)
+  if (Object.keys(carried).length > 0) slot_set(home, carried)
+  return true
+}
+
+function feedback_carried(board: Slot, home: Slot) {
+  return {
+    ...(home.view.refusal === null && board.view.refusal !== null &&
+      { refusal: board.view.refusal }),
+    ...(home.view.doubt === '' && board.view.doubt !== '' && { doubt: board.view.doubt }),
+    ...(home.view.returned === null && board.view.returned !== null &&
+      { returned: board.view.returned }),
+  }
 }
 
 function move_saved(board: Slot, left: Draft, home: Slot, kept: Draft, restore: Draft) {

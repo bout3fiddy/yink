@@ -805,3 +805,73 @@ test('a confirmed Yes removes only the reply marked here', async () => {
     env.restore()
   }
 })
+
+test('a send refused after a split returns its words and refusal to the chat', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'abcdabcdabcdabcd'
+  const moss = { id: 'm-1fd877e005778aba-1', label: 'Moss' }
+  const pip = { id: 'm-1fd877e005778aba-2', label: 'Pip' }
+  const env = draft_browser_install()
+  let split = false
+  const gates: ReturnType<typeof Promise.withResolvers<Response>>[] = []
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/status'))
+      return Response.json({ protocol: whiteboard_protocol, session, pages: true })
+    if (url.includes('/api/whiteboard/chat')) return Response.json({
+      protocol: whiteboard_protocol, session, changes_count: 1, answers_count: 0,
+      items: [], messages: [], asked: [], listening: [],
+      crew: split ? ['Moss', 'Pip'] : ['Moss'], members: split ? [moss, pip] : [moss],
+    })
+    if (url.includes('event/v2')) {
+      const body = JSON.parse(String(init?.body))
+      const gate = Promise.withResolvers<Response>()
+      gates.push(gate)
+      return gate.promise.then((response) => response.status === 200
+        ? Response.json({ ...body, id: 'event-2', sketch_hash: 'abc',
+            state: 'queued', created_at_ms: 1 })
+        : response)
+    }
+    return Response.json({})
+  }) as typeof fetch
+  let board: ReturnType<typeof use_board_chat> | null = null
+  function Page() {
+    board = use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true }, 'board')
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  try {
+    await act(async () => root.render(createElement(Page)))
+    await act(async () => Bun.sleep(20))
+    await act(async () => { board!.composer.change('hello') })
+    await act(async () => { board!.composer.send() })
+    split = true
+    await act(async () => { board!.chat.refresh() })
+    for (let turn = 0; turn < 100 && board!.composer.at !== moss.id; turn += 1)
+      await act(async () => Bun.sleep(20))
+    expect(board!.composer.at).toBe(moss.id)
+    await act(async () => { board!.composer.change('another') })
+    await act(async () => { board!.composer.send() })
+    for (let turn = 0; turn < 100 && gates.length < 2; turn += 1)
+      await act(async () => Bun.sleep(20))
+    await act(async () => {
+      gates[0]!.resolve(Response.json({ message: 'The agent queue is full.' }, { status: 409 }))
+      await Bun.sleep(20)
+    })
+    expect(slot_get(session, moss.id).view.draft.text).toBe('another')
+    await act(async () => { gates[1]!.resolve(Response.json({})); await Bun.sleep(40) })
+    expect(slot_get(session, moss.id).view.draft.text).toBe('hello')
+    expect(slot_get(session, moss.id).view.refusal).toBe('The agent queue is full.')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch_before
+    for (const at of [undefined, moss.id, pip.id]) slot_release(slot_get(session, at))
+    env.restore()
+  }
+})

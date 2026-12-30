@@ -65,6 +65,7 @@ import { voice_joined, voice_strip } from './voice_kept'
 import { film_at, use_film, type Film, type FilmLanded } from './chat_film'
 import {
   board_draft_split,
+  draft_homes,
   draft_voiced,
   slot_get,
   slot_keep,
@@ -877,11 +878,26 @@ function composer_carry(props: ComposerProps, slot: Slot, name: string, words: s
 
 function use_board_split({ session, chat }: ComposerProps, on: string | undefined) {
   const heard = chat.items !== null
+  const board = use_slot(session, undefined)
+  const homes = on === undefined ? null : draft_homes(board.view.draft, chat.members, on)
+  const message = use_slot(session, homes?.message ?? undefined)
+  const request = use_slot(session, homes?.request ?? undefined)
+  const opening = use_slot(session, on)
   const joined = useRef(chat.members)
   joined.current = chat.members
   useEffect(() => {
     if (on !== undefined && heard) board_draft_split(session, joined.current, on)
-  }, [session, on, heard])
+  }, [
+    session,
+    on,
+    heard,
+    board.view,
+    message.view,
+    request.view,
+    opening.view,
+    homes?.message,
+    homes?.request,
+  ])
 }
 
 function composer_carried(
