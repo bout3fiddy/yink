@@ -179,3 +179,16 @@ test('a failed notes run leaves both the file and any previous backup alone', as
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
   expect(fs.readFileSync(previous, 'utf8')).toBe('older')
 })
+
+test('model output with hidden characters is never kept as the board instructions', async () => {
+  const before = long('')
+  const hidden = `# Mechanics\n\nAbout: how the board works.\n- keep \u202eorders\n`
+  const broken = `# Mechanics\n\nAbout: how the board works.\n- keep\ufffdorders\n`
+  expect(tidy_accept(before, hidden)).toBeNull()
+  expect(tidy_accept(before, broken)).toBeNull()
+
+  const folder = board(before)
+  const writes = ['sh', '-c', `cat > /dev/null; printf %s '${hidden}'`]
+  expect(await tidy_run(writes, folder, 'Mechanics').done).toBe(false)
+  expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(before)
+})

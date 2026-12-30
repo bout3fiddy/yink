@@ -5,6 +5,7 @@ import path from 'node:path'
 import { grant_open, type Grant } from '../server/grant'
 import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
+import { unplain_pattern } from '../shared/multiplayer'
 import { time_real } from '../shared/time'
 import { agents_rule, agents_target_chars, board_write } from './board_context'
 import { board_read } from './context_files'
@@ -49,6 +50,7 @@ export function tidy_accept(before: string, after: string): string | null {
   if (fenced) text = fenced[1]!.trim()
 
   if (text === '' || text.length > tidy_at_chars || text.length >= before.trim().length) return null
+  if (unplain_pattern.test(text) || text.includes('\ufffd')) return null
 
   const title = /^# .+$/mu.exec(before)?.[0]
   if (title && text.split('\n', 1)[0] !== title) return null
