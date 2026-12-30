@@ -158,3 +158,37 @@ test('one bounded still from the current inner document, only after it is ready'
     }
   })
 })
+
+test('huge error text from a frame is clipped without reading it whole', () => {
+  const original = String.prototype[Symbol.iterator]
+  let steps = 0
+  Object.defineProperty(String.prototype, Symbol.iterator, {
+    configurable: true,
+    writable: true,
+    value: function* (this: string) {
+      for (const character of original.call(this)) {
+        steps += 1
+        yield character
+      }
+    },
+  })
+  let out: LiveMessage | null = null
+  try {
+    out = live_message({ kind: 'error', key: 'k', message: 'x'.repeat(1_000_000) }, 'k')
+  } finally {
+    Object.defineProperty(String.prototype, Symbol.iterator, {
+      configurable: true,
+      writable: true,
+      value: original,
+    })
+  }
+  expect(steps).toBeLessThan(100_000)
+  expect(out).toEqual({ kind: 'error', message: 'x'.repeat(299) + '…' })
+  const unplain = live_message(
+    { kind: 'error', key: 'k', message: 'a\u0000b' + 'c'.repeat(500) }, 'k',
+  )
+  expect(unplain).toEqual({ kind: 'error', message: 'ab' + 'c'.repeat(297) + '…' })
+  expect(live_message({ kind: 'error', key: 'k', message: '\u0000' }, 'k')).toEqual({
+    kind: 'error', message: 'The component failed.',
+  })
+})

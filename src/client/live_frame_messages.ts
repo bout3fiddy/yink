@@ -13,10 +13,15 @@ export const live_compile_error_code_points_max = 256
 export const live_source_shown_code_points_max = 2048
 
 export function live_clip(text: string, max_code_points: number): string {
-  const characters = [...text]
-  return characters.length <= max_code_points
-    ? text
-    : characters.slice(0, max_code_points - 1).join('') + '…'
+  const kept: string[] = []
+  for (const character of text) {
+    if (kept.length === max_code_points) {
+      kept.pop()
+      return kept.join('') + '…'
+    }
+    kept.push(character)
+  }
+  return text
 }
 
 export type LiveMessage =
@@ -24,6 +29,19 @@ export type LiveMessage =
   | { kind: 'still'; png: string }
   | { kind: 'error'; message: string }
   | { kind: 'event'; name: string; value: boolean | number | string | null }
+
+function error_text(message: string): string {
+  const kept: string[] = []
+  for (const character of message) {
+    if (unplain_pattern.test(character)) continue
+    if (kept.length === live_error_code_points_max) {
+      kept.pop()
+      return kept.join('') + '…'
+    }
+    kept.push(character)
+  }
+  return kept.join('')
+}
 
 function still_read(png: unknown): LiveMessage | null {
   if (typeof png !== 'string' || png.length > still_chars_max || png.length < 60) return null
@@ -40,10 +58,7 @@ export function live_message(input: unknown, key: string): LiveMessage | null {
   if (kind === 'still') return still_read(msg.png)
   if (kind === 'ready') return { kind }
   if (kind === 'error' && typeof message === 'string') {
-    const plain = message.split(unplain_pattern).join('')
-    return {
-      kind, message: live_clip(plain, live_error_code_points_max) || 'The component failed.',
-    }
+    return { kind, message: error_text(message) || 'The component failed.' }
   }
   if (kind !== 'event' || typeof name !== 'string' || name.length < 1 || name.length > 64 ||
       unplain_pattern.test(name)) {
