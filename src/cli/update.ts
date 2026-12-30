@@ -19,6 +19,7 @@ import { assert } from '../shared/assert'
 import {
   file_forced,
   file_text_read,
+  file_text_read_checked,
   folder_forced,
   install_script_durable,
 } from './context_files'
@@ -202,11 +203,16 @@ function lock_path(directory: string): string {
   return path.resolve(directory, lock_file)
 }
 
-function lock_read(file: string): UpdateLock | null {
+type LockRead =
+  | { readonly known: true; readonly lock: UpdateLock | null }
+  | { readonly known: false }
+
+function lock_read(file: string): LockRead {
+  const read = file_text_read_checked(file, record_bytes_max)
+  if (!read.read) return { known: false }
+  if (read.text === null) return { known: true, lock: null }
   try {
-    const text = file_text_read(file, record_bytes_max)
-    if (text === null) return null
-    const value = JSON.parse(text) as Partial<UpdateLock>
+    const value = JSON.parse(read.text) as Partial<UpdateLock>
     const valid =
       Number.isInteger(value.pid) &&
       (value.pid as number) > 0 &&
@@ -218,9 +224,9 @@ function lock_read(file: string): UpdateLock | null {
       version_valid(value.to) &&
       Number.isSafeInteger(value.at_ms) &&
       (value.handoff_at_ms === undefined || Number.isSafeInteger(value.handoff_at_ms))
-    return valid ? (value as UpdateLock) : null
+    return { known: true, lock: valid ? (value as UpdateLock) : null }
   } catch {
-    return null
+    return { known: true, lock: null }
   }
 }
 
@@ -280,8 +286,9 @@ export function update_lock_active(
   now_ms = Date.now(),
 ): UpdateLock | null {
   const file = lock_path(directory)
-  const lock = lock_read(file)
-  return lock !== null && lock_live(file, lock, now_ms) ? lock : null
+  const read = lock_read(file)
+  if (!read.known || read.lock === null) return null
+  return lock_live(file, read.lock, now_ms) ? read.lock : null
 }
 
 export function update_record_or_lock(
@@ -298,7 +305,9 @@ export function update_record_or_lock(
 function reclaim_stale(reclaim: string, now_ms: number): boolean {
   const stat = fs.statSync(reclaim, { throwIfNoEntry: false })
   if (stat === undefined) return true
-  const text = file_text_read(reclaim, record_bytes_max)
+  const read = file_text_read_checked(reclaim, record_bytes_max)
+  if (!read.read) return false
+  const text = read.text
   if (text === null) return true
   const pid = Number(text.trim())
   if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !process_alive(pid)) {
@@ -318,8 +327,9 @@ function lock_reclaim(file: string, prior: UpdateLock | null, now_ms: number): b
   }
   try {
     const again = lock_read(file)
-    if (again !== null && lock_live(file, again, now_ms)) return false
-    if (prior !== null && again !== null && again.token !== prior.token) return false
+    if (!again.known) return false
+    if (again.lock !== null && lock_live(file, again.lock, now_ms)) return false
+    if (prior !== null && again.lock !== null && again.lock.token !== prior.token) return false
     fs.rmSync(file, { force: true })
     return true
   } finally {
@@ -357,7 +367,9 @@ function update_lock_claim(
     }
     const stat = fs.statSync(file, { throwIfNoEntry: false })
     if (stat === undefined) continue
-    const holder = lock_read(file)
+    const read = lock_read(file)
+    if (!read.known) return { claimed: false, to: null }
+    const holder = read.lock
     if (holder !== null && lock_live(file, holder, now_ms)) {
       return { claimed: false, to: holder.to }
     }
@@ -366,15 +378,20 @@ function update_lock_claim(
     }
     if (!lock_reclaim(file, holder, now_ms)) return { claimed: false, to: holder?.to ?? null }
   }
-  const holder = lock_read(file)
-  return { claimed: false, to: holder?.to ?? null }
+  const read = lock_read(file)
+  return { claimed: false, to: read.known ? (read.lock?.to ?? null) : null }
 }
 
 function update_lock_release(directory: string, token: string): void {
   const file = lock_path(directory)
   if (held_locks.get(file) === token) held_locks.delete(file)
   const current = lock_read(file)
-  if (current !== null && current.pid === process.pid && current.token === token) {
+  if (
+    current.known &&
+    current.lock !== null &&
+    current.lock.pid === process.pid &&
+    current.lock.token === token
+  ) {
     fs.rmSync(file, { force: true })
   }
 }
@@ -921,7 +938,8 @@ function update_handoff_fail(directory: string, words: string, handoff_at_ms?: n
   if (record?.state !== 'updating' || record.from !== version_here) return
   if (handoff_at_ms !== undefined && record.at_ms !== handoff_at_ms) {
     const stale = lock_read(lock_path(directory))
-    if (stale?.handoff_at_ms !== handoff_at_ms || stale.at_ms < record.at_ms) return
+    if (!stale.known || stale.lock === null) return
+    if (stale.lock.handoff_at_ms !== handoff_at_ms || stale.lock.at_ms < record.at_ms) return
   }
   try {
     update_record_write(

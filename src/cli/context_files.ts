@@ -208,7 +208,11 @@ export function temps_swept(
   }
 }
 
-export function file_text_read(file: string, bytes_max: number): string | null {
+export type FileTextRead =
+  | { readonly read: true; readonly text: string | null }
+  | { readonly read: false }
+
+export function file_text_read_checked(file: string, bytes_max: number): FileTextRead {
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
   let descriptor: number | null = null
 
@@ -216,7 +220,9 @@ export function file_text_read(file: string, bytes_max: number): string | null {
     descriptor = fs.openSync(file, O_RDONLY | O_NOFOLLOW | (O_NONBLOCK ?? 0))
     const stat = fs.fstatSync(descriptor)
 
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_max) return null
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_max) {
+      return { read: true, text: null }
+    }
 
     const bytes = Buffer.allocUnsafe(bytes_max + 1)
     let count = 0
@@ -224,14 +230,16 @@ export function file_text_read(file: string, bytes_max: number): string | null {
     while (count <= bytes_max) {
       const read = fs.readSync(descriptor, bytes, count, bytes.length - count, null)
 
-      if (read === 0) return bytes.toString('utf8', 0, count)
+      if (read === 0) return { read: true, text: bytes.toString('utf8', 0, count) }
 
       count += read
     }
 
-    return null
-  } catch {
-    return null
+    return { read: true, text: null }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    const absent = code === 'ENOENT' || code === 'ELOOP' || code === 'ENOTDIR'
+    return absent ? { read: true, text: null } : { read: false }
   } finally {
     if (descriptor !== null) {
       try {
@@ -239,6 +247,11 @@ export function file_text_read(file: string, bytes_max: number): string | null {
       } catch {}
     }
   }
+}
+
+export function file_text_read(file: string, bytes_max: number): string | null {
+  const result = file_text_read_checked(file, bytes_max)
+  return result.read ? result.text : null
 }
 
 export function private_file_read(file: string, bytes_max: number): string {

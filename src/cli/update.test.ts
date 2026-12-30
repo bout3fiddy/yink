@@ -1562,3 +1562,40 @@ test('a kept release with a linked tool file is discarded before use', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('an unreadable live update lock refuses a second updater and stays', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data, starts }) => {
+        const lock = path.join(data, 'update.lock')
+        const holder = Bun.spawn(['sleep', '60'])
+        const original = JSON.stringify({
+          pid: holder.pid,
+          started: process_started(holder.pid),
+          token: '0123456789abcdef',
+          to: '99.0.0',
+          at_ms: Date.now(),
+        })
+        fs.writeFileSync(lock, original, { mode: 0o600 })
+        const { spyOn } = await import('bun:test')
+        const real_open = fs.openSync
+        const spy = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+          if (typeof args[0] === 'string' && args[0].endsWith('/update.lock')) {
+            throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+          }
+          return (real_open as (...open_args: unknown[]) => unknown)(...args)
+        }) as typeof fs.openSync)
+        try {
+          expect(await update_main(['99.0.0'])).toBe(1)
+          expect(starts()).toBe(0)
+          expect(fs.readFileSync(lock, 'utf8')).toBe(original)
+        } finally {
+          spy.mockRestore()
+          holder.kill()
+          await holder.exited
+        }
+      },
+    ),
+  ))
