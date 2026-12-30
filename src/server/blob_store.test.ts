@@ -926,3 +926,31 @@ test('repairing a shared blob keeps a damaged other mirror date', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an unreadable shared video blob is repaired from a whole mirror on open', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unreadable-video-blob-'))
+  const bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 7)])
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const blob = path.join(root, 'blobs', sha256)
+  const mirror = path.join(root, 'videos', sha256)
+  try {
+    const disk = disk_open(root)
+    const upload = await disk.video_upload(1_700_000_000_000)
+    await upload.write(bytes)
+    await upload.keep(sha256, 1_700_000_000_000)
+    fs.rmSync(mirror)
+    fs.writeFileSync(mirror, bytes)
+    fs.chmodSync(blob, 0o000)
+
+    let reopened: Disk | undefined
+    expect(() => {
+      reopened = disk_open(root)
+    }).not.toThrow()
+    expect(reopened!.video_info(sha256)?.bytes).toBe(bytes.length)
+    expect(fs.readFileSync(mirror)).toEqual(bytes)
+    expect(fs.readFileSync(blob)).toEqual(bytes)
+  } finally {
+    if (fs.existsSync(blob)) fs.chmodSync(blob, 0o600)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -373,11 +373,23 @@ function blob_publish_sync(
   return target
 }
 
+function blob_file_checked(
+  file: string, max_bytes: number,
+): { sha256: string; bytes: number } | null {
+  assert(path.isAbsolute(file), 'hashed blob uses an absolute path')
+  assert(max_bytes > 0, 'hashed blob size is bounded')
+  try {
+    return file_sha256_sync(file, max_bytes)
+  } catch {
+    return null
+  }
+}
+
 function blob_sealed_sync(target: string, sha256: string, expected_bytes: number): boolean {
   assert(path.isAbsolute(target) && blob_sha_pattern.test(sha256), 'a sealed blob is named')
   const stat = blob_files.lstat_sync(target)
   return stat?.is_file === true && stat.size === expected_bytes &&
-    file_sha256_sync(target, expected_bytes).sha256 === sha256
+    blob_file_checked(target, expected_bytes)?.sha256 === sha256
 }
 
 function video_saved_ms(db: Sqlite, session: string, sha256: string): number | null {
@@ -431,7 +443,7 @@ export async function blob_publish_async(
       if (!created) {
         const stat = blob_files.lstat_sync(target)
         const whole = stat?.is_file === true && stat.size === bytes.byteLength &&
-          file_sha256_sync(target, bytes.byteLength).sha256 === sha256
+          blob_file_checked(target, bytes.byteLength)?.sha256 === sha256
         if (!whole) await blob_files.rename_async(temp, target)
       }
     } finally {
@@ -469,7 +481,7 @@ async function blob_publish_file_async(
     if (!created) {
       const stat = blob_files.lstat_sync(target)
       const whole = stat?.is_file === true && stat.size === size_bytes &&
-        file_sha256_sync(target, size_bytes).sha256 === sha256
+        blob_file_checked(target, size_bytes)?.sha256 === sha256
       if (!whole) {
         await blob_target_replace_async(blobs_dir, target, staged_file)
         created = true
@@ -565,8 +577,8 @@ function media_file_checked(
   assert(path.isAbsolute(file), 'checked media uses an absolute path')
   const stat = blob_files.lstat_sync(file)
   if (!stat?.is_file || stat.size === 0 || stat.size > max_bytes) return null
-  const checked = file_sha256_sync(file, max_bytes)
-  return checked.bytes === stat.size && checked.sha256 === name
+  const checked = blob_file_checked(file, max_bytes)
+  return checked !== null && checked.bytes === stat.size && checked.sha256 === name
     ? { bytes: checked.bytes, modified_ms: Math.round(stat.mtime_ms) }
     : null
 }
@@ -654,8 +666,8 @@ function blob_seal_file_sync(
     }
     if (existing.size === entry.bytes) {
       const max_bytes = entry.kind === 'picture' ? picture_bytes_max : video_bytes_max
-      const checked = file_sha256_sync(target, max_bytes)
-      if (checked.sha256 === entry.sha256 && checked.bytes === entry.bytes) return false
+      const checked = blob_file_checked(target, max_bytes)
+      if (checked?.sha256 === entry.sha256 && checked.bytes === entry.bytes) return false
     }
     const repair = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
     active_temps.add(repair)
@@ -1062,7 +1074,7 @@ async function video_mirror_link(
     assert(stat?.is_file === true, 'an existing video blob is a regular file')
     const progress = Math.round(now_ms) - Math.round(stat.mtime_ms)
     const usable = progress <= 0 && stat.size > 0 && stat.size <= video_bytes_max &&
-      file_sha256_sync(target, stat.size).sha256 === hash
+      blob_file_checked(target, stat.size)?.sha256 === hash
     if (!usable) {
       await blob_files.rename_async(part, dest)
       await blob_target_replace_async(path.dirname(target), target, dest)
