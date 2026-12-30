@@ -229,18 +229,19 @@ export class VoiceKeep {
       if (!committed) blob_sweep_one(index, blobs_dir, sha256)
     }
     let guard: HeldFolder | null = null
+    const existed = this.bare.has(file)
     try {
       guard = await folder_hold(folder, true)
       assert(guard !== null, 'the day folder is held for writing')
       await blob_hardlink_async(blob, path.join(guard.held, file))
-      this.bare.delete(file)
       await blob_files.append_text_async(path.join(guard.held, 'notes.jsonl'), `${line}\n`)
+      this.bare.delete(file)
     } catch (error) {
       try {
         index.prepare('DELETE FROM notes WHERE day = ? AND sha256 = ?').run(day, sha256)
         if (guard !== null) {
           const held = guard.held
-          await blob_files.rm_async(path.join(held, file))
+          if (!existed) await blob_files.rm_async(path.join(held, file))
           const rows = index.prepare('SELECT line FROM notes WHERE day = ? ORDER BY rowid').all(day)
           const text = rows.map((row) => `${row.line}\n`).join('')
           if (text) await blob_files.write_text_async(path.join(held, 'notes.jsonl'), text)

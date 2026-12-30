@@ -787,3 +787,45 @@ test('pruning ignores a linked day folder and linked files inside real days', as
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed save leaves a surviving day file for a cut-short note', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const day = path.join(directory, telemetry_day(now))
+  const audio = new Uint8Array(64).fill(7)
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const item = note(sha)
+  const file = path.join(day, `${item.request_id}-${sha}.webm`)
+  const line = JSON.stringify({
+    t: item.at_ms, session: item.session, request_id: item.request_id, page: item.page,
+    file: path.basename(file), type: item.ref.type, seconds: item.ref.seconds,
+    bytes: item.ref.bytes, sha256: sha,
+  })
+  const errors: string[] = []
+  try {
+    fs.mkdirSync(day, { recursive: true })
+    fs.writeFileSync(file, item.audio)
+    fs.writeFileSync(path.join(day, 'notes.jsonl'), line.slice(0, -2))
+    const keep = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: (text) => errors.push(text),
+    })
+    const link = blob_files.link_async
+    const failing = spyOn(blob_files, 'link_async').mockImplementation((from, to) => {
+      if (path.basename(String(to)).startsWith('.link-')) {
+        return Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+      }
+      return link(from, to)
+    })
+    try {
+      expect(keep.keep(item)).toBe(true)
+      await keep.settled()
+    } finally {
+      failing.mockRestore()
+    }
+    expect(errors).toHaveLength(1)
+    expect(fs.existsSync(file)).toBe(true)
+    expect(fs.readFileSync(file)).toEqual(Buffer.from(item.audio))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
