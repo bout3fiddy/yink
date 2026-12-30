@@ -28,6 +28,7 @@ import { unconfirmed, type Options } from './commands'
 import { digest, refusal } from './native_commands'
 import { failure, success, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
+import { binding_valid, path_real_or_null } from './whiteboard_file'
 import { binding_headers } from './whiteboard_scope'
 
 const show_help = 'yink whiteboard-show --help'
@@ -111,13 +112,27 @@ export function show_source(options: Options, cwd: string): Source | string {
     return 'Not shown: it is named as a secret is (.env, binding, key, pem, id_rsa, .ssh, .aws).'
   }
 
+  const bound = options.binding === undefined ? null : path_real_or_null(options.binding)
+
+  if (bound !== null && resolved === bound) return 'Not shown: it is a binding file.'
+
   const read = file_read_bounded(resolved, show_file_bytes_max)
 
   if (read.kind === 'too_large') return `Not shown: the file is over ${show_file_bytes_max} bytes.`
 
   if (read.kind === 'unreadable') return 'Not shown: the file cannot be read.'
 
+  if (binding_bytes(read.bytes)) return 'Not shown: it is a binding file.'
+
   return source_decoded(read.bytes, range, { language, label: show_label(file, cwd) }, rows)
+}
+
+function binding_bytes(bytes: Uint8Array): boolean {
+  try {
+    return binding_valid(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+  } catch {
+    return false
+  }
 }
 
 function source_decoded(

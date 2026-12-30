@@ -39,7 +39,12 @@ import { command_session_list, session_find, start, unconfirmed, type Options } 
 import { error_reason, reason_sentence } from '../shared/error_reason'
 import { exit_codes, failure, success, type NextAction, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
-import { binding_directory, binding_install, binding_read } from './whiteboard_file'
+import {
+  binding_directory,
+  binding_install,
+  binding_read,
+  path_real_or_null,
+} from './whiteboard_file'
 import { secret_named } from './whiteboard_show'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { ack_delivery, answer_stream } from './whiteboard_stream'
@@ -222,16 +227,6 @@ const message_file_hint = 'Give --message-file alone: a readable UTF-8 file of u
 const message_file_secret =
   'Refused: --message-file is named as a secret (.env, binding, key, pem, id_rsa, .ssh, .aws).'
 
-function realpath_or_null(file: string): string | null {
-  if (file === '') return null
-
-  try {
-    return fs.realpathSync(file)
-  } catch {
-    return null
-  }
-}
-
 function message_filed(options: Options): Options | string {
   const file = options['message-file']
 
@@ -241,11 +236,11 @@ function message_filed(options: Options): Options | string {
 
   if (secret_named(path.resolve(process.cwd(), file))) return message_file_secret
 
-  const resolved = realpath_or_null(file)
+  const resolved = path_real_or_null(file)
 
   if (resolved === null) return message_file_hint
 
-  const bound = options.binding ? realpath_or_null(options.binding) : null
+  const bound = options.binding ? path_real_or_null(options.binding) : null
 
   if (secret_named(resolved) || (bound !== null && resolved === bound)) return message_file_secret
 

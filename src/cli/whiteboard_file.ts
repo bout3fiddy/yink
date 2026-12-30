@@ -126,25 +126,39 @@ function retire_partial(file: string, text: string, fd: number, stat: fs.Stats):
   if (fs.fstatSync(fd).nlink !== 1) throw refused()
 }
 
+export function binding_valid(data: unknown): data is Binding {
+  const binding = data as Binding | null
+  return Boolean(
+    binding &&
+    typeof binding.session === 'string' &&
+    board_id_pattern.test(binding.session) &&
+    binding.session !== 'default' &&
+    typeof binding.owner === 'string' &&
+    owner_pattern.test(binding.owner) &&
+    typeof binding.token === 'string' &&
+    credential_pattern.test(binding.token) &&
+    (binding.generation === undefined || generation_valid(binding.generation)),
+  )
+}
+
 export function binding_read(file: string): Binding {
   binding_directory(file, false)
-  const data = JSON.parse(private_text(file, true)) as Binding | null
+  const data = JSON.parse(private_text(file, true)) as unknown
 
-  if (
-    !data ||
-    typeof data.session !== 'string' ||
-    !board_id_pattern.test(data.session) ||
-    data.session === 'default' ||
-    typeof data.owner !== 'string' ||
-    !owner_pattern.test(data.owner) ||
-    typeof data.token !== 'string' ||
-    !credential_pattern.test(data.token) ||
-    (data.generation !== undefined && !generation_valid(data.generation))
-  )
-    throw new Error('The binding file does not hold a valid binding.')
+  if (!binding_valid(data)) throw new Error('The binding file does not hold a valid binding.')
 
   const generation = data.generation ? { generation: data.generation } : {}
   return { session: data.session, owner: data.owner, token: data.token, ...generation }
+}
+
+export function path_real_or_null(file: string): string | null {
+  if (file === '') return null
+
+  try {
+    return fs.realpathSync(file)
+  } catch {
+    return null
+  }
 }
 
 export function binding_install(file: string, binding: Binding): void {

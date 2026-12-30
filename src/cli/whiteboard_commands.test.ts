@@ -491,3 +491,27 @@ test('an ack whose request never reached a stopped board is not running', async 
     server.closeAllConnections()
   }
 })
+
+test('whiteboard-show refuses to publish its own binding file', async () => {
+  const base = temp_dir('show-binding-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'cred.json')
+  const board = await mock_board()
+  try {
+    fs.mkdirSync(data)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({
+      pid: process.pid, port: board.port,
+    }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    const outcome = await whiteboard('whiteboard-show', opts({ binding, file: binding }))
+
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(board.requests).toEqual([])
+  } finally {
+    await board.close()
+  }
+})
