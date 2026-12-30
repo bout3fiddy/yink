@@ -5,6 +5,13 @@ export type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' |
 export const kept_prefix = 'yink.kept.'
 export const kept_chars_max = 512 * 1024
 
+const forgotten_prefixes = [kept_prefix, 'yink-page-visits-']
+const forgotten_keys = new Set(['yink-page-visit-order'])
+
+function forgotten(name: string): boolean {
+  return forgotten_keys.has(name) || forgotten_prefixes.some((prefix) => name.startsWith(prefix))
+}
+
 const local = (): Store => window.localStorage
 const listeners = new Set<() => void>()
 
@@ -43,7 +50,7 @@ export function kept_forget(store: () => Store = local): void {
     const held = store()
     for (let i = held.length - 1; i >= 0; i--) {
       const name = held.key(i)
-      if (name?.startsWith(kept_prefix)) held.removeItem(name)
+      if (name !== null && forgotten(name)) held.removeItem(name)
     }
   } catch {
   }

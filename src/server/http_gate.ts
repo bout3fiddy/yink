@@ -86,7 +86,11 @@ const cookie_restore = `try {
 
 export const kept_forget_script = `try {
   for (const name of Object.keys(localStorage)) {
-    if (name.startsWith('yink.kept.')) localStorage.removeItem(name)
+    if (
+      name.startsWith('yink.kept.') ||
+      name.startsWith('yink-page-visits-') ||
+      name === 'yink-page-visit-order'
+    ) localStorage.removeItem(name)
   }
 } catch {}
 try {

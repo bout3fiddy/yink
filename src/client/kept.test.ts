@@ -80,3 +80,48 @@ test('a press on the picture of Home is not answered long after', () => {
   expect(press_fresh(0, 200)).toBe(true)
   expect(press_fresh(0, 3001)).toBe(false)
 })
+
+test('a refused device forgets the page names kept in visit history', async () => {
+  const { kept_refuse } = await import('./kept')
+  const { page_visit_keep } = await import('./page_visits')
+  const values = new Map<string, string>()
+  const store: Storage = {
+    get length() {
+      return values.size
+    },
+    clear: () => void values.clear(),
+    key: (i: number) => [...values.keys()][i] ?? null,
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  const board = '0123456789abcdef'
+  page_visit_keep(board, 'page:secret', 1_000, () => store, 'Secret page name')
+  const kept = new Map<string, string>([
+    [kept_prefix + 'latest', 'host answer'],
+    ['tldraw-sync.chat.1', 'a draft'],
+  ])
+  const window_before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        get length() {
+          return kept.size + values.size
+        },
+        key: (i: number) => [...kept.keys(), ...values.keys()][i] ?? null,
+        getItem: (name: string) => kept.get(name) ?? values.get(name) ?? null,
+        setItem: (name: string, value: string) => void values.set(name, value),
+        removeItem: (name: string) => void (kept.delete(name), values.delete(name)),
+      },
+    },
+  })
+  try {
+    kept_refuse()
+    expect([...kept.keys()]).toEqual(['tldraw-sync.chat.1'])
+    expect([...values.keys()]).toEqual([])
+  } finally {
+    if (window_before) Object.defineProperty(globalThis, 'window', window_before)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
