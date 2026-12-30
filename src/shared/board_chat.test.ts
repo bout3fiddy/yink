@@ -102,3 +102,31 @@ test("an agent-to-agent request carries the question its holder asks", async () 
   if (typeof chosen === 'string') throw new Error(chosen)
   expect(asked_item(chosen).question?.chosen).toBe(1)
 })
+
+test('an answered plain agent reply omits its answer sequence', async () => {
+  const { asked_item, asked_item_valid } = await import('./board_chat')
+  const events = BoardEvents.open(new SimulatedDisk())
+  const hash = 'a'.repeat(16)
+  const first = { id: 'initial', label: 'First' } as const
+  const holder = { id: 'm-0123456789abcdef-2', label: 'Second' } as const
+  const asked = events.ask(
+    { by: first, to: holder },
+    hash,
+    1000,
+    '00000000-0000-4000-8000-000000000001',
+    {
+      request_id: '00000000-0001-7000-8000-000000000000',
+      text: 'Check the build.',
+      include_sketch: false,
+    },
+  )
+  if (typeof asked === 'string') throw new Error(asked)
+  events.poll(holder)
+  events.ack(asked.id, 'received', undefined, undefined, holder.id)
+  const ended = events.ack(asked.id, 'updated', 'Seen.', { revision: 0, now_ms: 2000 }, holder.id)
+  if (typeof ended === 'string') throw new Error(ended)
+  const plain = asked_item(ended)
+  expect(asked_item_valid(plain)).toBe(true)
+  expect(plain.reply).toBe('Seen.')
+  expect(plain.answer_seq).toBeUndefined()
+})

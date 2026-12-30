@@ -12,6 +12,7 @@ import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
 import type { ThinkingShown } from './agent_models'
 import type { AgentGauges } from './agent_gauges'
+import { drawn_asks } from './drawn_asks'
 import { takes_named } from './take'
 import { board_name_length_max, document_hash_pattern } from './constants'
 import { person_name_clean } from './multiplayer'
@@ -266,7 +267,8 @@ export function asked_item(
     to_chat: member_chat(read(event.asked.to)),
     ...(terminal &&
       event.message !== undefined &&
-      event.answer_seq !== undefined && { answer_seq: event.answer_seq }),
+      event.answer_seq !== undefined &&
+      drawn_asks(event.message).length > 0 && { answer_seq: event.answer_seq }),
   }
   assert(asked_item_valid(item), 'the board serves only what a reader accepts')
   assert(item.reply === null || terminal, 'an answer is shown only once it is given')
