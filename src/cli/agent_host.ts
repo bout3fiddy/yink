@@ -1533,6 +1533,7 @@ class AgentHost {
 
   private write(line: string) {
     if ((this.thinker.phase === 'hibernated' || this.thinker.phase === 'cold') && !this.ending) {
+      if (!this.folder_held()) return void this.folder_missing()
       const id = this.thinker.phase === 'hibernated' ? this.thinker.resume : undefined
       if (id !== undefined) this.log(`waking ${this.place.agent.name} (${id})`)
       this.claude_start(id)
@@ -1540,6 +1541,15 @@ class AgentHost {
 
     if ('run' in this.thinker && this.thinker.run.grant.live) this.thinker.engine.write(line)
     this.thinker_pace(true)
+  }
+
+  private async folder_missing() {
+    if (this.ending) return
+    this.log(`${this.place.agent.name} not started: the board folder is not held`)
+    this.run_phase = 'none'
+    this.act(this.core.gone(`${this.place.agent.name} stopped working.`))
+    await Promise.all(this.acks.values())
+    await this.leave_and_end(1, 'the board folder is not held')
   }
 
   private ack_queue(action: Ack) {
