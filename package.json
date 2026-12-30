@@ -55,7 +55,7 @@
     "tldraw": "5.7.0",
     "werift": "0.29.3",
     "ws": "^8.18.0",
-    "zod": "4.3.6"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@playwright/test": "1.57.0",
