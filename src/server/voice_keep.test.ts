@@ -1219,3 +1219,40 @@ test('an unreadable older notes file does not stop today recording', async () =>
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an unreadable shared blob does not stop a day with no index row from opening', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 5)])
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const { disk_open } = await import('./storage')
+  try {
+    const disk = disk_open(root)
+    const upload = await disk.video_upload(now)
+    await upload.write(audio)
+    await upload.keep(sha, now)
+    const blob = path.join(root, 'blobs', sha)
+    const day = path.join(directory, telemetry_day(now))
+    fs.mkdirSync(day, { recursive: true })
+    const file = `request-1-${sha}.webm`
+    fs.writeFileSync(path.join(day, file), audio)
+    const line = {
+      t: now, session: '14e353d61400000b', request_id: 'request-1', file,
+      type: 'audio/webm', seconds: 1, bytes: audio.length, sha256: sha,
+    }
+    fs.writeFileSync(path.join(day, 'notes.jsonl'), JSON.stringify(line) + '\n')
+    fs.chmodSync(blob, 0o000)
+    const errors: string[] = []
+    const keep = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: (text) => errors.push(text),
+    })
+    expect(keep.keep(note('b'.repeat(64)))).toBe(true)
+    await keep.settled()
+    expect(errors).toEqual([])
+    const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+    expect(lines.map((text) => JSON.parse(text).sha256)).toEqual([sha, 'b'.repeat(64)])
+    expect(fs.readFileSync(blob)).toEqual(audio)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

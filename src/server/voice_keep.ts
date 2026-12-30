@@ -386,7 +386,7 @@ async function migrate_import(
         ? [path.join(directory, blob_directory, sha256)]
         : [path.join(directory, blob_directory, sha256), shown]
       const source = sources.find((candidate) =>
-        voice_file_complete(candidate, sha256, bytes))
+        voice_file_usable(candidate, sha256, bytes))
       if (source === undefined) {
         damaged = true
         continue
@@ -395,10 +395,10 @@ async function migrate_import(
       held.push(target)
       await blob_link_once_async(source, target)
       const standing = blob_files.lstat_sync(target)
-      if (!voice_file_complete(target, sha256, bytes) && standing?.is_file === true) {
+      if (!voice_file_usable(target, sha256, bytes) && standing?.is_file === true) {
         await blob_hardlink_async(source, target)
       }
-      if (!voice_file_complete(target, sha256, bytes)) {
+      if (!voice_file_usable(target, sha256, bytes)) {
         damaged = true
         continue
       }
@@ -492,18 +492,18 @@ function voice_addition_fit(
     const linked = existing?.is_file === true &&
       existing.dev === stat.dev && existing.ino === stat.ino
     if (existing === null || linked) return 'keep'
-    if (existing.is_file && voice_file_complete(target, sha256, bytes)) return 'keep'
-    return existing.is_file && voice_file_complete(shown, sha256, bytes)
+    if (existing.is_file && voice_file_usable(target, sha256, bytes)) return 'keep'
+    return existing.is_file && voice_file_usable(shown, sha256, bytes)
       ? 'repair' : 'keep'
   }
   const existing = blob_files.lstat_sync(target)
-  if (existing?.is_file === true && voice_file_complete(target, sha256, bytes)) {
+  if (existing?.is_file === true && voice_file_usable(target, sha256, bytes)) {
     return blob_files.lstat_sync(shown)?.is_dir === true ? 'skip' : 'keep'
   }
   if (existing !== null && !existing.is_file) return 'skip'
   const stat = blob_files.lstat_sync(shown)
   if (!stat?.is_file || stat.size !== bytes) return 'skip'
-  if (!voice_file_complete(shown, sha256, bytes)) return 'skip'
+  if (!voice_file_usable(shown, sha256, bytes)) return 'skip'
   return existing === null ? 'keep' : 'repair'
 }
 
