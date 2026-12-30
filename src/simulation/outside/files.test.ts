@@ -44,6 +44,7 @@ function call_random(prng: Prng): { call: Call; loose: boolean } {
   const recursive = prng.chance(0.5)
   const force = prng.chance(0.5)
   const place = prng.chance(0.5) ? prng.below(20) : null
+  const mode = pick(prng, [0o700, 0o744, 0o755])
   const list: Call[] = [
     (api, at) => api.writeFileSync(at(one), text, { flag }),
     (api, at) => api.readFileSync(at(one), 'utf8'),
@@ -84,6 +85,7 @@ function call_random(prng: Prng): { call: Call; loose: boolean } {
     (api, _at, fds) => fds[slot] !== undefined && api.readFileSync(fds[slot], 'utf8'),
     (api, _at, fds) => fds[slot] !== undefined && api.fstatSync(fds[slot]).size,
     (api, _at, fds) => fds[slot] !== undefined && api.ftruncateSync(fds[slot], size),
+    (api, _at, fds) => fds[slot] !== undefined && api.fchmodSync(fds[slot], mode),
   ]
   const call = pick(prng, list)
   const loose = /linkSync|mkdirSync|renameSync/.test(call.toString()) || [one, two].includes('..')

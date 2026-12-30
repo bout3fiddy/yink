@@ -428,12 +428,14 @@ export class FilesApi {
   }
 
   private mkdir(given: Name, options?: Options | number): string | undefined {
-    const file = path.normalize(this.name(given)).replace(/(.)\/$/, '$1')
+    const named = this.name(given)
+    const file = path.normalize(named).replace(/(.)\/$/, '$1')
+    const through_link = named.endsWith('/')
     const { recursive, mode } = typeof options === 'number' ? { recursive: false, mode: options }
       : options_of(options)
     const wanted = mode_of(mode, 0o777) & ~this.caller.umask
     const make = (at: string) => {
-      const { folder, name, node } = this.find(at, 'mkdir', false)
+      const { folder, name, node } = this.find(at, 'mkdir', through_link && at === file)
       if (node !== null) {
         if (recursive === true && this.find(at, 'mkdir').node?.kind === 'folder') return undefined
         throw file_error(recursive === true ? 'ENOENT' : 'EEXIST', 'mkdir', at)
@@ -597,6 +599,16 @@ export class FilesApi {
     const file = this.name(given)
     const node = this.must(file, 'chmod')
     if (node.uid !== this.caller.uid) throw file_error('EPERM', 'chmod', file)
+    this.mode_set(node, file, mode)
+  }
+
+  private chmod_fd(fd: number, mode: unknown): void {
+    const { node, file } = this.held(fd, 'fchmod')
+    if (node.uid !== this.caller.uid) throw file_error('EPERM', 'fchmod')
+    this.mode_set(node, file, mode)
+  }
+
+  private mode_set(node: FileNode, file: string, mode: unknown): void {
     this.change('chmod', file, false, () => {
       node.mode = mode_of(mode, 0) & 0o7777
     })
@@ -639,6 +651,8 @@ export class FilesApi {
     }
     const bytes = this.read_file(from) as Buffer
     this.write_file(to, bytes, { flag: mode & constants.COPYFILE_EXCL ? 'wx' : 'w' })
+    const rights = this.must(this.name(from), 'copyfile').mode
+    if (this.must(this.name(to), 'copyfile').mode !== rights) this.chmod(to, rights)
   }
 
   private exists(given: Name): boolean {
@@ -714,6 +728,7 @@ export class FilesApi {
           ({ bytesRead: this.read_fd(fd, part, position ?? null), buffer: into }))
       },
       stat: () => this.later(() => new Stats(this.held(fd, 'fstat').node)),
+      chmod: (mode: unknown) => this.later(() => this.chmod_fd(fd, mode)),
       sync: () => this.later(() => this.fsync(fd)),
       datasync: () => this.later(() => this.fsync(fd)),
       truncate: (size = 0) => this.later(() => this.held(fd, 'ftruncate').node.truncate(size)),
@@ -793,6 +808,7 @@ export class FilesApi {
   private open_calls(): Calls {
     return {
       closeSync: (fd: number) => this.close(fd),
+      fchmodSync: (fd: number, mode: unknown) => this.chmod_fd(fd, mode),
       fstatSync: (fd: number) => fd === 0 && this.caller.input_kind !== undefined
         ? new InputStats(this.caller.input_kind) : new Stats(this.held(fd, 'fstat').node),
       fsyncSync: (fd: number) => this.fsync(fd),
