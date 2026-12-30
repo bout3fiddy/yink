@@ -19,7 +19,6 @@ import { api_request } from './board_client'
 import { voice_fetch } from './whiteboard_voice'
 import { voice_early_pattern } from '../shared/chat_voice'
 import { binding_headers } from './whiteboard_scope'
-import { ear_settle } from './install_voice'
 
 export const transcriber_timeout_ms = 60_000
 const told_tries_max = 6
@@ -272,24 +271,19 @@ export function hearer_staying(
 
   return (file) => {
     assert(path.isAbsolute(file) && !file.includes('\n'), 'the recording is named on one line')
-    const heard = turn.then(async () => {
-      if (!grant.live) return null
-      await ear_settle()
-      return hear(file)
-    })
+    const heard = turn.then(() => (grant.live ? hear(file) : null))
     turn = heard
     return heard
   }
 }
 
-async function transcribed(program: string, file: string, owner: EarOwner): Promise<string | null> {
+function transcribed(program: string, file: string, owner: EarOwner): Promise<string | null> {
   assert(path.isAbsolute(file), 'the recording is named whole')
   const { grant, close } = owner_grant(owner, 'voice')
   if (!grant.live) {
     close()
-    return null
+    return Promise.resolve(null)
   }
-  await ear_settle()
 
   return new Promise((resolve) => {
     let worker_ref: Worker | null = null

@@ -618,8 +618,8 @@ def ear():
             phase = "resting"
             continue
         phase = "active"
-        if packages_stamp() != packages:
-            print("ear: its packages changed; going", file=sys.stderr, flush=True)
+        if packages_stamp() != packages or config_stamp() != stamp:
+            print("ear: its packages or settings changed; going", file=sys.stderr, flush=True)
             os.unlink(SOCKET)
             os._exit(0)
         try:
@@ -627,9 +627,6 @@ def ear():
         except Exception as error:
             reply.put("")
             print(f"hear failed: {error}", file=sys.stderr, flush=True)
-        if config_stamp() != stamp:
-            os.unlink(SOCKET)
-            os._exit(0)
 
 
 def reach():
