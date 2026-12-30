@@ -6,7 +6,7 @@ import { assert } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
 import { sketch_present, sketch_read } from '../shared/living_sketch'
-import { shape_guest_stamp, shape_is_guest } from '../shared/multiplayer'
+import { guest_meta_key, shape_guest_stamp, shape_is_guest } from '../shared/multiplayer'
 import { native_mark_read, native_controls_read } from './scene_control_reader'
 import {
   controls_image, controls_image_valid, controls_merge, controls_project,
@@ -517,6 +517,18 @@ function sketch_roles_rewrite(
   return { ...record, meta: { ...meta, sketch: { ...sketch, roles: next_roles } } }
 }
 
+function guest_meta_signature(record: SceneRecord): string | null {
+  const meta = record['meta']
+  if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return null
+  if (!Object.hasOwn(meta, guest_meta_key)) return null
+  const wrapped = {
+    id: record.id,
+    typeName: 'shape',
+    value: (meta as Record<string, unknown>)[guest_meta_key],
+  } as unknown as SceneRecord
+  return record_hash(wrapped)
+}
+
 function stamp_check(checking: Checking, record: SceneRecord, held: SceneRecord): void {
   if (record.typeName !== 'shape' || held.typeName !== 'shape') return
 
@@ -525,8 +537,13 @@ function stamp_check(checking: Checking, record: SceneRecord, held: SceneRecord)
   const same = was === null
     ? now === null
     : now !== null && was.id === now.id && was.name === now.name
+  const held_meta = guest_meta_signature(held)
+  const record_meta = guest_meta_signature(record)
+  const dropped_junk = record_meta === null && held_meta !== null && was === null
 
-  if (!same) conflict_add(checking, record.id, 'guest_stamp', null)
+  if (!same || (record_meta !== held_meta && !dropped_junk)) {
+    conflict_add(checking, record.id, 'guest_stamp', null)
+  }
 }
 
 function add_check(checking: Checking, record: SceneRecord): void {

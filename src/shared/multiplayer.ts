@@ -135,7 +135,13 @@ export function shape_shows_media(record: unknown): boolean {
   const meta = record !== null && typeof record === 'object'
     ? (record as { readonly meta?: unknown }).meta
     : undefined
-  return !(typeof meta === 'object' && meta !== null && guest_meta_key in meta)
+  if (typeof meta !== 'object' || meta === null) return true
+  const stamp = (meta as Record<string, unknown>)[guest_meta_key]
+  if (stamp === null || typeof stamp !== 'object' || Array.isArray(stamp)) return true
+  const { id, name } = stamp as { id?: unknown; name?: unknown }
+  const valid = typeof id === 'string' && /^[0-9a-f]{16}$/.test(id) &&
+    typeof name === 'string' && name.length > 0 && name.length <= person_name_length_max
+  return !valid
 }
 
 export function guest_shape_meta({ id, name }: GuestStamp) {

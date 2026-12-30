@@ -1212,3 +1212,33 @@ test('a journal saved by 1.13.0 with labels it allowed still decodes', () => {
   const decoded = revision_journal_decode(revision_journal_encode(journal))
   expect(decoded.ok).toBe(true)
 })
+
+test('an agent edit cannot add or change guest metadata on a shape', async () => {
+  const board = board_open()
+  board.human_put(stroke('shape:rough'))
+  const bad = [null, 'x', [], { id: 'bad', name: 'Guest' }, { id: '0123456789abcdef' }]
+
+  for (const guest of bad) {
+    const result = await unchanged_by(board, () =>
+      board.edit(request({ updates: [update(board, 'shape:rough', { meta: { guest } })] })),
+    )
+    expect(result.kind).toBe('refused')
+    expect(conflicts(result)).toEqual([
+      { id: 'shape:rough', reason: 'guest_stamp', related_id: null },
+    ])
+  }
+
+  let added_count = 0
+
+  for (const guest of [null, { id: '0123456789abcdef', name: 'Guest' }]) {
+    const added = request({ adds: [{ ...geo('shape:new-guest-box'), meta: { guest } }] })
+    written(await board.edit(added))
+    added_count += 1
+    const minted = `shape:edit-${id_namespace}-${added_count}`
+    expect(board.record(minted)['meta']).toHaveProperty('guest', guest)
+  }
+
+  board.human_put({ ...stroke('shape:rough'), meta: { guest: null } })
+  written(await board.edit(request({ updates: [update(board, 'shape:rough', { meta: {} })] })))
+  expect(board.record('shape:rough')['meta']).toEqual({})
+})
