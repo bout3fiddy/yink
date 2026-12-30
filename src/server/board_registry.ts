@@ -717,6 +717,7 @@ export class BoardRegistry {
         disk: environment.disk,
         session: board_default_id,
         answers_elapsed: registry.answers_elapsed_ms,
+        members: registry.members(board_default_id),
       })
       registry.seed_answers(board_default_id, board.events.chat().events)
       registry.boards.set(board_default_id, board)
@@ -1042,7 +1043,11 @@ export class BoardRegistry {
 
       if (!journal) {
         try {
-          journal = BoardEvents.read(this.environment.disk_board(id), this.terms.get(id)?.cut)
+          journal = BoardEvents.read(
+            this.environment.disk_board(id),
+            this.terms.get(id)?.cut,
+            this.members(id),
+          )
         } catch (error) {
           if (error instanceof StorageError) return null
 
@@ -1547,6 +1552,7 @@ export class BoardRegistry {
           disk,
           session: id,
           answers_elapsed: this.answers_elapsed_ms,
+          members: this.members(id),
         },
         cut,
       )
@@ -1709,7 +1715,7 @@ export class BoardRegistry {
 
     try {
       const disk = id === board_default_id ? this.environment.disk : this.environment.disk_board(id)
-      const journal = BoardEvents.read(disk, this.terms.get(id)?.cut)
+      const journal = BoardEvents.read(disk, this.terms.get(id)?.cut, this.members(id))
       this.seed_answers(id, journal.chat().events)
       return journal
     } catch (error) {

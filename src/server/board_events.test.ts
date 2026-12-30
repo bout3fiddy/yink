@@ -588,3 +588,66 @@ test('a take whose words outgrow a request keeps them cut and marked', async () 
     registry.destroy()
   }
 })
+
+
+test('an old blank member name cannot take the owner Agent chat on upgrade', async () => {
+  const { chats_heard } = await import('../shared/board_news')
+  const { envelope_decode, envelope_encode } = await import('./storage')
+  const key = 'a'.repeat(64)
+  const env = registry_environment_simulated(new VirtualTime())
+  const registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw Error('link failed')
+  const id = linked.session.id
+  const blank = registry.change_members(key, id, 'Birch')
+  const cedar = registry.change_members(key, id, 'Cedar')
+  if (typeof blank === 'string' || blank.member === null) throw Error('join failed')
+  if (typeof cedar === 'string' || cedar.member === null) throw Error('join failed')
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw Error('open failed')
+  const event_id = '1'.repeat(36)
+  const now_ms = registry.now_ms()
+  const stamp = now_ms.toString(16).padStart(12, '0')
+  const request_id = `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-000000000001`
+  const queued = lookup.board.events.queue('sketch_notify', 'a'.repeat(16), now_ms, event_id, {
+    request_id, text: 'Draw', include_sketch: false,
+  })
+  if (typeof queued === 'string') throw Error(queued)
+  lookup.board.events.stream_next(new Set(), blank.member)
+  const proof = registry.membership_revision(key, id)
+  expect(registry.change_members(key, id, null, blank.member.id, proof)).toEqual({ member: null })
+  registry.close()
+  const edit = (
+    disk: typeof env.disk,
+    file: 'sessions.registry' | 'events.state',
+    kind: 'registry' | 'events',
+    change: (json: any) => void,
+  ) => {
+    const decoded = envelope_decode(disk.read(file)!, kind)
+    if (!decoded.ok) throw Error(decoded.reason)
+    const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+    change(json)
+    const payload = new TextEncoder().encode(JSON.stringify(json))
+    disk.write_atomic(file, envelope_encode({ ...decoded.envelope, payload }))
+  }
+  edit(env.disk, 'sessions.registry', 'registry', (json) => {
+    json.rosters[id] = {
+      version: 3,
+      members: [{ id: cedar.member!.id, label: 'Cedar', chat: 'Agent' }],
+    }
+  })
+  edit(env.disks.get(id)!, 'events.state', 'events', (json) => {
+    json.events.find((event: { id: string }) => event.id === event_id).claim.label = '\u200f'
+  })
+  const reopened = BoardRegistry.open(env)
+  const board = reopened.board(id)
+  if (board.kind !== 'board') throw Error('reopen failed')
+  const events = board.board.events.chat().events
+  const crew = reopened.members(id)
+  const claim = events.find((one) => one.id === event_id)?.claim
+  expect(claim).toMatchObject({ id: blank.member!.id, label: 'Member' })
+  const member = crew.find((one) => one.id === cedar.member!.id)!
+  expect(chats_heard(events, crew)(member).chat).toBe('initial')
+  reopened.close()
+})

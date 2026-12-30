@@ -385,8 +385,8 @@ export class BoardEvents {
     return held
   }
 
-  static open(disk: Disk, cut?: HandoffCut): BoardEvents {
-    const journal = BoardEvents.read(disk, cut)
+  static open(disk: Disk, cut?: HandoffCut, members?: readonly BoardMember[]): BoardEvents {
+    const journal = BoardEvents.read(disk, cut, members)
     journal.retire_outstanding()
     return journal
   }
@@ -412,7 +412,7 @@ export class BoardEvents {
     assert(this.kept === null || this.kept.length <= asks_kept_max, 'the history read is bounded')
   }
 
-  static read(disk: Disk, cut?: HandoffCut): BoardEvents {
+  static read(disk: Disk, cut?: HandoffCut, members?: readonly BoardMember[]): BoardEvents {
     const bytes = disk.read(file)
 
     if (!bytes) {
@@ -442,11 +442,12 @@ export class BoardEvents {
     const legacy = Array.isArray(items)
     const counts = legacy ? counts_empty() : counts_read(items)
     const listed = legacy ? items : (items as { events?: unknown }).events
-    const events = events_read(listed, legacy)
+    const chat = items as { agent_chat?: unknown; chat_retired_keys?: unknown }
+    const clean = member_clean_open(members, listed, chat.agent_chat)
+    const events = events_read(listed, legacy, clean)
     const answered = events.flatMap((event) => (event.answer_seq ? [event.answer_seq] : []))
 
-    const chat = items as { agent_chat?: unknown; chat_retired_keys?: unknown }
-    const log = messages_read(chat.agent_chat, chat.chat_retired_keys ?? [])
+    const log = messages_read(chat.agent_chat, chat.chat_retired_keys ?? [], clean)
     answered.push(...log.messages.map((message) => message.answer_seq))
 
     if (events.some((event) => (event.prior_answers ?? 0) > counts.answers_count)) {
@@ -1542,7 +1543,7 @@ function journal_payload(
   return { state, encoded: envelope_encode({ kind: 'events', label: '-', payload }) }
 }
 
-function messages_read(value: unknown, future: unknown): MessageLog {
+function messages_read(value: unknown, future: unknown, clean: MemberClean): MessageLog {
   if (!retired_keys_valid(future)) throw new StorageError('Invalid agent chat journal.')
   if (value === undefined) return empty_log
 
@@ -1562,7 +1563,7 @@ function messages_read(value: unknown, future: unknown): MessageLog {
 
   let previous = 0
   const keys = new Set<string>()
-  const saved = messages.map((message) => message_stored_clean(message) as StoredMessage)
+  const saved = messages.map((message) => message_stored_clean(message, clean) as StoredMessage)
 
   for (const message of saved) {
     const key = message?.key
@@ -1749,7 +1750,7 @@ function event_words_cleaned(cleaned: BoardEvent, event: BoardEvent): void {
 
 const text_damaged = /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]/u
 
-function event_stored_clean(value: unknown): unknown {
+function event_stored_clean(value: unknown, clean: MemberClean): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
 
   const event = value as BoardEvent
@@ -1808,7 +1809,7 @@ function event_stored_clean(value: unknown): unknown {
 
   assert(cleaned.created_at_ms === event.created_at_ms, 'cleaning keeps the event time')
   assert(cleaned.request_id === event.request_id, 'cleaning keeps the replay key')
-  return event_names_clean(cleaned)
+  return event_names_clean(cleaned, clean)
 }
 
 const saved_name = (value: unknown, length_max: number): string | null => {
@@ -1819,35 +1820,123 @@ const saved_name = (value: unknown, length_max: number): string | null => {
   return clean
 }
 
-function member_kept(value: unknown): BoardMember | null {
-  const saved = member_saved(value, 'Agent')
-  if (saved) return saved
+type MemberClean = {
+  readonly owned: boolean
+  readonly known: boolean
+  readonly labels: Map<string, string>
+  readonly used: Set<string>
+}
+
+function member_placeholder(used: ReadonlySet<string>): string {
+  let count = 1
+  let candidate = 'Member'
+  while (used.has(candidate.toLowerCase())) {
+    count += 1
+    assert(count <= used.size + 1, 'a journal has an unused member label')
+    candidate = `Member ${count}`
+  }
+  assert(!used.has(candidate.toLowerCase()), 'a placeholder is an unused label')
+  return candidate
+}
+
+const member_label_used = (value: unknown, used: Set<string>): void => {
+  const label = (value as { label?: unknown } | null | undefined)?.label
+  if (typeof label !== 'string') return
+  used.add(label.toLowerCase())
+  const clean = board_name_clean(label, 64)
+  if (clean !== null) used.add(clean.toLowerCase())
+}
+
+const event_members_used = (value: unknown, used: Set<string>): void => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  const event = value as Record<string, unknown>
+  member_label_used(event.claim, used)
+  member_label_used(event.held_for, used)
+  const asked = event.asked as Record<string, unknown> | null | undefined
+  member_label_used(asked?.by, used)
+  member_label_used(asked?.to, used)
+  const approval = event.approval as Record<string, unknown> | null | undefined
+  member_label_used(approval?.target, used)
+}
+
+function member_clean_open(
+  members: readonly BoardMember[] | undefined,
+  events: unknown,
+  chat: unknown,
+): MemberClean {
+  const labels = new Map<string, string>()
+  const used = new Set<string>()
+  const roster_count = members?.length ?? 0
+  if (members) {
+    for (const member of members) {
+      assert(member_valid(member), 'a roster member is whole')
+      labels.set(member.id, member.label)
+      used.add(member.label.toLowerCase())
+    }
+  }
+  if (labels.has(initial_member.id)) used.add(initial_member.label.toLowerCase())
+  const events_count = Array.isArray(events) ? events.length : 0
+  if (Array.isArray(events)) for (const event of events) event_members_used(event, used)
+  const messages = (chat as { messages?: unknown } | null | undefined)?.messages
+  if (Array.isArray(messages)) {
+    for (const message of messages) {
+      member_label_used((message as { author?: unknown } | null | undefined)?.author, used)
+    }
+  }
+  const messages_count = Array.isArray(messages) ? messages.length : 0
+  assert(
+    used.size <= 2 * roster_count + 10 * events_count + 2 * messages_count + 64,
+    'a journal uses bounded names',
+  )
+  return { owned: labels.has(initial_member.id), known: members !== undefined, labels, used }
+}
+
+function member_kept(value: unknown, clean: MemberClean): BoardMember | null {
   const member = value as Partial<BoardMember> | null
   if (!member || typeof member !== 'object' || Array.isArray(member)) return null
   if (!member_id_valid(member.id)) return null
-  const label = saved_name(member.label, 64)
-  const kept = label !== null && label.length > 0 ? label : 'Agent'
-  const chat = saved_name(member.chat, 64)
+  const raw_label = typeof member.label === 'string' ? member.label : ''
+  const placeholder = (): string =>
+    member.id === initial_member.id ? initial_member.label : member_placeholder(clean.used)
+  const saved = member_saved(value, placeholder)
+  let label = saved?.label
+  let chat = saved?.chat
+  if (!saved) {
+    const saved_label = saved_name(member.label, 64)
+    label = saved_label !== null && saved_label.length > 0 ? saved_label : placeholder()
+    const saved_chat = saved_name(member.chat, 64)
+    chat = saved_chat !== null && saved_chat.length > 0 ? saved_chat : undefined
+  }
+  label = clean.labels.get(member.id) ?? label
+  assert(label !== undefined, 'a member has a label')
+  const reserved = member.id !== initial_member.id &&
+    label === initial_member.label &&
+    (clean.owned || (!clean.known && raw_label !== initial_member.label))
+  if (reserved && !clean.labels.has(member.id)) {
+    if (chat !== undefined) clean.used.add(chat.toLowerCase())
+    label = member.id === initial_member.id ? initial_member.label : member_placeholder(clean.used)
+  }
+  const carried = chat !== undefined && chat !== label && chat !== member.id ? chat : undefined
   const read: BoardMember =
-    chat !== null && chat.length > 0 && chat !== kept && chat !== member.id
-      ? { id: member.id, label: kept, chat }
-      : { id: member.id, label: kept }
+    carried === undefined ? { id: member.id, label } : { id: member.id, label, chat: carried }
+  clean.labels.set(member.id, label)
+  clean.used.add(label.toLowerCase())
   assert(read.id === member.id, 'cleaning keeps the member id')
   assert(member_valid(read), 'a repaired member is whole')
   return read
 }
 
-function event_names_clean(event: BoardEvent): BoardEvent {
+function event_names_clean(event: BoardEvent, clean: MemberClean): BoardEvent {
   const cleaned = { ...event }
 
   if (cleaned.claim !== undefined) {
-    const claim = member_kept(cleaned.claim)
+    const claim = member_kept(cleaned.claim, clean)
     if (claim) cleaned.claim = claim
     else delete cleaned.claim
   }
 
   if (cleaned.held_for !== undefined) {
-    const held = member_kept(cleaned.held_for)
+    const held = member_kept(cleaned.held_for, clean)
     if (held) cleaned.held_for = held
     else delete cleaned.held_for
   }
@@ -1867,14 +1956,14 @@ function event_names_clean(event: BoardEvent): BoardEvent {
 
   if (cleaned.asked && typeof cleaned.asked === 'object') {
     const asked = cleaned.asked
-    const by = member_kept(asked.by)
-    const to = member_kept(asked.to)
+    const by = member_kept(asked.by, clean)
+    const to = member_kept(asked.to, clean)
     if (by && to) cleaned.asked = { ...asked, by, to }
     else delete cleaned.asked
   }
 
   if (cleaned.approval?.target) {
-    const target = member_kept(cleaned.approval.target)
+    const target = member_kept(cleaned.approval.target, clean)
     if (target) cleaned.approval = { ...cleaned.approval, target }
     else {
       const { target: _, ...approval } = cleaned.approval
@@ -1886,7 +1975,7 @@ function event_names_clean(event: BoardEvent): BoardEvent {
   return cleaned
 }
 
-function message_stored_clean(value: unknown): unknown {
+function message_stored_clean(value: unknown, clean: MemberClean): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const message = value as StoredMessage
   const text = typeof message.text === 'string' ? request_text_clean(message.text) : message.text
@@ -1895,19 +1984,19 @@ function message_stored_clean(value: unknown): unknown {
       ? message
       : { ...message, text: text.trim() === '' ? '(hidden text removed)' : text }
   if (kept.author === undefined) return kept
-  const author = member_kept(kept.author)
+  const author = member_kept(kept.author, clean)
   assert(author === null || author.id === kept.author.id, 'cleaning keeps the author id')
   if (author) return { ...kept, author }
   const { author: _, ...rest } = kept
   return rest
 }
 
-function events_read(items: unknown, legacy: boolean): BoardEvent[] {
+function events_read(items: unknown, legacy: boolean, clean: MemberClean): BoardEvent[] {
   if (!Array.isArray(items) || items.length > events_count_max) {
     throw new StorageError('Event journal is malformed.')
   }
 
-  const stored = items.map(event_stored_clean)
+  const stored = items.map((item) => event_stored_clean(item, clean))
   if (!stored.every(event_valid)) throw new StorageError('Event journal is malformed.')
 
   if (new Set(stored.map((item) => item.id)).size !== stored.length) {

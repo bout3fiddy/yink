@@ -78,6 +78,7 @@ export type BoardEnvironment = {
   readonly disk: Disk
   readonly session?: string
   readonly answers_elapsed?: Map<string, Map<string, AnswerElapsed>>
+  readonly members?: readonly BoardMember[]
 }
 export type ImageResult =
   | { kind: 'image'; bytes: Uint8Array; document_hash: string }
@@ -285,7 +286,7 @@ export class Board {
     try {
       const { journal, snapshot: saved } = room_read(environment.disk)
       const image = image_read(environment.disk)
-      const events = BoardEvents.open(environment.disk, cut)
+      const events = BoardEvents.open(environment.disk, cut, environment.members)
       const session = environment.session ?? board_default_id
 
       const pictures = BoardPictures.open(environment.disk, environment.time)
