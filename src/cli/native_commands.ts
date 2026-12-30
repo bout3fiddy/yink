@@ -28,7 +28,7 @@ import {
   unconfirmed,
   type Options,
 } from './commands'
-import { file_text_read, folder_make, folder_use, text_write } from './context_files'
+import { file_text_read, folder_make, folder_use, temps_swept, text_write } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stdin_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
@@ -316,6 +316,7 @@ function anchored_now_ms(sessions: string, wall_now: number): number {
   try {
     return folder_use([path.dirname(sessions), 'sessions'], (held) => {
       const file = path.join(held, clock_file)
+      temps_swept(held, (base) => base === clock_file)
       const up = uptime_ms()
       const prior = clock_anchor_read(file)
       if (prior === null || up < prior.up_ms) {
@@ -346,6 +347,7 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   try {
     folder_use([path.dirname(sessions), 'sessions'], (held_sessions) => {
       const marker = path.join(held_sessions, '.pruned')
+      temps_swept(held_sessions, (base) => base === '.pruned')
       if (now - mtime_ms(marker) < 3_600_000) return
 
       swept = true

@@ -243,3 +243,43 @@ test('an idle board sweep keeps a scene when another command recreates the board
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('pruning sweeps dead clock and marker working copies and keeps live ones', async () => {
+  const { outputs_prune } = await import('./native_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-orphans-')))
+  const sessions = path.join(root, 'sessions')
+  const native = path.join(sessions, '0123456789abcdef', 'native')
+  const written = path.join(native, 'scene-1-1.json')
+  const clock = path.join(sessions, '.clock')
+  const marker = path.join(sessions, '.pruned')
+  let dead = 999_999
+  while (dead > 0) {
+    try {
+      process.kill(dead, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') break
+    }
+    dead -= 1
+  }
+  const clock_orphan = `${clock}.${dead}.tmp`
+  const clock_live = `${clock}.${process.pid}.tmp`
+  const marker_orphan = `${marker}.${dead}.tmp`
+  const marker_live = `${marker}.${process.pid}.tmp`
+  try {
+    fs.mkdirSync(native, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(written, '{}', { mode: 0o600 })
+    fs.writeFileSync(clock, JSON.stringify({ wall_ms: 0, up_ms: 0 }), { mode: 0o600 })
+    fs.writeFileSync(clock_orphan, '{}', { mode: 0o600 })
+    fs.writeFileSync(clock_live, '{}', { mode: 0o600 })
+    fs.writeFileSync(marker, '', { mode: 0o600 })
+    fs.writeFileSync(marker_orphan, '{}', { mode: 0o600 })
+    fs.writeFileSync(marker_live, '{}', { mode: 0o600 })
+    outputs_prune(written, Date.now(), null)
+    expect(fs.existsSync(clock_orphan)).toBe(false)
+    expect(fs.existsSync(clock_live)).toBe(true)
+    expect(fs.existsSync(marker_orphan)).toBe(false)
+    expect(fs.existsSync(marker_live)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
