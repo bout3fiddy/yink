@@ -68,6 +68,7 @@ export function feed_dir_watch(
   on_change: (filename: string | null) => void,
 ): FeedDirWatch | null {
   try {
+    if (!fs.lstatSync(directory).isDirectory()) return null
     const watcher = fs.watch(directory, (_ev, filename) => {
       on_change(typeof filename === 'string' ? filename : null)
     })

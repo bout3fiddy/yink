@@ -36,3 +36,31 @@ test('a feeds folder is private and an old group-writable one is repaired', () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a feed watcher refuses a link or a file in the folder place', async () => {
+  const { feed_dir_watch } = await import('./feed_fs')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-watch-')))
+  try {
+    const outside = path.join(root, 'outside')
+    fs.mkdirSync(outside, { mode: 0o700 })
+    const link = path.join(root, 'link')
+    fs.symlinkSync(outside, link)
+    const file = path.join(root, 'afile')
+    fs.writeFileSync(file, 'not a folder')
+
+    expect(feed_dir_watch(link, () => {})).toBeNull()
+    expect(feed_dir_watch(file, () => {})).toBeNull()
+
+    const folder = path.join(root, 'feeds')
+    fs.mkdirSync(folder, { mode: 0o700 })
+    const watcher = feed_dir_watch(folder, () => {})
+    try {
+      expect(watcher).not.toBeNull()
+    } finally {
+      watcher?.close()
+    }
+    expect(feed_dir_watch(path.join(root, 'gone'), () => {})).toBeNull()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
