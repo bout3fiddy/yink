@@ -1207,3 +1207,58 @@ test('a microphone granted during a slow chat leave starts nothing', async () =>
       ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+test('a saving recording stays in its chat through a chat with no agent', async () => {
+  const { doc, saved } = browser_install()
+  const values = new Map<string, string>()
+  const storage = {
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  }
+  Object.assign(window, { localStorage: storage, sessionStorage: storage })
+  const session = 'abababababababab'
+  const first = 'm-1fd877e005778aba-1'
+  const other = 'm-1fd877e005778aba-2'
+  const deferred = Promise.withResolvers<VoiceDraft>()
+  const piece: VoiceDraft = {
+    session, type: 'audio/webm', seconds: 1, audio: btoa('\x1a\x45\xdf\xa3'),
+  }
+  const held: Recording = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, after: undefined, pause() {}, resume() {},
+    finish: () => deferred.promise, cancel() {},
+  }
+  const scope = { primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held } as unknown as ChatScope
+  let voice: Voice | null = null
+  function Page({ at }: { at: string | undefined }) {
+    const props = {
+      composer: { at, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {} },
+      composer_props: { session, linked: true, online: true },
+    }
+    voice = use_voice(props as unknown as ChatProps, scope)
+    return null
+  }
+  const root = createRoot(doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Page, { at: first })) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    await act(async () => { voice!.press(); await Bun.sleep(0) })
+    expect(voice!.capturing).toBe(true)
+    await act(async () => {
+      root.render(createElement(Page, { at: undefined }))
+      await Bun.sleep(0)
+    })
+    await act(async () => { root.render(createElement(Page, { at: other })); await Bun.sleep(0) })
+    await act(async () => { deferred.resolve(piece); await Bun.sleep(20) })
+    expect(slot_get(session, other).view.draft.voice).toBeUndefined()
+    expect(slot_get(session, first).view.draft.voice).toBeDefined()
+  } finally {
+    await act(async () => { voice?.discard(); root.unmount() })
+    for (const at of [undefined, first, other]) slot_release(slot_get(session, at))
+    for (const [key, prior] of saved) prior
+      ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key)
+  }
+})

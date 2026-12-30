@@ -442,8 +442,11 @@ function use_leaving(
 
     if (before !== undefined) latest.current()
     else if (current.phase !== 'idle' && current.session === session) {
-      if (current.phase === 'saving') current.place.chat = at
-      owner.set({ ...current, chat: at })
+      const bound = current.phase === 'saving' ? current.place.chat : current.chat
+      if (bound === undefined) {
+        if (current.phase === 'saving') current.place.chat = at
+        owner.set({ ...current, chat: at })
+      }
     }
     if (before === undefined || at === undefined) move_trouble(before, at)
   }, [at, owner, session])
