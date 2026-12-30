@@ -50,7 +50,7 @@ import type { BoardFile } from './board_file'
 import { BoardMultiplayer, shape_sanitized } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
 import { index_key, meta_object_problem, meta_record_migrate } from './canvas_records'
-import { shape_is_guest, type GuestStamp } from '../shared/multiplayer'
+import { shape_guest_planted, shape_is_guest, type GuestStamp } from '../shared/multiplayer'
 import { VoiceEarly } from './voice_early'
 import {
   BoardPictures,
@@ -153,6 +153,7 @@ export class Board {
   private document_state_cached: DocumentState | null = null
   private records_cached?: { clock: number; records: DocumentRecord[] }
   private binding_graph_in_push?: Map<string, canvas_rules.CanvasRuleRecord[]>
+  private minted_guest_in_push?: boolean
   private guest_count_in_push?: number
   private records_count_in_push?: number
   private pages_count_in_push?: number
@@ -205,6 +206,7 @@ export class Board {
       pages_count: () => this.pages_count_in_push ??= this.document_records('push')
         .filter((record) => record.typeName === 'page').length,
       binding_graph: () => this.binding_graph(),
+      minted_guest_present: () => this.minted_guest_in_push ??= this.minted_guest_scan(),
     }
 
     const authorize = this.authorize
@@ -452,8 +454,17 @@ export class Board {
     return dropped
   }
 
+  private minted_guest_scan(): boolean {
+    assert(!this.closed, 'only an open board scans for minted guests')
+    const records = [...this.document_records('push'), ...this.native.records_retained()]
+    return records.some((record) => shape_guest_planted(record))
+  }
+
   private readonly authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
     if (args.next !== null && proto_key_held(args.next)) return null
+    if (shape_guest_planted(args.prev) || shape_guest_planted(args.next)) {
+      this.minted_guest_in_push = true
+    }
     const write = { ...args, guest: args.session.meta.guest }
     if (
       args.type === 'update' &&
@@ -610,6 +621,7 @@ export class Board {
     this.commit_failed = false
     this.page_idle_arm(session_id)
     this.binding_graph_in_push = undefined
+    this.minted_guest_in_push = undefined
     this.guest_count_in_push = undefined
     this.records_count_in_push = undefined
     this.pages_count_in_push = undefined
@@ -617,6 +629,7 @@ export class Board {
       this.room.handleSocketMessage(session_id, message)
     } finally {
       this.binding_graph_in_push = undefined
+      this.minted_guest_in_push = undefined
       this.guest_count_in_push = undefined
       this.records_count_in_push = undefined
       this.pages_count_in_push = undefined

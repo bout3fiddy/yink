@@ -18,6 +18,7 @@ import {
   guest_shapes_max,
   shape_as_guest,
   shape_guest_stamp,
+  shape_guest_stripped,
   shape_too_far,
   unplain_pattern,
   type GuestStamp,
@@ -52,6 +53,7 @@ export type RecordAuthContext = CanvasMedia & {
   readonly pages_count?: () => number
   readonly binding_graph?: () => ReadonlyMap<string, readonly CanvasRuleRecord[]>
   readonly bindings_from?: (shape_id: string) => readonly CanvasRuleRecord[]
+  readonly minted_guest_present?: () => boolean
 }
 
 export type RecordWrite<T extends CanvasRuleRecord = CanvasRuleRecord> = {
@@ -388,8 +390,15 @@ export function record_authorize<T extends CanvasRuleRecord>(
     if (holds_unplain_mark(next) || guest_parent_problem(next, guest, context)) return refused
   }
 
-  if (shape_content_problem(next, context)) return refused
-  if (guest === null || prev !== null) return { kind: 'kept', record: next }
+  const offered = shape_guest_stamp(next)
+  const held = prev === null ? null : shape_guest_stamp(prev)
+  const kept_stamp = offered !== null && held !== null && prev !== null && prev.id === next.id &&
+    held.id === offered.id && held.name === offered.name
+  const strip = guest === null && offered !== null && !kept_stamp &&
+    (prev !== null || context.minted_guest_present?.() === true)
+  const cleaned = strip ? shape_guest_stripped(next) : next
+  if (shape_content_problem(cleaned, context)) return refused
+  if (guest === null || prev !== null) return { kind: 'kept', record: cleaned }
 
   const stamped = shape_as_guest(next, guest)
   const stamp = shape_guest_stamp(stamped)

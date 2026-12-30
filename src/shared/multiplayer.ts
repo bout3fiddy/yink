@@ -105,11 +105,9 @@ export function guest_name_clean(
   return cleaned
 }
 
-export function shape_guest_stamp(record: unknown): GuestStamp | null {
+function guest_stamp_read(record: unknown): GuestStamp | null {
   assert(guest_meta_key.length > 0, 'the guest provenance key is named')
   if (record === null || typeof record !== 'object') return null
-  const record_id = (record as { id?: unknown }).id
-  if (typeof record_id === 'string' && scene_minted_pattern.test(record_id)) return null
   const meta = (record as { meta?: unknown }).meta
   if (meta === null || typeof meta !== 'object') return null
   const stamp = (meta as Record<string, unknown>)[guest_meta_key]
@@ -121,6 +119,37 @@ export function shape_guest_stamp(record: unknown): GuestStamp | null {
   }
   assert(id.length === 16, 'a guest id is 64 bits of hex')
   return { id, name }
+}
+
+export function shape_guest_stamp(record: unknown): GuestStamp | null {
+  assert(guest_meta_key.length > 0, 'the guest provenance key is named')
+  if (record === null || typeof record !== 'object') return null
+  const record_id = (record as { id?: unknown }).id
+  if (typeof record_id === 'string' && scene_minted_pattern.test(record_id)) return null
+  return guest_stamp_read(record)
+}
+
+export function shape_guest_planted(record: unknown): boolean {
+  assert(guest_meta_key.length > 0, 'the guest provenance key is named')
+  if (record === null || typeof record !== 'object') return false
+  const record_id = (record as { id?: unknown }).id
+  if (typeof record_id !== 'string' || !scene_minted_pattern.test(record_id)) return false
+  assert(record_id.length > 0, 'a minted record is named')
+  return guest_stamp_read(record) !== null
+}
+
+export function shape_guest_stripped<
+  T extends { readonly id?: unknown; readonly typeName?: unknown; readonly meta?: unknown },
+>(record: T): T {
+  assert(record !== null && typeof record === 'object', 'a record to clean is an object')
+  assert(guest_meta_key.length > 0, 'the guest provenance key is named')
+  if (record.typeName !== 'shape') return record
+  const meta = record.meta
+  if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return record
+  if (!(guest_meta_key in meta)) return record
+  const next: Record<string, unknown> = { ...(meta as Record<string, unknown>) }
+  delete next[guest_meta_key]
+  return { ...record, meta: next } as T
 }
 
 export function shape_is_guest(record: unknown): boolean {

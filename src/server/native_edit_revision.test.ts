@@ -1242,3 +1242,74 @@ test('an agent edit cannot add or change guest metadata on a shape', async () =>
   written(await board.edit(request({ updates: [update(board, 'shape:rough', { meta: {} })] })))
   expect(board.record('shape:rough')['meta']).toEqual({})
 })
+
+test('an owner sync copy cannot activate an agent planted guest stamp', async () => {
+  const [tls, mp, wb, sim, vt, reg, route] = await Promise.all([
+    import('@tldraw/tlschema'), import('../shared/multiplayer'), import('../shared/whiteboard'),
+    import('../simulation/simulated_registry'), import('../simulation/virtual_time'),
+    import('./board_registry'), import('./http_whiteboard'),
+  ])
+  const key = '6'.repeat(64)
+  const owner = 'copy-owner'
+  const env = sim.registry_environment_simulated(new vt.VirtualTime())
+  const registry = reg.BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    const ask = (action: string, token: string, value?: unknown) => {
+      const body = value === undefined ? undefined : JSON.stringify(value)
+      return new Request(`http://127.0.0.1/api/whiteboard/${action}`, {
+        method: body ? 'POST' : 'GET',
+        body,
+        headers: {
+          authorization: `Bearer ${token}`, 'x-board-owner': owner,
+          ...(body && {
+            'content-type': 'application/json',
+            'content-length': `${Buffer.byteLength(body)}`,
+          }),
+        },
+      })
+    }
+    const link = await route.whiteboard_route(
+      ask('link', key, { owner, protocol: wb.whiteboard_protocol }),
+      registry, 'default', key, true,
+    )
+    const binding = (await link.json()) as { session: string; token: string }
+    const run = async (action: string, body?: unknown) => {
+      const answer = await route.whiteboard_route(
+        ask(`${action}?session=${binding.session}`, binding.token, body),
+        registry, binding.session, key, true,
+      )
+      return { status: answer.status, body: (await answer.json()) as Record<string, any> }
+    }
+    const first = await run('native/scene')
+    const page = (first.body.records as { id: string; typeName: string }[])
+      .find((record) => record.typeName === 'page')!
+    const guest = { id: 'aaaaaaaaaaaaaaaa', name: 'Sam' }
+    const added = await run('native/edit', {
+      request_id: 'copy_stamp_0001', base_sequence: first.body.base_sequence,
+      adds: [{ ...geo('shape:new-plant', { parent: page.id }), meta: { guest } }],
+      updates: [], deletes: [],
+    })
+    expect(added.status).toBe(200)
+    const minted = (added.body.minted as { id: string }[])[0]!.id
+    const lookup = registry.board(binding.session)
+    if (lookup.kind !== 'board') throw new Error('board')
+    const live_board = lookup.board
+    const found = live_board.shapes().find((shape) => shape.id === minted)!
+    expect(mp.shape_guest_stamp(found)).toBeNull()
+    const copy = { ...(found as unknown as Record<string, unknown>), id: 'shape:owner_copy', x: 40 }
+    const socket = { readyState: 1, send() {}, close() { this.readyState = 3 } }
+    expect(live_board.session_open('owner-copy', 'draw', socket as never)).toBe(true)
+    const send = (message: object) =>
+      live_board.session_message('owner-copy', socket as never, JSON.stringify(message))
+    send({ type: 'connect', connectRequestId: 'owner-copy', lastServerClock: 0,
+      protocolVersion: 8, schema: tls.createTLSchema().serialize() })
+    send({ type: 'push', clientClock: 1, diff: { 'shape:owner_copy': ['put', copy] } })
+    const live = live_board.shapes().find((shape) => shape.id === 'shape:owner_copy')
+    expect(live).toBeDefined()
+    expect(mp.shape_guest_stamp(live)).toBeNull()
+    expect(mp.shape_is_guest(live)).toBe(false)
+  } finally {
+    registry.close()
+  }
+})

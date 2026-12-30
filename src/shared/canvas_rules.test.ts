@@ -710,3 +710,38 @@ test('record_authorize refuses guest binding cycles while allowing deletes', asy
     record: valid,
   })
 })
+
+test('an owner sync cannot activate a planted guest stamp without a minted source', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  const base = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id: string) => by_id.get(id),
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => seed.records.length,
+  }
+  const copied = geo_record('shape:owner_copy', 'Box', { guest: guest_sam })
+  expect(record_authorize({ guest: null, prev: null, next: copied }, base)).toEqual({
+    kind: 'kept',
+    record: copied,
+  })
+  const planted = { ...base, minted_guest_present: () => true }
+  expect(record_authorize({ guest: null, prev: null, next: copied }, planted)).toEqual({
+    kind: 'kept',
+    record: { ...copied, meta: {} },
+  })
+  expect(shape_guest_stamp(copied)).toEqual(guest_sam)
+  const plain = geo_record('shape:owner_plain', 'Box')
+  by_id.set(plain.id, plain)
+  const injected = geo_record(plain.id, 'Box', { guest: guest_sam })
+  expect(record_authorize({ guest: null, prev: plain, next: injected }, base)).toEqual({
+    kind: 'kept',
+    record: { ...injected, meta: {} },
+  })
+  const preserved = geo_record(seed.shape_sam.id, 'Edited', { guest: guest_sam })
+  expect(
+    record_authorize({ guest: null, prev: seed.shape_sam, next: preserved }, base),
+  ).toEqual({ kind: 'kept', record: preserved })
+})
