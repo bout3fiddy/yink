@@ -52,7 +52,6 @@ function config_folder_open(directory: string): number | null {
 
 function config_folder_base(folder: number, directory: string): string | null {
   const held = folder_held(folder, directory)
-  if (held === directory) return null
   try {
     const descriptor = fs.openSync(held, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
     fs.closeSync(descriptor)
