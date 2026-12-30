@@ -2119,6 +2119,14 @@ class AgentHost {
     }
   }
 
+  private leaving_record_wanted(): boolean {
+    return (
+      this.place.adopt?.leaving === true ||
+      this.leave_wanted !== null ||
+      this.leaving_board
+    )
+  }
+
   private sleep_leaving(code: number, why: string): boolean {
     if (this.binding === null || this.ending) return false
 
@@ -2167,6 +2175,12 @@ class AgentHost {
       if (result !== 'left' && this.sleep_leaving(code, why)) return
       this.leave_wanted = { code, why }
       return
+    }
+    if (
+      result === 'refused' ||
+      (result === 'unreached' && this.leaving_record_wanted())
+    ) {
+      if (this.sleep_leaving(code, why)) return
     }
     this.leave_wanted = null
     this.end(code, why, result === 'left' ? 'removed' : 'kept')
@@ -2291,9 +2305,14 @@ async function members_wait(place: Place) {
   return roster
 }
 
-async function members(place: Place, signal?: AbortSignal) {
+type RosterRead =
+  | { kind: 'roster'; members: BoardMember[]; revision: string }
+  | { kind: 'unreached' }
+  | { kind: 'refused' }
+
+async function roster_read(place: Place, signal?: AbortSignal): Promise<RosterRead> {
   const port = await host_port(place)
-  if (port === null) return null
+  if (port === null) return { kind: 'unreached' }
 
   const answer = await api_request(
     port,
@@ -2303,15 +2322,21 @@ async function members(place: Place, signal?: AbortSignal) {
     signal,
   )
 
-  if (answer.kind !== 'answer' || answer.status !== 200) return null
+  if (answer.kind !== 'answer') return { kind: 'unreached' }
+  if (answer.status !== 200) return { kind: 'refused' }
 
   const { members, revision } = answer.body
 
   if (!Array.isArray(members) || !members.every(member_valid) || typeof revision !== 'string') {
-    return null
+    return { kind: 'refused' }
   }
 
-  return { members: members as BoardMember[], revision }
+  return { kind: 'roster', members: members as BoardMember[], revision }
+}
+
+async function members(place: Place, signal?: AbortSignal) {
+  const read = await roster_read(place, signal)
+  return read.kind === 'roster' ? read : null
 }
 
 async function earlier_read(
@@ -2338,7 +2363,7 @@ async function earlier_read(
   }
 }
 
-type LeaveResult = 'left' | 'unreached' | 'cancelled'
+type LeaveResult = 'left' | 'unreached' | 'refused' | 'cancelled'
 
 async function leave(
   place: Place,
@@ -2349,19 +2374,19 @@ async function leave(
 
   for (let attempt = 0; attempt < 3; attempt++) {
     if (signal.aborted) return 'cancelled'
-    const roster = await members(place, signal)
+    const roster = await roster_read(place, signal)
     if (signal.aborted) return 'cancelled'
-    if (roster === null) return 'unreached'
+    if (roster.kind !== 'roster') return roster.kind
     if (!roster.members.some((member) => member.id === binding.owner)) return 'left'
 
     const fields = { session: place.session, member: binding.owner, revision: roster.revision }
     const result = await membership_command('revoke', membership_options(fields), signal)
     if (signal.aborted) return 'cancelled'
     if (result.kind === 'success') return 'left'
-    if (result.code !== 'membership_changed') return 'unreached'
+    if (result.code !== 'membership_changed') return 'refused'
   }
 
-  return 'unreached'
+  return 'refused'
 }
 
 type Listing = { names: Map<string, string> }

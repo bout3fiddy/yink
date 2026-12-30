@@ -1654,3 +1654,74 @@ test('a chat that answers with an error does not make the host ask in a tight lo
     await host.exited
   }
 }, 60_000)
+
+test('a host whose leave is briefly refused is woken to clear its place', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'RefusedLeave')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  hydrate_fake(at)
+  const agents = at('agents'), root = board.origin
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+    '--session', session, '--agent', 'Claude'], { cwd: process.cwd(),
+    env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  let proxy: ReturnType<typeof Bun.serve> | undefined, refused = false
+  const woken: number[] = []
+  try {
+    let member = ''
+    expect(await until(async () => {
+      const members = await board.run('whiteboard-members', '--session', session)
+      if ((members.listening ?? []).length !== 1) return false
+      member = members.listening[0]
+      return true
+    }, 25_000)).toBe(true)
+    const binding = path.join(agents,
+      fs.readdirSync(agents).find((name) => name.endsWith('.binding'))!)
+    const work = work_kept_file(binding)
+    proxy = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const url = new URL(request.url), target = `${root}${url.pathname}${url.search}`
+      if (url.pathname === '/api/status') {
+        const status = await (await fetch(`${root}/api/status?server=1`)).json() as
+          Record<string, unknown>
+        return Response.json({ ...status, port: proxy!.port })
+      }
+      const body = request.method === 'GET' ? undefined : await request.text()
+      if (url.pathname === '/api/whiteboard/members' && body !== undefined &&
+        (JSON.parse(body) as { action?: string }).action === 'revoke' && !refused) {
+        refused = true
+        return new Response(null, { status: 503 })
+      }
+      return fetch(target, { method: request.method, headers: request.headers, body })
+    } })
+    const file = at('server.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...saved, port: proxy.port }))
+    const request = '00000000-0001-7aaa-8000-000000000331'
+    expect((await fetch(`${root}/api/whiteboard/event/v2?session=${session}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        kind: 'sketch_notify', text: 'Answer this.', include_sketch: false,
+        request_id: request }) })).status).toBe(200)
+    expect(await until(async () => {
+      const chat = (await (await fetch(
+        `${root}/api/whiteboard/chat?session=${session}`)).json()) as {
+        items?: { request_id?: string; reply?: string }[]
+      }
+      return chat.items?.some((one) => one.request_id === request &&
+        one.reply === 'Done.') === true && work_store(work).read().length === 0
+    })).toBe(true)
+    host.kill('SIGINT')
+    expect(await until(() => host.exitCode !== null || host.signalCode !== null)).toBe(true)
+    expect(await until(() => refused)).toBe(true)
+    const logs = () => fs.readdirSync(agents).filter((name) => name.endsWith('.log') &&
+      name !== `${session}-${host.pid}.log`)
+    expect(await until(() => logs().length === 1, 20_000)).toBe(true)
+    for (const name of logs()) woken.push(Number(name.slice(session.length + 1, -'.log'.length)))
+    expect(await until(() => !fs.existsSync(binding) && !fs.existsSync(work), 15_000)).toBe(true)
+    const after = await board.run('whiteboard-members', '--session', session)
+    expect(after.members.some((one: { id: string }) => one.id === member)).toBe(false)
+  } finally {
+    proxy?.stop(true)
+    host.kill('SIGKILL')
+    for (const pid of woken) try { process.kill(pid, 'SIGKILL') } catch {}
+  }
+}, 120_000)
