@@ -11,7 +11,7 @@ import { sleep } from '../runtime/runtime'
 import { api_request, type ApiAnswer } from './board_client'
 import { unconfirmed } from './commands'
 import { failure, success, type Outcome } from './output'
-import { binding_headers, secret_text } from './whiteboard_scope'
+import { binding_headers, leaked_text } from './whiteboard_scope'
 
 export const draft_pace_ms = 150
 const stream_bytes_max = reply_size_bytes_max * 2
@@ -197,7 +197,7 @@ export async function answer_stream(
     if (failed !== null || stream.current.phase !== 'dirty') return
 
     const draft = text.trimEnd()
-    if (draft === shown || draft === '' || secret_text(draft) || !reply_text_valid(draft)) return
+    if (draft === shown || draft === '' || leaked_text(draft) || !reply_text_valid(draft)) return
 
     shown = draft
     const done = tell('working', { draft }).then((answer) => {
@@ -224,7 +224,7 @@ export async function answer_stream(
     await stream.current.done
   }
 
-  if (message === '' || secret_text(message) || !reply_text_valid(message)) {
+  if (message === '' || leaked_text(message) || !reply_text_valid(message)) {
     return failure('usage_error', 'The answer piped in is up to 16 KiB of text.', {
       action: 'fix_usage',
       command: 'yink whiteboard-ack --help',

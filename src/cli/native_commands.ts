@@ -33,8 +33,8 @@ import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stdin_read_bounded } from './proposal_reader'
 import {
   binding_headers,
+  leaked_text,
   private_credential_refusal,
-  secret_text,
 } from './whiteboard_scope'
 
 const scene_help = 'yink whiteboard-scene --help'
@@ -156,7 +156,9 @@ export async function native_edit(port: number, binding: Binding, options: Optio
     return usage('The edit file is one JSON object.')
   }
 
-  if (secret_text(strings_of(value).join(''))) return usage(private_credential_refusal)
+  const joined = strings_of(value).join('')
+  const raw = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes)
+  if (leaked_text(joined) || leaked_text(raw)) return usage(private_credential_refusal)
 
   const lists = { adds: [], updates: [], deletes: [] }
   const fields: Record<string, unknown> = { ...lists, ...(value as Record<string, unknown>) }

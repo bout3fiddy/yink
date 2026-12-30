@@ -648,3 +648,73 @@ test('a whiteboard edit carrying the machine key is refused before it is sent', 
     world.done()
   }
 })
+
+test('a streamed answer carrying its binding record is refused before any send', async () => {
+  const posted: Array<{ state: string; message?: string; draft?: string }> = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        event: string; state: string; message?: string; draft?: string
+      }
+      if (body.message !== undefined || body.draft !== undefined) posted.push(body)
+      return Response.json({ session: binding.session, event: body.event, state: body.state })
+    },
+  })
+  try {
+    const input = (async function* () {
+      yield JSON.stringify(binding)
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      yield '\n'
+    })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(posted).toEqual([])
+  } finally {
+    server.stop(true)
+  }
+})
+
+test('a streamed answer carrying an escaped binding record is refused', async () => {
+  const posted: Array<{ state: string; message?: string; draft?: string }> = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        event: string; state: string; message?: string; draft?: string
+      }
+      if (body.message !== undefined || body.draft !== undefined) posted.push(body)
+      return Response.json({ session: binding.session, event: body.event, state: body.state })
+    },
+  })
+  try {
+    const escaped = JSON.stringify(binding).replace(/"/gu, '\\\"')
+    const input = (async function* () { yield escaped })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(posted).toEqual([])
+  } finally {
+    server.stop(true)
+  }
+})
+
+import { question_of } from './agent_host'
+import { private_credential_refusal } from './whiteboard_scope'
+
+test('a permission question detail carrying its binding record is refused', () => {
+  const record = JSON.stringify(
+    { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) },
+  )
+  const asked = question_of(
+    {
+      kind: 'ask',
+      key: '01234567-89ab-7cde-8000-000000000001',
+      tool: 'Bash',
+      input: { command: `cat cred.json && echo ${record}` },
+    },
+    '/board',
+  )
+  expect(asked).toMatchObject({ detail: private_credential_refusal })
+})

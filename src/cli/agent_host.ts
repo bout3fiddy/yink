@@ -153,9 +153,9 @@ import { binding_read } from './whiteboard_file'
 import { listen_hosted, type HostedListener } from './whiteboard_listen'
 import {
   binding_headers,
+  leaked_text,
   machine_headers,
   private_credential_refusal,
-  secret_text,
 } from './whiteboard_scope'
 import { run_sync, sleep, uuid_v7 } from '../runtime/runtime'
 
@@ -1570,7 +1570,7 @@ class AgentHost {
   private async ack_send(action: Ack) {
     const fields = [action.message, action.said]
       .filter((text): text is string => text !== undefined)
-    const leaked = fields.some(secret_text) || secret_text(fields.join(''))
+    const leaked = fields.some(leaked_text) || leaked_text(fields.join(''))
     const safe = (text: string | undefined) =>
       text !== undefined && leaked ? private_credential_refusal : text
     const said = safe(action.said)
@@ -1677,7 +1677,7 @@ class AgentHost {
   }
 
   private async say(message: string): Promise<number | null> {
-    if (secret_text(message)) return null
+    if (leaked_text(message)) return null
     const binding = this.binding
 
     const port = await host_port(this.place)
@@ -2555,12 +2555,12 @@ export function question_of(action: Ask, folder: string) {
       : file !== null
         ? 'wants to change'
         : question_words(`wants to use ${tool}`, question_text_max, 'wants to use a tool')
-  const detail = secret_text(raw)
+  const detail = leaked_text(raw)
     ? private_credential_refusal
     : question_words(raw, question_detail_max, 'No details given.')
   return {
     key: action.key,
-    text: secret_text(text) ? private_credential_refusal : text,
+    text: leaked_text(text) ? private_credential_refusal : text,
     detail,
     ...(command !== null && { shell: true as const }),
     folder: path.basename(folder),

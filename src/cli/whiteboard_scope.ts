@@ -2,7 +2,8 @@ import path from 'node:path'
 import { generation_headers } from '../shared/generation'
 import { credential_pattern, type Binding } from '../shared/whiteboard'
 import { data_directory } from './board_process'
-import { private_text } from './whiteboard_file'
+import { binding_valid, private_text } from './whiteboard_file'
+import { port_record_valid } from './drawer_port'
 
 export function binding_headers(binding: Binding) {
   return {
@@ -94,4 +95,48 @@ export function secret_text(text: string): boolean {
   }
 
   return carries_secret(candidate, key)
+}
+
+function credential_json(text: string): boolean {
+  for (const candidate of [text, text.replace(/\s+/gu, '')]) {
+    try {
+      const data: unknown = JSON.parse(candidate)
+      if (binding_valid(data) || port_record_valid(data)) return true
+    } catch {
+      continue
+    }
+  }
+  return false
+}
+
+function escaped_json(text: string): string {
+  let form = text
+  for (let round = 0; round < 4; round += 1) {
+    const next = form.replace(/\\(["\\])/gu, '$1')
+    if (next === form) return form
+    form = next
+  }
+  return form
+}
+
+export function credential_text(text: string): boolean {
+  for (const form of [text, escaped_json(text)]) {
+    if (credential_json(form.trim())) return true
+    for (const match of form.matchAll(/\{[^{}]*\}/gu)) {
+      if (credential_json(match[0])) return true
+    }
+  }
+  return false
+}
+
+export function leaked_text(text: string): boolean {
+  return secret_text(text) || credential_text(text)
+}
+
+export function credential_bytes(bytes: Uint8Array): boolean {
+  try {
+    return leaked_text(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    return false
+  }
 }

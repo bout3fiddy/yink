@@ -45,11 +45,12 @@ import {
   binding_read,
   path_real_or_null,
 } from './whiteboard_file'
-import { credential_bytes, secret_named } from './whiteboard_show'
+import { secret_named } from './whiteboard_show'
 import {
   binding_headers,
+  credential_bytes,
+  leaked_text,
   machine_headers,
-  secret_text,
 } from './whiteboard_scope'
 import { ack_delivery, answer_stream } from './whiteboard_stream'
 import { port_ask, port_read, port_text_valid, port_wait_s_max } from './drawer_port'
@@ -235,7 +236,7 @@ function message_filed(options: Options): Options | string {
   const file = options['message-file']
 
   if (file === undefined) {
-    return options.message !== undefined && secret_text(options.message)
+    return options.message !== undefined && leaked_text(options.message)
       ? message_file_secret
       : options
   }
@@ -789,7 +790,7 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   const { draft, heard, said } = options
   const secret = [message, draft, heard, said]
     .filter((text): text is string => text !== undefined)
-  if (secret.some(secret_text) || secret_text(secret.join(''))) {
+  if (secret.some(leaked_text) || leaked_text(secret.join(''))) {
     return usage(command, message_file_secret)
   }
   const untellable = words_untellable(state, draft, heard, said)

@@ -28,9 +28,8 @@ import { unconfirmed, type Options } from './commands'
 import { digest, refusal } from './native_commands'
 import { failure, success, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
-import { binding_valid, path_real_or_null } from './whiteboard_file'
-import { binding_headers, secret_text } from './whiteboard_scope'
-import { port_record_valid } from './drawer_port'
+import { path_real_or_null } from './whiteboard_file'
+import { binding_headers, credential_bytes } from './whiteboard_scope'
 
 const show_help = 'yink whiteboard-show --help'
 
@@ -126,35 +125,6 @@ export function show_source(options: Options, cwd: string): Source | string {
   if (credential_bytes(read.bytes)) return 'Not shown: it is a binding file.'
 
   return source_decoded(read.bytes, range, { language, label: show_label(file, cwd) }, rows)
-}
-
-function credential_json(text: string): boolean {
-  for (const candidate of [text, text.replace(/\s+/gu, '')]) {
-    try {
-      const data: unknown = JSON.parse(candidate)
-      if (binding_valid(data) || port_record_valid(data)) return true
-    } catch {
-      continue
-    }
-  }
-  return false
-}
-
-export function credential_text(text: string): boolean {
-  if (credential_json(text.trim())) return true
-  for (const match of text.matchAll(/\{[^{}]*\}/gu)) {
-    if (credential_json(match[0])) return true
-  }
-  return false
-}
-
-export function credential_bytes(bytes: Uint8Array): boolean {
-  try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return credential_text(text) || secret_text(text)
-  } catch {
-    return false
-  }
 }
 
 function source_decoded(
