@@ -721,3 +721,46 @@ test('the installer refuses a package whose manifest link is outside its folder'
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a package whose page file has a second name outside dist', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-page-second-')))
+  try {
+    const script = install_script_durable(
+      fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+    )
+    const outside = path.join(root, 'outside.html')
+    fs.writeFileSync(outside, '<!doctype html><title>outside</title>\n')
+    const make = (name: string, linked: boolean) => {
+      const pkg = path.join(root, name)
+      const tmp = path.join(root, `${name}-tmp`)
+      fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+      fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+      fs.mkdirSync(tmp, { recursive: true })
+      fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"yink","version":"9.9.9"}\n')
+      fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), 'export {}\n')
+      fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), '<!doctype html>\n')
+      const index = path.join(pkg, 'dist', 'index.html')
+      if (linked) fs.linkSync(outside, index)
+      else fs.writeFileSync(index, '<!doctype html>\n')
+      const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+      const commands = [
+        'tty=no',
+        `tmp=${JSON.stringify(tmp)}`,
+        `pkg=${JSON.stringify(pkg)}`,
+        'data=',
+        'package_check "$pkg"',
+      ].join('\n')
+      return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+        env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+        timeout: 10_000,
+      }).exitCode
+    }
+    expect(make('plain', false)).toBe(0)
+    expect(make('linked', true)).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -451,6 +451,9 @@ const page_check = String.raw`
   if [ -n "$(find "$1/dist" ! -type d ! -type f -print 2>/dev/null)" ]; then
     fail "Missing part of its page."
   fi
+  if [ -n "$(find "$1/dist" -type f -links +1 -print 2>/dev/null)" ]; then
+    fail "Missing part of its page."
+  fi
   [ -f "$1/dist/demo.html" ] && [ -s "$1/dist/demo.html" ] ||
     fail "Missing part of its page."
   find "$1/dist" -type f \
