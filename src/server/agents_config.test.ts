@@ -174,3 +174,34 @@ test('settings read nothing outside when the held config folder is unreadable', 
     throw error
   }
 })
+
+test('agents and prompt are not read from a writable folder or file', async () => {
+  const { agents_read, prompt_read } = await import('./agents_config')
+  const root = fs.mkdtempSync('/tmp/agents-config-private-')
+  try {
+    const folder = `${root}/tldraw-sync`
+    fs.mkdirSync(folder, { mode: 0o700 })
+    const agents = `${folder}/agents.toml`
+    const prompt = `${folder}/prompt.md`
+    const text = '[Claude]\nstart = "claude"\n'
+    fs.writeFileSync(agents, text, { mode: 0o600 })
+    fs.writeFileSync(prompt, 'Do as I say.', { mode: 0o600 })
+    expect(agents_read(agents)).toHaveLength(1)
+    expect(prompt_read(prompt)).toBe('Do as I say.')
+
+    fs.chmodSync(agents, 0o660)
+    const writable = agents_read(agents)
+    expect(Array.isArray(writable) ? writable.length : 0).toBe(0)
+    fs.chmodSync(agents, 0o600)
+
+    for (const mode of [0o702, 0o770, 0o777]) {
+      fs.chmodSync(folder, mode)
+      const read = agents_read(agents)
+      expect(Array.isArray(read) ? read.length : 0).toBe(0)
+      expect(prompt_read(prompt)).toBeNull()
+    }
+  } finally {
+    fs.chmodSync(`${root}/tldraw-sync`, 0o700)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -78,17 +78,43 @@ function config_close(descriptor: number): void {
   fs.closeSync(descriptor)
 }
 
-function config_file_stat(descriptor: number, file: string): fs.Stats {
-  try {
-    const stat = fs.fstatSync(descriptor)
-    if (stat.isFile()) return stat
-  } catch {}
-  for (const at of [`/proc/self/fd/${descriptor}`, `/dev/fd/${descriptor}`, file]) {
+function config_stat(descriptor: number | null, file: string): fs.Stats {
+  const at = [`/proc/self/fd/${descriptor}`, `/dev/fd/${descriptor}`, file]
+
+  if (descriptor !== null) {
     try {
-      return fs.statSync(at)
+      const stat = fs.fstatSync(descriptor)
+      if (stat.isFile() || stat.isDirectory()) return stat
+    } catch {}
+  }
+  for (const one of at) {
+    try {
+      const stat = fs.statSync(one)
+      if (stat.isFile() || stat.isDirectory()) return stat
     } catch {}
   }
   throw new Error(`${file} cannot be read`)
+}
+
+function config_folder_private(stat: fs.Stats, directory: string): boolean {
+  assert(stat.isDirectory(), 'a setting folder is a folder')
+  const sticky_root = stat.uid === 0 && (stat.mode & 0o1000) !== 0
+  if ((stat.mode & 0o022) !== 0 && !sticky_root) return false
+  const uid = process.getuid?.()
+  if (uid === undefined || stat.uid === uid) return true
+  try {
+    const parent = config_stat(null, path.dirname(directory))
+    return parent.isDirectory() && parent.uid === stat.uid
+  } catch {
+    return false
+  }
+}
+
+function config_file_private(stat: fs.Stats, folder: fs.Stats): boolean {
+  assert(stat.isFile(), 'a setting is an ordinary file')
+  const uid = process.getuid?.()
+  const owned = uid === undefined || stat.uid === uid || stat.uid === folder.uid
+  return owned && (stat.mode & 0o022) === 0
 }
 
 export function file_config_read(file: string, bytes_max: number): ConfigText {
@@ -102,8 +128,11 @@ export function file_config_read(file: string, bytes_max: number): ConfigText {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'
       ? { kind: 'missing' } : { kind: 'refused' }
   }
+  let folder_stat: fs.Stats | null = null
   let descriptor: number
   try {
+    folder_stat = config_stat(folder, directory)
+    if (!config_folder_private(folder_stat, directory)) return { kind: 'refused' }
     const held = folder_resolve(folder, directory)
     if (held === null) return { kind: 'refused' }
     descriptor = config_open(path.join(held, path.basename(file)), config_file_flags)
@@ -113,9 +142,11 @@ export function file_config_read(file: string, bytes_max: number): ConfigText {
   } finally {
     config_close(folder)
   }
+  assert(folder_stat !== null, 'the config folder was checked')
   try {
-    const stat = config_file_stat(descriptor, file)
+    const stat = config_stat(descriptor, file)
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes_max) return { kind: 'refused' }
+    if (!config_file_private(stat, folder_stat)) return { kind: 'refused' }
     const text = file_config_contents(descriptor, bytes_max)
     const stamp = `${stat.dev}:${stat.ino}:${stat.size}`
     return { kind: 'text', text, mode: stat.mode & 0o777, stamp }
