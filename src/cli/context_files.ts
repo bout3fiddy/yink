@@ -453,10 +453,25 @@ $page_js"
   done <"$tmp/page-files"`
 
 const command_check = String.raw`
-  command_file="$1/lib/$pkg_name.mjs"
-  [ -f "$command_file" ] && [ -s "$command_file" ] ||
+  [ -d "$1/lib" ] && [ ! -L "$1/lib" ] || fail "Missing part of its command."
+  command_lib=$(cd "$1/lib" && pwd -P) || fail "Missing part of its command."
+  command_alias="$command_lib/tldraw-sync.mjs"
+  command_bad=$(find "$command_lib" ! -type d ! -type f -print 2>/dev/null) ||
     fail "Missing part of its command."
-  command_lib=$(cd "$1/lib" 2>/dev/null && pwd -P) || fail "Missing part of its command."
+  if [ -n "$command_bad" ]; then
+    [ "$command_bad" = "$command_alias" ] && [ -L "$command_alias" ] ||
+      fail "Missing part of its command."
+  fi
+  if [ -L "$command_alias" ]; then
+    [ "$(readlink "$command_alias")" = "yink.mjs" ] ||
+      fail "Missing part of its command."
+  fi
+  command_bad=$(find "$command_lib" -type f -links +1 -print 2>/dev/null) ||
+    fail "Missing part of its command."
+  [ -z "$command_bad" ] || fail "Missing part of its command."
+  command_file="$command_lib/$pkg_name.mjs"
+  [ -f "$command_file" ] && [ ! -L "$command_file" ] && [ -s "$command_file" ] ||
+    fail "Missing part of its command."
   command_refs=$(grep -oE '\.\.?/[A-Za-z0-9._~@+/-]+\.mjs' "$command_file" 2>/dev/null || true)
   for command_ref in $command_refs; do
     command_bare=$(printf '%s' "$command_ref" | sed 's|^\./||')
@@ -469,7 +484,8 @@ const command_check = String.raw`
       "$command_lib" | "$command_lib"/*) ;;
       *) fail "Missing part of its command." ;;
     esac
-    [ -f "$command_real/$command_base" ] && [ -s "$command_real/$command_base" ] ||
+    [ -f "$command_real/$command_base" ] && [ ! -L "$command_real/$command_base" ] &&
+      [ -s "$command_real/$command_base" ] ||
       fail "Missing part of its command."
   done`
 

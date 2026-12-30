@@ -227,3 +227,66 @@ test('the installer settings partial is never written through a link', async () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a command reached through a link or second name', async () => {
+  const { install_script_durable } = await import('./context_files')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-command-link-')))
+  const make = (name: string, linked: string) => {
+    const pkg = path.join(root, name)
+    const outside = path.join(root, `${name}-outside`)
+    const lib = path.join(pkg, 'lib')
+    fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+    fs.mkdirSync(outside, { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"yink","version":"9.9.9"}\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+    fs.writeFileSync(path.join(outside, 'yink.mjs'), 'export {}\n')
+    fs.writeFileSync(path.join(outside, 'worker.mjs'), 'export {}\n')
+    if (linked === 'folder') {
+      fs.symlinkSync(outside, lib)
+      return pkg
+    }
+    fs.mkdirSync(lib, { recursive: true })
+    const command = path.join(lib, 'yink.mjs')
+    if (linked === 'hard') fs.linkSync(path.join(outside, 'yink.mjs'), command)
+    else if (linked === 'leaf') fs.symlinkSync(path.join(outside, 'yink.mjs'), command)
+    else {
+      fs.writeFileSync(command, "import './worker.mjs'\n")
+      const worker = path.join(lib, 'worker.mjs')
+      if (linked === 'worker') fs.symlinkSync(path.join(outside, 'worker.mjs'), worker)
+      else if (linked === 'worker-hard') fs.linkSync(path.join(outside, 'worker.mjs'), worker)
+      else fs.writeFileSync(worker, 'export {}\n')
+    }
+    return pkg
+  }
+  const checked = (pkg: string) => {
+    const tmp = path.join(root, `${path.basename(pkg)}-tmp`)
+    fs.mkdirSync(tmp, { recursive: true })
+    const commands = ['tty=no', `tmp=${JSON.stringify(tmp)}`, `pkg=${JSON.stringify(pkg)}`,
+      'data=', 'package_check "$pkg"'].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(checked(make('plain', 'plain'))).toBe(0)
+    const alias = make('alias', 'plain')
+    fs.symlinkSync('yink.mjs', path.join(alias, 'lib', 'tldraw-sync.mjs'))
+    expect(checked(alias)).toBe(0)
+    const alias_out = make('alias-out', 'plain')
+    fs.symlinkSync(path.join(root, 'alias-out-outside', 'yink.mjs'),
+      path.join(alias_out, 'lib', 'tldraw-sync.mjs'))
+    expect(checked(alias_out)).toBe(1)
+    const linked = ['leaf', 'folder', 'hard', 'worker', 'worker-hard']
+    expect(linked.map((kind) => checked(make(kind, kind)))).toEqual([1, 1, 1, 1, 1])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
