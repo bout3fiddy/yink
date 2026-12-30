@@ -77,6 +77,7 @@ import {
   type PageSeen,
   type SceneRecord,
 } from './board_context'
+import { folder_check } from './context_files'
 import {
   note_run,
   notes_per_hour_max,
@@ -577,6 +578,17 @@ class AgentHost {
     return this.board.folder
   }
 
+  private folder_held(): boolean {
+    const board = this.board
+    if (board === null) return false
+    try {
+      folder_check(board.folder)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   private readonly core: HostCore
   private reading: ReturnType<typeof saved_run> | null = null
   private readonly acks = new Map<string, Promise<void>>()
@@ -625,12 +637,17 @@ class AgentHost {
   private board_saved: BoardPlace | null = null
   private get board(): BoardPlace | null {
     const board = this.board_saved
-    if (board !== null) {
+    if (board === null) return null
+
+    try {
       const home = path.dirname(path.dirname(board.folder))
       const found = folder_find(home, this.place.session)
-      if (found !== null) board.folder = found
+      if (found === null) return null
+      board.folder = found
+      return board
+    } catch {
+      return null
     }
-    return board
   }
   private pages: PageSeen[] = []
   private readonly told_agent: Told = { phase: 'first', pages: new Set() }
@@ -872,6 +889,7 @@ class AgentHost {
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
       read,
       live,
+      held: () => this.folder_held(),
     })
   }
 
@@ -880,6 +898,11 @@ class AgentHost {
     let current: { engine: Engine; run: WorkerRun } | null = null
     let worker_ref: Worker | null = null
     worker_ref = worker_open(this.grant, 'agent', agent_quiet_ms, (run) => {
+      if (!this.folder_held()) {
+        this.log(`${this.place.agent.name} not started: the board folder is not held`)
+        run.exited()
+        return () => {}
+      }
       const use = started_once ? (this.thinker_resume() ?? resume) : resume
       started_once = true
       const claude = this.engine_launch(
@@ -1143,6 +1166,7 @@ class AgentHost {
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
       read,
       live,
+      held: () => this.folder_held(),
     })
     this.log(`${said} started in ${cwd}`)
     return engine
@@ -1155,6 +1179,11 @@ class AgentHost {
     let lane: Lane | null = null
     let worker_ref: Worker | null = null
     worker_ref = worker_open(this.grant, spare ? 'spare-drawer' : 'drawer', quiet, (run) => {
+      if (!this.folder_held()) {
+        this.log(`${said} not started: the board folder is not held`)
+        run.exited()
+        return () => {}
+      }
       const engine = this.drawer_engine_launch(
         spare,
         (message) => {
@@ -1485,6 +1514,10 @@ class AgentHost {
   }
 
   private async recall(id: string) {
+    if (!this.folder_held()) {
+      if (!this.ending) this.act(this.core.recalled(id, null))
+      return
+    }
     const agent = { ...this.place.agent, folder: this.folder }
     this.reading ??= saved_run(agent, this.thinker.resume, this.grant)
     const reading = this.reading
@@ -1562,7 +1595,9 @@ class AgentHost {
 
   private async question_ask(action: Ask) {
     const event = action.kind === 'unsure' ? action.id : this.core.in_hand().at(-1)
-    if (event === undefined) return this.question_answered(action.key, false)
+    if (event === undefined || this.board === null) {
+      return this.question_answered(action.key, false)
+    }
 
     if (!this.questions.has(action.key)) {
       this.questions_drop(event, 'a newer question took its place')
@@ -1931,6 +1966,7 @@ class AgentHost {
 
     if (
       board === null ||
+      !this.folder_held() ||
       this.thinker.phase === 'hibernated' ||
       this.note !== null ||
       !this.core.idle() ||
@@ -2530,10 +2566,11 @@ type EngineStart = {
   env: NodeJS.ProcessEnv
   read: (message: Record<string, unknown>) => void
   live: () => boolean
+  held?: () => boolean
 }
 
 function engine_start({
-  argv, thread, agy, cwd, log, log_fd, env, read, live,
+  argv, thread, agy, cwd, log, log_fd, env, read, live, held,
 }: EngineStart): Engine {
   const started_ms = performance.now()
   const child = spawn(argv[0]!, argv.slice(1), {
@@ -2547,7 +2584,7 @@ function engine_start({
     child.stdin?.write(`${line}\n`)
   }
 
-  if (agy !== null) return agy_engine(child, agy, { argv, cwd, log_fd, env, read, log, live })
+  if (agy !== null) return agy_engine(child, agy, { argv, cwd, log_fd, env, read, log, live, held })
 
   const exits = engine_exits(child, argv[0]!, log)
 
@@ -2694,9 +2731,10 @@ export function agy_engine(
   agy: AgyBridge,
   start: Pick<EngineStart, 'argv' | 'cwd' | 'log_fd' | 'env' | 'read' | 'log'> & {
     live?: () => boolean
+    held?: () => boolean
   },
 ): Engine {
-  const { argv, cwd, log_fd, env, read, log, live = () => true } = start
+  const { argv, cwd, log_fd, env, read, log, live = () => true, held } = start
   const { finish, exits } = exits_latch()
   let child = first
   let started_ms = performance.now()
@@ -2715,6 +2753,7 @@ export function agy_engine(
       const conversation = agy.conversation()
 
       if (!stopping || conversation === null || one !== child || !live()) return finish(code)
+      if (held !== undefined && !held()) return finish(code)
 
       stopping = false
       started_ms = performance.now()

@@ -1725,3 +1725,58 @@ test('a host whose leave is briefly refused is woken to clear its place', async 
     for (const pid of woken) try { process.kill(pid, 'SIGKILL') } catch {}
   }
 }, 120_000)
+
+const linked_fake = [
+  `#!${process.execPath}`,
+  "import fs from 'node:fs'; import { createInterface } from 'node:readline'",
+  "if (process.argv.includes('--version')) { console.log('2.0.0'); process.exit(0) }",
+  "fs.appendFileSync(process.env.CWD_LOG, process.cwd() + '\\n')",
+  'for await (const line of createInterface({ input: process.stdin })) {',
+  "  const m = JSON.parse(line); if (m.type !== 'user') continue",
+  "  console.log(JSON.stringify({ type: 'user', isReplay: true, uuid: m.uuid }))",
+  "  console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Wren' }))",
+  '}',
+].join('\n')
+
+test('a drawer never starts where the boards folder became a link', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Linked')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  const cwds = at('cwds.txt')
+  fs.writeFileSync(at('claude'), linked_fake, { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\ndrawer = "haiku"\n')
+  const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'),
+    'agent-host', '--session', session, '--agent', 'Claude'], {
+    cwd: process.cwd(), stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+    env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir, CWD_LOG: cwds,
+      XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` } })
+  try {
+    const agents = at('agents')
+    expect(await until(() => fs.existsSync(cwds) && fs.readdirSync(agents)
+      .some((name) => name.endsWith('.drawer')))).toBe(true)
+    const boards = path.join(board.dir, 'home', 'boards')
+    const itemName = fs.readdirSync(boards).find((entry) => entry.endsWith(` (${session})`))!
+    fs.mkdirSync(at('outside'))
+    fs.renameSync(boards, `${boards}-away`)
+    fs.symlinkSync(at('outside'), boards, 'dir')
+    fs.mkdirSync(path.join(at('outside'), itemName))
+    const handed = JSON.parse(fs.readFileSync(path.join(agents, fs.readdirSync(agents)
+      .find((n) => n.endsWith('.drawer'))!), 'utf8')) as { port: number; token: string }
+    const said = await fetch(`http://127.0.0.1:${handed.port}/draw`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${handed.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Draw a box.', wait: false }),
+    }).catch(() => null)
+    expect((await said?.json().catch(() => null) as { code?: string } | null)?.code)
+      .toBe('handed_up')
+    await Bun.sleep(1_000)
+    const started = fs.readFileSync(cwds, 'utf8').trim().split('\n').filter(Boolean)
+    expect(started.length).toBeGreaterThan(0)
+    expect(started.every((line) => line.startsWith(boards))).toBe(true)
+  } finally {
+    host.kill('SIGKILL')
+    await host.exited
+  }
+}, 60_000)
