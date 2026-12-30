@@ -1194,3 +1194,207 @@ test('a microphone opened after a long rest records on, until it is itself quiet
     auto.dispose()
   }
 })
+
+test('a held recording survives a look at another chat and goes first on return', async () => {
+  let phase = 'idle'
+  const held: { id: string; board_ready: Promise<boolean> }[] = []
+  const take = {
+    phase: { get: () => phase },
+    held: { get: () => held },
+    sends_itself: false,
+    start: () => { phase = 'running' },
+    stop: () => {
+      if (phase !== 'running') return
+      phase = 'idle'
+      held.push({ id: crypto.randomUUID(), board_ready: Promise.resolve(true) })
+    },
+    sent: (ids: readonly string[]) => {
+      for (const id of ids) {
+        const at = held.findIndex((one) => one.id === id)
+        if (at >= 0) held.splice(at, 1)
+      }
+    },
+  }
+  const editor = { store: { listen: () => () => {} } }
+  let heard: Heard | null = null
+  let now = 0
+  let judge: (() => void) | undefined
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const went: string[] = []
+  type Line = NonNullable<AutoSend['chat']>
+  const line = (chat_id: string, lane: string): { -readonly [K in keyof Line]: Line[K] } => ({
+    free: true,
+    agents: [],
+    lane,
+    voice: null,
+    chat_id,
+    aside: async () => { went.push(`aside:${chat_id}`); return { kind: 'sent' as const } },
+  })
+  const a = line('chat-a', 'Moss')
+  const b = line('chat-b', 'Pip')
+  auto.chat = a
+  auto.microphone = {
+    send: () => {},
+    restart: () => {},
+    close: () => { auto.microphone = null },
+    keep: async () => {
+      auto.microphone = null
+      a.voice = () => { went.push('voice'); a.voice = null }
+      return true
+    },
+  }
+  const tick = async () => { now += 100; judge!(); await microtasks_drain() }
+  try {
+    heard = { quiet: 0, speaking: true, done: null, words: '' }
+    await tick()
+    take.start()
+    heard = { quiet: 3, speaking: false, done: 0.9, words: 'said' }
+    await tick()
+    auto.chat = b
+    await tick()
+    auto.chat = a
+    await tick()
+    expect(went).toContain('voice')
+  } finally {
+    auto.dispose()
+  }
+})
+
+test('a kept recording whose chat becomes busy during capture still goes', async () => {
+  let phase = 'idle'
+  let heard: Heard | null = null
+  let now = 0
+  let judge: (() => void) | undefined
+  const take = {
+    phase: { get: () => phase },
+    held: { get: () => [] as { id: string }[] },
+    sends_itself: false,
+    start: () => { phase = 'running' },
+    stop: () => { phase = 'idle' },
+    sent: () => {},
+  }
+  const editor = { store: { listen: () => () => {} } }
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const went: string[] = []
+  let busy = false
+  type Line = NonNullable<AutoSend['chat']>
+  const chat: { -readonly [K in keyof Line]: Line[K] } = {
+    free: true,
+    agents: [],
+    lane: 'Moss',
+    voice: null,
+    chat_id: 'chat-a',
+    aside: async () => ({ kind: 'sent' as const }),
+  }
+  const voice = () => {
+    if (busy) return
+    went.push('voice')
+    chat.voice = null
+  }
+  auto.chat = chat
+  auto.microphone = {
+    send: () => {},
+    restart: () => {},
+    close: () => {},
+    keep: async () => {
+      auto.microphone = null
+      chat.voice = voice
+      chat.voice_key = 'key'
+      return 'key'
+    },
+  }
+  const tick = async (ms: number) => { now += ms; judge!(); await microtasks_drain() }
+  try {
+    heard = { quiet: 0, speaking: true, done: null, words: '' }
+    await tick(0)
+    take.start()
+    heard = { quiet: 3, speaking: false, done: 0.9, words: 'said' }
+    await tick(100)
+    heard = null
+    now = 200
+    judge!()
+    busy = true
+    auto.chat = { ...chat, free: false }
+    await microtasks_drain()
+    busy = false
+    auto.chat = { ...chat, free: true }
+    phase = 'idle'
+    await tick(100)
+    expect(went).toContain('voice')
+  } finally {
+    auto.dispose()
+  }
+})
+
+test('a drawing sent while a quiet recording is open does not delay restart', async () => {
+  const shapes = new Map<string, object>()
+  type Change = { added: Record<string, object>; updated: object; removed: object }
+  let listen: ((event: { changes: Change }) => void) | undefined
+  const editor = {
+    store: { listen: (run: typeof listen) => { listen = run; return () => {} } },
+    getShape: (id: string) => shapes.get(id),
+    isShapeHidden: () => false,
+    getShapeGeometry: () => ({ vertices: [] }),
+    getShapePageTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    getShapePageBounds: () => undefined,
+    inputs: { getIsDragging: () => false },
+    isIn: () => false,
+  }
+  const take = { phase: { get: () => 'idle' }, sends_itself: false }
+  let now = 0
+  let judge: (() => void) | undefined
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const went: string[][] = []
+  auto.chat = {
+    free: true,
+    agents: [],
+    lane: null,
+    voice: null,
+    chat_id: 'chat-a',
+    aside: async (_text, selection) => {
+      went.push([...(selection?.ids ?? [])])
+      return { kind: 'sent' as const }
+    },
+  }
+  const restarts: number[] = []
+  auto.microphone = {
+    send: () => {},
+    close: () => {},
+    keep: async () => false,
+    restart: () => { restarts.push(now) },
+  }
+  const draw = (id: string) => {
+    const shape = { id, typeName: 'shape', type: 'draw', props: {} }
+    shapes.set(id, shape)
+    listen!({ changes: { added: { [id]: shape }, updated: {}, removed: {} } })
+  }
+  const tick = async (at: number) => { now = at; judge!(); await microtasks_drain() }
+  const stroke = createShapeId('stroke')
+  try {
+    await tick(0)
+    await tick(100)
+    now = 8000
+    draw(stroke)
+    await tick(11_000)
+    expect(went).toEqual([[stroke]])
+    await tick(16_000)
+    expect(restarts).toEqual([16_000])
+  } finally {
+    auto.dispose()
+  }
+})

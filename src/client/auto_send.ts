@@ -188,9 +188,9 @@ export class AutoSend {
     if (spoken) {
       this.ear.forget()
       this.spoke = false
+      this.spoke_ms = this.host.elapsed_ms()
     }
     this.ink_forget(ink)
-    this.spoke_ms = this.host.elapsed_ms()
   }
 
   private ink_forget(ink: readonly TLShapeId[]): void {
@@ -258,7 +258,12 @@ export class AutoSend {
     this.spoke_note(heard, phase === 'running')
 
     if (!chat.free) return
-    if (board && this.owed !== null) return this.owed_go(chat, board.editor, this.owed)
+    if (board && this.owed !== null) {
+      const owed = this.owed
+      if ((chat.chat_id ?? null) === owed.chat_id && chat.lane === owed.lane) {
+        return this.owed_go(chat, board.editor, owed)
+      }
+    }
     if (board !== null && (await this.stopped_go(chat, board.take))) return
     if (board !== null && phase === 'running' && !this.take_here(chat)) return
 
@@ -361,11 +366,6 @@ export class AutoSend {
 
   private async owed_go(chat: ChatLine, editor: Editor, owed: Owed): Promise<void> {
     if (owed.kept_ms === null) return
-    const same_chat = (chat.chat_id ?? null) === owed.chat_id && chat.lane === owed.lane
-    if (!same_chat) {
-      this.owed = null
-      return
-    }
     const voice = chat.voice
     const wrong =
       voice !== null && owed.voice_key !== undefined && chat.voice_key !== owed.voice_key
@@ -387,13 +387,24 @@ export class AutoSend {
         return
       }
       const current = this.chat
-      if (current === null || current.voice === null) return
-      if ((current.chat_id ?? null) !== owed.chat_id || current.lane !== owed.lane) return
+      if (
+        current === null ||
+        (current.chat_id ?? null) !== owed.chat_id ||
+        current.lane !== owed.lane
+      ) {
+        this.owed ??= owed
+        return
+      }
+      if (current.voice === null) return
       const same_voice =
         key === undefined
           ? current.voice_key === undefined && current.voice === voice
           : current.voice_key === key
       if (!same_voice) return
+      if (!current.free) {
+        this.owed ??= owed
+        return
+      }
       current.voice(picture)
       this.ink_forget(ink)
     } finally {
