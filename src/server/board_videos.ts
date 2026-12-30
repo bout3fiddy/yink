@@ -97,6 +97,22 @@ export class BoardVideos {
     return removed
   }
 
+  unexpired(): Set<string> {
+    const steady_ms = this.steady_now()
+    const files = this.disk.video_files()
+    const recent = new Set<string>()
+
+    for (const file of files) {
+      if (!video_hash_pattern.test(file.name)) continue
+      const started = this.age_started(file, steady_ms)
+      if (retention(steady_ms - started) === 'grace') recent.add(file.name)
+    }
+
+    assert([...recent].every((hash) => video_hash_pattern.test(hash)), 'recent videos are hashes')
+    assert(recent.size <= files.length, 'recent videos are kept files')
+    return recent
+  }
+
   bytes_kept(): number {
     const kept = this.disk.video_files().filter((file) => !video_part_pattern.test(file.name))
     const bytes = kept.reduce((total, file) => total + file.bytes, 0)

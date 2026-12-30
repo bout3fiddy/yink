@@ -441,3 +441,47 @@ test('a guest selection retries and stays hidden after restart', async () => {
   expect(pending[0]!.selection).toBeUndefined()
   expect(JSON.stringify(pending)).not.toContain('Guest secret')
 })
+
+test('a video shown before its placement stays until its day passes', async () => {
+  const { createHash } = await import('node:crypto')
+  const { video_admit } = await import('./board_videos')
+  const { video_unsent_ms_max } = await import('../shared/chat_video')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(env)
+  registries.push(registry)
+  const made = registry.create('A shown video')
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const session = made.session.id
+  const board = () => {
+    const found = registry.board(session)
+    if (found.kind !== 'board') throw new Error(found.kind)
+    return found.board
+  }
+  const restart = () => {
+    registry.close()
+    registry = BoardRegistry.open(env)
+    registries.push(registry)
+  }
+  const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const release = video_admit(session, board().videos, bytes.length)
+  if (typeof release === 'string') throw new Error(release)
+  try {
+    const upload = await board().videos.upload()
+    await upload.write(bytes)
+    await board().videos.keep(upload, hash)
+  } finally {
+    release()
+  }
+  const video = { type: 'video/mp4' as const, bytes: bytes.length, sha256: hash }
+  const shown = board().video_record_put({ ...video, width: 1280, height: 720 })
+  if (typeof shown === 'string') throw new Error(shown)
+  expect(board().video_shown(hash)).not.toBeNull()
+  restart()
+  expect(board().video_shown(hash)).not.toBeNull()
+  time.advance(video_unsent_ms_max + 1)
+  restart()
+  expect(board().video_shown(hash)).toBeNull()
+  expect(board().videos.kept_named(hash)).toBeNull()
+})

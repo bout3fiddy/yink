@@ -308,7 +308,8 @@ export class Board {
       const media = canvas_media(pictures, videos)
       const recent = pictures_recent_kept(pictures.unexpired(), records, session, media)
       const stayed = new Set([...named, ...said, ...recent])
-      const kept = { ...media, pictures_named: stayed, videos_shown: shown }
+      const shown_videos = new Set([...shown, ...videos.unexpired()])
+      const kept = { ...media, pictures_named: stayed, videos_shown: shown_videos }
       const documents = saved_documents.filter(({ state }) => {
         if (canvas_rules.record_stays(state, session, kept)) return true
         opening.discarded.push(state.id)
@@ -439,7 +440,7 @@ export class Board {
     const { events, messages } = this.events.chat()
     const said = chat_pictures(events, messages)
     const named = new Set([...pictures_named(records), ...said, ...recent])
-    const shown = videos_shown_named(records)
+    const shown = new Set([...videos_shown_named(records), ...this.videos.unexpired()])
     const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }
     this.room.storage.transaction((tx) => {
       for (const record of documents) {
