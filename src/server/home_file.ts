@@ -70,13 +70,29 @@ const ways_damaged = (bytes: Uint8Array | null, limit: number): boolean => {
 
 const profile_refused = /[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
 
-const profile_torn = (bytes: Uint8Array): boolean => {
+const profile_shown = (bytes: Uint8Array): string | null => {
   try {
-    JSON.parse(text(bytes))
-    return false
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    return true
+    return null
   }
+}
+
+const profile_whole = (bytes: Uint8Array): boolean => {
+  const shown = profile_shown(bytes)
+  if (shown === null) return false
+  let saved: unknown
+  try {
+    const parsed: unknown = JSON.parse(shown)
+    saved = parsed !== null && typeof parsed === 'object'
+      ? (parsed as { name?: unknown }).name
+      : undefined
+  } catch {
+    return false
+  }
+  if (typeof saved !== 'string') return false
+  if (saved === '') return true
+  return profile_decode(bytes) !== null
 }
 
 export function profile_decode(bytes: Uint8Array | null): string | null {
@@ -301,7 +317,7 @@ export class HomeFile {
         continue
       }
       if (name === 'profile.json' && stamps.has(name) && bytes !== null &&
-          profile_torn(bytes) && this.setting_get('profile_name') !== null) {
+          !profile_whole(bytes) && this.setting_get('profile_name') !== null) {
         const change = this.rebuild_kept(name, directory, stamps)
         if (change) changes.push(change)
         continue

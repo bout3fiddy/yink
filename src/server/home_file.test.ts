@@ -1591,3 +1591,72 @@ test('home.sqlite with a damaged settings index is refused as StorageError', asy
   fs.writeFileSync(file, bytes)
   expect(() => HomeFile.open(dir)).toThrow(StorageError)
 })
+
+test('a parseable damaged profile mirror keeps the owner name the home file holds', async () => {
+  const { HomeFile } = await load_home_file()
+  const seeded = HomeFile.open(data_dir, { home: home_dir })
+  seeded.setting_set('profile_name', 'Maya Lin')
+  seeded.close()
+  const file = path.join(home_dir, 'profile.json')
+  const damaged = [
+    JSON.stringify({ name: 123 }),
+    JSON.stringify({ name: 'Bad\nName' }),
+    JSON.stringify({ name: 'a'.repeat(25) }),
+    JSON.stringify({ name: '\u200f' }),
+    JSON.stringify({}),
+    '[]',
+    'null',
+  ]
+  for (const text of damaged) {
+    fs.writeFileSync(file, text)
+    const reopened = HomeFile.open(data_dir, { home: home_dir })
+    try {
+      expect(reopened.setting_get('profile_name')).toBe('Maya Lin')
+    } finally {
+      reopened.close()
+    }
+    expect(profile_name_read(home_dir)).toBe('Maya Lin')
+  }
+
+  fs.writeFileSync(file, JSON.stringify({ name: '' }))
+  const cleared = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(cleared.setting_get('profile_name')).toBeNull()
+  } finally {
+    cleared.close()
+  }
+})
+
+test('a blank or undecodable damaged profile mirror also keeps the owner name', async () => {
+  const { HomeFile } = await load_home_file()
+  const seeded = HomeFile.open(data_dir, { home: home_dir })
+  seeded.setting_set('profile_name', 'Maya Lin')
+  seeded.close()
+  const file = path.join(home_dir, 'profile.json')
+  const damaged = [
+    Buffer.from(JSON.stringify({ name: '   ' })),
+    Buffer.concat([
+      Buffer.from(JSON.stringify({ name: 'Maya' })),
+      Buffer.from([0xff]),
+      Buffer.from('Lin"}'),
+    ]),
+  ]
+  for (const bytes of damaged) {
+    fs.writeFileSync(file, bytes)
+    const reopened = HomeFile.open(data_dir, { home: home_dir })
+    try {
+      expect(reopened.setting_get('profile_name')).toBe('Maya Lin')
+    } finally {
+      reopened.close()
+    }
+    expect(profile_name_read(home_dir)).toBe('Maya Lin')
+  }
+
+  fs.writeFileSync(file, JSON.stringify({ name: 'Nanda' }))
+  const whole = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(whole.setting_get('profile_name')).toBe('Nanda')
+  } finally {
+    whole.close()
+  }
+})
