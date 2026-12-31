@@ -455,9 +455,9 @@ function run_single_sql(
   }
 }
 
-type ColumnRole = WidgetKind | 'spans' | 'bind' | 'options' | 'footer' | 'plot_title'
+type ColumnRole = WidgetKind | 'bind' | 'options' | 'footer' | 'plot_title'
 
-const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
+const expected_columns_by_kind: Record<Exclude<ColumnRole, 'plot'>, readonly string[]> = {
   header: ['title'],
   callout: ['text'],
   metrics: ['value', 'label'],
@@ -466,11 +466,9 @@ const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
   detail: ['title'],
   bars: ['label', 'total'],
   table: ['label', 'count', 'ratio', 'pct'],
-  plot: ['x', 'y'],
-  spans: ['x', 'x2', 'label'],
   dials: ['label', 'value_text', 'ratio'],
   track: ['label', 'state'],
-  code: ['text', 'tone'],
+  code: ['text'],
   leaf: ['kind', 'label', 'lines'],
   plot_title: ['title'],
   bind: ['label'],
@@ -478,9 +476,24 @@ const expected_columns_by_kind: Record<ColumnRole, readonly string[]> = {
   footer: ['big_val', 'big_label'],
 }
 
-function column_warnings(role: ColumnRole, columns: readonly string[]): string[] {
+function expected_columns(role: ColumnRole, form?: string): readonly string[] {
+  if (role === 'plot') {
+    if (form === 'scatter') return ['x', 'y', 'label']
+    if (form === 'columns') return ['x', 'y', 'series']
+    if (form === 'heat') return ['x', 'y', 'value']
+    if (form === 'spans') return ['x', 'x2', 'label']
+    return ['x', 'y', 'series']
+  }
+  return expected_columns_by_kind[role]
+}
+
+function column_warnings(
+  role: ColumnRole,
+  columns: readonly string[],
+  form?: string,
+): string[] {
   if (columns.length === 0) return []
-  const expected = expected_columns_by_kind[role]
+  const expected = expected_columns(role, form)
   const missing = expected.filter((c) => !columns.includes(c))
   return missing.length > 0
     ? [`${role} expects column(s): ${missing.join(', ')} (got: ${columns.join(', ')})`]
@@ -551,6 +564,7 @@ function check_shape_query(
   sample_limit: number,
   checks: CheckEntry[],
   warnings: string[],
+  form?: string,
 ): void {
   const res = run_single_sql(feed, sql, params)
   if (!res.ok) {
@@ -566,7 +580,7 @@ function check_shape_query(
   if (res.rows.length === 0 && role !== 'callout') {
     entry_warn.push('query returned 0 rows with default state')
   }
-  entry_warn.push(...column_warnings(role, res.columns))
+  entry_warn.push(...column_warnings(role, res.columns, form))
   for (const msg of entry_warn) warnings.push(`${shape} ${field}: ${msg}`)
   checks.push({
     shape,
@@ -601,9 +615,9 @@ function check_record_queries(
   if (w) {
     const params = { ...merged_state, ...(w.params ?? {}) }
     if (w.sql) {
-      const role = w.kind === 'plot' && w.form === 'spans' ? 'spans' : w.kind
       check_shape_query(
-        id, 'meta.widget.sql', w.feed, w.sql, role, params, sample_limit, checks, warnings,
+        id, 'meta.widget.sql', w.feed, w.sql, w.kind, params, sample_limit, checks, warnings,
+        w.form,
       )
     }
     if (w.footer_sql) {

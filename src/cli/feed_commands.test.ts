@@ -399,3 +399,67 @@ test('feed-schema shows stored and virtual generated columns', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('feed query --edit reports required columns per plot form', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-plot-columns-'))
+  const feeds = path.join(root, 'feeds')
+  const prior = process.env.BOARD_DATA_DIR
+
+  fs.mkdirSync(feeds, { recursive: true, mode: 0o700 })
+  process.env.BOARD_DATA_DIR = root
+
+  const db = new Database(path.join(feeds, 'sample.sqlite'))
+  db.exec(
+    'CREATE TABLE items (x TEXT, x2 TEXT, y TEXT, value REAL, ' +
+      'label TEXT, series TEXT, lines INTEGER, kind TEXT)',
+  )
+  db.exec(
+    "INSERT INTO items VALUES ('mon', 'tues', 'tue', 0.5, 'heat', 'one', 3, 'leaf')",
+  )
+  db.close()
+
+  const warnings = (kind: string, sql: string, form?: string): string[] => {
+    const widget: Record<string, unknown> = { kind, feed: 'sample', sql }
+    if (form) widget.form = form
+    const edit = path.join(root, 'edit.json')
+    fs.writeFileSync(
+      edit,
+      JSON.stringify({
+        adds: [{ id: 'shape:new-1', type: 'geo', x: 0, y: 0, meta: { widget } }],
+      }),
+    )
+    const outcome = feed_query({ ...base_opts, edit })
+    expect(outcome.kind).toBe('success')
+    return outcome.kind === 'success' ? (outcome.data.warnings as string[]) : []
+  }
+
+  try {
+    expect(warnings('plot', 'SELECT x, y, value FROM items', 'heat')).toEqual([])
+    expect(
+      warnings('plot', 'SELECT x, y FROM items', 'heat').some((w) => w.includes('value')),
+    ).toBe(true)
+    expect(
+      warnings('plot', 'SELECT x, y FROM items', 'line').some((w) => w.includes('series')),
+    ).toBe(true)
+    expect(
+      warnings('plot', 'SELECT x, y, value FROM items', 'scatter').some((w) =>
+        w.includes('label'),
+      ),
+    ).toBe(true)
+    expect(
+      warnings('plot', 'SELECT x, y, label FROM items', 'columns').some((w) =>
+        w.includes('series'),
+      ),
+    ).toBe(true)
+    expect(warnings('plot', 'SELECT x, x2, label FROM items', 'spans')).toEqual([])
+    expect(warnings('leaf', 'SELECT kind, label FROM items').some((w) => w.includes('lines'))).toBe(
+      true,
+    )
+    expect(warnings('leaf', 'SELECT kind, label, lines FROM items')).toEqual([])
+    expect(warnings('code', 'SELECT x AS text FROM items')).toEqual([])
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
