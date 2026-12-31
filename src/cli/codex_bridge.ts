@@ -72,13 +72,20 @@ export class CodexBridge {
     | { phase: 'running' | 'interrupting'; thread: string; turn: string }
     = { phase: 'starting', held: [] }
 
+  private leveled = false
   private words = ''
   private readonly asks = new Map<string, number | string>()
   private readonly files = new Map<string, string>()
 
   private readonly helpers = new Map<string, Helper>()
 
-  constructor(private readonly thread: CodexThread) {}
+  constructor(private thread: CodexThread) {}
+
+  level(model: string, effort: string): void {
+    assert(model !== '' && effort !== '', 'a level names its model and effort')
+    this.thread = { ...this.thread, model, effort }
+    this.leveled = true
+  }
 
   session_id(): string | null {
     if (this.state.phase === 'starting') return null
@@ -142,12 +149,13 @@ export class CodexBridge {
       return []
     }
 
-    const { effort } = this.thread
+    const { effort, model } = this.thread
     const turn = {
       threadId: this.state.thread,
       clientUserMessageId: uuid,
       input: [{ type: 'text', text, text_elements: [] }],
       ...(effort !== undefined && { effort }),
+      ...(this.leveled && model !== undefined && { model }),
     }
     return [this.call({ uuid }, 'turn/start', turn)]
   }

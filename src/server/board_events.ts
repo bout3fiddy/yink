@@ -651,6 +651,13 @@ export class BoardEvents {
     return last
   }
 
+  find(id: string): BoardEvent | undefined {
+    const found = this.events.find((event) => event.id === id)
+    assert(found === undefined || found.id === id, 'an event is found by its id')
+    assert(found === undefined || event_valid(found), 'a kept event is whole')
+    return found
+  }
+
   outstanding(member?: string): BoardEvent[] {
     const pending = this.events.filter(
       (e) => !terminal(e.state) && (member === undefined || lane(e) === member) && deliverable(e),
@@ -1208,7 +1215,38 @@ export class BoardEvents {
     return updated
   }
 
-  stop(id: string, now_ms: number): BoardEvent | 'missing' | 'ended' {
+  private kept_through_stop(item: BoardEvent, head: string | undefined): boolean {
+    assert(!terminal(item.state), 'only open work is kept')
+    assert(item.asked === undefined, 'another agent’s question is not a person’s')
+    const own = person_ask(item) && item.workflow === undefined && item.held_for === undefined
+    if (!own || head === undefined || item.id === head) return false
+    if (item.turn !== undefined && item.turn.id !== head) return false
+
+    return !this.events.some((event) =>
+      event.turn?.id === head &&
+      (event.said ?? []).some(({ at_ms }) => at_ms >= item.created_at_ms),
+    )
+  }
+
+  asker_ended(member: string, now_ms: number, board?: string): boolean {
+    assert(member !== '', 'an ended agent is named')
+    const theirs = (event: BoardEvent) =>
+      !terminal(event.state) && event.asked?.by.id === member && event.asked.board === board
+    if (!this.events.some(theirs)) return false
+
+    const next = this.events.map((event) =>
+      theirs(event) ? end_without_answer(event, { kind: 'stopped', now_ms }) : event)
+    assert(next.every(event_valid), 'a cancelled question is replayable')
+    this.commit(next)
+    assert(!this.events.some(theirs), 'an ended agent waits for nothing')
+    return true
+  }
+
+  stop(
+    id: string,
+    now_ms: number,
+    along: readonly string[] = [],
+  ): BoardEvent | 'missing' | 'ended' {
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a stop happens at a time')
     const prior = this.events.find((event) => event.id === id)
 
@@ -1218,11 +1256,13 @@ export class BoardEvents {
 
     const stopped = end_without_answer(prior, { kind: 'stopped', now_ms })
     assert(event_valid(stopped), 'a stopped request is replayable')
+    const head = prior.turn?.part === 'active' ? prior.turn.id : undefined
     const next = this.events.map((item) => {
       if (item === prior) return stopped
-      if (prior.turn?.part !== 'active' || item.turn?.part !== 'active') return item
-      if (item.turn.id !== prior.turn.id || lane(item) !== lane(prior)) return item
-      if (item.asked || terminal(item.state)) return item
+      if (item.asked || terminal(item.state) || lane(item) !== lane(prior)) return item
+      const mate = head !== undefined && item.turn?.part === 'active' && item.turn.id === head
+      if (!mate && !along.includes(item.id)) return item
+      if (this.kept_through_stop(item, head)) return item
       const ended = end_without_answer(item, { kind: 'stopped', now_ms })
       assert(event_valid(ended), 'a stopped turn member is replayable')
       return ended

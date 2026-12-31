@@ -38,6 +38,8 @@ import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
 import { HomeFile } from './home_file'
 import type { Kept } from './agents_kept'
+import type { BoardEvent } from '../shared/whiteboard'
+import type { TelemetryRecord } from '../shared/telemetry'
 
 export type ServerRunOptions = {
   readonly port: number
@@ -189,6 +191,20 @@ type BoardServeOptions = ServerRunOptions & {
   static_files: ReturnType<typeof static_files_load>
 }
 
+function reply_recorder(shared: { telemetry: TelemetryStore }) {
+  return (board: string, event: BoardEvent, how: 'answered' | 'stopped'): void => {
+    if (event.asked !== undefined || event.agent_sent === true || event.workflow !== undefined ||
+      event.guest_name !== undefined) return
+
+    const t = time_real.now_ms()
+    const ms = Math.max(0, t - event.created_at_ms)
+    assert(board !== '', 'a reply is on a board')
+    assert(Number.isSafeInteger(ms), 'a wait is whole milliseconds')
+    const said = { t, ev: 'reply', page: '', dev: 'other', scr: 'board', board, name: how, ms }
+    shared.telemetry.accept([said as TelemetryRecord], 0)
+  }
+}
+
 async function board_serve(options: BoardServeOptions): Promise<ServerRunResult> {
   assert(Number.isInteger(options.port), 'port is an integer')
   const on_fatal = (error: Error) => {
@@ -233,6 +249,7 @@ async function board_serve(options: BoardServeOptions): Promise<ServerRunResult>
     feeds,
     on_fatal,
   }
+  registry.replied = reply_recorder(shared)
   let server
   const prior_keep = voice_keep_current()
   try {

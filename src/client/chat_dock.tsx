@@ -20,7 +20,7 @@ export const tray_whole_max = 3
 const asking = (entry: Entry): boolean =>
   entry.type === 'answer' && entry.question !== undefined && entry.question.chosen === undefined
 
-type Stop = (id: string) => void
+type Stop = (id: string, along?: readonly string[]) => void
 type TimeOf = (ms: number) => string
 
 export function work_split(
@@ -276,7 +276,8 @@ function CrewRow({ crew, titles, agents, stop, time_of }: RowProps) {
 function stop_all(requests: readonly string[], stop: Stop) {
   assert(requests.length > 0, 'Stop stops something')
 
-  for (const id of requests) stop(id)
+  const [first, ...along] = requests
+  stop(first!, along)
 }
 
 type RowToggleProps = { count: number; open: boolean; press: () => void }

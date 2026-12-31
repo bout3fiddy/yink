@@ -753,12 +753,16 @@ export async function device_pair(code: string): Promise<'paired' | 'kept' | 're
   return kept ? 'kept' : 'paired'
 }
 
-export async function event_stop(session: string, id: string): Promise<boolean> {
+export async function event_stop(
+  session: string,
+  id: string,
+  along: readonly string[] = [],
+): Promise<boolean> {
   assert(/^[0-9a-f-]{36}$/.test(id), 'a request is named by its id')
   const response = await page_write(`${whiteboard_path}event/stop?${board_query(session)}`, {
     ...fetch_options(),
     method: 'POST',
-    body: JSON.stringify({ id }),
+    body: JSON.stringify({ id, ...(along.length > 0 && { along }) }),
     headers: { 'content-type': 'application/json' },
   })
   reply_unused(response)

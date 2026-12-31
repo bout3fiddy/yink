@@ -491,3 +491,17 @@ test("Codex's helpers are told to the host as Claude lists its own, from start t
   expect(ended).toEqual([{ type: 'system', subtype: 'background_tasks_changed', tasks: [] }])
   expect(host.codex(completed(activity('completed', 'subagent-completed-1'))).host).toEqual([])
 })
+
+test('a new level goes with the next turn, on the same thread', () => {
+  const bridge = new CodexBridge({ ...thread, effort: 'persistent' })
+  bridge.open()
+  bridge.codex({ id: 2, result: { thread: { id: thread_id } } })
+  bridge.level('gpt-6.3-astra', 'medium')
+  const [line] = bridge.host(JSON.stringify({
+    type: 'user', uuid: 'u9', message: { content: [{ type: 'text', text: 'On' }] },
+  }))
+  expect(JSON.parse(line!)).toMatchObject({
+    method: 'turn/start',
+    params: { threadId: thread_id, model: 'gpt-6.3-astra', effort: 'medium' },
+  })
+})

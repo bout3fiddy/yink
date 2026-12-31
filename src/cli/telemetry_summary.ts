@@ -35,6 +35,7 @@ export type Summary = {
     readonly again: Spread
     readonly slow: number
   }
+  readonly replies: Spread & { readonly over_a_minute: number; readonly stopped_unanswered: number }
   readonly dropped: number
   readonly full_days: number
 }
@@ -110,6 +111,17 @@ function went_back(screens: readonly TelemetryRecord[]): Map<string, number> {
 const screen_of = (record: TelemetryRecord) =>
   record.sheet ? `${record.scr}+${record.sheet}` : record.scr
 
+function replies_of(records: readonly TelemetryRecord[]): Summary['replies'] {
+  const replies = records.filter((record) => record.ev === 'reply')
+  const waits = replies.filter(({ name }) => name === 'answered').map(({ ms }) => ms ?? 0)
+  assert(waits.every((ms) => ms >= 0), 'a reply never comes before its message')
+  return {
+    ...spread(waits),
+    over_a_minute: waits.filter((ms) => ms > 60_000).length,
+    stopped_unanswered: replies.filter(({ name }) => name === 'stopped').length,
+  }
+}
+
 export function telemetry_summarize(days: readonly string[], records: TelemetryRecord[]): Summary {
   const sorted = [...records].sort((a, b) => a.page.localeCompare(b.page) || a.t - b.t)
   const devices = new Map<string, number>()
@@ -172,6 +184,7 @@ export function telemetry_summarize(days: readonly string[], records: TelemetryR
       again: spread(loads.again),
       slow: all_loads.filter((ms) => ms > slow_load_ms).length,
     },
+    replies: replies_of(sorted),
     dropped,
     full_days,
   }

@@ -7,7 +7,10 @@ import {
   HostCore,
   earlier_lines,
   name_from,
+  late_ticks,
   paused_note,
+  pausing,
+  steer_note,
   relisten_after,
   relisten_ms_first,
   relisten_ms_max,
@@ -21,11 +24,11 @@ import {
 
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`
 
-function host(pauses = true) {
+function host(helpers_stay = false) {
   let count = 0
   const core = new HostCore(
     () => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`,
-    undefined, undefined, undefined, pauses,
+    undefined, undefined, undefined, helpers_stay,
   )
   const written = (actions: HostAction[]) =>
     actions.flatMap((action) => (action.kind === 'write' ? [JSON.parse(action.line)] : []))
@@ -344,27 +347,114 @@ test('work is not paused while a helper of the agent’s is at work', () => {
   expect(written(core.claude(left))[0].request.subtype).toBe('interrupt')
 })
 
-test('an agent that cannot be paused has the person wait for its turn, says why, and next', () => {
-  const { core, written } = host(false)
-  const thistle = { asked_by: 'Thistle', asked_from: 'f53bef65e9000013' }
+test('helpers that outlive a pause do not make the person wait', () => {
+  const { core, written } = host(true)
+  const thistle = { asked_by: 'Thistle' }
   const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
   core.claude(replay(asked.uuid))
+  core.claude(tasks_line([{ id: 'h', text: 'Look', since_ms: 0 }]))
+  const [pause] = written(core.request({ id: id(2), state: 'queued', text: 'Hello?' }))
+  expect(pause.request.subtype).toBe('interrupt')
+  expect(pausing(JSON.stringify(pause))).toBe(true)
+  const [theirs] = written(core.claude(result('', 'error_during_execution')))
+  expect(theirs.message.content[0].text).toContain('Hello?')
+})
 
-  const sorrel = { asked_by: 'Sorrel' }
-  expect(core.request({ id: id(2), state: 'queued', text: 'Ready?', ...sorrel })).toEqual([
-    { kind: 'ack', id: id(2), state: 'received' },
-  ])
-  expect(core.request({ id: id(3), state: 'queued', text: 'Hello?' })).toEqual([
-    { kind: 'ack', id: id(3), state: 'received', message: 'Answering Thistle first.' },
-  ])
+test('a step that does not end keeps the person waiting only so long', () => {
+  const { core, written } = host()
+  const thistle = { asked_by: 'Thistle' }
+  const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
+  core.claude(replay(asked.uuid))
+  core.claude(step_begun('long'))
+  expect(written(core.request({ id: id(2), state: 'queued', text: 'Hello?' }))).toEqual([])
+  for (let n = 1; n < late_ticks; n++) expect(core.tick()).toEqual([])
+  expect(written(core.tick())[0].request.subtype).toBe('interrupt')
+  expect(core.tick()).toEqual([])
+})
 
-  const [next] = written(core.claude(result('Yes, split it.')))
-  expect(next.message.content[0].text).toContain('Hello?')
-  expect(core.claude(replay(next.uuid))).toEqual([
-    { kind: 'ack', id: id(3), state: 'working', turn: { id: id(3), part: 'active' } },
+function steered(helpers_stay = false) {
+  const made = host(helpers_stay)
+  const { core, written } = made
+  const [work] = written(core.request({ id: id(1), state: 'queued', text: 'Build it' }))
+  core.claude(replay(work.uuid))
+  const [question] = written(core.request({ id: id(2), state: 'queued', text: 'Your goal?' }))
+  core.claude(replay(question.uuid))
+  return { ...made, work, question }
+}
+
+test('a message mid-work is to be answered first, and words for it are enough', () => {
+  const { core, work, question } = steered()
+  expect(work.message.content[0].text).not.toContain(steer_note)
+  expect(question.message.content[0].text).toContain(steer_note)
+  core.claude({ type: 'said', text: 'My goal is the build.' })
+  for (let n = 0; n < 2 * late_ticks; n++) expect(core.tick()).toEqual([])
+})
+
+test('a message left without words pauses the work, is answered alone, and work goes on', () => {
+  const { core, written, acks } = steered()
+  core.claude(step_begun('long'))
+  for (let n = 1; n < late_ticks; n++) expect(core.tick()).toEqual([])
+  expect(written(core.tick())[0].request.subtype).toBe('interrupt')
+
+  const paused = core.claude(result('', 'error_during_execution'))
+  expect(acks(paused)).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Paused: a person goes first.' },
+    { kind: 'ack', id: id(2), state: 'working', message: 'Answering you next.' },
   ])
-  const [last] = written(core.claude(result('Hi.')))
-  expect(last.message.content[0].text).toContain('Ready?')
+  const [alone, ...more] = written(paused)
+  expect(more).toEqual([])
+  expect(alone.message.content[0].text).toContain('Your goal?')
+  expect(alone.message.content[0].text).toContain('your work comes back to you')
+  core.claude(replay(alone.uuid))
+  for (let n = 0; n < 2 * late_ticks; n++) expect(core.tick()).toEqual([])
+
+  const [again] = written(core.claude(result('The build.')))
+  expect(again.message.content[0].text).toContain('Build it')
+  expect(again.message.content[0].text).toContain(paused_note)
+  core.claude(replay(again.uuid))
+  core.claude(result('Built.'))
+  expect(core.busy()).toBe(false)
+})
+
+test('a late question waits when a pause would end the helpers at work', () => {
+  const { core } = steered()
+  core.claude(tasks_line([{ id: 'h', text: 'Look', since_ms: 0 }]))
+  for (let n = 0; n < 2 * late_ticks; n++) expect(core.tick()).toEqual([])
+})
+
+test('Stop ends the work, and a question it never answered is still answered, once', () => {
+  const { core, written, acks } = steered()
+  expect(written(core.stop(id(1)))[0].request.subtype).toBe('interrupt')
+  const stopped = core.claude(result('', 'error_during_execution'))
+  expect(acks(stopped)).toEqual([])
+  const [question] = written(stopped)
+  expect(question.message.content[0].text).toContain('Your goal?')
+  expect(question.message.content[0].text).toContain('do not go on with it')
+  core.claude(replay(question.uuid))
+  core.stop(id(2))
+  expect(core.claude(result('', 'error_during_execution'))).toEqual([])
+  expect(core.busy()).toBe(false)
+})
+
+test('a new level pauses work between steps, and it goes on once the level is taken up', () => {
+  const { core, written, acks } = host()
+  const [work] = written(core.request({ id: id(1), state: 'queued', text: 'Build it' }))
+  core.claude(replay(work.uuid))
+  core.claude(step_begun('a'))
+  expect(core.rest()).toEqual([])
+  expect(written(core.request({ id: id(2), state: 'queued', text: 'Faster' }))).toEqual([])
+  expect(written(core.claude(step_ended('a')))[0].request.subtype).toBe('interrupt')
+  const paused = core.claude(result('', 'error_during_execution'))
+  expect(written(paused)).toEqual([])
+  expect(acks(paused)).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Taking up its new thinking level.' },
+  ])
+  expect(core.busy()).toBe(false)
+  const texts = written(core.rested()).map((line) => line.message.content[0].text)
+  expect(texts).toEqual([
+    expect.stringContaining('Build it'), expect.stringContaining('Faster'),
+  ])
+  expect(texts[1]).toContain(steer_note)
 })
 
 test('no agent carries on a turn: each request waits for its own, after the person’s', () => {
@@ -1154,7 +1244,7 @@ test('kept work the board no longer holds does not keep the host open', () => {
   expect(kept).toEqual([])
 })
 
-test('a later Stop fails work sent after an earlier Stop', () => {
+test('a later Stop keeps a question sent after an earlier Stop', () => {
   const { core, written, acks } = host()
   const [first] = written(core.request({ id: id(1), state: 'queued', text: 'A' }))
   core.claude(replay(first.uuid))
@@ -1167,11 +1257,8 @@ test('a later Stop fails work sent after an earlier Stop', () => {
   core.claude(replay(third.uuid))
   expect(written(core.stop(id(2)))[0].request.subtype).toBe('interrupt')
   const stopped = core.claude(result('', 'error_during_execution'))
-  expect(acks(stopped)).toContainEqual({
-    kind: 'ack', id: id(3), state: 'failed', message: stopped_along_message,
-    turn: { id: id(2), part: 'stopped' },
-  })
-  expect(written(stopped)).toEqual([])
+  expect(acks(stopped)).toEqual([])
+  expect(written(stopped)[0].message.content[0].text).toContain('Q')
 })
 
 test('a cut earlier chat line keeps whole characters and stays valid text', () => {
@@ -1287,17 +1374,14 @@ test('a long child job heartbeat stays a status line the board accepts', () => {
   ])
 })
 
-test('a message asked after Stop fails apart from the stopped turn', () => {
+test('a message asked after Stop is answered apart from the stopped turn', () => {
   const { core, written } = host()
   const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Paint' }))
   core.claude(replay(first!.uuid))
   expect(written(core.stop(id(1)))[0].request.subtype).toBe('interrupt')
   const [after] = written(core.request({ id: id(2), state: 'queued', text: 'Then this' }))
   core.claude(replay(after!.uuid))
-  expect(core.claude(result('Painted.'))).toEqual([
-    {
-      kind: 'ack', id: id(2), state: 'failed', message: 'Stopped.',
-      turn: { id: id(1), part: 'stopped' },
-    },
-  ])
+  const [again, ...more] = written(core.claude(result('Painted.')))
+  expect(more).toEqual([])
+  expect(again.message.content[0].text).toContain('Then this')
 })

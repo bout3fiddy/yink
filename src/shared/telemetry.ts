@@ -9,7 +9,7 @@ export const telemetry_body_bytes_max = 32 * 1024
 export const telemetry_word_length_max = 48
 
 export const telemetry_events = [
-  'tap', 'screen', 'load', 'dropped', 'storage', 'microphone',
+  'tap', 'screen', 'load', 'dropped', 'storage', 'microphone', 'reply',
 ] as const
 export type TelemetryEventKind = (typeof telemetry_events)[number]
 

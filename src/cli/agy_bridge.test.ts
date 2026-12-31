@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { HostCore, type HostAction } from './agent_host_core'
-import { AgyBridge, agy_quota } from './agy_bridge'
+import { AgyBridge, agy_quota, restarted_note } from './agy_bridge'
 import { gauges_line, gauges_of, type GaugesRead } from '../shared/agent_gauges'
 import { agent_speaks, agents_default, agents_parse, agy_argv } from '../server/agents_config'
 
@@ -30,11 +30,16 @@ test('stop is an interrupt, and agy answers a turn with a result', () => {
     .toEqual([
       {
         type: 'assistant',
-        message: { content: [{ type: 'tool_use', name: 'Bash', input: {} }] },
+        message: { content: [{ type: 'tool_use', id: 'agy-1', name: 'Bash', input: {} }] },
       },
     ])
   const done = { step_index: 1, step_type: 'tool', state: 'DONE', tool_name: 'run_command' }
-  expect(step(done)).toEqual([])
+  expect(step(done)).toEqual([
+    {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'agy-1', content: '' }] },
+    },
+  ])
   step({ step_index: 2, step_type: 'agent_response', state: 'ACTIVE', text_delta: 'Do' })
   step({ step_index: 2, step_type: 'agent_response', state: 'DONE', text_delta: 'ne' })
   expect(bridge.agy({ event: 'result', result: { status: 'SUCCESS' } })).toEqual({
@@ -175,6 +180,60 @@ test('the models agy lists are offered, the first as its own', async () => {
   const names = listed?.models.map((m) => m.name)
   expect(names).toEqual(['Gemini 4 Neon (High)', 'Claude Opus 5.5 (Low)'])
   expect(agy_listed('Fetching available models...\n')).toBeNull()
+})
+
+const agy_tool = (step_index: number, state: string) => ({
+  event: 'step_update',
+  step_update: { step_index, step_type: 'tool', state, tool_name: 'run_command' },
+})
+
+test('a message mid-work pauses agy between steps and goes in ahead of the work', () => {
+  const bridge = new AgyBridge('x')
+  bridge.agy({ event: 'init', conversation_id: 'c' })
+  bridge.host(user('u1', 'work'))
+  bridge.agy(agy_tool(1, 'ACTIVE'))
+  bridge.agy(agy_tool(2, 'ACTIVE'))
+  expect(bridge.host(user('u2', 'your goal?')).interrupt).toBeUndefined()
+  expect(bridge.waiting()).toBe(true)
+  expect(bridge.agy(agy_tool(1, 'DONE')).interrupt).toBeUndefined()
+  expect(bridge.agy(agy_tool(2, 'DONE')).interrupt).toBe(true)
+  const cut = { event: 'result', result: { status: 'ERROR', error: 'interrupted' } }
+  expect(bridge.agy(cut)).toEqual({ host: [], agy: [] })
+
+  const resumed = bridge.resumed()
+  expect(resumed.host).toEqual([{ type: 'user', isReplay: true, uuid: 'u2' }])
+  expect(resumed.agy).toHaveLength(1)
+  const text = JSON.parse(resumed.agy[0]!).message.content[0].text
+  expect(text).toBe(`your goal?\n\n${restarted_note}`)
+
+  const answered = { step_index: 3, step_type: 'agent_response', text_delta: 'The build.' }
+  bridge.agy({ event: 'step_update', step_update: answered })
+  expect(bridge.agy(agy_tool(4, 'ACTIVE')).host[0]).toEqual({ type: 'said', text: 'The build.' })
+})
+
+test('agy ending by itself first answers its work, and the message has a turn of its own', () => {
+  const bridge = new AgyBridge('x')
+  bridge.agy({ event: 'init', conversation_id: 'c' })
+  bridge.host(user('u1', 'work'))
+  bridge.host(user('u2', 'your goal?'))
+  expect(bridge.steer().interrupt).toBe(true)
+  const done = bridge.agy({ event: 'result', result: { status: 'SUCCESS', response: 'Built.' } })
+  expect(done.host).toMatchObject([{ type: 'result', subtype: 'success', result: 'Built.' }])
+  const next = bridge.resumed()
+  expect(next.host).toEqual([{ type: 'user', isReplay: true, uuid: 'u2' }])
+  expect(JSON.parse(next.agy[0]!).message.content[0].text).toBe('your goal?')
+})
+
+test('agy with helpers at work is not paused, for a pause would end them', () => {
+  const bridge = new AgyBridge('x')
+  bridge.agy({ event: 'init', conversation_id: 'c' })
+  bridge.host(user('u1', 'work'))
+  const subagents = [{ conversation_id: 'h', role: 'Look' }]
+  const step_update = { step_index: 1, step_type: 'subagent', subagent_info: { subagents } }
+  bridge.agy({ event: 'step_update', step_update })
+  bridge.host(user('u2', 'your goal?'))
+  expect(bridge.steer().interrupt).toBeUndefined()
+  expect(bridge.waiting()).toBe(true)
 })
 
 test('Stop restarts agy in its conversation and runs queued work there', async () => {

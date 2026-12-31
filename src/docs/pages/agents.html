@@ -21,8 +21,8 @@ starts a specific Gemini variant. The choices depend on what Antigravity offers.
 <p>Yink remembers a model you change. The level applies to this agent session, including after
 it wakes. If no models are listed, the arrow starts the agent with this computer’s settings.</p>
 <p>You can type, speak, or sketch to the agent. Messages sent while Claude Code or Codex is busy
-steer the active turn directly; Antigravity runs one turn at a time and queues mid-turn messages
-until the current turn finishes. <strong>Stop</strong> interrupts the current turn while keeping the
+steer the active turn directly; Antigravity pauses its job, answers you, then carries on. Your
+message goes ahead of questions from other agents. <strong>Stop</strong> interrupts the current turn while keeping the
 conversation intact. An idle agent goes to sleep: its programs exit to save memory, and its
 disc shows an amber <strong>zzz</strong> until your next message wakes it (see
 <a href="architecture-agents.html#idle">Idle lifecycle</a>).</p>
@@ -71,7 +71,7 @@ in a single step.</li>
 <h2 id="desk">While it is busy</h2>
 <p>Every message goes directly to the agent you picked. You can send “also update the docs” during a
 build: Claude Code and Codex read it between steps and can include it in that work (Antigravity
-queues it until the current turn finishes). You can follow the agent’s progress in chat; a long step
+pauses the job to answer, then carries on). You can follow the agent’s progress in chat; a long step
 can delay its reply.</p>
 <p>Agents already running when you update may still use the old desk. To switch immediately, end the
 old agent and start another in the same chat after updating.</p>

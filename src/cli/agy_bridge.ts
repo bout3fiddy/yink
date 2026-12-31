@@ -23,8 +23,10 @@ export class AgyBridge {
 
   private readonly helpers = new Map<string, Helper>()
 
-  private phase: 'idle' | 'running' | 'interrupting' | 'settling' = 'idle'
-  private readonly queued: { uuid: string; line: string }[] = []
+  private phase: 'idle' | 'running' | 'steering' | 'interrupting' | 'settling' = 'idle'
+  private readonly queued: { uuid: string; text: string }[] = []
+  private readonly active = new Set<number>()
+  private owed = false
 
   constructor(instructions: string | null, conversation_id: string | null = null) {
     assert(instructions === null || instructions !== '', 'agy is told what the board is')
@@ -48,18 +50,27 @@ export class AgyBridge {
     const text = user_text(message)
     const told = this.instructions === null ? text : `${this.instructions}\n\n${text}`
     this.instructions = null
-    const sent = JSON.stringify({
-      event: 'user',
-      message: { content: [{ type: 'text', text: told }] },
-    })
 
     if (this.phase !== 'idle') {
-      this.queued.push({ uuid, line: sent })
+      this.queued.push({ uuid, text: told })
       return { host: [], agy: [] }
     }
 
     this.phase = 'running'
-    return { host: [replay(uuid)], agy: [sent] }
+    return { host: [replay(uuid)], agy: [user_event(told)] }
+  }
+
+  waiting(): boolean {
+    return this.phase === 'running' && this.queued.length > 0
+  }
+
+  steer(): Bridged {
+    if (!this.waiting() || this.helpers.size > 0 || this.conversation_id === null) {
+      return { host: [], agy: [] }
+    }
+
+    this.phase = 'steering'
+    return { host: [], agy: [], interrupt: true }
   }
 
   conversation(): string | null {
@@ -78,13 +89,20 @@ export class AgyBridge {
     }
 
     if (event.event === 'step_update') {
-      return { host: this.stepped((event.step_update ?? {}) as Message), agy: [] }
+      const step = (event.step_update ?? {}) as Message
+      const host = [...this.stepped(step), ...this.step_ended(step)]
+      const between = step.step_type === 'tool' && step.state === 'DONE' && this.active.size === 0
+      return between ? { ...this.steer(), host } : { host, agy: [] }
     }
 
     if (event.event !== 'result') return { host: [], agy: [] }
 
-    const ended = [...this.helpers_ended(), this.ended((event.result ?? {}) as Message)]
-    if (this.phase === 'interrupting' || this.phase === 'settling') {
+    const result = (event.result ?? {}) as Message
+    if (this.phase === 'steering' && result.status !== 'SUCCESS') return { host: [], agy: [] }
+
+    const steering = this.phase === 'steering'
+    const ended = [...this.helpers_ended(), this.ended(result)]
+    if (steering || this.phase === 'interrupting' || this.phase === 'settling') {
       this.phase = 'settling'
       return { host: ended, agy: [] }
     }
@@ -95,6 +113,8 @@ export class AgyBridge {
   }
 
   resumed(): Bridged {
+    if (this.phase === 'steering') return this.steered()
+
     assert(this.phase === 'interrupting' || this.phase === 'settling', 'resumed follows Stop')
     const host: Message[] = this.helpers_ended()
     if (this.phase === 'interrupting') {
@@ -104,6 +124,24 @@ export class AgyBridge {
     this.phase = 'idle'
     const next = this.next()
     return { host: [...host, ...next.host], agy: next.agy }
+  }
+
+  private steered(): Bridged {
+    assert(this.queued.length > 0, 'work is paused for a message')
+    const cut = [...this.active].map(tool_ended)
+    this.reset_turn()
+    this.owed = true
+    this.phase = 'running'
+    const taken = this.queued.splice(0)
+    const text = [...taken.map((one) => one.text), restarted_note].join('\n\n')
+    return { host: [...cut, ...taken.map(({ uuid }) => replay(uuid))], agy: [user_event(text)] }
+  }
+
+  private step_ended(step: Message): Message[] {
+    const index = Number(step.step_index)
+    if (step.step_type !== 'tool' || step.state !== 'DONE') return []
+
+    return this.active.delete(index) ? [tool_ended(index)] : []
   }
 
   private helpers_ended(): Message[] {
@@ -141,7 +179,9 @@ export class AgyBridge {
     this.words = ''
     this.told = 0
     this.line = ''
+    this.owed = false
     this.begun.clear()
+    this.active.clear()
   }
 
   private ended(done: Message): Message {
@@ -164,14 +204,15 @@ export class AgyBridge {
     if (waiting === undefined) return { host: [], agy: [] }
 
     this.phase = 'running'
-    return { host: [replay(waiting.uuid)], agy: [waiting.line] }
+    return { host: [replay(waiting.uuid)], agy: [user_event(waiting.text)] }
   }
 
   private spoken(): { line: string; said: string } {
     const text = this.words.slice(this.told).trim()
     this.told = this.words.length
     assert(this.told <= this.words.length, 'only what was written is told')
-    const short = !text.includes('\n') && [...text].length <= message_length_max
+    const short = !this.owed && !text.includes('\n') && [...text].length <= message_length_max
+    if (text !== '') this.owed = false
     this.line = short ? text : ''
     return short ? { line: text, said: '' } : { line: '', said: text }
   }
@@ -191,11 +232,12 @@ export class AgyBridge {
     if (this.begun.has(index)) return []
 
     this.begun.add(index)
+    if (step.state === 'ACTIVE') this.active.add(index)
     const { line, said } = this.spoken()
     const info = (step.tool_info ?? {}) as Message
     const sent = info.parameters
     const input = typeof sent === 'object' && sent !== null ? (sent as Message) : {}
-    const tool = { type: 'tool_use', ...claude_tool(step.tool_name, input) }
+    const tool = { type: 'tool_use', id: tool_id(index), ...claude_tool(step.tool_name, input) }
     const content =
       line === ''
         ? [tool]
@@ -207,6 +249,21 @@ export class AgyBridge {
     return said === '' ? [message] : [{ type: 'said', text: said }, message]
   }
 }
+
+export const restarted_note = [
+  'Your work was paused for this. The step you were in and commands running in the background were',
+  'ended: check them, and start again any you still need.',
+].join(' ')
+
+const tool_id = (index: number) => `agy-${index}`
+
+const tool_ended = (index: number): Message => ({
+  type: 'user',
+  message: { content: [{ type: 'tool_result', tool_use_id: tool_id(index), content: '' }] },
+})
+
+const user_event = (text: string) =>
+  JSON.stringify({ event: 'user', message: { content: [{ type: 'text', text }] } })
 
 const given = (input: Message): Message =>
   Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined))

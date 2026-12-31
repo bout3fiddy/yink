@@ -670,15 +670,21 @@ async function event_named(request: Request, more: readonly string[] = []) {
   return value as Record<string, unknown> & { id: string }
 }
 
+const along_max = 64
+
 async function stop_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
   current: () => boolean,
 ) {
-  const value = await event_named(request)
+  const value = await event_named(request, ['along'])
 
   if (value instanceof Response) return value
+
+  const along = value.along ?? []
+  if (!Array.isArray(along) || along.length > along_max ||
+    !along.every((id) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id))) return invalid()
 
   const lookup = registry.board(session)
 
@@ -686,7 +692,7 @@ async function stop_route(
 
   if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
-  const result = lookup.board.event_stop(value.id)
+  const result = lookup.board.event_stop(value.id, along)
   assert(result === 'missing' || result === 'ended' || result.id === value.id, 'stops the named')
 
   if (result === 'missing') return json_error(404, 'unknown_event', 'No such request here.')
@@ -694,6 +700,7 @@ async function stop_route(
   if (result === 'ended') return json_error(409, 'already_ended', 'That request has ended.')
 
   assert(result.state === 'failed' && result.stopped === true, 'a stopped request has ended')
+  if (!first_words(result)) registry.replied?.(session, result, 'stopped')
   registry.requests_ready(session)
   return json_no_store({ status: 'success', code: 'stopped', id: result.id })
 }
@@ -1593,6 +1600,8 @@ function words_refused(state: string, draft: unknown, said: unknown, heard: unkn
   return null
 }
 
+type MaybeText = string | undefined
+
 async function ack_route(
   request: Request,
   registry: BoardRegistry,
@@ -1641,16 +1650,13 @@ async function ack_route(
 
   assert(current(), 'ACK commits in the same owner term as its body check')
   const lane = registry.managed(session) ? member : undefined
-  const words = [
-    draft as string | undefined,
-    heard as string | undefined,
-    said as string | undefined,
-  ] as const
+  const words = [draft as MaybeText, heard as MaybeText, said as MaybeText] as const
   const turn = value.turn
   if (turn !== undefined && !turn_valid(turn)) return invalid()
   const rebind = value.rebind
   if (rebind !== undefined && rebind !== true) return invalid()
   const told = [message as string | undefined, lane, ...words, turn, rebind] as const
+  const prior = lookup.board.events.find(value.event)
   const event = lookup.board.event_ack(value.event, state, ...told)
 
   if (event === 'missing') return json_error(404, 'unknown_event', 'No such event on this board.')
@@ -1659,10 +1665,27 @@ async function ack_route(
 
   assert(event.id === value.event && event.state === state, 'the acknowledgement matches the event')
 
+  replied_first(registry, session, prior, event)
+
   if (event_state_terminal(state) && registry.managed(session)) registry.requests_ready(session)
 
   return ack_answer(session, event)
 }
+
+function replied_first(
+  registry: BoardRegistry,
+  session: string,
+  prior: BoardEvent | undefined,
+  event: BoardEvent,
+): void {
+  assert(prior === undefined || prior.id === event.id, 'a reply is measured against its message')
+  if (prior === undefined || first_words(prior) || !first_words(event)) return
+
+  registry.replied?.(session, event, 'answered')
+}
+
+const first_words = (event: BoardEvent): boolean =>
+  event.said !== undefined || event.state === 'updated'
 
 function ack_answer(session: string, event: BoardEvent) {
   const heard = event.heard

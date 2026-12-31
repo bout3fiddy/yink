@@ -25,6 +25,9 @@ test('the summary finds taps again, back and forth, time on screens and slow Hom
     screen(noon + 13_000, 'home/overview', 'settings', 3000),
     screen(noon + 60_000, 'away', 'home/overview', 47_000),
     { t: noon + 70_000, ev: 'dropped', page: '', dev: 'other', scr: '', n: 4 },
+    { t: noon, ev: 'reply', page: '', dev: 'other', scr: 'board', name: 'answered', ms: 4000 },
+    { t: noon, ev: 'reply', page: '', dev: 'other', scr: 'board', name: 'answered', ms: 90_000 },
+    { t: noon, ev: 'reply', page: '', dev: 'other', scr: 'board', name: 'stopped', ms: 50_000 },
   ]
   const summary = telemetry_summarize(['2026-12-16'], records)
 
@@ -38,6 +41,7 @@ test('the summary finds taps again, back and forth, time on screens and slow Hom
   expect(summary.home_loads.slow).toBe(1)
   expect(summary.hours[12]).toBe(4)
   expect(summary.dropped).toBe(4)
+  expect(summary.replies).toMatchObject({ count: 2, over_a_minute: 1, stopped_unanswered: 1 })
 })
 
 test('the days asked are read, a damaged line passed by', () => {
