@@ -598,3 +598,27 @@ test('crash working copies are retired when storage and the home folder open', a
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('storage opens even when a directory sync fails after retiring working copies', async () => {
+  const { spyOn } = await import('bun:test')
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-retire-sync-')))
+  try {
+    const stale = path.join(directory, 'board.snapshot.tmp')
+    fs.writeFileSync(stale, 'partial board', { mode: 0o600 })
+    const sync = fs.fsyncSync.bind(fs)
+    const failing = spyOn(fs, 'fsyncSync').mockImplementation((fd: number, ...rest: unknown[]) => {
+      if (fs.fstatSync(fd).isDirectory()) {
+        throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      }
+      return (sync as (fd: number, ...rest: unknown[]) => number)(fd, ...rest)
+    })
+    try {
+      expect(() => disk_open(directory)).not.toThrow()
+    } finally {
+      failing.mockRestore()
+    }
+    expect(fs.existsSync(stale)).toBe(false)
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

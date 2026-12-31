@@ -356,7 +356,14 @@ function working_copies_retire(directory: string, staged: readonly string[]): vo
     retired = true
   }
 
-  if (retired) directory_sync(directory)
+  if (!retired) return
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      directory_sync(directory)
+      break
+    } catch {}
+  }
 }
 
 const data_working_copies: readonly string[] = [
