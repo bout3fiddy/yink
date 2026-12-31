@@ -45,7 +45,7 @@ export type DragWiring = {
 
   menu(held: Held | null): void
 
-  reconcile?(shown: Filing): Filing
+  reconcile?(shown: Filing, held: Held): Filing
 
   flat?: boolean
 }
@@ -152,7 +152,7 @@ class Slide {
     if (press === null || press.pointer !== pointer) return
 
     const { filing, reconcile } = this.wired.current
-    const lifted = reconcile === undefined ? filing : reconcile(filing)
+    const lifted = reconcile === undefined ? filing : reconcile(filing, press.held)
     const from = place_found(lifted, press.held)
 
     if (from === null) {
@@ -226,9 +226,9 @@ class Slide {
     assert(holding && lifted !== null, 'only a held one latches')
     const held = press.held
     const { stand, reconcile } = this.wired.current
-    const lifted_now = reconcile === undefined ? lifted : reconcile(lifted)
+    const lifted_now = reconcile === undefined ? lifted : reconcile(lifted, held)
     const shown = this.shown?.filing ?? lifted_now
-    let basis = reconcile === undefined ? shown : reconcile(shown)
+    let basis = reconcile === undefined ? shown : reconcile(shown, held)
 
     if (held.kind === 'project' && !basis.projects.some((one) => one.id === held.id)) {
       const project = shown.projects.find((one) => one.id === held.id)

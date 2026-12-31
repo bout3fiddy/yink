@@ -18,7 +18,7 @@ import {
   type PageFolder,
 } from '../shared/page_folders'
 import { menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
-import { page_title, type PageListed } from './board_pages'
+import { page_title, pages_listed, type PageListed } from './board_pages'
 import { page_delete, page_delete_said, page_rename } from './board_pages_view'
 import { Button } from './button'
 import { ConfirmDelete } from './confirm_delete'
@@ -26,7 +26,7 @@ import { icon_delete, icon_rename } from './icons'
 import { Fold } from './motion'
 import { use_rail_drag, type Drag } from './rail_drag'
 import { mark_words, RailMark, tally_sum, type Tally } from './rail_mark'
-import type { Held } from './rail_place'
+import { filing_with, place_fit, place_found, type Held } from './rail_place'
 import { NameField, ProjectFold, ProjectNew } from './rail_projects'
 
 export type PageMarks = {
@@ -94,12 +94,14 @@ function folder_delete(editor: Editor, tree: FolderTree, id: string): void {
   assert(editor.getPages().length === pages, 'deleting a folder deletes no page')
 }
 
-export function page_file(editor: Editor, tree: FolderTree, page: string, folder: string | null) {
-  const there = folder === null ? tree.loose : tree.folders.find((one) => one.id === folder)?.pages
-  assert(there !== undefined, 'a page is filed in a folder of the board')
+export function page_file(editor: Editor, page: string, folder: string | null) {
+  const tree = folders_now(editor, pages_listed(editor.getPages(), null))
+  const found = folder === null ? null : tree.folders.find((one) => one.id === folder)
+  const to = folder !== null && found !== undefined ? folder : null
+  const there = to === null ? tree.loose : found!.pages
   const others = there.filter((id) => id !== page)
-  const placed = others.map((id, place) => ({ id, folder, place }))
-  filings_write(editor, [...placed, { id: page, folder, place: others.length }])
+  const placed = others.map((id, place) => ({ id, folder: to, place }))
+  filings_write(editor, [...placed, { id: page, folder: to, place: others.length }])
 }
 
 function filing_of(
@@ -146,37 +148,24 @@ function tree_of(filing: Filing, pages: ReadonlyMap<string, string>): FolderTree
 }
 
 function filing_current(
-  filing: Filing,
+  shown: Filing,
   current: Filing,
   pages: ReadonlyMap<string, string>,
+  held: Held,
 ): Filing {
-  const seen = new Set<string>()
-  const take = (ids: readonly string[]) =>
-    ids.filter((id) => {
-      if (!pages.has(id) || seen.has(id)) return false
-      seen.add(id)
-      return true
-    })
-  const projects = filing.projects.flatMap((project) => {
-    const here = current.projects.find((one) => one.id === project.id)
-    return here === undefined ? [] : [{ ...here, boards: take(project.boards) }]
-  })
-  for (const project of current.projects) {
-    if (!projects.some((one) => one.id === project.id)) {
-      projects.push({ ...project, boards: take(project.boards) })
-    }
+  const base: Filing = {
+    projects: current.projects.map((project) => ({
+      ...project,
+      boards: project.boards.filter((id) => pages.has(id)),
+    })),
+    loose: current.loose.filter((id) => pages.has(id)),
   }
-  const loose = take(filing.loose)
-  const missing = [...current.projects.flatMap((one) => one.boards), ...current.loose]
-  for (const id of missing) {
-    if (!pages.has(id) || seen.has(id)) continue
-    seen.add(id)
-    const project = current.projects.find((one) => one.boards.includes(id))
-    if (project === undefined) loose.push(id)
-    else projects.find((one) => one.id === project.id)!.boards.push(id)
-  }
-  assert(seen.size === pages.size, 'every page is shown once')
-  return { projects, loose }
+  const shown_count =
+    base.loose.length + base.projects.reduce((count, one) => count + one.boards.length, 0)
+  assert(shown_count === pages.size, 'every page is shown once')
+  const place = place_found(shown, held)
+  if (place === null || place_found(base, held) === null) return base
+  return filing_with(base, held, place_fit(base, held, place))
 }
 
 function tree_keep(editor: Editor, before: FolderTree, after: FolderTree): void {
@@ -226,22 +215,22 @@ export function PagesTree(props: TreeProps) {
   }
   const drag = use_rail_drag(editable ? nav : null, {
     filing: map.filing,
-    reconcile: (shown) => filing_current(shown, map.filing, map.pages),
+    reconcile: (shown, held) => filing_current(shown, map.filing, map.pages, held),
     stand: null,
     folded: (id) => !opened(id),
     unfold: (id) => fold(id, true),
     rise: () => {},
-    place: (_held, _from, _to, next) =>
+    place: (held, _from, _to, next) =>
       tree_keep(
         editor,
         tree,
-        tree_of(filing_current(next, map.filing, map.pages), map.pages),
+        tree_of(filing_current(next, map.filing, map.pages, held), map.pages),
       ),
     menu: menu_page,
     flat: true,
   })
   const shown =
-    drag === null ? map.filing : filing_current(drag.filing, map.filing, map.pages)
+    drag === null ? map.filing : filing_current(drag.filing, map.filing, map.pages, drag.held)
   const parts = { props, map, drag, menu, menu_set: menu_page, opened, fold }
   return (
     <nav

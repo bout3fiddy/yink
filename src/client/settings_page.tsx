@@ -53,11 +53,7 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
   const view_set = (view: View) => select({ entry, view })
   const back = () => select(null)
   const turn = use_turn(view.at === 'agent' ? `agent ${view.name}` : view.at)
-  const turned = (page: ReactNode) => (
-    <div className="page-turn" ref={turn}>
-      {page}
-    </div>
-  )
+  const turned = (page: ReactNode) => <div className="page-turn" ref={turn}>{page}</div>
 
   if (settings === null) {
     return turned(
@@ -72,7 +68,9 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
   if (agent) return turned(<AgentPage agent={agent} onBack={back} onKept={reload} />)
 
   if (view.at === 'voice') {
-    return turned(<VoicePage hear={settings.voice.hear} onBack={back} onKept={reload} />)
+    return turned(
+      <VoicePage hear={settings.voice.hear} snapshot={settings} onBack={back} onKept={reload} />,
+    )
   }
 
   if (view.at === 'pair') return turned(<PairPage link={settings.link} onBack={back} />)
@@ -214,11 +212,13 @@ type Preference =
 
 function use_preference(refresh: () => void) {
   const [state, set] = useState<Preference>({ phase: 'choosing' })
+  const [writing, writing_set] = useState(false)
   const pending = useRef<Promise<void> | null>(null)
   const change = () => set({ phase: 'choosing' })
   const save = async (path: string, value: object) => {
     const saving = { phase: 'saving' } as const
     set(saving)
+    writing_set(true)
     const previous = pending.current
     const request = (async () => {
       if (previous !== null) await previous
@@ -229,10 +229,22 @@ function use_preference(refresh: () => void) {
       refresh()
     })()
     pending.current = request
-    await request
+    try {
+      await request
+    } finally {
+      if (pending.current === request) writing_set(false)
+    }
   }
   const refusal = state.phase === 'refused' ? state.message : null
-  return { refusal, change, save, saved: state.phase === 'saved' }
+  return { refusal, change, save, saved: state.phase === 'saved', saving: writing }
+}
+
+function use_read_after_save(snapshot: Settings, saved: boolean): boolean {
+  const [settled, settled_set] = useState({ saved: false, snapshot })
+  useEffect(() => {
+    settled_set((now) => now.saved === saved ? now : { saved, snapshot })
+  }, [saved, snapshot])
+  return saved && settled.saved && settled.snapshot !== snapshot
 }
 
 type AgentProps = { agent: AgentSet; onBack: () => void; onKept: () => void }
@@ -264,41 +276,60 @@ function AgentPage({ agent, onBack, onKept }: AgentProps) {
   )
 }
 
-type VoiceProps = { hear: Hear | null; onBack: () => void; onKept: () => void }
+type VoiceProps = {
+  hear: Hear | null
+  snapshot: Settings
+  onBack: () => void
+  onKept: () => void
+}
 
-function VoicePage({ hear, onBack, onKept }: VoiceProps) {
+function VoicePage({ hear, snapshot, onBack, onKept }: VoiceProps) {
   const [chosen, chosen_set] = useState<Hear | null>(hear)
+  const [edited, edited_set] = useState(false)
   const [key, key_set] = useState('')
-  const { refusal, change, save, saved } = use_preference(onKept)
+  const { refusal, change, save, saved, saving } = use_preference(onKept)
+  const read = use_read_after_save(snapshot, saved)
+  const heard = useRef(hear)
+  const shown = edited ? chosen : hear
+  useEffect(() => { if (saved) key_set('') }, [saved])
   useEffect(() => {
-    if (saved) key_set('')
-  }, [saved])
+    const moved = heard.current !== hear
+    if (saving) return
+    heard.current = hear
+    if (!edited) return
+    if (read || (key === '' && chosen === hear)) edited_set(false)
+    else if (refusal !== null && moved) {
+      edited_set(false)
+      key_set('')
+    }
+  }, [hear, edited, key, chosen, saving, read, refusal])
   const keep = (to: Hear, with_key?: string) =>
     save('/api/settings/voice', { hear: to, key: with_key })
   const choose = (to: Hear) => {
     chosen_set(to)
+    edited_set(true)
     change()
 
     if (to === 'here') void keep(to)
   }
-  const service = chosen !== null && chosen !== 'here' && (chosen !== hear || key !== '')
+  const service = shown === null || shown === 'here' ? null : shown
   return (
     <SettingsFrame title="Voice heard by" back="Settings" onBack={onBack}>
       <div className="settings__column" data-alone="true">
-        <Choices name="Voice heard by" chosen={chosen} words={hear_words} onChoose={choose} />
-        {service && (
+        <Choices name="Voice heard by" chosen={shown} words={hear_words} onChoose={choose} />
+        {service !== null && (service !== hear || key !== '') && (
           <form
             className="settings__key"
             onSubmit={(event) => {
               event.preventDefault()
-              void keep(chosen, key.trim())
+              void keep(service, key.trim())
             }}
           >
             <input
               className="settings__field"
               type="password"
               autoComplete="off"
-              aria-label={`${hear_words[chosen]} key`}
+              aria-label={`${hear_words[service]} key`}
               placeholder="Key"
               value={key}
               onChange={(event) => {
@@ -411,7 +442,7 @@ function MacSection({ settings, onView, onKept }: MacProps) {
           value={voice.hear === null ? 'Not set' : hear_words[voice.hear]}
           onOpen={() => onView({ at: 'voice' })}
         />
-        <KeepRow kept={voice.keep} onKept={onKept} />
+        <KeepRow kept={voice.keep} snapshot={settings} onKept={onKept} />
         {link !== null && (
           <Button kind="row" className="settings__row" onClick={() => void copy()}>
             <span className="settings__row-name">Link</span>
@@ -428,13 +459,29 @@ function MacSection({ settings, onView, onKept }: MacProps) {
   )
 }
 
-function KeepRow({ kept, onKept }: { kept: boolean; onKept: () => void }) {
+function KeepRow({
+  kept,
+  snapshot,
+  onKept,
+}: {
+  kept: boolean
+  snapshot: Settings
+  onKept: () => void
+}) {
   const [chosen, chosen_set] = useState(kept)
-  const { refusal, save } = use_preference(onKept)
-  const on = refusal === null ? chosen : kept
+  const [edited, edited_set] = useState(false)
+  const { refusal, save, saved, saving } = use_preference(onKept)
+  const read = use_read_after_save(snapshot, saved)
+  const on = edited ? chosen : kept
+  useEffect(() => {
+    if (!edited || saving) return
+    if (refusal !== null || read || chosen === kept) edited_set(false)
+  }, [chosen, kept, edited, saving, refusal, read])
   const turn = () => {
-    chosen_set(!on)
-    void save('/api/settings/voice-keep', { keep: !on })
+    const next = !on
+    chosen_set(next)
+    edited_set(true)
+    void save('/api/settings/voice-keep', { keep: next })
   }
   return (
     <>

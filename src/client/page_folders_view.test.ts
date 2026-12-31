@@ -140,3 +140,151 @@ test('a page held while its folder closes still offers its actions on release', 
     jest.useRealTimers()
   }
 })
+
+function drag_pointer(type: string, y: number, target: unknown) {
+  const event = new Event(type)
+  Object.defineProperties(event, {
+    target: { value: target },
+    button: { value: 0 },
+    isPrimary: { value: true },
+    pointerId: { value: 1 },
+    clientX: { value: 10 },
+    clientY: { value: y },
+  })
+  return event
+}
+
+function drag_browser() {
+  const env = browser_install('0ms')
+  const savedResize = (globalThis as any).ResizeObserver
+  ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
+  const proto: any = Object.getPrototypeOf(Object.getPrototypeOf(env.doc))
+  Object.defineProperty(proto, 'firstElementChild', {
+    configurable: true,
+    get(this: any) {
+      return (this.childNodes ?? []).find((c: any) => c.nodeType === 1) ?? null
+    },
+  })
+  const frames = new Map<number, FrameRequestCallback>()
+  let next = 1
+  const win = globalThis.window as any
+  win.requestAnimationFrame = (cb: FrameRequestCallback) => (frames.set(next, cb), next++)
+  win.cancelAnimationFrame = (id: number) => void frames.delete(id)
+  const done = () => {
+    env.restore()
+    if (savedResize === undefined) delete (globalThis as any).ResizeObserver
+    else (globalThis as any).ResizeObserver = savedResize
+  }
+  return { env, frames, done }
+}
+
+function folders_drag_env() {
+  const page_a = 'page:a'
+  const page_b = 'page:b'
+  const page_c = 'page:c'
+  const pages = new Map<string, any>([
+    [page_a, { id: page_a, index: 'a1', name: 'A', meta: { folder: folder.id, folder_place: 0 } }],
+    [page_b, { id: page_b, index: 'a2', name: 'B', meta: { folder: folder.id, folder_place: 1 } }],
+    [page_c, { id: page_c, index: 'a3', name: 'C', meta: {} }],
+  ])
+  const state = { meta: { folders: [{ id: folder.id, name: folder.name }] } }
+  const editor = {
+    getDocumentSettings: () => ({ meta: state.meta }),
+    updateDocumentSettings: (settings: any) => { state.meta = settings.meta; return editor },
+    getPages: () => [...pages.values()],
+    getPage: (page: any) => pages.get(typeof page === 'string' ? page : page.id),
+    updatePage: (partial: any) => {
+      pages.set(partial.id, { ...pages.get(partial.id), ...partial })
+      return editor
+    },
+    run: (fn: () => void) => { fn(); return editor },
+  } as unknown as Editor
+  const tree_props = () => {
+    const raw = [...pages.values()]
+    return {
+      editor,
+      tree: folders_tree([folder], raw),
+      listed: pages_listed(raw, null),
+      current: page_a,
+      editable: true,
+      opening: [folder.id],
+      naming: false,
+      marks: () => ({ tally: tally_none, working: false, listening: false }),
+      onNamed() {},
+      onTurn() {},
+      onNewPage() {},
+    }
+  }
+  return { page_a, page_b, pages, tree_props }
+}
+
+test('a remote page filing survives a drop from an older drag', async () => {
+  jest.useFakeTimers()
+  const browser = drag_browser()
+  const { page_a, page_b, pages, tree_props } = folders_drag_env()
+  const find_all = (node: any, want: (n: any) => boolean): any[] =>
+    (want(node) ? [node] : []).concat(node.childNodes.flatMap((c: any) => find_all(c, want)))
+  const root = createRoot(browser.env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(PagesTree, tree_props())))
+    const container = root_container(root) as any
+    const nav: any = find(container, (n: any) => n.tagName === 'NAV')
+    expect(nav).not.toBeNull()
+    Object.assign(nav, {
+      setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {},
+      clientTop: 0, scrollTop: 0,
+      getBoundingClientRect: () => ({
+        top: 0, bottom: 1000, left: 0, right: 100, width: 100, height: 1000,
+      }),
+    })
+    const rows = () => {
+      const found = find_all(nav, (n: any) =>
+        n.tagName === 'LI' && n.attributes['data-board'] !== undefined,
+      )
+      found.forEach((row: any, index: number) => {
+        row.dataset = { board: row.attributes['data-board'] }
+        row.offsetParent = nav
+        row.offsetTop = index * 40
+        row.offsetHeight = 40
+        row.closest = (selector: string) =>
+          selector === '[data-held]' && row.attributes['data-held'] !== undefined ? row : null
+      })
+      return found
+    }
+    nav.querySelectorAll = (selector: string) => (selector.includes('data-board') ? rows() : [])
+    const row_a = () =>
+      find_all(nav, (n: any) => n.tagName === 'LI' && n.textContent.includes('A'))[0]
+    const hold: any = {
+      closest: (selector: string) =>
+        selector === '.rail__link'
+          ? hold
+          : selector === '[data-board]'
+            ? { dataset: { board: row_a().attributes['data-board'] } }
+            : null,
+    }
+    await act(async () => {
+      nav.dispatchEvent(drag_pointer('pointerdown', 10, hold))
+      jest.advanceTimersByTime(350)
+    })
+    await act(async () => {
+      pages.set(page_b, { ...pages.get(page_b), meta: { folder_place: 0 } })
+      root.render(createElement(PagesTree, tree_props()))
+    })
+    await act(async () => {
+      nav.dispatchEvent(drag_pointer('pointermove', 200, nav))
+      const jobs = [...browser.frames.values()]
+      browser.frames.clear()
+      for (const job of jobs) job(0)
+    })
+    await act(async () => { nav.dispatchEvent(drag_pointer('pointerup', 200, nav)) })
+    const final = folders_tree([folder], [...pages.values()])
+    expect(pages.get(page_b).meta?.['folder']).toBeUndefined()
+    expect(final.loose).toContain(page_b)
+    expect(final.loose).toContain(page_a)
+    expect(final.folders[0]!.pages).toEqual([])
+  } finally {
+    try { await act(async () => root.unmount()) } catch {}
+    browser.done()
+    jest.useRealTimers()
+  }
+})

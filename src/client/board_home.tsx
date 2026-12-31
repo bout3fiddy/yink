@@ -158,7 +158,7 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
           editable={editable}
           full={listed.length >= pages_max}
           onFolder={() => naming_set(true)}
-          onPage={() => go.page_new(listed, tree, null)}
+          onPage={() => go.page_new(listed, null)}
         />
         <PagesTree
           editor={editor} tree={tree} listed={listed}
@@ -171,7 +171,7 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
             if (name !== null) folder_create(editor, name)
           }}
           onTurn={go.page}
-          onNewPage={(folder) => go.page_new(listed, tree, folder)}
+          onNewPage={(folder) => go.page_new(listed, folder)}
         />
       </section>
       <AtWork
@@ -220,11 +220,11 @@ function use_goes(editor: Editor, session: string, onChat: () => void) {
       onChat()
       away()
     },
-    page_new: (listed: readonly PageListed[], tree: FolderTree, folder: string | null) => {
+    page_new: (listed: readonly PageListed[], folder: string | null) => {
       if (listed.length >= pages_max || editor.getIsReadonly()) return
 
       const made = page_new(editor, listed)
-      page_file(editor, tree, made, folder)
+      page_file(editor, made, folder)
       follow_page_turned(session, editor)
       away()
     },

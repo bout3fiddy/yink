@@ -269,3 +269,69 @@ test('a settings read from before a save does not replace the words just saved',
     env.restore()
   }
 })
+
+test('open Settings controls follow voice choices saved on another device', async () => {
+  const env = browser_install()
+  const proto = Object.getPrototypeOf(env.doc.createElement('DIV')) as Record<string, unknown>
+  Object.defineProperty(proto, 'firstElementChild', {
+    configurable: true,
+    get(this: { childNodes: { nodeType: number }[] }) {
+      return this.childNodes.find((child) => child.nodeType === 1) ?? null
+    },
+  })
+  Object.assign(proto, {
+    getAnimations: () => [],
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0, height: 0, width: 0 }),
+    animate: () => ({ id: '', addEventListener() {}, cancel() {} }),
+  })
+  const win = globalThis.window as unknown as Record<string, unknown>
+  const timers: (() => void)[] = []
+  win.setInterval = ((run: () => void) => timers.push(run)) as unknown as typeof setInterval
+  win.clearInterval = (() => {}) as typeof clearInterval
+  const state = { hear: 'here' as 'here' | 'openai', keep: true }
+  const before = globalThis.fetch
+  const resize = globalThis.ResizeObserver
+  globalThis.fetch = (async (input: unknown) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/settings') {
+      return Response.json({
+        prompt: '', agents: [], voice: { hear: state.hear, keep: state.keep },
+        link: null, version: '1.0.0',
+      })
+    }
+    if (path === '/api/devices') return Response.json({ devices: [] })
+    if (path === '/api/features') return Response.json({ features: { multiplayer: false } })
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const shown = () => root_container(root)
+  const control = (role: string, name: string) => nodes(shown()).find((node) =>
+    node.attributes['role'] === role && node.textContent.includes(name))!
+  try {
+    await act(async () => root.render(createElement(SettingsPage, { entry: 0, onHome() {} })))
+    await settle()
+    expect(control('switch', 'Keep voice messages').attributes['aria-checked']).toBe('true')
+    state.keep = false
+    await act(async () => { for (const timer of timers) timer() })
+    await settle()
+    expect(control('switch', 'Keep voice messages').attributes['aria-checked']).toBe('false')
+    await press(root, 'Voice heard by')
+    await settle()
+    expect(control('radio', 'This computer').attributes['aria-checked']).toBe('true')
+    state.hear = 'openai'
+    await act(async () => { for (const timer of timers) timer() })
+    await settle()
+    expect(control('radio', 'OpenAI').attributes['aria-checked']).toBe('true')
+    expect(control('radio', 'This computer').attributes['aria-checked']).toBe('false')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    globalThis.ResizeObserver = resize
+    env.restore()
+  }
+})
