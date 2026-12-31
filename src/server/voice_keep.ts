@@ -176,7 +176,7 @@ export class VoiceKeep {
       const before_files = await folder_files(
         active.held, blobs_dir, day_sha_bytes(mirror), new Set<string>(), day_folder,
       )
-      if (blob_root !== undefined) await blob_files.mkdir_async(blob_root, true)
+      await blob_files.mkdir_async(blobs_dir, true)
       const opened = this.index === null
       const index = this.index ?? await index_open(directory, blob_root)
       try {
