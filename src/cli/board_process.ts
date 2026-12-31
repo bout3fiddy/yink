@@ -40,7 +40,8 @@ export function native_program(name: Helper, root = repo_root): string | undefin
 }
 
 export function data_directory(): string {
-  return path.resolve(process.env.BOARD_DATA_DIR ?? path.join(home_root, 'data'))
+  const given = process.env.BOARD_DATA_DIR
+  return path.resolve(given === undefined || given === '' ? path.join(home_root, 'data') : given)
 }
 
 export function port_from_env(env: NodeJS.ProcessEnv = process.env): number | null {

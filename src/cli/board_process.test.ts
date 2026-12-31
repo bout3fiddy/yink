@@ -154,3 +154,23 @@ test('a linked data folder keeps the board log from being read or truncated outs
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an empty BOARD_DATA_DIR uses the install data folder', async () => {
+  const { data_directory, home_root } = await import('./board_process')
+  const saved = process.env.BOARD_DATA_DIR
+  const here = process.cwd()
+  try {
+    delete process.env.BOARD_DATA_DIR
+    const expected = path.join(home_root, 'data')
+    expect(data_directory()).toBe(expected)
+    process.env.BOARD_DATA_DIR = ''
+    process.chdir('/')
+    expect(data_directory()).toBe(expected)
+    process.env.BOARD_DATA_DIR = path.join(here, 'custom')
+    expect(data_directory()).toBe(path.join(here, 'custom'))
+  } finally {
+    process.chdir(here)
+    if (saved === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = saved
+  }
+})
