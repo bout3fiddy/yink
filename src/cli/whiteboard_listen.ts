@@ -497,11 +497,11 @@ export function stream_session(
     let output: 'ready' | 'filling' | 'writing' | 'draining' = 'ready'
     let delivered = false
     let opened_ms: number | undefined
-    const finish = (result: StreamResult) => {
+    const finish = (result: StreamResult, force = false) => {
       if (closed === null) idle?.ready(false)
       if (closed === null || closed === 'retry' || result === 'output_failed') closed = result
       if (socket.readyState < WebSocket.CLOSING) socket.close()
-      if (output !== 'ready' && closed !== 'output_failed') {
+      if (output !== 'ready' && closed !== 'output_failed' && !force) {
         stdout_widen()
         output = 'draining'
       } else {
@@ -515,6 +515,7 @@ export function stream_session(
       idle?.ready(false)
       closed = 'stopped'
       finish('stopped')
+      queueMicrotask(() => closed === 'stopped' && finish('stopped', true))
     }
     let timer = setTimeout(() => finish('retry'), connect_timeout_ms)
     signal.addEventListener('abort', stop, { once: true })
@@ -534,6 +535,7 @@ export function stream_session(
       output = 'filling'
       const arrived_at_ms = Date.now()
       const emit = (heard: string) => {
+        if (closed === 'stopped') return
         if (output === 'filling') output = 'writing'
         timer = setTimeout(() => finish_after_timeout(closed, finish), stdout_timeout_ms)
         write(timed(heard, arrived_at_ms, ear !== null), (error) => {

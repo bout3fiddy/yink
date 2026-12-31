@@ -310,3 +310,42 @@ test('whiteboard-listen reports why its binding cannot be read and how to fix it
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('SIGTERM ends a listener whose downstream output is stalled', async () => {
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
+  const events = BoardEvents.open(new SimulatedDisk())
+  const queued = events.queue(
+    'sketch_notify',
+    'b'.repeat(16),
+    1,
+    '00000000-0000-7000-8000-000000000001',
+    { request_id: '00000000-0000-7000-8000-000000000002', text: 'Hello.', include_sketch: false },
+  )
+  expect(typeof queued).not.toBe('string')
+  const frame = request_frame(binding.session, binding.owner, events.stream_next(new Set())!)
+  const socket = {
+    readyState: 1,
+    send() {},
+    close() {},
+    onopen: null,
+    onerror: null,
+    onclose: null,
+    onmessage: null,
+  } as unknown as WebSocket
+  const controller = new AbortController()
+  const writing = Promise.withResolvers<void>()
+  const ended = stream_session(socket, binding, controller.signal, () => {
+    writing.resolve()
+  })
+  ;(socket as unknown as { onopen: () => void }).onopen()
+  ;(socket as unknown as { onmessage: (event: { data: string }) => void }).onmessage({
+    data: frame,
+  })
+  await writing.promise
+  controller.abort()
+  const outcome = await Promise.race([
+    ended.then((value) => `settled:${value}`),
+    new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 0)),
+  ])
+  expect(outcome).toBe('settled:stopped')
+})
