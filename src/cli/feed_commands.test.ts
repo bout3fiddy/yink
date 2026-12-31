@@ -342,3 +342,26 @@ test('feed-schema stops an endless view query and reports a failure', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 20000)
+
+test('feed-schema refuses a feed with more tables than its limit', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-many-schema-'))
+  const previous = process.env.BOARD_DATA_DIR
+  try {
+    const feeds = path.join(root, 'feeds')
+    fs.mkdirSync(feeds, { recursive: true, mode: 0o700 })
+    const db = new Database(path.join(feeds, 'many.sqlite'))
+    db.exec('CREATE TABLE items (a INTEGER)')
+    db.exec('BEGIN')
+    for (let i = 0; i < 65; i += 1) db.exec(`CREATE VIEW v${i} AS SELECT ${i} AS a`)
+    db.exec('COMMIT')
+    db.close()
+    process.env.BOARD_DATA_DIR = root
+    const outcome = feed_schema({ ...base_opts, feed: 'many', sample: '0' })
+    expect(outcome.kind).toBe('failure')
+    if (outcome.kind === 'failure') expect(outcome.message).toContain('tables or views')
+  } finally {
+    if (previous === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 20000)

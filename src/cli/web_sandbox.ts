@@ -92,24 +92,58 @@ function is_private_ipv4(ip: string): boolean {
   return false
 }
 
+function ipv6_groups(ip: string): number[] | null {
+  const halves = ip.toLowerCase().split('::')
+  if (halves.length > 2) return null
+  const parse_side = (side: string): number[] | null => {
+    if (side === '') return []
+    const parts = side.split(':')
+    const out: number[] = []
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i]!
+      if (i === parts.length - 1 && part.includes('.')) {
+        const quad = part.split('.').map(Number)
+        if (quad.length !== 4 || quad.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+          return null
+        }
+        const [a, b, c, d] = quad as [number, number, number, number]
+        out.push((a << 8) | b, (c << 8) | d)
+      } else {
+        if (!/^[0-9a-f]{1,4}$/u.test(part)) return null
+        out.push(Number.parseInt(part, 16))
+      }
+    }
+    return out
+  }
+  const first = parse_side(halves[0]!)
+  const last = halves.length === 2 ? parse_side(halves[1]!) : []
+  if (first === null || last === null) return null
+  if (halves.length === 1) return first.length === 8 ? first : null
+  const missing = 8 - first.length - last.length
+  if (missing < 1) return null
+  return [...first, ...Array<number>(missing).fill(0), ...last]
+}
+
 function is_private_ipv6(ip: string): boolean {
   const lower = ip.toLowerCase()
   if (lower === '::' || lower === '::1') return true
-  if (lower.startsWith('fc') || lower.startsWith('fd')) return true
-  if (/^fe[89ab]/.test(lower)) return true
-  if (lower.startsWith('::ffff:')) {
-    const mapped = lower.slice('::ffff:'.length)
-    if (net.isIP(mapped) === 4) return is_private_ipv4(mapped)
-    const hex_parts = mapped.split(':')
-    if (hex_parts.length === 2) {
-      const hi = Number.parseInt(hex_parts[0]!, 16)
-      const lo = Number.parseInt(hex_parts[1]!, 16)
-      const valid = Number.isInteger(hi) && Number.isInteger(lo) && hi >= 0 && lo >= 0
-      if (valid && hi <= 0xffff && lo <= 0xffff) {
-        return is_private_ipv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`)
-      }
-    }
+  const groups = ipv6_groups(lower)
+  if (groups === null) return false
+  if ((groups[0]! & 0xfe00) === 0xfc00) return true
+  if ((groups[0]! & 0xffc0) === 0xfe80) return true
+  const local = (hi: number, lo: number) =>
+    is_private_ipv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`)
+  const empty = (from: number, to: number) => groups.slice(from, to).every((n) => n === 0)
+  const hi = groups[6]!
+  const lo = groups[7]!
+  if (empty(0, 5) && groups[5] === 0xffff) return local(hi, lo)
+  if (empty(0, 4) && groups[4] === 0xffff && groups[5] === 0) return local(hi, lo)
+  if (empty(0, 6)) return local(hi, lo)
+  if (groups[0] === 0x0064 && groups[1] === 0xff9b) {
+    if (empty(2, 6)) return local(hi, lo)
+    if (groups[2] === 1) return true
   }
+  if (groups[0] === 0x2002) return local(groups[1]!, groups[2]!)
   return false
 }
 

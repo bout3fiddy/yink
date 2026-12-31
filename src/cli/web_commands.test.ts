@@ -545,3 +545,17 @@ test('a search result at a root-dotted DuckDuckGo name is still internal', () =>
     },
   ])
 })
+
+test('web_url_validate refuses IPv4-embedded IPv6 forms including local NAT64', () => {
+  for (const bad of [
+    'http://[::ffff:0:127.0.0.1]/',
+    'http://[::127.0.0.1]/',
+    'http://[64:ff9b::127.0.0.1]/',
+    'http://[64:ff9b:1::127.0.0.1]/',
+    'http://[2002:7f00:1::]/',
+  ]) {
+    expect(web_url_validate(bad).ok).toBe(false)
+  }
+  expect(web_url_validate('https://example.com/page').ok).toBe(true)
+  expect(web_url_validate('http://[2002:0808:0808::]/').ok).toBe(true)
+})

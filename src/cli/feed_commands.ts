@@ -57,6 +57,7 @@ type TableSchema = {
 
 const query_help = { action: 'fix_usage' as const, command: 'yink feed-query --help' }
 const scene_file_bytes_max = 64 * 1024 * 1024
+const feed_schema_objects_max = 64
 
 function feeds_dir(): string {
   return path.join(data_directory(), 'feeds')
@@ -305,24 +306,31 @@ type FeedSchemaRead = { ok: true; tables: TableSchema[] } | { ok: false; error: 
 
 function read_feed_schema(full: string, sample_limit: number): FeedSchemaRead {
   let db: Sqlite | undefined
+  let objs: Record<string, unknown>[]
   try {
     db = sqlite_open_readonly(full)
     const query =
       "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')" +
-      " AND name NOT LIKE 'sqlite_%' ORDER BY name"
-    const objs = db.prepare(query).all()
-    const tables: TableSchema[] = []
-    for (const o of objs) {
-      const read = read_table_schema(full, String(o.name), String(o.type), sample_limit)
-      if (!read.ok) return { ok: false, error: read.error }
-      tables.push(read.table)
-    }
-    return { ok: true, tables }
+      " AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT ?"
+    objs = db.prepare(query).all(feed_schema_objects_max + 1)
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {
     db?.close()
   }
+  if (objs.length > feed_schema_objects_max) {
+    return {
+      ok: false,
+      error: `Feed has more than ${feed_schema_objects_max} tables or views.`,
+    }
+  }
+  const tables: TableSchema[] = []
+  for (const o of objs) {
+    const read = read_table_schema(full, String(o.name), String(o.type), sample_limit)
+    if (!read.ok) return { ok: false, error: read.error }
+    tables.push(read.table)
+  }
+  return { ok: true, tables }
 }
 
 export function feed_schema(options: FeedOptions): Outcome {
