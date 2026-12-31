@@ -182,3 +182,24 @@ test('an area of the scene is its shapes, their bindings and hashes, and nothing
   expect(scene_part(whole, '0,0,0,100', 'page:a')).toMatchObject({ code: 'usage_error' })
   expect(page_items(all, 'page:b').length).toBe(1)
 })
+
+test('a large shape found by its words gives an area the scene part reads', () => {
+  const big = geo('big', 0, 0, 'alpha', 150000, 60)
+  const records_page = [page, big]
+  const found = map_find(records_page, [page], 'alpha')
+  expect(found.length).toBe(1)
+  const whole: SceneRead = {
+    session: 's',
+    base_sequence: 1,
+    view_controls: null,
+    records: records_page,
+    hashes: { [page.id]: 'h1', [big.id]: 'h2' },
+  }
+  const part = scene_part(whole, found[0]!.area, page.id)
+  expect('records' in part).toBe(true)
+  if (!('records' in part)) return
+  expect(part.records.map(({ id }) => id).sort()).toEqual(['page:a', 'shape:big'])
+  expect(part.hashes).toEqual({ 'page:a': 'h1', 'shape:big': 'h2' })
+  expect(scene_part(whole, '0,0,150000,0', page.id)).toMatchObject({ code: 'usage_error' })
+  expect(part.base_sequence).toBe(1)
+})

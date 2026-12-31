@@ -1,4 +1,3 @@
-import { area_parse } from '../shared/board_render'
 import { page_id_pattern } from '../shared/take'
 import type { Binding } from '../shared/whiteboard'
 import { page_items, type SceneRecord } from './board_context'
@@ -22,8 +21,20 @@ const scene_usage = (message: string) =>
     action: 'fix_usage', command: 'yink whiteboard-scene --help',
   })
 
+const scene_area_chars_max = 128
+const scene_area_number = /^\s*-?\d+(\.\d+)?\s*$/u
+
+function scene_area_parse(flag: string) {
+  const parts = flag.length <= scene_area_chars_max ? flag.split(',') : []
+  const numbers = parts.map((part) => (scene_area_number.test(part) ? Number(part) : NaN))
+  const [x, y, w, h] = numbers
+
+  if (numbers.length !== 4 || !numbers.every(Number.isFinite)) return null
+  return w! > 0 && h! > 0 ? { x: x!, y: y!, w: w!, h: h! } : null
+}
+
 export function scene_part(whole: SceneRead, area_flag: string, page_flag?: string) {
-  const area = area_parse(area_flag)
+  const area = scene_area_parse(area_flag)
   const pages = whole.records.filter((record) => record.typeName === 'page')
   const page = page_flag === undefined && pages.length === 1 ? pages[0]!.id : page_flag
 
