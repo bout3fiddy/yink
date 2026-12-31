@@ -90,6 +90,7 @@ export type RevisionConflictReason =
   | 'guest_stamp'
   | 'parent_cycle'
   | 'binding_endpoint_invalid'
+  | 'page_required'
   | 'pages_full'
 
 export type RevisionConflict = {
@@ -710,21 +711,28 @@ function sketches_check(checking: Checking): void {
 }
 
 function pages_check(checking: Checking): void {
-  const added = [...checking.final.values()].filter(
-    (record) => record?.typeName === 'page' && !checking.view.documents.has(record.id),
+  const final_pages = [...checking.final.values()].filter(
+    (record): record is SceneRecord => record?.typeName === 'page',
   )
+  const added = final_pages.filter((record) => !checking.view.documents.has(record.id))
+  const kept = [...checking.view.documents.values()].filter(
+    (document) => document.state.typeName === 'page' && !checking.final.has(document.state.id),
+  )
+  const remaining = final_pages.length + kept.length
 
-  if (added.length === 0) return
-
-  let pages = added.length
-
-  for (const document of checking.view.documents.values()) {
-    if (document.state.typeName === 'page') pages += 1
+  if (remaining === 0) {
+    const removed = [...checking.final.keys()].find(
+      (id) =>
+        checking.final.get(id) === null &&
+        checking.view.documents.get(id)?.state.typeName === 'page',
+    )
+    conflict_add(checking, removed ?? TLDOCUMENT_ID, 'page_required', null)
+    return
   }
 
-  assert(pages >= added.length, 'the pages counted include the added')
-
-  if (pages > pages_max) conflict_add(checking, added[0]!.id, 'pages_full', null)
+  if (added.length > 0 && remaining > pages_max) {
+    conflict_add(checking, added[0]!.id, 'pages_full', null)
+  }
 }
 
 function views_check(checking: Checking): void {

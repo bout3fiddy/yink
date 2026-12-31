@@ -1385,3 +1385,31 @@ test('an update cannot close a parent cycle through an unchanged child', async (
   )
   expect(written_deep.kind).toBe('written')
 })
+
+test('taking back an agent page never leaves the board without a page', async () => {
+  const board = board_open()
+  const page: SceneRecord = {
+    id: 'page:new-plan',
+    typeName: 'page',
+    name: 'Plan',
+    index: 'a2',
+    meta: {},
+  }
+  const added = await board.edit(request({ adds: [page] }))
+  const sequence = written(added)
+  const planned = added.plan
+  assert(planned !== null && planned.kind === 'planned', 'the page add is planned')
+  const made = planned.plan.minted.find((mint) => mint.placeholder === 'page:new-plan')?.id
+  assert(made !== undefined, 'the page is minted')
+
+  board.human_remove(page_id)
+  const pages = () =>
+    [...board.view().documents.values()]
+      .filter((document) => document.state.typeName === 'page')
+      .map((document) => document.state.id)
+  expect(pages()).toEqual([made])
+
+  const reverted = await unchanged_by(board, () => board.revert(sequence))
+  expect(conflicts(reverted)).toEqual([{ id: made, reason: 'page_required', related_id: null }])
+  expect(pages()).toEqual([made])
+})

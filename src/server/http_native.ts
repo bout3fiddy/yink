@@ -338,6 +338,10 @@ function refused_message(conflicts: readonly RevisionConflict[]): string {
     return 'A delete leaves records behind: delete those in missing too. Nothing was written.'
   }
 
+  if (reasons.has('page_required')) {
+    return 'A board always has at least one page. Nothing was written.'
+  }
+
   if (reasons.has('pages_full')) {
     return `A board holds ${pages_max} pages, and this one is full. Nothing was written.`
   }
