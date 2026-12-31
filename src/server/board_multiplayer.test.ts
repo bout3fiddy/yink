@@ -605,3 +605,21 @@ test('a restored pending guest draft drops hidden stamp extras before its ask', 
     registry.destroy()
   }
 })
+
+test('a second guest cannot take the name of a guest already in the room', () => {
+  const time = new VirtualTime()
+  const { Guests } = require('./guests') as { Guests: typeof import('./guests').Guests }
+  const guests = new Guests(time)
+  const board = '0123456789abcdef'
+  const first = guests.invite_create(board)
+  const knocked = guests.knock(first.code, 'Sam', [], 'Maya')
+  if (typeof knocked !== 'object') throw new Error('first knock failed')
+  expect(typeof guests.admit(board, knocked.id)).toBe('object')
+  time.advance(10)
+  const second = guests.invite_create(board)
+  expect(guests.knock(second.code, 'Sam', [], 'Maya')).toBe('invalid_name')
+  expect(guests.knock(second.code, 'sam', [], 'Maya')).toBe('invalid_name')
+  const waiting_invite = guests.invite_create(board)
+  expect(guests.knock(waiting_invite.code, 'Sam', [], 'Maya')).toBe('invalid_name')
+  expect(guests.knock(waiting_invite.code, 'Lee', [], 'Maya')).not.toBe('invalid_name')
+})

@@ -225,6 +225,7 @@ export class Guests {
 
     const name = guest_name_clean(raw_name, agent_names, owner_name)
     if (name === null) return 'invalid_name'
+    if (this.name_taken(invite.board, name)) return 'invalid_name'
 
     const waiting = [...this.knocks.values()].filter(
       (k) => k.board === invite.board && k.decision.state === 'waiting',
@@ -249,6 +250,16 @@ export class Guests {
     assert(this.knocks.has(id), 'knock is recorded')
     this.on_change_cb?.()
     return { id, secret, board: invite.board, name }
+  }
+
+  private name_taken(board: string, name: string): boolean {
+    const lower = name.trim().toLowerCase()
+    const active = [...this.active.values()].some((guest) =>
+      guest.board === board && guest.name.trim().toLowerCase() === lower)
+    const waiting = [...this.knocks.values()].some((knock) =>
+      knock.board === board && knock.decision.state === 'waiting' &&
+      knock.name.trim().toLowerCase() === lower)
+    return active || waiting
   }
 
   knocks_waiting(board: string): KnockListed[] {
