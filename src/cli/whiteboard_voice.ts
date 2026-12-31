@@ -55,37 +55,36 @@ export async function download_voice(binding: Binding, options: Options) {
 
 export async function voice_fetch(binding: Binding, port: number, id: string, signal: AbortSignal) {
   const route = `${whiteboard_path}voice?${board_query(binding.session)}&event=${id}`
-  let reply: Response
 
   try {
-    reply = await fetch(`http://127.0.0.1:${port}${route}`, {
+    const reply = await fetch(`http://127.0.0.1:${port}${route}`, {
       headers: binding_headers(binding),
       redirect: 'error',
       signal,
     })
+
+    const length = Number(reply.headers.get('content-length'))
+    const type = reply.headers.get('content-type') ?? ''
+
+    if (
+      !reply.ok ||
+      !voice_types.some((known) => known === type) ||
+      reply.headers.has('content-encoding') ||
+      !Number.isInteger(length) ||
+      length <= 0 ||
+      length > voice_bytes_max
+    ) {
+      await reply.body?.cancel()
+      return null
+    }
+
+    const bytes = Buffer.from(await reply.arrayBuffer())
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+
+    if (bytes.length !== length || sha256 !== reply.headers.get('x-voice-sha256')) return null
+
+    return { bytes, type, sha256 }
   } catch {
     return null
   }
-
-  const length = Number(reply.headers.get('content-length'))
-  const type = reply.headers.get('content-type') ?? ''
-
-  if (
-    !reply.ok ||
-    !voice_types.some((known) => known === type) ||
-    reply.headers.has('content-encoding') ||
-    !Number.isInteger(length) ||
-    length <= 0 ||
-    length > voice_bytes_max
-  ) {
-    await reply.body?.cancel()
-    return null
-  }
-
-  const bytes = Buffer.from(await reply.arrayBuffer())
-  const sha256 = createHash('sha256').update(bytes).digest('hex')
-
-  if (bytes.length !== length || sha256 !== reply.headers.get('x-voice-sha256')) return null
-
-  return { bytes, type, sha256 }
 }

@@ -51,39 +51,40 @@ export async function download_crop(binding: Binding, options: Options) {
 
   const query = `${board_query(binding.session)}&event=${id}&picture=${picture}`
   const route = `${whiteboard_path}crop?${query}`
-  let reply: Response
+  let bytes: Buffer
+  let sha256: string
 
   try {
-    reply = await fetch(`http://127.0.0.1:${port}${route}`, {
+    const reply = await fetch(`http://127.0.0.1:${port}${route}`, {
       headers: binding_headers(binding),
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     })
+
+    const length = Number(reply.headers.get('content-length'))
+
+    if (
+      !reply.ok ||
+      reply.headers.get('content-type') !== 'image/png' ||
+      reply.headers.has('content-encoding') ||
+      !Number.isInteger(length) ||
+      length <= 0 ||
+      length > crop_bytes_max
+    ) {
+      await reply.body?.cancel()
+      return crop_unavailable(
+        'No active crop for this binding and event. Never substitute the board image.',
+      )
+    }
+
+    bytes = Buffer.from(await reply.arrayBuffer())
+    sha256 = createHash('sha256').update(bytes).digest('hex')
+
+    if (bytes.length !== length || sha256 !== reply.headers.get('x-crop-sha256')) {
+      return crop_unavailable('Incomplete crop. Fetch the same event again.')
+    }
   } catch {
     return crop_unavailable('The board did not answer. Fetch the same event again.')
-  }
-
-  const length = Number(reply.headers.get('content-length'))
-
-  if (
-    !reply.ok ||
-    reply.headers.get('content-type') !== 'image/png' ||
-    reply.headers.has('content-encoding') ||
-    !Number.isInteger(length) ||
-    length <= 0 ||
-    length > crop_bytes_max
-  ) {
-    await reply.body?.cancel()
-    return crop_unavailable(
-      'No active crop for this binding and event. Never substitute the board image.',
-    )
-  }
-
-  const bytes = Buffer.from(await reply.arrayBuffer())
-  const sha256 = createHash('sha256').update(bytes).digest('hex')
-
-  if (bytes.length !== length || sha256 !== reply.headers.get('x-crop-sha256')) {
-    return crop_unavailable('Incomplete crop. Fetch the same event again.')
   }
 
   const file = path.resolve(options.out)
@@ -94,7 +95,7 @@ export async function download_crop(binding: Binding, options: Options) {
     event: id,
     picture: Number(picture),
     path: file,
-    bytes: length,
+    bytes: bytes.length,
     sha256,
   })
 }

@@ -314,10 +314,17 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
   if (!timeout.ok) return usage_fail(timeout.error, help)
 
   const base = options['search-url']?.trim() || search_url_default
-  const target = web_url_validate(`${base}${encodeURIComponent(query)}`)
-  if (!target.ok) {
-    return failure('invalid_url', target.error, { action: 'fix_usage', command: help })
+  const validated = web_url_validate(base)
+  if (!validated.ok) {
+    return failure('invalid_url', validated.error, { action: 'fix_usage', command: help })
   }
+  let encoded: string
+  try {
+    encoded = encodeURIComponent(query)
+  } catch {
+    return usage_fail('--query must be valid Unicode text.', help)
+  }
+  const search_url = `${validated.url}${encoded}`
 
   const scratch = scratch_create()
   if (!scratch.ok) return scratch.outcome
@@ -325,7 +332,7 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
   try {
     const args = [
       'markdown', '--block', 'image', '--block', 'font', '--block', 'style', '--block', 'media',
-      '--timeout', String(timeout.value), target.url,
+      '--timeout', String(timeout.value), search_url,
     ]
     const run = await run_blood_browser(args, timeout.value, scratch_dir)
     if (!run.ok) return run.outcome
@@ -338,7 +345,7 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
     const quiet = results.map((hit) => hit.url).join('\n')
     return success('web_search', human, quiet, {
       query,
-      search_url: target.url,
+      search_url,
       results,
       duration_ms: run.duration_ms,
       sandbox: run.sandbox,

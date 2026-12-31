@@ -74,3 +74,69 @@ test('a voice recording whose output file cannot be written says so plainly', as
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('an interrupted voice or crop response body reports it unavailable', async () => {
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    const crop = url.pathname.endsWith('/crop')
+    res.writeHead(200, {
+      'content-type': crop ? 'image/png' : 'audio/webm',
+      'content-length': '1000',
+      [crop ? 'x-crop-sha256' : 'x-voice-sha256']: 'a'.repeat(64),
+    })
+    res.write(Buffer.from([1, 2, 3, 4]), () => res.destroy())
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+
+  try {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-cut-')))
+    temp_dirs.push(base)
+    const data = path.join(base, 'data')
+    const binding = path.join(base, 'board.binding')
+    fs.mkdirSync(data)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'agent', token: 'a'.repeat(64) }), {
+      mode: 0o600,
+    })
+    process.env.BOARD_DATA_DIR = data
+
+    const voice_options = {
+      out: path.join(base, 'voice.webm'),
+      event: event_id,
+      binding,
+    } as unknown as Options
+    const voice = await whiteboard('whiteboard-voice', voice_options)
+    expect(voice).toMatchObject({ kind: 'failure', code: 'voice_unavailable' })
+    if (voice.kind === 'failure') {
+      expect(voice.next_action).toEqual({
+        action: 'fix_usage',
+        command: 'yink whiteboard-voice --help',
+      })
+    }
+
+    const crop_options = {
+      out: path.join(base, 'crop.png'),
+      event: event_id,
+      binding,
+    } as unknown as Options
+    const crop = await whiteboard('whiteboard-crop', crop_options)
+    expect(crop).toMatchObject({ kind: 'failure', code: 'crop_unavailable' })
+    if (crop.kind === 'failure') {
+      expect(crop.next_action).toEqual({
+        action: 'fix_usage',
+        command: 'yink whiteboard-crop --help',
+      })
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

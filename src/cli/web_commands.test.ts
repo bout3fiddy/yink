@@ -501,3 +501,30 @@ test('web_url_validate refuses trailing-dot localhost and private hosts', () => 
     url: 'https://example.com./path',
   })
 })
+
+test('a long non-ASCII search query is not refused as an invalid URL', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'echo "## [Example Result](https://example.com/result)"',
+      'echo "A matching page."',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const query = '😀'.repeat(250)
+  const outcome = await web_search(base_options({ query }))
+  expect(outcome.kind).toBe('success')
+  if (outcome.kind === 'success') {
+    const data = outcome.data as { query: string; search_url: string }
+    expect(data.query).toBe(query)
+    expect(data.search_url).toContain(encodeURIComponent(query))
+  }
+
+  const ascii = await web_search(base_options({ query: 'a'.repeat(500) }))
+  expect(ascii.kind).toBe('success')
+})
