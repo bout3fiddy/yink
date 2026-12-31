@@ -38,6 +38,8 @@ export const cuts_max = 3
 
 export const late_ticks = 3
 
+export const agent_wait_ticks = 60
+
 export type HostAction =
   | { kind: 'write'; line: string }
   | { kind: 'recall'; id: string }
@@ -246,6 +248,8 @@ export class HostCore {
   private readonly asking = new Map<string, 'late' | 'stopped'>()
   private readonly worded = new Set<string>()
   private readonly waited = new Map<string, number>()
+  private readonly agent_waits = new Map<string, number>()
+  private readonly let_in = new Set<string>()
   private prose: { readonly id: string; readonly text: string } | null = null
   private resting = false
 
@@ -449,8 +453,38 @@ export class HostCore {
 
     if (this.steps.size > 0 || this.pause_costs()) return []
 
-    const theirs = this.sender !== 'person' && this.held.some((one) => this.from_person(one))
-    return theirs || this.resting ? this.pause() : []
+    const theirs = this.sender !== 'person' && this.person_waiting().length > 0
+    if (theirs || this.resting) return this.pause()
+
+    return this.agents_due() ? this.agents_let_in() : []
+  }
+
+  private agents_due(): boolean {
+    if (this.sent.size > 0 || this.letting_in()) return false
+    if (this.sender === 'person' && this.unanswered().length > 0) return false
+
+    return this.held.some(({ id }) => (this.agent_waits.get(id) ?? 0) >= agent_wait_ticks)
+  }
+
+  private agents_let_in(): HostAction[] {
+    assert(!this.letting_in(), 'agents are let in once at a time')
+    const waiting = this.held.filter(from_agent)
+    assert(waiting.length > 0, 'work is paused for agents who wait')
+    this.let_in.clear()
+    for (const { id } of waiting) this.let_in.add(id)
+    return this.pause()
+  }
+
+  private letting_in(): boolean {
+    return this.held_all().some((id) => this.let_in.has(id))
+  }
+
+  private agents_counted(): void {
+    const counts = this.held.filter(from_agent)
+      .map(({ id }) => [id, (this.agent_waits.get(id) ?? 0) + 1] as const)
+    this.agent_waits.clear()
+    for (const [id, count] of counts) this.agent_waits.set(id, count)
+    assert(this.agent_waits.size <= this.held.length, 'only a held message waits')
   }
 
   private pause(): HostAction[] {
@@ -473,15 +507,17 @@ export class HostCore {
   tick(): HostAction[] {
     if (this.sender === null || this.naming) return []
 
+    this.agents_counted()
     const waiting = this.sender === 'person'
       ? this.unanswered()
-      : this.held.filter((one) => this.from_person(one))
+      : this.person_waiting()
     const counts = waiting.map(({ id }) => [id, (this.waited.get(id) ?? 0) + 1] as const)
     this.waited.clear()
     for (const [id, count] of counts) this.waited.set(id, count)
 
     const late = counts.some(([, count]) => count >= late_ticks)
-    if (!late || this.turn.phase !== 'running' || this.pause_costs()) return []
+    if (!late) return this.paused()
+    if (this.turn.phase !== 'running' || this.pause_costs()) return []
 
     if (this.sender === 'person') for (const { id } of waiting) this.asking.set(id, 'late')
     return this.pause()
@@ -551,6 +587,7 @@ export class HostCore {
     const why = this.asking.get(request.id)
     const note = why !== undefined ? asking_notes[why]
       : cut !== undefined ? (paused ? paused_note : cut_note)
+      : this.let_in.has(request.id) ? let_in_note
       : steers ? steer_note : null
     const parts = [words, note, told]
     const text = parts.filter((part) => part !== null).join('\n\n')
@@ -756,6 +793,7 @@ export class HostCore {
     this.asking.clear()
     this.worded.clear()
     this.waited.clear()
+    this.let_in.clear()
     this.prose = null
     this.resting = false
     this.asks.clear()
@@ -811,6 +849,7 @@ export class HostCore {
     this.sent.delete(uuid)
     if (this.turn.phase === 'idle') {
       this.turn = { phase: 'running', requests: [] }
+      this.agent_waits.clear()
       this.after_stop.delete(id)
     }
     this.turn.requests.push(request)
@@ -1007,10 +1046,10 @@ export class HostCore {
     const saved = open.filter((id) =>
       kept_asks.has(id) || (cut_short && this.saved_work.has(id)))
     const saved_requests = turn_requests.filter(({ id }) => saved.includes(id))
-    const late = new Set(waiting.filter(({ id }) => this.asking.has(id)).map(({ id }) => id))
+    const aside = new Set(waiting.map(({ id }) => id))
 
     const kept_before = turn_requests.filter(({ id }) => this.asking.get(id) === 'stopped')
-    this.forget_progress(turn, late, kept_asks)
+    this.forget_progress(turn, aside, kept_asks)
 
     if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
 
@@ -1040,7 +1079,7 @@ export class HostCore {
 
   private forget_progress(
     turn: readonly string[],
-    late: ReadonlySet<string>,
+    aside: ReadonlySet<string>,
     kept_asks: ReadonlySet<string>,
   ): void {
     assert(this.turn.phase === 'idle', 'only an ended turn forgets its progress')
@@ -1051,9 +1090,12 @@ export class HostCore {
       this.spoken.delete(id)
       this.after_stop.delete(id)
       this.saved_work.delete(id)
-      this.worded.delete(id)
       this.waited.delete(id)
-      if (!late.has(id)) this.asking.delete(id)
+      this.let_in.delete(id)
+      if (!aside.has(id)) {
+        this.asking.delete(id)
+        this.worded.delete(id)
+      }
       if (kept_asks.has(id)) this.asking.set(id, 'stopped')
       if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
     }
@@ -1068,7 +1110,9 @@ export class HostCore {
     this.keep(ids, ids.map((id) => this.paused_kept(id)))
     const work = this.resting
       ? 'Taking up its new thinking level.'
-      : `Paused: ${this.person() ?? 'a person'} goes first.`
+      : this.letting_in() && this.person_waiting().length === 0
+        ? 'Paused: agents who waited go first.'
+        : `Paused: ${this.person() ?? 'a person'} goes first.`
     return ids.map((id) => ({
       kind: 'ack', id, state: 'working',
       message: this.asking.has(id) ? 'Answering you next.' : work,
@@ -1145,11 +1189,23 @@ export class HostCore {
 
     const asking = this.held.filter(({ id }) => this.asking.has(id))
     const person = this.held.filter(personal)
-    const handing = asking.length > 0 ? asking : person.length > 0 ? person : [this.held[0]!]
+    if (this.person_waiting().length > 0) this.let_in.clear()
+    const agent = this.held.find(({ id }) => this.let_in.has(id))
+    const handing = asking.length > 0 ? asking
+      : agent !== undefined ? [agent]
+      : person.length > 0 ? person : [this.held[0]!]
     const rest = this.held.filter((request) => !handing.includes(request))
     this.held.splice(0, this.held.length, ...rest)
     assert(handing.length > 0, 'a held request is released')
     return handing.map((request) => this.handed(request))
+  }
+
+  private person_waiting(): HostRequest[] {
+    const theirs = this.held.filter((one) => this.from_person(one))
+    if (!this.letting_in()) return theirs
+
+    const aside = this.kept.filter((one) => one.paused === true || one.cut === 0)
+    return theirs.filter(({ id }) => !aside.some((one) => one.id === id))
   }
 
   private asked(message: Record<string, unknown>): HostAction[] {
@@ -1173,15 +1229,21 @@ export const cut_note = [
 ].join(' ')
 
 export const paused_note = [
-  'You had begun this request when it was paused, for a message from the person or a new thinking',
-  'level. Go on from where you stopped, and do not start over. The step you were in may not have',
-  'finished, and commands and helpers you left running may have ended: check before you go on.',
-  'Your last answer has not been sent: give it whole, from its beginning.',
+  'You had begun this request when it was paused, for a message from the person or from agents,',
+  'or a new thinking level. Go on from where you stopped, and do not start over. The step you',
+  'were in may not have finished, and commands and helpers you left running may have ended: check',
+  'before you go on. Your last answer has not been sent: give it whole, from its beginning.',
 ].join(' ')
 
 export const steer_note = [
   'This came while you work. Answer it now, in words, before your next step: what you write',
   'reaches the board at once. Then go on with your work.',
+].join(' ')
+
+export const let_in_note = [
+  'This waited while you worked, so your work was paused for it. Answer it now, in a few words,',
+  'and end your turn: your work comes back to you after. Start no long work for it here: if it',
+  'asks for some, say when you will do it. If other messages waited too, they come next.',
 ].join(' ')
 
 const asking_notes = {
@@ -1208,6 +1270,9 @@ const personal = (request: HostRequest) =>
   request.guest_name === undefined &&
   request.asked_by === undefined &&
   request.agent_sent !== true
+
+const from_agent = (request: HostRequest) =>
+  request.asked_by !== undefined || request.agent_sent === true
 
 const pause_prefix = 'pause-'
 

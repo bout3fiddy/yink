@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test'
 import { tasks_line } from '../shared/agent_helpers'
 import type { Who } from '../shared/board_news'
 import {
+  agent_wait_ticks,
   answer_text,
   carried_message,
   HostCore,
   earlier_lines,
   name_from,
   late_ticks,
+  let_in_note,
   paused_note,
   pausing,
   steer_note,
@@ -370,6 +372,130 @@ test('a step that does not end keeps the person waiting only so long', () => {
   for (let n = 1; n < late_ticks; n++) expect(core.tick()).toEqual([])
   expect(written(core.tick())[0].request.subtype).toBe('interrupt')
   expect(core.tick()).toEqual([])
+})
+
+function waited(helpers_stay = false) {
+  const made = host(helpers_stay)
+  const { core, written } = made
+  const [work] = written(core.request({ id: id(1), state: 'queued', text: 'Build it' }))
+  core.claude(replay(work.uuid))
+  core.claude(step_begun('long'))
+  for (const [n, asked_by] of [[2, 'Thistle'], [3, 'Birch']] as const) {
+    const asked = core.request({ id: id(n), state: 'queued', text: `From ${asked_by}`, asked_by })
+    expect(written(asked)).toEqual([])
+  }
+  const wait = (ticks = agent_wait_ticks) => {
+    const actions: HostAction[] = []
+    for (let n = 0; n < ticks; n++) actions.push(...core.tick())
+    return actions
+  }
+  return { ...made, wait }
+}
+
+const cut_off = () => result('', 'error_during_execution')
+
+test('agents who waited long are heard between steps, each in turn, and work goes on', () => {
+  const { core, written, acks, wait } = waited()
+  expect(wait(2 * agent_wait_ticks)).toEqual([])
+  const [pause] = written(core.claude(step_ended('long')))
+  expect(pausing(JSON.stringify(pause))).toBe(true)
+
+  const paused = core.claude(cut_off())
+  expect(acks(paused)).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Paused: agents who waited go first.' },
+  ])
+  const heard = written(paused)
+  expect(heard).toHaveLength(1)
+  expect(heard[0].message.content[0].text).toContain('From Thistle')
+  expect(heard[0].message.content[0].text).toContain(let_in_note)
+  expect(written(core.claude(replay(heard[0].uuid)))).toEqual([])
+  expect(wait()).toEqual([])
+
+  const first = core.claude(result('Hello Thistle.'))
+  expect(acks(first)[0]).toMatchObject({ id: id(2), state: 'updated', message: 'Hello Thistle.' })
+  const [second] = written(first)
+  expect(second.message.content[0].text).toContain('From Birch')
+  core.claude(replay(second.uuid))
+
+  const [again] = written(core.claude(result('Hello Birch.')))
+  expect(again.message.content[0].text).toContain('Build it')
+  expect(again.message.content[0].text).toContain(paused_note)
+  expect(written(core.claude(replay(again.uuid)))).toEqual([])
+  core.claude(result('Built.'))
+  expect(core.busy()).toBe(false)
+})
+
+test('agents wait their time, and work with no step running is paused by the clock', () => {
+  const { core, written, wait } = waited()
+  expect(written(core.claude(step_ended('long')))).toEqual([])
+  expect(wait(agent_wait_ticks - 1)).toEqual([])
+  expect(written(wait(1))[0].request.subtype).toBe('interrupt')
+  expect(wait()).toEqual([])
+})
+
+test('the person goes before agents who waited, who are heard at the break after', () => {
+  const { core, written, wait } = waited()
+  wait()
+  const [question] = written(core.request({ id: id(4), state: 'queued', text: 'Your goal?' }))
+  core.claude(replay(question.uuid))
+  expect(written(core.claude(step_ended('long')))).toEqual([])
+  core.claude({ type: 'said', text: 'The build.' })
+  core.claude(step_begun('next'))
+  expect(written(core.claude(step_ended('next')))[0].request.subtype).toBe('interrupt')
+
+  expect(written(core.request({ id: id(5), state: 'queued', text: 'And now?' }))).toEqual([])
+  const texts = written(core.claude(cut_off())).map((one) => one.message.content[0].text)
+  expect(texts).toHaveLength(3)
+  expect(texts[2]).toContain('And now?')
+  expect(texts.join()).not.toContain('From Thistle')
+})
+
+test('work an agent asked for has its own ten minutes before another agent is let in', () => {
+  const { core, written, wait } = waited()
+  wait()
+  core.claude(step_begun('other'))
+  core.claude(step_ended('long'))
+  const [thistle] = written(core.claude(result('Built.')))
+  expect(thistle.message.content[0].text).not.toContain(let_in_note)
+  expect(written(core.claude(replay(thistle.uuid)))).toEqual([])
+  expect(wait(agent_wait_ticks - 1)).toEqual([])
+  expect(written(wait(1))[0].request.subtype).toBe('interrupt')
+
+  const [birch] = written(core.claude(cut_off()))
+  expect(birch.message.content[0].text).toContain('From Birch')
+  core.claude(replay(birch.uuid))
+  const [again] = written(core.claude(result('Hello Birch.')))
+  expect(again.message.content[0].text).toContain('From Thistle')
+})
+
+test('a question answered before agents were let in is not asked for again', () => {
+  const { core, written, wait } = waited()
+  const [question] = written(core.request({ id: id(4), state: 'queued', text: 'Your goal?' }))
+  core.claude(replay(question.uuid))
+  core.claude({ type: 'said', text: 'The build.' })
+  wait()
+  core.claude(step_ended('long'))
+  for (const cut of [cut_off(), result('Hello Thistle.')]) {
+    const [heard] = written(core.claude(cut))
+    core.claude(replay(heard.uuid))
+  }
+  const back = written(core.claude(result('Hello Birch.')))
+  expect(back).toHaveLength(2)
+  for (const { uuid } of back) core.claude(replay(uuid))
+  expect(core.in_hand()).toEqual([id(1), id(4)])
+  expect(wait(2 * late_ticks)).toEqual([])
+})
+
+test('agents who waited end no helper, and one stopped while it waits lets work go on', () => {
+  const { core, written, wait } = waited()
+  core.claude(step_ended('long'))
+  core.claude(tasks_line([{ id: 'h', text: 'Look', since_ms: 0 }]))
+  expect(wait(2 * agent_wait_ticks)).toEqual([])
+  expect(written(core.claude(tasks_line([])))[0].request.subtype).toBe('interrupt')
+  core.stop(id(2))
+  core.stop(id(3))
+  const [again] = written(core.claude(cut_off()))
+  expect(again.message.content[0].text).toContain('Build it')
 })
 
 function steered(helpers_stay = false) {

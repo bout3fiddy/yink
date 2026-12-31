@@ -106,7 +106,7 @@ check() {
   dump=0
   if [ "$expected" = pass ]; then
     case "$config" in
-      Queued|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
+      Queued|Turns|Heard|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
         dump=1 ;;
     esac
   fi
@@ -685,6 +685,14 @@ mutate Turns WaitForWork Prompt
 mutate Turns DropPaused Resumed
 mutate Turns WaitForStep Pausing
 mutate Turns DropAsked Unlost
+
+check Heard Heard pass
+bun "$source_dir/heard.ts"
+mutate Heard CutStep Unbroken
+mutate Heard OverPerson PersonFirst
+mutate Heard DropWork Resumed
+mutate Heard NeverLet Heard
+mutate Heard KeepCount Fair
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly
