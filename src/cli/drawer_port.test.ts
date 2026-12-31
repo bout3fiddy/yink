@@ -168,3 +168,48 @@ test('a port read sweeps a dead working copy beside the binding and keeps a live
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('a streamed answer carrying a credential reports the credential refusal', async () => {
+  const { answer_stream } = await import('./whiteboard_stream')
+  const { private_credential_refusal } = await import('./whiteboard_scope')
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: 'a'.repeat(64) }
+  const event = '01890f3c-8b1a-7def-8000-000000000001'
+  const posted: Array<{ state: string; message?: string; draft?: string }> = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        event: string; state: string; message?: string; draft?: string
+      }
+      if (body.message !== undefined || body.draft !== undefined) posted.push(body)
+      return Response.json({ session: binding.session, event: body.event, state: body.state })
+    },
+  })
+  try {
+    const refused = () => {
+      throw new Error('a refusal from the board was not expected')
+    }
+    const empty = await answer_stream(server.port!, binding, event, refused, (async function* () {
+      yield ''
+    })())
+    expect(empty).toMatchObject({
+      kind: 'failure',
+      code: 'usage_error',
+      message: 'The answer piped in is up to 16 KiB of text.',
+    })
+    const record = JSON.stringify(binding)
+    const outcome = await answer_stream(server.port!, binding, event, refused,
+      (async function* () {
+        yield `${record}\n`
+      })())
+    expect(outcome).toMatchObject({
+      kind: 'failure',
+      code: 'usage_error',
+      message: private_credential_refusal,
+    })
+    expect(posted).toEqual([])
+  } finally {
+    server.stop(true)
+  }
+})
