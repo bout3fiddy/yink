@@ -458,3 +458,51 @@ test('an offered model name past its bound keeps what fits and marks the cut', a
   const own = thinkers_offered(listed, unlisted)
   expect(own.models.at(-1)?.name).toBe(`${'m'.repeat(thinker_name_max - 1)}…`)
 })
+
+test('an empty or relative agent home falls back to the default whole path', () => {
+  const saved = {
+    CODEX_HOME: process.env.CODEX_HOME,
+    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+  }
+  try {
+    for (const value of ['', 'relative-home']) {
+      process.env.CODEX_HOME = value
+      process.env.CLAUDE_CONFIG_DIR = value
+      const codex_home = settings_files({ ...claude, start: 'codex' })
+      const claude_home = settings_files({ ...claude, start: 'claude' })
+      expect(codex_home).toEqual([
+        path.join(os.homedir(), '.codex', 'config.toml'),
+        path.join(claude.folder, '.codex', 'config.toml'),
+      ])
+      expect(claude_home).toEqual([
+        path.join(os.homedir(), '.claude', 'settings.json'),
+        path.join(claude.folder, '.claude', 'settings.json'),
+        path.join(claude.folder, '.claude', 'settings.local.json'),
+      ])
+      expect(() => settings_stamp({ ...claude, start: 'codex' })).not.toThrow()
+      expect(() => settings_stamp(claude)).not.toThrow()
+    }
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+})
+
+test('an empty or relative config home still gives settings whole paths', async () => {
+  const { agents_config_path, prompt_config_path } = await import('./agents_config')
+  const { voice_config_path } = await import('../cli/install_voice')
+  const saved = process.env.XDG_CONFIG_HOME
+  try {
+    for (const value of ['', 'relative-config']) {
+      process.env.XDG_CONFIG_HOME = value
+      for (const file of [agents_config_path(), prompt_config_path(), voice_config_path()]) {
+        expect(path.isAbsolute(file)).toBe(true)
+      }
+    }
+  } finally {
+    if (saved === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = saved
+  }
+})

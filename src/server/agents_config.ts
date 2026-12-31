@@ -46,8 +46,11 @@ export const agents_max = 8
 export const agent_name_pattern = /^[A-Za-z][A-Za-z0-9 ]{0,23}$/
 
 export function agents_config_path(): string {
-  const base = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config')
-  const file = path.join(base, 'tldraw-sync', 'agents.toml')
+  const configured = process.env.XDG_CONFIG_HOME
+  const base = configured !== undefined && configured !== '' && path.isAbsolute(configured)
+    ? configured
+    : path.join(os.homedir(), '.config')
+  const file = path.resolve(base, 'tldraw-sync', 'agents.toml')
   assert(path.isAbsolute(file), 'the agents file has a definite place')
   return file
 }

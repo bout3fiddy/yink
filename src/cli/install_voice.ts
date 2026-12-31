@@ -28,8 +28,11 @@ export const voice_question = [
 ].join('\n')
 
 export function voice_config_path(): string {
-  const base = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config')
-  const file = path.join(base, 'tldraw-sync', 'voice.toml')
+  const configured = process.env.XDG_CONFIG_HOME
+  const base = configured !== undefined && configured !== '' && path.isAbsolute(configured)
+    ? configured
+    : path.resolve(os.homedir(), '.config')
+  const file = path.resolve(base, 'tldraw-sync', 'voice.toml')
   assert(path.isAbsolute(file), 'the voice file has a definite place')
   return file
 }

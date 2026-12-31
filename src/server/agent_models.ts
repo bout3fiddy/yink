@@ -474,17 +474,27 @@ function agy_models(agent: AgentConfig): Promise<Listed | null> {
   })
 }
 
+function settings_home(configured: string | undefined, folder: string): string {
+  assert(folder !== '' && !folder.includes(path.sep), 'a default settings folder is one name')
+  if (configured !== undefined && configured !== '' && path.isAbsolute(configured)) {
+    return configured
+  }
+  const home = path.resolve(os.homedir(), folder)
+  assert(path.isAbsolute(home), 'an agent settings home is a whole path')
+  return home
+}
+
 export function settings_files(agent: AgentConfig): string[] {
   const folder = agent_folder(agent)
   const speaks = agent_speaks(agent)
 
   if (speaks === 'codex') {
-    const home = process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex')
+    const home = settings_home(process.env.CODEX_HOME, '.codex')
     return [path.join(home, 'config.toml'), path.join(folder, '.codex', 'config.toml')]
   }
 
   if (speaks === 'claude') {
-    const home = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude')
+    const home = settings_home(process.env.CLAUDE_CONFIG_DIR, '.claude')
     const local = path.join(folder, '.claude')
     return [
       path.join(home, 'settings.json'),
