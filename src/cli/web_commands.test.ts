@@ -528,3 +528,20 @@ test('a long non-ASCII search query is not refused as an invalid URL', async () 
   const ascii = await web_search(base_options({ query: 'a'.repeat(500) }))
   expect(ascii.kind).toBe('success')
 })
+
+test('a search result at a root-dotted DuckDuckGo name is still internal', () => {
+  const sample = [
+    '## [DuckDuckGo](https://duckduckgo.com./)',
+    '1. [MDN through search](https://duckduckgo.com./?q=mdn)',
+    '## [MDN](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API)',
+    'The RTCIceCandidate interface represents a candidate ICE configuration.',
+  ].join('\n')
+
+  expect(ddg_markdown_parse(sample, 5)).toEqual([
+    {
+      title: 'MDN',
+      url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API',
+      snippet: 'The RTCIceCandidate interface represents a candidate ICE configuration.',
+    },
+  ])
+})

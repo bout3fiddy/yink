@@ -653,3 +653,24 @@ test('over the relay, guest-refused uploads drop their bodies and free all strea
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a page on a tailnet name with a final root dot is licensed', async () => {
+  const board = await listener()
+  const token = paired()
+  try {
+    for (const host of ['mac.tail1234.ts.net.', 'mac.tail1234.ts.net']) {
+      const page = await board.call(`/s/${board.id}/draw`, {
+        headers: { host, cookie: `tldraw-sync-device=${token}` },
+      })
+      expect(page.status).toBe(200)
+      expect(await page.text()).toContain(`data-canvas-license="${license}"`)
+    }
+    const foreign = await board.call(`/s/${board.id}/draw`, {
+      headers: { host: 'mac.tail1234.ts.net.evil.example', cookie: `tldraw-sync-device=${token}` },
+    })
+    expect(foreign.status).toBe(200)
+    expect(await foreign.text()).not.toContain(`data-canvas-license="${license}"`)
+  } finally {
+    board.close()
+  }
+})

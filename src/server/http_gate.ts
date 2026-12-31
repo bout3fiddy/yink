@@ -28,7 +28,8 @@ export function device_token(
 export function request_secure(url: URL, relay: boolean): boolean {
   assert(typeof relay === 'boolean', 'a request came by the handshake server or not')
   assert(url.protocol === 'http:' || url.protocol === 'https:', 'a request is web')
-  return relay || url.protocol === 'https:' || url.hostname.endsWith('.ts.net')
+  const host = url.hostname.replace(/\.+$/u, '')
+  return relay || url.protocol === 'https:' || host === 'ts.net' || host.endsWith('.ts.net')
 }
 
 export function device_cookie_header(token: string, secure: boolean): string {

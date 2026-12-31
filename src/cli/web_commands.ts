@@ -160,7 +160,7 @@ export function ddg_markdown_parse(markdown: string, limit: number): SearchHit[]
     if (title === '' || seen.has(raw_url)) continue
     const validated = web_url_validate(raw_url)
     if (!validated.ok) continue
-    const host = new URL(validated.url).hostname.toLowerCase()
+    const host = new URL(validated.url).hostname.toLowerCase().replace(/\.+$/u, '')
     if (host === 'duckduckgo.com' || host.endsWith('.duckduckgo.com')) continue
 
     const snippet_parts: string[] = []
