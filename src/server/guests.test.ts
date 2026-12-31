@@ -205,3 +205,17 @@ test('an invisible character cannot hide an owner, reserved or agent name at kno
   const invite2 = guests.invite_create(board_a)
   expect(typeof guests.knock(invite2.code, 'Sam', ['Birch'], 'Maya')).toBe('object')
 })
+
+
+test('a guest cannot take another guest name with case or an invisible character', () => {
+  const guests = new Guests(new VirtualTime())
+  const first = guests.knock(guests.invite_create(board_a).code, 'Sam', [], 'Maya')
+  if (typeof first !== 'object') throw new Error('expected knock')
+  expect(typeof guests.admit(board_a, first.id)).toBe('object')
+  expect(guests.knock(guests.invite_create(board_a).code, 'Sam\u200b', [], 'Maya'))
+    .toBe('invalid_name')
+  const upper = guests.knock(guests.invite_create(board_a).code, 'İ', [], 'Maya')
+  if (typeof upper !== 'object') throw new Error('expected knock')
+  expect(guests.knock(guests.invite_create(board_a).code, 'i\u0307', [], 'Maya'))
+    .toBe('invalid_name')
+})

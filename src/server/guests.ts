@@ -3,6 +3,7 @@ import { assert } from '../shared/assert'
 import { elapsed_monotonic_ms, time_real, type Time } from '../shared/time'
 import { board_id_pattern } from '../shared/board_session'
 import {
+  folded_name_key,
   guest_name_clean,
   guest_ttl_ms,
   invite_ttl_ms,
@@ -253,12 +254,13 @@ export class Guests {
   }
 
   private name_taken(board: string, name: string): boolean {
-    const lower = name.trim().toLowerCase()
+    const key = folded_name_key(name)
     const active = [...this.active.values()].some((guest) =>
-      guest.board === board && guest.name.trim().toLowerCase() === lower)
+      guest.board === board && folded_name_key(guest.name) === key)
     const waiting = [...this.knocks.values()].some((knock) =>
       knock.board === board && knock.decision.state === 'waiting' &&
-      knock.name.trim().toLowerCase() === lower)
+      folded_name_key(knock.name) === key)
+    assert(key.length > 0, 'a guest name has a key')
     return active || waiting
   }
 
