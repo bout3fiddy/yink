@@ -734,10 +734,10 @@ test('a cut-short blob index is set aside and the picture is rebuilt', () => {
 
     const dbFile = path.join(root, 'blobs.sqlite')
     const whole = fs.readFileSync(dbFile)
-    fs.writeFileSync(dbFile, whole.subarray(0, 100))
-    for (const suffix of ['-wal', '-shm', '-journal']) {
+    for (const suffix of ['', '-wal', '-shm', '-journal']) {
       fs.rmSync(dbFile + suffix, { force: true })
     }
+    fs.writeFileSync(dbFile, whole.subarray(0, 100))
 
     let reopened: Disk | undefined
     expect(() => {
@@ -836,6 +836,7 @@ test('a damaged index entry in a header-valid blob index is rebuilt', async () =
     expect(at).toBeGreaterThanOrEqual(start)
     const corrupt = Buffer.from(bytes)
     corrupt[at - 16] = corrupt[at - 16]! ^ 0xff
+    fs.rmSync(file)
     fs.writeFileSync(file, corrupt)
 
     let reopened: Disk | undefined

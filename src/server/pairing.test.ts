@@ -537,7 +537,9 @@ test('a pairing uses the computer name when scutil cannot run', async () => {
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
   try {
     const name = hostname().replace(/\.local$/, '')
-    expect(pairing_host()).toBe(`${name}.local`)
+    const one_label = /^[A-Za-z0-9-]{1,63}$/.test(name)
+    if (one_label) expect(pairing_host()).toBe(`${name}.local`)
+    else expect(pairing_host()).not.toContain(name)
   } finally {
     if (path_was === undefined) delete process.env.PATH
     else process.env.PATH = path_was

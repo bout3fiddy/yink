@@ -27,7 +27,7 @@ import { settings_serve } from './http_settings'
 import { whiteboard_route } from './http_whiteboard'
 import { pairing_create } from './pairing'
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-in-flight-'))
+const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-in-flight-')))
 const host = 'mac.tail1234.ts.net'
 const machine_key = '07'.repeat(32)
 const take = '11111111-2222-3333-4444-555555555555'

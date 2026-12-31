@@ -141,15 +141,27 @@ function use_followed_kept(
   state: Kept,
   state_set: (state: Kept) => void,
   words: KeptWords,
+  written: { current: string | null },
 ) {
   useEffect(() => {
     if (kept === based.current || text !== words.saved || state.phase === 'writing') return
     based.current = kept
+    if (kept !== written.current) written.current = null
     words.latest = kept
     words.saved = kept
     text_set(kept)
     state_set({ phase: 'saved' })
-  }, [kept, based, text, text_set, state, state_set, words])
+  }, [kept, based, text, text_set, state, state_set, words, written])
+}
+
+function KeptLine({ state, saved }: { state: Kept; saved: boolean }) {
+  const kept = state.phase === 'saved'
+  return (
+    <p className="settings__kept" role="status" data-state={kept ? 'kept' : 'not'}>
+      {kept && saved && <>{icon_check_small} Saved</>}
+      {state.phase === 'refused' && state.message}
+    </p>
+  )
 }
 
 export function KeptField(props: FieldProps) {
@@ -162,11 +174,15 @@ export function KeptField(props: FieldProps) {
   const kept_ref = useRef(kept)
   kept_ref.current = kept
   const based = useRef(kept)
+  const written = useRef<string | null>(null)
   const save = useCallback(
     () =>
       words.save(async (value, base) => {
         const said = await keep_ref.current(value, base)
-        if (said === null) based.current = kept_ref.current
+        if (said === null) {
+          based.current = kept_ref.current
+          written.current = value
+        }
         return said
       }, state_set),
     [words],
@@ -177,7 +193,7 @@ export function KeptField(props: FieldProps) {
     state_set({ phase: 'typed' })
   }
   use_idle_save(text, state, save)
-  use_followed_kept(kept, based, text, text_set, state, state_set, words)
+  use_followed_kept(kept, based, text, text_set, state, state_set, words, written)
   useEffect(
     () => () => {
       void words.save(keep_ref.current, state_set)
@@ -209,14 +225,7 @@ export function KeptField(props: FieldProps) {
         />
       )}
       {props.shown?.(text)}
-      <p
-        className="settings__kept"
-        role="status"
-        data-state={state.phase === 'saved' ? 'kept' : 'not'}
-      >
-        {state.phase === 'saved' && words.saved !== kept && <>{icon_check_small} Saved</>}
-        {state.phase === 'refused' && state.message}
-      </p>
+      <KeptLine state={state} saved={words.saved === written.current} />
     </div>
   )
 }

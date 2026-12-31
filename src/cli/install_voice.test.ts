@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -125,7 +126,7 @@ test('switching voice.toml to here keeps the next recording from the old service
   const { spawn } = await import('node:child_process')
   const net = await import('node:net')
   const repo = path.resolve(import.meta.dir, '../..')
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-switch-')))
+  const dir = fs.realpathSync(fs.mkdtempSync('/tmp/voice-switch-'))
   const site = path.join(dir, 'site')
   const home = path.join(dir, 'ear')
   const config_dir = path.join(dir, 'config')
@@ -191,10 +192,27 @@ test('switching voice.toml to here keeps the next recording from the old service
   }
 }, 30_000)
 
+function ears_kill(home: string): void {
+  if (process.platform === 'darwin') {
+    const found = spawnSync('/usr/sbin/lsof', ['-t', path.join(home, 'ear.lock')])
+    for (const pid of found.stdout.toString().split('\n').filter(Boolean)) {
+      process.kill(Number(pid), 'SIGKILL')
+    }
+    return
+  }
+  for (const entry of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const environ = fs.readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0')
+      if (environ.includes(`YINK_EAR_HOME=${home}`)) process.kill(Number(entry), 'SIGKILL')
+    } catch {}
+  }
+}
+
 test('a repointed voice.toml link keeps the next recording off the old service', async () => {
   const { hearer_each } = await import('./listen_ear')
   const repo = path.resolve(import.meta.dir, '../..')
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-link-')))
+  const dir = fs.realpathSync(fs.mkdtempSync('/tmp/voice-link-'))
   const site = path.join(dir, 'site')
   const home = path.join(dir, 'ear')
   const config_dir = path.join(dir, 'config')
@@ -205,7 +223,17 @@ test('a repointed voice.toml link keeps the next recording off the old service',
   fs.mkdirSync(path.join(site, 'ctranslate2'), { recursive: true })
   fs.mkdirSync(path.join(site, 'faster_whisper'), { recursive: true })
   fs.mkdirSync(folder, { recursive: true })
-  fs.writeFileSync(path.join(site, 'numpy.py'), '')
+  fs.mkdirSync(path.join(site, 'mlx'), { recursive: true })
+  fs.mkdirSync(path.join(site, 'mlx_audio', 'stt'), { recursive: true })
+  fs.writeFileSync(path.join(site, 'mlx', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx', 'core.py'),
+    'def set_cache_limit(*a):\n    pass\ndef clear_cache():\n    pass\n')
+  fs.writeFileSync(path.join(site, 'mlx_audio', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', 'utils.py'),
+    'def load_audio(*a, **k):\n    return []\ndef load_model(*a):\n    return None\n')
+  fs.writeFileSync(path.join(site, 'numpy.py'),
+    'float32 = float\ndef asarray(sound, **k):\n    return sound\n')
   fs.writeFileSync(path.join(site, 'ctranslate2', '__init__.py'),
     'def get_cuda_device_count():\n    return 0\n')
   fs.writeFileSync(path.join(site, 'faster_whisper', '__init__.py'),
@@ -244,13 +272,7 @@ test('a repointed voice.toml link keeps the next recording off the old service',
     await hear(audio)
     expect(uploads).toBe(1)
   } finally {
-    for (const entry of fs.readdirSync('/proc')) {
-      if (!/^\d+$/.test(entry)) continue
-      try {
-        const environ = fs.readFileSync(`/proc/${entry}/environ`, 'utf8').split('\0')
-        if (environ.includes(`YINK_EAR_HOME=${home}`)) process.kill(Number(entry), 'SIGKILL')
-      } catch {}
-    }
+    ears_kill(home)
     server.stop(true)
     if (before_config === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = before_config

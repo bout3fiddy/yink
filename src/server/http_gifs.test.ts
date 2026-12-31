@@ -18,7 +18,7 @@ import { gifs_found } from './http_gifs'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-gifs-'))
+const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-gifs-')))
 const statics = path.join(directory, 'static')
 const home = path.join(directory, 'home')
 const before = { config: process.env.XDG_CONFIG_HOME, port: process.env.YINK_GIPHY_PORT }

@@ -1575,19 +1575,18 @@ test('home.sqlite with a damaged settings index is refused as StorageError', asy
   const file = path.join(dir, 'home.sqlite')
   const clean = sqlite_open(file)
   clean.exec('PRAGMA wal_checkpoint(TRUNCATE)')
-  clean.close()
-  for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(file + suffix, { force: true })
-  const pages = sqlite_open(file)
-  const rootpage = Number(pages.prepare(
+  const rootpage = Number(clean.prepare(
     "SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_settings_1'",
   ).get()?.rootpage)
-  pages.close()
+  clean.close()
+  for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(file + suffix, { force: true })
   expect(rootpage).toBeGreaterThanOrEqual(2)
   const bytes = fs.readFileSync(file)
   const start = (rootpage - 1) * 4096
   const at = bytes.indexOf(Buffer.from('voice_keep', 'latin1'), start)
   expect(at).toBeGreaterThanOrEqual(start)
   bytes[at + 6] = bytes[at + 6]! ^ 1
+  fs.rmSync(file)
   fs.writeFileSync(file, bytes)
   expect(() => HomeFile.open(dir)).toThrow(StorageError)
 })

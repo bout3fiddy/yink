@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 async function list_with(workflows: readonly Workflow[]) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-list-'))
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-list-')))
   process.env.BOARD_DATA_DIR = directory
   fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
   const server = Bun.serve({
@@ -76,7 +76,7 @@ test('the list header names one workflow as one workflow and many as many', asyn
 
 test('a write answer that does not show what was saved says to check what was kept', async () => {
   const setup = (fail: 'cut' | 'storage' | 'generation') => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-write-'))
+    const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-write-')))
     process.env.BOARD_DATA_DIR = directory
     fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
     const refusal = (status: number, code: string) => Response.json(
@@ -146,7 +146,7 @@ test('a write answer that does not show what was saved says to check what was ke
 })
 
 test('a cut 200 board reply is an invalid response failure', async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-cut-'))
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-cut-')))
   process.env.BOARD_DATA_DIR = directory
   fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
   const server = Bun.serve({
@@ -198,7 +198,7 @@ test('serve names a live board process that holds the folder without answering',
   const { process_is_board } = await import('../server/server_state')
   const { board_find } = await import('./board_client')
   const { serve } = await import('./commands')
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-stuck-'))
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'serve-stuck-')))
   const script = path.join(directory, 'yink.mjs')
   fs.writeFileSync(script, 'setInterval(() => {}, 1000)\n', { mode: 0o600 })
   const child = Bun.spawn([process.execPath, script, 'serve'], {
@@ -235,7 +235,7 @@ test('serve names a live board process that holds the folder without answering',
 })
 
 test('changing a workflow that is gone says the workflow does not exist', async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-gone-'))
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-gone-')))
   process.env.BOARD_DATA_DIR = directory
   fs.writeFileSync(path.join(directory, 'whiteboard.key'), 'local-key', { mode: 0o600 })
   const server = Bun.serve({
@@ -348,7 +348,7 @@ test('invalid workflow keys name their format and valid keys still work', async 
 })
 
 test('a bad workflow binding file fails as invalid_binding with a fix', async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-binding-'))
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-binding-')))
   process.env.BOARD_DATA_DIR = directory
   const malformed = path.join(directory, 'malformed.binding')
   const missing = path.join(directory, 'missing.binding')

@@ -1037,22 +1037,47 @@ export function directory_ordinary(directory: string): boolean {
   return fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
+const links_followed_max = 40
+
 export function directory_trusted(directory: string): boolean {
   assert(path.isAbsolute(directory), 'the directory is named in full')
-  const uid = process.getuid?.()
-  const root = path.parse(directory).root
-  const parts = directory.slice(root.length).split(path.sep).filter(Boolean)
-  if (parts.length === 0) return false
+  if (!directory_ordinary(directory)) return false
+  const { root } = path.parse(directory)
+  const names = (whole: string) => whole.slice(root.length).split(path.sep).filter(Boolean)
+  let left = names(directory)
+  if (left.length === 0) return false
   let current = root
-  for (const [index, part] of parts.entries()) {
-    current = path.join(current, part)
-    const stat = fs.lstatSync(current, { throwIfNoEntry: false })
-    if (!stat?.isDirectory()) return false
-    if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) return false
-    const sticky = stat.uid === 0 && (stat.mode & 0o1000) !== 0
-    if ((stat.mode & 0o022) !== 0 && (!sticky || index === parts.length - 1)) return false
+  let links = 0
+  while (left.length > 0) {
+    const next = path.join(current, left.shift()!)
+    const stat = fs.lstatSync(next, { throwIfNoEntry: false })
+    if (stat === undefined || !owner_trusted(stat)) return false
+    if (stat.isSymbolicLink()) {
+      links += 1
+      if (links > links_followed_max) return false
+      left = [...names(path.resolve(current, fs.readlinkSync(next))), ...left]
+      current = root
+      continue
+    }
+    if (!stat.isDirectory() || !others_kept_out(stat, left.length === 0)) return false
+    current = next
   }
-  return true
+  assert(links <= links_followed_max, 'the links followed are bounded')
+  return current === fs.realpathSync(directory)
+}
+
+function owner_trusted(stat: fs.Stats): boolean {
+  const uid = process.getuid?.()
+  assert(uid === undefined || uid >= 0, 'a user has a number')
+  assert(stat.uid >= 0, 'an owner has a number')
+  return uid === undefined || stat.uid === uid || stat.uid === 0
+}
+
+function others_kept_out(stat: fs.Stats, last: boolean): boolean {
+  assert(stat.isDirectory(), 'only a folder holds names')
+  assert(!stat.isSymbolicLink(), 'a link is followed, not judged')
+  const sticky = stat.uid === 0 && (stat.mode & 0o1000) !== 0
+  return (stat.mode & 0o022) === 0 || (sticky && !last)
 }
 
 export type OwnedFile = { readonly descriptor: number; readonly size: number }

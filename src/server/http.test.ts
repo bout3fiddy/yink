@@ -1164,6 +1164,32 @@ test('a board-bound agent cannot read the owner global settings', async () => {
   }
 })
 
+test('page files are read through a link only where nobody else can change the way', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'static-link-')))
+  try {
+    const inside = path.join(root, 'real', 'static')
+    fs.mkdirSync(inside, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(inside, 'index.html'), '<!doctype html>', { mode: 0o600 })
+    fs.symlinkSync('real', path.join(root, 'way'))
+    const through = path.join(root, 'way', 'static')
+    expect(static_files_load(through).has('/index.html')).toBe(true)
+    fs.symlinkSync(inside, path.join(root, 'itself'))
+    expect(() => static_files_load(path.join(root, 'itself'))).toThrow()
+    const open = path.join(root, 'open')
+    fs.mkdirSync(open)
+    fs.symlinkSync(path.join(root, 'real'), path.join(open, 'way'))
+    fs.symlinkSync(path.join('open', 'way'), path.join(root, 'twice'))
+    expect(static_files_load(path.join(root, 'twice', 'static')).size).toBeGreaterThan(0)
+    fs.chmodSync(open, 0o777)
+    expect(() => static_files_load(path.join(open, 'way', 'static'))).toThrow()
+    expect(() => static_files_load(path.join(root, 'twice', 'static'))).toThrow()
+    fs.symlinkSync('round', path.join(root, 'round'))
+    expect(() => static_files_load(path.join(root, 'round', 'static'))).toThrow()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('page files are refused from a writable folder or file', () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'static-writable-')))
   try {

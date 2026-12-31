@@ -40,6 +40,40 @@ test('words typed in a field before its view closes are still kept', async () =>
   }
 })
 
+test('a field says Saved once its words are kept, and still when they come back', async () => {
+  const env = browser_install()
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const show = (kept: string) =>
+    act(async () => {
+      root.render(
+        createElement(KeptField, {
+          label: 'Your name',
+          placeholder: '',
+          length_max: 100,
+          kept,
+          save: async () => null,
+        }),
+      )
+    })
+  const says_saved = () => find_node(root_container(root), 'P')!.childNodes.length > 0
+  const field = () => react_props(find_node(root_container(root), 'TEXTAREA')!)
+  try {
+    await show('')
+    await act(async () => field().onBlur!())
+    expect(says_saved()).toBe(false)
+    await act(async () => field().onChange!({ target: { value: 'Maya' } }))
+    await act(async () => field().onBlur!())
+    expect(says_saved()).toBe(true)
+    await show('Maya')
+    expect(says_saved()).toBe(true)
+    await show('Ada')
+    expect(says_saved()).toBe(false)
+  } finally {
+    await act(async () => root.unmount())
+    env.restore()
+  }
+})
+
 function react_props(node: StubNode): Record<string, (...args: unknown[]) => void> {
   const key = Object.keys(node).find((name) => name.startsWith('__reactProps$'))
   if (key === undefined) throw new Error('React props not found on node')
