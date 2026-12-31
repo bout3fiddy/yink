@@ -160,3 +160,18 @@ test('an expired picture is collected after a cold board reopen', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('queued conversions stay within the copy memory budget', async () => {
+  const { PictureCopies, copies_kept_bytes_max } = await import('./picture_copies')
+  const input_bytes = 4 * 1024 * 1024
+  const inputs_max = Math.ceil((copies_kept_bytes_max * 2) / input_bytes)
+  const copies = new PictureCopies()
+  const png = new Uint8Array(input_bytes)
+  const read = () => png
+  const pending = Array.from({ length: inputs_max }, (_, index) => {
+    const hash = index.toString(16).padStart(64, '0')
+    return copies.copy(hash, 64, read)
+  })
+  const results = await Promise.all(pending)
+  expect(results).toContain('busy')
+})

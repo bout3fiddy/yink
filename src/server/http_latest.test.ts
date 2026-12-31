@@ -516,3 +516,52 @@ test('a board-bound agent reads only its own board latest on the server', async 
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a held latest recheck is not missed after a bound agent read', async () => {
+  const { grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const { latest_route } = await import('./http_latest')
+  const { news_waits } = await import('./http_news')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', Buffer.from('a'.repeat(64)))
+  const now_ms = time.now_ms()
+  const boards = ['One', 'Two', 'Three'].map((name) => board_make(registry, name))
+  boards.forEach((board, at) => answered(board, now_ms + 10, now_ms + 20 + at, `Answer ${at + 1}`))
+  registry.destroy()
+
+  const again = BoardRegistry.open(env)
+  try {
+    const unheld = await latest_route(new Request('http://127.0.0.1/api/latest'), again)
+    const first = (await unheld.json()) as { version: string; entries: { text: string }[] }
+    expect(first.entries.map((entry) => entry.text)).toHaveLength(2)
+
+    const request = new Request(`http://127.0.0.1/api/latest?since=${first.version}`)
+    body_admit(request, grant_open({ kind: 'device', id: 'a'.repeat(16), time }))
+    let settled = false
+    let answer: Response | null = null
+    void latest_route(request, again).then((response) => {
+      settled = true
+      answer = response
+      return response
+    })
+
+    await Bun.sleep(0)
+    await Bun.sleep(0)
+    time.advance(news_waits.recheck_ms - 10)
+    const agent_request = new Request(`http://127.0.0.1/api/latest?session=${boards[0]!.session}`)
+    body_admit(agent_request, again.agent_grant(boards[0]!.session, 'initial'))
+    const agent_answer = await latest_route(agent_request, again)
+    expect(agent_answer.status).toBe(200)
+
+    time.advance(10)
+    await Bun.sleep(0)
+    await Bun.sleep(0)
+    expect(settled).toBe(true)
+    const body = (await answer!.json()) as { entries: { text: string }[] }
+    expect(body.entries.map((entry) => entry.text)).toContain('Answer 3')
+  } finally {
+    again.destroy()
+  }
+})

@@ -20,7 +20,7 @@ import {
 import { board_sessions_count_max } from '../shared/constants'
 import type { BoardRegistry } from './board_registry'
 import { json_error } from './http_body'
-import { news_get, news_waits } from './http_news'
+import { news_get } from './http_news'
 import { boards_about } from './http_settings'
 import { json_no_store } from './http_sessions'
 import { agent_header_claimed, bound_agent } from './http_todos'
@@ -40,25 +40,12 @@ export async function latest_route(
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
   }
 
-  const held = url.searchParams.has('since')
-  const read = () => latest_response(registry, opens_now(registry, held), agent?.board ?? null)
+  const read = () =>
+    latest_response(registry, latest_opens_max, agent?.board ?? null)
   return news_get(request, registry.news, read)
 }
 
 export const latest_opens_max = 2
-
-const opened_ms = new WeakMap<BoardRegistry, number>()
-
-function opens_now(registry: BoardRegistry, held: boolean): number {
-  const now_ms = registry.clock().elapsed_ms()
-  const since_ms = now_ms - (opened_ms.get(registry) ?? Number.NEGATIVE_INFINITY)
-  assert(since_ms >= 0, 'boards were last opened before now')
-  if (held && since_ms < news_waits.recheck_ms) return 0
-
-  opened_ms.set(registry, now_ms)
-  assert(latest_opens_max > 0, 'some boards are opened')
-  return latest_opens_max
-}
 
 const unopened = new Set<string>()
 

@@ -180,3 +180,28 @@ test('the bell tells each watcher once, and one told may wait again', () => {
   bell.ring()
   expect(heard).toEqual(['a', 'a again'])
 })
+
+test('a full bell still rechecks after a refused wait', async () => {
+  const bell = new ChangeBell()
+  let name = 'Page 1'
+  const read = () => Response.json({ name })
+  const first = await (await news_get(asking('0'.repeat(16)), bell, read, quick)).json()
+  const stops = Array.from({ length: bell_watchers_max }, () => bell.watch(() => {}))
+  try {
+    let scheduled = false
+    const changing = () => {
+      const response = Response.json({ name })
+      if (!scheduled) {
+        scheduled = true
+        setTimeout(() => {
+          name = 'Page 2'
+        }, 0)
+      }
+      return response
+    }
+    const response = await news_get(asking(first.version), bell, changing, quick)
+    expect(await response.json()).toMatchObject({ name: 'Page 2' })
+  } finally {
+    for (const stop of stops) stop?.()
+  }
+})

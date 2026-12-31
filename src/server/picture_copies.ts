@@ -3,6 +3,7 @@ import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
 
 export const copies_kept_bytes_max = 48 * 1024 * 1024
+export const copies_making_bytes_max = 48 * 1024 * 1024
 export const copies_making_max = 256
 
 export type Copy = Uint8Array | 'unreadable' | 'busy'
@@ -24,6 +25,7 @@ export class PictureCopies {
   private readonly kept = new Map<string, Uint8Array>()
   private kept_bytes = 0
   private readonly making = new Map<string, Promise<Uint8Array | null>>()
+  private making_bytes = 0
   private readonly waiters = new Map<number, Waiter>()
   private jobs_count = 0
 
@@ -31,6 +33,7 @@ export class PictureCopies {
 
   private lookup(key: string) {
     assert(this.making.size <= copies_making_max, 'the pending queue stays bounded')
+    assert(this.making_bytes <= copies_making_bytes_max, 'queued picture bytes stay bounded')
     const kept = this.kept.get(key)
     if (kept) {
       assert(kept.byteLength > 0, 'a cached copy has bytes')
@@ -54,14 +57,20 @@ export class PictureCopies {
 
     const png = read()
     if (png === null) return 'unreadable'
+    if (this.making_bytes + png.byteLength > copies_making_bytes_max) return 'busy'
     return (await this.make(key, png, width)) ?? 'unreadable'
   }
 
   private async make(key: string, png: Uint8Array, width: number): Promise<Uint8Array | null> {
     assert(!this.making.has(key), 'a copy is made once at a time')
     assert(png.byteLength > 0 && width >= 1, 'a copy is made of a picture, to a width')
+    assert(
+      this.making_bytes + png.byteLength <= copies_making_bytes_max,
+      'a queued picture fits the memory budget',
+    )
     const made = this.send(png, width)
     this.making.set(key, made)
+    this.making_bytes += png.byteLength
 
     try {
       const copy = await made
@@ -71,6 +80,8 @@ export class PictureCopies {
       return copy
     } finally {
       this.making.delete(key)
+      this.making_bytes -= png.byteLength
+      assert(this.making_bytes >= 0, 'only queued picture bytes are released')
     }
   }
 

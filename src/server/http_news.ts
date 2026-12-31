@@ -58,7 +58,7 @@ export async function held_look(
     if (answer !== null || left_ms <= 0 || !live()) return answer
 
     const woken = await wait_for_change(reader, bell, Math.min(left_ms, waits.recheck_ms))
-    if (woken === 'refused') return null
+    if (woken === 'refused') return await look()
     if (woken === 'changed') {
       await wait_for_change(reader, { watch: () => () => {} }, waits.settle_ms)
     }
