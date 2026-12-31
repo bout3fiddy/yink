@@ -209,6 +209,37 @@ export class VoiceKeep {
     assert(this.day === day, 'opened day matches requested date')
   }
 
+  private async repair_kept(
+    index: Sqlite,
+    blobs_dir: string,
+    audio: Uint8Array,
+    sha256: string,
+    bytes: number,
+    row_day: string,
+    row_file: string,
+  ): Promise<void> {
+    assert(blob_sha_pattern.test(sha256) && audio.length === bytes, 'a held recording is whole')
+    assert(day_pattern.test(row_day) && path.basename(row_file) === row_file, 'its day is named')
+    const blob = path.join(blobs_dir, sha256)
+    const shown = path.join(this.folder, row_day, row_file)
+    const blob_ok = voice_file_usable(blob, sha256, bytes)
+    const shown_ok = voice_file_usable(shown, sha256, bytes)
+    if (blob_ok && shown_ok) return
+    let target = blob
+    if (!blob_ok) {
+      target = await blob_publish_async(index, blobs_dir, sha256, audio)
+      blob_release(target)
+    }
+    if (shown_ok) return
+    const guard = await folder_hold(path.join(this.folder, row_day), false).catch(() => null)
+    if (guard === null) return
+    try {
+      await blob_hardlink_async(target, path.join(guard.held, row_file))
+    } finally {
+      guard.close()
+    }
+  }
+
   private async write(note: VoiceNote): Promise<void> {
     const { blob_root, now_ms } = this.deps
     const directory = this.folder
@@ -223,7 +254,12 @@ export class VoiceKeep {
     assert(index !== null, 'the index is open')
 
     const { session, request_id, page, transcript, ref: { type, seconds, bytes, sha256 } } = note
-    if (index.prepare('SELECT 1 FROM notes WHERE sha256 = ?').get(sha256)) return
+    const held = index.prepare('SELECT day, file FROM notes WHERE sha256 = ?').get(sha256)
+    if (held) {
+      await this.repair_kept(index, blobs_dir, note.audio, sha256, bytes,
+        String(held.day), String(held.file))
+      return
+    }
 
     const name = name_pattern.test(request_id) ? request_id : sha256.slice(0, 16)
     const file = `${name}-${sha256}.${extensions[type]}`

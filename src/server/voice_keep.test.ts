@@ -1478,3 +1478,42 @@ test('a lost shared blobs folder is repaired from surviving day recordings', asy
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('resending a kept voice recording repairs a damaged blob and day file', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 5)])
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const note: VoiceNote = {
+    session: '14e353d61400000b', request_id: 'request-1', at_ms: now, audio,
+    ref: {
+      session: '14e353d61400000b', type: 'audio/webm', seconds: 2.5,
+      bytes: audio.length, sha256: sha,
+    },
+  }
+  const blob = path.join(root, 'blobs', sha)
+  const day_file = path.join(directory, telemetry_day(now), `request-1-${sha}.webm`)
+  try {
+    const first = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(first.keep(note)).toBe(true)
+    await first.settled()
+    expect(fs.readFileSync(day_file)).toEqual(audio)
+
+    const damaged = Buffer.from(audio)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(blob, damaged)
+    fs.writeFileSync(day_file, damaged)
+
+    const restarted = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(restarted.keep(note)).toBe(true)
+    await restarted.settled()
+    expect(fs.readFileSync(blob)).toEqual(audio)
+    expect(fs.readFileSync(day_file)).toEqual(audio)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

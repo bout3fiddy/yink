@@ -394,3 +394,39 @@ test('silence and quiet ignore wall steps while step_ms keeps wall dates', async
   owner.end()
   expect(time.run_next_elapsed(time.elapsed_ms() + agent_quiet_ms)).toBe(false)
 })
+
+test('a forward wall clock step does not silence a working worker', async () => {
+  const { elapsed_monotonic_ms, time_real } = await import('../shared/time')
+  const { worker_open } = await import('./supervisor')
+  const date_now = Date.now
+  let wall_ms = date_now()
+  Date.now = () => wall_ms
+  const quiet_ms = 60_000
+  const owner = grant_open({ kind: 'worker', id: 'host', time: time_real })
+  const runs: Run[] = []
+  let stopped = false
+  try {
+    const worker = worker_open(owner, 'agent', quiet_ms, (run) => {
+      runs.push(run)
+      return () => { stopped = true }
+    })
+    expect(worker).not.toBeNull()
+    const run = runs[0]!
+    const armed_at = time_real.elapsed_ms()
+    const steady_ms = elapsed_monotonic_ms(time_real)
+    expect(worker!.quiet).toBe(false)
+    expect(run.grant.live).toBe(true)
+
+    wall_ms += 2 * quiet_ms
+
+    expect(time_real.elapsed_ms() - armed_at).toBeGreaterThanOrEqual(quiet_ms)
+    expect(elapsed_monotonic_ms(time_real) - steady_ms).toBeLessThan(quiet_ms)
+    expect(run.grant.live).toBe(true)
+    expect(worker!.quiet).toBe(false)
+    expect(stopped).toBe(false)
+    expect(run.step()).toBe(true)
+  } finally {
+    owner.end()
+    Date.now = date_now
+  }
+})

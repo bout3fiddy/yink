@@ -1,4 +1,5 @@
 import { assert } from '../shared/assert'
+import { elapsed_monotonic_ms } from '../shared/time'
 import { grant_open, grant_timer, type Grant } from './grant'
 
 type Stop = () => void
@@ -59,7 +60,7 @@ function attempt_watch(state: WorkerState, attempt: Attempt): void {
   if (!state.owner.live || state.current !== attempt || !attempt.grant.live) return
   if (attempt.armed_ms === null) return
 
-  const left_ms = attempt.armed_ms + state.quiet_ms - state.owner.time.elapsed_ms()
+  const left_ms = attempt.armed_ms + state.quiet_ms - elapsed_monotonic_ms(state.owner.time)
   assert(Number.isFinite(left_ms), 'remaining silence time is finite')
   if (left_ms > 0) {
     const wait_ms = Math.min(left_ms, 2 ** 31 - 1)
@@ -72,7 +73,7 @@ function attempt_watch(state: WorkerState, attempt: Attempt): void {
 function attempt_arm(state: WorkerState, attempt: Attempt): void {
   assert(attempt.grant.live, 'only a live attempt arms a silence clock')
   attempt_disarm(attempt)
-  const elapsed_ms = state.owner.time.elapsed_ms()
+  const elapsed_ms = elapsed_monotonic_ms(state.owner.time)
   assert(Number.isFinite(elapsed_ms) && elapsed_ms >= 0, 'the clock reads a finite elapsed time')
   attempt.armed_ms = elapsed_ms
   const wait_ms = Math.min(state.quiet_ms, 2 ** 31 - 1)
@@ -86,7 +87,7 @@ function deadline_check(state: WorkerState): void {
   const attempt = state.current
   if (attempt === null || attempt.armed_ms === null) return
 
-  const elapsed_ms = state.owner.time.elapsed_ms() - attempt.armed_ms
+  const elapsed_ms = elapsed_monotonic_ms(state.owner.time) - attempt.armed_ms
   assert(Number.isFinite(elapsed_ms) && elapsed_ms >= 0, 'elapsed time does not go backwards')
   if (elapsed_ms >= state.quiet_ms) attempt_silence(state, attempt)
 }
@@ -118,7 +119,7 @@ function attempt_progress(state: WorkerState, attempt: Attempt, working: boolean
 
   if (working) {
     state.step_ms = state.owner.time.now_ms()
-    state.step_elapsed_ms = state.owner.time.elapsed_ms()
+    state.step_elapsed_ms = elapsed_monotonic_ms(state.owner.time)
     attempt_arm(state, attempt)
   } else {
     state.step_ms = null
@@ -214,7 +215,7 @@ export function worker_open(
     start,
     wanted: true,
     step_ms: owner.time.now_ms(),
-    step_elapsed_ms: owner.time.elapsed_ms(),
+    step_elapsed_ms: elapsed_monotonic_ms(owner.time),
     current: null,
     release_owner: null,
   }
@@ -232,7 +233,7 @@ export function worker_open(
       deadline_check(state)
       return (
         state.step_elapsed_ms !== null &&
-        owner.time.elapsed_ms() - state.step_elapsed_ms >= quiet_ms
+        elapsed_monotonic_ms(owner.time) - state.step_elapsed_ms >= quiet_ms
       )
     },
     stop: () => worker_stop(state),
