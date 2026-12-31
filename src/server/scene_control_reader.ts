@@ -15,6 +15,7 @@ import {
   control_values,
   control_value_pattern,
   scene_control_kinds,
+  scene_controls_write,
   toggle_options,
   type SceneCondition,
   type SceneControl,
@@ -187,15 +188,30 @@ export function native_controls_migrate(value: unknown): SceneControl[] | null {
   const reader = new JsonReader()
   const controls = native_controls_read(reader, value, true)
   if (reader.problem !== null) return null
-  const migrated = controls.map((control) => ({
-    ...control,
-    label: label_migrate(control.label, control.id),
-    options: control.options.map((option) => ({
-      ...option,
-      label: label_migrate(option.label, option.value),
-    })),
-  }))
-  return migrated
+
+  for (const short of [false, true]) {
+    const migrated = controls.map((control) => ({
+      ...control,
+      label: label_migrate(control.label, short ? 'C' : control.id),
+      options: control.options.map((option) => ({
+        ...option,
+        label: label_migrate(option.label, short ? 'C' : option.value),
+      })),
+    }))
+
+    try {
+      const json = JSON.stringify(scene_controls_write(migrated))
+
+      if (json && json.length <= native_view_controls_bytes_max &&
+          encoder.encode(json).length <= native_view_controls_bytes_max) {
+        return migrated
+      }
+    } catch (error) {
+      if (!(error instanceof RangeError || error instanceof TypeError)) throw error
+    }
+  }
+
+  return null
 }
 
 function options_read(
