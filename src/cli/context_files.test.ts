@@ -993,3 +993,47 @@ test('the installer refuses a backtick import of a script outside lib', async ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('a config write counts as saved when the folder sync fails', async () => {
+  const { config_file_write } = await import('./context_files')
+  const dir = fs.mkdtempSync('/tmp/config-sync-fail-')
+  const target = `${dir}/voice.toml`
+  const real = fs.fsyncSync
+  let failed = false
+  fs.fsyncSync = ((fd: number) => {
+    if (!failed && fs.fstatSync(fd).isDirectory()) {
+      failed = true
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return real(fd)
+  }) as typeof real
+  try {
+    expect(config_file_write(target, 'hear = "here"\n')).toBe(true)
+    expect(fs.readFileSync(target, 'utf8')).toBe('hear = "here"\n')
+  } finally {
+    fs.fsyncSync = real
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a text write counts as saved when the folder sync fails', () => {
+  const dir = fs.mkdtempSync('/tmp/text-write-sync-fail-')
+  const target = `${dir}/state.json`
+  const real = fs.fsyncSync
+  let failed = false
+  fs.fsyncSync = ((fd: number) => {
+    if (!failed && fs.fstatSync(fd).isDirectory()) {
+      failed = true
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return real(fd)
+  }) as typeof real
+  try {
+    expect(() => text_write(target, 'saved words\n')).not.toThrow()
+    expect(fs.readFileSync(target, 'utf8')).toBe('saved words\n')
+  } finally {
+    fs.fsyncSync = real
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -1190,3 +1190,35 @@ test('a board deleted while its first video publish refuses with 403', async () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('a damaged linked video reopens whole from another board mirror', async () => {
+  const a = '14e353d61400000b'
+  const b = '14e353d61400000c'
+  const t0 = 1_700_000_000_000
+  const t1 = t0 + 2000
+  const video = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 7)])
+  const hash = createHash('sha256').update(video).digest('hex')
+  const send = async (disk: Disk, at: number) => {
+    const upload = await disk.video_upload(at)
+    await upload.write(video)
+    await upload.keep(hash, at)
+  }
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-linked-damage-')))
+  try {
+    const storage = session_storage(root)
+    await send(storage.disk_board(a), t0)
+    await send(storage.disk_board(b), t1)
+    const blob = path.join(root, 'blobs', hash)
+    const mirrorB = path.join(root, 'sessions', b, 'videos', hash)
+    const damaged = Buffer.from(video)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(blob, damaged)
+
+    const reopenedB = storage.disk_board(b)
+    expect(reopenedB.video_info(hash)?.modified_ms).toBe(t1)
+    expect(fs.readFileSync(mirrorB)).toEqual(video)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

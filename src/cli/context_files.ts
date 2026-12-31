@@ -112,7 +112,9 @@ export function config_folder_use<T>(file: string, use: (base: string) => T): T 
     const base = config_folder_base(folder, directory)
     if (base === null) return null
     const result = use(base)
-    fs.fsyncSync(folder)
+    try {
+      fs.fsyncSync(folder)
+    } catch {}
     return result
   } catch {
     return null
@@ -145,7 +147,9 @@ export function text_write(file: string, text: string): void {
     fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
     file_forced(temporary)
     fs.renameSync(temporary, file)
-    folder_forced(path.dirname(file))
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
   } finally {
     temporary_remove(temporary)
   }

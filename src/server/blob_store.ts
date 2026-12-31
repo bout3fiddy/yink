@@ -545,6 +545,7 @@ type AdoptedEntry = {
   bytes: number
   modified_ms: number
   file: string
+  source?: string
   from_blob: boolean
 }
 
@@ -584,6 +585,39 @@ function media_file_checked(
     : null
 }
 
+function mirror_whole_elsewhere(
+  blobs_dir: string, board_dir: string, subdir: string, name: string, max_bytes: number,
+): { file: string; bytes: number; modified_ms: number } | null {
+  assert(path.isAbsolute(blobs_dir), 'the blobs directory is absolute')
+  const root = path.dirname(blobs_dir)
+  for (const { directory } of blob_index_locations(root)) {
+    if (directory === board_dir) continue
+    const file = path.join(directory, subdir, name)
+    const checked = media_file_checked(file, name, max_bytes)
+    if (checked !== null) {
+      assert(path.isAbsolute(file), 'a found mirror is absolute')
+      return { file, ...checked }
+    }
+  }
+  return null
+}
+
+function board_media_source(
+  file: string, blobs_dir: string, board_dir: string, subdir: string, name: string,
+  blob: ReturnType<typeof blob_files.lstat_sync>, max_bytes: number,
+): { bytes: number; modified_ms: number; file: string | null; mirror: boolean } | null {
+  assert(path.isAbsolute(file), 'a mirrored media file is absolute')
+  const mirror = media_file_checked(file, name, max_bytes)
+  if (mirror !== null) return { ...mirror, file: null, mirror: true }
+  const from_blob = blob?.is_file
+    ? media_file_checked(path.join(blobs_dir, name), name, max_bytes) : null
+  if (from_blob !== null) return { ...from_blob, file: null, mirror: false }
+  const other = mirror_whole_elsewhere(blobs_dir, board_dir, subdir, name, max_bytes)
+  if (other === null) return null
+  assert(path.isAbsolute(other.file), 'a repaired mirror is absolute')
+  return { ...other, file: other.file, mirror: false }
+}
+
 function board_reconcile_plan(
   existing: Map<string, ExistingRow>, blobs_dir: string, board_dir: string, adopt = false,
   fresh_wm: number | null = null,
@@ -596,7 +630,6 @@ function board_reconcile_plan(
     [pictures_directory, 'picture', picture_hash_pattern, picture_bytes_max],
     [videos_directory, 'video', video_hash_pattern, video_bytes_max],
   ] as const
-
   for (const [subdir, kind, pattern, max_bytes] of folders) {
     const dir = path.join(board_dir, subdir)
     if (!dir_check_sync(dir, `Unsafe ${subdir} directory.`)) continue
@@ -617,36 +650,38 @@ function board_reconcile_plan(
       )
       if (linked && !adopt) {
         if (row) {
-          present.add(key)
-          continue
-        }
-        if (time_real.now_ms() - stat.mtime_ms >= obsolete_media_ms ||
+          const whole = media_file_checked(path.join(blobs_dir, name), name, max_bytes)
+          if (whole !== null) {
+            present.add(key)
+            continue
+          }
+        } else if (time_real.now_ms() - stat.mtime_ms >= obsolete_media_ms ||
             (fresh_wm !== null && stat.mtime_ms > fresh_wm)) {
           unlink.push(file)
           continue
         }
       }
-      const mirror = media_file_checked(file, name, max_bytes)
-      const source = mirror ?? (blob?.is_file
-        ? media_file_checked(path.join(blobs_dir, name), name, max_bytes) : null)
-      if (source === null) {
+      const found = board_media_source(
+        file, blobs_dir, board_dir, subdir, name, blob, max_bytes,
+      )
+      if (found === null) {
         if (kind === 'video') continue
         const invalid = !stat.is_file || stat.size === 0 || stat.size > max_bytes
         throw new StorageError(invalid ? 'Invalid picture file.' : `Picture ${name} is damaged.`)
       }
       present.add(key)
-      const modified_ms = mirror === null && row ? row.modified_ms : source.modified_ms
+      const modified_ms = found.mirror || !row ? found.modified_ms : row.modified_ms
       upsert.push({
         kind,
         sha256: name,
-        bytes: source.bytes,
+        bytes: found.bytes,
         modified_ms,
         file,
-        from_blob: mirror === null,
+        ...(found.file === null ? {} : { source: found.file }),
+        from_blob: !found.mirror,
       })
     }
   }
-
   const remove = [...existing.entries()]
     .filter(([key]) => !present.has(key))
     .map(([, row]) => row)
@@ -660,6 +695,8 @@ function blob_seal_file_sync(
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(entry.file), 'seal paths are absolute')
   assert(blob_sha_pattern.test(entry.sha256) && entry.bytes > 0, 'sealed blob has hash and size')
   const target = path.join(blobs_dir, entry.sha256)
+  const origin = entry.source ?? entry.file
+  assert(path.isAbsolute(origin), 'a sealed blob source is absolute')
   const existing = blob_files.lstat_sync(target)
   if (existing) {
     if (!existing.is_file) {
@@ -673,7 +710,7 @@ function blob_seal_file_sync(
     const repair = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
     active_temps.add(repair)
     try {
-      file_stage_copy_sync(entry.file, repair, entry.bytes, entry.modified_ms)
+      file_stage_copy_sync(origin, repair, entry.bytes, entry.modified_ms)
       blob_files.rename_sync(repair, target)
     } finally {
       blob_files.rm_sync(repair)
@@ -687,7 +724,7 @@ function blob_seal_file_sync(
   const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
   active_temps.add(temp)
   try {
-    file_stage_copy_sync(entry.file, temp, entry.bytes, entry.modified_ms)
+    file_stage_copy_sync(origin, temp, entry.bytes, entry.modified_ms)
     return blob_link_once_sync(temp, target)
   } finally {
     blob_files.rm_sync(temp)
