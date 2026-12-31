@@ -451,3 +451,18 @@ test("agy's model and plan reach the sheet as Claude Code says them", () => {
   expect(agy_quota(said, 'claude-opus-5-5')).toBeNull()
   expect(agy_quota({ nonsense: true }, undefined)).toBeNull()
 })
+
+test('a tool first reported done is closed in the host', () => {
+  const bridge = new AgyBridge('x')
+  bridge.host(user('u1', 'run'))
+  const open = new Set<string>()
+  for (const message of bridge.agy(agy_tool(1, 'DONE')).host) {
+    const content = (message.message as { content?: unknown } | undefined)?.content
+    const blocks = Array.isArray(content) ? (content as Record<string, unknown>[]) : []
+    for (const block of blocks) {
+      if (block.type === 'tool_use') open.add(String(block.id))
+      if (block.type === 'tool_result') open.delete(String(block.tool_use_id))
+    }
+  }
+  expect([...open]).toEqual([])
+})

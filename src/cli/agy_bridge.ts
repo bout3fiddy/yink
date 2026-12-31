@@ -232,7 +232,7 @@ export class AgyBridge {
     if (this.begun.has(index)) return []
 
     this.begun.add(index)
-    if (step.state === 'ACTIVE') this.active.add(index)
+    this.active.add(index)
     const { line, said } = this.spoken()
     const info = (step.tool_info ?? {}) as Message
     const sent = info.parameters
