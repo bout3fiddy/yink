@@ -1393,3 +1393,45 @@ test('a linked voice folder keeps its outside index untouched when tidied', asyn
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('opening a later day mends the restored recording notes line', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-notes-line-')))
+  const directory = path.join(root, 'telemetry', 'voice')
+  const session = '14e353d61400000b'
+  const sound = (fill: number) =>
+    Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, fill)])
+  const recording = (request_id: string, at_ms: number, fill: number): VoiceNote => {
+    const audio = sound(fill)
+    return {
+      session, request_id, at_ms, audio,
+      ref: {
+        session, type: 'audio/webm', seconds: 1, bytes: audio.length,
+        sha256: createHash('sha256').update(audio).digest('hex'),
+      },
+    }
+  }
+  const first = recording('request-one', now, 1)
+  const second = recording('request-two', now + day_ms, 2)
+  try {
+    const first_keeper = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => first.at_ms, log: () => undefined,
+    })
+    expect(first_keeper.keep(first)).toBe(true)
+    await first_keeper.settled()
+    const day = path.join(directory, telemetry_day(first.at_ms))
+    fs.rmSync(path.join(day, `${first.request_id}-${first.ref.sha256}.webm`))
+    fs.writeFileSync(path.join(day, 'notes.jsonl'), '')
+
+    const later = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => second.at_ms, log: () => undefined,
+    })
+    expect(later.keep(second)).toBe(true)
+    await later.settled()
+    expect(fs.existsSync(path.join(day, `${first.request_id}-${first.ref.sha256}.webm`))).toBe(true)
+    const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8')
+      .trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    expect(lines.map((line) => line.sha256)).toEqual([first.ref.sha256])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

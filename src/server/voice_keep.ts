@@ -172,7 +172,7 @@ export class VoiceKeep {
     let mirror = ''
     try {
       await blob_files.rm_async(path.join(active.held, 'notes.jsonl.tmp'), true)
-      mirror = await notes_read(notes, active)
+      mirror = await notes_read(notes, active.held)
       const before_files = await folder_files(
         active.held, blobs_dir, day_sha_bytes(mirror), new Set<string>(), day_folder,
       )
@@ -291,10 +291,12 @@ async function voice_rows_repair(
   assert(path.isAbsolute(today_held) && day_pattern.test(today), 'the open day is held')
   const cutoff = days_before(today, voice_days_kept - 1)
   const rows = index.prepare(
-    'SELECT day, file, sha256, bytes FROM notes WHERE day >= ? AND day <= ? ORDER BY day, rowid',
+    'SELECT day, line, file, sha256, bytes FROM notes ' +
+      'WHERE day >= ? AND day <= ? ORDER BY day, rowid',
   ).all(cutoff, today)
   const guards: HeldFolder[] = []
   const held = new Map<string, string | null>([[today, today_held]])
+  const lines = new Map<string, string[]>()
   try {
     for (const row of rows) {
       const day = String(row.day)
@@ -305,6 +307,9 @@ async function voice_rows_repair(
       }
       const folder = held.get(day) ?? null
       if (folder === null) continue
+      const texts = lines.get(day) ?? []
+      texts.push(`${String(row.line)}\n`)
+      lines.set(day, texts)
       const sha256 = String(row.sha256)
       const bytes = Number(row.bytes)
       if (!blob_sha_pattern.test(sha256) || !Number.isSafeInteger(bytes) || bytes <= 0) continue
@@ -322,13 +327,23 @@ async function voice_rows_repair(
         directory_sync(blobs_dir)
       }
     }
+    for (const [day, texts] of lines) {
+      const folder = held.get(day)
+      if (day === today || folder === null || folder === undefined) continue
+      const notes = path.join(directory, day, 'notes.jsonl')
+      const text = texts.join('')
+      const mirror = await notes_read(notes, folder).catch(() => null)
+      if (mirror !== null && mirror !== text) {
+        await blob_files.write_text_async(path.join(folder, 'notes.jsonl'), text)
+      }
+    }
   } finally {
     for (const guard of guards) guard.close()
   }
 }
 
-async function notes_read(notes: string, guard: HeldFolder): Promise<string> {
-  const held = path.join(guard.held, 'notes.jsonl')
+async function notes_read(notes: string, folder: string): Promise<string> {
+  const held = path.join(folder, 'notes.jsonl')
   const before = await blob_files.lstat_async(held)
   if (before !== null && (!before.is_file || before.nlink !== 1)) return ''
   try {
@@ -572,7 +587,7 @@ async function reconcile_voice_days(
         text = mirror
       } else {
         try {
-          text = await notes_read(path.join(directory, d, 'notes.jsonl'), guard)
+          text = await notes_read(path.join(directory, d, 'notes.jsonl'), guard.held)
         } catch {
           continue
         }
@@ -737,7 +752,7 @@ async function prune_measure(
       }
       try {
         await blob_files.rm_async(path.join(guard.held, 'notes.jsonl.tmp'), true)
-        const notes = await notes_read(path.join(directory, day, 'notes.jsonl'), guard)
+        const notes = await notes_read(path.join(directory, day, 'notes.jsonl'), guard.held)
           .catch(() => '')
         const files = await folder_files(guard.held, blobs_dir, day_sha_bytes(notes), charged)
         measured.set(day, { bytes: bytes_of(files), dev: standing!.dev, ino: standing!.ino })
