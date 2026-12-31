@@ -1940,3 +1940,67 @@ test('two boards sharing one installation run at most one updater', async () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a kept release importing a missing Python tool is discarded before use', () =>
+  with_root((root) => {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, 'home')
+    const releases = path.join(home, 'releases')
+    const runner = path.join(releases, '2.9.9.run000')
+    fs.mkdirSync(path.join(home, 'data'), { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    const make = (name: string, cleanup: boolean) => {
+      const folder = path.join(releases, name)
+      fs.mkdirSync(path.join(folder, 'lib'), { recursive: true })
+      fs.mkdirSync(path.join(folder, 'dist'), { recursive: true })
+      fs.mkdirSync(path.join(folder, 'tools'), { recursive: true })
+      fs.writeFileSync(
+        path.join(folder, 'package.json'),
+        JSON.stringify({ name: 'yink', version: '1.13.0' }),
+      )
+      fs.writeFileSync(path.join(folder, 'lib', 'yink.mjs'), 'export {}\n')
+      fs.writeFileSync(path.join(folder, 'dist', 'index.html'), '<!doctype html>\n')
+      fs.writeFileSync(path.join(folder, 'dist', 'demo.html'), '<!doctype html>\n')
+      fs.writeFileSync(
+        path.join(folder, 'tools', 'hear.py'),
+        'from voice_cleanup import yink_env\n',
+      )
+      if (cleanup) {
+        fs.writeFileSync(
+          path.join(folder, 'tools', 'voice_cleanup.py'),
+          'def yink_env(): pass\n',
+        )
+      }
+    }
+    make('1.13.0.good01', true)
+    make('1.13.0.bad001', false)
+    const mark = path.join(root, 'seen')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(
+      install,
+      '#!/bin/sh\nls -A "$YINK_HOME/releases" > "$MARK"\nexit 0\n',
+      { mode: 0o700 },
+    )
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: path.join(home, 'data'),
+          MARK: mark,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    const seen = fs.readFileSync(mark, 'utf8').split('\n')
+    expect(seen).toContain('1.13.0.good01')
+    expect(seen).not.toContain('1.13.0.bad001')
+  }), 30_000)

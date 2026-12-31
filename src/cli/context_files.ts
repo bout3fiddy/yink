@@ -697,6 +697,24 @@ COMMAND_REFS
   done <"$tmp/command-modules"`
 
 const tools_refs_check = 'tools_refs='
+export const tools_python_local = ['auto_send', 'hear', 'voice_cleanup'] as const
+
+const tools_python_check_marker = 'tools_local='
+
+function tools_python_line(module: string): string {
+  return `  tools_hits=$(find "$1/tools" -type f -name '*.py' -exec grep -lE ` +
+    `'^[[:space:]]*(from[[:space:]]+${module}([[:space:].]|$)|` +
+    `import[[:space:]]+([^#]*[[:space:],])?${module}([[:space:],]|$))' {} + ` +
+    `2>/dev/null || true)
+  if [ -n "$tools_hits" ]; then
+    [ -s "$1/tools/${module}.py" ] &&
+      [ -n "$(find "$1/tools/${module}.py" -prune -type f -links 1 2>/dev/null)" ] ||
+      fail "The download is missing its speech script."
+  fi`
+}
+
+const tools_python_check =
+  `  tools_local=''\n` + tools_python_local.map(tools_python_line).join('\n')
 
 const tools_check = String.raw`
   if [ -e "$1/tools" ] || [ -L "$1/tools" ]; then
@@ -876,6 +894,7 @@ function installer_checks_missing(script: string): boolean {
     !script.includes('Missing part of its command.') ||
     !script.includes('The download is missing its speech script.') ||
     !script.includes(tools_refs_check) ||
+    !script.includes(tools_python_check_marker) ||
     !script.includes(command_entry_check) ||
     !script.includes(command_scan_check) ||
     !script.includes(manifest_check_marker) ||
@@ -891,6 +910,7 @@ function installer_checks_patch(durable: string): string {
     added += `\n${command_check}`
   }
   if (!durable.includes(tools_refs_check)) added += `\n${tools_check}`
+  if (!durable.includes(tools_python_check_marker)) added += `\n${tools_python_check}`
   if (!durable.includes('page_packed_js=')) added += `\n${page_packed_check}`
   let patched = durable.replace(anchor, (matched) => `${matched}${added}`)
   if (!patched.includes(manifest_check_marker)) {

@@ -24,6 +24,7 @@ import {
   file_text_read_checked,
   folder_forced,
   install_script_durable,
+  tools_python_local,
 } from './context_files'
 import { cli_entry, data_directory, repo_root } from './board_process'
 
@@ -676,6 +677,20 @@ function tools_named_whole(folder: string, command: string): boolean {
   return true
 }
 
+function tools_python_whole(folder: string, file: string): boolean {
+  const text = file_text_read(file, command_bytes_max)
+  if (text === null) return false
+  for (const module of tools_python_local) {
+    const from = new RegExp(`^\\s*from\\s+${module}(?:[\\s.]|$)`)
+    const imported = new RegExp(
+      `^\\s*import\\s+(?:[^#]*[\\s,])?${module}(?:[\\s,]|$)`,
+    )
+    const source = text.split('\n').some((line) => from.test(line) || imported.test(line))
+    if (source && !plain_file_stat(path.join(folder, 'tools', `${module}.py`))) return false
+  }
+  return true
+}
+
 function tools_whole(folder: string): boolean {
   for (const command of ['yink.mjs', 'tldraw-sync.mjs']) {
     if (!tools_named_whole(folder, command)) return false
@@ -696,6 +711,7 @@ function tools_whole(folder: string): boolean {
         continue
       }
       if (!stat.isFile() || stat.nlink !== 1) return false
+      if (name.endsWith('.py') && !tools_python_whole(folder, file)) return false
     }
   }
   return true
