@@ -99,3 +99,34 @@ test('a JSON-encoded wrapped base64 machine key is refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('brace unicode escapes of the machine key base64 with padding are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-padded-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+
+  try {
+    const full = Buffer.from(machine_key).toString('base64')
+    const brace = (digits: number) =>
+      [...full]
+        .map((char) => `\\u{${char.charCodeAt(0).toString(16).padStart(digits, '0')}}`)
+        .join('')
+    expect(leaked_text(brace(5))).toBe(true)
+    expect(leaked_text(brace(6))).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(brace(6)))).toBe(true)
+    expect(leaked_text('a plain note \\u{000041}')).toBe(false)
+    const file = path.join(root, 'notes.txt')
+    fs.writeFileSync(file, brace(6), { mode: 0o600 })
+    expect(String(show_source({ file } as Options, root))).toBe(
+      'Not shown: it is a binding file.',
+    )
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
