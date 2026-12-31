@@ -201,7 +201,7 @@ test('a failed folder sync after claiming a sleep record still returns it', asyn
   const os = await import('node:os')
   const path = await import('node:path')
   const { sleep_claim } = await import('./agent_sleep')
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sleep-claim-sync-'))
+  const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'sleep-claim-sync-'))
   const session = 'a'.repeat(16)
   const record: SleepRecord = {
     session, member: `m-${session}-1`, agent: 'Claude', resume: crypto.randomUUID(),
@@ -237,7 +237,7 @@ test('a folder sync that stays failing still keeps the sleep record outcome', as
   const os = await import('node:os')
   const path = await import('node:path')
   const { sleep_claim } = await import('./agent_sleep')
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sleep-folder-sync-'))
+  const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'sleep-folder-sync-'))
   const session = 'a'.repeat(16)
   const record: SleepRecord = {
     session, member: `m-${session}-1`, agent: 'Claude', resume: crypto.randomUUID(),
