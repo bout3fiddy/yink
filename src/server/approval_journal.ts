@@ -142,15 +142,12 @@ function journal_pin(file: string, expected: JournalOwn | null): JournalPin {
     if (!held.isFile() || held.nlink !== 1 || held.dev !== own.dev || held.ino !== own.ino) {
       throw Error('Invalid SQLite file.')
     }
-    const candidates = [`/proc/self/fd/${fd}`, `/.vol/${held.dev}/${held.ino}`]
-    const path = candidates.find((one) => {
-      try {
-        return fs.statSync(one).isFile()
-      } catch {
-        return false
-      }
-    }) ?? file
-    return { fd, path, own }
+    const through = `/proc/self/fd/${fd}`
+    return {
+      fd,
+      path: process.platform === 'linux' && fs.existsSync(through) ? through : file,
+      own,
+    }
   } catch (error) {
     fs.closeSync(fd)
     throw error
@@ -179,6 +176,10 @@ function journal_open_pinned(
   let db: Sqlite | undefined
   try {
     db = sqlite_open(mutex.path)
+    const named = journal_sidecar(file)
+    if (named === null || named.dev !== mutex.own.dev || named.ino !== mutex.own.ino) {
+      throw Error('Invalid SQLite file.')
+    }
     for (const side of sides) {
       const now = journal_sidecar(file + side.suffix)
       if (side.stat !== null && (now === null ||
