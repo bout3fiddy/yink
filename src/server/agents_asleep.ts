@@ -39,7 +39,7 @@ type Asleep = {
   last_active_elapsed_ms: number
   wake:
     | { phase: 'sleeping' }
-    | { phase: 'scheduled'; at_ms: number; open_at_ms: number; claimed: boolean }
+    | { phase: 'scheduled'; at_ms: number; open_at_ms: number }
 }
 
 export class AgentsAsleep {
@@ -377,7 +377,6 @@ export class AgentsAsleep {
           phase: 'scheduled',
           at_ms: now,
           open_at_ms: this.open_elapsed_ms(now),
-          claimed: true,
         }
         return true
       }
@@ -392,7 +391,6 @@ export class AgentsAsleep {
       phase: 'scheduled',
       at_ms: now,
       open_at_ms: this.open_elapsed_ms(now),
-      claimed: false,
     }
     this.wake(record.session, record.agent, file)
     return true
@@ -433,10 +431,6 @@ export class AgentsAsleep {
 
     if (!record_exists(file)) {
       const open_ms = this.open_elapsed_ms(elapsed)
-      if (!wake.claimed) {
-        wake.claimed = true
-        if (this.registry.listener_full()) wake.open_at_ms = open_ms
-      }
       if (this.registry.listener_full()) return false
       assert(wake.open_at_ms <= open_ms, 'open-capacity time is monotonic')
       return open_ms - wake.open_at_ms > wake_wait_ms
@@ -459,7 +453,6 @@ export class AgentsAsleep {
         phase: 'scheduled',
         at_ms: elapsed,
         open_at_ms: this.open_elapsed_ms(elapsed),
-        claimed: true,
       }
       return false
     }

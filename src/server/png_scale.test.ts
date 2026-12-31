@@ -188,3 +188,23 @@ test('what is written is read back exactly, through every filter a row may take'
     expect([...png_decode(png_encode(pixels))!.rgba]).toEqual(rgba)
   }
 })
+
+test('a greyscale copy drops its profile while an indexed copy keeps its RGB profile', () => {
+  const icc = Buffer.concat([Buffer.from('P3\0\0'), deflateSync('icc')])
+  const profile: [string, Buffer] = ['iCCP', icc]
+  const grey = png_write({
+    width: 300, height: 200, depth: 8, colour: 0,
+    samples: (x) => [x % 256], chunks: [profile],
+  })
+  const grey_copy = png_scale(grey, 64)!
+  expect(grey_copy[25]).toBe(2)
+  expect(Buffer.from(grey_copy).includes(Buffer.from('iCCPP3'))).toBe(false)
+  const indexed = png_write({
+    width: 300, height: 200, depth: 8, colour: 3,
+    samples: (x) => [x % 2],
+    chunks: [['PLTE', Buffer.from([255, 0, 0, 0, 255, 0])], profile],
+  })
+  const indexed_copy = png_scale(indexed, 64)!
+  expect(indexed_copy[25]).toBe(2)
+  expect(Buffer.from(indexed_copy).includes(Buffer.from('iCCPP3'))).toBe(true)
+})

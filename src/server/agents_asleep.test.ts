@@ -1913,3 +1913,68 @@ test('open and record sweeps remove old binding working copies and keep fresh on
     registry.close()
   }
 })
+
+test('a claimed wake keeps its open capacity window across a full interval', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const members: { session: string; id: string }[] = []
+    let target = ''
+    for (let b = 0; b < 8; b++) {
+      const created = registry.create(`Churn ${b}`)
+      if (created.kind !== 'created') throw Error('expected a board')
+      if (b === 0) target = created.session.id
+      for (let a = 0; a < 8; a++) {
+        const joined = registry.change_members(key, created.session.id, `Live ${a}`)
+        if (typeof joined === 'string' || !joined.member) throw Error('expected a member')
+        members.push({ session: created.session.id, id: joined.member.id })
+      }
+    }
+    const subs = members.slice(0, 63).map(
+      (member) => registry.subscribe(member.session, () => {}, member.id)!,
+    )
+    expect(subs).toHaveLength(63)
+    const joined = registry.change_members(key, target, 'Sleeper')
+    if (typeof joined === 'string' || !joined.member) throw Error('expected a Sleeper')
+    const sleeper = joined.member.id
+    const binding = binding_for(target)
+    const file = sleep_file(binding)
+    sleep_write(binding, record(target, sleeper, 1))
+    const asleep = new AgentsAsleep(
+      directory,
+      registry,
+      key,
+      (_, __, woken) => {
+        if (fs.existsSync(woken)) sleep_claim(woken)
+      },
+      time,
+    )
+    asleep.open()
+    const body = JSON.stringify({
+      kind: 'sketch_notify',
+      text: '@Sleeper continue',
+      request_id: Bun.randomUUIDv7('hex', time.now_ms()),
+      include_sketch: false,
+    })
+    const request = new Request(`http://mac.local/api/whiteboard/event/v2?session=${target}`, {
+      method: 'POST',
+      body,
+      headers: { 'content-type': 'application/json', 'content-length': `${body.length}` },
+    })
+    expect((await whiteboard_route(request, registry, target, key, false)).status).toBe(200)
+    expect(fs.existsSync(file)).toBe(false)
+
+    time.advance(wake_wait_ms / 2)
+    const last = members[63]!
+    subs.push(registry.subscribe(last.session, () => {}, last.id)!)
+    time.advance(1)
+    asleep.retire()
+
+    subs[0]!()
+    time.advance(wake_wait_ms / 2 + 1)
+    asleep.retire()
+    expect(registry.members(target).some((member) => member.id === sleeper)).toBe(false)
+  } finally {
+    registry.close()
+  }
+})

@@ -48,12 +48,16 @@ export function png_scale(png: Uint8Array, width: number, scale?: Scale): Uint8A
   const { header, colour_chunks } = parts
   const height = Math.max(1, Math.round((header.height * width) / header.width))
   const rgb = header.colour === 2 || header.colour === 6
+  const grey = header.colour === 0 || header.colour === 4
+  const carried = grey
+    ? colour_chunks.filter((found) => chunk_name(found) !== 'iCCP')
+    : colour_chunks
 
   if (scale && rgb && header.depth === 8 && !header.interlaced && !parts.transparency) {
     const channels = header.colour === 2 ? 3 : 4
     const copy = scale(header.width, header.height, channels, width, parts.pixels)
     if (copy) {
-      const wrapped = png_wrap(width, height, copy.channels, copy.data, colour_chunks)
+      const wrapped = png_wrap(width, height, copy.channels, copy.data, carried)
       if (wrapped.byteLength <= picture_bytes_max) return wrapped
     }
   }
@@ -62,7 +66,7 @@ export function png_scale(png: Uint8Array, width: number, scale?: Scale): Uint8A
 
   if (pixels === null) return null
 
-  const copy = png_encode(pixels_average(pixels, width, height), colour_chunks)
+  const copy = png_encode(pixels_average(pixels, width, height), carried)
   assert(copy.byteLength > png_signature.length, 'a copy is a whole PNG')
   return copy.byteLength <= picture_bytes_max ? copy : null
 }
@@ -74,6 +78,9 @@ export function png_decode(png: Uint8Array): Pixels | null {
   assert(pixels === null || pixels.width === parts!.header.width, 'a picture is as wide as it says')
   return pixels
 }
+
+const chunk_name = (chunk: Uint8Array): string =>
+  String.fromCharCode(...chunk.subarray(4, 8))
 
 function png_header(data: Uint8Array): Header | null {
   assert(data.byteLength === 13, 'a header is thirteen bytes')

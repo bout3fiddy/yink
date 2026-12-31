@@ -69,7 +69,9 @@ async function view_route(
 
   if (url.searchParams.get('wait') === '1' && rev === String(current_rev)) {
     await wait_for_change(request, board.takes, chat_wait_ms)
-    if (admission_revoked(request)) return guest_ended()
+    if (admission_revoked(request)) {
+      return guest_id !== null ? guest_ended() : body_revoked(request)!
+    }
     view = board.takes.view(id, guest_id)
   }
 
@@ -90,7 +92,9 @@ async function now_route(
 
   if (url.searchParams.get('wait') === '1' && rev === String(now.rev)) {
     await wait_for_change(request, board.takes, chat_wait_ms)
-    if (admission_revoked(request)) return guest_ended()
+    if (admission_revoked(request)) {
+      return guest_id !== null ? guest_ended() : body_revoked(request)!
+    }
     now = board.takes.now(guest_id)
   }
 

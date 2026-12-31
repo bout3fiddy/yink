@@ -374,3 +374,34 @@ test('take reads show each guest only their own takes and the owner all', async 
     registry.destroy()
   }
 })
+
+test('a held take read of a removed device says access_ended', async () => {
+  const { grant_end, grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const { take_page_route } = await import('./http_takes')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const lookup = registry.board('default')
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    const held_take = '0190f3a2-7c1e-7b0a-9d3e-000000000001'
+    expect(board.takes.piece({
+      take: held_take, page: 'page:page', phrase: 1, piece: 0,
+      start_ms: 0, end_ms: 1000, ids: [], closed: false, audio: '',
+    })).toBe('kept')
+    const device = grant_open({ kind: 'device', id: 'a'.repeat(16), time })
+    const rev = board.takes.view(held_take)!.rev
+    const query = `take=${held_take}&rev=${rev}&wait=1`
+    const url = new URL(`http://mac.local/api/whiteboard/take/view?session=default&${query}`)
+    const request = new Request(url)
+    body_admit(request, device)
+    const read = take_page_route('take/view', board, url, request)
+    grant_end(device)
+    const answer = await read
+    expect(answer.status).toBe(403)
+    expect((await answer.json()) as { code?: string }).toMatchObject({ code: 'access_ended' })
+  } finally {
+    registry.destroy()
+  }
+})
