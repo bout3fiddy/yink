@@ -9,11 +9,13 @@ import {
   window_rows,
 } from '../shared/block_window'
 import {
+  block_key,
   block_label_length_max,
   block_language,
   block_languages,
   block_lines_max,
   block_place,
+  block_read,
   block_shape,
   block_text,
   block_title,
@@ -124,7 +126,13 @@ export function show_source(options: Options, cwd: string): Source | string {
 
   if (credential_bytes(read.bytes)) return 'Not shown: it is a binding file.'
 
-  return source_decoded(read.bytes, range, { language, label: show_label(file, cwd) }, rows)
+  const label = show_label(file, cwd)
+
+  if (block_read({ [block_key]: { language, label, first: 1, rows: null } }) === null) {
+    return 'Not shown: its name has characters that cannot be shown.'
+  }
+
+  return source_decoded(read.bytes, range, { language, label }, rows)
 }
 
 function source_decoded(

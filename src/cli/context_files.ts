@@ -212,7 +212,9 @@ export function temps_swept(
     if (!anchored()) return
     try {
       fs.unlinkSync(file)
-    } catch {}
+    } catch (error) {
+      console.error(`The removal of a temporary file failed: ${file}: ${String(error)}`)
+    }
   }
 }
 

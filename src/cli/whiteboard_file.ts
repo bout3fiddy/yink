@@ -278,6 +278,8 @@ export function binding_working_copies_sweep(directory: string): void {
 
     try {
       fs.rmSync(file, { force: true })
-    } catch {}
+    } catch (error) {
+      console.error(`The removal of a binding working copy failed: ${file}: ${String(error)}`)
+    }
   }
 }

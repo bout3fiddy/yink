@@ -234,3 +234,13 @@ test('a shown block whose reply is lost says the save is unconfirmed', async () 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a shown file whose name has control characters is refused', () => {
+  for (const name of ['bad\nname.txt', 'bad\tname.txt', 'bad\u2028name.txt']) {
+    const file = written(name, 'hello\n')
+    const shown = source(file)
+    expect(typeof shown).toBe('string')
+    expect(String(shown)).toContain('Not shown')
+  }
+  expect(source(written('plain.txt', 'hello\n'))).toMatchObject({ block: { label: 'plain.txt' } })
+})

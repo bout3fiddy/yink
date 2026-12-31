@@ -1978,3 +1978,36 @@ test('a claimed wake keeps its open capacity window across a full interval', asy
     registry.close()
   }
 })
+
+test('a start sweep that cannot remove an old binding working copy logs it', () => {
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000)
+  const partial = path.join(directory, `.${crypto.randomUUID()}.partial`)
+  const temp = path.join(
+    directory,
+    `${'a'.repeat(16)}-${crypto.randomUUID()}.sleep.${'f'.repeat(16)}.tmp`,
+  )
+  for (const file of [partial, temp]) {
+    fs.writeFileSync(file, '{}', { mode: 0o600 })
+    fs.utimesSync(file, old, old)
+  }
+  const errors: string[] = []
+  const original = console.error
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(' '))
+  }
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    fs.chmodSync(directory, 0o500)
+    const asleep = new AgentsAsleep(directory, registry, key, () => {}, time)
+    expect(() => asleep.open()).not.toThrow()
+    expect(fs.existsSync(partial)).toBe(true)
+    expect(fs.existsSync(temp)).toBe(true)
+    expect(errors.some((line) => line.includes(path.basename(partial)))).toBe(true)
+    expect(errors.some((line) => line.includes(path.basename(temp)))).toBe(true)
+  } finally {
+    console.error = original
+    fs.chmodSync(directory, 0o700)
+    registry.close()
+  }
+})
