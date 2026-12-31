@@ -516,7 +516,7 @@ test('a helper whose exited child leaves its output pipe held still settles', as
     [
       '#!/bin/sh',
       'if [ "$1" = models ]; then',
-      `  (sleep 21; printf late; echo wrote >> '${late}') &`,
+      `  (sleep 21; printf late && echo wrote >> '${late}') &`,
       '  exit 0',
       'fi',
       'exit 1',
