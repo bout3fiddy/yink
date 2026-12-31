@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { builtinModules } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -437,20 +438,46 @@ function plain_dir_stat(folder: string, name: string): boolean {
 const command_bytes_max = 32 * 1024 * 1024
 const command_files_max = 1024
 const command_code = /\.(?:js|mjs|cjs)$/iu
-const command_ref =
-  /["'`](\.\.?\/[^"'`\r\n]*?\.(?:mjs|js|cjs|node))(?:[?#][^"'`\r\n]*)?["'`]/gi
-const command_load =
-  /(?:require|import)\s*\(\s*["'`](\.\.?\/[^"'`\r\n]*)["'`]/gi
+const command_ref = new RegExp(
+  `["'\`]((?:\\.\\.?\\/|\\/|file:)[^"'\`\\r\\n]*?\\.(?:mjs|js|cjs|node))` +
+    `(?:[?#][^"'\`\\r\\n]*)?["'\`]`,
+  'gi',
+)
+const command_load = /(?:require|import)\s*\(\s*["'`]([^"'`\r\n]*)["'`]/gi
+const command_import =
+  /(?:^|[;\n}])\s*import\s*["'`]([^"'`\r\n]+)["'`]/gim
+const command_from =
+  /(?:^|[;\n}])\s*(?:import|export)\b[^"'`;\n]*?\bfrom\s*["'`]([^"'`\r\n]+)["'`]/gim
+
+function command_specifier_whole(lib: string, folder: string, ref: string): boolean {
+  if (ref.startsWith('node:') || ref.startsWith('bun:')) return true
+  const bare = ref.split(/[?#]/u, 1)[0]!
+  if (builtinModules.includes(bare)) return true
+  let target: string
+  if (bare.startsWith('file:')) {
+    try {
+      target = fileURLToPath(bare)
+    } catch {
+      return false
+    }
+  } else if (bare.startsWith('/')) {
+    target = path.resolve(bare)
+  } else if (bare.startsWith('./') || bare.startsWith('../')) {
+    target = path.resolve(folder, bare)
+  } else {
+    return false
+  }
+  return target.startsWith(lib + path.sep) && plain_file_stat(target)
+}
 
 function command_module_whole(lib: string, file: string): boolean {
   const text = file_text_read(file, command_bytes_max)
   if (text === null) return false
   const folder = path.dirname(file)
-  for (const pattern of [command_ref, command_load]) {
+  for (const pattern of [command_ref, command_load, command_import, command_from]) {
     for (const match of text.matchAll(pattern)) {
-      const ref = match[1]!.split(/[?#]/u, 1)[0]!
-      const target = path.resolve(folder, ref)
-      if (!target.startsWith(lib + path.sep) || !plain_file_stat(target)) return false
+      const ref = (match[1] ?? match[2] ?? '').split(/[?#]/u, 1)[0]!
+      if (!command_specifier_whole(lib, folder, ref)) return false
     }
   }
   return true

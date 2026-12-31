@@ -640,19 +640,42 @@ const command_check = String.raw`
     command_modules=$((command_modules + 1))
     [ "$command_modules" -le 1024 ] || fail "Missing part of its command."
     command_grep=0
-    command_found=$(grep -aoiE '\.\.?/[A-Za-z0-9._~@+/-]+\.(mjs|js|cjs|node)' \
-      "$command_source" 2>/dev/null) || command_grep=$?
+    command_found=$(
+      grep -aoiE "[\"'\`]((\.\.?/|/|file:)[^\"'\`]*\.(mjs|js|cjs|node))([?#][^\"'\`]*)?[\"'\`]" \
+        "$command_source" 2>/dev/null
+    ) || command_grep=$?
     [ "$command_grep" -le 1 ] || fail "Missing part of its command."
+    command_found=$(printf '%s\n' "$command_found" |
+      sed -E -e "s/^[\"'\`]//" -e "s/[\"'\`]$//" -e "s/[?#].*//")
     command_grep=0
-    command_loads=$(grep -aoiE "(require|import)[[:space:]]*\([[:space:]]*[\"']\.\.?/[^\"']*" \
-      "$command_source" 2>/dev/null) || command_grep=$?
+    command_loads=$(
+      grep -aoiE "(require|import)[[:space:]]*\([[:space:]]*[\"'\`](\.\.?/|/|file:)[^\"'\`]*" \
+        "$command_source" 2>/dev/null
+    ) || command_grep=$?
     [ "$command_grep" -le 1 ] || fail "Missing part of its command."
     if [ -n "$command_loads" ]; then
       command_found="$command_found
-$(printf '%s\n' "$command_loads" | sed -E -e "s/^[^\"']*[\"']//" -e "s/[?#].*//")"
+$(printf '%s\n' "$command_loads" | sed -E -e "s/^[^\"'\`]*[\"'\`]//" -e "s/[?#].*//")"
     fi
-    for command_ref in $command_found; do
-      command_target="$(dirname "$command_source")/$command_ref"
+    command_grep=0
+    command_static=$(
+      grep -aoiE "(^|[;}])([[:space:]]*)(import|export)[^\"'\`;]*[\"'\`](\
+\.\.?/|/|file:)[^\"'\`]*[\"'\`]" \
+        "$command_source" 2>/dev/null
+    ) || command_grep=$?
+    [ "$command_grep" -le 1 ] || fail "Missing part of its command."
+    if [ -n "$command_static" ]; then
+      command_found="$command_found
+$(printf '%s\n' "$command_static" | sed -E "s/^[^\"'\`]*[\"'\`]//;s/[\"'\`]$//;s/[?#].*//")"
+    fi
+    while IFS= read -r command_ref; do
+      [ -n "$command_ref" ] || continue
+      case $command_ref in
+        file:///*) command_target=$(printf '%s' "$command_ref" | sed 's#^file://##') ;;
+        file:*) fail "Missing part of its command." ;;
+        /*) command_target=$command_ref ;;
+        *) command_target="$(dirname "$command_source")/$command_ref" ;;
+      esac
       command_dir=$(dirname "$command_target")
       command_base=$(basename "$command_target")
       command_real=$(cd "$command_dir" 2>/dev/null && pwd -P) ||
@@ -664,7 +687,9 @@ $(printf '%s\n' "$command_loads" | sed -E -e "s/^[^\"']*[\"']//" -e "s/[?#].*//"
       [ -f "$command_real/$command_base" ] && [ ! -L "$command_real/$command_base" ] &&
         [ -s "$command_real/$command_base" ] ||
         fail "Missing part of its command."
-    done
+    done <<COMMAND_REFS
+$command_found
+COMMAND_REFS
   done <"$tmp/command-modules"`
 
 const tools_refs_check = 'tools_refs='

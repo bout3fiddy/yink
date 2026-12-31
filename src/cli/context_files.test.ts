@@ -945,3 +945,51 @@ test('the installer refuses a package whose compressed page is cut short', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the installer refuses a backtick import of a script outside lib', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-tick-command-')))
+  const outside = path.join(root, 'outside.mjs')
+  fs.writeFileSync(outside, 'export {}\n')
+  const check = (name: string, command: string, files: Record<string, string>) => {
+    const pkg = path.join(root, name)
+    const tmp = path.join(root, `${name}-tmp`)
+    fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
+    fs.mkdirSync(tmp, { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"yink","version":"9.9.9"}\n')
+    fs.writeFileSync(path.join(pkg, 'lib', 'yink.mjs'), command)
+    fs.writeFileSync(path.join(pkg, 'dist', 'index.html'), 'page\n')
+    fs.writeFileSync(path.join(pkg, 'dist', 'demo.html'), 'demo\n')
+    for (const [rel, text] of Object.entries(files)) {
+      fs.writeFileSync(path.join(pkg, rel), text)
+    }
+    const commands = [
+      'tty=no',
+      `tmp=${JSON.stringify(tmp)}`,
+      `pkg=${JSON.stringify(pkg)}`,
+      'data=',
+      'package_check "$pkg"',
+    ].join('\n')
+    return Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+      timeout: 10_000,
+    }).exitCode
+  }
+  try {
+    expect(check('inside', 'import(`./worker.mjs`)\n', { 'lib/worker.mjs': 'export {}\n' }))
+      .toBe(0)
+    expect(check('absolute', 'import(`' + outside + '`)\n', {})).toBe(1)
+    expect(check('required', 'require(`' + outside + '`)\n', {})).toBe(1)
+    expect(check('file-url', 'import(`' + pathToFileURL(outside).href + '`)\n', {})).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
