@@ -1092,3 +1092,43 @@ test('a first start that fails a directory sync can open again', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a fenced restart finishes an interrupted board deletion', () => {
+  const { env, registry } = fixture()
+  const id = create(registry, 'Plans')
+  const lookup = registry.board(id)
+  if (lookup.kind !== 'board') throw Error(lookup.kind)
+  lookup.board.events.queue('sketch_notify', 'a'.repeat(16), 1, crypto.randomUUID())
+  registry.workflows()
+  const write = env.disk.write_atomic.bind(env.disk)
+  let fail = true
+  env.disk.write_atomic = (name, bytes, approval) => {
+    if (fail && name === 'stream.state') {
+      fail = false
+      throw new SimulatedCrash()
+    }
+    return write(name, bytes, approval)
+  }
+  expect(() => registry.remove(id)).toThrow()
+  env.disk.write_atomic = write
+  registry.destroy()
+  env.disk.write_atomic(
+    'native.generation',
+    Buffer.from('n1-0123456789abcdef0123456789abcdef'),
+  )
+  let outcome = 'opened'
+  let reopened: BoardRegistry | null = null
+  try {
+    reopened = BoardRegistry.open(env)
+  } catch {
+    outcome = 'threw'
+  }
+  expect(outcome).toBe('opened')
+  if (reopened === null) return
+  try {
+    expect(reopened.find(id)).toBeNull()
+    expect(env.disk_exists(id)).toBe(false)
+  } finally {
+    reopened.destroy()
+  }
+})

@@ -704,9 +704,9 @@ export class BoardRegistry {
     }
 
     const opening = generation !== null && !state.generation ? 'activating' : 'reopening'
-    registry.prepare_rooms(bytes === null ? 'initializing' : opening)
-
     registry.cleanup()
+
+    registry.prepare_rooms(bytes === null ? 'initializing' : opening)
 
     registry.environment.disk_unlisted_remove?.(registry.ids())
 
@@ -734,10 +734,6 @@ export class BoardRegistry {
     const env = this.environment
     assert(this.boards.size === 0, 'preflight precedes all room mutations')
     assert(!activating || this.generation !== null, 'only an explicit marker can pin a fence')
-
-    if (activating && this.pending !== null) {
-      throw new StorageError('Finish pending cleanup before activation.')
-    }
 
     if (phase === 'initializing') {
       if (!env.root_unused()) throw new StorageError('Missing registry in nonempty native root.')
