@@ -141,9 +141,7 @@ export class BoardPictures {
 
         if (at > 0) {
           const left_ms = picture_unused_ms_max - Math.max(0, now_ms - at)
-          const given_ms = left_ms > 0
-            ? left_ms
-            : Math.max(0, picture_unused_ms_max - now_elapsed_ms)
+          const given_ms = Math.max(0, left_ms)
           const deadline = now_elapsed_ms + given_ms
           ages.set(hash, { modified_ms: at, started: deadline - picture_unused_ms_max })
           deadlines.set(hash, deadline)

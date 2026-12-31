@@ -133,3 +133,30 @@ test('an unconfirmed picture write cannot let later puts overfill the board', as
   expect(second.put(shade(pictures_count_max))).toBe('full')
   expect(() => BoardPictures.open(flaky)).not.toThrow()
 })
+
+test('an expired picture is collected after a cold board reopen', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { BoardPictures } = await import('./board_pictures')
+  const { picture_ages_forget, session_storage } = await import('./storage')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-cold-'))
+  const session = '14e353d61400000b'
+  const time = new VirtualTime()
+  const disk = session_storage(root).disk_board(session)
+
+  try {
+    const pictures = BoardPictures.open(disk, time)
+    const first = pictures.put(picture(1), time.now_ms())
+    if (typeof first === 'string') throw new Error(first)
+    expect(pictures.unexpired().has(first.hash)).toBe(true)
+    time.wall_step(25 * hour_ms)
+    picture_ages_forget(disk.board_directory!())
+    const cold = BoardPictures.open(disk, time)
+    expect(cold.unexpired().has(first.hash)).toBe(false)
+    expect(cold.keep(new Set())).toBe(1)
+    expect(cold.info(first.hash)).toBeNull()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
