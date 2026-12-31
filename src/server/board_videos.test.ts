@@ -136,3 +136,39 @@ test('guest shapes do not name videos, PDFs or pictures for retention', async ()
   expect(pictures_named([owner_picture]).has(picture_hash)).toBe(true)
   expect(pictures_named([guest_picture]).has(picture_hash)).toBe(false)
 })
+
+test('a restarted board counts leftover partial videos in its room', async () => {
+  const { video_bytes_max, videos_bytes_max } = await import('../shared/chat_video')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'video-leftovers-'))
+  const session = '14e353d61400000b'
+  const time = new VirtualTime()
+  const videos_dir = path.join(root, 'sessions', session, 'videos')
+  fs.mkdirSync(videos_dir, { recursive: true })
+  const write_part = (name: string, bytes: number) => {
+    const fd = fs.openSync(path.join(videos_dir, name), 'w')
+    try {
+      fs.ftruncateSync(fd, bytes)
+    } finally {
+      fs.closeSync(fd)
+    }
+  }
+  let room: 'busy' | 'full' | (() => void) | undefined
+  try {
+    write_part('a'.repeat(32) + '.part', video_bytes_max)
+    write_part('b'.repeat(32) + '.part', video_bytes_max)
+    write_part('c'.repeat(32) + '.part', video_bytes_max)
+    write_part('d'.repeat(32) + '.part', video_bytes_max - 1024)
+    const disk = session_storage(root).disk_board(session)
+    const videos = new BoardVideos(disk, time, () => new Set())
+    expect(video_admit(session, videos, 1025)).toBe('full')
+    room = video_admit(session, videos, 1024)
+    expect(typeof room).toBe('function')
+    if (typeof room === 'function') {
+      const held = disk.video_files().reduce((total, file) => total + file.bytes, 0)
+      expect(held + 1024).toBeLessThanOrEqual(videos_bytes_max)
+    }
+  } finally {
+    if (typeof room === 'function') room()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

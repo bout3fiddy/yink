@@ -85,6 +85,61 @@ export type VideoUpload = {
   discard(): Promise<void>
 }
 
+type UploadBytes = { bytes: number }
+
+const upload_bytes_by_directory = new Map<string, UploadBytes>()
+const upload_bytes_by_object = new WeakMap<object, UploadBytes>()
+
+function upload_bytes_bucket(key: string | object): UploadBytes {
+  assert(key !== null, 'an upload tracker has a key')
+  if (typeof key === 'string') {
+    let bucket = upload_bytes_by_directory.get(key)
+    if (bucket === undefined) {
+      bucket = { bytes: 0 }
+      upload_bytes_by_directory.set(key, bucket)
+    }
+    return bucket
+  }
+  let bucket = upload_bytes_by_object.get(key)
+  if (bucket === undefined) {
+    bucket = { bytes: 0 }
+    upload_bytes_by_object.set(key, bucket)
+  }
+  return bucket
+}
+
+export function video_upload_bytes_active(key: string | object): number {
+  const bucket = typeof key === 'string'
+    ? upload_bytes_by_directory.get(key)
+    : upload_bytes_by_object.get(key)
+  assert(bucket === undefined || bucket.bytes >= 0, 'active upload bytes are never negative')
+  return bucket?.bytes ?? 0
+}
+
+export function video_upload_tracker(key: string | object) {
+  assert(typeof key === 'string' ? key.length > 0 : key !== null, 'an upload tracker has a key')
+  const bucket = upload_bytes_bucket(key)
+  let written = 0
+  let closed = false
+  return {
+    wrote(bytes: number) {
+      assert(Number.isSafeInteger(bytes) && bytes >= 0, 'uploaded bytes are whole')
+      assert(!closed, 'a closed upload writes nothing')
+      written += bytes
+      bucket.bytes += bytes
+      assert(bucket.bytes >= written, 'uploaded bytes include this upload')
+    },
+    close() {
+      assert(!closed || written === 0, 'an upload closes once')
+      if (closed) return
+      closed = true
+      bucket.bytes -= written
+      assert(bucket.bytes >= 0, 'closed upload bytes leave once')
+      written = 0
+    },
+  }
+}
+
 export const board_file_names = [
   'board.snapshot',
   'drawing.image',

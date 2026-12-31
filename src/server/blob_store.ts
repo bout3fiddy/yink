@@ -10,7 +10,7 @@ import {
   blob_files, directory_sync, file_head, file_sha256_sync, file_stage_bytes_async,
   file_stage_bytes_sync, file_stage_copy_sync, file_upload_open_async, pictures_directory,
   picture_ages_forget, StorageError, video_name_valid, video_part_pattern, videos_directory,
-  type Disk, type StagedUpload, type VideoFile, type VideoUpload,
+  video_upload_tracker, type Disk, type StagedUpload, type VideoFile, type VideoUpload,
 } from './storage'
 
 export const blob_directory = 'blobs'
@@ -895,6 +895,41 @@ function video_keep_settle(
   else if (outcome === 'restore') video_restore_prior(ctx, hash, keep)
 }
 
+async function video_publish_kept(
+  ctx: UploadContext, part: string, hash: string, size_bytes: number,
+  stamp: () => number, signal: AbortSignal | undefined,
+): Promise<void> {
+  assert(video_hash_pattern.test(hash), 'a published video is named by its hash')
+  assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'a published video is bounded')
+  const { target, created } = await blob_publish_file_async(ctx.blobs_dir, hash, part)
+  assert(video_part_pattern.test(path.basename(part)), 'a published video keeps its partial')
+  const keep = video_keep_begin(ctx, hash)
+  let committed = false
+  try {
+    if (signal?.aborted) return
+    video_row_commit(ctx, hash, size_bytes, Math.round(stamp()))
+    committed = true
+  } finally {
+    blob_release(target)
+    if (!committed) {
+      ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+      video_keep_settle(ctx, hash, keep, false)
+    }
+  }
+  try {
+    if (!signal?.aborted)
+      await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
+    if (signal?.aborted) {
+      video_keep_settle(ctx, hash, keep, false)
+      return
+    }
+    video_keep_settle(ctx, hash, keep, true)
+  } catch (error) {
+    video_keep_settle(ctx, hash, keep, false)
+    throw error
+  }
+}
+
 function video_upload_create(
   ctx: UploadContext, name: string, handle: StagedUpload,
 ): VideoUpload {
@@ -904,6 +939,7 @@ function video_upload_create(
   let open = true
   let size_bytes = 0
   let published_hash: string | undefined
+  const active = video_upload_tracker(path.dirname(ctx.vid_dir))
   const close = async () => {
     if (!open) return
     open = false
@@ -915,9 +951,11 @@ function video_upload_create(
       size_bytes += chunk.byteLength
       assert(size_bytes <= video_bytes_max, 'the caller stops a video past its bound')
       await handle.write(chunk)
+      active.wrote(chunk.byteLength)
     },
     async keep(hash, now_ms, signal, clock) {
       assert(open && video_hash_pattern.test(hash), 'a whole video is kept under its hash')
+      active.close()
       assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'a kept video has bounded bytes')
       const stamp = () => clock?.() ?? now_ms
       await handle.sync()
@@ -926,35 +964,11 @@ function video_upload_create(
       if (signal?.aborted) return
       ctx.use(true, () => undefined)
       published_hash = hash
-      const { target, created } = await blob_publish_file_async(ctx.blobs_dir, hash, part)
-      const keep = video_keep_begin(ctx, hash)
-      let committed = false
-      try {
-        if (signal?.aborted) return
-        video_row_commit(ctx, hash, size_bytes, Math.round(stamp()))
-        committed = true
-      } finally {
-        blob_release(target)
-        if (!committed) {
-          ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
-          video_keep_settle(ctx, hash, keep, false)
-        }
-      }
-      try {
-        if (!signal?.aborted)
-          await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
-        if (signal?.aborted) {
-          video_keep_settle(ctx, hash, keep, false)
-          return
-        }
-        video_keep_settle(ctx, hash, keep, true)
-      } catch (error) {
-        video_keep_settle(ctx, hash, keep, false)
-        throw error
-      }
+      await video_publish_kept(ctx, part, hash, size_bytes, stamp, signal)
       assert(!open, 'a kept video is closed')
     },
     async discard() {
+      active.close()
       await close()
       await blob_files.rm_async(part)
       if (published_hash !== undefined) {

@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
 import { assert, AssertionError } from '../shared/assert'
 import { canvas_video_hash } from '../shared/canvas_video'
@@ -12,7 +13,8 @@ import {
 } from '../shared/chat_video'
 import type { Time } from '../shared/time'
 import {
-  StorageError, video_part_pattern, type Disk, type VideoFile, type VideoUpload,
+  StorageError, video_part_pattern, video_upload_bytes_active,
+  type Disk, type VideoFile, type VideoUpload,
 } from './storage'
 
 function retention(age_ms: number) {
@@ -27,6 +29,7 @@ const ages_by_disk = new WeakMap<Disk, Map<string, Age>>()
 
 export class BoardVideos {
   private readonly ages: Map<string, Age>
+  private readonly upload_key: string | object
   private readonly keeps = new Map<string, { prior: boolean; active: number; done: number }>()
 
   constructor(
@@ -46,6 +49,7 @@ export class BoardVideos {
     }
 
     this.ages = ages
+    this.upload_key = directory === undefined ? disk : path.resolve(directory)
   }
 
   private steady_now(): number {
@@ -118,6 +122,16 @@ export class BoardVideos {
     const bytes = kept.reduce((total, file) => total + file.bytes, 0)
     assert(Number.isSafeInteger(bytes) && bytes >= 0, 'kept videos are counted in whole bytes')
     assert(kept.length <= bytes, 'a kept video has bytes')
+    return bytes
+  }
+
+  partial_bytes(): number {
+    const partials = this.disk.video_files().filter((file) => video_part_pattern.test(file.name))
+    const total = partials.reduce((sum, file) => sum + file.bytes, 0)
+    const active = Math.min(total, video_upload_bytes_active(this.upload_key))
+    const bytes = total - active
+    assert(Number.isSafeInteger(bytes) && bytes >= 0, 'leftover partial videos are whole bytes')
+    assert(active <= total, 'active uploads are covered by partial files')
     return bytes
   }
 
@@ -235,7 +249,8 @@ export function video_admit(
   if (arriving_count === video_uploads_max) return 'busy'
 
   const promised = arriving.get(session) ?? 0
-  const room = () => videos.bytes_kept() + promised + bytes <= videos_bytes_max
+  const room = () =>
+    videos.bytes_kept() + promised + videos.partial_bytes() + bytes <= videos_bytes_max
 
   if (!room() && (videos.sweep() === 0 || !room())) return 'full'
 
