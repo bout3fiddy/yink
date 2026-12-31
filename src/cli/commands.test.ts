@@ -205,3 +205,38 @@ test('fetch sweeps dead drawing partial while keeping a live one', async () => {
     await board.close()
   }
 })
+
+test('a fetched drawing is kept when the folder sync fails', async () => {
+  const base = temp_dir('fetch-sync-')
+  const data = path.join(base, 'data')
+  const session = '0123456789abcdef'
+  const board = await mock_board(session)
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(
+      path.join(data, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: board.port }),
+    )
+    process.env.BOARD_DATA_DIR = data
+
+    const out = path.join(base, 'drawing.png')
+    const real = fs.fsyncSync
+    let failed = false
+    fs.fsyncSync = ((fd: number) => {
+      if (!failed && fs.fstatSync(fd).isDirectory()) {
+        failed = true
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+      return real(fd)
+    }) as typeof real
+    try {
+      const saved = await fetch_drawing({ session, out, no_open: true } as Options)
+      expect(saved).toMatchObject({ kind: 'success', code: 'image_saved' })
+      expect(fs.readFileSync(out, 'utf8')).toBe('picture')
+    } finally {
+      fs.fsyncSync = real
+    }
+  } finally {
+    await board.close()
+  }
+})

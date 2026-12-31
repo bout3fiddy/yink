@@ -261,3 +261,32 @@ test('abandoned spool drafts disappear at open and while a listener runs', () =>
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a delivered spool line is kept when the folder sync fails', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-sync-'))
+  const close = spool_open(directory)!
+  close()
+  const real = fs.fsyncSync
+  let failed = false
+  fs.fsyncSync = ((fd: number) => {
+    if (!failed && fs.fstatSync(fd).isDirectory()) {
+      failed = true
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return real(fd)
+  }) as typeof real
+  try {
+    const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 10, text: 'hello' })
+    let threw: unknown = null
+    try {
+      spool_put(directory, line)
+    } catch (error) {
+      threw = error
+    }
+    expect(threw).toBeNull()
+    expect(spool_take(directory)?.line).toBe(line)
+  } finally {
+    fs.fsyncSync = real
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

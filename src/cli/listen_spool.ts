@@ -88,7 +88,9 @@ function file_create(directory: string, file: string, text: string, at_ms: numbe
       fs.rmSync(draft, { force: true })
     }
     if (!linked) return false
-    folder_forced(path.dirname(file))
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
     return true
   }
   return false

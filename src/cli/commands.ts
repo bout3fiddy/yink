@@ -436,7 +436,9 @@ function image_write(file: string, bytes: Uint8Array): void {
   fs.writeFileSync(partial, bytes, { mode: 0o600, flag: 'wx' })
   file_forced(partial)
   fs.renameSync(partial, file)
-  folder_forced(path.dirname(file))
+  try {
+    folder_forced(path.dirname(file))
+  } catch {}
   assert(fs.lstatSync(file).size === bytes.byteLength, 'the saved image is complete')
 }
 
