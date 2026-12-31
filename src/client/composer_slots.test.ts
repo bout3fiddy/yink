@@ -831,3 +831,16 @@ test('a split moves refused send feedback to the shown chat without draft words'
     returned: null,
   })
 })
+
+test('a remote draft while sending keeps the saved draft request-only', () => {
+  const word = 'Yes\n\nmy note'
+  const request = send_prepare(word)
+  const slot = slot_get(session, undefined)
+  slot_keep(slot, { ...draft_empty, pending: request }, {}, false)
+  slot_set(slot, {
+    draft: { ...draft_empty, pending: request, text: word, yes_field: 'Yes' },
+    busy: true,
+  })
+  draft_remote_apply(session, null, word)
+  expect(stored()).toEqual({ ...draft_empty, pending: request })
+})

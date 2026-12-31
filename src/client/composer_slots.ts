@@ -428,10 +428,16 @@ export function draft_remote_apply(
 
   const slot = slot_get(session, chat ?? undefined)
   const phase = slot_phase(slot)
+
+  if (phase === 'posting' || phase === 'unreadable') {
+    slot_release(slot)
+    return
+  }
+
   const draft = slot.view.draft
   const changed = draft.text !== text
   const marked = typeof draft.yes_field === 'string'
-  if (phase !== 'unreadable' && (phase === 'editing' || (!changed && marked))) {
+  if (phase === 'editing' || (!changed && marked)) {
     if (changed) follow_hub.cancel_draft(session, chat)
     if (changed || marked) slot_keep(slot, { ...draft, text, yes_field: null }, {}, false)
   }
