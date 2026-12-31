@@ -130,3 +130,23 @@ test('brace unicode escapes of the machine key base64 with padding are refused',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('zero-width spaces inside the key base64 are refused as a secret', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-zwsp-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'd'.repeat(64)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const secret = Buffer.from(key).toString('base64')
+    const marked = [...secret].join('\u200b')
+    expect(leaked_text(marked)).toBe(true)
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

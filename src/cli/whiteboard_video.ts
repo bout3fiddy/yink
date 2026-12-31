@@ -10,7 +10,7 @@ import {
 } from '../shared/chat_video'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { Options } from './commands'
-import { temps_swept } from './context_files'
+import { folder_forced, temps_swept } from './context_files'
 import { failure, success } from './output'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
@@ -123,6 +123,7 @@ async function video_write(
       }
     }
     phase = written === bytes ? 'checking' : 'discarded'
+    if (phase === 'checking') await handle.sync()
   } catch (error) {
     phase = 'discarded'
     write_error = error
@@ -141,6 +142,7 @@ async function video_write(
   }
   await fs.promises.rm(partial, { force: true })
   if (write_error !== null) throw write_error
+  if (whole) folder_forced(path.dirname(file))
 
   return whole
 }

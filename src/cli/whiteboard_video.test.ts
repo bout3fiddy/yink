@@ -114,3 +114,55 @@ test('downloading a video sweeps orphaned partials and keeps live ones', async (
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)
+
+test('whiteboard-video syncs the partial before linking the final file', async () => {
+  const board = await fake_board()
+  board.set_full(true)
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-sync-')))
+  const prior = process.env.BOARD_DATA_DIR
+  const real_open = fs.promises.open
+  const real_link = fs.promises.link
+  let synced = false
+  let synced_at_link: boolean | null = null
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: board.port }),
+    )
+    const binding = path.join(dir, 'binding')
+    fs.writeFileSync(
+      binding,
+      JSON.stringify({ session, owner: 'owner', token: 'a'.repeat(64) }),
+      { mode: 0o600 },
+    )
+    const out = path.join(dir, 'film.mp4')
+    fs.promises.open = (async (...args: Parameters<typeof fs.promises.open>) => {
+      const handle = await real_open(...args)
+      if (typeof args[0] === 'string' && args[0].endsWith('.partial')) {
+        const real_sync = handle.sync.bind(handle)
+        const wrapped = handle as unknown as { sync: () => Promise<void> }
+        wrapped.sync = async () => {
+          synced = true
+          await real_sync()
+        }
+      }
+      return handle
+    }) as typeof fs.promises.open
+    fs.promises.link = (async (...args: Parameters<typeof fs.promises.link>) => {
+      if (args[1] === out) synced_at_link = synced
+      return real_link(...args)
+    }) as typeof fs.promises.link
+    process.env.BOARD_DATA_DIR = dir
+    const { whiteboard } = await import('./whiteboard_commands')
+    const outcome = await whiteboard('whiteboard-video', { binding, event, out } as never)
+    expect(outcome).toMatchObject({ kind: 'success', code: 'video_saved' })
+    expect(synced_at_link === true).toBe(true)
+  } finally {
+    fs.promises.open = real_open
+    fs.promises.link = real_link
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    board.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

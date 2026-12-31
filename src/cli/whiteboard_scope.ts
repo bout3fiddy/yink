@@ -67,12 +67,13 @@ function unescaped_once(text: string): string {
 
 function carries_secret(text: string, key: string): boolean {
   const normalized = text.normalize('NFKC')
-  const lowered = normalized.toLowerCase()
+  const cleaned = normalized.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+  const lowered = cleaned.toLowerCase()
   const compact = lowered.replace(/0x/gu, '').replace(/[^0-9a-f]/gu, '')
-  const unspaced = normalized.replace(/\s+/gu, '')
+  const unspaced = cleaned.replace(/\s+/gu, '')
 
   for (const form of base_forms(key)) {
-    if (normalized.includes(form) || unspaced.includes(form)) return true
+    if (cleaned.includes(form) || unspaced.includes(form)) return true
   }
 
   if (compact.includes(key)) return true

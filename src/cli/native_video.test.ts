@@ -78,3 +78,65 @@ test('a full board states its refusal for a video and a PDF', async () => {
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('an unanswered video keep reports that the save may exist', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-video-wait-')))
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  const file = path.join(base, 'clip.mp4')
+  const head = Buffer.alloc(24)
+  head.write('ftyp', 4, 'ascii')
+  head.write('isom', 8, 'ascii')
+  fs.writeFileSync(file, head)
+  let port = 0
+  const sockets = new Set<import('node:net').Socket>()
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    req.resume()
+    req.on('end', () => {
+      if (url.pathname === '/api/status') {
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify({
+          app: 'tldraw-sync', pid: process.pid, port, session, native_only: true, protocol: 4,
+        }))
+      }
+    })
+  })
+  server.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  const prior = process.env.BOARD_DATA_DIR
+  const saved_timeout = AbortSignal.timeout
+  const signal_api = AbortSignal as unknown as { timeout: (ms: number) => AbortSignal }
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'agent', token: 'a'.repeat(64) }), {
+      mode: 0o600,
+    })
+    process.env.BOARD_DATA_DIR = data
+    signal_api.timeout = (ms: number) => saved_timeout(Math.min(ms, 100))
+    const asked = whiteboard('whiteboard-picture', opts({ binding, file })) as Promise<{
+      code?: string
+    }>
+    const outcome = asked.then(
+      (value) => String(value.code ?? 'none'),
+      () => 'failed',
+    )
+    const said = await Promise.race([
+      outcome,
+      new Promise<string>((resolve) => setTimeout(() => resolve('unbounded'), 1500)),
+    ])
+    expect(said).toBe('save_unconfirmed')
+  } finally {
+    signal_api.timeout = saved_timeout
+    for (const socket of sockets) socket.destroy()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

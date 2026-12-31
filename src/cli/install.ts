@@ -47,9 +47,14 @@ function say_for(mode: OutputMode): (line: string) => void {
 }
 
 function program_which(program: string): string | null {
-  const local = path.join(process.env.HOME ?? os.homedir(), '.local', 'bin')
+  const given = process.env.HOME
+  const home = given !== undefined && path.isAbsolute(given) ? given : os.homedir()
+  const local = path.isAbsolute(home) ? path.join(home, '.local', 'bin') : null
   const search = process.env.PATH ?? ''
-  return which(program, search === '' ? local : `${search}${path.delimiter}${local}`)
+  const folders = local === null
+    ? search
+    : search === '' ? local : `${search}${path.delimiter}${local}`
+  return which(program, folders)
 }
 
 const programs_here = () => ({

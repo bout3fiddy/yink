@@ -599,3 +599,48 @@ test('a first install refuses a linked config folder without writing outside', a
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('install ignores a working folder local bin when HOME is empty', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'install-empty-home-')))
+  const work = path.join(root, 'work')
+  const config = path.join(root, 'config')
+  const data = path.join(root, 'data')
+  const bin = path.join(root, 'bin')
+  const fake_uv = path.join(work, '.local', 'bin', 'uv')
+  fs.mkdirSync(path.join(work, '.local', 'bin'), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(path.join(config, 'tldraw-sync'), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.mkdirSync(bin, { mode: 0o700 })
+  fs.writeFileSync(fake_uv, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(data, 'https.name'), 'not json\n', { mode: 0o600 })
+  const saved = {
+    HOME: process.env.HOME,
+    PATH: process.env.PATH,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    BOARD_DATA_DIR: process.env.BOARD_DATA_DIR,
+  }
+  const here = process.cwd()
+  const out_write = process.stdout.write
+  const err_write = process.stderr.write
+  process.env.HOME = ''
+  process.env.PATH = bin
+  process.env.XDG_CONFIG_HOME = config
+  process.env.BOARD_DATA_DIR = data
+  process.stdout.write = (() => true) as typeof out_write
+  process.stderr.write = (() => true) as typeof err_write
+  process.chdir(work)
+  try {
+    await install_main(['--permissions', 'ask'])
+    const written = fs.readFileSync(agents_config_path(), 'utf8')
+    expect(written).not.toContain('transcriber =')
+  } finally {
+    process.chdir(here)
+    process.stdout.write = out_write
+    process.stderr.write = err_write
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

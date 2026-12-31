@@ -7,6 +7,7 @@ import { video_hash_pattern } from '../shared/chat_video'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { canvas_video_playable, canvas_video_route } from '../shared/canvas_video'
+import { status_timeout_ms } from '../shared/constants'
 import {
   video_bytes_max,
   video_container,
@@ -133,6 +134,7 @@ async function video_send(
         'content-length': String(bytes),
       },
       redirect: 'error',
+      signal: AbortSignal.timeout(status_timeout_ms * 10),
       body: await file_blob(path.resolve(file)),
     })
   } catch (error) {
