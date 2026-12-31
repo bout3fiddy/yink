@@ -71,7 +71,9 @@ import {
 import {
   initial_member, member_id_valid, member_saved, member_valid, type BoardMember,
 } from '../shared/board_member'
-import { board_id_pattern, board_name_clean, board_name_saved } from '../shared/board_session'
+import {
+  board_id_pattern, board_label_key, board_name_clean, board_name_key, board_name_saved,
+} from '../shared/board_session'
 import { page_name_clean } from '../shared/page_name'
 import { takes_named } from '../shared/take'
 
@@ -1952,21 +1954,21 @@ type MemberRaw = {
 function member_placeholder(used: ReadonlySet<string>): string {
   let count = 1
   let candidate = 'Member'
-  while (used.has(candidate.toLowerCase())) {
+  while (used.has(board_name_key(candidate))) {
     count += 1
     assert(count <= used.size + 1, 'a journal has an unused member label')
     candidate = `Member ${count}`
   }
-  assert(!used.has(candidate.toLowerCase()), 'a placeholder is an unused label')
+  assert(!used.has(board_name_key(candidate)), 'a placeholder is an unused label')
   return candidate
 }
 
 const member_label_used = (value: unknown, used: Set<string>): void => {
   const label = (value as { label?: unknown } | null | undefined)?.label
   if (typeof label !== 'string') return
-  used.add(label.toLowerCase())
+  used.add(board_name_key(label))
   const clean = board_name_clean(label, 64)
-  if (clean !== null) used.add(clean.toLowerCase())
+  if (clean !== null) used.add(board_name_key(clean))
 }
 
 const event_members = (value: unknown): readonly unknown[] => {
@@ -2016,15 +2018,16 @@ function member_names_assigned(
   const minted = new Map<string, string>()
   const raw_labels = new Map<string, string>()
   const roster = new Set((members ?? []).map((member) => member.id))
-  const groups = new Map<string, Map<string, string[]>>()
+  const groups = new Map<string, { label: string; by_raw: Map<string, string[]> }>()
   const group = (label: string, raw_label: string, id: string) => {
-    let by_raw = groups.get(label)
-    if (by_raw === undefined) {
-      by_raw = new Map<string, string[]>()
-      groups.set(label, by_raw)
+    const key = board_label_key(label)
+    let found = groups.get(key)
+    if (found === undefined) {
+      found = { label, by_raw: new Map<string, string[]>() }
+      groups.set(key, found)
     }
-    const ids = by_raw.get(raw_label)
-    if (ids === undefined) by_raw.set(raw_label, [id])
+    const ids = found.by_raw.get(raw_label)
+    if (ids === undefined) found.by_raw.set(raw_label, [id])
     else ids.push(id)
   }
   for (const member of members ?? []) {
@@ -2040,16 +2043,16 @@ function member_names_assigned(
     const label = member_raw_label(placement.raw)
     if (label === null) continue
     const reserved = id !== initial_member.id &&
-      label === initial_member.label &&
+      board_label_key(label) === board_label_key(initial_member.label) &&
       (owned || (!known && placement.raw !== initial_member.label))
     if (reserved) continue
     group(label, placement.raw, id)
   }
-  for (const [label, by_raw] of groups) {
+  for (const { label, by_raw } of groups.values()) {
     const owner = by_raw.has(label) ? label : (by_raw.keys().next().value as string)
     for (const [raw_label, ids] of by_raw) {
       const kept = raw_label === owner ? label : member_placeholder(used)
-      used.add(kept.toLowerCase())
+      used.add(board_name_key(kept))
       raw_labels.set(raw_label, kept)
       if (raw_label !== owner) for (const id of ids) minted.set(id, kept)
     }
@@ -2071,10 +2074,10 @@ function member_clean_open(
     for (const member of members) {
       assert(member_valid(member), 'a roster member is whole')
       labels.set(member.id, member.label)
-      used.add(member.label.toLowerCase())
+      used.add(board_name_key(member.label))
     }
   }
-  if (labels.has(initial_member.id)) used.add(initial_member.label.toLowerCase())
+  if (labels.has(initial_member.id)) used.add(board_name_key(initial_member.label))
   const events_count = Array.isArray(events) ? events.length : 0
   if (Array.isArray(events)) for (const event of events) event_members_used(event, used)
   const messages = (chat as { messages?: unknown } | null | undefined)?.messages
@@ -2121,10 +2124,10 @@ function member_kept(value: unknown, clean: MemberClean): BoardMember | null {
   label = known ?? label
   assert(label !== undefined, 'a member has a label')
   const reserved = member.id !== initial_member.id &&
-    label === initial_member.label &&
+    board_label_key(label) === board_label_key(initial_member.label) &&
     (clean.owned || (!clean.known && raw_label !== initial_member.label))
   if (known === undefined && reserved) {
-    if (chat !== undefined) clean.used.add(chat.toLowerCase())
+    if (chat !== undefined) clean.used.add(board_name_key(chat))
     label = member.id === initial_member.id ? initial_member.label : member_placeholder(clean.used)
   }
   if (known === undefined) {
@@ -2138,7 +2141,7 @@ function member_kept(value: unknown, clean: MemberClean): BoardMember | null {
   const read: BoardMember =
     carried === undefined ? { id: member.id, label } : { id: member.id, label, chat: carried }
   clean.labels.set(member.id, label)
-  clean.used.add(label.toLowerCase())
+  clean.used.add(board_name_key(label))
   assert(read.id === member.id, 'cleaning keeps the member id')
   assert(member_valid(read), 'a repaired member is whole')
   return read

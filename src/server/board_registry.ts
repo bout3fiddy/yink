@@ -16,7 +16,9 @@ import { assert, AssertionError } from '../shared/assert'
 import {
   board_default_id,
   board_id_pattern,
+  board_label_key,
   board_name_clean,
+  board_name_key,
   board_name_saved,
   board_namers,
   board_unnamed,
@@ -157,12 +159,12 @@ export const board_idle_close_ms = 10 * 60_000
 function member_placeholder(used: ReadonlySet<string>): string {
   let count = 1
   let candidate = 'Member'
-  while (used.has(candidate.toLowerCase())) {
+  while (used.has(board_name_key(candidate))) {
     count += 1
     assert(count <= used.size + 1, 'a roster has an unused member label')
     candidate = `Member ${count}`
   }
-  assert(!used.has(candidate.toLowerCase()), 'a placeholder is an unused label')
+  assert(!used.has(board_name_key(candidate)), 'a placeholder is an unused label')
   return candidate
 }
 
@@ -182,23 +184,23 @@ function member_label_minted(
   const next = (): string => {
     if (placeholder === null) {
       placeholder = member_placeholder(used)
-      used.add(placeholder.toLowerCase())
+      used.add(board_name_key(placeholder))
     }
     return placeholder
   }
   const saved = member_saved(member, next)
   if (saved === null) return { kept: member, minted: null }
   let label = saved.label
-  if (taken.has(label)) {
-    if (saved.chat !== undefined) used.add(saved.chat.toLowerCase())
+  if (taken.has(board_label_key(label))) {
+    if (saved.chat !== undefined) used.add(board_name_key(saved.chat))
     label = member_placeholder(used)
-    used.add(label.toLowerCase())
+    used.add(board_name_key(label))
   }
   assert(label !== saved.chat, 'a label never is the chat it carries')
   const kept: BoardMember =
     saved.chat === undefined ? { id: saved.id, label } : { id: saved.id, label, chat: saved.chat }
-  taken.add(label)
-  used.add(label.toLowerCase())
+  taken.add(board_label_key(label))
+  used.add(board_name_key(label))
   assert(member_valid(kept), 'a saved member is whole')
   return { kept, minted: label !== saved.label || placeholder !== null ? kept : null }
 }
@@ -213,7 +215,7 @@ function labels_shrink(entries: readonly RosterLabel[], excess_bytes: number): n
     const base = entry.member.label
     assert(base.length >= 1, 'a kept label shows a word')
     const okay = (one: string): boolean =>
-      member_label_valid(one) && !entry.taken.has(one) && one !== chat
+      member_label_valid(one) && !entry.taken.has(board_label_key(one)) && one !== chat
     for (let length_max = Math.max(1, base.length - excess); length_max < base.length;
       length_max += 1) {
       let label: string | null = null
@@ -237,7 +239,7 @@ function labels_shrink(entries: readonly RosterLabel[], excess_bytes: number): n
         chat === undefined ? { id: entry.member.id, label } : { id: entry.member.id, label, chat }
       assert(member_valid(next), 'a shortened label is whole')
       entry.members[entry.index] = next
-      entry.taken.add(label)
+      entry.taken.add(board_label_key(label))
       entry.member = next
       excess -= before - Buffer.byteLength(JSON.stringify(next))
       break
@@ -259,12 +261,12 @@ function rosters_saved(input: unknown, owners: ReadonlyMap<string, string>): unk
     for (const member of roster.members) {
       const label = (member as { label?: unknown } | null)?.label
       if (typeof label !== 'string') continue
-      used.add(label.toLowerCase())
+      used.add(board_name_key(label))
       const clean = board_name_saved(label, 64)
-      if (clean !== null && clean.length > 0) used.add(clean.toLowerCase())
+      if (clean !== null && clean.length > 0) used.add(board_name_key(clean))
     }
     const taken = new Set<string>()
-    if (owners.has(id)) taken.add(initial_member.label)
+    if (owners.has(id)) taken.add(board_label_key(initial_member.label))
     const members: unknown[] = []
     for (const member of roster.members) {
       const result = member_label_minted(member, used, taken)
@@ -940,7 +942,7 @@ export class BoardRegistry {
     if (
       label !== null &&
       (!member_label_valid(label) ||
-        current.some((m) => m.id !== remove && m.label.toLowerCase() === label.toLowerCase()))
+        current.some((m) => m.id !== remove && board_name_key(m.label) === board_name_key(label)))
     )
       return 'invalid_label'
 

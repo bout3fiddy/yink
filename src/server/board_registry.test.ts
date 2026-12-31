@@ -990,3 +990,60 @@ test('a failed directory sync keeps saved changes and pending board data', async
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('agent labels that differ by invisible marks cannot share a board', () => {
+  const { registry } = fixture()
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw Error(linked.kind)
+  const id = linked.session.id
+  const key = 'a'.repeat(64)
+  const join = (label: string) =>
+    registry.change_members(key, id, label, undefined, registry.membership_revision(key, id))
+
+  expect(join('Birch')).toMatchObject({ member: { label: 'Birch' } })
+  expect(join('Agent')).toBe('invalid_label')
+  for (const mark of ['\u200b', '\u2060', '\u0301', '\u200d']) {
+    expect(join(`Birch${mark}`)).toBe('invalid_label')
+    expect(join(`Agent${mark}`)).toBe('invalid_label')
+  }
+  registry.close()
+})
+
+test('restored rosters fold invisible label twins and reserved Agent names', () => {
+  const { env, registry } = fixture()
+  const key = 'a'.repeat(64)
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw Error(linked.kind)
+  const id = linked.session.id
+  const added = registry.change_members(key, id, 'Birch')
+  if (typeof added === 'string' || added.member === null) throw Error('join failed')
+  registry.close()
+  const decoded = envelope_decode(env.disk.read('sessions.registry')!, 'registry')
+  if (!decoded.ok) throw Error(decoded.reason)
+  const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+  const member = (n: number, label: string) => ({
+    id: `m-${n.toString(16).padStart(16, '0')}-1`,
+    label,
+  })
+  json.rosters[id] = {
+    version: 1,
+    members: [
+      member(1, 'Agent\u2060'),
+      member(2, 'Member\u200b'),
+      member(3, 'Birch'),
+      member(4, 'Birch\u200b'),
+    ],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(json))
+  env.disk.write_atomic('sessions.registry', envelope_encode({ ...decoded.envelope, payload }))
+  const reopened = BoardRegistry.open(env)
+  try {
+    const labels = reopened.members(id).map((one) => one.label)
+    const keys = labels.map((label) =>
+      label.toLowerCase().replace(/[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, ''))
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(labels).toEqual(['Agent', 'Member 2', 'Member\u200b', 'Birch', 'Member 3'])
+  } finally {
+    reopened.destroy()
+  }
+})

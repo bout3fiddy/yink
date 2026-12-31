@@ -1,6 +1,6 @@
 import { assert } from '../shared/assert'
 import { initial_member, member_valid, type BoardMember } from '../shared/board_member'
-import { board_default_id } from '../shared/board_session'
+import { board_default_id, board_label_key } from '../shared/board_session'
 import { StorageError } from './storage'
 
 export type Roster = { version: number; members: readonly BoardMember[] }
@@ -48,14 +48,15 @@ export const rosters_read = (
         member.id === owners.get(id) ||
         Number(member.id.split('-')[2]) > roster.version ||
         used.has(member.id) ||
-        labels.has(member.label) ||
-        (owners.has(id) && member.label === initial_member.label)
+        labels.has(board_label_key(member.label)) ||
+        (owners.has(id) &&
+          board_label_key(member.label) === board_label_key(initial_member.label))
       ) {
         throw bad()
       }
 
       used.add(member.id)
-      labels.add(member.label)
+      labels.add(board_label_key(member.label))
     }
 
     assert(used.size === roster.members.length, 'one identity per restored membership')
