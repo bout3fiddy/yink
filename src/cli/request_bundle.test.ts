@@ -511,3 +511,30 @@ test('a selected child inside a frame reports no page box without its frame', ()
   const with_frame = selection_bundle_format([frame, child])!
   expect(with_frame).toContain('box=510,520 120x60 c=570,550')
 })
+
+test('a selected child of a rotated group reports a turned page box', () => {
+  const group: SceneRecord = {
+    id: 'shape:group',
+    typeName: 'shape',
+    type: 'group',
+    parentId: 'page:a',
+    x: 100,
+    y: 0,
+    rotation: Math.PI / 2,
+    props: {},
+  }
+  const child: SceneRecord = {
+    id: 'shape:child',
+    typeName: 'shape',
+    type: 'geo',
+    parentId: 'shape:group',
+    x: 50,
+    y: 0,
+    rotation: 0,
+    props: { w: 20, h: 10, geo: 'rectangle', color: 'green', richText: rich('Inside') },
+  }
+  const bundle = selection_bundle_format([group, child])!
+  const line = bundle.split('\n').find((one) => one.startsWith('- shape:child'))!
+  expect(line).toContain('box=90,50 10x20 c=95,60')
+  expect(line).toContain('rectangle green "Inside"')
+})

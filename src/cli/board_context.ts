@@ -642,43 +642,62 @@ export function page_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): st
 
 export type Place = { x: number; y: number }
 
-export function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Place {
-  let x = shape.x ?? 0
-  let y = shape.y ?? 0
-  let parent = by_id.get(shape.parentId ?? '')
+type Turn = { x: number; y: number; angle: number }
 
-  for (let depth = 0; depth < 64 && parent !== undefined; depth++) {
-    if (parent.typeName !== 'shape') break
+function turn_of(shape: SceneRecord): Turn {
+  return { x: shape.x ?? 0, y: shape.y ?? 0, angle: shape.rotation ?? 0 }
+}
 
-    x += parent.x ?? 0
-    y += parent.y ?? 0
-    parent = by_id.get(parent.parentId ?? '')
+function turn_compose(outer: Turn, inner: Turn): Turn {
+  const cos = Math.cos(outer.angle)
+  const sin = Math.sin(outer.angle)
+  return {
+    x: outer.x + inner.x * cos - inner.y * sin,
+    y: outer.y + inner.x * sin + inner.y * cos,
+    angle: outer.angle + inner.angle,
+  }
+}
+
+function turn_place(turn: Turn, x: number, y: number): Place {
+  const cos = Math.cos(turn.angle)
+  const sin = Math.sin(turn.angle)
+  return { x: turn.x + x * cos - y * sin, y: turn.y + x * sin + y * cos }
+}
+
+function placement(
+  shape: SceneRecord,
+  by_id: Map<string, SceneRecord>,
+  strict: boolean,
+): Turn | null {
+  let turn = turn_of(shape)
+  let parent = shape.parentId
+
+  for (let depth = 0; depth < 64; depth++) {
+    if (strict && (parent === undefined || parent.startsWith('page:'))) return turn
+
+    const record = by_id.get(parent ?? '')
+    if (record === undefined) return strict ? null : turn
+    if (!strict && record.typeName !== 'shape') return turn
+
+    turn = turn_compose(turn_of(record), turn)
+    parent = record.parentId
   }
 
-  return { x, y }
+  return strict ? null : turn
+}
+
+export function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Place {
+  const turn = placement(shape, by_id, false)
+  assert(turn !== null, 'a loose placement keeps its own turn')
+  return { x: turn.x, y: turn.y }
 }
 
 export function place_in_page(
   shape: SceneRecord,
   by_id: Map<string, SceneRecord>,
 ): Place | null {
-  let x = shape.x ?? 0
-  let y = shape.y ?? 0
-  let parent = shape.parentId
-
-  for (let depth = 0; depth < 64; depth++) {
-    if (parent === undefined || parent.startsWith('page:')) return { x, y }
-
-    const record = by_id.get(parent)
-
-    if (record === undefined) return null
-
-    x += record.x ?? 0
-    y += record.y ?? 0
-    parent = record.parentId
-  }
-
-  return null
+  const turn = placement(shape, by_id, true)
+  return turn === null ? null : { x: turn.x, y: turn.y }
 }
 
 const font_units: Record<string, number> = { s: 18, m: 24, l: 36, xl: 44 }
@@ -689,15 +708,12 @@ export function box_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Box
 
   if (size === null) return null
 
-  const at = place_of(shape, by_id)
-  const turn = shape.rotation ?? 0
+  const frame = placement(shape, by_id, false)
+  assert(frame !== null, 'a loose box keeps its own turn')
   const corners = [
     [size.x, size.y], [size.x + size.w, size.y],
     [size.x, size.y + size.h], [size.x + size.w, size.y + size.h],
-  ].map(([x, y]) => ({
-    x: at.x + x! * Math.cos(turn) - y! * Math.sin(turn),
-    y: at.y + x! * Math.sin(turn) + y! * Math.cos(turn),
-  }))
+  ].map(([x, y]) => turn_place(frame, x!, y!))
   const left = Math.min(...corners.map((corner) => corner.x))
   const top = Math.min(...corners.map((corner) => corner.y))
   const box = {
@@ -781,7 +797,8 @@ function arrow_box(
   ends: ArrowEnds,
   by_id: Map<string, SceneRecord>,
 ): Box | null {
-  const at = place_of(arrow, by_id)
+  const frame = placement(arrow, by_id, false)
+  assert(frame !== null, 'a loose arrow keeps its own turn')
   const point = (bound: string | undefined, own: unknown) => {
     const target = by_id.get(bound ?? '')
     const box = target === undefined ? null : box_of(target, by_id)
@@ -789,7 +806,9 @@ function arrow_box(
     if (box !== null) return { x: box.x + box.w / 2, y: box.y + box.h / 2 }
 
     const { x, y } = (own ?? {}) as { x?: unknown; y?: unknown }
-    return typeof x === 'number' && typeof y === 'number' ? { x: at.x + x, y: at.y + y } : null
+    return typeof x === 'number' && typeof y === 'number'
+      ? turn_place(frame, x, y)
+      : null
   }
   const from = point(ends.start, arrow.props?.start)
   return points_box([from, point(ends.end, arrow.props?.end)], 1, 1)

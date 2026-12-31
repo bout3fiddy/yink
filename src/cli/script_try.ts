@@ -294,7 +294,7 @@ export class Drawing {
     const by_id = this.records as Map<string, ContextRecord>
     const boxed = shape.type === 'group'
       ? null
-      : box_of({ ...(shape as ContextRecord), rotation: 0 }, by_id)
+      : box_of({ ...(shape as ContextRecord), rotation: 0, parentId: undefined }, by_id)
     if (boxed !== null) return { w: boxed.w, h: boxed.h }
     const ext = extent_of(shape, children, { x: 0, y: 0 }, 0)
     return { w: ext.right - ext.left, h: ext.bottom - ext.top }
