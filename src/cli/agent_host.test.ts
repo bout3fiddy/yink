@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cli_harness } from './cli_test_harness'
 import { work_kept_file, work_store } from './work_kept'
+import type { WorkKept } from './agent_host_core'
 
 const { daemon, cleanup } = cli_harness()
 afterEach(cleanup)
@@ -52,11 +53,11 @@ test('a host that leaves while the board is down keeps its answer on disk', asyn
       } else await Bun.sleep(50)
     }
     expect(binding).not.toBe('')
-    const store = work_store(work_kept_file(binding))
+    const store = work_seen(work_kept_file(binding))
     const id = '00000000-0001-7aaa-8000-000000000001'
     const kept = [{ id, answer: { kind: 'ack' as const, id, state: 'updated' as const,
       message: 'Kept answer.' } }]
-    store.write(kept)
+    work_store(work_kept_file(binding)).write(kept)
     await board.run('stop')
     child.kill('SIGHUP')
     await child.exited
@@ -69,6 +70,15 @@ test('a host that leaves while the board is down keeps its answer on disk', asyn
     child.kill('SIGKILL')
   }
 }, 60_000)
+
+const work_seen = (file: string) => ({
+  read(): readonly WorkKept[] {
+    if (!fs.existsSync(file)) return []
+    const seen = JSON.parse(fs.readFileSync(file, 'utf8')) as
+      readonly WorkKept[] | { readonly kept: readonly WorkKept[] }
+    return 'kept' in seen ? seen.kept : seen
+  },
+})
 
 async function until(check: () => boolean | Promise<boolean>, ms = 10_000) {
   const end = Date.now() + ms
@@ -125,7 +135,7 @@ test('an ended host delivers its kept answer once and leaves no files', async ()
       expect(sent.status).toBe(200)
       expect(await until(() => fs.existsSync(seen))).toBe(true)
       await board.run('stop'); fs.writeFileSync(go, 'go')
-      const work = work_kept_file(binding), store = work_store(work)
+      const work = work_kept_file(binding), store = work_seen(work)
       expect(await until(() => store.read().some((x) => x.answer?.message === ans))).toBe(true)
       child.kill(signal); await child.exited; await board.start()
       expect(await until(async () => {
@@ -196,7 +206,7 @@ test('an agent ended owing nothing is not woken for the next message', async () 
     })).toBe(true)
     await send(first, 'Say it again.')
     expect(await until(async () => (await item(first))?.reply === 'Answered.')).toBe(true)
-    const store = work_store(work_kept_file(binding))
+    const store = work_seen(work_kept_file(binding))
     expect(await until(() => store.read().length === 0)).toBe(true)
     await board.run('stop')
     child.kill('SIGINT'); await child.exited
@@ -266,7 +276,7 @@ test('an answer kept past a board restart reaches the board when its agent ends'
     await board.run('stop'); fs.writeFileSync(at('release'), '')
     const work = work_kept_file(binding)
     expect(await until(() =>
-      work_store(work).read().some((x) => x.answer !== undefined))).toBe(true)
+      work_seen(work).read().some((x) => x.answer !== undefined))).toBe(true)
     process.kill(child.pid, 'SIGSTOP'); await board.start()
     expect(await until(async () =>
       fetch(`${board.origin}/api/status?server=1`).then((got) => got.ok, () => false))).toBe(true)
@@ -507,7 +517,7 @@ test('an answer the board refuses while storage is busy is sent again', async ()
     fs.writeFileSync(at('go'), 'go')
     const binding = path.join(agents, fs.readdirSync(agents)
       .find((name) => name.endsWith('.binding'))!)
-    const store = work_store(work_kept_file(binding))
+    const store = work_seen(work_kept_file(binding))
     expect(await until(() => store.read().some((one) => one.answer?.message === answer)))
       .toBe(true)
     const log = path.join(agents, fs.readdirSync(agents).find((name) => name.endsWith('.log'))!)
@@ -849,7 +859,7 @@ test('a woken leaving host told to end still leaves the board', async () => {
     for (let i = 0; i < 300; i++) try { lock.exec('BEGIN IMMEDIATE'); break } catch {
       await Bun.sleep(10) }
     fs.writeFileSync(go, 'go')
-    expect(await until(() => work_store(work_kept_file(binding)).read()
+    expect(await until(() => work_seen(work_kept_file(binding)).read()
       .some((x) => x.answer?.message === ans), 15_000)).toBe(true)
     host.kill('SIGHUP')
     const first = `${session}-${host.pid}.log`
@@ -1264,7 +1274,7 @@ test('a woken host whose board folder cannot open keeps its sleep record', async
     expect(sleeps.length).toBe(1)
     expect(JSON.parse(fs.readFileSync(path.join(agents, sleeps[0]!), 'utf8')).resume)
       .toBe('21212121-2121-4121-8121-212121212121')
-    expect(work_store(work_kept_file(binding)).read()).toEqual([{ id: q, cut: 1 }])
+    expect(work_seen(work_kept_file(binding)).read()).toEqual([{ id: q, cut: 1 }])
   } finally {
     fs.chmodSync(boards, 0o700)
     first.kill('SIGKILL'); second?.kill('SIGKILL')
@@ -1453,7 +1463,7 @@ test('a leaving host without a resume id delivers its owed answer once', async (
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
         kind: 'sketch_notify', text: 'Finish.', include_sketch: false, request_id: request }) }))
       .status).toBe(200)
-    expect(await until(() => work_store(work).read()
+    expect(await until(() => work_seen(work).read()
       .some((one) => one.answer?.message === answer))).toBe(true)
     host.kill('SIGHUP')
     await host.exited
@@ -1707,7 +1717,7 @@ test('a host whose leave is briefly refused is woken to clear its place', async 
         items?: { request_id?: string; reply?: string }[]
       }
       return chat.items?.some((one) => one.request_id === request &&
-        one.reply === 'Done.') === true && work_store(work).read().length === 0
+        one.reply === 'Done.') === true && work_seen(work).read().length === 0
     })).toBe(true)
     host.kill('SIGINT')
     expect(await until(() => host.exitCode !== null || host.signalCode !== null)).toBe(true)

@@ -192,6 +192,20 @@ test('switching voice.toml to here keeps the next recording from the old service
   }
 }, 30_000)
 
+function mac_listeners_write(site: string): void {
+  fs.mkdirSync(path.join(site, 'mlx'), { recursive: true })
+  fs.mkdirSync(path.join(site, 'mlx_audio', 'stt'), { recursive: true })
+  fs.writeFileSync(path.join(site, 'mlx', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx', 'core.py'),
+    'def set_cache_limit(*a):\n    pass\ndef clear_cache():\n    pass\n')
+  fs.writeFileSync(path.join(site, 'mlx_audio', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', '__init__.py'), '')
+  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', 'utils.py'),
+    'def load_audio(*a, **k):\n    return []\ndef load_model(*a):\n    return None\n')
+  fs.writeFileSync(path.join(site, 'numpy.py'),
+    'float32 = float\ndef asarray(sound, **k):\n    return sound\n')
+}
+
 function ears_kill(home: string): void {
   if (process.platform === 'darwin') {
     const found = spawnSync('/usr/sbin/lsof', ['-t', path.join(home, 'ear.lock')])
@@ -223,17 +237,7 @@ test('a repointed voice.toml link keeps the next recording off the old service',
   fs.mkdirSync(path.join(site, 'ctranslate2'), { recursive: true })
   fs.mkdirSync(path.join(site, 'faster_whisper'), { recursive: true })
   fs.mkdirSync(folder, { recursive: true })
-  fs.mkdirSync(path.join(site, 'mlx'), { recursive: true })
-  fs.mkdirSync(path.join(site, 'mlx_audio', 'stt'), { recursive: true })
-  fs.writeFileSync(path.join(site, 'mlx', '__init__.py'), '')
-  fs.writeFileSync(path.join(site, 'mlx', 'core.py'),
-    'def set_cache_limit(*a):\n    pass\ndef clear_cache():\n    pass\n')
-  fs.writeFileSync(path.join(site, 'mlx_audio', '__init__.py'), '')
-  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', '__init__.py'), '')
-  fs.writeFileSync(path.join(site, 'mlx_audio', 'stt', 'utils.py'),
-    'def load_audio(*a, **k):\n    return []\ndef load_model(*a):\n    return None\n')
-  fs.writeFileSync(path.join(site, 'numpy.py'),
-    'float32 = float\ndef asarray(sound, **k):\n    return sound\n')
+  mac_listeners_write(site)
   fs.writeFileSync(path.join(site, 'ctranslate2', '__init__.py'),
     'def get_cuda_device_count():\n    return 0\n')
   fs.writeFileSync(path.join(site, 'faster_whisper', '__init__.py'),
