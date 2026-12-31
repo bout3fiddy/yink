@@ -123,7 +123,7 @@ export function wake_save(disk: Disk, records: WakeRecord[]) {
       assert(false, 'cannot determine durable wake authority; restart required')
     }
 
-    assert(!(saved && bytes_equal(bytes, saved)), 'ambiguous wake commit; restart')
+    if (saved && bytes_equal(bytes, saved)) return
     throw error
   }
 }
