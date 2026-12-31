@@ -1385,6 +1385,7 @@ export const blob_files = {
     }
   },
   readdir_sync: (dir: string): string[] => fs.readdirSync(dir),
+  rmdir_sync: (dir: string): void => fs.rmdirSync(dir),
   readdir_async: (dir: string): Promise<string[]> => fs.promises.readdir(dir),
   read_bytes_sync: (file: string): Uint8Array => new Uint8Array(fs.readFileSync(file)),
   read_text_async: (file: string, shown: string): Promise<string> =>

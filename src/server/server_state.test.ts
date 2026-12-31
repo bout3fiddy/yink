@@ -125,3 +125,58 @@ test('a server state reached by a link or a second name is refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('two boards starting together leave one claim', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'server-state-race-'))
+  const at = (name: string) => path.join(directory, name)
+  const module_file = path.join(import.meta.dir, 'server_state.ts')
+  fs.writeFileSync(at('yink.mjs'), `
+    import fs from 'node:fs'
+    const { server_state_claim } = await import(${JSON.stringify(module_file)})
+    const dir = ${JSON.stringify(directory)}
+    const cell = new Int32Array(new SharedArrayBuffer(4))
+    const wait = (name) => {
+      while (!fs.existsSync(dir + '/' + name)) Atomics.wait(cell, 0, 0, 2)
+    }
+    const write = fs.writeFileSync
+    let paused = false
+    fs.writeFileSync = (file, data, options) => {
+      if (!paused && String(file).endsWith('server.json') && options?.flag === 'wx') {
+        paused = true
+        const descriptor = fs.openSync(String(file), 'wx', 0o600)
+        write(dir + '/.opened', '')
+        wait('.go')
+        write(descriptor, data)
+        fs.closeSync(descriptor)
+        return
+      }
+      return write(file, data, options)
+    }
+    const claim = server_state_claim(dir, { pid: process.pid, port: 7358 })
+    write(dir + '/.result', JSON.stringify(claim))
+    wait('.stop')
+  `)
+  const child = Bun.spawn([process.execPath, at('yink.mjs'), 'serve'], {
+    stdin: 'ignore', stdout: 'ignore', stderr: 'inherit',
+  })
+  try {
+    for (let tries = 0; tries < 2000 && !fs.existsSync(at('.result')) &&
+      !fs.existsSync(at('.opened')); tries += 1) await Bun.sleep(2)
+    expect(fs.existsSync(at('.result')) || fs.existsSync(at('.opened'))).toBe(true)
+    const parent = server_state_claim(directory, { pid: process.pid, port: 7359 })
+    fs.writeFileSync(at('.go'), '')
+    for (let tries = 0; tries < 2000 && !fs.existsSync(at('.result')); tries += 1) {
+      await Bun.sleep(2)
+    }
+    expect(fs.existsSync(at('.result'))).toBe(true)
+    const child_claim = JSON.parse(fs.readFileSync(at('.result'), 'utf8')) as { kind: string }
+    const claimed = [parent.kind, child_claim.kind].filter((kind) => kind === 'claimed')
+    expect(claimed).toHaveLength(1)
+  } finally {
+    fs.writeFileSync(at('.go'), '')
+    fs.writeFileSync(at('.stop'), '')
+    child.kill()
+    await child.exited
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}, 20_000)
