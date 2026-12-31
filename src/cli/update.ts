@@ -180,7 +180,9 @@ export function update_record_write(record: UpdateRecord, directory = data_direc
     fs.writeFileSync(partial, JSON.stringify(record), { flag: 'wx', mode: 0o600 })
     file_forced(partial)
     fs.renameSync(partial, file)
-    folder_forced(directory)
+    try {
+      folder_forced(directory)
+    } catch {}
   } finally {
     fs.rmSync(partial, { force: true })
   }

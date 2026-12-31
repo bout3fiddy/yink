@@ -1859,3 +1859,24 @@ test('a kept release importing an absolute script outside lib is discarded', () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('an update record stays usable when its folder sync fails after rename', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-sync-'))
+  const record = { state: 'updating' as const, from: '1.0.0', to: '1.0.1', at_ms: 1 }
+  const real = fs.fsyncSync
+  let failed = false
+  fs.fsyncSync = ((descriptor: number) => {
+    if (!failed && fs.fstatSync(descriptor).isDirectory()) {
+      failed = true
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return real(descriptor)
+  }) as typeof real
+  try {
+    expect(() => update_record_write(record, folder)).not.toThrow()
+    expect(update_record_read(folder)).toEqual(record)
+  } finally {
+    fs.fsyncSync = real
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
