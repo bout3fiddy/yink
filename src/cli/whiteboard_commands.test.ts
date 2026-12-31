@@ -636,3 +636,59 @@ test('whiteboard-ack --stream refuses empty acknowledgement flags', async () => 
     await board.close()
   }
 })
+
+test('whiteboard-crop reports a saved crop when the folder sync keeps failing', async () => {
+  const base = temp_dir('crop-fsync-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'board.binding')
+  const out = path.join(base, 'crop.png')
+  const bytes = Buffer.from('cropped picture bytes')
+  const sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === '/api/status') {
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    res.writeHead(200, {
+      'content-type': 'image/png',
+      'content-length': String(bytes.length),
+      'x-crop-sha256': sha256,
+    })
+    res.end(bytes)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+    const real = fs.fsyncSync
+    let syncs = 0
+    fs.fsyncSync = ((fd: number) => {
+      if (fs.fstatSync(fd).isDirectory()) {
+        syncs += 1
+        throw Object.assign(new Error('storage failure'), { code: 'EIO' })
+      }
+      return real(fd)
+    }) as typeof fs.fsyncSync
+    let saved
+    try {
+      saved = await whiteboard('whiteboard-crop', opts({ binding, event: event_id, out }))
+    } finally {
+      fs.fsyncSync = real
+    }
+    expect(syncs).toBeGreaterThan(0)
+    expect(saved).toMatchObject({ kind: 'success', code: 'crop_saved' })
+    expect(fs.readFileSync(out, 'utf8')).toBe(bytes.toString('utf8'))
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

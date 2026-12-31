@@ -156,7 +156,9 @@ function saved_forced(outcome: Outcome): Outcome {
   const file = outcome.data.path
   if (typeof file !== 'string' || !path.isAbsolute(file)) return outcome
   file_forced(file)
-  folder_forced(path.dirname(file))
+  try {
+    folder_forced(path.dirname(file))
+  } catch {}
   return outcome
 }
 

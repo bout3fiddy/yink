@@ -20,14 +20,16 @@ function crop_save(file: string, bytes: Buffer) {
   try {
     fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
     file_forced(file)
-    folder_forced(path.dirname(file))
-    return null
   } catch {
     return failure('crop_not_saved', 'The cropped image could not be saved.', {
       action: 'fix_usage',
       command: 'yink whiteboard-crop --out <file>',
     })
   }
+  try {
+    folder_forced(path.dirname(file))
+  } catch {}
+  return null
 }
 
 export async function download_crop(binding: Binding, options: Options) {
