@@ -1037,3 +1037,33 @@ test('a text write counts as saved when the folder sync fails', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a board folder swapped for another folder before it is opened is refused', async () => {
+  const { spyOn } = await import('bun:test')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { folder_use } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'folder-swap-')))
+  const folder = path.join(root, 'Mechanics (0123456789abcdef)')
+  const away = path.join(root, 'away')
+  const outside = path.join(root, 'outside')
+  fs.mkdirSync(folder)
+  fs.mkdirSync(outside)
+  const real = fs.lstatSync
+  let swapped = false
+  const swap = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+    const seen = (real as (...a: unknown[]) => fs.Stats)(...args)
+    if (!swapped && args[0] === folder) {
+      swapped = true
+      fs.renameSync(folder, away)
+      fs.renameSync(outside, folder)
+    }
+    return seen
+  }) as typeof fs.lstatSync)
+  try {
+    expect(() => folder_use([folder], () => 'read')).toThrow()
+  } finally {
+    swap.mockRestore()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

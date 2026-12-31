@@ -303,7 +303,7 @@ export function build_file_read(file: string, bytes_max: number): string | null 
   return text
 }
 
-export function folder_check(folder: string): void {
+export function folder_check(folder: string): fs.Stats {
   const stat = fs.lstatSync(folder)
   if (!stat.isDirectory()) throw new Error(`${folder} is a link, not a folder`)
   const uid = process.getuid?.()
@@ -313,6 +313,7 @@ export function folder_check(folder: string): void {
   if ((stat.mode & 0o022) !== 0 && !(stat.uid === 0 && (stat.mode & 0o1000) !== 0)) {
     throw new Error(`${folder} is not private`)
   }
+  return stat
 }
 
 export function folder_resolve(fd: number, folder: string): string | null {
@@ -345,9 +346,10 @@ export function folder_held(fd: number, folder: string): string {
   return fs.existsSync(held) ? held : folder
 }
 
-function folder_plain(folder: string): void {
+function folder_plain(folder: string): fs.Stats {
   const stat = fs.lstatSync(folder)
   if (!stat.isDirectory()) throw new Error(`${folder} is a link, not a folder`)
+  return stat
 }
 
 function folder_open<T>(
@@ -376,10 +378,13 @@ function folder_open<T>(
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
         }
       }
-      if (i === 0 && outer_plain) folder_plain(folder)
-      else folder_check(folder)
+      const stat = i === 0 && outer_plain ? folder_plain(folder) : folder_check(folder)
       const fd = fs.openSync(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
       open.push(fd)
+      const opened = fs.fstatSync(fd)
+      if (!opened.isDirectory() || opened.dev !== stat.dev || opened.ino !== stat.ino) {
+        throw new Error(`${folder} changed under its check`)
+      }
       held = folder_held(fd, folder)
     }
     return use(held)
