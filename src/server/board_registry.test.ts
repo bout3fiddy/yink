@@ -909,3 +909,62 @@ test('a board removal whose workflow pruning fails stays pending until restart',
     reopened.destroy()
   }
 })
+
+test('a failed directory sync keeps saved changes and pending board data', async () => {
+  const { spyOn } = await import('bun:test')
+  const { disk_open, session_storage } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'registry-sync-')))
+  let next = 0
+  const storage = session_storage(root)
+  const env = {
+    time: new VirtualTime(),
+    disk: disk_open(root),
+    ...storage,
+    id_create: () => (++next).toString(16).padStart(16, 'a'),
+  }
+  const key = '2'.repeat(64)
+  const registry = BoardRegistry.open(env)
+  let spy: ReturnType<typeof spyOn> | null = null
+  let destroyed = false
+  try {
+    env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw Error(linked.kind)
+    const id = linked.session.id
+    expect(registry.board(id).kind).toBe('board')
+    const sync = fs.fsyncSync.bind(fs)
+    spy = spyOn(fs, 'fsyncSync').mockImplementation((fd, ...rest) => {
+      if (fs.fstatSync(fd).isDirectory()) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      return (sync as (fd: number, ...args: unknown[]) => number)(fd, ...rest)
+    })
+    let outcome: unknown
+    let caught: unknown = null
+    try {
+      outcome = registry.change_members(key, id, 'Second')
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeNull()
+    expect(typeof outcome).toBe('object')
+    expect(registry.members(id).map((member) => member.label)).toEqual(['Agent', 'Second'])
+    const saved = env.disk.read('sessions.registry')!
+    expect(() => registry.remove(id)).toThrow(StorageError)
+    expect(storage.disk_exists(id)).toBe(true)
+    spy.mockRestore()
+    spy = null
+    env.disk.write_atomic('sessions.registry', saved)
+    registry.destroy()
+    destroyed = true
+    const reopened = BoardRegistry.open(env)
+    try {
+      expect(reopened.find(id)).not.toBeNull()
+      expect(storage.disk_exists(id)).toBe(true)
+    } finally {
+      reopened.destroy()
+    }
+  } finally {
+    spy?.mockRestore()
+    if (!destroyed) registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

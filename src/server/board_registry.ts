@@ -75,7 +75,7 @@ import { AsksAway, type AskAway } from './asks_away'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
 import {
-  BoardFileError, envelope_decode, envelope_encode, StorageError, type Disk,
+  BoardFileError, directory_sync, envelope_decode, envelope_encode, StorageError, type Disk,
 } from './storage'
 
 export type RegistryEnvironment = {
@@ -315,6 +315,7 @@ export class BoardRegistry {
   private readonly listener_activity = new Map<string, number>()
   private readonly members_since_ms = new Map<string, number>()
   private registry_writes = 0
+  private unconfirmed = false
   private readonly listeners = new Map<string, {
     notify: (detached: boolean) => void
     since_ms: number
@@ -501,6 +502,7 @@ export class BoardRegistry {
     this.anchor_wall_ms = environment.time.now_ms()
     this.anchor_elapsed_ms = environment.time.elapsed_ms()
     this.reopened = saved !== null
+    this.unconfirmed = saved !== null
   }
 
   asks_away(session: string): AskAway[] {
@@ -1538,6 +1540,18 @@ export class BoardRegistry {
     assert(this.find(retired) === null, 'cleanup only touches a retired board')
     assert(!this.owners.has(retired), 'cleanup cannot affect a live binding')
     assert(!this.boards.has(retired), 'no socket or timer can write during cleanup')
+
+    if (this.unconfirmed) {
+      assert(this.pending === retired, 'only a pending deletion awaits confirmation')
+      this.unconfirmed = !this.confirm()
+      if (this.unconfirmed) {
+        throw new StorageError(
+          'A board deletion is saved but not yet durable. Retry when the disk recovers.',
+        )
+      }
+      assert(this.pending === retired, 'cleanup only clears the deletion it began with')
+    }
+
     this.follow.prune(retired)
     this.todos.prune_board(retired)
     this.stream.forget(retired)
@@ -1881,17 +1895,20 @@ export class BoardRegistry {
       arranged,
     })
 
+    let adopted = false
     try {
       this.environment.disk.write_atomic(file_name, next)
     } catch (error) {
       if (error instanceof AssertionError) throw error
-
-      assert(this.saved_matches(this.saved), 'failed registry commit left the old file intact')
-      throw error
+      if (!(error instanceof StorageError)) {
+        assert(this.saved_matches(this.saved), 'failed registry commit left the old file intact')
+        throw error
+      }
+      if (this.saved_matches(next)) adopted = true
+      else throw error
     }
-
-    assert(this.saved_matches(next), 'the complete new registry is durable before it is served')
-
+    assert(adopted || this.saved_matches(next),
+      'the complete new registry is durable before it is served')
     this.registry_writes++
     assert(Number.isSafeInteger(this.registry_writes), 'the recovery inspection fence never wraps')
     this.rosters = rosters
@@ -1903,7 +1920,24 @@ export class BoardRegistry {
     this.owners = owners
     this.allocation = allocation
     this.pending = pending
+    this.unconfirmed = adopted && !this.confirm()
     this.news.ring()
+  }
+
+  private confirm(): boolean {
+    const directory = this.environment.disk.board_directory?.()
+    if (directory === undefined) return true
+    let synced = false
+    for (let attempt = 0; attempt < 2 && !synced; attempt += 1) {
+      try {
+        directory_sync(directory)
+        synced = true
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+      }
+    }
+    if (!synced) return false
+    return true
   }
 
   private saved_matches(expected: Uint8Array | null): boolean {
