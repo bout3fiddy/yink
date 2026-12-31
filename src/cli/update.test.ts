@@ -2004,3 +2004,17 @@ test('a kept release importing a missing Python tool is discarded before use', (
     expect(seen).toContain('1.13.0.good01')
     expect(seen).not.toContain('1.13.0.bad001')
   }), 30_000)
+
+test('an expired partial with live reused process id is swept', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-expired-'))
+  const file = path.join(folder, `update.json.${process.pid}.abcdef012345.partial`)
+  try {
+    fs.writeFileSync(file, 'stale', { mode: 0o600 })
+    const old = new Date(Date.now() - updating_ms_max - 1000)
+    fs.utimesSync(file, old, old)
+    expect(update_record_read(folder)).toBeNull()
+    expect(fs.existsSync(file)).toBe(false)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

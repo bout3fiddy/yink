@@ -133,10 +133,13 @@ function record_partials_swept(directory: string): void {
     const match = record_partial_name.exec(name)
     if (match === null) continue
     const pid = Number(match[1])
-    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) continue
-    if (process_alive(pid)) continue
+    if (!Number.isSafeInteger(pid) || pid <= 0) continue
+    const file = path.join(directory, name)
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (stat === undefined) continue
+    if (process_alive(pid) && Date.now() - stat.mtimeMs < updating_ms_max) continue
     try {
-      fs.rmSync(path.join(directory, name), { force: true })
+      fs.rmSync(file, { force: true })
     } catch {}
   }
 }
