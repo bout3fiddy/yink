@@ -1517,3 +1517,45 @@ test('resending a kept voice recording repairs a damaged blob and day file', asy
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a damaged old row never replaces the good line of its recording', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const day = path.join(directory, telemetry_day(now))
+  const notes = path.join(day, 'notes.jsonl')
+  const first = note(createHash('sha256').update(new Uint8Array(64).fill(7)).digest('hex'))
+  const second_audio = new Uint8Array(64).fill(9)
+  const second = {
+    ...note(createHash('sha256').update(second_audio).digest('hex')),
+    audio: second_audio,
+  }
+  try {
+    const standalone = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(standalone.keep(first)).toBe(true)
+    await standalone.settled()
+    const original = JSON.parse(fs.readFileSync(notes, 'utf8').trim()) as { file: string }
+    const { sqlite_open } = await import('../runtime/sqlite')
+    const old = sqlite_open(path.join(directory, 'notes.sqlite'))
+    try {
+      const row = old.prepare('SELECT line FROM notes').get() as { line: string }
+      const damaged = JSON.parse(row.line) as Record<string, unknown>
+      delete damaged.file
+      old.prepare('UPDATE notes SET line = ? WHERE rowid = 1').run(JSON.stringify(damaged))
+    } finally {
+      old.close()
+    }
+    const host = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(host.keep(second)).toBe(true)
+    await host.settled()
+    const saved = fs.readFileSync(notes, 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line) as { sha256?: string; file?: string })
+    const kept = saved.find((line) => line.sha256 === first.ref.sha256)
+    expect(kept?.file).toBe(original.file)
+    expect(fs.existsSync(path.join(day, original.file))).toBe(true)
+    expect(fs.existsSync(path.join(directory, 'notes.sqlite'))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

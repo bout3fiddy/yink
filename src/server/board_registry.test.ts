@@ -1231,3 +1231,27 @@ test('an interrupted first start finishes cleanup without replacing foreign ink'
   await bootstrap_foreign_kept()
   await bootstrap_legacy_kept()
 })
+
+test('a registry read failure after a committed write is an ordinary error', () => {
+  const { env, registry } = fixture()
+  try {
+    const id = create(registry, 'Plans')
+    const read = env.disk.read.bind(env.disk)
+    let failed = false
+    env.disk.read = (name) => {
+      if (!failed && name === 'sessions.registry') {
+        failed = true
+        throw new StorageError('Cannot read sessions.registry.')
+      }
+      return read(name)
+    }
+    try {
+      expect(() => registry.rename(id, 'Renamed')).not.toThrow()
+      expect(registry.find(id)?.name).toBe('Renamed')
+    } finally {
+      env.disk.read = read
+    }
+  } finally {
+    registry.destroy()
+  }
+})

@@ -1963,13 +1963,13 @@ export class BoardRegistry {
     } catch (error) {
       if (error instanceof AssertionError) throw error
       if (!(error instanceof StorageError)) {
-        assert(this.saved_matches(this.saved), 'failed registry commit left the old file intact')
+        this.assert_intact(this.saved)
         throw error
       }
-      if (this.saved_matches(next)) adopted = true
+      if (this.saved_matches(next) === true) adopted = true
       else throw error
     }
-    assert(adopted || this.saved_matches(next),
+    assert(adopted || this.saved_matches(next) !== false,
       'the complete new registry is durable before it is served')
     this.registry_writes++
     assert(Number.isSafeInteger(this.registry_writes), 'the recovery inspection fence never wraps')
@@ -2002,18 +2002,24 @@ export class BoardRegistry {
     return true
   }
 
-  private saved_matches(expected: Uint8Array | null): boolean {
+  private assert_intact(expected: Uint8Array | null): void {
+    assert(this.saved_matches(expected) !== false,
+      'failed registry commit left the old file intact')
+  }
+
+  private saved_matches(expected: Uint8Array | null): boolean | null {
+    let actual: Uint8Array | null
     try {
-      const actual = this.environment.disk.read(file_name)
-
-      if (actual === null || expected === null) return actual === expected
-
-      return Buffer.compare(actual, expected) === 0
+      actual = this.environment.disk.read(file_name)
     } catch (error) {
       if (error instanceof AssertionError) throw error
 
-      return false
+      return null
     }
+
+    if (actual === null || expected === null) return actual === expected
+
+    return Buffer.compare(actual, expected) === 0
   }
 }
 

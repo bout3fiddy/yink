@@ -2,6 +2,7 @@ import path from 'node:path'
 import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import type { VoiceRef } from '../shared/chat_voice'
+import { board_id_pattern } from '../shared/board_session'
 import {
   blob_directory, blob_hardlink_async, blob_hold, blob_index_file, blob_index_open,
   blob_index_version, blob_link_once_async, blob_publish_async, blob_release, blob_sha_pattern,
@@ -431,6 +432,69 @@ type VoiceMigration = {
   file: string
 }
 
+const whole_line = (line: string): Record<string, unknown> | null => {
+  if (line.length === 0 || line.includes('\n')) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  return parsed as Record<string, unknown>
+}
+
+type DayNote = { file: string; sha256: string; bytes: number }
+
+const day_line_whole = (entry: Record<string, unknown>): entry is DayNote => {
+  const { t, session, request_id, file, type, seconds, bytes, sha256 } = entry
+  const extension = typeof type === 'string' && Object.hasOwn(extensions, type)
+    ? extensions[type as keyof typeof extensions]
+    : undefined
+  const dated = typeof t === 'number' && Number.isFinite(t)
+  const board = typeof session === 'string' && board_id_pattern.test(session)
+  const named = typeof request_id === 'string' && request_id.length > 0
+  const sound = extension !== undefined && typeof seconds === 'number' &&
+    Number.isFinite(seconds) && seconds > 0
+  const counted = typeof bytes === 'number' && Number.isSafeInteger(bytes) &&
+    bytes > 0 && bytes <= voice_day_bytes_max
+  const kept = extension !== undefined && typeof sha256 === 'string' &&
+    blob_sha_pattern.test(sha256) && typeof file === 'string' && file.length > 0 &&
+    path.basename(file) === file && !file.includes('\n') &&
+    file.endsWith(`-${sha256}.${extension}`)
+  return dated && board && named && sound && counted && kept
+}
+
+const note_line = (line: string): Record<string, unknown> | null => {
+  const entry = whole_line(line)
+  return entry !== null && day_line_whole(entry) ? entry : null
+}
+
+type MigrationLine = {
+  day: string
+  line: string
+  charged: number
+  file: string
+  sha256: string
+  bytes: number
+}
+
+const migration_input = (row: Record<string, unknown>): MigrationLine | null => {
+  const { day, line, charged, file, sha256, bytes } = row
+  if (typeof day !== 'string' || !day_pattern.test(day) ||
+      typeof line !== 'string' || typeof charged !== 'number' ||
+      !Number.isSafeInteger(charged) || charged <= 0 || typeof file !== 'string' ||
+      typeof sha256 !== 'string' || !blob_sha_pattern.test(sha256) ||
+      typeof bytes !== 'number' || !Number.isSafeInteger(bytes) ||
+      bytes <= 0 || bytes > voice_day_bytes_max) return null
+  const entry = whole_line(line)
+  if (entry === null || !day_line_whole(entry)) return null
+  if (entry.file !== file || entry.sha256 !== sha256 || entry.bytes !== bytes) return null
+  assert(!line.includes('\n'), 'a migrated note is one line')
+  assert(day_pattern.test(day), 'a migrated note belongs to a real day')
+  return { day, line, charged, file, sha256, bytes }
+}
+
 async function migrate_import(
   rows: Record<string, unknown>[],
   directory: string,
@@ -443,16 +507,13 @@ async function migrate_import(
   let day_guard: HeldFolder | null = null
   try {
     for (const row of rows) {
-      const day = String(row.day)
-      const file = String(row.file)
-      const sha256 = String(row.sha256)
-      const bytes = Number(row.bytes)
-      if (!day_pattern.test(day) || !blob_sha_pattern.test(sha256) || !file ||
-          path.basename(file) !== file || !Number.isSafeInteger(bytes) || bytes <= 0 ||
-          bytes > voice_day_bytes_max) {
+      const checked = migration_input(row)
+      if (checked === null) {
         damaged = true
         continue
       }
+
+      const { day, line, charged, file, sha256, bytes } = checked
       if (held_day !== day) {
         day_guard?.close()
         held_day = day
@@ -482,9 +543,7 @@ async function migrate_import(
         damaged = true
         continue
       }
-      imported.push({
-        day, line: String(row.line), charged: Number(row.charged), target, file,
-      })
+      imported.push({ day, line, charged, target, file })
     }
   } finally {
     day_guard?.close()
@@ -607,10 +666,12 @@ async function reconcile_voice_days(
     const has_table = Boolean(index.prepare(has_notes).get())
     const seen = new Set<string>()
     const pruned = new Set<string>()
-    for (const row of has_table ? index.prepare('SELECT day, sha256 FROM notes').all() : []) {
+    for (const row of has_table ? index.prepare('SELECT day, line, sha256 FROM notes').all() : []) {
       const d = String(row.day)
       if (!disk_set.has(d)) pruned.add(d)
-      else if (d >= cutoff) seen.add(String(row.sha256))
+      else if (d >= cutoff && note_line(String(row.line)) !== null) {
+        seen.add(String(row.sha256))
+      }
     }
     const additions: VoiceAddition[] = []
     for (const [i, d] of kept_days.entries()) {
@@ -632,11 +693,9 @@ async function reconcile_voice_days(
         if (!line) continue
         let entry: Record<string, unknown>
         try { entry = JSON.parse(line) ?? {} } catch { continue }
+        if (!day_line_whole(entry)) continue
         const { file, sha256, bytes } = entry
-        if (typeof file !== 'string' || !file || path.basename(file) !== file) continue
-        if (typeof sha256 !== 'string' || !blob_sha_pattern.test(sha256) ||
-            seen.has(sha256)) continue
-        if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0) continue
+        if (seen.has(sha256)) continue
         const shown = path.join(guard.held, file)
         const target = path.join(blobs_dir, sha256)
         const fit = voice_addition_fit(shown, target, sha256, bytes, verified)
@@ -693,8 +752,15 @@ async function voice_additions_commit(
         const drop = index.prepare('DELETE FROM notes WHERE day = ?')
         for (const d of pruned) drop.run(d)
         const drop_expired = index.prepare('DELETE FROM notes WHERE sha256 = ? AND day < ?')
+        const saved = index.prepare('SELECT line FROM notes WHERE sha256 = ?')
+        const drop_broken = index.prepare('DELETE FROM notes WHERE sha256 = ?')
         const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?,?,?)')
         for (const item of additions) {
+          const row = saved.get(item.sha256)
+          const kept = row == null ? null : whole_line(String(row.line))
+          if (row != null && (kept === null || !day_line_whole(kept))) {
+            drop_broken.run(item.sha256)
+          }
           drop_expired.run(item.sha256, cutoff)
           add.run(item.day, item.line, item.charged)
         }
