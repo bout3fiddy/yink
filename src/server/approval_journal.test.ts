@@ -98,3 +98,43 @@ test('Bun and a bundled Node reader can alternate transactions on the same board
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('an event journal swapped to a link as it opens is refused', async () => {
+  const { spyOn } = await import('bun:test')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-swap-'))
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-swap-out-'))
+  try {
+    const own = envelope_encode({ kind: 'events', label: '-',
+      payload: new TextEncoder().encode(JSON.stringify({ events: [{ id: 'own' }] })) })
+    const foreign = envelope_encode({ kind: 'events', label: '-',
+      payload: new TextEncoder().encode(JSON.stringify({
+        events: [{ id: 'outside-secret' }], retired_through_ms: 0, answers_count: 0,
+        changes_count: 1 })) })
+    disk_open(outside).write_atomic('events.state', foreign, true)
+    const file = path.join(root, 'events.state')
+    const away = path.join(root, 'events.state.away')
+    const secret = path.join(outside, 'events.state')
+    fs.writeFileSync(file, own)
+    const real = fs.openSync
+    let swapped = false
+    const swap = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+      if (!swapped && args[0] === file && args[1] === 'r') {
+        swapped = true
+        fs.renameSync(file, away)
+        fs.symlinkSync(secret, file)
+      }
+      return (real as (...a: unknown[]) => number)(...args)
+    }) as typeof fs.openSync)
+    let words = ''
+    let refused = false
+    try {
+      const got = disk_open(root).read('events.state')
+      words = got === null ? '' : new TextDecoder().decode(got)
+    } catch { refused = true } finally { swap.mockRestore() }
+    expect(swapped).toBe(true)
+    expect(refused || !words.includes('outside-secret')).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

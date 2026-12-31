@@ -565,7 +565,8 @@ export function mirror_read(directory: string, name: HomeMirror): Uint8Array | n
   }
   try {
     const opened = fs.fstatSync(descriptor)
-    if (!opened.isFile() || opened.nlink !== 1 || opened.size > limit) {
+    if (!opened.isFile() || opened.nlink !== 1 || opened.size > limit ||
+        opened.dev !== present.dev || opened.ino !== present.ino) {
       if (profile) return null
       throw new StorageError(`Invalid ${name} file.`)
     }
@@ -628,7 +629,7 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
     }
 
     if (header) {
-      const head = file_head(file, header_size_bytes_max)
+      const head = file_head(file, header_size_bytes_max, stat)
       const size = Number(board_file_header(head).split(' ')[4])
       return head.indexOf(newline) + 1 + size === stat.size ? head : new Uint8Array()
     }
@@ -637,7 +638,8 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
     const descriptor = fs.openSync(file, flags)
     try {
       const held = fs.fstatSync(descriptor)
-      if (!held.isFile() || held.nlink !== 1 || held.size > file_size_limits[name]!) {
+      if (!held.isFile() || held.nlink !== 1 || held.size > file_size_limits[name]! ||
+          held.dev !== stat.dev || held.ino !== stat.ino) {
         throw new StorageError(`Invalid ${name} file.`)
       }
       return file_bytes_read(descriptor, held.size)
@@ -654,13 +656,28 @@ function file_read(directory: string, name: FileName, header = false): Uint8Arra
         throw new StorageError(`Invalid ${name} size.`)
       }
     } else if (!plain) throw new StorageError(`Invalid ${name} file.`)
-    const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
-    const descriptor = fs.openSync(file, flags)
-    try {
-      return new Uint8Array(fs.readFileSync(descriptor))
-    } finally {
-      fs.closeSync(descriptor)
+    return ordinary_file_read(file, name, stat)
+  }
+}
+
+function ordinary_file_read(file: string, name: FileName, stat: fs.Stats): Uint8Array {
+  assert(path.isAbsolute(file), 'a state file is named in full')
+  assert(name.length > 0, 'a state file has a name')
+  assert(stat.nlink >= 1, 'a checked state file has a name')
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  const descriptor = fs.openSync(file, flags)
+  try {
+    const held = fs.fstatSync(descriptor)
+    if (!held.isFile() || held.nlink !== 1 || held.dev !== stat.dev || held.ino !== stat.ino) {
+      throw new StorageError(`Invalid ${name} file.`)
     }
+    if ((name.endsWith('.state') || name.endsWith('.archive')) &&
+        held.size > 32 * 1024 * 1024) {
+      throw new StorageError(`Invalid ${name} size.`)
+    }
+    return new Uint8Array(fs.readFileSync(descriptor))
+  } finally {
+    fs.closeSync(descriptor)
   }
 }
 
@@ -723,11 +740,18 @@ export function file_replace(directory: string, name: string, bytes: Uint8Array)
 export const pictures_directory = 'pictures'
 export const videos_directory = 'videos'
 
-export function file_head(file: string, limit = video_head_bytes): Uint8Array {
-  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
+export function file_head(
+  file: string, limit = video_head_bytes, expected: fs.Stats | null = null,
+): Uint8Array {
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
   const descriptor = fs.openSync(file, flags)
 
   try {
+    const held = fs.fstatSync(descriptor)
+    if (!held.isFile() ||
+        (expected !== null && (held.dev !== expected.dev || held.ino !== expected.ino))) {
+      throw new StorageError('Invalid file.')
+    }
     const head = new Uint8Array(limit)
     const read = fs.readSync(descriptor, head, 0, head.length, 0)
     assert(read <= head.length, 'no more is read than asked for')

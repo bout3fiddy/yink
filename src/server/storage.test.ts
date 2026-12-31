@@ -622,3 +622,35 @@ test('storage opens even when a directory sync fails after retiring working copi
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a board state file linked outside between check and read is refused', async () => {
+  const { spyOn } = await import('bun:test')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-state-swap-'))
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'board-state-outswap-'))
+  try {
+    const disk = disk_open(root)
+    const file = path.join(root, 'multiplayer.state')
+    const away = path.join(root, 'multiplayer.state.away')
+    const secret = path.join(outside, 'secret')
+    fs.writeFileSync(file, 'the board owns these words\n')
+    fs.writeFileSync(secret, 'outside private words\n')
+    const lstat = fs.lstatSync
+    let swapped = false
+    const swap = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      const stat = (lstat as (...values: unknown[]) => fs.Stats | undefined)(...args)
+      if (args[0] === file && !swapped) {
+        swapped = true
+        fs.renameSync(file, away)
+        fs.linkSync(secret, file)
+      }
+      return stat
+    }) as typeof fs.lstatSync)
+    try {
+      expect(() => disk.read('multiplayer.state')).toThrow()
+      expect(swapped).toBe(true)
+    } finally { swap.mockRestore() }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

@@ -66,6 +66,8 @@ export function journal_assemble(state: JournalState): Record<string, unknown> {
   }
 }
 
+export type JournalOwn = { readonly dev: number; readonly ino: number }
+
 export class JournalDamage extends Error {}
 export class JournalRefusal extends Error {}
 
@@ -84,17 +86,27 @@ function journal_failure(cause: unknown): Error {
   return new kind(refused ? 'Refused event journal.' : 'Damaged event journal.', { cause })
 }
 
-export function journal_sqlite(file: string): boolean {
+export function journal_sqlite(file: string, expected: JournalOwn | null = null): boolean {
   assert(path.isAbsolute(file), 'journal paths are absolute')
   assert(path.basename(file) === 'events.state', 'only the event journal changes format')
   const stat = fs.lstatSync(file, { throwIfNoEntry: false })
   if (!stat) return false
   if (!stat.isFile() || stat.nlink !== 1) throw Error('Invalid event journal.')
+  if (expected !== null && (expected.dev !== stat.dev || expected.ino !== stat.ino)) {
+    throw Error('Invalid event journal.')
+  }
   const fd = fs.openSync(file, 'r')
   try {
+    const held = fs.fstatSync(fd)
+    const now = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (!held.isFile() || held.nlink !== 1 || held.dev !== stat.dev || held.ino !== stat.ino ||
+        now === undefined || !now.isFile() || now.nlink !== 1 ||
+        now.dev !== stat.dev || now.ino !== stat.ino) {
+      throw Error('Invalid event journal.')
+    }
     const bytes = Buffer.alloc(magic.length)
-    fs.readSync(fd, bytes)
-    return bytes.equals(magic)
+    const read = fs.readSync(fd, bytes, 0, bytes.length, 0)
+    return read === magic.length && bytes.equals(magic)
   } finally {
     fs.closeSync(fd)
   }
@@ -111,21 +123,85 @@ export function journal_file_size(file: string): number | null {
   return stat.size
 }
 
-export function journal_open(file: string, create = false): Sqlite {
-  for (const suffix of ['-journal', '-wal', '-shm']) {
-    journal_file_present(file + suffix)
+type JournalPin = { readonly fd: number; readonly path: string; readonly own: JournalOwn }
+
+function journal_pin(file: string, expected: JournalOwn | null): JournalPin {
+  assert(file.length > 0, 'a pinned database is named')
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (stat === undefined || !stat.isFile() || stat.nlink !== 1) {
+    throw Error('Invalid SQLite file.')
   }
-  assert(path.isAbsolute(file), 'the database belongs to an absolute board directory')
-  assert(!create || path.basename(file) !== 'events.state', 'first approval goes to staging')
-  if (create) fs.closeSync(fs.openSync(file, 'wx', 0o600))
-  const db = sqlite_open(file)
+  const own = { dev: stat.dev, ino: stat.ino }
+  if (expected !== null && (expected.dev !== own.dev || expected.ino !== own.ino)) {
+    throw Error('Invalid SQLite file.')
+  }
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  const fd = fs.openSync(file, flags)
   try {
+    const held = fs.fstatSync(fd)
+    if (!held.isFile() || held.nlink !== 1 || held.dev !== own.dev || held.ino !== own.ino) {
+      throw Error('Invalid SQLite file.')
+    }
+    const candidates = [`/proc/self/fd/${fd}`, `/.vol/${held.dev}/${held.ino}`]
+    const path = candidates.find((one) => {
+      try {
+        return fs.statSync(one).isFile()
+      } catch {
+        return false
+      }
+    }) ?? file
+    return { fd, path, own }
+  } catch (error) {
+    fs.closeSync(fd)
+    throw error
+  }
+}
+
+function journal_sidecar(file: string): fs.Stats | null {
+  assert(file.length > 0, 'a sidecar is named')
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (stat === undefined) return null
+  if (!stat.isFile() || stat.nlink !== 1) throw Error('Invalid SQLite file.')
+  return stat
+}
+
+function journal_open_pinned(
+  file: string, create: boolean, expected: JournalOwn | null,
+): Sqlite {
+  assert(path.isAbsolute(file), 'a pinned database is absolute')
+  const sides = ['-journal', '-wal', '-shm'].map((suffix) => {
+    const side = journal_sidecar(file + suffix)
+    return { suffix, stat: side }
+  })
+  let mutex: JournalPin | null = null
+  if (create) fs.closeSync(fs.openSync(file, 'wx', 0o600))
+  mutex = journal_pin(file, create ? null : expected)
+  let db: Sqlite | undefined
+  try {
+    db = sqlite_open(mutex.path)
+    for (const side of sides) {
+      const now = journal_sidecar(file + side.suffix)
+      if (side.stat !== null && (now === null ||
+          now.dev !== side.stat.dev || now.ino !== side.stat.ino)) {
+        throw Error('Invalid SQLite file.')
+      }
+    }
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;')
     return db
   } catch (error) {
-    db.close()
+    db?.close()
     throw error
+  } finally {
+    fs.closeSync(mutex.fd)
   }
+}
+
+export function journal_open(
+  file: string, create = false, expected: JournalOwn | null = null,
+): Sqlite {
+  assert(path.isAbsolute(file), 'the database belongs to an absolute board directory')
+  assert(!create || path.basename(file) !== 'events.state', 'first approval goes to staging')
+  return journal_open_pinned(file, create, expected)
 }
 
 function journal_version(db: Sqlite): void {
@@ -135,12 +211,14 @@ function journal_version(db: Sqlite): void {
   throw new JournalRefusal('Unknown journal version.')
 }
 
-export function journal_read(file: string, limit: number, header = false): Uint8Array {
+export function journal_read(
+  file: string, limit: number, header = false, expected: JournalOwn | null = null,
+): Uint8Array {
   assert(limit > 0, 'a journal has a positive byte budget')
   assert(path.basename(file) === 'events.state', 'a staging file is never read as committed')
   let db: Sqlite | undefined
   try {
-    db = journal_open(file)
+    db = journal_open(file, false, expected)
     journal_version(db)
     if (!header) return journal_rows_read(db, limit)
     const row = db.prepare('SELECT header FROM journal WHERE id=1').get()
