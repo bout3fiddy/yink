@@ -23,7 +23,7 @@ import {
   stage_open,
   type Options,
 } from './commands'
-import { folder_make } from './context_files'
+import { file_forced, folder_forced, folder_make } from './context_files'
 import { outputs_prune, refusal } from './native_commands'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { board_port } from './session_commands'
@@ -215,7 +215,13 @@ function png_write(file: string, png: Uint8Array): void {
   assert(png.byteLength > 0, 'a picture is never empty')
   const partial = `${file}.${process.pid}.partial`
   fs.rmSync(partial, { force: true })
-  fs.writeFileSync(partial, png, { mode: 0o600, flag: 'wx' })
-  fs.renameSync(partial, file)
+  try {
+    fs.writeFileSync(partial, png, { mode: 0o600, flag: 'wx' })
+    file_forced(partial)
+    fs.renameSync(partial, file)
+    folder_forced(path.dirname(file))
+  } finally {
+    fs.rmSync(partial, { force: true })
+  }
   assert(fs.lstatSync(file).size === png.byteLength, 'the saved picture is whole')
 }

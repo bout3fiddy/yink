@@ -444,3 +444,57 @@ test('a render that cannot write its output file says so plainly', async () => {
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('render_command flushes the picture before renaming and the folder after', async () => {
+  const session = '0123456789abcdef'
+  const { server, port } = await render_server_start(session)
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'render-flush-'))
+  const data = path.join(base, 'data')
+  const out = path.join(base, 'out', 'picture.png')
+  const old_data = process.env.BOARD_DATA_DIR
+  const events: string[] = []
+  const opened = new Map<number, string>()
+  let open: ReturnType<typeof spyOn> | null = null
+  let fsync: ReturnType<typeof spyOn> | null = null
+  let rename: ReturnType<typeof spyOn> | null = null
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.mkdirSync(path.dirname(out), { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    const real_open = fs.openSync
+    const real_fsync = fs.fsyncSync
+    const real_rename = fs.renameSync
+    open = spyOn(fs, 'openSync').mockImplementation(((...args: Parameters<typeof real_open>) => {
+      const fd = real_open(...args)
+      opened.set(fd, String(args[0]))
+      return fd
+    }) as typeof real_open)
+    fsync = spyOn(fs, 'fsyncSync').mockImplementation(((fd: number) => {
+      const where = opened.get(fd)
+      if (where !== undefined) events.push(`fsync ${path.relative(base, where)}`)
+      return real_fsync(fd)
+    }) as typeof real_fsync)
+    rename = spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+      events.push(`rename ${path.relative(base, String(from))}`)
+      return real_rename(from, to)
+    }) as typeof real_rename)
+    const saved = await render_command(
+      { session, owner: 'm-1', token: 'tok-1' },
+      { no_open: true, out, session, shapes: 'shape:a' } as Options,
+    )
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    const renamed = events.findIndex((event) => event.startsWith('rename '))
+    expect(renamed).toBeGreaterThanOrEqual(0)
+    expect(events.slice(0, renamed).some((event) => event.includes('picture.png.'))).toBe(true)
+    expect(events.slice(renamed + 1)).toContain('fsync out')
+  } finally {
+    open?.mockRestore()
+    fsync?.mockRestore()
+    rename?.mockRestore()
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
