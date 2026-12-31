@@ -98,6 +98,20 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
   )
 }
 
+const folder_forced_settled = (folder: string): void => {
+  try {
+    folder_forced(folder)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    try {
+      folder_forced(folder)
+    } catch (again) {
+      if (again instanceof AssertionError) throw again
+      console.error(`Folder ${folder} is not yet on the disk: ${String(again)}`)
+    }
+  }
+}
+
 export function sleep_write(binding_file: string, record: SleepRecord) {
   assert(sleep_record_valid(record), 'a host sleeps with a whole record')
   const file = sleep_file(binding_file)
@@ -109,7 +123,7 @@ export function sleep_write(binding_file: string, record: SleepRecord) {
     fs.writeFileSync(fresh, text, { mode: 0o600, flag: 'wx' })
     file_forced(fresh)
     fs.renameSync(fresh, file)
-    folder_forced(path.dirname(file))
+    folder_forced_settled(path.dirname(file))
   } finally {
     temporary_remove(fresh)
   }
@@ -169,7 +183,7 @@ export function sleep_claim(file: string): SleepRecord | null {
     throw error
   }
 
-  folder_forced(path.dirname(file))
+  folder_forced_settled(path.dirname(file))
   assert(!fs.existsSync(file) || record === null, 'a record taken is gone')
   return record
 }

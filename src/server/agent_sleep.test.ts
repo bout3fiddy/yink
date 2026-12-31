@@ -196,3 +196,70 @@ test('claimed and dropped sleep records stay gone after an abrupt stop', async (
     sleep_drop(file)
   })).toBe(true)
 })
+
+test('a failed folder sync after claiming a sleep record still returns it', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { sleep_claim } = await import('./agent_sleep')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sleep-claim-sync-'))
+  const session = 'a'.repeat(16)
+  const record: SleepRecord = {
+    session, member: `m-${session}-1`, agent: 'Claude', resume: crypto.randomUUID(),
+    last_active_ms: 1,
+  }
+  const binding = path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+  try {
+    sleep_write(binding, record)
+    const file = sleep_file(binding)
+    const real = fs.fsyncSync
+    let failed = false
+    fs.fsyncSync = ((fd: number) => {
+      if (!failed && fs.fstatSync(fd).isDirectory()) {
+        failed = true
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+      return real(fd)
+    }) as typeof real
+    try {
+      const claimed: (SleepRecord | null)[] = []
+      expect(() => claimed.push(sleep_claim(file))).not.toThrow()
+      expect(claimed).toEqual([record])
+      expect(fs.existsSync(file)).toBe(false)
+    } finally {
+      fs.fsyncSync = real
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a folder sync that stays failing still keeps the sleep record outcome', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { sleep_claim } = await import('./agent_sleep')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sleep-folder-sync-'))
+  const session = 'a'.repeat(16)
+  const record: SleepRecord = {
+    session, member: `m-${session}-1`, agent: 'Claude', resume: crypto.randomUUID(),
+    last_active_ms: 1,
+  }
+  const binding = path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+  const file = sleep_file(binding)
+  sleep_write(binding, record)
+  const real = fs.fsyncSync
+  fs.fsyncSync = ((fd: number) => {
+    if (fs.fstatSync(fd).isDirectory()) {
+      throw Object.assign(new Error('storage failing'), { code: 'EIO' })
+    }
+    return real(fd)
+  }) as typeof real
+  try {
+    const claimed: (SleepRecord | null)[] = []
+    expect(() => claimed.push(sleep_claim(file))).not.toThrow()
+    expect(claimed).toEqual([record])
+    expect(fs.existsSync(file)).toBe(false)
+  } finally {
+    fs.fsyncSync = real
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
