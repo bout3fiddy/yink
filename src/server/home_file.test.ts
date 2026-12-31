@@ -1677,3 +1677,40 @@ test('a blank or undecodable damaged profile mirror also keeps the owner name', 
     whole.close()
   }
 })
+
+test('a downgrade releases a long running way from a committed or repaired mirror', async () => {
+  const { HomeFile } = await load_home_file()
+  for (const torn of [false, true]) {
+    const directory = path.join(root, torn ? 'mirror-torn' : 'mirror-whole')
+    fs.mkdirSync(directory, { recursive: true })
+    const router = new Router(['pcp'])
+    router.lifetime_s = 3600
+    const store = HomeFile.open(directory)
+    try {
+      const map = port_map_new({ ...router.deps(), kept: undefined, ports: store })
+      await map.look()
+      const way = await map.open(50_000, router.address)
+      expect(way).not.toBeNull()
+      for (let n = 0; n < 5; n++) {
+        router.now_ms += 60_000
+        expect(await map.renew(way!)).toBe(true)
+      }
+    } finally {
+      store.close()
+    }
+    expect(router.ways.size).toBe(1)
+    if (torn) {
+      const ways = path.join(directory, ways_file)
+      fs.writeFileSync(ways, fs.readFileSync(ways).subarray(0, 32))
+      const repaired = HomeFile.open(directory)
+      try {
+        expect(repaired.ports_list()[0]?.way.renew_at_ms).toBeGreaterThan(0)
+      } finally {
+        repaired.close()
+      }
+    }
+    const kept = legacy_ways_kept(directory)
+    await new PortMap({ ...router.deps(), kept }).recover()
+    expect(router.ways.size).toBe(0)
+  }
+})

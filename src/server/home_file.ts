@@ -117,6 +117,10 @@ export const profile_bytes = (name: string) => {
   return bytes
 }
 
+const ways_bytes = (ports: readonly OwedPort[]) =>
+  Buffer.from(JSON.stringify(ports.map(({ way, since_ms }) =>
+    way.renew_at_ms > 0 ? way : { ...way, since_ms })))
+
 function setting_valid(key: unknown, value: unknown): boolean {
   if (typeof key !== 'string' || !key || typeof value !== 'string') return false
   if (Buffer.byteLength(value) > home_setting_bytes_max) return false
@@ -294,8 +298,7 @@ export class HomeFile {
           (ways_cut_short(bytes) || (stamps.has(name) && ways_damaged(bytes, home_ports_max)))) {
         if (!stamps.has(name)) throw new StorageError('Invalid ways_open.json file.')
         const ports = this.ports_list()
-        const repaired = Buffer.from(JSON.stringify(ports.map(({ way, since_ms }) =>
-          ({ ...way, since_ms }))))
+        const repaired = ways_bytes(ports)
         mirror_write(directory, name, repaired)
         const stamp = stamp_of(repaired)
         if (stamp !== stamps.get(name)) changes.push({ data: { name, ports }, stamp })
@@ -433,8 +436,7 @@ export class HomeFile {
           bytes = registry_bytes(after.devices)
           break
         case 'ways_open.json':
-          bytes = Buffer.from(JSON.stringify(after.ports.map(({ way, since_ms }) =>
-            ({ ...way, since_ms }))))
+          bytes = ways_bytes(after.ports)
           break
         case 'agents.state':
           bytes = after.value === null ? null : envelope_encode({
