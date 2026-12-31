@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { BoardEvent } from '../shared/whiteboard'
+import { journal_open } from './approval_journal'
 import { BoardEvents, approval_digest } from './board_events'
 import { disk_open, envelope_encode, session_storage } from './storage'
 
@@ -136,5 +137,51 @@ test('an event journal swapped to a link as it opens is refused', async () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
     fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('a database is created, written and opened again beside its own journal', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-open-'))
+  const file = path.join(root, 'canvas.sqlite')
+  try {
+    const made = journal_open(file, true)
+    made.exec('CREATE TABLE kept(word TEXT); BEGIN IMMEDIATE')
+    made.exec("INSERT INTO kept VALUES('moss')")
+    expect(fs.existsSync(`${file}-journal`)).toBe(true)
+    made.exec('COMMIT')
+    made.close()
+    const again = journal_open(file)
+    expect(again.prepare('SELECT word FROM kept').get()?.word).toBe('moss')
+    again.close()
+    expect(fs.readdirSync(root)).toEqual(['canvas.sqlite'])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a database swapped for another between its check and its opening is refused', async () => {
+  const { spyOn } = await import('bun:test')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-late-'))
+  const file = path.join(root, 'canvas.sqlite')
+  const other = path.join(root, 'other.sqlite')
+  try {
+    for (const one of [file, other]) journal_open(one, true).close()
+    const real = fs.openSync
+    let swapped = false
+    const swap = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+      const fd = (real as (...a: unknown[]) => number)(...args)
+      if (!swapped && args[0] === file) {
+        swapped = true
+        fs.renameSync(file, `${file}.away`)
+        fs.symlinkSync(other, file)
+      }
+      return fd
+    }) as typeof fs.openSync)
+    try {
+      expect(() => journal_open(file)).toThrow('Invalid SQLite file.')
+    } finally { swap.mockRestore() }
+    expect(swapped).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })
