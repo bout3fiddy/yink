@@ -538,3 +538,37 @@ test('a pairing whose directory sync fails returns the token for the saved devic
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('naming a paired device while a directory sync fails still succeeds', () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'devices-name-sync-')))
+  let failing: ReturnType<typeof spyOn> | null = null
+  try {
+    const disk = disk_open(directory)
+    const devices = Devices.open(disk, new VirtualTime())
+    const token = pair(devices, 'Phone')
+    const sync = fs.fsyncSync.bind(fs)
+    failing = spyOn(fs, 'fsyncSync').mockImplementation(
+      (fd: number, ...rest: unknown[]) => {
+        if (fs.fstatSync(fd).isDirectory()) {
+          throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        }
+        return (sync as (fd: number, ...rest: unknown[]) => number)(fd, ...rest)
+      },
+    )
+    let named: boolean | null = null
+    try {
+      named = devices.name(token, 'Tablet')
+    } catch {
+      named = null
+    } finally {
+      failing.mockRestore()
+      failing = null
+    }
+    expect(devices.list(token).map((one) => one.name)).toEqual(['Tablet'])
+    expect(Devices.open(disk).list(token).map((one) => one.name)).toEqual(['Tablet'])
+    expect(named).toBe(true)
+  } finally {
+    if (failing !== null) failing.mockRestore()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

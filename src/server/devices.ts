@@ -314,11 +314,16 @@ export class Devices {
 
     assert(cleaned.length > 0 && cleaned.length <= device_name_length_max, 'a name is short')
     const next = this.devices.map((d) => d === device ? { ...d, name: cleaned } : d)
-    this.write(next, (store) => {
-      const renamed = store.device_rename(device.digest, cleaned, next)
-      assert(renamed, 'a named device was already paired')
-    })
-    this.devices = next
+    try {
+      this.write(next, (store) => {
+        const renamed = store.device_rename(device.digest, cleaned, next)
+        assert(renamed, 'a named device was already paired')
+      })
+      this.devices = next
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      if (this.find(token)?.name !== cleaned) throw error
+    }
     assert(this.find(token)?.name === cleaned, 'a committed name is visible')
     return true
   }
