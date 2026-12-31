@@ -105,12 +105,14 @@ export function secret_text(text: string): boolean {
 }
 
 function credential_json(text: string): boolean {
-  for (const candidate of [text, text.replace(/\s+/gu, '')]) {
-    try {
-      const data: unknown = JSON.parse(candidate)
-      if (binding_valid(data) || port_record_valid(data)) return true
-    } catch {
-      continue
+  for (const spaced of [text, text.replace(/\+/gu, ' ')]) {
+    for (const candidate of [spaced, spaced.replace(/\s+/gu, '')]) {
+      try {
+        const data: unknown = JSON.parse(candidate)
+        if (binding_valid(data) || port_record_valid(data)) return true
+      } catch {
+        continue
+      }
     }
   }
   return false

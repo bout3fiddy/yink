@@ -718,3 +718,27 @@ test('a permission question detail carrying its binding record is refused', () =
   )
   expect(asked).toMatchObject({ detail: private_credential_refusal })
 })
+
+test('a form-encoded pretty binding record is refused before any send', async () => {
+  const posted: Array<{ state: string; message?: string; draft?: string }> = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        event: string; state: string; message?: string; draft?: string
+      }
+      if (body.message !== undefined || body.draft !== undefined) posted.push(body)
+      return Response.json({ session: binding.session, event: body.event, state: body.state })
+    },
+  })
+  try {
+    const form = new URLSearchParams({ copy: JSON.stringify(binding, null, 2) }).toString()
+    const input = (async function* () { yield `Copy: ${form}\n` })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(posted).toEqual([])
+  } finally {
+    server.stop(true)
+  }
+})
