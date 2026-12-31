@@ -135,6 +135,7 @@ const json_escapes: Readonly<Record<string, string>> = {
 }
 
 function escaped_json(text: string): string {
+  if (!text.includes('\\')) return text
   let form = text
   for (let round = 0; round < 4; round += 1) {
     const next = form.replace(
@@ -151,6 +152,7 @@ function escaped_json(text: string): string {
 }
 
 function record_text(text: string): boolean {
+  if (!text.includes('{') && !text.includes('\\')) return false
   for (const form of [text, escaped_json(text)]) {
     if (credential_json(form.trim())) return true
     for (const match of form.matchAll(/\{[^{}]*\}/gu)) {
@@ -160,50 +162,61 @@ function record_text(text: string): boolean {
   return false
 }
 
-function base64_decoded(run: string): string | null {
-  const normalized = run.replace(/-/gu, '+').replace(/_/gu, '/')
-  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')
-
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(padded, 'base64'))
-  } catch {
-    return null
+function line_body(raw: string): string {
+  let rest = raw.replace(/^[ \t]+/u, '')
+  for (;;) {
+    const next = rest.replace(/^(?:>[ \t]*|[+*-][ \t]+|[0-9]{1,9}[.)][ \t]+)/u, '')
+    if (next === rest) return rest
+    rest = next
   }
 }
 
-function base64_forms(text: string): string[] {
-  const forms: string[] = []
-  const compact = text.replace(/\s+/gu, '')
+function base64_stream(text: string): string {
+  let stream = ''
+  for (const raw of text.split('\n')) stream += line_body(raw)
+  return stream.replace(/[^A-Za-z0-9+/_-]/gu, '')
+}
 
-  if (/^[A-Za-z0-9+/_-]+={0,2}$/u.test(compact)) {
-    const decoded = base64_decoded(compact)
-    if (decoded !== null) forms.push(decoded)
+function pure_line(raw: string): string | null {
+  const body = line_body(raw).trim()
+  if (body === '' || /[ \t]/u.test(body)) return null
+  return /^[A-Za-z0-9+/_-]{8,}={0,2}$/u.test(body) ? body : null
+}
+
+function base64_lines(text: string): string {
+  let stream = ''
+  for (const raw of text.split('\n')) {
+    const compact = pure_line(raw)
+    if (compact !== null) stream += compact
   }
+  return stream.replace(/[^A-Za-z0-9+/_-]/gu, '')
+}
 
-  for (const match of text.matchAll(/[A-Za-z0-9+/_-]{16,}={0,2}/gu)) {
-    const decoded = base64_decoded(match[0])
-    if (decoded !== null) forms.push(decoded)
+function base64_hit(stream: string): boolean {
+  if (stream.length < key_fragment_length) return false
+  const normalized = stream.replace(/-/gu, '+').replace(/_/gu, '/')
+  for (let offset = 0; offset < 4 && offset < normalized.length; offset += 1) {
+    const decoded = Buffer.from(normalized.slice(offset), 'base64').toString('utf8')
+    if (record_text(decoded)) return true
   }
+  return false
+}
 
-  return forms
+function base64_text(text: string): boolean {
+  return base64_hit(base64_stream(text)) || base64_hit(base64_lines(text))
 }
 
 export function credential_text(text: string): boolean {
   let candidate = text
 
   for (let round = 0; round < 2; round += 1) {
-    if (record_text(candidate)) return true
-    for (const decoded of base64_forms(candidate)) {
-      if (record_text(decoded)) return true
-    }
+    if (record_text(candidate) || base64_text(candidate)) return true
     const next = unescaped_once(candidate)
     if (next === candidate) return false
     candidate = next
   }
 
-  return (
-    record_text(candidate) || base64_forms(candidate).some((decoded) => record_text(decoded))
-  )
+  return record_text(candidate) || base64_text(candidate)
 }
 
 export function leaked_text(text: string): boolean {

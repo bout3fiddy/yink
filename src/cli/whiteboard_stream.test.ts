@@ -742,3 +742,30 @@ test('a form-encoded pretty binding record is refused before any send', async ()
     server.stop(true)
   }
 })
+
+test('a wrapped base64 binding record inside prose is refused before any send', async () => {
+  const posted: Array<{ state: string; message?: string; draft?: string }> = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        event: string; state: string; message?: string; draft?: string
+      }
+      if (body.message !== undefined || body.draft !== undefined) posted.push(body)
+      return Response.json({ session: binding.session, event: body.event, state: body.state })
+    },
+  })
+  try {
+    const encoded = Buffer.from(JSON.stringify(binding)).toString('base64')
+    const wrapped = encoded.match(/.{1,76}/gu)!.join('\n')
+    const input = (async function* () {
+      yield `Here is the file:\n${wrapped}\nThat is all.`
+    })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(posted).toEqual([])
+  } finally {
+    server.stop(true)
+  }
+})
