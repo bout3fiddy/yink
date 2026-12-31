@@ -559,3 +559,20 @@ test('web_url_validate refuses IPv4-embedded IPv6 forms including local NAT64', 
   expect(web_url_validate('https://example.com/page').ok).toBe(true)
   expect(web_url_validate('http://[2002:0808:0808::]/').ok).toBe(true)
 })
+
+test('web_url_validate refuses local aliases that resolve to loopback', () => {
+  expect(web_url_validate('https://example.com/article')).toEqual({
+    ok: true,
+    url: 'https://example.com/article',
+  })
+  for (const bad of [
+    'http://localhost.localdomain:7357/',
+    'http://localhost6.localdomain6/',
+    'http://ip6-localhost/',
+    'http://ip6-loopback/',
+    'http://home.arpa/',
+    'http://intranet/',
+  ]) {
+    expect(web_url_validate(bad).ok).toBe(false)
+  }
+})

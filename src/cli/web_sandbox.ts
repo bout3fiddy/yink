@@ -34,7 +34,15 @@ export const web_url_length_max = 2048
 export const web_timeout_ms_default = 15_000
 export const web_timeout_ms_max = 30_000
 
-const private_host_suffixes = ['.local', '.internal', '.localhost', '.home.arpa'] as const
+const private_host_suffixes = [
+  '.local',
+  '.internal',
+  '.localhost',
+  '.localdomain',
+  '.localdomain6',
+  '.home.arpa',
+] as const
+const private_host_names = new Set(['localhost', 'home.arpa'])
 
 export function platform_current(raw: NodeJS.Platform = process.platform): WebPlatform {
   if (raw === 'darwin') return 'darwin'
@@ -62,7 +70,14 @@ export function web_url_validate(
     return { ok: false, error: 'URLs with embedded credentials are not allowed.' }
   }
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/u, '')
-  if (host === '' || host === 'localhost' || private_host_suffixes.some((s) => host.endsWith(s))) {
+  const single_label = net.isIP(host) === 0 && !host.includes('.')
+  if (
+    host === '' ||
+    private_host_names.has(host) ||
+    host.startsWith('localhost.') ||
+    single_label ||
+    private_host_suffixes.some((s) => host.endsWith(s))
+  ) {
     return { ok: false, error: 'Private and loopback hosts are not allowed.' }
   }
   if (is_private_ip(host)) {
