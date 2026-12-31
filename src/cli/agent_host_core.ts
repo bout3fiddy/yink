@@ -246,6 +246,7 @@ export class HostCore {
   private readonly asking = new Map<string, 'late' | 'stopped'>()
   private readonly worded = new Set<string>()
   private readonly waited = new Map<string, number>()
+  private prose: { readonly id: string; readonly text: string } | null = null
   private resting = false
 
   private naming = false
@@ -572,7 +573,8 @@ export class HostCore {
 
     if (type === 'assistant') {
       this.steps_seen(message)
-      return this.outward(this.stepped(message))
+      const before = this.words_before(message)
+      return this.outward([...before, ...this.stepped(message)])
     }
 
     if (type === 'said') return this.outward(this.spoke(message))
@@ -754,6 +756,7 @@ export class HostCore {
     this.asking.clear()
     this.worded.clear()
     this.waited.clear()
+    this.prose = null
     this.resting = false
     this.asks.clear()
   }
@@ -870,6 +873,35 @@ export class HostCore {
 
   private words_reach_all(): void {
     for (const { id } of this.turn.requests) this.worded.add(id)
+  }
+
+  private words_before(message: Record<string, unknown>): HostAction[] {
+    const id = this.turn.requests.filter((one) => !this.stopped.has(one.id)).at(-1)?.id
+    if (id === undefined || this.naming || typeof message.parent_tool_use_id === 'string') return []
+
+    const own = message.message as { content?: unknown; id?: unknown } | undefined
+    if (typeof own?.id !== 'string') return []
+
+    const blocks = Array.isArray(own.content) ? own.content : []
+    if (blocks.some((block) => block?.type === 'tool_use')) {
+      const told = this.prose
+      this.prose = null
+      if (told === null || this.stopped.has(told.id)) return []
+      if (!this.turn.requests.some((one) => one.id === told.id)) return []
+      this.spoken.set(told.id, told.text)
+      return [{ kind: 'ack', id: told.id, state: 'working', said: answer_text(told.text, false) }]
+    }
+
+    const text = blocks
+      .flatMap((block) => block?.type === 'text' && typeof block.text === 'string'
+        ? [block.text.trim()] : [])
+      .filter((part) => part !== '').join('\n\n')
+    if (text === '') return []
+
+    const earlier = this.prose?.id === id ? `${this.prose.text}\n\n` : ''
+    this.prose = { id, text: `${earlier}${text}` }
+    this.words_reach_all()
+    return []
   }
 
   private spoke(message: Record<string, unknown>): HostAction[] {
@@ -1012,6 +1044,7 @@ export class HostCore {
     kept_asks: ReadonlySet<string>,
   ): void {
     assert(this.turn.phase === 'idle', 'only an ended turn forgets its progress')
+    this.prose = null
 
     for (const id of turn) {
       this.said.delete(id)

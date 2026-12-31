@@ -390,6 +390,22 @@ test('a message mid-work is to be answered first, and words for it are enough', 
   for (let n = 0; n < 2 * late_ticks; n++) expect(core.tick()).toEqual([])
 })
 
+test('words sent apart from the step after them are said, and answer the message', () => {
+  const { core } = steered()
+  const block = (one: Record<string, unknown>) =>
+    core.claude({ type: 'assistant', message: { id: 'msg_1', content: [one] } })
+  expect(block({ type: 'text', text: 'My goal is the build.' })).toEqual([])
+  for (let n = 0; n < 2 * late_ticks; n++) expect(core.tick()).toEqual([])
+  expect(block({ type: 'thinking', thinking: 'on' })).toEqual([])
+  const step = { type: 'tool_use', id: 'one', name: 'Bash', input: { command: 'ls' } }
+  const told = { kind: 'ack', id: id(2), state: 'working', said: 'My goal is the build.' }
+  expect(block(step)[0]).toEqual(told as HostAction)
+  expect(block({ ...step, id: 'two' })).not.toContainEqual(told as HostAction)
+  expect(block({ type: 'text', text: 'All built.' })).toEqual([])
+  const ended = core.claude(result('All built.'))
+  expect(ended.some((one) => one.kind === 'ack' && one.said !== undefined)).toBe(false)
+})
+
 test('a message left without words pauses the work, is answered alone, and work goes on', () => {
   const { core, written, acks } = steered()
   core.claude(step_begun('long'))
