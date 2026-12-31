@@ -977,6 +977,7 @@ export class HostCore {
     const saved_requests = turn_requests.filter(({ id }) => saved.includes(id))
     const late = new Set(waiting.filter(({ id }) => this.asking.has(id)).map(({ id }) => id))
 
+    const kept_before = turn_requests.filter(({ id }) => this.asking.get(id) === 'stopped')
     this.forget_progress(turn, late, kept_asks)
 
     if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
@@ -984,7 +985,8 @@ export class HostCore {
     if (turn.length === 0) return [...unasked_question(message, words), ...this.released()]
 
     const answered = this.answered(
-      open.filter((id) => !saved.includes(id)), interrupted, message, words, first, after_requests,
+      open.filter((id) => !saved.includes(id)), interrupted, message, words, first,
+      [...after_requests, ...kept_before],
     )
     this.keep(turn, [
       ...answered.flatMap(answer =>
@@ -1067,18 +1069,18 @@ export class HostCore {
     message: Record<string, unknown>,
     words: string,
     first: string | undefined,
-    after_requests: readonly HostRequest[],
+    plainly_stopped: readonly HostRequest[],
   ): Ack[] {
     if (open.length === 0) return []
 
     if (interrupted) {
       const open_rebound = first !== undefined && this.rebounds.has(first)
-      const after_ids = new Set(after_requests.map(({ id }) => id))
+      const plain = new Set(plainly_stopped.map(({ id }) => id))
       return open.map((id) => ({
         kind: 'ack',
         id,
         state: 'failed',
-        message: after_ids.has(id) ? stopped_message : stopped_along_message,
+        message: plain.has(id) ? stopped_message : stopped_along_message,
         ...(first && { turn: { id: first, part: 'stopped' as const } }),
         ...(open_rebound && first !== id ? { rebind: true as const } : this.rebound(id)),
       }))

@@ -36,7 +36,11 @@ export type Tongue = {
 
 const request_line = /^[^\n]+ says on the board \(request ([a-f0-9-]{36})\):/
 const as_sent = /The request as the board sent it:\n\n(\{[^\n]*\})/
-const had_before = /You were stopped from outside while|You had begun this request when/
+const had_before = new RegExp([
+  'You were stopped from outside while',
+  'You had begun this request when',
+  'This came while you worked and had no answer',
+].join('|'))
 const names = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Ash', 'Moss', 'Lark', 'Rowan', 'Teal',
   'Clover', 'Finch', 'Hazel', 'Linden', 'Bramble', 'Sage']
 const answer_chars_max = 3000
