@@ -273,7 +273,11 @@ function read_table_schema(
 ): TableSchemaRead {
   const qname = quote_ident(tname)
   const items: QueryWork[] = [
-    { sql: `PRAGMA table_info(${qname})`, args: [], rows_max: 4096 },
+    {
+      sql: 'SELECT name, type, "notnull", pk FROM pragma_table_xinfo(?)',
+      args: [tname],
+      rows_max: 4096,
+    },
     { sql: `SELECT COUNT(*) AS n FROM ${qname}`, args: [], rows_max: 1 },
   ]
   if (sample_limit > 0) {

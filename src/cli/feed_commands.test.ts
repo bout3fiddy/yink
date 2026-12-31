@@ -365,3 +365,37 @@ test('feed-schema refuses a feed with more tables than its limit', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 20000)
+
+test('feed-schema shows stored and virtual generated columns', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-generated-'))
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    const feeds = path.join(root, 'feeds')
+    fs.mkdirSync(feeds, { recursive: true, mode: 0o700 })
+    const db = new Database(path.join(feeds, 'grown.sqlite'))
+    db.exec('CREATE TABLE items (label TEXT, total AS (length(label)) VIRTUAL)')
+    db.exec("CREATE TABLE rows (label TEXT, marked AS (label || '!') STORED)")
+    db.exec("INSERT INTO items(label) VALUES ('Alpha')")
+    db.exec("INSERT INTO rows(label) VALUES ('Beta')")
+    db.close()
+    process.env.BOARD_DATA_DIR = root
+    const made = feed_schema({ ...base_opts, feed: 'grown' })
+    expect(made.kind).toBe('success')
+    if (made.kind === 'success') {
+      const tables = made.data.tables as {
+        name: string
+        columns: { name: string }[]
+        sample: Record<string, unknown>[]
+      }[]
+      expect(tables.map((table) => table.name)).toEqual(['items', 'rows'])
+      expect(tables[0]!.columns.map((column) => column.name)).toEqual(['label', 'total'])
+      expect(Object.keys(tables[0]!.sample[0]!)).toEqual(['label', 'total'])
+      expect(tables[1]!.columns.map((column) => column.name)).toEqual(['label', 'marked'])
+      expect(Object.keys(tables[1]!.sample[0]!)).toEqual(['label', 'marked'])
+    }
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
