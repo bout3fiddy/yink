@@ -622,10 +622,12 @@ function unchanged_since_check(checking: Checking, change: RevisionChange, mark:
 function integrity_check(checking: Checking): void {
   assert(checking.final.size <= scene_operations_max, 'the final state is bounded')
 
+  const bindings = bindings_by_from(checking)
+
   for (const record of checking.final.values()) {
     if (record === null || record.typeName === 'page') continue
 
-    if (record.typeName === 'binding') endpoints_check(checking, record)
+    if (record.typeName === 'binding') endpoints_check(checking, record, bindings)
     else if (record.typeName === 'shape') parent_check(checking, record)
     else assert(record.id === TLDOCUMENT_ID, 'the only other final image is the controls field')
   }
@@ -802,25 +804,100 @@ function parent_check(checking: Checking, record: SceneRecord): void {
   conflict_add(checking, record.id, 'parent_cycle', null)
 }
 
-function endpoints_check(checking: Checking, binding: SceneRecord): void {
-  assert(binding.typeName === 'binding', 'only bindings have endpoints')
+function bindings_by_from(checking: Checking): ReadonlyMap<string, readonly string[]> {
+  const graph = new Map<string, string[]>()
+  const add = (state: SceneRecord) => {
+    if (state.typeName !== 'binding') return
 
-  const endpoints = [binding['fromId'], binding['toId']]
-  assert(endpoints.length === 2, 'a binding has two endpoints')
+    const from = state['fromId']
+    const to = state['toId']
+    if (typeof from !== 'string' || typeof to !== 'string') return
 
-  for (const endpoint of endpoints) {
-    if (typeof endpoint !== 'string') {
-      conflict_add(checking, binding.id, 'binding_endpoint_invalid', null)
-      continue
-    }
-
-    const planned = checking.final.get(endpoint)
-    const state = planned === undefined ? guard_read(checking, endpoint) : planned
-
-    if (state === null || state.typeName !== 'shape') {
-      conflict_add(checking, binding.id, 'binding_endpoint_invalid', endpoint)
-    }
+    const edges = graph.get(from)
+    if (edges === undefined) graph.set(from, [to])
+    else edges.push(to)
+    assert(graph.get(from)!.length <= room_records_max + scene_operations_max, 'edges bounded')
   }
+
+  assert(checking.view.documents.size <= room_records_max, 'the room view is bounded')
+  for (const [id, document] of checking.view.documents) {
+    if (checking.final.has(id)) continue
+
+    if (document.state.typeName === 'binding') guard_read(checking, id)
+    add(document.state)
+  }
+
+  for (const state of checking.final.values()) {
+    if (state !== null) add(state)
+  }
+
+  assert(graph.size <= checking.view.documents.size + checking.final.size, 'edges are bounded')
+  return graph
+}
+
+function endpoints_check(
+  checking: Checking,
+  binding: SceneRecord,
+  bindings: ReadonlyMap<string, readonly string[]>,
+): void {
+  assert(binding.typeName === 'binding', 'only bindings have endpoints')
+  assert(binding.id.startsWith('binding:'), 'a binding id has its prefix')
+
+  const from = binding['fromId']
+  const to = binding['toId']
+  const from_state = typeof from === 'string' ? endpoint_state(checking, from) : null
+  const to_state = typeof to === 'string' ? endpoint_state(checking, to) : null
+  const from_ok = from_state !== null && from_state['type'] === 'arrow'
+  const to_ok = to_state !== null
+
+  if (!from_ok) {
+    conflict_add(checking, binding.id, 'binding_endpoint_invalid',
+      typeof from === 'string' ? from : null)
+  }
+
+  if (!to_ok) {
+    conflict_add(checking, binding.id, 'binding_endpoint_invalid',
+      typeof to === 'string' ? to : null)
+  }
+
+  if (!from_ok || !to_ok) return
+
+  assert(typeof from === 'string' && typeof to === 'string', 'valid endpoints are named')
+  if (from === to || binding_cycle(bindings, from, to)) {
+    conflict_add(checking, binding.id, 'binding_endpoint_invalid', to)
+  }
+}
+
+function endpoint_state(checking: Checking, id: string): SceneRecord | null {
+  assert(id.length > 0, 'a binding endpoint is named')
+  const planned = checking.final.get(id)
+  const state = planned === undefined ? guard_read(checking, id) : planned
+  assert(state === null || state.id === id, 'a looked-up shape matches its id')
+  return state !== null && state.typeName === 'shape' ? state : null
+}
+
+function binding_cycle(
+  bindings: ReadonlyMap<string, readonly string[]>,
+  from: string,
+  to: string,
+): boolean {
+  assert(from !== to, 'a self binding is refused before the walk')
+  const seen = new Set<string>()
+  const pending = [to]
+  let steps = 0
+
+  while (pending.length > 0) {
+    const id = pending.pop()!
+    if (id === from) return true
+    if (seen.has(id)) continue
+    seen.add(id)
+    steps += 1
+    if (steps > room_records_max + scene_operations_max) return true
+    for (const next of bindings.get(id) ?? []) pending.push(next)
+  }
+
+  assert(seen.size <= room_records_max + scene_operations_max, 'the walk is bounded')
+  return false
 }
 
 function dependents_check(checking: Checking): void {

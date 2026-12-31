@@ -1313,3 +1313,40 @@ test('an owner sync copy cannot activate an agent planted guest stamp', async ()
     registry.close()
   }
 })
+
+test('an edit refuses self-bound and cyclic arrow bindings', async () => {
+  const board = board_open()
+  board.human_put(
+    stroke('shape:left'),
+    arrow('shape:arrow-a', { index: 'a2' }),
+    arrow('shape:arrow-b', { index: 'a3' }),
+  )
+  const self = await unchanged_by(board, () =>
+    board.edit(request({ adds: [binding('binding:new-self', 'shape:arrow-a', 'shape:arrow-a')] })),
+  )
+  expect(conflicts(self).map((conflict) => conflict.reason)).toEqual(['binding_endpoint_invalid'])
+
+  const wrong_from = await unchanged_by(board, () =>
+    board.edit(request({ adds: [binding('binding:new-bad', 'shape:left', 'shape:arrow-a')] })),
+  )
+  expect(conflicts(wrong_from).map((conflict) => conflict.reason)).toEqual([
+    'binding_endpoint_invalid',
+  ])
+
+  written(
+    await board.edit(
+      request({ adds: [binding('binding:new-forward', 'shape:arrow-a', 'shape:arrow-b')] }),
+    ),
+  )
+
+  const cycle = await unchanged_by(board, () =>
+    board.edit(request({ adds: [binding('binding:new-cycle', 'shape:arrow-b', 'shape:arrow-a')] })),
+  )
+  expect(conflicts(cycle).map((conflict) => conflict.reason)).toEqual(['binding_endpoint_invalid'])
+
+  written(
+    await board.edit(
+      request({ adds: [binding('binding:new-target', 'shape:arrow-b', 'shape:left')] }),
+    ),
+  )
+})
