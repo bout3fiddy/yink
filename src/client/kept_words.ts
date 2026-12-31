@@ -11,6 +11,10 @@ export class KeptWords {
     this.latest = saved
   }
 
+  get busy(): boolean {
+    return this.writing !== null
+  }
+
   async save(keep: Keep, show: (state: Kept) => void): Promise<void> {
     if (this.writing) {
       this.writing.phase = 'queued'

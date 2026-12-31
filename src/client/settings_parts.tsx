@@ -144,7 +144,7 @@ function use_followed_kept(
   written: { current: string | null },
 ) {
   useEffect(() => {
-    if (kept === based.current || text !== words.saved || state.phase === 'writing') return
+    if (kept === based.current || text !== words.saved || words.busy) return
     based.current = kept
     if (kept !== written.current) written.current = null
     words.latest = kept

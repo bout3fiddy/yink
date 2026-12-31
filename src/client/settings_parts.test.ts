@@ -90,3 +90,52 @@ function find_node(node: StubNode, tagName: string): StubNode | null {
 }
 
 type StubNode = ReturnType<typeof root_container>
+
+test('a poll from another device does not replace words typed during a save', async () => {
+  const env = browser_install()
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const posted: [string, string][] = []
+  let release: () => void = () => {}
+  const held = new Promise<void>((ok) => (release = ok))
+  let waits = true
+  const keep = async (text: string, base: string) => {
+    posted.push([text, base])
+    if (waits) {
+      waits = false
+      await held
+    }
+    return null
+  }
+  const show = (kept: string) =>
+    act(async () => {
+      root.render(
+        createElement(KeptField, {
+          label: 'System prompt',
+          placeholder: '',
+          length_max: 100,
+          kept,
+          save: keep,
+        }),
+      )
+    })
+  const field = () => find_node(root_container(root), 'TEXTAREA')!
+  const value = () => (field() as unknown as { value: string }).value
+  try {
+    await show('A')
+    await act(async () => react_props(field()).onChange!({ target: { value: 'C' } }))
+    await act(async () => react_props(field()).onBlur!())
+    await act(async () => react_props(field()).onChange!({ target: { value: 'A' } }))
+    await show('B')
+    await act(async () => {
+      release()
+      await held
+    })
+    await act(async () => react_props(field()).onBlur!())
+    await act(async () => {})
+    expect(value()).toBe('A')
+    expect(posted).toEqual([['C', 'A'], ['A', 'C']])
+  } finally {
+    await act(async () => root.unmount())
+    env.restore()
+  }
+})
