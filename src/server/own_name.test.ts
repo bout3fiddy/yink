@@ -65,8 +65,12 @@ test('existing tldraw-sync.com identity and handshake files migrate to yink.app'
 
   expect(identity_read(dir)).toEqual({ name: `${label}.yink.app`, secret })
   expect(fs.readFileSync(path.join(dir, https_name_file), 'utf8')).toContain(`${label}.yink.app`)
-  expect(await handshake_ensure(dir, book.client)).toBe(`${door}.yink.app`)
+  const offline = { ...book.client, handshake: async () => { throw new Error('offline') } }
+  expect(await handshake_ensure(dir, offline)).toBe(`${door}.yink.app`)
   expect(fs.readFileSync(path.join(dir, handshake_file), 'utf8').trim()).toBe(`${door}.yink.app`)
+  fs.writeFileSync(path.join(dir, handshake_file), `${door}.tldraw-sync.com\n`, { mode: 0o600 })
+  await expect(handshake_ensure(dir, book.client)).rejects.toThrow()
+  await expect(handshake_ensure(dir, book.client)).rejects.toThrow()
 })
 
 test('damaged or non-object identity JSON is refused instead of throwing', async () => {

@@ -3,17 +3,19 @@ EXTENDS Naturals
 CONSTANTS MaxSwitches,
           CrashOnDamaged, ResetOnDamaged, HalfImportOnError, AskBeforeWrite,
           DropOnWriteFail, DropOnRouteChange, DropOnRefusal, DropOnSilentClose,
-          ReimportOnOpen, SkipMirror, MirrorBeforeCommit, IgnoreStamp
+          ReimportOnOpen, SkipMirror, MirrorBeforeCommit, IgnoreStamp, ReviveRemoved
 VARIABLES running, phase, switches, db, imported, old_read,
           devices, setting, rows, stamp_dev, stamp_set, stamp_rows,
           old_valid, old_devices, old_setting, old_rows,
           w_op, w_stage, confirmed_devs, forgotten, refused_devs, confirmed_set,
-          router, owed, asking, held, next_port, next_dev, next_set
+          router, owed, asking, held, next_port, next_dev, next_set,
+          removed, removed_from
 vars == <<running, phase, switches, db, imported, old_read,
           devices, setting, rows, stamp_dev, stamp_set, stamp_rows,
           old_valid, old_devices, old_setting, old_rows,
           w_op, w_stage, confirmed_devs, forgotten, refused_devs, confirmed_set,
-          router, owed, asking, held, next_port, next_dev, next_set>>
+          router, owed, asking, held, next_port, next_dev, next_set,
+          removed, removed_from>>
 
 ServedDevices == IF running = "new" THEN devices ELSE old_devices
 ServedSetting == IF running = "new" THEN setting ELSE old_setting
@@ -28,6 +30,7 @@ Init ==
     /\ running = "new" /\ phase = "closed" /\ switches = 0 /\ old_read = FALSE
     /\ w_op = "none" /\ w_stage = "none"
     /\ forgotten = {} /\ refused_devs = {}
+    /\ removed = 0 /\ removed_from = {}
     /\ owed = {} /\ asking = 0 /\ held = 0
     /\ \/ /\ db = "absent" /\ imported = FALSE
           /\ devices = {} /\ setting = 0 /\ rows = {}
@@ -101,7 +104,8 @@ OpenImport ==
 
 OpenExisting ==
     /\ running = "new" /\ phase = "closed" /\ db = "ok"
-    /\ LET re_dev == (~DevStampMatches /\ ~IgnoreStamp) \/ ReimportOnOpen
+    /\ LET removal == removed # 0 /\ old_valid /\ old_devices = removed_from /\ ~ReviveRemoved
+           re_dev == ((~DevStampMatches /\ ~IgnoreStamp) \/ ReimportOnOpen) /\ ~removal
            re_set == (~SetStampMatches /\ ~IgnoreStamp) \/ ReimportOnOpen
            re_rows == (~RowStampMatches /\ ~IgnoreStamp) \/ ReimportOnOpen
        IN IF re_dev /\ ~old_valid THEN
@@ -111,7 +115,7 @@ OpenExisting ==
                            old_valid, old_devices, old_setting, old_rows,
                            w_op, w_stage, confirmed_devs, forgotten, refused_devs,
                            confirmed_set, router, owed, asking, held,
-                           next_port, next_dev, next_set>>
+                           next_port, next_dev, next_set, removed, removed_from>>
           ELSE
             /\ phase' = "serving"
             /\ old_read' = (re_dev \/ re_set \/ re_rows)
@@ -122,9 +126,12 @@ OpenExisting ==
             /\ rows' = IF re_rows THEN old_rows ELSE rows
             /\ stamp_rows' = IF re_rows THEN old_rows ELSE stamp_rows
             /\ owed' = rows'
+            /\ old_devices' = IF removal THEN devices ELSE old_devices
+            /\ forgotten' = IF removal THEN forgotten \cup {removed} ELSE forgotten
+            /\ removed' = 0 /\ removed_from' = {}
             /\ UNCHANGED <<running, switches, db, imported,
-                           old_valid, old_devices, old_setting, old_rows,
-                           w_op, w_stage, confirmed_devs, forgotten, refused_devs,
+                           old_valid, old_setting, old_rows,
+                           w_op, w_stage, confirmed_devs, refused_devs,
                            confirmed_set, router, asking, held,
                            next_port, next_dev, next_set>>
 
@@ -192,10 +199,13 @@ CrashBeforeMirror ==
     /\ running = "new" /\ phase = "serving" /\ w_stage = "committed"
     /\ phase' = "closed" /\ owed' = {} /\ asking' = 0 /\ held' = 0
     /\ w_op' = "none" /\ w_stage' = "none" /\ old_read' = FALSE
+    /\ removed' = IF w_op = "forget1" THEN 1 ELSE IF w_op = "forget2" THEN 2 ELSE 0
+    /\ removed_from' = IF removed' = 0 THEN {} ELSE old_devices
+    /\ confirmed_devs' = confirmed_devs \ {removed'}
     /\ UNCHANGED <<running, switches, db, imported,
                    devices, setting, rows, stamp_dev, stamp_set, stamp_rows,
                    old_valid, old_devices, old_setting, old_rows,
-                   confirmed_devs, forgotten, refused_devs, confirmed_set,
+                   forgotten, refused_devs, confirmed_set,
                    router, next_port, next_dev, next_set>>
 
 MirrorThenCrash ==
@@ -519,10 +529,10 @@ Upgrade ==
                    confirmed_set, router, owed, asking, held,
                    next_port, next_dev, next_set>>
 
-Next ==
-    \/ OpenDamaged \/ OpenImport \/ OpenExisting
+Other ==
+    \/ OpenDamaged \/ OpenImport
     \/ CommitPair \/ CommitForget \/ CommitSetting
-    \/ MirrorAndConfirm \/ CrashBeforeMirror \/ MirrorThenCrash \/ MirrorFailRollback
+    \/ MirrorAndConfirm \/ MirrorThenCrash \/ MirrorFailRollback
     \/ StartMirrorEarly \/ CommitAfterMirror \/ CommitFailAfterMirror
     \/ BeginOpenWrite \/ BeginOpenFail
     \/ AskRouteChanged \/ AskGranted \/ AskRefused \/ AskUnheard
@@ -530,6 +540,10 @@ Next ==
     \/ OldOpen \/ OldPairDevice \/ OldForgetDevice \/ OldWriteSetting
     \/ OldOpenPort \/ OldGiveBackConfirmed
     \/ Restart \/ RetryReported \/ Corrupt \/ Downgrade \/ Upgrade
+
+Next ==
+    \/ OpenExisting \/ CrashBeforeMirror
+    \/ (Other /\ UNCHANGED <<removed, removed_from>>)
 
 Spec == Init /\ [][Next]_vars
 
@@ -553,6 +567,9 @@ RouterTracked ==
         /\ (running = "new" /\ phase = "closed" /\ db = "ok" /\ RowStampMatches =>
               router \in rows)
 
+RemovalKept ==
+    [][(running = "new" /\ phase = "closed" /\ phase' = "serving" /\
+        removed # 0 /\ old_devices = removed_from) => removed \notin devices']_vars
 DamagedRefused ==
     [][( (running = "new" /\ (db = "damaged" \/ (db = "absent" /\ ~old_valid)))
       \/ (running = "old" /\ ~old_valid) ) => phase' # "serving"]_vars

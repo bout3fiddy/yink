@@ -34,7 +34,7 @@ const instructions_first = [
   'high, and words never wrap or shrink: size boxes to them and keep words off lines.',
   'Choice {label,value:{"$bindState":"/key"},options:[]} turns parts with "visible"; it tells you',
   'nothing. tone and fill: ink quiet green blue amber rose (rose is trouble only). At most 64',
-  'parts, 8 deep, each placed once. One that does not read shows as code. Example:',
+  'parts, 8 deep, each placed once. Example:',
   visual_example,
 ]
 
@@ -101,7 +101,7 @@ const instructions_build = [
   'Give either its of:"shape:a shape:b", the shapes it shows, named as a link names them: pressed,',
   'it goes there on the canvas.',
   'At most 160 parts, 12',
-  'deep, each placed once. One that does not read shows as code. Example:',
+  'deep, each placed once. Example:',
   build_example,
 ]
 

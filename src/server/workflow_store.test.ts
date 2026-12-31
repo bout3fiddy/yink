@@ -246,7 +246,10 @@ for (const crash of ['before the run', 'at the request', 'before it is started']
     let runs_written = 0
     disk.on_write = (name) => {
       if (name === 'workflows.state') runs_written++
-      if (crash === 'at the request' && name === 'events.state') throw new SimulatedCrash()
+      if (crash === 'at the request' && name === 'events.state') {
+        disk.dead = true
+        throw new SimulatedCrash()
+      }
       if (crash === 'before it is started' && runs_written === 2) throw new SimulatedCrash()
     }
     if (crash === 'before the run') disk.write_fault_armed = true

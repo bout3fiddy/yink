@@ -375,7 +375,9 @@ test('a cut survives another handoff and either outcome of the next journal writ
     const journal = room(reopened, id).events
     const fresh = '2'.repeat(36)
     const send = () => journal.queue('sketch_notify', 'a'.repeat(16), 1, fresh)
-    expect(send).toThrow(renamed ? 'ambiguous event commit' : SimulatedCrash)
+    if (renamed) expect(send()).toMatchObject({ id: fresh })
+    else expect(send).toThrow(SimulatedCrash)
+    expect(journal.outstanding().map((e) => e.id)).toEqual(renamed ? [fresh] : [])
     disk.on_write = () => {}
     reopened.destroy()
     const restored = BoardRegistry.open(env)
@@ -701,7 +703,7 @@ test('a board keeps the namer of the name it carries', () => {
   registry.close()
 })
 
-test('a request named for an agent is offered to waiting listeners once it leaves', () => {
+test('a request named for an agent ends when it leaves, and is offered to no one else', () => {
   const { registry } = fixture()
   const key = 'a'.repeat(64)
   const id = create(registry)
@@ -717,14 +719,34 @@ test('a request named for an agent is offered to waiting listeners once it leave
   const notified: boolean[] = []
   const unsubscribe = registry.subscribe(id, (detached) => notified.push(detached), bee.id)
   const event = requested(registry, id, '@Ash draw the room')
+  const open = requested(registry, id, '@Bee draw the garden')
   registry.requests_ready(id)
-  expect(room(registry, id).events.eligible(bee.id, true).map((e) => e.id)).toEqual([])
+  expect(room(registry, id).events.eligible(bee.id, true).map((e) => e.id)).toEqual([open.id])
   notified.length = 0
   const proof = registry.membership_revision(key, id)
   expect(registry.change_members(key, id, null, ash.id, proof)).toEqual({ member: null })
   expect(notified).toEqual([false])
-  expect(room(registry, id).events.eligible(bee.id, true).map((e) => e.id)).toEqual([event.id])
+  const { events } = room(registry, id)
+  expect(events.eligible(bee.id, true).map((e) => e.id)).toEqual([open.id])
+  expect(events.outstanding().map((e) => e.id)).toEqual([open.id])
+  expect(events.chat().events.find((e) => e.id === event.id)).toMatchObject({
+    state: 'failed', message: 'Ash left the board.',
+  })
   unsubscribe?.()
+  registry.close()
+})
+
+test('an agent replaced under its own name still gets what was named for it', () => {
+  const { registry } = fixture()
+  const key = 'a'.repeat(64)
+  const id = create(registry)
+  const joined = registry.change_members(key, id, 'Ash')
+  if (typeof joined === 'string') throw Error(joined)
+  const event = requested(registry, id, '@Ash draw the room')
+  const proof = registry.membership_revision(key, id)
+  const next = registry.change_members(key, id, 'Ash', joined.member.id, proof)
+  if (typeof next === 'string') throw Error(next)
+  expect(room(registry, id).events.eligible(next.member.id).map((e) => e.id)).toEqual([event.id])
   registry.close()
 })
 

@@ -45,7 +45,7 @@ test('dropped replies, replay conflicts and expiry never create another wake', (
   expect(disk.read('events.state')).toEqual(before)
 })
 
-test('standalone replay survives both rename outcomes, overwrite conflicts and retirement', () => {
+test('standalone replay survives both write outcomes, overwrite conflicts and retirement', () => {
   for (const renamed of [false, true]) {
     const disk = new SimulatedDisk()
     let events = BoardEvents.open(disk)
@@ -54,7 +54,10 @@ test('standalone replay survives both rename outcomes, overwrite conflicts and r
       throw new SimulatedCrash()
     }
     const key = request(1).request_id
-    expect(() => events.say(key, 'Once', 1)).toThrow(renamed ? 'ambiguous event commit' : undefined)
+    const say = () => events.say(key, 'Once', 1)
+    if (renamed) expect(say()).toMatchObject({ answer_seq: 1, text: 'Once' })
+    else expect(say).toThrow(SimulatedCrash)
+    expect(events.chat().messages.length).toBe(Number(renamed))
     disk.on_write = () => {}
     events = BoardEvents.open(disk)
     expect(events.chat().messages.length).toBe(Number(renamed))

@@ -252,6 +252,7 @@ export class HomeFile {
         if (changes.length) sqlite_write(db, () => {
           for (const { data, stamp } of changes) replace(db!, data, stamp)
         })
+        store.removal_settled()
       }
       if (db.prepare('PRAGMA journal_mode=WAL').get()?.journal_mode !== 'wal') {
         throw new StorageError('Cannot enable the home file journal.')
@@ -301,7 +302,7 @@ export class HomeFile {
         continue
       }
 
-      if (name === 'devices.registry' && stamps.has(name) && bytes === null) {
+      if (name === 'devices.registry' && stamps.has(name) && this.mirror_outdated(stamp)) {
         const devices = this.devices_list()
         const repaired = registry_bytes(devices)
         mirror_write(directory, name, repaired)
@@ -370,6 +371,41 @@ export class HomeFile {
     const kept_stamp = stamp_of(rebuilt)
     if (kept_stamp === stamps.get(name)) return null
     return { data: { name, value: kept }, stamp: kept_stamp }
+  }
+
+  private mirror_outdated(stamp: string | null): boolean {
+    assert(stamp === null || stamp.length === 64, 'a list of devices is known by its sha256')
+    if (stamp === null) return true
+    const kept = this.db.prepare("SELECT 1 FROM sqlite_master WHERE name='devices_removal'").get()
+    if (!kept) return false
+    const before = this.db.prepare('SELECT stamp FROM devices_removal').get()?.stamp
+    assert(typeof before === 'string' || before === null, 'a removal keeps the list it replaced')
+    return stamp === before
+  }
+
+  private removal_settled(): void {
+    assert(!this.closed, 'a removal is settled in an open home file')
+    try {
+      this.db.exec('DROP TABLE IF EXISTS devices_removal')
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+    }
+  }
+
+  private remove_devices(change: () => void): void {
+    assert(!this.closed, 'devices are removed from an open home file')
+    const marked = () => {
+      this.db.exec(`DROP TABLE IF EXISTS devices_removal;
+        CREATE TABLE devices_removal AS SELECT stamp FROM stamps WHERE name='devices.registry'`)
+      change()
+      const mark = this.db.prepare('SELECT count(*) AS n FROM devices_removal').get()
+      assert(mark?.n === 1, 'a removal remembers the one list it replaces')
+    }
+    try {
+      this.commit('devices.registry', marked)
+    } finally {
+      if (!this.closed) this.removal_settled()
+    }
   }
 
   private snapshot(name: HomeMirror): Data {
@@ -458,16 +494,20 @@ export class HomeFile {
     return devices
   }
 
-  private change_devices(seen: readonly DeviceRecord[], change: () => void): void {
+  private change_devices(
+    seen: readonly DeviceRecord[], change: () => void, removes = false,
+  ): void {
     assert(seen.length <= devices_max, 'only paired devices can have a sighting')
-    this.commit('devices.registry', () => {
+    const work = () => {
       change()
       const touch = this.db.prepare('UPDATE devices SET seen_ms=? WHERE digest=? AND seen_ms<?')
       for (const device of seen) {
         assert(date_valid(device.seen_ms), 'pending sightings are dates, never elapsed times')
         touch.run(device.seen_ms, device.digest, device.seen_ms)
       }
-    })
+    }
+    if (removes) this.remove_devices(work)
+    else this.commit('devices.registry', work)
   }
 
   device_add(device: DeviceRecord, seen: readonly DeviceRecord[] = []): void {
@@ -501,18 +541,21 @@ export class HomeFile {
   private update_device(
     seen: readonly DeviceRecord[], sql: string, ...args: (string | number)[]
   ): boolean {
+    assert(/^(UPDATE|DELETE FROM) devices /.test(sql), 'only a device row changes')
+    assert(sql.endsWith('WHERE digest=?') && args.length > 0, 'one device is named')
     let found = false
     this.change_devices(seen, () => {
       const row = this.db.prepare(sql + ' RETURNING digest').get(...args)
       found = !!row
       assert(!row || row.digest === args.at(-1), 'the change reached the requested device')
-    })
+    }, sql.startsWith('DELETE'))
     return found
   }
 
   devices_clear(): void {
     this.check()
-    this.commit('devices.registry', () => this.db.exec('DELETE FROM devices'))
+    this.remove_devices(() => this.db.exec('DELETE FROM devices'))
+    assert(this.devices_list().length === 0, 'no device is left')
   }
 
   ports_list(): OwedPort[] {

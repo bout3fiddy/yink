@@ -137,11 +137,13 @@ test('a crash at the first commit of a rotation keeps the ask with the new recei
   let committed = false
   disk.on_write = () => {
     committed = true
+    disk.dead = true
     throw new SimulatedCrash()
   }
   expect(() => rotate(journal)).toThrow()
   expect(committed).toBe(true)
   disk.on_write = () => {}
+  disk.revive()
   const reopened = BoardEvents.open(disk)
   const retry = request(incoming)
   expect(reopened.replay('sketch_notify', hash, retry)).toMatchObject({ id: id(incoming) })

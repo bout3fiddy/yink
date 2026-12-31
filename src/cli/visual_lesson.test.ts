@@ -47,3 +47,12 @@ test('an agent that joins by itself is told of visuals while they are on', () =>
   expect(names(true, true)).not.toContain(visual_capability)
   expect(names(true, true)).not.toContain(yes_capability)
 })
+
+test('only a root that does not read is told to show as code', () => {
+  for (const builds of [false, true]) {
+    const told = visual_instructions(builds).join(' ')
+    expect(told).toContain('A part that does not read is left out')
+    expect(told).toContain('a root that does not read shows as code')
+    expect(told).not.toContain('One that does not read shows as code')
+  }
+})

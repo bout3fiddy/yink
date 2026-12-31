@@ -9,7 +9,7 @@ import { video_unsent_ms_max } from '../shared/chat_video'
 import { VirtualTime } from '../simulation/virtual_time'
 import { BoardPictures } from './board_pictures'
 import { BoardVideos } from './board_videos'
-import { disk_open, session_storage, type Disk } from './storage'
+import { blob_files, disk_open, session_storage, type Disk } from './storage'
 import { telemetry_day } from './telemetry_store'
 import { VoiceKeep, voice_day_bytes_max, voice_days_kept, type VoiceNote } from './voice_keep'
 
@@ -267,6 +267,8 @@ test('1.13.0 adds a video beside a kept picture, a partial and an unowned link',
   const stray = Buffer.from(second.audio)
   fs.writeFileSync(blob(stray), stray)
   const link = path.join(board, 'videos', hash(stray))
+  const later = Date.now() / 1000 + 1
+  fs.utimesSync(blob(stray), later, later)
   fs.linkSync(blob(stray), link)
   fs.writeFileSync(path.join(board, 'videos', '2'.repeat(32) + '.part'), stray.subarray(0, 7))
   const cut = hash(Buffer.concat([webm, Buffer.of(3)]))
@@ -304,6 +306,33 @@ test('1.13.0 renews only its own copy of a shared video', async () => {
 })
 
 for (const kind of ['picture', 'video'] as const) {
+  test(`a ${kind} is on its board before the index names it, wherever a cut falls`, async () => {
+    const item = kind === 'picture' ? picture : video
+    const mirror = path.join(root, kind + 's', item.sha256)
+    let looked = 0
+    const watched = (run: Function) => (...args: unknown[]) => {
+      const named = fs.existsSync(path.join(root, 'blobs.sqlite')) && rows().length > 0
+      if (named) expect(fs.existsSync(mirror)).toBe(true)
+      looked += 1
+      return Reflect.apply(run, blob_files, args)
+    }
+    const names = ['rename_sync', 'link_sync', 'rename_async', 'link_async', 'rm_sync'] as const
+    const disk = disk_open(root)
+    const spies = names.map((name) => {
+      const run = watched(blob_files[name])
+      return spyOn(blob_files, name).mockImplementation(run as never)
+    })
+    try {
+      if (kind === 'picture') expect(BoardPictures.open(disk).put(png)).toEqual(details)
+      else await send(disk)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect(looked).toBeGreaterThan(1)
+    expect(rows()).toEqual([{ session: 'default', ...item }])
+    expect(fs.existsSync(mirror)).toBe(true)
+  })
+
   test(`1.13.0 removes a shared ${kind} from one board, then the last`, async () => {
     const storage = session_storage(root)
     const item = kind === 'picture' ? picture : video

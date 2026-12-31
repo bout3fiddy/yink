@@ -31,6 +31,7 @@ for (let seed = seed_first; seed < seed_first + 8; seed++) {
 
       if (cut === 2)
         disk.on_write = () => {
+          disk.dead = true
           throw new SimulatedCrash()
         }
 
@@ -40,6 +41,7 @@ for (let seed = seed_first; seed < seed_first + 8; seed++) {
       else expect(claim()?.id).toBe(id)
 
       disk.on_write = () => {}
+      disk.dead = false
       log = BoardEvents.open(disk)
       const live = cut === 1 ? loser : winner
       const idle = cut === 1 ? winner : loser

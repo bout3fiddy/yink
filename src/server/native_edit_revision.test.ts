@@ -1228,14 +1228,11 @@ test('an agent edit cannot add or change guest metadata on a shape', async () =>
     ])
   }
 
-  let added_count = 0
-
   for (const guest of [null, { id: '0123456789abcdef', name: 'Guest' }]) {
     const added = request({ adds: [{ ...geo('shape:new-guest-box'), meta: { guest } }] })
-    written(await board.edit(added))
-    added_count += 1
-    const minted = `shape:edit-${id_namespace}-${added_count}`
-    expect(board.record(minted)['meta']).toHaveProperty('guest', guest)
+    const result = await unchanged_by(board, () => board.edit(added))
+    expect(result.kind).toBe('refused')
+    expect(conflicts(result)).toMatchObject([{ reason: 'guest_stamp', related_id: null }])
   }
 
   board.human_put({ ...stroke('shape:rough'), meta: { guest: null } })
@@ -1243,7 +1240,13 @@ test('an agent edit cannot add or change guest metadata on a shape', async () =>
   expect(board.record('shape:rough')['meta']).toEqual({})
 })
 
-test('an owner sync copy cannot activate an agent planted guest stamp', async () => {
+const place_body = (base_sequence: number, page: string) =>
+  (request_id: string, meta: object) => ({
+    request_id, base_sequence, updates: [], deletes: [],
+    adds: [{ ...geo('shape:new-plant', { parent: page }), meta }],
+  })
+
+test('an owner sync copy cannot activate a guest stamp planted by an older release', async () => {
   const [tls, mp, wb, sim, vt, reg, route] = await Promise.all([
     import('@tldraw/tlschema'), import('../shared/multiplayer'), import('../shared/whiteboard'),
     import('../simulation/simulated_registry'), import('../simulation/virtual_time'),
@@ -1285,27 +1288,27 @@ test('an owner sync copy cannot activate an agent planted guest stamp', async ()
     const page = (first.body.records as { id: string; typeName: string }[])
       .find((record) => record.typeName === 'page')!
     const guest = { id: 'aaaaaaaaaaaaaaaa', name: 'Sam' }
-    const added = await run('native/edit', {
-      request_id: 'copy_stamp_0001', base_sequence: first.body.base_sequence,
-      adds: [{ ...geo('shape:new-plant', { parent: page.id }), meta: { guest } }],
-      updates: [], deletes: [],
-    })
-    expect(added.status).toBe(200)
+    const place = place_body(first.body.base_sequence, page.id)
+    expect((await run('native/edit', place('copy_stamp_1', { guest }))).status).toBe(409)
+    const added = await run('native/edit', place('copy_stamp_2', {}))
     const minted = (added.body.minted as { id: string }[])[0]!.id
     const lookup = registry.board(binding.session)
     if (lookup.kind !== 'board') throw new Error('board')
     const live_board = lookup.board
     const found = live_board.shapes().find((shape) => shape.id === minted)!
-    expect(mp.shape_guest_stamp(found)).toBeNull()
-    const copy = { ...(found as unknown as Record<string, unknown>), id: 'shape:owner_copy', x: 40 }
+    const planted = { ...(found as unknown as Record<string, unknown>), meta: { guest } }
     const socket = { readyState: 1, send() {}, close() { this.readyState = 3 } }
     expect(live_board.session_open('owner-copy', 'draw', socket as never)).toBe(true)
     const send = (message: object) =>
       live_board.session_message('owner-copy', socket as never, JSON.stringify(message))
     send({ type: 'connect', connectRequestId: 'owner-copy', lastServerClock: 0,
       protocolVersion: 8, schema: tls.createTLSchema().serialize() })
-    send({ type: 'push', clientClock: 1, diff: { 'shape:owner_copy': ['put', copy] } })
-    const live = live_board.shapes().find((shape) => shape.id === 'shape:owner_copy')
+    const copy = { ...planted, id: 'shape:owner_copy', x: 40 }
+    send({ type: 'push', clientClock: 1, diff: { [minted]: ['put', planted] } })
+    send({ type: 'push', clientClock: 2, diff: { [copy.id]: ['put', copy] } })
+    const [plant, live] = [minted, copy.id].map((id) =>
+      live_board.shapes().find((shape) => shape.id === id))
+    expect(mp.shape_guest_planted(plant)).toBe(true)
     expect(live).toBeDefined()
     expect(mp.shape_guest_stamp(live)).toBeNull()
     expect(mp.shape_is_guest(live)).toBe(false)

@@ -137,7 +137,7 @@ test('an agent edit keeps the stamp the room gave a guest shape', async () => {
       adds: [{ ...guest_box('shape:new-kept', page.id), index: 'a1',
         meta: { guest: { id: 'f'.repeat(16), name: 'Fake' } } }],
     })
-    expect(placed.status).toBe(200)
+    expect(placed.status).toBe(409)
     const moved = await ask('move_guest_0001', {
       updates: [{ record: { id: drawn.id, type: 'geo', x: 99 }, base_hash: hash }],
     })
@@ -168,13 +168,17 @@ test('an agent edit cannot forge a guest stamp on an added shape', async () => {
     }
     const first = await scene()
     const page = first.records.find((record) => record.typeName === 'page')!
-    const added = await run('native/edit', {
-      request_id: 'forge_guest_0001',
+    const place = (request_id: string, meta: object) => run('native/edit', {
+      request_id,
       base_sequence: first.base_sequence,
-      adds: [{ ...guest_box('shape:new-forged', page.id), meta: { guest } }],
+      adds: [{ ...guest_box('shape:new-forged', page.id), meta }],
       updates: [],
       deletes: [],
     })
+    const forged = await place('forge_guest_0001', { guest })
+    expect(forged.status).toBe(409)
+    expect(await forged.text()).toContain('guest_stamp')
+    const added = await place('forge_guest_0002', {})
     expect(added.status).toBe(200)
     const minted = (await added.json()) as { minted: { id: string }[] }
     const shape_id = minted.minted[0]!.id

@@ -361,6 +361,7 @@ mutate HomeFile ReimportOnOpen ImportOnce
 mutate HomeFile SkipMirror ConfirmedKept
 mutate HomeFile MirrorBeforeCommit NoGhost
 mutate HomeFile IgnoreStamp ConfirmedKept
+mutate HomeFile ReviveRemoved RemovalKept
 
 for mode in voice selection; do
   sed "s/Mode = \"guest\"/Mode = \"$mode\"/" Workspace.cfg > "$mode.cfg"

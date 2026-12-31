@@ -276,7 +276,7 @@ type Ending =
   | { kind: 'interrupted' }
   | { kind: 'stopped'; now_ms: number }
   | { kind: 'retired' }
-  | { kind: 'left' }
+  | { kind: 'left'; to: BoardMember }
 
 function end_without_answer(event: BoardEvent, end: Ending): BoardEvent {
   assert(!terminal(event.state), 'only an open request can end')
@@ -292,9 +292,8 @@ function end_without_answer(event: BoardEvent, end: Ending): BoardEvent {
     case 'retired':
       return { ...failed, message: retired_message }
     case 'left': {
-      const to = event.asked?.to ?? event.held_for ?? event.approval?.target
-      assert(!!unpolled && !!to, 'only an unclaimed targeted request awaits a departed agent')
-      return { ...failed, message: `${to.label} left the board.` }
+      assert(!!unpolled, 'only an unclaimed targeted request awaits a departed agent')
+      return { ...failed, message: `${end.to.label} left the board.` }
     }
   }
 }
@@ -516,24 +515,30 @@ export class BoardEvents {
     assert(!this.outstanding().some((event) => event_kind_retired(event.kind)), 'none is left')
   }
 
-  reconcile(members: readonly BoardMember[]) {
+  reconcile(members: readonly BoardMember[], left?: BoardMember) {
     const live = new Set(members.map((m) => m.id))
+    assert(left === undefined || !live.has(left.id), 'an agent that left is no longer a member')
+    const labels = [...members, ...(left ? [left] : [])].map((m) => m.label)
+    const renewed = members.some((m) => m.label.toLowerCase() === left?.label.toLowerCase())
     const orphan = (event: BoardEvent) => {
       const holder = lane(event)
       return !terminal(event.state) && holder !== null && !live.has(holder)
     }
 
-    const unanswerable = (event: BoardEvent) => {
+    const awaited = (event: BoardEvent): BoardMember | undefined => {
+      if (!event.unpolled) return undefined
       const to = event.asked?.to ?? event.held_for ?? event.approval?.target
-      return event.unpolled === true && to !== undefined && !live.has(to.id)
+      if (to !== undefined) return live.has(to.id) ? undefined : to
+      if (left === undefined || renewed) return undefined
+      return addressed_to(event.text, labels) === left.label ? left : undefined
     }
+    const unanswerable = (event: BoardEvent) => awaited(event) !== undefined
 
     if (!this.events.some((event) => orphan(event) || unanswerable(event))) return
 
     const next = this.events.map((event): BoardEvent => {
-      if (unanswerable(event)) {
-        return end_without_answer(event, { kind: 'left' })
-      }
+      const to = awaited(event)
+      if (to !== undefined) return end_without_answer(event, { kind: 'left', to })
 
       if (!orphan(event)) return event
 
@@ -1471,9 +1476,7 @@ export class BoardEvents {
       } catch {
         assert(false, 'cannot determine the durable event journal; restart required')
       }
-      const replaced = written !== null && Buffer.from(encoded).equals(written)
-      assert(!replaced, 'ambiguous event commit; restart required')
-      throw error
+      if (written === null || !Buffer.from(encoded).equals(written)) throw error
     }
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')

@@ -21,7 +21,8 @@ the listener exits unexpectedly, the host restarts it and the board replays any 
 requests.</p>
 <p>Stopping or restarting the listener process does not remove the agent. An agent leaves the board
 when you end it from chat, delete the board, remove its data, or after an extended idle period (see
-<a href="#idle">Idle lifecycle</a>).</p>
+<a href="#idle">Idle lifecycle</a>). A message sent to it by name that it never read ends with a note
+that it left; no other agent takes it.</p>
 <h2 id="context">Initial agent context and memory</h2>
 <p>The agent host writes and refreshes <code>brief.md</code> (capped at 8,000 characters) at join
 and after each turn, holding every page’s regions and text in reading order, active agents, and

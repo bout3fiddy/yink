@@ -518,6 +518,7 @@ function sketch_roles_rewrite(
 }
 
 function guest_meta_signature(record: SceneRecord): string | null {
+  assert(record.typeName === 'shape', 'only a shape carries a guest stamp')
   const meta = record['meta']
   if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return null
   if (!Object.hasOwn(meta, guest_meta_key)) return null
@@ -548,6 +549,10 @@ function stamp_check(checking: Checking, record: SceneRecord, held: SceneRecord)
 
 function add_check(checking: Checking, record: SceneRecord): void {
   assert(record.id.includes(':edit-'), 'adds carry minted ids')
+
+  if (record.typeName === 'shape' && guest_meta_signature(record) !== null) {
+    return conflict_add(checking, record.id, 'guest_stamp', null)
+  }
 
   if (checking.final.get(record.id) !== record) {
     return conflict_add(checking, record.id, 'id_in_use', null)

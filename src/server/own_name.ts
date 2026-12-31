@@ -215,17 +215,16 @@ export async function handshake_ensure(directory: string, names: Names): Promise
   const read = private_read(file, handshake_file, identity_bytes_max)
 
   let cached: string | null = null
-  let migrated = false
 
   if (read.kind === 'read') {
     const found = name_state(read.text.trim(), handshake_pattern, handshake_former_pattern)
     if (found.kind === 'migrated') {
       private_write(file, `${found.name}\n`)
       cached = found.name
-      migrated = true
     } else if (found.kind === 'current') cached = found.name
   }
 
+  assert(cached === null || handshake_pattern.test(cached), 'a kept address is one of ours')
   const identity = identity_read(directory)
   if (identity === null || 'refused' in identity) return null
 
@@ -234,7 +233,7 @@ export async function handshake_ensure(directory: string, names: Names): Promise
     handshake = await names.handshake(identity)
   } catch (error) {
     if (error instanceof AssertionError || error instanceof NamesAnswerError) throw error
-    if (error instanceof NamesRefusal && !migrated) throw error
+    if (error instanceof NamesRefusal) throw error
     if (cached !== null) return cached
     throw error
   }

@@ -257,11 +257,11 @@ test('only a placed PDF is downloadable and it survives cleanup and restart', as
     guest: { id: '0123456789abcdef', name: 'Visitor' },
   }
   const guest_shape = { id: 'shape:new-guest-doc', type: 'geo', x: 0, y: 0, meta: guest_meta }
-  expect((await run('native/edit', edit([guest_shape], 'place_guest_pdf'))).status).toBe(200)
+  expect((await run('native/edit', edit([guest_shape], 'place_guest_pdf'))).status).toBe(409)
   expect((await read()).status).toBe(404)
   const meta = { pdf: hash, filename: 'Report.pdf', bytes: bytes.length }
   const shape = { id: 'shape:new-doc', type: 'geo', x: 0, y: 0, meta }
-  const placed = await run('native/edit', edit([shape], 'place_pdf', 2))
+  const placed = await run('native/edit', edit([shape], 'place_pdf'))
   expect(placed.status).toBe(200)
   days(2)
   restart()
@@ -288,10 +288,13 @@ test('an unshown, guest-stamped, or removed canvas video is not served', async (
 
   const guest = { id: '0123456789abcdef', name: 'Visitor' }
   const guest_video = { ...video_shape(asset_id, 'shape:new-guest-vid'), meta: { guest } }
-  expect((await run('native/edit', edit([guest_video], 'place_guest_vid'))).status).toBe(200)
+  const forged = await run('native/edit', edit([guest_video], 'place_guest_vid'))
+  expect(forged.status).toBe(409)
+  expect(JSON.stringify(forged.body)).toContain('guest_stamp')
+  expect(board().shapes()).toHaveLength(0)
   expect((await fetched(hash)).status).toBe(404)
 
-  const placed = await run('native/edit', edit([video_shape(asset_id)], 'place_owner_vid', 2))
+  const placed = await run('native/edit', edit([video_shape(asset_id)], 'place_owner_vid'))
   expect(placed.status).toBe(200)
   expect((await fetched(hash)).status).toBe(200)
 
@@ -300,7 +303,7 @@ test('an unshown, guest-stamped, or removed canvas video is not served', async (
   const base_hash = String(scene.body.hashes[placed_id])
   const gone = await run(
     'native/edit',
-    edit([], 'remove_owner_vid', 3, [{ id: placed_id, base_hash }]),
+    edit([], 'remove_owner_vid', 2, [{ id: placed_id, base_hash }]),
   )
   expect(gone.status).toBe(200)
   expect(board().video_shown(hash)).not.toBeNull()

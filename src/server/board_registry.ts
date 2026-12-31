@@ -978,7 +978,7 @@ export class BoardRegistry {
       this.reconcile_needed.add(id)
       this.detach(id, remove)
       this.gone(id, remove)
-      this.reconcile(room.board)
+      this.reconcile(room.board, current.find((m) => m.id === remove))
       this.requests_ready(id)
     }
     assert(!remove || !this.member_owner(id, remove), 'a revoked term cannot authenticate')
@@ -987,15 +987,17 @@ export class BoardRegistry {
     return { member } as MemberChange<L extends string ? BoardMember : BoardMember | null>
   }
 
-  private reconcile(board: Board) {
+  private reconcile(board: Board, left?: BoardMember) {
     const { session } = board
+    assert(!left || this.reconcile_needed.has(session), 'an agent leaving settles its requests')
+    assert(!left || !this.members(session).includes(left), 'an agent that left is off the roster')
     board.events.staffed(this.members(session), (member) => this.listening(session, member))
     board.multiplayer.staffed(this.members(session))
 
     if (!this.reconcile_needed.has(board.session)) return
 
     assert(this.rosters.has(board.session), 'only managed boards need member reconciliation')
-    board.events.reconcile(this.members(board.session))
+    board.events.reconcile(this.members(board.session), left)
     this.reconcile_needed.delete(board.session)
   }
 

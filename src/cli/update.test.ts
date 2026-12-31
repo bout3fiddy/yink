@@ -1797,7 +1797,7 @@ test('a kept release with a cut compressed page is discarded before use', async 
 }, 30_000)
 
 test('a kept release importing an absolute script outside lib is discarded', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-kept-absolute-'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-kept-absolute-')))
   try {
     const repo = path.resolve(import.meta.dir, '../..')
     const home = path.join(root, 'home')

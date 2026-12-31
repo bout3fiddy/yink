@@ -907,26 +907,18 @@ async function video_publish_kept(
   let committed = false
   try {
     if (signal?.aborted) return
+    await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
+    if (signal?.aborted) return
+    if (blob_files.lstat_sync(path.join(ctx.vid_dir, hash))?.is_file !== true) {
+      throw new StorageError('The saved video lost its board link. Send it again.')
+    }
     video_row_commit(ctx, hash, size_bytes, Math.round(stamp()))
+    assert(!signal?.aborted, 'a video given up is never named by the index')
     committed = true
   } finally {
     blob_release(target)
-    if (!committed) {
-      ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
-      video_keep_settle(ctx, hash, keep, false)
-    }
-  }
-  try {
-    if (!signal?.aborted)
-      await video_mirror_link(ctx.vid_dir, target, part, hash, created, stamp())
-    if (signal?.aborted) {
-      video_keep_settle(ctx, hash, keep, false)
-      return
-    }
-    video_keep_settle(ctx, hash, keep, true)
-  } catch (error) {
-    video_keep_settle(ctx, hash, keep, false)
-    throw error
+    video_keep_settle(ctx, hash, keep, committed)
+    if (!committed) ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
   }
 }
 
@@ -1252,8 +1244,9 @@ function picture_store(
   const existing = ctx.use(true, (db) => db.prepare(
     "SELECT 1 FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
   ).get(ctx.session, hash))
-  let inserted = false
   try {
+    blob_hardlink_sync(target, path.join(pic_dir, hash))
+    directory_sync(pic_dir)
     if (!existing) {
       ctx.use(true, (db) => sqlite_write(db, () => {
         db.prepare(`
@@ -1261,15 +1254,10 @@ function picture_store(
           VALUES (?, 'picture', ?, ?, ?)
         `).run(ctx.session, hash, bytes.byteLength, modified_ms)
       }))
-      inserted = true
     }
-    blob_hardlink_sync(target, path.join(pic_dir, hash))
-    directory_sync(pic_dir)
   } catch (error) {
-    if (inserted) {
+    if (!existing) {
       try { picture_drop(ctx, pic_dir, hash) } catch {}
-    } else if (!existing) {
-      ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
     }
     throw error
   }

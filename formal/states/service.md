@@ -86,7 +86,7 @@ marks boundaries that already had an explicit owner.
 | D04 | `withdraw` saves revocation and clears open codes before notifying peer owners. |
 | D05 | `probe_shared` shares discovery. `serve_origin` checks the caller’s own port. |
 | D06 | `Invitation` permits the latest issue to replace a code. `TimeLeft` shows expiry. |
-| D07 | `Guests` binds a one-time token to an admitted knock until pickup or expiry. |
+| D07 | `Guests` binds a one-time token to an admitted knock until pickup or expiry. A refused name keeps the token. |
 | D08 | `revoke` removes the active lease before notifying sockets. |
 | D09 | `use_multiplayer_me` resolves identity. `use_knock_state` owns one pickup poll. |
 | D10 | A `Visit` owns snapshot cancellation, the visible poll and pause on hide. |

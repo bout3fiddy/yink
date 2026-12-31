@@ -8,7 +8,7 @@ import { sqlite_open } from '../runtime/sqlite'
 import { VirtualTime } from '../simulation/virtual_time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { kept_read } from './agents_kept'
-import { Devices, devices_max, seen_keep_ms } from './devices'
+import { Devices, devices_max, registry_bytes, seen_keep_ms } from './devices'
 import { settings_serve } from './http_settings'
 import { port_map_deps, ways_file } from './port_ask'
 import { PortMap, ways_read, type PortMapDeps, type Way } from './port_map'
@@ -1274,7 +1274,42 @@ test('imported files are synced so a power cut keeps the owner name', async () =
   }
 })
 
-test('a home file that cannot roll back says to restart on every later use', async () => {
+function refuses_all(
+  store: HomeFile, failure: unknown, device: DeviceRecord, other: DeviceRecord,
+): void {
+  const refused = (run: () => unknown) => {
+    let error: unknown = null
+    try {
+      run()
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toBe(failure)
+  }
+  refused(() => store.devices_list())
+  refused(() => store.device_add(other))
+  refused(() => store.device_rename(device.digest, 'Desk'))
+  refused(() => store.device_seen(device.digest, 30))
+  refused(() => store.device_remove(device.digest))
+  refused(() => store.devices_clear())
+  refused(() => store.ports_list())
+  refused(() => store.port_owe(sample_way(), 1))
+  refused(() => store.port_confirm(1, 50_000, []))
+  refused(() => store.port_touch(1, 50_000, 1))
+  refused(() => store.port_release(1))
+  refused(() => store.setting_get('profile_name'))
+  refused(() => store.settings_all())
+  refused(() => store.setting_set('profile_name', 'Maya'))
+  refused(() => store.setting_delete('profile_name'))
+}
+
+for (const edited of [false, true]) {
+  const kept_words = edited ? 'an older release’s later save' : 'the device forgotten'
+  test(`a home file that cannot roll back asks to restart, then keeps ${kept_words}`, () =>
+    removal_cut_short(edited))
+}
+
+async function removal_cut_short(edited: boolean): Promise<void> {
   const { HomeFile } = await load_home_file()
   const store = HomeFile.open(data_dir, { home: home_dir })
   const device: DeviceRecord = { digest: sha('kept'), name: 'iPad', paired_ms: 10, seen_ms: 10 }
@@ -1306,30 +1341,7 @@ test('a home file that cannot roll back says to restart on every later use', asy
       repaired.close()
     }
 
-    const refused = (run: () => unknown) => {
-      let error: unknown = null
-      try {
-        run()
-      } catch (caught) {
-        error = caught
-      }
-      expect(error).toBe(failure)
-    }
-    refused(() => store.devices_list())
-    refused(() => store.device_add(other))
-    refused(() => store.device_rename(device.digest, 'Desk'))
-    refused(() => store.device_seen(device.digest, 30))
-    refused(() => store.device_remove(device.digest))
-    refused(() => store.devices_clear())
-    refused(() => store.ports_list())
-    refused(() => store.port_owe(sample_way(), 1))
-    refused(() => store.port_confirm(1, 50_000, []))
-    refused(() => store.port_touch(1, 50_000, 1))
-    refused(() => store.port_release(1))
-    refused(() => store.setting_get('profile_name'))
-    refused(() => store.settings_all())
-    refused(() => store.setting_set('profile_name', 'Maya'))
-    refused(() => store.setting_delete('profile_name'))
+    refuses_all(store, failure, device, other)
     expect(() => store.close()).not.toThrow()
     expect(() => store.close()).not.toThrow()
   } finally {
@@ -1337,13 +1349,19 @@ test('a home file that cannot roll back says to restart on every later use', asy
     fs.rmSync(temporary, { recursive: true, force: true })
   }
 
-  const reopened = HomeFile.open(data_dir, { home: home_dir })
-  try {
-    expect(reopened.devices_list()).toEqual([device])
-  } finally {
-    reopened.close()
+  const mirror = path.join(data_dir, 'devices.registry')
+  const kept = edited ? [device, other] : []
+  if (edited) fs.writeFileSync(mirror, registry_bytes(kept))
+  for (let i = 0; i < 2; i++) {
+    const reopened = HomeFile.open(data_dir, { home: home_dir })
+    try {
+      expect(reopened.devices_list()).toEqual(kept)
+      expect(fs.readFileSync(mirror)).toEqual(Buffer.from(registry_bytes(kept)))
+    } finally {
+      reopened.close()
+    }
   }
-})
+}
 
 test('a cut-short ways_open.json keeps the owed ports the home file holds', async () => {
   const { HomeFile } = await load_home_file()
