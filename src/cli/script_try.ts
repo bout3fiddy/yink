@@ -69,6 +69,7 @@ const frame_ms = 1000 / 60
 
 const scene_settle_ms = 60
 const labels_max = 64
+const page_shapes_count_max = 4000
 const sketch_points_max = 8192
 
 const try_child_flag = '--script-try-child'
@@ -353,6 +354,15 @@ export class Drawing {
           !editable(String(record.fromId)),
       )
       if (tied) return { ok: false, reason: script_edit_refused.shapes }
+    }
+
+    if (edit.add.length > 0) {
+      const current = [...this.records.keys()].filter(
+        (id) => Drawing.page_of(this.records, id) === this.page,
+      ).length
+      if (current - held.length + edit.add.length > page_shapes_count_max) {
+        return { ok: false, reason: script_edit_refused.shapes }
+      }
     }
 
     const changed = edit.update.map(({ id, text, props: laid, ...placed }): Json => {
@@ -921,10 +931,17 @@ class Run {
     }
 
     if (request.kind === 'end') this.execution = { phase: 'end' }
-    else if (request.kind === 'pose') this.poses_track(request.poses)
-    else if (request.kind === 'hide') request.ids.forEach((id) => this.hidden.add(id))
+    else if (request.kind === 'pose') {
+      this.poses_track(request.poses.filter((pose) => this.on_page(pose.id)))
+    }
+    else if (request.kind === 'hide') {
+      this.prune()
+      for (const id of request.ids) if (this.on_page(id)) this.hidden.add(id)
+    }
     else if (request.kind === 'show') request.ids.forEach((id) => this.hidden.delete(id))
-    else if (request.kind === 'grab') this.grabs = new Set(request.ids)
+    else if (request.kind === 'grab') {
+      this.grabs = new Set(request.ids.filter((id) => this.on_page(id)))
+    }
     else if (request.kind === 'label') {
       if (request.text === null) this.labels.delete(request.id)
       else if (this.labels.has(request.id) || this.labels.size < labels_max) {
@@ -944,6 +961,28 @@ class Run {
     for (const pose of poses) {
       if (pose_back(pose)) this.opacities.delete(pose.id)
       else if (pose.opacity !== undefined) this.opacities.set(pose.id, pose.opacity)
+    }
+  }
+
+  private on_page(id: string): boolean {
+    return Drawing.page_of(this.drawing.records, id) === this.drawing.page
+  }
+
+  private prune(): void {
+    for (const id of [...this.hidden]) if (!this.on_page(id)) this.hidden.delete(id)
+    for (const id of [...this.opacities.keys()]) if (!this.on_page(id)) this.opacities.delete(id)
+    if ([...this.grabs].some((id) => !this.on_page(id))) {
+      this.grabs = new Set([...this.grabs].filter((id) => this.on_page(id)))
+    }
+  }
+
+  private forget(ids: ReadonlySet<string>): void {
+    for (const id of ids) {
+      this.hidden.delete(id)
+      this.opacities.delete(id)
+    }
+    if ([...this.grabs].some((id) => ids.has(id))) {
+      this.grabs = new Set([...this.grabs].filter((id) => !ids.has(id)))
     }
   }
 
@@ -998,6 +1037,10 @@ class Run {
     }
 
     this.budget = budget
+    const removed = edit.remove.length === 0
+      ? new Set<string>()
+      : new Set([...this.drawing.records.keys()].filter((id) =>
+          this.drawing.lineage(id).some((one) => edit.remove.includes(one))))
     const result = this.drawing.apply(edit)
 
     if (!result.ok) {
@@ -1005,6 +1048,8 @@ class Run {
       return result
     }
 
+    this.forget(removed)
+    this.prune()
     this.tally.kept += 1
     this.scene_wanted += 1
     const wanted = this.scene_wanted

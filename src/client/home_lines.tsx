@@ -268,7 +268,11 @@ export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, see
   const lane = seen ? 'seen' : ask.state === 'attention' || wants ? 'asks' : 'answer'
   const thumb = use_home_yes(ask)
   const can =
-    onCheck !== undefined && ask.state === 'check' && ask.ended_ms !== null && !ask_is_message(ask)
+    onCheck !== undefined &&
+    ask.state === 'check' &&
+    ask.ended_ms !== null &&
+    !ask_is_message(ask) &&
+    !wants
   const row = useRef<HTMLButtonElement>(null)
   const action = useRef<HTMLSpanElement>(null)
   const [shut, shut_set] = useState(back)

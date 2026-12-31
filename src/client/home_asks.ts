@@ -97,7 +97,7 @@ export function ask_answer_key(ask: Pick<Ask, 'id'>): string {
 }
 
 export const ask_checkable = (ask: Ask): boolean =>
-  ask.state === 'check' && !(ask_is_message(ask) && ask.yes !== undefined)
+  ask.state === 'check' && ask.yes === undefined
 
 function work_key(ask: Ask): string {
   return ask.turn ? `${ask.board} turn ${ask.turn.id}` : `${ask.board} agent ${ask.who}`
@@ -265,7 +265,7 @@ export function tick_refused(ticks: Ticks, key: string, refused: Tick): Ticks {
 }
 
 export function review_phase(ask: Ask, tick: Tick | undefined) {
-  if (ask.state === 'attention') return 'attention'
+  if (ask.state === 'attention' || ask_wants_yes(ask)) return 'attention'
   if (ask.state === 'working' || tick === undefined) return 'server'
 
   return tick.checked === (ask.state === 'done') ? 'confirmed' : 'optimistic'

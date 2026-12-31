@@ -209,7 +209,10 @@ export function asks_questioned(
 ): readonly Ask[] {
   const answers = new Set(open.flatMap(({ event }) => (event === null ? [] : [event.id])))
   const read = asks.map((ask): Ask => {
-    if (ask.yes === undefined || answers.has(ask.id)) return ask
+    if (ask.yes === undefined) return ask
+    if (answers.has(ask.id)) {
+      return ask.state === 'check' ? ask : { ...ask, state: 'check' }
+    }
     const { yes: _, ...answered } = ask
     return answered
   })

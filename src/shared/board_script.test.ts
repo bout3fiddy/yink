@@ -661,3 +661,105 @@ test('a failed request refuses large values without expanding them', () => {
   expect(joins).toBe(0)
   expect(read).toBeNull()
 })
+
+test('script-try ignores hide for a shape that is not on the drawing yet', async () => {
+  const { Drawing, script_try } = await import('../cli/script_try')
+  const richText = (text: string) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  })
+  const page = { id: 'page:page', typeName: 'page', name: 'Page 1', index: 'a1', meta: {} }
+  const carrier = {
+    id: 'shape:carrier', typeName: 'shape', type: 'geo', parentId: 'page:page', index: 'a1',
+    x: 0, y: 0, rotation: 0, isLocked: false, opacity: 1,
+    props: { geo: 'rectangle', w: 80, h: 40, richText: richText('carrier') }, meta: {},
+  }
+  const drawing = new Drawing(
+    new Map([page, carrier].map((record) => [record.id, record])),
+    'page:page',
+  )
+  const source = `
+let added = false
+board.on('scene', async (shapes) => {
+  const future = shapes.find((shape) => shape.id === 'shape:script-1')
+  if (future) return board.label('shape:carrier', future.shown ? 'shown' : 'hidden')
+  if (added) return
+  added = true
+  board.hide('shape:script-1')
+  await board.edit({ add: [{ type: 'geo', x: 10, y: 10, w: 20, h: 20 }] })
+})`
+  const tried = await script_try(drawing, source, [], 0.5)
+  expect(tried.calls.filter((call) => call.kind === 'label').at(-1)?.text).toBe('shown')
+})
+
+test('script-try refuses adding shapes beyond the page shape limit', async () => {
+  const [{ Drawing }, { script_edit_refused }] = await Promise.all([
+    import('../cli/script_try'),
+    import('./board_script'),
+  ])
+  const richText = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+  }
+  const page = { id: 'page:page', typeName: 'page', name: 'Page 1', index: 'a1', meta: {} }
+  const shapes = Array.from({ length: 4000 }, (_, n) => ({
+    id: `shape:s${n}`, typeName: 'shape', type: 'geo', parentId: 'page:page', index: 'a1',
+    x: 0, y: 0, rotation: 0, isLocked: false, opacity: 1,
+    props: { geo: 'rectangle', w: 10, h: 10, richText }, meta: {},
+  }))
+  const drawing = new Drawing(
+    new Map([page, ...shapes].map((record) => [record.id, record])),
+    'page:page',
+  )
+  const add = { type: 'geo' as const, x: 0, y: 0, w: 10, h: 10 }
+  expect(drawing.apply({ update: [], remove: [], add: [add] })).toEqual({
+    ok: false, reason: script_edit_refused.shapes,
+  })
+  expect(drawing.apply({ update: [], remove: ['shape:s0'], add: [add] })).toEqual({ ok: true })
+})
+
+test('checking an answer leaves its open question waiting on Home', async () => {
+  const [
+    { BoardEvents }, { SimulatedDisk }, { asks_now },
+    { asks_merge, asks_questioned, board_asks }, { questions_open },
+  ] = await Promise.all([
+      import('../server/board_events'),
+      import('../simulation/simulated_disk'),
+      import('../client/home_asks'),
+      import('./board_asks'),
+      import('./open_questions'),
+    ])
+  const hash = 'f'.repeat(16)
+  const board = '0'.repeat(16)
+  const wren = { id: 'm-0000000000000001-1', label: 'Wren' }
+  const id = '00000000-0000-7000-8000-000000000001'
+  const key = '00000000-0001-7000-8000-000000000000'
+  const now_ms = Date.UTC(2027, 0, 1, 12)
+  const drawing = { root: 'q', elements: { q: { type: 'Ask', props: { ask: 'Shall I push?' } } } }
+  const visual = `Ready.\n\n\`\`\`visual\n${JSON.stringify(drawing)}\n\`\`\``
+  const events = BoardEvents.open(new SimulatedDisk())
+  events.queue(
+    'sketch_notify', hash, now_ms, id,
+    { request_id: key, text: '@Wren Do it', include_sketch: false },
+  )
+  events.poll(wren)
+  events.ack(id, 'received', undefined, undefined, wren.id)
+  events.ack(id, 'updated', visual, { revision: 0, now_ms: now_ms + 10 }, wren.id)
+  const waiting = (at_ms: number) => {
+    const chat = events.chat()
+    const open = questions_open(chat.events, chat.messages, [wren])
+    const asks = asks_merge(
+      asks_questioned(
+        board,
+        board_asks(board, chat.events, events.asks_kept(), [wren], at_ms),
+        open,
+      ),
+    )
+    return { open, now: asks_now(asks).check }
+  }
+  expect(waiting(now_ms + 20).now.map((ask) => ask.yes?.text)).toEqual(['Shall I push?'])
+  expect(events.check(id, true, now_ms + 30)).toMatchObject({ checked_at_ms: now_ms + 30 })
+  const after = waiting(now_ms + 40)
+  expect(after.open.map((question) => question.asks[0]!.text)).toEqual(['Shall I push?'])
+  expect(after.now.map((ask) => ask.yes?.text)).toEqual(['Shall I push?'])
+})
