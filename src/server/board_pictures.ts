@@ -181,7 +181,9 @@ export class BoardPictures {
     const vacancy = this.vacancy(hash, bytes.byteLength)
 
     if (vacancy !== 'new') {
-      if (confirm !== undefined && typeof vacancy !== 'string') confirm(vacancy)
+      if (typeof vacancy === 'string') return vacancy
+      this.disk.picture_write(vacancy.hash, bytes, modified_ms)
+      confirm?.(vacancy)
       return vacancy
     }
 

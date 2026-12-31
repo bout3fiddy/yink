@@ -175,3 +175,38 @@ test('queued conversions stay within the copy memory budget', async () => {
   const results = await Promise.all(pending)
   expect(results).toContain('busy')
 })
+
+test('putting a known picture again repairs its damaged blob and mirror', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { BoardPictures, sha256 } = await import('./board_pictures')
+  const { session_storage } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'picture-kept-repair-')))
+  const session = '14e353d61400000b'
+  try {
+    const bytes = png_make(4, 3, () => red)
+    const disk = session_storage(root).disk_board(session)
+    const pictures = BoardPictures.open(disk)
+    const kept = pictures.put(bytes)
+    if (typeof kept === 'string') throw new Error(kept)
+    const hash = sha256(bytes)
+    const blob = path.join(root, 'blobs', hash)
+    const mirror = path.join(root, 'sessions', session, 'pictures', hash)
+    expect(fs.statSync(blob).ino).toBe(fs.statSync(mirror).ino)
+    const damaged = Buffer.from(bytes)
+    damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1
+    fs.writeFileSync(blob, damaged)
+    expect(pictures.put(bytes)).toMatchObject({ hash, bytes: bytes.length })
+    expect(fs.readFileSync(blob)).toEqual(bytes)
+    expect(fs.readFileSync(mirror)).toEqual(bytes)
+
+    fs.rmSync(mirror)
+    fs.writeFileSync(mirror, damaged)
+    expect(pictures.put(bytes)).toMatchObject({ hash, bytes: bytes.length })
+    expect(fs.readFileSync(mirror)).toEqual(bytes)
+    expect(fs.statSync(mirror).ino).toBe(fs.statSync(blob).ino)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
