@@ -1,6 +1,6 @@
 import { page_id_pattern } from '../shared/take'
 import type { Binding } from '../shared/whiteboard'
-import { page_items, type SceneRecord } from './board_context'
+import { page_items, shape_words, type SceneRecord } from './board_context'
 import {
   area_text, box_rounded, boxes_touch, map_found_max, regions_of, type Region,
 } from './board_map'
@@ -83,7 +83,7 @@ export async function map_command(binding: Binding, options: Options): Promise<O
 
   if (page !== undefined && !page_id_pattern.test(page)) return usage('Give --page <page:id>.')
 
-  if (find !== undefined && (find.trim() === '' || find.length > find_chars_max)) {
+  if (find !== undefined && (find.trim() === '' || [...find].length > find_chars_max)) {
     return usage(`Give --find some words, at most ${find_chars_max} characters.`)
   }
 
@@ -143,12 +143,16 @@ export function map_find(
 ): Found[] {
   const asked = find.toLowerCase().split(/\s+/u).filter((word) => word !== '')
   const found: Found[] = []
+  const by_id = new Map(records.map((record) => [record.id, record]))
 
   for (const page of pages) {
-    const items = page_items(records, page.id)
+    const items = page_items(records, page.id, by_id)
     const hits = items.filter((item) => {
-      const words = (item.words ?? '').toLowerCase()
-      return item.words !== null && asked.every((word) => words.includes(word))
+      const shape = by_id.get(item.id)
+      const whole = shape?.typeName === 'shape' ? shape_words(shape, null) : item.words
+      if (whole === null) return false
+      const words = whole.toLowerCase()
+      return asked.every((word) => words.includes(word))
     })
     const regions: Region[] = hits.length > 0 ? regions_of(items) : []
 

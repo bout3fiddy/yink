@@ -14,6 +14,7 @@ import {
   temporary_remove,
 } from '../cli/context_files'
 import { model_pattern, type Effort } from '../shared/agent_models'
+import { unplain_pattern } from '../shared/multiplayer'
 import { clipped } from '../shared/run_outcome'
 import {
   config_bytes_max,
@@ -166,6 +167,7 @@ export function prompt_read(file = prompt_config_path()): string | null {
   assert(path.isAbsolute(file), 'the prompt is read from a definite place')
   const kept = file_config_read(file, config_bytes_max)
   if (kept.kind !== 'text') return null
+  if (unplain_pattern.test(kept.text) || kept.text.includes('\ufffd')) return null
   const text = clipped(kept.text.trim(), prompt_chars_max)
   assert([...text].length <= prompt_chars_max, 'a prompt read is bounded')
   return text === '' ? null : text

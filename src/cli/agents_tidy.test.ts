@@ -192,3 +192,90 @@ test('model output with hidden characters is never kept as the board instruction
   expect(await tidy_run(writes, folder, 'Mechanics').done).toBe(false)
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(before)
 })
+
+test('a saved standing prompt with concealed characters is not given to agents', async () => {
+  const { prompt_read } = await import('../server/agents_config')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-hidden-'))
+  try {
+    const file = path.join(directory, 'prompt.md')
+    for (const hidden of ['\u202e', '\u{e0041}', '\u0007', '\ufffd']) {
+      fs.writeFileSync(file, `Follow the board rules safely${hidden} now\n`, { mode: 0o600 })
+      expect(prompt_read(file)).toBeNull()
+    }
+    fs.writeFileSync(file, 'Follow the board rules safely.\n', { mode: 0o600 })
+    expect(prompt_read(file)).toBe('Follow the board rules safely.')
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('find locates a word after the first 140 characters of a text shape', async () => {
+  const { map_find } = await import('./whiteboard_map')
+  const page: import('./board_context').SceneRecord = {
+    id: 'page:a', typeName: 'page', name: 'Plan',
+  }
+  const long: import('./board_context').SceneRecord = {
+    id: 'shape:long',
+    typeName: 'shape',
+    type: 'text',
+    parentId: 'page:a',
+    x: 0,
+    y: 0,
+    props: {
+      richText: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: `${'a'.repeat(160)} targetword` }] },
+        ],
+      },
+    },
+  }
+  const found = map_find([page, long], [page], 'targetword')
+  expect(found.map(({ id }) => id)).toEqual(['shape:long'])
+  expect(found[0]!.words).toBe(`${'a'.repeat(140)}…`)
+})
+
+test('a find query of 101 emoji is within 200 characters', async () => {
+  const { map_command } = await import('./whiteboard_map')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-map-'))
+  const prior = process.env.BOARD_DATA_DIR
+  process.env.BOARD_DATA_DIR = directory
+  try {
+    const code = async (find: string) => {
+      const options = { find } as unknown as Parameters<typeof map_command>[1]
+      const outcome = await map_command({} as import('../shared/whiteboard').Binding, options)
+      return outcome.kind === 'failure' ? outcome.code : 'success'
+    }
+    expect(await code('😀'.repeat(101))).not.toBe('usage_error')
+    expect(await code('😀'.repeat(200))).not.toBe('usage_error')
+    expect(await code('😀'.repeat(201))).toBe('usage_error')
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a literal slash in a one-line text keeps a one-line box', async () => {
+  const { box_of } = await import('./board_context')
+  const text = (id: string, words: string): import('./board_context').SceneRecord => ({
+    id,
+    typeName: 'shape',
+    type: 'text',
+    parentId: 'page:a',
+    x: 0,
+    y: 0,
+    props: {
+      richText: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }],
+      },
+      autoSize: true,
+      size: 'm',
+    },
+  })
+  const slash = text('shape:slash', 'Alpha / Beta')
+  const plain = text('shape:plain', 'Alpha Beta')
+  const by_id = new Map([slash, plain].map((record) => [record.id, record]))
+  expect(box_of(slash, by_id)?.h).toBe(box_of(plain, by_id)?.h)
+})

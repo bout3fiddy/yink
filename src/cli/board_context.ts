@@ -747,7 +747,8 @@ function size_of(shape: SceneRecord): Box | null {
 function text_size(props: Record<string, unknown>, scale: number): Box {
   const font = (font_units[String(props.size)] ?? font_units.m!) * scale
   const letter = font * 0.55
-  const lines = (rich_plain(props.richText) || String(props.text ?? '')).split(' / ')
+  const rich = rich_text_lines(props.richText)
+  const lines = rich.length > 0 ? rich : [String(props.text ?? '')]
   const longest = Math.max(1, ...lines.map((line) => line.length))
   const fixed = props.autoSize === false && typeof props.w === 'number' && props.w > 0
   const w = fixed ? (props.w as number) * scale : longest * letter
@@ -828,7 +829,10 @@ export function page_items(
   return items
 }
 
-export function shape_words(shape: SceneRecord): string | null {
+export function shape_words(
+  shape: SceneRecord,
+  chars_max: number | null = word_chars_max,
+): string | null {
   const props = shape.props ?? {}
   const rich = rich_plain(props.richText)
   const plain = typeof props.text === 'string' ? props.text : ''
@@ -836,12 +840,10 @@ export function shape_words(shape: SceneRecord): string | null {
   const data_label = data_shape_words((shape as { meta?: unknown }).meta)
   const words = (rich || plain || named || data_label).replace(/\s+/gu, ' ').trim()
 
-  if (words === '') return null
+  if (words === '' || chars_max === null) return words === '' ? null : words
 
   const points = Array.from(words)
-  return points.length > word_chars_max
-    ? `${points.slice(0, word_chars_max).join('')}…`
-    : words
+  return points.length > chars_max ? `${points.slice(0, chars_max).join('')}…` : words
 }
 
 function data_shape_words(meta: unknown): string {
@@ -867,8 +869,10 @@ function data_shape_words(meta: unknown): string {
   return parts.join(' ')
 }
 
-export function rich_plain(value: unknown): string {
-  const out: string[] = []
+type RichEvent = { text: string } | { paragraph: true }
+
+function rich_events(value: unknown): RichEvent[] {
+  const out: RichEvent[] = []
   const pending: unknown[] = [value]
 
   for (let seen = 0; pending.length > 0 && seen < 10_000; seen++) {
@@ -876,13 +880,40 @@ export function rich_plain(value: unknown): string {
 
     if (node === null || typeof node !== 'object') continue
 
-    if (node.type === 'text' && typeof node.text === 'string') out.push(node.text)
+    if (node.type === 'text' && typeof node.text === 'string') out.push({ text: node.text })
 
-    if (node.type === 'paragraph' && out.length > 0) out.push(' / ')
+    if (node.type === 'paragraph' && out.length > 0) out.push({ paragraph: true })
 
     if (Array.isArray(node.content)) pending.unshift(...node.content)
   }
 
+  return out
+}
+
+function rich_text_lines(value: unknown): string[] {
+  const lines: string[] = []
+  let line = ''
+  let filled = false
+
+  for (const event of rich_events(value)) {
+    if ('text' in event) {
+      line += event.text
+      if (event.text !== '') filled = true
+      continue
+    }
+
+    if (!filled) continue
+    lines.push(line)
+    line = ''
+    filled = false
+  }
+
+  if (filled) lines.push(line)
+  return lines
+}
+
+export function rich_plain(value: unknown): string {
+  const out = rich_events(value).map((event) => ('text' in event ? event.text : ' / '))
   return out.join('').replace(/( \/ )+/gu, ' / ').replace(/^ \/ | \/ $/gu, '')
 }
 

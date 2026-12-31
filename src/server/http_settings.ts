@@ -275,7 +275,7 @@ function text_refusal(text: unknown, chars_max: number): Response | null {
     return json_error(413, 'text_too_long', `Send at most ${chars_max} characters.`)
   }
 
-  if (unplain_pattern.test(text)) {
+  if (unplain_pattern.test(text) || text.includes('\ufffd')) {
     return json_error(400, 'text_not_plain', 'Send plain text: no control characters.')
   }
 
