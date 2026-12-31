@@ -72,3 +72,38 @@ test('a live connection may replace a request, but not another live connection',
   const twice = mac.from_handshake(live)
   expect(twice.at(-1)).toEqual({ kind: 'leave', reason: 'a stream opened twice' })
 })
+
+test('a direct line holds a bounded total of unfinished live messages', async () => {
+  const { live_message_bytes_max, piece_bytes_max, streams_max } = await import(
+    '../shared/relay_frames'
+  )
+  const core = new RelayClientCore(2 * streams_max)
+  const step = piece_bytes_max - 1
+  const piece = new Uint8Array(step).fill(7)
+  const open = (id: number) => {
+    core.from_handshake(frame_encode({ type: frame.ws_open, id, path: '/sync', headers: [] }))
+    core.ws_opened(id, null)
+  }
+  const fill = (id: number) => {
+    for (let sent = 0; sent < live_message_bytes_max; sent += step) {
+      const size = Math.min(step, live_message_bytes_max - sent)
+      const bytes = piece.subarray(0, size)
+      core.from_handshake(
+        frame_encode({ type: frame.ws_data, id, binary: true, more: true, bytes }),
+      )
+    }
+  }
+  open(1)
+  open(2)
+  fill(1)
+  fill(2)
+  open(3)
+  expect(core.streams_open).toBe(3)
+  const overflow = core.from_handshake(
+    frame_encode({
+      type: frame.ws_data, id: 3, binary: true, more: true, bytes: new Uint8Array(1),
+    }),
+  )
+  expect(overflow.some((a) => a.kind === 'leave')).toBe(true)
+  expect(core.streams_open).toBe(0)
+})

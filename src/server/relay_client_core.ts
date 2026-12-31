@@ -31,6 +31,8 @@ export type ClientAction =
   | { kind: 'ws_close'; id: number; code: number; reason: string }
   | { kind: 'leave'; reason: string }
 
+const live_held_bytes_max = 2 * live_message_bytes_max
+
 type Http = {
   kind: 'http'
   receiving: boolean
@@ -144,6 +146,9 @@ export class RelayClientCore {
     const id = f.id
     switch (f.type) {
       case frame.ws_data: {
+        if (this.held_bytes() + f.bytes.length > live_held_bytes_max) {
+          return this.leave('too much of its messages held')
+        }
         const message = live_message_take(stream, f)
         if (message === null) return []
         if ('refused' in message) return this.leave(message.refused)
@@ -258,6 +263,15 @@ export class RelayClientCore {
     assert(generation === null || generation.startsWith('n1-'), 'a generation of the board')
     const said = { type: frame.app, id: 0, app: id, generation } as const
     return [handshake(direct ? { ...said, direct } : said)]
+  }
+
+  private held_bytes(): number {
+    let held = 0
+    for (const stream of this.streams.values()) {
+      if (stream.kind === 'live') held += stream.part_bytes
+    }
+    assert(held >= 0 && held <= live_held_bytes_max, 'a line holds a bounded amount')
+    return held
   }
 
   private leave(reason: string): ClientAction[] {
