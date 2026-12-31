@@ -310,7 +310,8 @@ class BoardFile {
       if (!journal_damaged(cause) || !this.db || !this.held_whole(this.db, name)) throw cause
       return this.stored(this.db, name)
     }
-    if (bytes !== null || !this.db || !this.held_whole(this.db, name)) return bytes
+    if (bytes !== null && imported_whole(name, bytes)) return bytes
+    if (!this.db || !this.held_whole(this.db, name)) return bytes
     return this.stored(this.db, name)
   }
 
@@ -325,12 +326,7 @@ class BoardFile {
     assert(board_file_holds(name), 'only a held name can reach the old reader')
     const change = this.pending?.get(name)
     if (change) return new Uint8Array(change.bytes)
-    if (this.state !== 'current') {
-      const bytes = this.old_read(name)
-      if (bytes === null || imported_whole(name, bytes) ||
-          !this.db || !this.held_whole(this.db, name)) return bytes
-      return this.stored(this.db, name)
-    }
+    if (this.state !== 'current') return this.old_read(name)
 
     const db = this.db
     assert(db !== undefined, 'a current board has a committed database')
@@ -872,18 +868,44 @@ class BoardFile {
       }
     }
     if (failed) {
-      if (db) {
+      const lost = new Map(repair.files)
+      for (const [name, bytes] of repair.files) {
+        if (db !== undefined && this.mirror_resolved(db, name, bytes)) lost.delete(name)
+      }
+      if (db && lost.size) {
         try {
           sqlite_write(db, () => {
             const remove = db.prepare('DELETE FROM stamp WHERE name=?')
-            for (const [name] of repair.files) remove.run(name)
+            for (const [name] of lost) remove.run(name)
           })
         } catch (error) {
           if (error instanceof AssertionError) throw error
         }
       }
-      this.damaged = true
+      if (lost.size) this.damaged = true
     }
+  }
+
+  private mirror_resolved(db: Sqlite, name: HeldName, priors: Uint8Array | null): boolean {
+    assert(db === this.db, 'repair safety belongs to this board database')
+    let kept: Uint8Array | null = null
+    try {
+      kept = this.stored(db, name)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      return false
+    }
+    if (kept === null ? priors !== null
+        : priors === null || Buffer.compare(kept, priors) !== 0) return false
+    let bytes: Uint8Array | null = null
+    try {
+      bytes = this.old_read(name)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      return false
+    }
+    if (bytes === null || !imported_whole(name, bytes)) return true
+    return priors !== null && Buffer.compare(bytes, priors) === 0
   }
 
   private store(

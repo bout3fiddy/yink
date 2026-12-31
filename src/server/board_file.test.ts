@@ -1260,3 +1260,64 @@ test('a transient read error after a committed wake write does not abort the cha
     registry.destroy()
   }
 })
+
+
+test('a failed repair keeps the whole copy after a cut-short mirror', () => {
+  const whole_header = (bytes: Uint8Array) => {
+    const line = first_line(bytes)
+    const end = bytes.indexOf(10)
+    return end >= 0 && end + 1 + Number(line.split(' ')[4]) === bytes.length ? line : ''
+  }
+  for (const deletion_fails of [false, true]) {
+    const directory = directory_temporary(`stale-repair-${deletion_fails ? 'kept' : 'gone'}`)
+    try {
+      const events = kept('events.state', JSON.stringify(counted))
+      const asks = kept('asks.state', JSON.stringify({ asks: [1], pad: 'q'.repeat(400) }))
+      const { old, files, refused } = old_files()
+      const seed = board_file_open(directory, old)
+      seed.write('events.state', events)
+      seed.write('asks.state', asks)
+      seed.close()
+      files.set('asks.state', asks.subarray(0, asks.length - 200))
+      old.header = (name) => {
+        const bytes = files.get(name)
+        return bytes === undefined ? null : whole_header(bytes)
+      }
+      const restore = old.restore
+      old.restore = (name, bytes) => {
+        if (deletion_fails ? name === 'asks.state' : (name === 'asks.state' && bytes !== null)) {
+          throw new StorageError(`${name} restore refused`)
+        }
+        restore(name, bytes)
+      }
+      refused.add('events.state')
+      if (deletion_fails) refused.add('asks.state')
+      const file = board_file_open(directory, old)
+      expect(file.read('asks.state')).toEqual(asks)
+      expect(() => file.transaction(() => {
+        file.write('asks.state', kept('asks.state', JSON.stringify({ asks: [2] })))
+        file.write(
+          'events.state', kept('events.state', JSON.stringify({ ...counted, changes_count: 2 })),
+        )
+      })).toThrow(deletion_fails ? 'asks.state refused' : 'events.state refused')
+      const served = (() => {
+        try { return file.read('asks.state') } catch { return 'damaged' }
+      })()
+      expect(served).toEqual(asks)
+      file.close()
+      const reopened = (() => {
+        try { return board_file_open(directory, old) } catch { return null }
+      })()
+      expect(reopened).not.toBeNull()
+      if (reopened !== null) {
+        const again = (() => {
+          try { return reopened.read('asks.state') } catch { return 'damaged' }
+        })()
+        expect(again).toEqual(asks)
+        reopened.close()
+      }
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+  }
+})
