@@ -14,6 +14,7 @@ import {
   path_multiplayer,
   person_name_length_max,
   shape_is_guest,
+  type PeopleMessage,
 } from '../shared/multiplayer'
 import type { Board } from './board'
 import { approval_digest } from './board_events'
@@ -369,11 +370,39 @@ async function people_chat_route(
   const author_id = ctx.guest?.id ?? null
   const author_name = ctx.guest?.name ?? (profile_name_read(ctx.home, ctx.home_file) || 'Owner')
   const text_raw = typeof text === 'string' ? text : ''
-  const posted = board.multiplayer.post_message(kind, author_id, author_name, text_raw)
+  const before = board.multiplayer.list_messages()
+  let posted: PeopleMessage | null
+  try {
+    posted = board.multiplayer.post_message(kind, author_id, author_name, text_raw)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    posted = chat_post_landed(board, before, kind, author_id, text_raw)
+    if (posted === null) throw error
+  }
   if (posted === null) return json_error(400, 'invalid_text', 'Write a plain non-empty message.')
 
   assert(posted.author_kind === kind, 'posted message records real sender role')
   return json_no_store({ message: posted })
+}
+
+function chat_post_landed(
+  board: Board,
+  before: readonly PeopleMessage[],
+  kind: 'owner' | 'guest',
+  author_id: string | null,
+  text: string,
+): PeopleMessage | null {
+  assert(kind === 'owner' || kind === 'guest', 'a chat post names its sender kind')
+  let after: PeopleMessage[]
+  try {
+    after = board.multiplayer.list_messages()
+  } catch {
+    return null
+  }
+  const added = after.filter((one) => !before.some((prior) => prior.id === one.id))
+  const only = added.length === 1 ? added[0]! : null
+  if (only === null || only.author_kind !== kind || only.author_id !== author_id) return null
+  return only.text === text.trim() ? only : null
 }
 
 function draft_shape_ids(value: unknown): string[] | Response {

@@ -685,3 +685,56 @@ test('a restored pending guest ask drops a hidden guest stamp name before delive
     registry.destroy()
   }
 })
+
+test('a chat post saved before a sync failure answers success once', async () => {
+  const { multiplayer_route } = await import('./http_multiplayer')
+  const { pairing_create } = await import('./pairing')
+  const { StorageError } = await import('./storage')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    const created = registry.create('Chat sync board')
+    if (created.kind !== 'created') throw new Error('board not created')
+    const id = created.session.id
+    const lookup = registry.board(id)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const disk = env.disks.get(id)!
+    const post = (text: string) => {
+      const url = new URL(`http://board.test/api/multiplayer/chat?session=${id}`)
+      const body = JSON.stringify({ text })
+      return multiplayer_route(
+        new Request(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+          body,
+        }),
+        url,
+        {
+          registry, home: null, owner: true, guest: null, secure: false,
+          pairing: pairing_create('127.0.0.1', 5173),
+        },
+      )
+    }
+    expect((await post('first')).status).toBe(200)
+    disk.on_write = (name: string) => {
+      if (name === 'multiplayer.state') throw new StorageError('directory sync failed')
+    }
+    let failure: unknown
+    let response: Response | undefined
+    try {
+      response = await post('second')
+    } catch (error) {
+      failure = error
+    } finally {
+      disk.on_write = undefined
+    }
+    expect(failure).toBeUndefined()
+    expect(response?.status).toBe(200)
+    expect(lookup.board.multiplayer.list_messages().map((one) => one.text)).toEqual([
+      'first', 'second',
+    ])
+  } finally {
+    registry.destroy()
+  }
+})
