@@ -1,4 +1,4 @@
-import type { Icon } from '@phosphor-icons/react'
+import type { Icon } from '@phosphor-icons/react/lib'
 import { Acorn } from '@phosphor-icons/react/dist/csr/Acorn'
 import { Bird } from '@phosphor-icons/react/dist/csr/Bird'
 import { BugBeetle } from '@phosphor-icons/react/dist/csr/BugBeetle'

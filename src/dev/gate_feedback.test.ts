@@ -3,7 +3,7 @@ import { feedback, local_commands, nearby } from './gate_feedback'
 import { quick_files } from './gate_unit'
 
 test('typecheck code before pushing, keep the browser local to affected', () => {
-  const types = ['typecheck', '--incremental', '--tsBuildInfoFile', 'tmp/gate.tsbuildinfo']
+  const types = ['typecheck']
   const code = ['src/client/chat_delivery.test.ts', 'README.md']
   expect(local_commands(code, true, true)).toEqual([types, ['quick:controls']])
   expect(local_commands(code, true, false)).toEqual([types])

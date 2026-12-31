@@ -45,9 +45,9 @@ it is the latest commit. Only paths in the branch diff can add checks this way.
 `bun run gate` runs the non-browser part on the committed branch. It
 checks again for edits or a changed branch before pushing the commit it checked.
 Except for Markdown-only edits, both commands typecheck the project alongside
-the tests. The compiler saves its dependency graph in `tmp/gate.tsbuildinfo`
-for the next edit in this worktree. GitHub caches incremental typecheck state
-separately per OS.
+the tests. `bun run typecheck` saves its dependency graph in `tmp/gate.tsbuildinfo`
+for the next edit in this worktree, and uses two checkers to hold less memory.
+GitHub caches incremental typecheck state separately per OS.
 The import walk helps find quick failures. It cannot see every file read or
 subprocess and never removes a CI check.
 Quick checks and the local unit selection reject `.only`, just as GitHub does.

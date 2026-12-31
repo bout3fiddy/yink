@@ -26,7 +26,7 @@
     "latency": "bun tests/latency.ts",
     "release": "bun src/dev/release.ts",
     "simulate": "NODE_ENV=test bun src/simulation/main.ts",
-    "typecheck": "node_modules/typescript-native/bin/tsc --noEmit"
+    "typecheck": "node_modules/typescript-native/bin/tsc --noEmit --checkers 2 --incremental --tsBuildInfoFile tmp/gate.tsbuildinfo"
   },
   "dependencies": {
     "@chenglou/pretext": "^1.0.0",

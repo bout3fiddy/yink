@@ -1,4 +1,4 @@
-import type { Icon } from '@phosphor-icons/react'
+import type { Icon } from '@phosphor-icons/react/lib'
 import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise'
 import { ArrowsClockwise } from '@phosphor-icons/react/dist/csr/ArrowsClockwise'
 import { Asterisk } from '@phosphor-icons/react/dist/csr/Asterisk'

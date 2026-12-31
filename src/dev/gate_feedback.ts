@@ -100,7 +100,7 @@ function sources_read(local: boolean) {
 export function local_commands(paths: string[], controls: boolean, local: boolean) {
   const commands: string[][] = []
   if (!paths.length || paths.some((path) => !path.endsWith('.md'))) {
-    commands.push(['typecheck', '--incremental', '--tsBuildInfoFile', 'tmp/gate.tsbuildinfo'])
+    commands.push(['typecheck'])
   }
   if (local && controls) commands.push(['quick:controls'])
   return commands

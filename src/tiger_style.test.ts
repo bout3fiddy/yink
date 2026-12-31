@@ -90,6 +90,13 @@ test('file names are snake_case', () => {
   expect(misnamed).toEqual([])
 })
 
+test('no file loads every icon to use one', () => {
+  const whole = files.filter((file) => /\.tsx?$/.test(file) &&
+    /(from|import|import\()\s*['"]@phosphor-icons\/react['"]/
+      .test(fs.readFileSync(path.join(root, file), 'utf8')))
+  expect(whole).toEqual([])
+})
+
 test('no unit test leaves its clean-up to the end of the process', () => {
   const late = files.filter((file) => file.endsWith('.test.ts') &&
     /process\.(on|once)\('(exit|beforeExit)'/.test(fs.readFileSync(path.join(root, file), 'utf8')))
