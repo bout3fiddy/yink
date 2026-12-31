@@ -1821,16 +1821,25 @@ class AgentHost {
       const child = spawn(program, [...rest, 'usage', '--json'], {
         stdio: ['ignore', 'pipe', 'ignore'],
       })
+      let exited = false
+      let stopped = false
       let out = ''
       child.stdout!.setEncoding('utf8')
       child.stdout!.on('data', (chunk: string) => {
         if (out.length < 64 * 1024) out += chunk
       })
       child.once('error', () => {
+        exited = true
+        child.stdout?.destroy()
         worker_ref?.stop()
         run.exited()
       })
+      child.once('exit', () => {
+        exited = true
+        if (stopped) child.stdout?.destroy()
+      })
       child.once('close', (code) => {
+        exited = true
         const live = run.grant.live
         if (!live) worker_ref?.stop()
         run.exited()
@@ -1850,7 +1859,9 @@ class AgentHost {
         void this.gauges_report()
       })
       return () => {
-        child.kill('SIGTERM')
+        stopped = true
+        if (exited) child.stdout?.destroy()
+        else child.kill('SIGTERM')
       }
     })
   }

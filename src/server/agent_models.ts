@@ -454,19 +454,33 @@ function agy_models(agent: AgentConfig): Promise<Listed | null> {
         return () => {}
       }
 
+      let exited = false
+      let stopped = false
       let out = ''
       child.stdout!.setEncoding('utf8')
       child.stdout!.on('data', (chunk: string) => {
         if (out.length < 256 * 1024) out += chunk
       })
-      child.once('error', () => { run.exited(); settle(null) })
+      child.once('error', () => {
+        exited = true
+        child.stdout?.destroy()
+        run.exited()
+        settle(null)
+      })
+      child.once('exit', () => {
+        exited = true
+        if (stopped) child.stdout?.destroy()
+      })
       child.once('close', (code) => {
+        exited = true
         const live = run.grant.live
         run.exited()
         settle(live && code === 0 ? agy_listed(out, agent.model) : null)
       })
       return () => {
-        child.kill()
+        stopped = true
+        if (exited) child.stdout?.destroy()
+        else child.kill('SIGTERM')
         settle(null)
       }
     })

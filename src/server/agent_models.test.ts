@@ -506,3 +506,36 @@ test('an empty or relative config home still gives settings whole paths', async 
     else process.env.XDG_CONFIG_HOME = saved
   }
 })
+
+test('a helper whose exited child leaves its output pipe held still settles', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agy-held-')))
+  const late = path.join(root, 'late')
+  const agy = path.join(root, 'agy')
+  fs.writeFileSync(
+    agy,
+    [
+      '#!/bin/sh',
+      'if [ "$1" = models ]; then',
+      `  (sleep 21; printf late; echo wrote >> '${late}') &`,
+      '  exit 0',
+      'fi',
+      'exit 1',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  try {
+    const started_ms = Date.now()
+    expect(await models_ask({ ...claude, start: agy, folder: root })).toBeNull()
+    let written = false
+    while (Date.now() - started_ms < 26_000) {
+      if (fs.existsSync(late)) {
+        written = true
+        break
+      }
+      await Bun.sleep(250)
+    }
+    expect(written).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 60_000)
