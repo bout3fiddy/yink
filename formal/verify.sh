@@ -682,6 +682,8 @@ mutate Turns GuestSteers Isolated
 mutate Turns CutStep Unbroken
 mutate Turns WaitForWork Prompt
 mutate Turns DropPaused Resumed
+mutate Turns WaitForStep Pausing
+mutate Turns DropAsked Unlost
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly

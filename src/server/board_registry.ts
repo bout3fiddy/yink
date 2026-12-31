@@ -459,6 +459,8 @@ export class BoardRegistry {
     return had
   }
 
+  replied: ((board: string, event: BoardEvent, how: 'answered' | 'stopped') => void) | null = null
+
   private detach(session: string, member = 'initial'): void {
     const id = `${session}:${member}`
     const had = this.listener_drop(id)
@@ -860,6 +862,16 @@ export class BoardRegistry {
     if (this.owners.get(id) === owner) return initial_member
 
     return this.rosters.get(id)?.members.find((m) => m.id === owner) ?? null
+  }
+
+  asker_ended(id: string, member: string): void {
+    assert(id !== '' && member !== '', 'an ended agent and its board are named')
+    const now_ms = this.now_ms()
+    assert(Number.isSafeInteger(now_ms), 'an agent ends at a whole moment')
+    for (const [session, board] of this.boards) {
+      const from = session === id ? undefined : id
+      if (board.events.asker_ended(member, now_ms, from)) this.requests_ready(session)
+    }
   }
 
   agent_lost(id: string, member: string): boolean {

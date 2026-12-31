@@ -36,6 +36,8 @@ const cuts_in_memory = new WeakMap<WorkStore, Readonly<Record<string, number>>>(
 
 export const cuts_max = 3
 
+export const late_ticks = 3
+
 export type HostAction =
   | { kind: 'write'; line: string }
   | { kind: 'recall'; id: string }
@@ -241,6 +243,11 @@ export class HostCore {
   private readonly last_turn = new Map<string, string>()
   private readonly after_stop = new Map<string, ReadonlySet<string>>()
 
+  private readonly asking = new Map<string, 'late' | 'stopped'>()
+  private readonly worded = new Set<string>()
+  private readonly waited = new Map<string, number>()
+  private resting = false
+
   private naming = false
   private naming_echoed = false
 
@@ -252,7 +259,7 @@ export class HostCore {
     private readonly context: (request: HostRequest) => string | null = () => null,
     private readonly person: () => string | null = () => null,
     private readonly store?: WorkStore,
-    private readonly pauses = true,
+    private readonly helpers_stay = false,
   ) {
     this.kept = store?.read().slice(-work_kept_max) ?? []
     const kept_ids = new Set(this.kept.map(({ id }) => id))
@@ -417,29 +424,77 @@ export class HostCore {
       (this.turn.phase === 'interrupting' ||
         [...this.sent.values()].some((one) => this.stopped.has(one.id)))
     if (stopping) this.after_stop.set(request.id, new Set(this.stopped))
-    if (sender !== null && (sender !== 'person' || !personal(request))) {
+    const between = this.turn.phase === 'pausing' || (this.resting && !this.pause_costs())
+    if (sender !== null && (sender !== 'person' || !personal(request) || between)) {
       this.held.push(request)
 
       if (typeof sender !== 'object' || !personal(request)) return [...actions, ...this.paused()]
 
-      const message = this.pauses && !this.helping
-        ? `Pausing ${sender.agent}'s work for you.`
-        : `Answering ${sender.agent} first.`
+      const message = this.pause_costs()
+        ? `Answering ${sender.agent} first.`
+        : `Pausing ${sender.agent}'s work for you.`
       return [...actions.map(action => ({ ...action, message })), ...this.paused()]
     }
 
     return this.outward([...actions, this.handed(request)])
   }
 
+  private pause_costs(): boolean {
+    return this.helping && !this.helpers_stay
+  }
+
   private paused(): HostAction[] {
-    if (!this.pauses || this.sender === null || this.sender === 'person') return []
+    if (this.sender === null || this.turn.phase !== 'running') return []
 
-    if (this.turn.phase !== 'running' || this.steps.size > 0 || this.helping) return []
+    if (this.steps.size > 0 || this.pause_costs()) return []
 
-    if (!this.held.some((one) => personal(one) && !this.owned.has(one.id))) return []
+    const theirs = this.sender !== 'person' && this.held.some((one) => this.from_person(one))
+    return theirs || this.resting ? this.pause() : []
+  }
 
+  private pause(): HostAction[] {
+    assert(this.turn.phase === 'running', 'only running work is paused')
+    assert(!this.pause_costs(), 'a pause loses no helper')
     this.turn.phase = 'pausing'
-    return [interrupt(this.uuid())]
+    return [interrupt(`${pause_prefix}${this.uuid()}`)]
+  }
+
+  private from_person(request: HostRequest): boolean {
+    return personal(request) && !this.owned.has(request.id)
+  }
+
+  private unanswered(): HostRequest[] {
+    return this.turn.requests.slice(1).filter((one) =>
+      this.from_person(one) && !this.stopped.has(one.id) && !this.worded.has(one.id) &&
+      !this.asking.has(one.id))
+  }
+
+  tick(): HostAction[] {
+    if (this.sender === null || this.naming) return []
+
+    const waiting = this.sender === 'person'
+      ? this.unanswered()
+      : this.held.filter((one) => this.from_person(one))
+    const counts = waiting.map(({ id }) => [id, (this.waited.get(id) ?? 0) + 1] as const)
+    this.waited.clear()
+    for (const [id, count] of counts) this.waited.set(id, count)
+
+    const late = counts.some(([, count]) => count >= late_ticks)
+    if (!late || this.turn.phase !== 'running' || this.pause_costs()) return []
+
+    if (this.sender === 'person') for (const { id } of waiting) this.asking.set(id, 'late')
+    return this.pause()
+  }
+
+  rest(): HostAction[] {
+    assert(this.busy(), 'only work under way is put to rest')
+    this.resting = true
+    return this.paused()
+  }
+
+  rested(): HostAction[] {
+    this.resting = false
+    return this.released()
   }
 
   private steps_seen(message: Record<string, unknown>): void {
@@ -479,6 +534,7 @@ export class HostCore {
         throw error
       }
     }
+    const steers = this.sender === 'person'
     const uuid = this.uuid()
     this.sent.set(uuid, request)
     this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
@@ -491,7 +547,10 @@ export class HostCore {
 
     const told = this.context(request)
     const words = request_words(request, this.person())
-    const note = cut === undefined ? null : paused ? paused_note : cut_note
+    const why = this.asking.get(request.id)
+    const note = why !== undefined ? asking_notes[why]
+      : cut !== undefined ? (paused ? paused_note : cut_note)
+      : steers ? steer_note : null
     const parts = [words, note, told]
     const text = parts.filter((part) => part !== null).join('\n\n')
     return { kind: 'write', line: user_line(uuid, text) }
@@ -692,6 +751,10 @@ export class HostCore {
     this.saved_work.clear()
     this.said.clear()
     this.spoken.clear()
+    this.asking.clear()
+    this.worded.clear()
+    this.waited.clear()
+    this.resting = false
     this.asks.clear()
   }
 
@@ -805,11 +868,17 @@ export class HostCore {
     return this.outward([{ kind: 'ack', id, state: 'working', message: text }])
   }
 
+  private words_reach_all(): void {
+    for (const { id } of this.turn.requests) this.worded.add(id)
+  }
+
   private spoke(message: Record<string, unknown>): HostAction[] {
     const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
     const text = typeof message.text === 'string' ? message.text.trim() : ''
 
     if (id === undefined || this.naming || text === '') return []
+
+    this.words_reach_all()
 
     return [{ kind: 'ack', id, state: 'working', said: answer_text(text, false) }]
   }
@@ -844,6 +913,7 @@ export class HostCore {
         .join('\n\n')
       if (prose !== '' && prose !== this.spoken.get(id)) {
         this.spoken.set(id, prose)
+        this.words_reach_all()
         actions.push({ kind: 'ack', id, state: 'working', said: answer_text(prose, false) })
       }
     }
@@ -891,26 +961,23 @@ export class HostCore {
 
     const pausing = this.turn.phase === 'pausing' && message.subtype !== 'success'
     const waiting = pausing ? this.turn.requests.filter(({ id }) => !this.stopped.has(id)) : []
+    const unanswered = this.unanswered().map(({ id }) => id)
     const first = turn.find(one => !this.owned.has(one))
     const turn_requests = this.turn.requests
     this.turn = { phase: 'idle', requests: [] }
     this.steps.clear()
     if (this.sent.size === 0) this.sender = null
     const open = turn.filter((id) => !this.stopped.has(id) && !after_ids.has(id))
-    const saved = interrupted && message.subtype !== 'success'
-      ? open.filter((id) => this.saved_work.has(id))
-      : []
+    const cut_short = interrupted && message.subtype !== 'success'
+    const kept_asks = new Set(interrupted
+      ? unanswered.filter((id) => open.includes(id) && !(cut_short && this.saved_work.has(id)))
+      : [])
+    const saved = open.filter((id) =>
+      kept_asks.has(id) || (cut_short && this.saved_work.has(id)))
     const saved_requests = turn_requests.filter(({ id }) => saved.includes(id))
+    const late = new Set(waiting.filter(({ id }) => this.asking.has(id)).map(({ id }) => id))
 
-    for (const id of turn) {
-      this.said.delete(id)
-      this.spoken.delete(id)
-      this.after_stop.delete(id)
-      this.saved_work.delete(id)
-      if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
-    }
-
-    assert(this.said.size === 0 && this.spoken.size === 0, 'an ended turn leaves no progress state')
+    this.forget_progress(turn, late, kept_asks)
 
     if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
 
@@ -937,15 +1004,40 @@ export class HostCore {
     return [...answered, ...this.released()]
   }
 
+  private forget_progress(
+    turn: readonly string[],
+    late: ReadonlySet<string>,
+    kept_asks: ReadonlySet<string>,
+  ): void {
+    assert(this.turn.phase === 'idle', 'only an ended turn forgets its progress')
+
+    for (const id of turn) {
+      this.said.delete(id)
+      this.spoken.delete(id)
+      this.after_stop.delete(id)
+      this.saved_work.delete(id)
+      this.worded.delete(id)
+      this.waited.delete(id)
+      if (!late.has(id)) this.asking.delete(id)
+      if (kept_asks.has(id)) this.asking.set(id, 'stopped')
+      if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
+    }
+
+    assert(this.said.size === 0 && this.spoken.size === 0, 'an ended turn leaves no progress state')
+  }
+
   private set_aside(requests: readonly HostRequest[]): Ack[] {
-    assert(this.sender === null, 'only a turn that has ended is set aside')
+    assert(this.turn.phase === 'idle', 'only a turn that has ended is set aside')
     this.held.unshift(...requests)
-    this.keep(
-      requests.map(({ id }) => id),
-      requests.map(({ id }) => this.paused_kept(id)),
-    )
-    const message = `Paused: ${this.person() ?? 'a person'} goes first.`
-    return requests.map(({ id }) => ({ kind: 'ack', id, state: 'working', message }))
+    const ids = requests.map(({ id }) => id).filter((id) => !this.owned.has(id))
+    this.keep(ids, ids.map((id) => this.paused_kept(id)))
+    const work = this.resting
+      ? 'Taking up its new thinking level.'
+      : `Paused: ${this.person() ?? 'a person'} goes first.`
+    return ids.map((id) => ({
+      kind: 'ack', id, state: 'working',
+      message: this.asking.has(id) ? 'Answering you next.' : work,
+    }))
   }
 
   private paused_kept(id: string): WorkKept {
@@ -1014,10 +1106,11 @@ export class HostCore {
   }
 
   private released(): HostAction[] {
-    if (this.busy() || this.held.length === 0) return []
+    if (this.busy() || this.resting || this.held.length === 0) return []
 
+    const asking = this.held.filter(({ id }) => this.asking.has(id))
     const person = this.held.filter(personal)
-    const handing = person.length > 0 ? person : [this.held[0]!]
+    const handing = asking.length > 0 ? asking : person.length > 0 ? person : [this.held[0]!]
     const rest = this.held.filter((request) => !handing.includes(request))
     this.held.splice(0, this.held.length, ...rest)
     assert(handing.length > 0, 'a held request is released')
@@ -1045,11 +1138,28 @@ export const cut_note = [
 ].join(' ')
 
 export const paused_note = [
-  'You had begun this request when a message from the person came first, which paused it. Go on',
-  'from where you stopped, and do not start over: the steps that ended are done, and commands',
-  'you left running may still run. No words of your answer have been sent: give it whole, from',
-  'its beginning, even if you had begun to write it.',
+  'You had begun this request when it was paused, for a message from the person or a new thinking',
+  'level. Go on from where you stopped, and do not start over. The step you were in may not have',
+  'finished, and commands and helpers you left running may have ended: check before you go on.',
+  'Your last answer has not been sent: give it whole, from its beginning.',
 ].join(' ')
+
+export const steer_note = [
+  'This came while you work. Answer it now, in words, before your next step: what you write',
+  'reaches the board at once. Then go on with your work.',
+].join(' ')
+
+const asking_notes = {
+  late: [
+    'This came while you worked and had no answer yet, so your work was paused for it. Answer it',
+    'now, in words, and end your turn: your work comes back to you after.',
+  ].join(' '),
+  stopped: [
+    'The person pressed Stop on the work you had in hand: it is over, so do not go on with it.',
+    'This came while you worked and had no answer. Answer it in words, and start nothing new',
+    'until they ask for it.',
+  ].join(' '),
+} as const
 
 export const cut_own_note = [
   'You were stopped from outside, and your conversation was kept. Commands and helpers you left',
@@ -1063,6 +1173,11 @@ const personal = (request: HostRequest) =>
   request.guest_name === undefined &&
   request.asked_by === undefined &&
   request.agent_sent !== true
+
+const pause_prefix = 'pause-'
+
+export const pausing = (line: string): boolean =>
+  String((JSON.parse(line) as { request_id?: unknown }).request_id).startsWith(pause_prefix)
 
 export const interrupt = (request_id: string): { kind: 'write'; line: string } => ({
   kind: 'write',

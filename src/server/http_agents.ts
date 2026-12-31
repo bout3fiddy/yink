@@ -539,6 +539,7 @@ export async function agent_end_route(
   }
 
   assert(result.member === null, 'an end adds no one')
+  registry.asker_ended(session, member.id)
   assert(!registry.members(session).some((known) => known.id === member.id), 'an ended agent left')
   return json_no_store({ status: 'success', code: 'ended', agent: member.label })
 }

@@ -407,3 +407,16 @@ test('across boards, a chain of agents asking agents still stops after the most 
   expect(b.asked_by(id(1), initial_member.id)).toBeNull()
   expect(b.asked_by(id(1), initial_member.id, board_a)).toMatchObject({ id: id(1) })
 })
+
+test('ending an agent cancels what it asked, and no one else’s questions', () => {
+  const log = BoardEvents.open(new SimulatedDisk())
+  log.staffed([initial_member, second], () => true)
+  log.ask({ by: second, to: initial_member }, hash, 1, id(1), words(1))
+  log.queue('sketch_notify', hash, 2, id(2), { request_id: request_id(2), text: 'Hello?' })
+  log.poll(initial_member)
+  log.ack(id(1), 'working', undefined, undefined, initial_member.id)
+  expect(log.asker_ended(second.id, 3)).toBe(true)
+  expect(log.find(id(1))).toMatchObject({ state: 'failed', stopped: true })
+  expect(log.find(id(2))?.state).not.toBe('failed')
+  expect(log.asker_ended(second.id, 4)).toBe(false)
+})

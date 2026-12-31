@@ -45,7 +45,7 @@ and agents then call <a href="cli-whiteboard-scene.html"><code>whiteboard-scene 
 for targeted edits.</p>
 <h2 id="desk">Direct delivery</h2>
 <p>The host sends each request directly to the selected agent. If the agent is busy, a follow-up
-from the same person steers its current turn (Antigravity queues it until the current turn ends). If
+from the same person steers its current turn (Antigravity pauses the job, answers, then carries on). If
 the agent is asleep, the board starts its host again and delivers the request
 (<a href="#idle">Idle lifecycle</a>). Progress in chat comes from the agent’s own steps. When a
 command runs for a long time in silence, the host says every 60 seconds what it is waiting for.</p>
@@ -104,7 +104,7 @@ board starts a new host at once when a request is waiting.</li>
 <p>Claude Code is driven directly via its <code>stream-json</code> interface, while Codex
 (<code>CodexBridge</code> over <code>codex app-server</code> JSON-RPC, also terminating spawned
 shell commands on Stop) and Antigravity (<code>AgyBridge</code> over <code>agy</code>
-<code>stream-json</code>, queuing mid-turn messages and Stop restarts) translate in-process into
+<code>stream-json</code>, restarting to answer or to Stop) translate in-process into
 the same event stream so one <code>HostCore</code> drives all three. The server discovers available
 models dynamically per CLI (cached hourly and invalidated immediately when <code>agents.toml</code>
 or Claude Code / Codex settings files change) and bounds host memory by skipping engine stdout lines

@@ -116,6 +116,7 @@ import {
   type HostAction,
   type HostRequest,
   type ListenerGone,
+  pausing,
   relisten_after,
   returns_after,
   returns_max,
@@ -198,7 +199,8 @@ export const host_system = (
       'The host shows the board what you are doing from your tool calls, and posts your final',
       'reply of each turn as your answer under the request: so do not run whiteboard-ack, and end',
       'each turn with the answer itself, short and plain, as the person will read it on a screen.',
-      'A message that arrives while you work is the person steering: take it into account.',
+      'A message that arrives while you work is the person steering: answer it in words before',
+      'your next step, then take it into account.',
       'Spoken messages go when the voice pauses, so one may be a thought not yet finished, in',
       'any language. Before acting on one that reads unfinished, wait for the rest once: run',
       '`sleep 8`. Words said meanwhile reach you as the next message; if none come, answer what',
@@ -674,6 +676,7 @@ class AgentHost {
   private readonly idle_tick_ms = idle_tick_from_env()
   private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
   private readonly heartbeat_ms = 60_000
+  private readonly late_tick_ms = 10_000
   private last_activity_ms = Date.now()
   private last_activity_elapsed_ms = uptime_ms()
   private last_step_ms = performance.now()
@@ -691,7 +694,7 @@ class AgentHost {
       (request) => this.context_for(request, this.told_agent),
       person_name,
       work_store(work_kept_file(this.binding_file)),
-      agent_speaks(place.agent) !== 'agy',
+      agent_speaks(place.agent) === 'codex',
     )
   }
 
@@ -1709,10 +1712,22 @@ class AgentHost {
     if (!('engine' in thinker)) return void this.thinking_report()
 
     const { engine } = thinker
+    const { model, effort } = this.place.agent
     const id = engine.resume_id() ?? thinker.resume
-    if (this.core.busy() || this.helpers_busy() || id === null) {
+    const stays = engine.level !== undefined && model !== undefined && effort !== undefined
+    const helping = this.helpers_busy() && !stays
+    if (this.core.busy() || helping || id === null) {
       thinker.phase = 'rest_pending'
+      if (this.core.busy() && !helping) this.act(this.core.rest())
+      else this.act(this.core.rested())
       return
+    }
+
+    if (stays) {
+      engine.level!(model, effort)
+      thinker.phase = 'awake'
+      void this.thinking_report()
+      return this.act(this.core.rested())
     }
 
     assert(!this.core.busy(), 'only a program between turns is rested')
@@ -1721,6 +1736,7 @@ class AgentHost {
     this.helpers_gone()
     this.log(`resting ${this.place.agent.name} (${id}) to take up its new level`)
     void this.thinking_report()
+    this.act(this.core.rested())
   }
 
   private async thinking_report() {
@@ -2046,6 +2062,11 @@ class AgentHost {
     const timer = setInterval(() => this.heartbeat_tick(), this.heartbeat_ms)
     timer.unref()
     this.grant.own(() => clearInterval(timer))
+    const late = setInterval(() => {
+      if (!this.ending) this.act(this.core.tick())
+    }, this.late_tick_ms)
+    late.unref()
+    this.grant.own(() => clearInterval(late))
   }
 
   private heartbeat_tick() {
@@ -2573,6 +2594,7 @@ type Engine = {
   readonly started_ms: number
   readonly resume_id: () => string | null
   write: (line: string) => void
+  readonly level?: (model: string, effort: string) => void
 
   exits: (done: (code: number | null) => void) => void
 }
@@ -2647,13 +2669,14 @@ function engine_start({
     const lines = bridge.host(line)
     lines.forEach(send)
 
-    if (lines.some(interrupting)) commands_end(child.pid!, turn_born_ms, log)
+    if (lines.some(interrupting) && !pausing(line)) commands_end(child.pid!, turn_born_ms, log)
   }
   return {
     process: child,
     started_ms,
     resume_id: () => bridge.session_id(),
     write,
+    level: (model, effort) => bridge.level(model, effort),
     exits,
   }
 }
@@ -2753,16 +2776,24 @@ export function agy_engine(
   start: Pick<EngineStart, 'argv' | 'cwd' | 'log_fd' | 'env' | 'read' | 'log'> & {
     live?: () => boolean
     held?: () => boolean
+    steer_wait_ms?: number
   },
 ): Engine {
   const { argv, cwd, log_fd, env, read, log, live = () => true, held } = start
+  const { steer_wait_ms = 20_000 } = start
   const { finish, exits } = exits_latch()
   let child = first
   let started_ms = performance.now()
   let stopping = false
+  let steer_timer: ReturnType<typeof setTimeout> | null = null
   const apply = (bridged: AgyBridged) => {
     if (live()) bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
     bridged.host.forEach(read)
+
+    if (bridged.interrupt === true && !stopping) {
+      stopping = true
+      child.kill('SIGINT')
+    }
   }
   const watch = (one: ChildProcess) => {
     lines(one.stdout!, (event) => {
@@ -2787,13 +2818,15 @@ export function agy_engine(
   }
   watch(child)
   const write = (line: string) => {
-    const bridged = agy.host(line)
-    apply(bridged)
+    apply(agy.host(line))
 
-    if (bridged.interrupt === true && !stopping) {
-      stopping = true
-      child.kill('SIGINT')
-    }
+    if (!agy.waiting() || steer_timer !== null) return
+
+    steer_timer = setTimeout(() => {
+      steer_timer = null
+      apply(agy.steer())
+    }, steer_wait_ms)
+    steer_timer.unref()
   }
   return {
     get process() {

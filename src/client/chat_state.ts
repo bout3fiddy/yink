@@ -699,7 +699,8 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const present = asking ? null : agents_present(shown, linked, props.online)
   const refresh = chat.refresh
   const stop = useCallback(
-    (id: string) => void event_stop(session, id).then(refresh, refresh),
+    (id: string, along?: readonly string[]) =>
+      void event_stop(session, id, along).then(refresh, refresh),
     [session, refresh],
   )
   const agents = use_agent_actions(session, refresh, follow, props.starts_on)

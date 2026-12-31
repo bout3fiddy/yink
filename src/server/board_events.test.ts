@@ -3,7 +3,9 @@ import { events_count_max } from '../shared/whiteboard'
 import { VirtualTime } from '../simulation/virtual_time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
-import { approval_digest } from './board_events'
+import { approval_digest, BoardEvents } from './board_events'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { initial_member } from '../shared/board_member'
 
 const request_id = (n: number) =>
   `00000000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`
@@ -864,4 +866,39 @@ test('a journal saved with a terminal active turn opens with the turn closed', a
     .toEqual(['carried', 'answer', 'carried', 'stopped'])
   expect(events.every((one) => turn_fits(one.turn!, one.state))).toBe(true)
   expect(ask_kept(events[0]!).closed).toBe(true)
+})
+
+test('Stop ends the work and keeps a question that had no words yet', () => {
+  const event_id = (n: number) => n.toString(16).padStart(36, '0')
+  const log = BoardEvents.open(new SimulatedDisk())
+  const label = 'First'
+  log.staffed([{ ...initial_member, label }], () => true)
+  const said = (n: number, now_ms: number) => {
+    const request_id = `00000000-000${n}-7aaa-8000-00000000000${n}`
+    log.queue('sketch_notify', 'a'.repeat(16), now_ms, event_id(n), {
+      request_id,
+      text: '@First Hi',
+    })
+  }
+  const working = (n: number, now_ms: number, words?: string) => {
+    log.ack(event_id(n), 'received', undefined, undefined, 'initial')
+    return log.ack(
+    event_id(n), 'working', undefined,
+    { now_ms, revision: 0, turn: { id: event_id(1), part: 'active' } } as never,
+    'initial', undefined, undefined, words,
+    )
+  }
+  said(1, 10)
+  log.poll(initial_member)
+  working(1, 11)
+  said(2, 20)
+  log.poll(initial_member)
+  working(2, 21, 'The goal is the build.')
+  said(3, 40)
+  log.poll(initial_member)
+  working(3, 41)
+  log.stop(event_id(1), 50, [event_id(2), event_id(3)])
+  expect(log.find(event_id(1))).toMatchObject({ state: 'failed', stopped: true })
+  expect(log.find(event_id(2))).toMatchObject({ state: 'failed', stopped: true })
+  expect(log.find(event_id(3))).toMatchObject({ state: 'working' })
 })

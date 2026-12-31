@@ -99,9 +99,10 @@ function turns(): Machine {
 
   function finish() {
     const actions = core.claude(answer)
-    const open = running.filter(i => !stopped.includes(i))
+    const head = running[0]!
+    const asked = interrupt ? running.filter(i => i !== head && !stopped.includes(i)) : []
+    const open = running.filter(i => !stopped.includes(i) && !asked.includes(i))
     const acks = actions.slice(0, open.length)
-    handed(actions.slice(open.length), unrelated === 'paused' && sent.size === 0 ? [3] : [])
     assert.equal(acks.length, open.length)
     for (const [index, ack] of acks.entries()) {
       assert(ack.kind === 'ack' && ack.id === id(open[index]!))
@@ -115,8 +116,11 @@ function turns(): Machine {
       }
     }
     for (const i of running) phase[i-1] = 'done'
+    for (const i of asked) group[i-1] = 0
     running = []
     interrupt = false
+    const next = asked.length > 0 ? asked : unrelated === 'paused' && sent.size === 0 ? [3] : []
+    handed(actions.slice(open.length), next)
   }
 
   return {
@@ -137,6 +141,12 @@ function turns(): Machine {
         const content = [{ type: 'tool_result', tool_use_id: 'step', content: '' }]
         step = false
         paused(core.claude({ type: 'user', message: { content } }))
+      },
+      Late() {
+        const [none, again, late] = [core.tick(), core.tick(), core.tick()]
+        assert(none.length === 0 && again.length === 0, 'a step has time to end')
+        step = false
+        paused(late)
       },
       Paused() {
         const [note, ...rest] = core.claude({ type: 'result', subtype: 'error_during_execution' })
