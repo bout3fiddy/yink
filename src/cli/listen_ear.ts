@@ -60,7 +60,7 @@ const staged_wall_ms = () =>
 
 function staged_held(directory: string, name: string): boolean {
   const found = staged_pid.exec(name)
-  if (found !== null) return process_alive(Number(found[1]))
+  if (found !== null && !process_alive(Number(found[1]))) return false
 
   const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
   return stat !== undefined && staged_wall_ms() - stat.mtimeMs < staged_young_ms

@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { assert } from '../shared/assert'
 import { private_folder_ensure } from '../runtime/feed_fs'
 import { identity_read, identity_write, type Identity, type Names } from '../server/own_name'
@@ -17,6 +18,8 @@ export type HttpsOutcome = 'handshake' | 'later' | 'not_running' | 'no_name'
 
 const wait_ms = 2000
 const waits_max = 60
+const identity_wait_ms = 100
+const identity_reads_max = 3
 
 export async function https_setup(setup: HttpsSetup): Promise<HttpsOutcome> {
   assert(setup.port === null || (setup.port > 0 && setup.port < 65536), 'a port or none')
@@ -47,18 +50,24 @@ async function identity_ensure(setup: HttpsSetup): Promise<Identity | null> {
   try {
     private_folder_ensure(setup.directory)
     folder_use([setup.directory], () => {})
-    const kept = identity_read(setup.directory)
+    for (let tries = 0; tries < identity_reads_max; tries += 1) {
+      const kept = identity_read(setup.directory)
 
-    if (kept !== null && 'refused' in kept) {
-      setup.say(`  ! No remote identity: ${kept.refused}`)
-      return null
+      if (kept === null) {
+        fs.accessSync(setup.directory, fs.constants.W_OK)
+        const claimed = await setup.names.claim()
+        identity_write(setup.directory, claimed)
+        assert(identity_read(setup.directory) !== null, 'the identity is kept')
+        return claimed
+      }
+      if (!('refused' in kept)) return kept
+      if (tries + 1 === identity_reads_max) {
+        setup.say(`  ! No remote identity: ${kept.refused}`)
+        return null
+      }
+      await setup.wait(identity_wait_ms)
     }
-    if (kept !== null) return kept
-
-    const claimed = await setup.names.claim()
-    identity_write(setup.directory, claimed)
-    assert(identity_read(setup.directory) !== null, 'the identity is kept')
-    return claimed
+    return null
   } catch (error) {
     setup.say(`  ! Not reachable over HTTPS yet (${(error as Error).message}); serving plain http`)
     return null

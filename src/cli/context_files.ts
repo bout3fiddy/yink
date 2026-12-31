@@ -155,7 +155,7 @@ export function text_write(file: string, text: string): void {
   }
 }
 
-const temp_name = /^(.+)\.(?:(\d+)|([0-9a-f]{16}))\.(?:tmp|partial)$/u
+const temp_name = /^(.+)\.(?:([0-9a-f]{16})|(\d+))\.(?:tmp|partial)$/u
 const temp_hex_ms = 24 * 60 * 60 * 1000
 
 function process_live(pid: number): boolean {
@@ -202,7 +202,7 @@ export function temps_swept(
       continue
     }
     if (!info.isFile()) continue
-    const pid = match[2]
+    const pid = match[3]
     if (pid !== undefined) {
       const number = Number(pid)
       if (!Number.isSafeInteger(number) || number <= 0 || process_live(number)) continue

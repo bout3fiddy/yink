@@ -2018,3 +2018,127 @@ test('an expired partial with live reused process id is swept', () => {
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('an unwritable data folder claims no remote name', async () => {
+  const { https_setup } = await import('./install_https')
+  const { identity_read } = await import('../server/own_name')
+  const claimed = { name: 'k3f9q2mz7x4c.yink.app', secret: 'c'.repeat(64) }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-https-unwritable-'))
+  const directory = path.join(root, 'data')
+  fs.mkdirSync(directory, { mode: 0o700 })
+  let claims = 0
+  const names = {
+    claim: async () => {
+      claims += 1
+      return claimed
+    },
+    handshake: async () => `${'b'.repeat(26)}.yink.app`,
+  }
+  const options = () => ({
+    directory,
+    names,
+    port: null,
+    handshake: async () => null,
+    wait: async () => {},
+    say: () => {},
+  })
+  try {
+    expect(await https_setup(options())).toBe('not_running')
+    expect(claims).toBe(1)
+    expect(identity_read(directory)).toEqual(claimed)
+    fs.rmSync(path.join(directory, 'https.name'))
+    fs.chmodSync(directory, 0o500)
+    expect(await https_setup(options())).toBe('no_name')
+    expect(claims).toBe(1)
+  } finally {
+    fs.chmodSync(directory, 0o700)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('one transient identity read failure still pairs over HTTPS', async () => {
+  const { https_setup } = await import('./install_https')
+  const { identity_write } = await import('../server/own_name')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-https-transient-'))
+  identity_write(directory, { name: 'k3f9q2mz7x4c.yink.app', secret: 'c'.repeat(64) })
+  const handshake_url = `https://${'b'.repeat(26)}.yink.app`
+  const real = fs.readSync
+  let reads = 0
+  try {
+    fs.readSync = ((...args: Parameters<typeof real>) => {
+      reads += 1
+      if (reads === 1) {
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+      return real(...args)
+    }) as typeof fs.readSync
+    const outcome = await https_setup({
+      directory,
+      names: {
+        claim: async () => {
+          throw new Error('not asked')
+        },
+        handshake: async () => {
+          throw new Error('not asked')
+        },
+      },
+      port: 50041,
+      handshake: async () => handshake_url,
+      wait: async () => {},
+      say: () => {},
+    })
+    expect(outcome).toBe('handshake')
+  } finally {
+    fs.readSync = real
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('an expired staged recording with a reused pid is swept', async () => {
+  const { staged_sweep } = await import('./listen_ear')
+  const ears = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ear-reused-')))
+  const holder = Bun.spawn(['sleep', '60'])
+  const came = process.env.TMPDIR
+  try {
+    process.env.TMPDIR = ears
+    const staged = path.join(ears, `board-ear-abcdef01-${holder.pid}-ABC123`)
+    fs.mkdirSync(staged, { mode: 0o700 })
+    fs.writeFileSync(path.join(staged, 'clip.webm'), 'bytes', { mode: 0o600 })
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    fs.utimesSync(staged, old, old)
+    staged_sweep()
+    expect(fs.existsSync(staged)).toBe(false)
+  } finally {
+    if (came === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = came
+    holder.kill()
+    await holder.exited
+    fs.rmSync(ears, { recursive: true, force: true })
+  }
+})
+
+test('an all-digit hex working copy is aged rather than read as a pid', async () => {
+  const { temps_swept } = await import('./context_files')
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'temps-sweep-probe-')))
+  try {
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    const fresh_digits = path.join(folder, 'giphy.toml.1234567890123456.tmp')
+    const with_letters = path.join(folder, 'giphy.toml.0123456789abcdef.tmp')
+    const live_pid = path.join(folder, `giphy.toml.${process.pid}.tmp`)
+    const stale_safe = path.join(folder, 'giphy.toml.8765432109876543.tmp')
+    const stale_big = path.join(folder, 'giphy.toml.9876543210987654.tmp')
+    for (const file of [fresh_digits, with_letters, live_pid, stale_safe, stale_big]) {
+      fs.writeFileSync(file, 'working copy\n', { mode: 0o600 })
+    }
+    fs.utimesSync(stale_safe, old, old)
+    fs.utimesSync(stale_big, old, old)
+    temps_swept(folder, (base) => base === 'giphy.toml')
+    expect(fs.existsSync(with_letters)).toBe(true)
+    expect(fs.existsSync(live_pid)).toBe(true)
+    expect(fs.existsSync(stale_safe)).toBe(false)
+    expect(fs.existsSync(stale_big)).toBe(false)
+    expect(fs.existsSync(fresh_digits)).toBe(true)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
