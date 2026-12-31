@@ -1353,3 +1353,35 @@ test('an edit refuses self-bound and cyclic arrow bindings', async () => {
     ),
   )
 })
+
+test('an update cannot close a parent cycle through an unchanged child', async () => {
+  const board = board_open()
+  board.human_put(group('shape:outer'))
+  board.human_put(stroke('shape:inner', { parent: 'shape:outer', index: 'a2' }))
+  const before = board.state()
+  const result = await unchanged_by(board, () =>
+    board.edit(
+      request({ updates: [update(board, 'shape:outer', { parentId: 'shape:inner' })] }),
+    ),
+  )
+  expect(result.kind).toBe('refused')
+  expect(conflicts(result)).toEqual([
+    { id: 'shape:outer', reason: 'parent_cycle', related_id: 'shape:outer' },
+  ])
+  expect(board.state()).toEqual(before)
+
+  const deep = board_open()
+  let parent: string = page_id
+  const records: SceneRecord[] = []
+  for (let depth = 0; depth < 65; depth += 1) {
+    const id = `shape:nested-${depth}`
+    records.push(group(id, { parent }))
+    parent = id
+  }
+  deep.human_put(...records)
+  deep.human_put(geo('shape:leaf', { parent }))
+  const written_deep = await deep.edit(
+    request({ updates: [update(deep, 'shape:leaf', { x: 4 })] }),
+  )
+  expect(written_deep.kind).toBe('written')
+})

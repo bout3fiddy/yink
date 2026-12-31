@@ -777,7 +777,9 @@ function parent_check(checking: Checking, record: SceneRecord): void {
 
   if (parent === undefined) return conflict_add(checking, record.id, 'parent_required', null)
 
-  for (let depth = 0; depth <= parent_depth_max; depth += 1) {
+  const depth_max = room_records_max + scene_operations_max
+
+  for (let depth = 0; depth <= depth_max; depth += 1) {
     if (typeof parent !== 'string') return conflict_add(checking, record.id, 'parent_invalid', null)
 
     if (visited.has(parent)) return conflict_add(checking, record.id, 'parent_cycle', parent)
@@ -787,25 +789,32 @@ function parent_check(checking: Checking, record: SceneRecord): void {
 
     if (planned === null) return conflict_add(checking, record.id, 'parent_invalid', parent)
 
-    if (planned === undefined) {
-      const state = guard_read(checking, parent)
-      const valid = state !== null && (state.typeName === 'page' || state.typeName === 'shape')
+    if (planned !== undefined) {
+      if (planned.typeName === 'page') return
 
-      if (!valid) conflict_add(checking, record.id, 'parent_invalid', parent)
+      if (planned.typeName !== 'shape') {
+        return conflict_add(checking, record.id, 'parent_invalid', parent)
+      }
 
-      return
+      parent = planned['parentId']
+      continue
     }
 
-    if (planned.typeName === 'page') return
+    const document = checking.view.documents.get(parent)
+    const state = document?.state ?? null
 
-    if (planned.typeName !== 'shape') {
+    if (state === null || (state.typeName !== 'page' && state.typeName !== 'shape')) {
       return conflict_add(checking, record.id, 'parent_invalid', parent)
     }
 
-    parent = planned['parentId']
+    guard_read(checking, parent)
+
+    if (state.typeName === 'page') return
+
+    parent = state['parentId']
   }
 
-  assert(visited.size > parent_depth_max, 'only an overlong chain reaches here')
+  assert(visited.size > depth_max, 'only an overlong chain reaches here')
   conflict_add(checking, record.id, 'parent_cycle', null)
 }
 

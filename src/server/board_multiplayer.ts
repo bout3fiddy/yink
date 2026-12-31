@@ -10,6 +10,7 @@ import {
   guest_drafts_max,
   guest_message_length_max,
   guest_meta_key,
+  person_name_clean,
   shape_guest_stamp,
   shape_texts_extract,
   unplain_pattern,
@@ -317,8 +318,11 @@ export function shape_sanitized(record: DocumentRecord): DocumentRecord {
   delete copy.meta![script_key]
   delete copy.meta!.sketch
   const stamp = shape_guest_stamp(copy)
-  if (stamp !== null) copy.meta![guest_meta_key] = { id: stamp.id, name: stamp.name }
-  else delete copy.meta![guest_meta_key]
+  if (stamp !== null && person_name_clean(stamp.name) === stamp.name) {
+    copy.meta![guest_meta_key] = { id: stamp.id, name: stamp.name }
+  } else {
+    delete copy.meta![guest_meta_key]
+  }
   return copy
 }
 
