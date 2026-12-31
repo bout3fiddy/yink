@@ -42,6 +42,7 @@ export function direct_log_keep(
   let next = -Infinity
   let appends = 0
   let said = false
+  let swept = false
 
   const failed = (error: unknown) => {
     if (!said) log(`direct: the log was not kept: ${(error as Error).message.slice(0, 120)}`)
@@ -54,7 +55,11 @@ export function direct_log_keep(
     const rotate = appends >= appends_per_rewrite_max
     if (!rotate && now < next && count < 2 * direct_log_records_max) return
     try {
-      const records = hold(records_read)
+      const records = hold((file) => {
+        if (!swept) temps_swept(path.dirname(file), (base) => base === direct_log_name)
+        swept = true
+        return records_read(file)
+      })
       const current = retained(records, now)
       if (rotate || current.length !== records.length) {
         hold((file) => records_replace(file, current))

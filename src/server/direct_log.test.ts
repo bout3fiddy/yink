@@ -199,3 +199,28 @@ test('a closed line in the direct log stands after a power cut', async () => {
     for (const [name, call] of held) real[name] = call
   }
 })
+
+test('opening the log sweeps a dead writer working copy', () => {
+  const at = directory()
+  const file = path.join(at, direct_log_name)
+  let pid = 4_000_000
+  for (;; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') break
+    }
+  }
+  const orphan = `${file}.${pid}.tmp`
+  const live = `${file}.${process.pid}.tmp`
+  const other = path.join(at, `other.json.${pid}.tmp`)
+  for (const one of [orphan, live, other]) {
+    fs.writeFileSync(one, '{"at":"2026-01-01T00:00:00.000Z","what":"saw"}\n', { mode: 0o600 })
+  }
+  const keep = direct_log_keep(at, () => Date.now(), () => undefined)
+  keep({ device, what: 'saw' })
+  expect(fs.readFileSync(file, 'utf8')).toContain('"what":"saw"')
+  expect(fs.existsSync(live)).toBe(true)
+  expect(fs.existsSync(other)).toBe(true)
+  expect(fs.existsSync(orphan)).toBe(false)
+})

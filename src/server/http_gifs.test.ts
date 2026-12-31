@@ -276,3 +276,27 @@ test('a long Giphy title is cut with a sign within the space allowed', () => {
   expect(shown.endsWith('…')).toBe(true)
   expect([...shown].every((character) => character !== '\ufffd')).toBe(true)
 })
+
+test('a foreign page cannot spend the owner key through local GIF reads', async () => {
+  await key_post(key_good)
+  asked = []
+  const foreign = { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' }
+  const search = await fetch(`${origin}/api/gifs?q=elsewhere`, { headers: foreign })
+  expect(search.status).toBe(200)
+  expect(await search.json()).toEqual({ found: [] })
+  const file = await fetch(`${origin}/api/gifs/file?id=cat1`, {
+    headers: { 'sec-fetch-site': 'cross-site' },
+  })
+  expect(file.status).toBe(200)
+  expect(asked).toEqual([])
+
+  const own = await fetch(`${origin}/api/gifs?q=own`, {
+    headers: { origin, 'sec-fetch-site': 'same-origin' },
+  })
+  expect(own.status).toBe(200)
+  expect(asked).toHaveLength(1)
+  asked = []
+  const program = await fetch(`${origin}/api/gifs?q=program`)
+  expect(program.status).toBe(200)
+  expect(asked).toHaveLength(1)
+})

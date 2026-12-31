@@ -818,6 +818,51 @@ const root_marker_names = [
   'summaries.state', 'summaries.state.tmp',
 ]
 
+const bootstrap_board_files = ['board.snapshot', 'native.journal']
+const bootstrap_staging_files = [
+  ...bootstrap_board_files.map((name) => `${name}.tmp`),
+  'sessions.registry.tmp',
+]
+const bootstrap_files = [...bootstrap_board_files, ...bootstrap_staging_files]
+const bootstrap_kept_files = [...bootstrap_files, 'native.generation']
+const root_storage_files = () => [
+  ...root_marker_names,
+  blob_directory,
+  blob_index_file,
+  `${blob_index_file}-wal`,
+  `${blob_index_file}-shm`,
+  `${blob_index_file}-journal`,
+  ...board_files_on_disk(),
+]
+
+function root_bootstrap_only(root: string): boolean {
+  assert(path.isAbsolute(root), 'bootstrap cleanup has an absolute root')
+  const names = [...new Set([...root_storage_files(), ...bootstrap_kept_files])]
+  assert(names.includes(board_file_name), 'an old board database is never abandoned boot data')
+  assert(names.length >= root_marker_names.length, 'bootstrap checking includes every root marker')
+  const present = names.filter(
+    (name) => fs.lstatSync(path.join(root, name), { throwIfNoEntry: false }) !== undefined,
+  )
+  assert(present.length <= names.length, 'leftovers are among the named root files')
+  if (present.some((name) => !bootstrap_kept_files.includes(name))) return false
+  return present.every((name) => {
+    const entry = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })
+    return entry !== undefined && entry.isFile() && entry.nlink === 1
+  })
+}
+
+function root_bootstrap_retire(root: string): void {
+  assert(path.isAbsolute(root), 'bootstrap retire has an absolute root')
+  for (const name of bootstrap_files) fs.rmSync(path.join(root, name), { force: true })
+  assert(
+    bootstrap_files.every(
+      (name) => fs.lstatSync(path.join(root, name), { throwIfNoEntry: false }) === undefined,
+    ),
+    'a retired bootstrap keeps only its fence marker',
+  )
+  directory_sync(root)
+}
+
 export function session_storage(root: string) {
   assert(path.isAbsolute(root), 'session storage has an absolute root')
   const parent = path.join(root, 'sessions')
@@ -834,15 +879,11 @@ export function session_storage(root: string) {
   }
 
   return {
-    root_unused: () => [
-      ...root_marker_names,
-      blob_directory,
-      blob_index_file,
-      `${blob_index_file}-wal`,
-      `${blob_index_file}-shm`,
-      `${blob_index_file}-journal`,
-      ...board_files_on_disk(),
-    ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
+    root_bootstrap_only: () => root_bootstrap_only(root),
+    root_bootstrap_retire: () => root_bootstrap_retire(root),
+    root_unused: () => root_storage_files().every(
+      (name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false }),
+    ),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
     disk_unlisted_remove: (listed: ReadonlySet<string>) =>

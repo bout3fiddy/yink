@@ -1,4 +1,7 @@
 import { createHmac } from 'node:crypto'
+import {
+  createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID, type TLPage,
+} from '@tldraw/tlschema'
 import { asleep_max } from './agent_sleep'
 import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
 import {
@@ -64,6 +67,7 @@ import {
 import { grant_open, type Grant } from './grant'
 import type { Time } from '../shared/time'
 import { Board, type AnswerElapsed } from './board'
+import { revision_journal_decode } from './native_edit_revision'
 import { board_summary, type BoardSummary } from './board_summary'
 import { summaries_read, summaries_write } from './summaries_store'
 import { FollowStore } from './follow_store'
@@ -91,6 +95,8 @@ export type RegistryEnvironment = {
   disk_unlisted_remove?(listed: ReadonlySet<string>): void
   disk_exists(id: string): boolean
   root_unused(): boolean
+  root_bootstrap_only?(): boolean
+  root_bootstrap_retire?(): void
 
   id_create(): string
 }
@@ -282,6 +288,59 @@ function rosters_saved(input: unknown, owners: ReadonlyMap<string, string>): unk
   assert(Number.isSafeInteger(bytes) && bytes >= 0, 'a roster is measured in bytes')
   if (bytes > roster_bytes_max) labels_shrink(minted, bytes - roster_bytes_max)
   return saved
+}
+
+function bootstrap_snapshot(bytes: Uint8Array): boolean {
+  const decoded = envelope_decode(bytes, 'board')
+  if (!decoded.ok) return false
+  const records = [
+    DocumentRecordType.create({ id: TLDOCUMENT_ID }),
+    PageRecordType.create({
+      id: PageRecordType.createId('page'),
+      name: 'Page 1',
+      index: 'a1' as TLPage['index'],
+    }),
+  ]
+  assert(records.length === 2, 'bootstrap recognition has the two initial records')
+  const expected = JSON.stringify({
+    clock: 0,
+    schema: createTLSchema().serialize(),
+    documents: records.map((state) => ({ state, lastChangedClock: 0 })),
+  })
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload) === expected
+  } catch {
+    return false
+  }
+}
+
+function bootstrap_journal(bytes: Uint8Array): boolean {
+  const decoded = envelope_decode(bytes, 'native')
+  if (!decoded.ok) return false
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload)
+    const read = revision_journal_decode(text)
+    if (!read.ok) return false
+    const saved = read.journal
+    assert(saved.sequence_next >= 1, 'a decoded journal has its first sequence')
+    return saved.clock_observed === 0 && saved.sequence_next === 1 &&
+      saved.id_sequence_next === 1 && saved.entries.length === 0 && saved.pending === null
+  } catch {
+    return false
+  }
+}
+
+function abandoned_bootstrap(env: RegistryEnvironment): boolean {
+  assert(!env.root_unused(), 'only a root with leftovers is checked')
+  if (env.root_bootstrap_only === undefined || env.root_bootstrap_retire === undefined) return false
+  if (!env.root_bootstrap_only()) return false
+  const snapshot = env.disk.read('board.snapshot')
+  const journal = env.disk.read('native.journal')
+  if (snapshot !== null && !bootstrap_snapshot(snapshot)) return false
+  if (journal !== null && !bootstrap_journal(journal)) return false
+  env.root_bootstrap_retire()
+  assert(env.root_unused(), 'a retired bootstrap leaves the root unused')
+  return true
 }
 
 function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | null) {
@@ -736,8 +795,11 @@ export class BoardRegistry {
     assert(!activating || this.generation !== null, 'only an explicit marker can pin a fence')
 
     if (phase === 'initializing') {
-      if (!env.root_unused()) throw new StorageError('Missing registry in nonempty native root.')
+      if (!env.root_unused() && !abandoned_bootstrap(env)) {
+        throw new StorageError('Missing registry in nonempty native root.')
+      }
 
+      assert(env.root_unused(), 'a root that starts is unused')
       assert(this.sessions.length === 1, 'bootstrap lists exactly one room')
       assert(this.sessions[0]?.id === board_default_id, 'bootstrap initializes the home directory')
       Board.initialize_native(env.disk, env.id_create(), env.id_create())

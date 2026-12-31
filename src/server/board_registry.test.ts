@@ -1132,3 +1132,102 @@ test('a fenced restart finishes an interrupted board deletion', () => {
     reopened.destroy()
   }
 })
+
+async function bootstrap_foreign_kept() {
+  const { disk_open, session_storage } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bootstrap-foreign-')))
+  try {
+    const disk = disk_open(root)
+    const documents = [
+      { state: { id: 'document:document', typeName: 'document' }, lastChangedClock: 0 },
+      {
+        state: { id: 'page:other', typeName: 'page', name: 'My page', index: 'a1' },
+        lastChangedClock: 0,
+      },
+    ]
+    const payload = new TextEncoder().encode(JSON.stringify({ clock: 0, documents }))
+    disk.write_atomic('board.snapshot', envelope_encode({ kind: 'board', label: '-', payload }))
+    const before = disk.read('board.snapshot')
+    expect(() => BoardRegistry.open({
+      time: new VirtualTime(),
+      disk,
+      ...session_storage(root),
+      id_create: () => 'aaaaaaaaaaaaaaa1',
+    })).toThrow(StorageError)
+    expect(disk.read('board.snapshot')).toEqual(before)
+    expect(disk.read('sessions.registry')).toBeNull()
+    expect(disk.read('native.journal')).toBeNull()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+async function bootstrap_legacy_kept() {
+  const { board_file_name } = await import('./board_file')
+  const { disk_open, session_storage } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bootstrap-legacy-')))
+  try {
+    const disk = disk_open(root)
+    Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+    Board.open({ time: new VirtualTime(), disk }).close()
+    const database = path.join(root, board_file_name)
+    const before = fs.readFileSync(database)
+    expect(() => BoardRegistry.open({
+      time: new VirtualTime(),
+      disk,
+      ...session_storage(root),
+      id_create: () => 'aaaaaaaaaaaaaaa1',
+    })).toThrow(StorageError)
+    expect(fs.readFileSync(database)).toEqual(before)
+    expect(fs.existsSync(path.join(root, 'sessions.registry'))).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('an interrupted first start finishes cleanup without replacing foreign ink', async () => {
+  const { disk_open, session_storage } = await import('./storage')
+  for (const marked of [false, true]) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bootstrap-reopen-')))
+    let opened: BoardRegistry | null = null
+    try {
+      const disk = disk_open(root)
+      if (marked) disk.write_atomic('native.generation', Buffer.from(`n1-${'a'.repeat(32)}`))
+      const write = disk.write_atomic.bind(disk)
+      let fail = true
+      disk.write_atomic = (name, bytes, approval) => {
+        if (fail && name === 'sessions.registry') {
+          fail = false
+          throw new StorageError('The disk is full.')
+        }
+        return write(name, bytes, approval)
+      }
+      let next = 0
+      const open = () => BoardRegistry.open({
+        time: new VirtualTime(),
+        disk,
+        ...session_storage(root),
+        id_create: () => (++next).toString(16).padStart(16, 'a'),
+      })
+      expect(() => open()).toThrow(StorageError)
+      for (const name of ['sessions.registry.tmp', 'board.snapshot.tmp', 'native.journal.tmp']) {
+        fs.writeFileSync(path.join(root, name), 'unfinished')
+      }
+      try {
+        opened = open()
+      } catch {}
+      expect(opened).not.toBeNull()
+      if (opened === null) continue
+      expect(room(opened, board_default_id).shapes()).toEqual([])
+      for (const name of ['sessions.registry.tmp', 'board.snapshot.tmp', 'native.journal.tmp']) {
+        expect(fs.existsSync(path.join(root, name))).toBe(false)
+      }
+      expect(fs.existsSync(path.join(root, 'native.generation'))).toBe(marked)
+    } finally {
+      opened?.destroy()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+  await bootstrap_foreign_kept()
+  await bootstrap_legacy_kept()
+})

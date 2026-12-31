@@ -136,6 +136,7 @@ import { workflows_route } from './http_workflows'
 import { path_workflows } from '../shared/workflows'
 import { path_starts } from '../shared/starts'
 import { path_todos } from '../shared/todos'
+import { gifs_path } from '../shared/gifs'
 import { gifs_paths, gifs_route } from './http_gifs'
 import {
   path_board_prompt,
@@ -1686,6 +1687,27 @@ function registry_write_refused(
     : json_error(403, 'person_only', 'Only the person can manage boards.')
 }
 
+function local_gif_read_answer(
+  request: Request,
+  url: URL,
+  mac: boolean,
+  paired: string | null,
+): Response | null {
+  const search = url.pathname === gifs_path
+  const file = url.pathname === `${gifs_path}/file`
+  if ((!search && !file) || mac || paired !== null || request_writes(request)) return null
+  const site = request.headers.get('sec-fetch-site')
+  const origin = request.headers.get('origin')
+  const elsewhere = site === 'same-site' || site === 'cross-site'
+  const foreign_origin = origin !== null && !origin_ours(request, url, null)
+  assert(!elsewhere || !mac, 'a credentialed Mac request is judged before its browser site')
+  if (!elsewhere && !foreign_origin) return null
+  assert(search || file, 'a local GIF read is a search or a file')
+  return search ? json_no_store({ found: [] }) : new Response(null, {
+    headers: { 'cache-control': 'no-store' },
+  })
+}
+
 function route_access(
   request: Request,
   url: URL,
@@ -1741,6 +1763,8 @@ function route_access(
 
   if (!local) return gate(request, url, options, relay, paired)
 
+  const gif_read = local_gif_read_answer(request, url, mac, paired)
+  if (gif_read !== null) return gif_read
   if (request_writes(request) && !local_writer(request, url)) return foreign()
   const claim = agent_claim(request, url, options, mac, paired)
   if (claim !== null) return refuse(claim)
