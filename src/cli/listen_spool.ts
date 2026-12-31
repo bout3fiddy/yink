@@ -4,7 +4,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
-import { file_forced, folder_forced } from './context_files'
+import { file_forced, file_text_read, folder_check, folder_forced } from './context_files'
 
 export const spool_taken_max = 1024
 const beat_ms = 1000
@@ -16,6 +16,7 @@ const claim_pattern = /^([1-9]\d{0,9}) ([0-9a-f-]{36})\n$/
 const pid_pattern = /^[1-9]\d{0,9}$/
 const draft_pattern = /^([1-9]\d{0,9})-[0-9a-f-]{36}$/
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+const spool_text_bytes_max = 1024 * 1024
 
 const ready_of = (directory: string) => path.join(directory, 'ready')
 const claims_of = (directory: string) => path.join(directory, 'claims')
@@ -130,6 +131,11 @@ export function spool_listening(directory: string, up_now_ms: number): boolean {
   }
 }
 
+function spool_private(directory: string): void {
+  const folders = [directory, ready_of(directory), claims_of(directory), taken_of(directory)]
+  for (const folder of folders) folder_check(folder)
+}
+
 export function spool_open(directory: string): (() => void) | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
 
@@ -137,6 +143,7 @@ export function spool_open(directory: string): (() => void) | null {
     fs.mkdirSync(part, { recursive: true, mode: 0o700 })
   }
   fs.mkdirSync(drafts_of(directory), { recursive: true, mode: 0o700 })
+  spool_private(directory)
 
   if (spool_listening(directory, uptime_ms())) return null
 
@@ -205,15 +212,11 @@ type ClaimInfo = {
 function claim_inspect(file: string): ClaimInfo | null {
   const stat = fs.statSync(file, { throwIfNoEntry: false })
   if (stat === undefined) return null
-  try {
-    const raw = fs.readFileSync(file, 'utf8')
-    const match = claim_pattern.exec(raw)
-    const parsed = match === null ? null : { pid: Number(match[1]), token: match[2]! }
-    return { raw, mtime_ms: stat.mtimeMs, parsed }
-  } catch (error) {
-    if (code_of(error) === 'ENOENT') return null
-    throw error
-  }
+  const raw = file_text_read(file, spool_text_bytes_max)
+  if (raw === null) return null
+  const match = claim_pattern.exec(raw)
+  const parsed = match === null ? null : { pid: Number(match[1]), token: match[2]! }
+  return { raw, mtime_ms: stat.mtimeMs, parsed }
 }
 
 function claim_expired(held: ClaimInfo, up_now_ms: number): boolean {
@@ -225,7 +228,7 @@ function claim_expired(held: ClaimInfo, up_now_ms: number): boolean {
 
 function claim_drop(file: string, mine: string): void {
   try {
-    if (fs.readFileSync(file, 'utf8') === mine) fs.rmSync(file, { force: true })
+    if (file_text_read(file, spool_text_bytes_max) === mine) fs.rmSync(file, { force: true })
   } catch (error) {
     if (code_of(error) !== 'ENOENT') throw error
   }
@@ -234,13 +237,10 @@ function claim_drop(file: string, mine: string): void {
 function lock_stale(lock: string, up_now_ms: number): boolean {
   const stat = fs.statSync(lock, { throwIfNoEntry: false })
   if (stat === undefined) return true
-  try {
-    const raw = fs.readFileSync(lock, 'utf8').trim()
-    if (pid_pattern.test(raw) && !process_alive(Number(raw))) return true
-  } catch (error) {
-    if (code_of(error) === 'ENOENT') return true
-    throw error
-  }
+  const raw = file_text_read(lock, spool_text_bytes_max)
+  if (raw === null) return true
+  const held = raw.trim()
+  if (pid_pattern.test(held) && !process_alive(Number(held))) return true
   const age_ms = Math.max(up_now_ms, uptime_ms()) - stat.mtimeMs
   return age_ms < 0 || age_ms >= spool_stale_ms
 }
@@ -338,6 +338,7 @@ export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | 
   fs.mkdirSync(claims_of(directory), { recursive: true, mode: 0o700 })
   fs.mkdirSync(taken_of(directory), { recursive: true, mode: 0o700 })
   fs.mkdirSync(drafts_of(directory), { recursive: true, mode: 0o700 })
+  spool_private(directory)
   drafts_swept(directory)
 
   for (const name of fs.readdirSync(ready_of(directory)).sort()) {
@@ -363,13 +364,11 @@ export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | 
       continue
     }
 
-    let line: string
-    try {
-      line = fs.readFileSync(file, 'utf8')
-    } catch (error) {
+    const line = file_text_read(file, spool_text_bytes_max)
+
+    if (line === null) {
       claim_drop(claim, mine)
-      if (code_of(error) === 'ENOENT') continue
-      throw error
+      continue
     }
 
     let phase: 'claimed' | 'handed' | 'released' = 'claimed'

@@ -290,3 +290,20 @@ test('a delivered spool line is kept when the folder sync fails', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a spooled request linked to an outside text file is not taken as a request', () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-link-')))
+  const close = spool_open(directory)
+  try {
+    const outside = path.join(directory, 'outside.txt')
+    fs.writeFileSync(outside, 'outside secret line\n')
+    const name = '0000000000000001-11111111-1111-1111-1111-111111111111.json'
+    fs.symlinkSync(outside, path.join(directory, 'ready', name))
+    const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 10 })
+    spool_put(directory, line)
+    expect(spool_take(directory)?.line).toBe(line)
+  } finally {
+    if (close !== null) close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
