@@ -198,3 +198,74 @@ test('Settings says it could not be read and retries until it can', async () => 
     env.restore()
   }
 })
+
+test('a settings read from before a save does not replace the words just saved', async () => {
+  const env = browser_install()
+  const proto = Object.getPrototypeOf(env.doc.createElement('DIV')) as Record<string, unknown>
+  Object.defineProperty(proto, 'firstElementChild', {
+    configurable: true,
+    get(this: { childNodes: { nodeType: number }[] }) {
+      return this.childNodes.find((child) => child.nodeType === 1) ?? null
+    },
+  })
+  Object.defineProperty(proto, 'nodeValue', {
+    configurable: true,
+    get(this: { textContent: string }) { return this.textContent },
+    set(this: { textContent: string }, value: string) { this.textContent = value },
+  })
+  Object.assign(proto, {
+    getAnimations: () => [],
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0, height: 0, width: 0 }),
+    animate: () => ({ id: '', addEventListener() {}, cancel() {} }),
+  })
+  const win = globalThis.window as unknown as Record<string, unknown>
+  const timers: (() => void)[] = []
+  win.setInterval = ((run: () => void) => timers.push(run)) as unknown as typeof setInterval
+  win.clearInterval = (() => {}) as typeof clearInterval
+  let prompt = 'base', hold = false, release: () => void = () => {}
+  const before = globalThis.fetch, resize = globalThis.ResizeObserver
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (!init || init.method !== 'POST') {
+      if (path === '/api/settings') {
+        const shot = prompt
+        if (hold) { hold = false; await new Promise<void>((ok) => (release = ok)) }
+        return Response.json({ prompt: shot, agents: [], voice: { hear: null, keep: false },
+          link: null, version: '1.0.0' })
+      }
+      if (path === '/api/devices') return Response.json({ devices: [] })
+      if (path === '/api/features') return Response.json({ features: { multiplayer: false } })
+      return Response.json({})
+    }
+    if (path === '/api/settings/prompt') {
+      prompt = (JSON.parse(String(init.body)) as { text: string }).text
+      return Response.json({ status: 'success', code: 'prompt_kept' })
+    }
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  const field = () => nodes(root_container(root)).find((node) => node.tagName === 'TEXTAREA')!
+  try {
+    await act(async () => root.render(createElement(SettingsPage, { entry: 0, onHome() {} })))
+    await settle()
+    await act(async () => { props_of(field()).onChange?.({ target: { value: 'one' } }) })
+    await act(async () => { props_of(field()).onBlur?.({}) })
+    await settle()
+    hold = true
+    await act(async () => { for (const timer of timers) timer() })
+    await settle()
+    await act(async () => { props_of(field()).onChange?.({ target: { value: 'two' } }) })
+    await act(async () => { props_of(field()).onBlur?.({}) })
+    await settle()
+    await act(async () => { release() })
+    await settle()
+    expect(prompt).toBe('two')
+    expect((field() as unknown as { value: string }).value).toBe('two')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before; globalThis.ResizeObserver = resize
+    env.restore()
+  }
+})

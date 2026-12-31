@@ -136,6 +136,7 @@ const profile_poll_ms = 5000
 export function use_profile_name(enabled: boolean) {
   const [name, set_name] = useState<string>('')
   const [loaded, set_loaded] = useState(false)
+  const [asked, asked_set] = useState(0)
 
   use_visit((gone) => {
     if (!enabled) return
@@ -167,11 +168,12 @@ export function use_profile_name(enabled: boolean) {
       phase = 'closed'
       window.clearInterval(timer)
     }
-  }, [enabled])
+  }, [enabled, asked])
 
   const save = useCallback(async (next: string): Promise<string | null> => {
     const out = await json_post<{ name: string }>(`${path_multiplayer}/name`, { name: next })
     if (!out.ok) return out.error
+    asked_set((count) => count + 1)
     return null
   }, [])
 

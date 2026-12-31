@@ -40,6 +40,10 @@ const top: View = { at: 'top' }
 
 export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => void }) {
   const [loaded, reload] = use_settings()
+  const save_prompt = (text: string) => write('/api/settings/prompt', { text }).then((said) => {
+    if (said === null) reload()
+    return said
+  })
   const settings = loaded.settings
   const flags = use_features()
   const mp_on = flags?.multiplayer === true
@@ -86,7 +90,7 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
               placeholder="What every agent should know"
               length_max={prompt_length_max}
               kept={settings.prompt}
-              save={(text) => write('/api/settings/prompt', { text })}
+              save={save_prompt}
             />
           </Section>
           <AgentsSection
