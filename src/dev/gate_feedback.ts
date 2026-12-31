@@ -55,6 +55,16 @@ export function nearby(
     (unit_file(path) || journey.test(path)))
 }
 
+export function edit_tests(changed: string[], sources: Map<string, string>) {
+  const beside = new Set(changed.map((path) => path.replace(/\.tsx?$/, '')))
+  const related = nearby(changed, sources).filter((file) => unit_file(file))
+  const first = related.filter((file) =>
+    changed.includes(file) || beside.has(file.replace(/\.test\.tsx?$/, '')))
+  const near = related.filter((file) =>
+    !first.includes(file) && small.some((test) => test.test(file)))
+  return [...first, ...near.slice(0, extra_max)].filter((file) => !style.includes(file))
+}
+
 export function feedback(changed: string[], sources: Map<string, string>, recent: string[] = []) {
   const always = new Set([...style, ...quick_files])
   const users = dependants(sources)
@@ -106,6 +116,33 @@ export function local_commands(paths: string[], controls: boolean, local: boolea
   return commands
 }
 
+export async function check_edit() {
+  const { sources, untracked } = sources_read(true)
+  const edits = branch_changes('HEAD', untracked)
+  const changes = edits?.length ? edits : branch_changes('HEAD^')
+  if (!changes) stop('Git cannot say what changed.')
+  const tests = edit_tests(changes.map((change) => change.path), sources)
+  const checks = [
+    { name: 'types', cmd: ['bun', 'run', 'typecheck'] },
+    { name: 'style', ...unit_command(style.map((file) => './' + file)) },
+  ]
+  if (tests.length) {
+    checks.push({ name: 'tests', ...unit_command(tests.map((file) => './' + file)) })
+  }
+  const failed = await Promise.all(checks.map(async ({ name, ...check }) => {
+    const child = Bun.spawn({ ...check, stdout: 'pipe', stderr: 'pipe' })
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+    ])
+    if (code === 0) return false
+    console.error(name + ' failed\n' + (out + err).replace(/^\(pass\).*\n/gm, '').trim())
+    return true
+  }))
+  console.log('Tests run:', tests.join(' ') || 'none beside this change')
+  if (failed.includes(true)) stop('Fix these before you hand in the change.')
+  console.log('Types, style and nearby tests passed.')
+}
+
 export async function check_changes(mode: 'push' | 'plan' | 'local') {
   const base = main_base()
   const local = mode !== 'push'
@@ -154,8 +191,9 @@ export async function check_changes(mode: 'push' | 'plan' | 'local') {
 
 if (import.meta.main) {
   const args = process.argv.slice(2)
-  if (args.length > 1 || (args.length && args[0] !== '--plan')) {
-    stop('Usage: bun run affected [--plan]')
+  if (args.length > 1 || (args.length && args[0] !== '--plan' && args[0] !== '--edit')) {
+    stop('Usage: bun run affected [--plan], or bun run check')
   }
-  await check_changes(args.length ? 'plan' : 'local')
+  if (args[0] === '--edit') await check_edit()
+  else await check_changes(args.length ? 'plan' : 'local')
 }

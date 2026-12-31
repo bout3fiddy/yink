@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { feedback, local_commands, nearby } from './gate_feedback'
+import { edit_tests, feedback, local_commands, nearby } from './gate_feedback'
 import { quick_files } from './gate_unit'
 
 test('typecheck code before pushing, keep the browser local to affected', () => {
@@ -94,6 +94,28 @@ test('small boundary checks run locally while costly units and journeys stay vis
   ])
   expect(result.deferred).toEqual(['src/cli/cli.test.ts', 'src/simulation/simulation.test.ts'])
   expect(result.journeys).toEqual(['tests/voice.e2e.ts', 'tests/talk.e2e.ts'])
+})
+
+test('an edit runs its own test and the one beside it, however large, then a few nearby', () => {
+  const sources = new Map([
+    ['src/server/wake.ts', ''],
+    ['src/server/wake.test.ts', "import './wake'"],
+    ['src/server/wake.symbiote.test.ts', "import './wake'"],
+    ['src/server/board.test.ts', "import './wake'"],
+    ['src/tiger_style.test.ts', "import './server/wake'"],
+    ['tests/wake.e2e.ts', "import '../src/server/wake'"],
+  ])
+  for (let i = 0; i < 10; i++) {
+    sources.set('src/client/near' + i + '.test.ts', "import '../server/wake'")
+  }
+  const changed = ['src/server/wake.ts', 'src/server/wake.symbiote.test.ts']
+  const tests = edit_tests(changed, sources)
+  expect(tests.slice(0, 2).sort()).toEqual([
+    'src/server/wake.symbiote.test.ts', 'src/server/wake.test.ts',
+  ])
+  expect(tests).toHaveLength(10)
+  expect(tests.slice(2).every((file) => file.startsWith('src/client/near'))).toBe(true)
+  expect(edit_tests(['README.md'], sources)).toEqual([])
 })
 
 test('cover file readers and controls even without a direct import', () => {

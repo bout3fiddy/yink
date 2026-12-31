@@ -17,6 +17,9 @@
 
 ## Test
 
+- Before you hand in any change, run `bun run check`: types, style and the tests beside your edit,
+  in seconds. It prints only what failed.
+
 Agents share one computer, so the whole gate runs on GitHub, not here.
 
 - For [fast checks](tests/guards.md) on turns, gestures, reads or approvals, use `bun run quick`.

@@ -42,6 +42,8 @@ files for the branch, plus the Chromium controls for client or component edits.
 It adds up to eight nearby files for the current edit and runs duplicates once.
 The current edit includes staged, unstaged and untracked files. On a clean branch
 it is the latest commit. Only paths in the branch diff can add checks this way.
+`bun run check` is the shortest: types, style, the tests beside the current edit and up to
+eight nearby ones, all at once. It needs no remote and prints only failures.
 `bun run gate` runs the non-browser part on the committed branch. It
 checks again for edits or a changed branch before pushing the commit it checked.
 Except for Markdown-only edits, both commands typecheck the project alongside
