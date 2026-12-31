@@ -648,3 +648,75 @@ test('a Mac spending its server fetches leaves another server its app load', asy
     globalThis.WebSocketRequestResponsePair = old_pair
   }
 })
+
+type Stub = ReturnType<typeof stub_socket>
+type Clock = import('../simulation/virtual_time').VirtualTime
+
+const budget_env = {
+  APP_RELEASES: 'https://releases.example/download/app/',
+  APPS: { get: async () => null, put: async () => undefined },
+} as unknown as ConstructorParameters<typeof Door>[1]
+
+function budget_context(storage: Map<string, unknown>, mac: Stub) {
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => storage.get(key),
+      put: async (key: string, value: unknown) => void storage.set(key, value),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    getWebSockets: (tag?: string) => (tag === undefined || tag === 'mac' ? [mac] : []),
+    getTags: (ws: unknown) => (ws === mac ? ['mac'] : []),
+  } as unknown as DurableObjectState
+  return { ctx, ready: () => ready }
+}
+
+async function fetch_named(storage: Map<string, unknown>, clock: Clock, id: string) {
+  const mac = stub_socket({ app: { id, generation: null }, epoch: 0 })
+  const { ctx, ready } = budget_context(storage, mac)
+  const door = new Door(ctx, budget_env, clock)
+  await ready()
+  const answer = await door.fetch(new Request(`${origin}/assets/app.js`, {
+    headers: { 'x-relay-origin': origin, cookie: `${device_cookie}=${token}` },
+  }))
+  expect(answer.status).toBe(503)
+}
+
+test('a fresh isolate keeps the release fetch budget after a wake', async () => {
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const storage = new Map<string, unknown>([['origin', origin]])
+  const asked: string[] = []
+  const real_fetch = globalThis.fetch
+  const old_pair = globalThis.WebSocketRequestResponsePair
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked.push(String(input))
+    return new Response('', { status: 404 })
+  }) as typeof fetch
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  try {
+    const clock = new VirtualTime()
+    clock.advance(600_000)
+    for (let n = 0; n < 20; n++) {
+      await fetch_named(storage, clock, n.toString(16).padStart(64, '0'))
+    }
+    expect(asked.length).toBe(20)
+    const woken_clock = new VirtualTime()
+    woken_clock.wall_step(590_000)
+    await fetch_named(storage, woken_clock, 'f'.repeat(64))
+    expect(asked.length).toBe(20)
+    storage.set('builds', { fetches: Array(20).fill(1000) })
+    await fetch_named(storage, woken_clock, 'e'.repeat(64))
+    expect(asked.length).toBe(20)
+    expect((storage.get('builds') as { clock?: string }).clock).toBe('wall')
+    const after = new VirtualTime()
+    after.wall_step(590_000)
+    await fetch_named(storage, after, 'd'.repeat(64))
+    expect(asked.length).toBe(20)
+  } finally {
+    globalThis.fetch = real_fetch
+    globalThis.WebSocketRequestResponsePair = old_pair
+  }
+})

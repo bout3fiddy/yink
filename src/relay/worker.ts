@@ -124,8 +124,8 @@ export class Door {
       this.direct_kept = (await ctx.storage.get<boolean>('direct')) === true
       this.direct_seen = this.direct_kept || said?.app?.direct === true
       const kept_budget = await ctx.storage.get<unknown>('builds')
-      budget_restored(this.builds, kept_budget)
-      this.budget_text = JSON.stringify(budget_of(this.builds))
+      const migrated = budget_restored(this.builds, kept_budget, this.time.now_ms())
+      this.budget_text = migrated ? '' : JSON.stringify(budget_of(this.builds))
       this.origin = origin ?? null
       await ctx.storage.delete?.('keys')
       await ctx.storage.delete?.('keys_recovered')
@@ -231,11 +231,14 @@ export class Door {
   }
 
   private async pack(app: App) {
+    const elapsed_ms = this.time.elapsed_ms()
+    const wall_ms = this.time.now_ms()
     const pack = await app_pack(
       this.env,
       app.id,
-      this.time.elapsed_ms(),
+      elapsed_ms,
       this.builds,
+      wall_ms,
     ).catch(() => undefined)
     await this.budget_save()
     if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
@@ -626,9 +629,10 @@ function close_safely(ws: WebSocket, code: number, reason: string): void {
 }
 
 const budget_entries_max = 64
+const budget_clock_wall = 'wall'
 
 function budget_of(builds: Builds): Record<string, unknown> {
-  const kept: Record<string, unknown> = {}
+  const kept: Record<string, unknown> = { clock: budget_clock_wall }
   for (const [key, value] of Object.entries(builds.counts)) {
     if (key === 'loading') continue
     kept[key] = Array.isArray(value) ? [...value] : value
@@ -636,10 +640,12 @@ function budget_of(builds: Builds): Record<string, unknown> {
   return kept
 }
 
-function budget_restored(builds: Builds, kept: unknown): void {
-  if (kept === null || typeof kept !== 'object' || Array.isArray(kept)) return
+function budget_restored(builds: Builds, kept: unknown, wall_ms: number): boolean {
+  if (kept === null || typeof kept !== 'object' || Array.isArray(kept)) return false
   const counts = builds.counts as Record<string, unknown>
   const saved = kept as Record<string, unknown>
+  const wall = saved.clock === budget_clock_wall
+  let migrated = false
   for (const key of Object.keys(counts)) {
     if (key === 'loading') continue
     const value = saved[key]
@@ -650,9 +656,11 @@ function budget_restored(builds: Builds, kept: unknown): void {
       value.length <= budget_entries_max &&
       value.every((one) => typeof one === 'number' && Number.isFinite(one) && one >= 0)
     ) {
-      counts[key] = [...value]
+      counts[key] = key === 'fetches' && !wall ? value.map(() => wall_ms) : [...value]
+      migrated ||= key === 'fetches' && !wall && value.length > 0
     }
   }
+  return migrated
 }
 
 function refusal(r: Refusal): Response {

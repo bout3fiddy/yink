@@ -68,8 +68,9 @@ export class Busy extends Error {}
 export function app_pack(
   env: AppEnv,
   id: string,
-  now_ms: number,
+  elapsed_ms: number,
   builds: Builds = shared_builds,
+  wall_ms: number = elapsed_ms,
 ): Promise<Pack | null> {
   assert(app_id_pattern.test(id), 'a build is named by its digest')
   const { held, missing, counts, in_flight } = builds
@@ -79,13 +80,13 @@ export function app_pack(
     held.set(id, found)
     return found.phase === 'loading' ? found.done : Promise.resolve(found.pack)
   }
-  if ((missing.get(id) ?? 0) > now_ms) return Promise.resolve(null)
+  if ((missing.get(id) ?? 0) > elapsed_ms) return Promise.resolve(null)
   if (counts.loading >= loads_max) return Promise.reject(new Busy('busy'))
 
   counts.loading += 1
   const load = { id, superseded: false }
   in_flight.add(load)
-  const loaded = pack_load(env, id, now_ms, builds).finally(() => (counts.loading -= 1))
+  const loaded = pack_load(env, id, wall_ms, builds).finally(() => (counts.loading -= 1))
   const entry = loaded.then(
     (pack) => {
       in_flight.delete(load)
@@ -93,7 +94,7 @@ export function app_pack(
         if (held.get(id) === loading) held.delete(id)
         if (!load.superseded) {
           missing.delete(id)
-          missing.set(id, now_ms + missing_ms)
+          missing.set(id, elapsed_ms + missing_ms)
           while (missing.size > missing_max) missing.delete(missing.keys().next().value!)
         }
       } else {
@@ -121,7 +122,7 @@ export function app_pack(
 async function pack_load(
   env: AppEnv,
   id: string,
-  now_ms: number,
+  wall_ms: number,
   builds: Builds,
 ): Promise<Pack | null> {
   const key = `app:${id}`
@@ -130,14 +131,12 @@ async function pack_load(
   if (known !== null && (await app_id(known)) === id) return pack_map(known)
 
   const { counts } = builds
-  const recent = counts.fetches.filter(
-    (at) => at <= now_ms && now_ms - at < fetch_window_ms,
-  )
+  const recent = counts.fetches.filter((at) => at > wall_ms - fetch_window_ms)
   if (recent.length >= fetches_max) {
     counts.fetches = recent
     throw new Busy('the releases were asked enough this minute')
   }
-  recent.push(now_ms)
+  recent.push(wall_ms)
   counts.fetches = recent
 
   assert(/^https?:\/\/[^/]+\/(.*\/)?$/.test(env.APP_RELEASES), 'packs are published at an address')
