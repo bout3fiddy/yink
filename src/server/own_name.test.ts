@@ -336,3 +336,29 @@ test('a names refusal or unusable answer is not served as a cached door', async 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a folder sync failure after saving https.name keeps the migration', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-name-sync-fail-'))
+  const original = { name: 'k3f9q2mz7x4c.tldraw-sync.com', secret: 'a'.repeat(64) }
+  const current = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  fs.writeFileSync(path.join(dir, https_name_file), `${JSON.stringify(original)}\n`, {
+    mode: 0o600,
+  })
+  const real = fs.fsyncSync
+  let failed = false
+  fs.fsyncSync = ((fd: number) => {
+    if (!failed && fs.fstatSync(fd).isDirectory()) {
+      failed = true
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return real(fd)
+  }) as typeof real
+  try {
+    expect(() => identity_read(dir)).not.toThrow()
+    expect(identity_read(dir)).toEqual(current)
+    expect(fs.readFileSync(path.join(dir, https_name_file), 'utf8')).toContain(current.name)
+  } finally {
+    fs.fsyncSync = real
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

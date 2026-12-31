@@ -111,7 +111,7 @@ export function private_write(file: string, text: string): void {
     } finally {
       temporary_remove(temporary)
     }
-    folder_forced(held)
+    try { folder_forced(held) } catch {}
   })
 }
 
