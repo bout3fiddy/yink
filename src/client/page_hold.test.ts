@@ -235,3 +235,63 @@ test('the latest unanswered edit to each record survives tab order', async () =>
     else Reflect.deleteProperty(globalThis, 'tlsync')
   }
 })
+
+test('a repeated edit after a restored edit settles keeps its newer time', async () => {
+  const hold = await import('./page_hold')
+  const values = new Map<string, string>()
+  const store = () => ({
+    get length() { return values.size },
+    key: (at: number) => [...values.keys()][at] ?? null,
+    getItem: (at: string) => values.get(at) ?? null,
+    setItem: (at: string, value: string) => void values.set(at, value),
+    removeItem: (at: string) => void values.delete(at),
+  })
+  const board = '0123456789abcdef', id = 'shape:one', stream = 's'.repeat(21)
+  const shape = (x: number) => ({ id, typeName: 'shape', x })
+  const client = () => ({
+    speculativeChanges: { added: {}, updated: {}, removed: {} } as {
+      added: Record<string, unknown>; updated: Record<string, unknown>
+      removed: Record<string, unknown>
+    },
+    pendingPushRequests: [] as unknown[], pushStoreId: stream,
+  })
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'tlsync')
+  const first = client(), second = client()
+  const use = (c: ReturnType<typeof client>) =>
+    Object.defineProperty(globalThis, 'tlsync', { configurable: true, writable: true, value: c })
+  let tick_first = () => {}
+  let leave_first = () => {}
+  let leave_second = () => {}
+  try {
+    use(first)
+    expect(hold.strokes_restore({
+      added: [], updated: [[shape(1), shape(2)]], removed: [],
+      store: stream, times: { [id]: Date.now() - 1_000 },
+    })).toBe(true)
+    leave_first = hold.strokes_hold(board, (run) => {
+      tick_first = run
+      return () => {}
+    }, (p, o) => hold.strokes_write(`strokes.${board}`, p, store, o))
+    tick_first()
+    first.speculativeChanges.updated = {}
+    tick_first()
+    use(second)
+    leave_second = hold.strokes_hold(board, undefined,
+      (p, o) => hold.strokes_write(`strokes.${board}`, p, store, o))
+    second.speculativeChanges.updated = { [id]: [shape(2), shape(1)] }
+    leave_second()
+    use(first)
+    tick_first()
+    first.speculativeChanges.updated = { [id]: [shape(1), shape(2)] }
+    leave_first()
+    hold.strokes_dropped(board)
+    const taken = hold.strokes_take(board, store)
+    expect(taken?.updated.map((pair) => pair[1].x)).toEqual([2])
+  } finally {
+    leave_first()
+    leave_second()
+    hold.strokes_dropped(board)
+    if (prior) Object.defineProperty(globalThis, 'tlsync', prior)
+    else Reflect.deleteProperty(globalThis, 'tlsync')
+  }
+})

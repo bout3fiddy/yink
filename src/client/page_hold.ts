@@ -207,6 +207,8 @@ function watch(session: string, holder: Holder, client: Client | null): void {
     client?.unsentChanges?.nextDiff != null
   const rows = kept.get(session)
   if (added.length + updated.length + removed.length === 0 && !busy) {
+    holder.prior = undefined
+    if (client !== null) restored.delete(client)
     if (rows !== undefined) {
       for (const one of [...rows.keys()]) if (one === holder || one.released) rows.delete(one)
       if (rows.size === 0) kept.delete(session)
