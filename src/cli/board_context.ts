@@ -9,7 +9,7 @@ import {
   state_defaults_read,
   view_anchor_read,
 } from '../shared/data_feed'
-import { shape_is_guest } from '../shared/multiplayer'
+import { shape_is_guest, unplain_pattern } from '../shared/multiplayer'
 import { clipped } from '../shared/run_outcome'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
@@ -480,13 +480,15 @@ export function board_text_read(folder: string, file: string, chars_max: number)
   assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
   const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
   const folders = [path.dirname(folder), path.basename(folder), ...inner]
+  let text: string | null
   try {
-    return folder_use_outer(folders, (held) =>
+    text = folder_use_outer(folders, (held) =>
       file_text_clipped_read(path.join(held, path.basename(file)), chars_max),
     )
   } catch {
     return null
   }
+  return text !== null && !unplain_pattern.test(text) && !text.includes('\ufffd') ? text : null
 }
 
 const text_chunk_bytes = 64 * 1024

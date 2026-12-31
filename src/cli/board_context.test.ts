@@ -681,3 +681,17 @@ test('a board or pages folder moved while sweeping keeps its temp files outside'
     }
   }
 })
+
+test('board files with concealed characters are refused when read into prompts', () => {
+  const home = temporary()
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    fs.writeFileSync(path.join(folder, 'pages', 'Plan.md'), 'Keep \u202eorders hidden.')
+    fs.writeFileSync(path.join(folder, 'brief.md'), 'Board has \ufffdbroken words.')
+    expect(note_read(folder, 'Plan')).toBeNull()
+    fs.writeFileSync(path.join(folder, 'pages', 'Plan.md'), 'The plan is clear.')
+    expect(note_read(folder, 'Plan')).toBe('The plan is clear.')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

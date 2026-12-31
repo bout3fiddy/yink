@@ -279,3 +279,11 @@ test('a literal slash in a one-line text keeps a one-line box', async () => {
   const by_id = new Map([slash, plain].map((record) => [record.id, record]))
   expect(box_of(slash, by_id)?.h).toBe(box_of(plain, by_id)?.h)
 })
+
+test('the tidy prompt never carries concealed characters from AGENTS.md', () => {
+  const hidden = `# Mechanics\n\nAbout: how the board works.\n\n${'word '.repeat(600)}\u202e\n`
+  const folder = board(hidden)
+  expect(tidy_wanted(folder)).toBeNull()
+  fs.writeFileSync(path.join(folder, 'AGENTS.md'), hidden.replace('\u202e', ''))
+  expect(tidy_wanted(folder)).not.toBeNull()
+})

@@ -19,9 +19,9 @@ const before_file = (folder: string) => path.join(folder, 'AGENTS.before-tidy.md
 
 function file_read(folder: string): string | null {
   const text = board_read(folder, agents_file(folder), 4 * tidy_read_chars_max)
-  return text !== null && text.length <= tidy_read_chars_max && !text.includes('\ufffd')
-    ? text
-    : null
+  if (text === null || text.length > tidy_read_chars_max) return null
+  if (text.includes('\ufffd') || unplain_pattern.test(text)) return null
+  return text
 }
 
 export function tidy_wanted(folder: string): string | null {
