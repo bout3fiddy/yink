@@ -120,3 +120,38 @@ test('an agent at work with no step for a quarter of an hour may be stuck', () =
   expect(agent_pace({ state: 'asks', step_ms: 1 }, now)).toBe('working')
   expect(agent_pace({ state: 'idle', step_ms: 0 }, now)).toBe('working')
 })
+
+test('a held request is work from when it was sent, and a question stays in front', () => {
+  const received = held(sorrel!, 100, {
+    state: 'received',
+    steps: [{ text: 'Reading the sketch', at_ms: 110 }],
+    page: 'page:home',
+    page_name: 'Home Page',
+  })
+  const [working] = board_agents_now(board, [sorrel!], () => true, [received])
+  expect(working).toMatchObject({
+    state: 'working',
+    text: 'Reading the sketch',
+    page: 'page:home',
+    page_name: 'Home Page',
+    since_ms: 100,
+    step_ms: 110,
+  })
+
+  const exposed = held(sorrel!, 200, { state: 'queued' })
+  const [waiting] = board_agents_now(board, [sorrel!], () => true, [exposed])
+  expect(waiting).toMatchObject({ state: 'working', since_ms: 200, step_ms: 200 })
+
+  const asking = held(sorrel!, 300, {
+    question: { text: 'May I draw here?' },
+    message: 'Waiting',
+  })
+  const later = held(sorrel!, 400, { state: 'received' })
+  const [agent] = board_agents_now(board, [sorrel!], () => true, [asking, later])
+  expect(agent).toMatchObject({
+    state: 'asks',
+    text: 'May I draw here?',
+    since_ms: 300,
+    step_ms: 300,
+  })
+})

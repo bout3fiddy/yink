@@ -69,6 +69,12 @@ const idle = (board: string, member: BoardMember, page: string | null): AgentNow
 
 const holder = (event: AgentAsked) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
 
+const in_hand = (event: AgentAsked) =>
+  event.state === 'queued' || event.state === 'received' || event.state === 'working'
+
+const open_question = (event: AgentAsked) =>
+  event.question !== undefined && event.question.chosen === undefined
+
 function page_last(events: readonly AgentAsked[], member: string): string | null {
   assert(member.length > 0, 'an agent is named by its id')
   const worked = events.filter((e) => holder(e) === member && (e.canvas_page ?? e.page))
@@ -103,7 +109,8 @@ export function board_agents_now(
   const agents = members_read(members, events)
     .filter((member) => present(member.id))
     .map((member) => {
-      const held = events.filter((e) => e.state === 'working' && holder(e) === member.id).at(-1)
+      const mine = events.filter((event) => in_hand(event) && holder(event) === member.id)
+      const held = mine.filter(open_question).at(-1) ?? mine.at(-1)
       const page = page_last(events, member.id)
 
       if (held === undefined) return idle(board, member, page)
