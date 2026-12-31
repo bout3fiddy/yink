@@ -108,6 +108,7 @@ export class NativeScene {
     private readonly room: Room,
     private journal: RevisionJournal,
     private readonly room_save: () => void,
+    private readonly disk: Disk,
   ) {}
 
   static create_file(disk: Disk, ids: { room_epoch: string; id_namespace: string }): void {
@@ -130,6 +131,7 @@ export class NativeScene {
     room: Room,
     room_save: () => void,
     saved: SavedJournal,
+    disk: Disk,
   ): NativeScene {
     if (saved.pending !== null) {
       const view = room_view_create(room.getCurrentSnapshot(), saved.room_epoch)
@@ -140,7 +142,7 @@ export class NativeScene {
     }
     const { pending, ...journal } = saved
     assert(pending === null, 'the room opens with a settled journal')
-    const scene = new NativeScene(file, room, journal, room_save)
+    const scene = new NativeScene(file, room, journal, room_save, disk)
     const bytes = journal_bytes(journal)
     if (file.revisions_open(journal, bytes)) scene.copy = bytes
     return scene
@@ -285,7 +287,12 @@ export class NativeScene {
           this.room_save()
         } catch (error) {
           if (error instanceof AssertionError) throw error
-          this.room_save()
+          try {
+            this.room_save()
+          } catch (retry_error) {
+            if (retry_error instanceof AssertionError) throw retry_error
+            if (!this.revision_saved(copy)) throw retry_error
+          }
         }
       }
       return result
@@ -295,6 +302,16 @@ export class NativeScene {
         kind: 'unavailable', room_problem: 'storage_failure', journal: this.journal,
         plan: null, sequence: null,
       }
+    }
+  }
+
+  private revision_saved(copy: Uint8Array): boolean {
+    assert(copy.byteLength > 0, 'a committed revision copy has bytes')
+    try {
+      const saved = this.disk.read(journal_file)
+      return saved !== null && Buffer.compare(saved, copy) === 0
+    } catch {
+      return false
     }
   }
 }

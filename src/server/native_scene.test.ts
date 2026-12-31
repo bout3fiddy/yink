@@ -1351,3 +1351,33 @@ test('a dry run refuses a page record the room schema refuses when written', asy
   expect(board_of(native).shapes()).toEqual([])
   expect((await scene(native)).base_sequence).toBe(read.base_sequence)
 })
+
+test('a failed board copy after commit still reports the native edit written', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const disk = native.env.disks.get(native.session)!
+  const write = disk.write_atomic.bind(disk)
+  const edit = {
+    request_id: 'copy-sync-0001',
+    base_sequence: read.base_sequence,
+    adds: [stroke('shape:new-copy', rough_points)],
+    updates: [],
+    deletes: [],
+  }
+  disk.write_atomic = (name, bytes, approval) => {
+    write(name, bytes, approval)
+    if (name === 'board.snapshot') throw new Error('The board copy did not sync.')
+  }
+  let response: Response
+  try {
+    response = await native.run(request('native/edit', native.host, edit))
+  } finally {
+    disk.write_atomic = write
+  }
+  expect(response.status).toBe(200)
+  expect((await response.json()) as Json).toMatchObject({ result: 'written', sequence: 1 })
+  expect((await scene(native)).base_sequence).toBe(read.base_sequence + 1)
+  const again = await native.run(request('native/edit', native.host, edit))
+  expect(again.status).toBe(200)
+  expect((await again.json()) as Json).toMatchObject({ result: 'replayed', sequence: 1 })
+})

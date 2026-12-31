@@ -223,7 +223,8 @@ export class Board {
     const opened = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
       const options = { schema, storage, authorizeRecord, clientTimeout: Infinity }
       opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
-      const native = NativeScene.open(opening.file, opening.room, () => this.copy_now(), journal)
+      const native = NativeScene.open(
+        opening.file, opening.room, () => this.copy_now(), journal, environment.disk)
       return { room: opening.room, native }
     })
     this.room = opened.room
