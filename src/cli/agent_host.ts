@@ -1083,6 +1083,13 @@ class AgentHost {
 
       this.log(`join refused ${joined.code}`)
 
+      if (joined.code === 'binding_install_failed' || joined.code === 'unconfirmed') {
+        process.stderr.write(`${joined.message}\n`)
+        if (joined.next_action.action === 'ask_human') {
+          process.stderr.write(`${joined.next_action.message}\n`)
+        }
+      }
+
       if (joined.code !== 'invalid_label') return null
 
       tried.push(name)

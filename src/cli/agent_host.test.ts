@@ -1860,3 +1860,103 @@ test('a woken leaving host fails its run when its board folder is gone', async (
     if (woken > 0) try { process.kill(woken, 'SIGKILL') } catch {}
   }
 }, 120_000)
+
+async function member_board_hold(session: string) {
+  const { createServer } = await import('node:http')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  let release = () => {}
+  let arrived = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const list_seen = new Promise<void>((resolve) => { arrived = resolve })
+  let port = 0
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (!url.pathname.startsWith('/api/whiteboard/members')) {
+      res.end(JSON.stringify(url.pathname.startsWith('/api/status') ? {
+        app: 'tldraw-sync', pid: process.pid, port, protocol: whiteboard_protocol,
+        draw_url: `http://127.0.0.1:${port}/`, stage_url: `http://127.0.0.1:${port}/`,
+        stage_connected: true, session: null, native_only: true,
+      } : { sessions: [] }))
+      return
+    }
+    let body = ''
+    for await (const chunk of req) body += chunk
+    if (JSON.parse(body).action === 'list') {
+      arrived()
+      await gate
+      res.end(JSON.stringify({ members: [], listening: [], revision: 'a'.repeat(64) }))
+      return
+    }
+    res.end(JSON.stringify({
+      session, owner: 'm-0123456789abcdef-1', token: 'b'.repeat(64),
+    }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  return {
+    port,
+    list_seen,
+    release: () => release(),
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}
+
+test('a host whose binding cannot be written tells the person to check', async () => {
+  const { directory_create, cleanup } = cli_harness()
+  const dir = directory_create()
+  const session = '0123456789abcdef'
+  const board = await member_board_hold(session)
+  const fake = path.join(dir, 'claude')
+  fs.writeFileSync(fake, [
+    `#!${process.execPath}`,
+    "import { createInterface } from 'node:readline'",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const m = JSON.parse(line)',
+    "  if (m.type !== 'user') continue",
+    "  console.log(JSON.stringify({ type: 'user', isReplay: true, uuid: m.uuid }))",
+    "  console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Wren' }))",
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  const config = path.join(dir, 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  fs.writeFileSync(
+    path.join(config, 'agents.toml'),
+    '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "~"\n',
+  )
+  fs.writeFileSync(path.join(dir, 'server.json'),
+    JSON.stringify({ pid: process.pid, port: board.port }))
+  fs.writeFileSync(path.join(dir, 'whiteboard.key'), 'c'.repeat(64), { mode: 0o600 })
+  const child = Bun.spawn(
+    [process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+     '--session', session, '--agent', 'Claude'],
+    {
+      cwd: process.cwd(),
+      env: { ...process.env, BOARD_DATA_DIR: dir, TMPDIR: dir,
+        XDG_CONFIG_HOME: dir, PATH: `${dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
+    },
+  )
+  const agents = path.join(dir, 'agents')
+  try {
+    await board.list_seen
+    for (let i = 0; i < 600 && !(fs.existsSync(agents) &&
+      fs.readdirSync(agents).some((name) => name.endsWith('.log'))); i++) await Bun.sleep(5)
+    fs.chmodSync(agents, 0o500)
+    board.release()
+    const code = await child.exited
+    const stderr = await new Response(child.stderr).text()
+    const log_name = fs.readdirSync(agents).find((name) => name.endsWith('.log'))!
+    const log = fs.readFileSync(path.join(agents, log_name), 'utf8')
+    expect(code).toBe(1)
+    expect(log).toContain('binding_install_failed')
+    expect(stderr).toContain('Member created on')
+    expect(stderr).toContain('whiteboard-members')
+  } finally {
+    board.release()
+    child.kill('SIGKILL')
+    if (fs.existsSync(agents)) fs.chmodSync(agents, 0o700)
+    await board.close()
+    await cleanup()
+  }
+})

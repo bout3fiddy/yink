@@ -8,7 +8,7 @@ import { phrase_bytes_max, take_id_pattern, takes_named } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request } from './board_client'
 import { staged_open, type Hearer } from './listen_ear'
-import { binding_headers } from './whiteboard_scope'
+import { binding_headers, leaked_text } from './whiteboard_scope'
 
 const retry_ms = 1000
 const ask_timeout_ms = 20_000
@@ -113,6 +113,8 @@ export async function takes_hear(
       await rested(retry_ms, signal)
       continue
     }
+
+    if (leaked_text(words)) words = ''
 
     const { take, phrase, pieces, whole } = sound
     const body = JSON.stringify({ take, phrase, pieces, words, whole })

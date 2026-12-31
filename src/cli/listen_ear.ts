@@ -19,7 +19,7 @@ import { api_request } from './board_client'
 import { ear_refresh } from './install_voice'
 import { voice_fetch } from './whiteboard_voice'
 import { voice_early_pattern } from '../shared/chat_voice'
-import { binding_headers } from './whiteboard_scope'
+import { binding_headers, leaked_text } from './whiteboard_scope'
 
 export const transcriber_timeout_ms = 60_000
 const told_tries_max = 6
@@ -383,20 +383,23 @@ export function ear_open(
     try {
       fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
       const transcript = await hearer(file)
+      const words = transcript === null || leaked_text(transcript) ? null : transcript
 
-      if (transcript === null) return `${JSON.stringify({ ...request, state })}\n`
+      if (words === null) return `${JSON.stringify({ ...request, state })}\n`
 
-      const kept = await told(request.id, state, transcript)
+      const kept = await told(request.id, state, words)
       if (kept.kind === 'conflict' && state === 'received') {
-        const working = await told(request.id, 'working', transcript)
+        const working = await told(request.id, 'working', words)
         if (working.kind === 'kept') {
-          return `${JSON.stringify({
-            ...request, state: 'working', transcript: working.heard ?? transcript,
-          })}\n`
+          const heard = working.heard ?? words
+          const said = leaked_text(heard) ? {} : { transcript: heard }
+          return `${JSON.stringify({ ...request, state: 'working', ...said })}\n`
         }
       }
       if (kept.kind !== 'kept') return `${JSON.stringify({ ...request, state })}\n`
-      return `${JSON.stringify({ ...request, state, transcript: kept.heard ?? transcript })}\n`
+      const heard = kept.heard ?? words
+      const said = leaked_text(heard) ? {} : { transcript: heard }
+      return `${JSON.stringify({ ...request, state, ...said })}\n`
     } finally {
       fs.rmSync(path.dirname(directory), { recursive: true, force: true })
     }

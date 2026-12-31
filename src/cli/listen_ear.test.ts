@@ -429,3 +429,55 @@ test('a voice request without words is heard even while it moves to working', as
     registry.close()
   }
 })
+
+test('a transcriber transcript carrying the machine key is not sent or shown', async () => {
+  const { ear_open } = await import('./listen_ear')
+  const { createServer } = await import('node:http')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ear-secret-')))
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'c'.repeat(64)
+  const audio = Buffer.from('webm-audio')
+  const told: string[] = []
+  let port = 0
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname.startsWith('/api/whiteboard/voice')) {
+      res.writeHead(200, {
+        'content-type': 'audio/webm',
+        'content-length': String(audio.length),
+        'x-voice-sha256': new Bun.CryptoHasher('sha256').update(audio).digest('hex'),
+      })
+      res.end(audio)
+      return
+    }
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', () => {
+      told.push(body)
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({}))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    const data = path.join(root, 'data')
+    fs.mkdirSync(data, { mode: 0o700 })
+    fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+    const session = '0123456789abcdef'
+    const binding = { session, owner: 'agent', token: 'a'.repeat(64) }
+    const ear = ear_open(binding, port, async () => key, new AbortController().signal)
+    const line = await ear(`${JSON.stringify({
+      id: '01890f3c-8b1a-7def-8000-000000000001', state: 'queued',
+      voice: { type: 'audio/webm' },
+    })}\n`)
+    expect(told.join('\n')).not.toContain(key)
+    expect(JSON.parse(line).transcript).toBeUndefined()
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
