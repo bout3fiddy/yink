@@ -285,14 +285,36 @@ function lock_live(file: string, lock: UpdateLock, now_ms: number): boolean {
   return elapsed_ms === null || elapsed_ms < updating_ms_max
 }
 
+function update_lock_directory(home: string, directory: string): string {
+  return fs.existsSync(path.join(home, '.git')) ? directory : home
+}
+
+function update_lock_files(directory: string): string[] {
+  const home = update_lock_directory(install_home(repo_root), directory)
+  const shared = lock_path(home)
+  const local = lock_path(directory)
+  return shared === local ? [shared] : [shared, local]
+}
+
 export function update_lock_active(
   directory = data_directory(),
   now_ms = Date.now(),
 ): UpdateLock | null {
-  const file = lock_path(directory)
-  const read = lock_read(file)
-  if (!read.known || read.lock === null) return null
-  return lock_live(file, read.lock, now_ms) ? read.lock : null
+  for (const file of update_lock_files(directory)) {
+    const read = lock_read(file)
+    if (read.known && read.lock !== null && lock_live(file, read.lock, now_ms)) {
+      return read.lock
+    }
+  }
+  return null
+}
+
+function update_lock_read(directory: string): LockRead {
+  for (const file of update_lock_files(directory)) {
+    const read = lock_read(file)
+    if (!read.known || read.lock !== null) return read
+  }
+  return { known: true, lock: null }
 }
 
 export function update_record_or_lock(
@@ -908,7 +930,8 @@ export async function update_main(rest: readonly string[]): Promise<number> {
     return 1
   }
 
-  const claim = update_lock_claim(directory, latest, handoff_at_ms)
+  const lock_directory = update_lock_directory(home, directory)
+  const claim = update_lock_claim(lock_directory, latest, handoff_at_ms)
   if (!claim.claimed) {
     say(busy_words(claim.to))
     return 1
@@ -917,7 +940,7 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   try {
     return await update_apply(quiet, home, directory, latest, named, kept, say)
   } finally {
-    update_lock_release(directory, claim.token)
+    update_lock_release(lock_directory, claim.token)
   }
 }
 
@@ -1061,7 +1084,7 @@ function update_handoff_fail(directory: string, words: string, handoff_at_ms?: n
   const record = update_record_read(directory)
   if (record?.state !== 'updating' || record.from !== version_here) return
   if (handoff_at_ms !== undefined && record.at_ms !== handoff_at_ms) {
-    const stale = lock_read(lock_path(directory))
+    const stale = update_lock_read(directory)
     if (!stale.known || stale.lock === null) return
     if (stale.lock.handoff_at_ms !== handoff_at_ms || stale.lock.at_ms < record.at_ms) return
   }

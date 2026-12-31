@@ -1880,3 +1880,63 @@ test('an update record stays usable when its folder sync fails after rename', ()
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('two boards sharing one installation run at most one updater', async () => {
+  const repo = path.resolve(import.meta.dir, '../..')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-one-updater-'))
+  try {
+    const home = path.join(root, 'home')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    const data_a = path.join(home, 'data')
+    const data_b = path.join(root, 'other-data')
+    const latest = path.join(root, 'latest')
+    const installer = path.join(root, 'install.sh')
+    const log = path.join(root, 'runs')
+    const go = path.join(root, 'go')
+    fs.mkdirSync(data_a, { recursive: true })
+    fs.mkdirSync(data_b, { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    fs.writeFileSync(latest, '9.9.9\n')
+    fs.writeFileSync(installer, [
+      '#!/bin/sh',
+      `printf 'start\\n' >> ${JSON.stringify(log)}`,
+      `starts=$(grep -c '^start$' ${JSON.stringify(log)} || true)`,
+      `[ "$starts" -lt 2 ] || touch ${JSON.stringify(go)}`,
+      'i=0',
+      `while [ ! -f ${JSON.stringify(go)} ] && [ "$i" -lt 100 ]; do`,
+      '  sleep 0.02',
+      '  i=$((i + 1))',
+      'done',
+      `printf 'end\\n' >> ${JSON.stringify(log)}`,
+    ].join('\n'), { mode: 0o700 })
+    const launch = (data: string) => Bun.spawn(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '9.9.9'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: data,
+          TLDRAW_SYNC_RELEASES_URL: pathToFileURL(latest).href,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(installer).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    )
+    const [first, second] = [launch(data_a), launch(data_b)]
+    await Promise.all([first.exited, second.exited])
+    const events = fs.readFileSync(log, 'utf8').trim().split('\n')
+    let active = 0
+    let most = 0
+    for (const event of events) {
+      active += event === 'start' ? 1 : -1
+      most = Math.max(most, active)
+    }
+    expect(most).toBe(1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)
