@@ -921,7 +921,8 @@ async function gifs_placed(
 
     if (feature_closed(gifs_path, settings_home())) return null
 
-    const sheet = typeof held === 'string' ? await gif_sheets.held(held)
+    const sheet = typeof held === 'string'
+      ? document_hash_pattern.test(held) ? await gif_sheets.held(held) : null
       : gif_giphy_valid(giphy ?? null)
         ? await giphy_sheet(request, giphy as GifGiphy, registry.clock()) : null
     if (sheet === null) return null

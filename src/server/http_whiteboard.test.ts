@@ -150,3 +150,24 @@ test('a board agent credential is refused by any board but its own', async () =>
     booth.stop()
   }
 })
+
+test('a crop naming an empty held GIF is refused as gif_gone', async () => {
+  const { registry, session } = linked_session()
+  try {
+    for (const held of ['', 'not-a-hash']) {
+      const payload = JSON.stringify({ crop: { held }, include_sketch: false })
+      const request = new Request(`http://mac.local/api/whiteboard/event/crop?session=${session}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(payload)),
+        },
+        body: payload,
+      })
+      const response = await whiteboard_route(request, registry, session, key, false)
+      expect([response.status, (await response.json()).code]).toEqual([409, 'gif_gone'])
+    }
+  } finally {
+    registry.close()
+  }
+})
