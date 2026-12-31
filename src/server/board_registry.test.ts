@@ -1047,3 +1047,48 @@ test('restored rosters fold invisible label twins and reserved Agent names', () 
     reopened.destroy()
   }
 })
+
+test('a first start that fails a directory sync can open again', async () => {
+  const { spyOn } = await import('bun:test')
+  const { disk_open, session_storage } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'registry-first-sync-')))
+  const time = new VirtualTime()
+  const storage = session_storage(root)
+  let next_id = 0
+  const env = {
+    time,
+    disk: disk_open(root),
+    ...storage,
+    id_create: () => (++next_id).toString(16).padStart(16, 'a'),
+  }
+  let opened: BoardRegistry | null = null
+  try {
+    const sync = fs.fsyncSync.bind(fs)
+    const failing = spyOn(fs, 'fsyncSync').mockImplementation((fd: number, ...rest: unknown[]) => {
+      if (fs.fstatSync(fd).isDirectory()) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      return (sync as (fd: number, ...args: unknown[]) => number)(fd, ...rest)
+    })
+    try {
+      opened = BoardRegistry.open(env)
+    } catch {
+      opened = null
+    } finally {
+      failing.mockRestore()
+    }
+    if (opened === null) {
+      try {
+        opened = BoardRegistry.open(env)
+      } catch {
+        opened = null
+      }
+    }
+    expect(opened).not.toBeNull()
+    if (opened !== null) {
+      expect(opened.find('default')).not.toBeNull()
+      expect(opened.board('default').kind).toBe('board')
+    }
+  } finally {
+    opened?.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

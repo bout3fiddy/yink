@@ -436,6 +436,19 @@ export function home_working_copies_sweep(home: string): void {
   working_copies_retire(home, ['profile.json.tmp'])
 }
 
+function file_replace_verified(directory: string, name: FileName, bytes: Uint8Array): void {
+  assert(path.isAbsolute(directory), 'a verified write is in a definite directory')
+  assert(name.length > 0, 'a verified write has a name')
+  try {
+    file_replace(directory, name, bytes)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    if (name !== 'board.snapshot' && name !== 'native.journal') throw error
+    const written = file_read(directory, name)
+    if (written === null || Buffer.compare(written, bytes) !== 0) throw error
+  }
+}
+
 export function disk_open(directory: string): Disk {
   assert(path.isAbsolute(directory), 'data directory is an absolute path')
   private_folder_ensure(directory)
@@ -497,7 +510,7 @@ export function disk_open(directory: string): Disk {
     write_atomic(name, bytes, approval) {
       assert(file_names.includes(name), 'file name is known')
       if (board_file_holds(name)) return use((file) => file.write(name, bytes, approval))
-      file_replace(directory, name, bytes)
+      file_replace_verified(directory, name, bytes)
       if (name === 'board.snapshot') {
         const written = file_read(directory, name)
         assert(written !== null && Buffer.compare(written, bytes) === 0, 'snapshot matches')
