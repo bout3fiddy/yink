@@ -88,6 +88,10 @@ test('messages steering one busy agent stand as one row in the tray, with one St
     await expect(tray.getByRole('button', { name: 'Hide 3 steps' })).toBeVisible()
 
     await stop.click()
+    await expect(answers(phone, 'Stopped.')).toHaveCount(1)
+    await expect(line).toHaveText(/^Pip, 2 messages/, { timeout: joined_ms })
+    await shot('kept-questions')
+    await stop.click()
     await expect(tray).toHaveCount(0)
     await expect(answers(phone, 'Stopped.')).toHaveCount(3)
     await chat_send(phone, 'still there?')
