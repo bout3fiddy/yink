@@ -94,3 +94,29 @@ test('whiteboard-take leaves no empty take file after a power cut', async () => 
   expect(await take_after_power_cut(false)).toBe(content)
   expect(await take_after_power_cut(true)).toBe(content)
 })
+
+test('a take save to a long but legal new file name succeeds', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { server, port } = await board_start()
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'take-long-')))
+  const data = path.join(base, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    const out = path.join(base, `${'a'.repeat(249)}.json`)
+    const saved = await download_take(
+      { session, owner: 'm-1', token: 'a'.repeat(64) },
+      { take, out } as unknown as Options,
+    )
+    expect(saved).toMatchObject({ kind: 'success', code: 'take_saved' })
+    expect(fs.readFileSync(out, 'utf8')).toBe(content)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

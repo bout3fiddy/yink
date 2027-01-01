@@ -283,3 +283,39 @@ test('pruning sweeps dead clock and marker working copies and keeps live ones', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a scene save to a long but legal new file name succeeds', async () => {
+  const http = await import('node:http')
+  const { native_scene } = await import('./native_commands')
+  const { native_route_scene } = await import('../shared/native_scene')
+  const { whiteboard_path } = await import('../shared/whiteboard')
+  const session = '0123456789abcdef'
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === `${whiteboard_path}${native_route_scene}`) {
+      res.end(JSON.stringify({
+        session, base_sequence: 1, records: [], hashes: {}, view_controls: null,
+      }))
+      return
+    }
+    res.statusCode = 404
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'scene-long-'))
+  directories.push(base)
+  try {
+    const out = path.join(base, `${'a'.repeat(249)}.json`)
+    const saved = await native_scene(port, { session, owner: 'm-1', token: 'a'.repeat(64) }, {
+      port: null, no_open: true, out, file: null, session: null, name: null, terminal: false,
+    })
+    expect(saved).toMatchObject({ kind: 'success', code: 'scene_read' })
+    expect(JSON.parse(fs.readFileSync(out, 'utf8'))).toMatchObject({ session, base_sequence: 1 })
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})

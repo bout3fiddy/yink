@@ -28,7 +28,17 @@ import {
   unconfirmed,
   type Options,
 } from './commands'
-import { file_text_read, folder_make, folder_use, temps_swept, text_write } from './context_files'
+import {
+  file_forced,
+  file_text_read,
+  folder_forced,
+  folder_make,
+  folder_use,
+  temp_partial,
+  temporary_remove,
+  temps_swept,
+  text_write,
+} from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stdin_read_bounded } from './proposal_reader'
 import {
@@ -578,7 +588,19 @@ function newest_ms(directory: string): number {
 }
 
 function json_write_atomic(file: string, value: object): void {
-  text_write(file, `${JSON.stringify(value, null, 2)}\n`)
+  const text = `${JSON.stringify(value, null, 2)}\n`
+  const temporary = temp_partial(file, '.tmp')
+  temporary_remove(temporary)
+  try {
+    fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+    file_forced(temporary)
+    fs.renameSync(temporary, file)
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
+  } finally {
+    temporary_remove(temporary)
+  }
   assert(fs.statSync(file).size > 0, 'the scene file was written')
 }
 

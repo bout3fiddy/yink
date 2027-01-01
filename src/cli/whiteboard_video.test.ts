@@ -192,3 +192,25 @@ test('a video saved into a folder it cannot list is reported saved', async () =>
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)
+
+test('a video save to a long but legal new file name succeeds', async () => {
+  const board = await fake_board()
+  board.set_full(true)
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-long-')))
+  try {
+    fs.writeFileSync(path.join(dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: board.port }))
+    const binding = path.join(dir, 'binding')
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'owner', token: 'a'.repeat(64) }),
+      { mode: 0o600 })
+    const out = path.join(dir, `${'a'.repeat(249)}.mp4`)
+    const run = download(dir, binding, out)
+    const stdout = await new Response(run.stdout).text()
+    await run.exited
+    expect(JSON.parse(stdout)).toMatchObject({ code: 'video_saved', bytes: video.length, sha256 })
+    expect(fs.readFileSync(out).equals(video)).toBe(true)
+  } finally {
+    board.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)

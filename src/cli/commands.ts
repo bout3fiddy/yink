@@ -24,7 +24,7 @@ import {
   static_directory,
 } from './board_process'
 import { exit_codes, failure, success, type Outcome } from './output'
-import { file_forced, folder_forced, folder_make, temps_swept } from './context_files'
+import { file_forced, folder_forced, folder_make, temp_partial, temps_swept } from './context_files'
 
 import type { BoardFlags } from './whiteboard_commands'
 import { sleep } from '../runtime/runtime'
@@ -431,7 +431,7 @@ export async function stage_open(
 function image_write(file: string, bytes: Uint8Array): void {
   assert(bytes.byteLength > 0, 'an image is never empty')
   temps_swept(path.dirname(file), (base) => base === path.basename(file))
-  const partial = `${file}.${process.pid}.partial`
+  const partial = temp_partial(file)
   fs.rmSync(partial, { force: true })
   fs.writeFileSync(partial, bytes, { mode: 0o600, flag: 'wx' })
   file_forced(partial)

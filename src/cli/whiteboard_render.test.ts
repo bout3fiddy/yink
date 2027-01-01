@@ -526,3 +526,27 @@ test('a render saved into a folder it cannot list is reported saved', async () =
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('a render save to a long but legal new file name succeeds', async () => {
+  const session = '0123456789abcdef'
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'render-long-'))
+  const data = path.join(base, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    const out = path.join(base, `${'a'.repeat(249)}.png`)
+    const options = { no_open: true, out, session, shapes: 'shape:a' } as Options
+    const saved = await render_command(binding, options, base)
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    expect(fs.readFileSync(out).equals(Buffer.from(tiny_png, 'base64'))).toBe(true)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

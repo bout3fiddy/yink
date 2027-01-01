@@ -240,3 +240,24 @@ test('a fetched drawing is kept when the folder sync fails', async () => {
     await board.close()
   }
 })
+
+test('a drawing save to a long but legal new file name succeeds', async () => {
+  const base = temp_dir('fetch-long-')
+  const data = path.join(base, 'data')
+  const session = '0123456789abcdef'
+  const board = await mock_board(session)
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(
+      path.join(data, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: board.port }),
+    )
+    process.env.BOARD_DATA_DIR = data
+    const out = path.join(base, `${'a'.repeat(249)}.png`)
+    const saved = await fetch_drawing({ session, out, no_open: true } as Options)
+    expect(saved).toMatchObject({ kind: 'success', code: 'image_saved' })
+    expect(fs.readFileSync(out, 'utf8')).toBe('picture')
+  } finally {
+    await board.close()
+  }
+})

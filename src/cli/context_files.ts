@@ -42,6 +42,14 @@ export function file_forced(file: string): void {
   }
 }
 
+const temp_name_bytes_max = 255
+
+export function temp_partial(file: string, suffix: '.tmp' | '.partial' = '.partial'): string {
+  const beside = `${file}.${process.pid}${suffix}`
+  if (Buffer.byteLength(path.basename(beside)) <= temp_name_bytes_max) return beside
+  return path.join(path.dirname(file), `.yink-${process.pid}${suffix}`)
+}
+
 export function file_new_write(file: string, bytes: Uint8Array): boolean {
   const temporary = path.join(path.dirname(file), `.yink-${process.pid}.partial`)
   try {
