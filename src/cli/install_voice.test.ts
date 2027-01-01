@@ -324,3 +324,12 @@ test('legacy ear home heats the voice file so the running ear reloads', async ()
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a terminal that cannot hide a key falls back before the key is read', async () => {
+  const terminal = typed(['2', key])
+  terminal.hidden = () => false
+  const outcome = await voice_ask(terminal, takes).catch(() => null)
+  expect(outcome).toEqual({ hear: 'here' })
+  expect(terminal.shown).toContain('cannot hide a key')
+  expect(terminal.shown).not.toContain(key)
+})

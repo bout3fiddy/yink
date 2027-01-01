@@ -7,7 +7,7 @@ export const answer_bytes_max = 1024
 export type Terminal = {
   write(text: string): void
   line(): string | null
-  hidden(on: boolean): void
+  hidden(on: boolean): boolean | void
 }
 
 export function terminal_open(): (Terminal & { close(): void }) | null {
@@ -53,7 +53,13 @@ export function terminal_open(): (Terminal & { close(): void }) | null {
       }
     },
     hidden: (on) => {
-      spawnSync('stty', [on ? '-echo' : 'echo'], { stdio: [fd, 'ignore', 'ignore'] })
+      for (const program of ['stty', '/bin/stty', '/usr/bin/stty']) {
+        const changed = spawnSync(program, [on ? '-echo' : 'echo'], {
+          stdio: [fd, 'ignore', 'ignore'],
+        })
+        if (changed.error === undefined && changed.status === 0) return true
+      }
+      return false
     },
     close: () => fs.closeSync(fd),
   }
