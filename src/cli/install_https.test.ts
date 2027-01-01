@@ -134,3 +134,59 @@ test('a stopped first install keeps its identity before the data folder exists',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('two overlapping installs keep the identity the first one claimed', async () => {
+  const second = { name: 'abcdefghijkm.yink.app', secret: 'b'.repeat(64) }
+  const pending: Array<(identity: typeof claimed) => void> = []
+  const names: Names = {
+    claim: () => new Promise((resolve) => { pending.push(resolve) }),
+    handshake: async () => handshake_url,
+  }
+  const options = (directory: string): HttpsSetup => ({
+    directory, names, port: null, handshake: async () => null, wait: async () => {}, say: () => {},
+  })
+  const run = setup()
+  try {
+    const one = https_setup(options(run.directory))
+    const two = https_setup(options(run.directory))
+    pending[0]!(claimed)
+    await one
+    pending[1]!(second)
+    await two
+    expect(identity_read(run.directory)).toEqual(claimed)
+  } finally {
+    fs.rmSync(run.directory, { recursive: true, force: true })
+  }
+})
+
+test('a linked data folder is refused without touching its target', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-install-linked-'))
+  const outside = path.join(root, 'outside')
+  const data = path.join(root, 'data')
+  try {
+    fs.mkdirSync(outside, { mode: 0o700 })
+    fs.chmodSync(outside, 0o775)
+    fs.symlinkSync(outside, data, 'dir')
+    let claims = 0
+    const outcome = await https_setup({
+      directory: data,
+      names: {
+        claim: async () => {
+          claims += 1
+          return claimed
+        },
+        handshake: async () => handshake_url,
+      },
+      port: null,
+      handshake: async () => null,
+      wait: async () => {},
+      say: () => {},
+    })
+    expect(outcome).toBe('no_name')
+    expect(claims).toBe(0)
+    expect(fs.statSync(outside).mode & 0o777).toBe(0o775)
+    expect(fs.existsSync(path.join(outside, 'https.name'))).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
