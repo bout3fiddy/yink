@@ -405,3 +405,72 @@ test('a held take read of a removed device says access_ended', async () => {
     registry.destroy()
   }
 })
+
+test('a guest take the board let go answers its view as gone', async () => {
+  const { grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const { take_page_route } = await import('./http_takes')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const lookup = registry.board('default')
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    const guest = grant_open({ kind: 'guest', id: 'b'.repeat(32), time })
+    const other = grant_open({ kind: 'guest', id: 'c'.repeat(32), time })
+    const id = (n: number) => `0190f3a2-7c1e-7b0a-9d3e-${String(n).padStart(12, '0')}`
+    const send = async (
+      action: string, body: object | null, who: typeof guest | null, take?: string,
+    ) => {
+      const query = take === undefined ? '' : `&take=${take}`
+      const url = new URL(`http://mac.local/api/whiteboard/${action}?session=default${query}`)
+      const content = body === null ? undefined : JSON.stringify(body)
+      const request = body === null
+        ? new Request(url)
+        : new Request(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': String(content!.length),
+          },
+          body: content,
+        })
+      if (who !== null) body_admit(request, who)
+      return take_page_route(action, board, url, request)
+    }
+    const piece = (take: string) => ({
+      take,
+      page: 'page:page',
+      phrase: 1,
+      piece: 0,
+      start_ms: 0,
+      end_ms: 1000,
+      ids: [],
+      closed: true,
+      audio: '',
+    })
+    for (let n = 1; n <= 9; n += 1) {
+      expect((await send('take/piece', piece(id(n)), guest)).status).toBe(200)
+    }
+    expect(board.takes.view(id(1), guest.id)).toBeNull()
+    const evicted = await send('take/view', null, guest, id(1))
+    expect(evicted.status).toBe(404)
+    expect((await evicted.json()) as { code?: string }).toMatchObject({ code: 'take_gone' })
+    const hidden = await send('take/view', null, other, id(2))
+    expect(hidden.status).toBe(200)
+    expect(await hidden.text()).toBe('{}')
+    expect((await send('take/stop', { take: id(9), discard: true }, guest)).status).toBe(200)
+    expect((await send('take/stop', { take: id(9), discard: true }, guest)).status).toBe(200)
+    const discarded = await send('take/view', null, guest, id(9))
+    expect(discarded.status).toBe(404)
+    for (let n = 10; n <= 310; n += 1) {
+      expect(board.takes.piece(piece(id(n)), guest.id)).toBe('kept')
+      expect((await send('take/stop', { take: id(n), discard: true }, guest)).status).toBe(200)
+    }
+    const turned = await send('take/view', null, guest, id(9))
+    expect(turned.status).toBe(404)
+    expect((await send('take/view', null, guest, id(999))).status).toBe(200)
+  } finally {
+    registry.destroy()
+  }
+})

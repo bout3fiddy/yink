@@ -29,6 +29,7 @@ const file = 'takes.state'
 export const takes_file_bytes_max = 8 * 1024 * 1024
 
 const takes_dropped_max = 256
+const takes_guest_dropped_max = 4096
 
 type Kept = Omit<Phrase, 'interim'> & {
   readonly type?: VoiceType
@@ -228,12 +229,15 @@ function take_saved(value: unknown): unknown {
   return { ...take, phrases }
 }
 
+type DroppedGuest = { readonly id: string; readonly guest_id: string }
+
 function takes_read(bytes: Uint8Array | null): {
   takes: TakeKept[]
   dropped: string[]
   retired: Retired[]
+  dropped_guests: DroppedGuest[]
 } {
-  if (bytes === null) return { takes: [], dropped: [], retired: [] }
+  if (bytes === null) return { takes: [], dropped: [], retired: [], dropped_guests: [] }
 
   if (bytes.length > takes_file_bytes_max) throw new StorageError('Oversized takes file.')
 
@@ -274,6 +278,16 @@ function takes_read(bytes: Uint8Array | null): {
   if (!known) throw new StorageError('Takes file lists takes let go that are not one.')
 
   const names = dropped as string[]
+  const kept_words = retired_read(saved)
+  const guests = dropped_guests_read(saved)
+  assert(new Set(takes.map((take: TakeKept) => take.id)).size === takes.length, 'each take once')
+  assert(new Set(names).size === names.length, 'each take let go once')
+  return {
+    takes: takes as TakeKept[], dropped: names, retired: kept_words, dropped_guests: guests,
+  }
+}
+
+function retired_read(saved: unknown): Retired[] {
   const held: unknown = (saved as { retired?: unknown } | null)?.retired ?? []
   const settled =
     Array.isArray(held) &&
@@ -290,11 +304,27 @@ function takes_read(bytes: Uint8Array | null): {
     })
   if (!settled) throw new StorageError('Takes file lists words kept that are not words.')
   const kept_words = held as Retired[]
-  assert(new Set(takes.map((take: TakeKept) => take.id)).size === takes.length, 'each take once')
-  assert(new Set(names).size === names.length, 'each take let go once')
   assert(new Set(kept_words.map((one: Retired) => one.id)).size === kept_words.length,
     'each take kept for its words once')
-  return { takes: takes as TakeKept[], dropped: names, retired: kept_words }
+  return kept_words
+}
+
+function dropped_guests_read(saved: unknown): DroppedGuest[] {
+  const senders: unknown = (saved as { dropped_guests?: unknown } | null)?.dropped_guests ?? []
+  const owned =
+    Array.isArray(senders) &&
+    senders.length <= takes_guest_dropped_max &&
+    senders.every((one: unknown) => {
+      if (one === null || typeof one !== 'object' || Array.isArray(one)) return false
+      const { id, guest_id } = one as { id?: unknown; guest_id?: unknown }
+      return typeof id === 'string' && take_id_pattern.test(id) &&
+        typeof guest_id === 'string' && guest_id.length > 0
+    })
+  if (!owned) throw new StorageError('Takes file lists a guest take that is not one.')
+  const guests = senders as DroppedGuest[]
+  assert(new Set(guests.map((one) => one.id)).size === guests.length,
+    'a guest take let go is listed once')
+  return guests
 }
 
 function said_of(take: TakeKept): string {
@@ -328,6 +358,7 @@ export class BoardTakes {
   private readonly pieced_ms = new Map<string, number>()
   private dropped = new Set<string>()
   private retired = new Map<string, string>()
+  private dropped_guests = new Map<string, string>()
   private rev: number
 
   constructor(
@@ -345,6 +376,8 @@ export class BoardTakes {
       this.takes = saved.takes
       this.dropped = new Set(saved.dropped)
       this.retired = new Map(saved.retired.map((held) => [held.id, held.words]))
+      this.dropped_guests = new Map(saved.dropped_guests.map((one) => [one.id, one.guest_id]))
+      assert(this.dropped_guests.size <= takes_guest_dropped_max, 'guest senders are bounded')
       const waiting = waiting_keys(saved.takes)
 
       for (const name of this.delivered.keys()) {
@@ -376,10 +409,14 @@ export class BoardTakes {
       ? undefined
       : this.load().find((take) => take.id === retire)
     const dropped = retire === undefined ? this.dropped : this.dropped_next(retire)
+    const guests = this.dropped_guests_next(retire, leaving)
     const retired = this.retired_next(leaving)
     const saved = {
       takes: next,
       ...(dropped.size > 0 && { dropped: [...dropped] }),
+      ...(guests.size > 0 && {
+        dropped_guests: [...guests].map(([id, guest_id]) => ({ id, guest_id })),
+      }),
       ...(retired.size > 0 && {
         retired: [...retired].map(([id, words]) => ({ id, words })),
       }),
@@ -394,6 +431,7 @@ export class BoardTakes {
     }
     this.takes = next
     this.dropped = dropped
+    this.dropped_guests = guests
     this.retired = retired
     if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.elapsed_ms)
     const waiting = waiting_keys(next)
@@ -435,6 +473,31 @@ export class BoardTakes {
 
     assert(next.size <= needed.size, 'words are kept only while a message waits on them')
     return next
+  }
+
+  private dropped_guests_next(
+    retire: string | undefined, leaving: TakeKept | undefined,
+  ): Map<string, string> {
+    assert(retire === undefined || take_id_pattern.test(retire), 'a sender names its take')
+    const next = new Map(this.dropped_guests)
+    if (retire !== undefined && leaving !== undefined && leaving.guest_id != null) {
+      next.set(retire, leaving.guest_id)
+    }
+    if (next.size > takes_guest_dropped_max) {
+      const oldest = next.keys().next()
+      assert(!oldest.done, 'the oldest sender is named')
+      next.delete(oldest.value)
+    }
+    assert(next.size <= takes_guest_dropped_max, 'guest senders hold their bound')
+    return next
+  }
+
+  gone_for_guest(id: string, guest_id: string): boolean {
+    assert(typeof id === 'string' && guest_id.length > 0, 'a gone take names its guest')
+    const held = this.load().some((take) => take.id === id)
+    const sender = this.dropped_guests.get(id)
+    assert(sender === undefined || take_id_pattern.test(id), 'a sender names its take')
+    return !held && sender === guest_id
   }
 
   private dropped_next(id: string): Set<string> {

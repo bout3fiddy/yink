@@ -77,7 +77,8 @@ async function view_route(
 
   assert(view === null || view.id === id, 'the take read is the take asked for')
   if (view !== null) return json_no_store(view)
-  return guest_id === null ? refused('gone') : json_no_store({})
+  if (guest_id === null || board.takes.gone_for_guest(id, guest_id)) return refused('gone')
+  return json_no_store({})
 }
 
 async function now_route(
