@@ -14,7 +14,7 @@ import {
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
 import { invalid_response, unconfirmed, type Options } from './commands'
-import { failure, success, type Outcome } from './output'
+import { exit_codes, failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 
@@ -35,7 +35,7 @@ async function daemon_find(): Promise<
     return failure('not_running', 'No board is running on this computer.', {
       action: 'run',
       command: 'yink start',
-    })
+    }, exit_codes.not_running)
   }
   return { port: found.status.port, generation: found.status.generation }
 }
@@ -87,7 +87,7 @@ export async function todo_list(options: Options): Promise<Outcome> {
     return failure('not_running', 'Could not reach the running board.', {
       action: 'run',
       command: 'yink start',
-    })
+    }, exit_codes.not_running)
   }
   if (answer.status !== 200) {
     const body = answer.body as { error?: string; message?: string }

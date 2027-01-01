@@ -28,7 +28,7 @@ import { api_request, board_find } from './board_client'
 import { workflow_commands, type WorkflowCommand } from './command_names'
 import { data_directory } from './board_process'
 import { invalid_response, unconfirmed, type Options } from './commands'
-import { failure, success, type Outcome } from './output'
+import { exit_codes, failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 
@@ -47,7 +47,7 @@ const not_running = () =>
   failure('not_running', 'Could not reach the running board.', {
     action: 'run',
     command: 'yink start',
-  })
+  }, exit_codes.not_running)
 
 async function unreachable(): Promise<Outcome> {
   const found = await board_find(data_directory())

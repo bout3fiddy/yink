@@ -175,3 +175,39 @@ test('a failed board creation with a bad project points to a project step', asyn
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('todo and workflow commands use the not-running exit code', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'not-running-todo-')))
+  fs.mkdirSync(path.join(root, 'data'), { mode: 0o700 })
+  try {
+    for (const command of ['todo-list', 'workflow-list']) {
+      const child = Bun.spawn(
+        [process.execPath, path.join(import.meta.dir, 'main.ts'), command, '--json'],
+        {
+          cwd: path.resolve(import.meta.dir, '..', '..'),
+          env: {
+            ...process.env,
+            HOME: root,
+            XDG_CONFIG_HOME: path.join(root, 'config'),
+            BOARD_DATA_DIR: path.join(root, 'data'),
+          },
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
+      const stdout = await new Response(child.stdout).text()
+      const exit_code = await child.exited
+      const printed = JSON.parse(stdout) as Record<string, unknown>
+      expect(printed).toMatchObject({
+        status: 'failure',
+        code: 'not_running',
+        next_action: { action: 'run', command: 'yink start' },
+      })
+      expect(printed.exit_code).toBe(2)
+      expect(exit_code).toBe(2)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
