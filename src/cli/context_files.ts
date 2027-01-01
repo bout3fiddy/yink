@@ -575,9 +575,11 @@ $page_js"
       esac
       bare_lower=$(printf '%s' "$bare" | tr 'A-Z' 'a-z')
       case $bare_lower in
-        *.js | *.mjs | *.css | *.html | *.json | *.webmanifest | *.svg | *.png) ;;
-        *.jpg | *.jpeg | *.webp | *.ico | *.woff | *.woff2 | *.ttf | *.mp3 | *.wav) ;;
-        *.mp4 | *.pdf | *.wasm) ;;
+        *.js | *.mjs | *.css | *.html | *.json | *.webmanifest | *.svg) ;;
+        *.png | *.apng | *.gif | *.avif | *.bmp | *.jpg | *.jpeg | *.webp | *.ico) ;;
+        *.woff | *.woff2 | *.ttf | *.otf | *.mp3 | *.wav | *.ogg | *.oga) ;;
+        *.flac | *.opus | *.m4a | *.mp4 | *.m4v | *.mov | *.webm | *.ogv) ;;
+        *.pdf | *.wasm) ;;
         *) continue ;;
       esac
       case $bare in

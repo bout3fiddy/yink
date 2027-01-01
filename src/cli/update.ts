@@ -561,8 +561,10 @@ function command_whole(folder: string, command: string): boolean {
 const page_file_bytes_max = 8 * 1024 * 1024
 const page_files_max = 128
 const page_source_name = /\.(?:js|mjs|css|html|json|webmanifest)$/i
-const page_extension =
-  /\.(?:js|mjs|css|html|json|webmanifest|svg|png|jpe?g|webp|ico|woff2?|ttf|mp3|wav|mp4|pdf|wasm)$/i
+const page_extensions =
+  'js|mjs|css|html|json|webmanifest|svg|png|apng|gif|avif|bmp|jpe?g|webp|ico|woff2?|ttf|' +
+  'otf|mp3|wav|ogg|oga|flac|opus|m4a|mp4|m4v|mov|webm|ogv|pdf|wasm'
+const page_extension = new RegExp(`\\.(?:${page_extensions})$`, 'i')
 const external_ref = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|%)/i
 
 function page_ref_target(dist: string, file: string, ref: string): string | null {

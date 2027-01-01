@@ -2142,3 +2142,69 @@ test('an all-digit hex working copy is aged rather than read as a pid', async ()
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('a kept release missing a referenced image asset is discarded before use', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tldraw-sync-update-'))
+  try {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, 'home')
+    const data = path.join(home, 'data')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    fs.mkdirSync(data, { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    for (const [entry, kind] of [
+      ['1.13.0.half00', 'apng'],
+      ['1.13.0.gone00', 'gif'],
+      ['1.13.0.move00', 'webm'],
+      ['1.13.0.kept00', 'png'],
+    ] as const) {
+      const folder = path.join(home, 'releases', entry)
+      fs.mkdirSync(path.join(folder, 'lib'), { recursive: true })
+      fs.mkdirSync(path.join(folder, 'dist', 'assets'), { recursive: true })
+      fs.writeFileSync(
+        path.join(folder, 'package.json'),
+        JSON.stringify({ name: 'yink', version: '1.13.0' }),
+      )
+      fs.writeFileSync(path.join(folder, 'lib', 'yink.mjs'), 'export {}\n')
+      fs.writeFileSync(path.join(folder, 'dist', 'demo.html'), '<!doctype html>')
+      fs.writeFileSync(
+        path.join(folder, 'dist', 'index.html'),
+        `<!doctype html><img src="/assets/logo.${kind}" alt="logo">\n`,
+      )
+      if (kind === 'png') {
+        fs.writeFileSync(path.join(folder, 'dist', 'assets', `logo.${kind}`), 'x\n')
+      }
+    }
+    const mark = path.join(root, 'seen')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(install, '#!/bin/sh\nls -A "$YINK_HOME/releases" > "$MARK"\nexit 0\n', {
+      mode: 0o700,
+    })
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update', '1.13.0'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: data,
+          MARK: mark,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    const seen = fs.readFileSync(mark, 'utf8')
+    for (const entry of ['1.13.0.half00', '1.13.0.gone00', '1.13.0.move00']) {
+      expect(seen).not.toContain(entry)
+    }
+    expect(seen).toContain('1.13.0.kept00')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)
