@@ -220,3 +220,24 @@ test('an empty YINK_SETTINGS still reads the install settings file', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('empty environment values do not erase saved settings', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-empty-setting-')))
+  try {
+    fs.chmodSync(root, 0o700)
+    const file = path.join(root, settings_file_name)
+    const data = path.join(root, 'data')
+    settings_write(file, { YINK_PORT: '8444', YINK_VOICE_KEY: 'sk-proj-abcdefghijklmnop_1234' })
+    const collected = settings_collect({ YINK_PORT: '', YINK_VOICE_KEY: '' }, data, file)
+    expect(collected.YINK_PORT).toBe('8444')
+    expect(collected.YINK_VOICE_KEY).toBe('sk-proj-abcdefghijklmnop_1234')
+    settings_write(file, collected)
+    expect(settings_read(file)).toMatchObject({
+      YINK_PORT: '8444',
+      YINK_VOICE_KEY: 'sk-proj-abcdefghijklmnop_1234',
+    })
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

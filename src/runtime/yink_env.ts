@@ -122,7 +122,7 @@ export function settings_collect(
   const collected: Record<string, string> = existing_file ? settings_read(existing_file) : {}
   const live: Record<string, string> = {}
   for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined && setting_key_valid(key)) live[key] = value
+    if (value !== undefined && value !== '' && setting_key_valid(key)) live[key] = value
   }
   for (const [key, value] of Object.entries(live)) {
     const alias = alias_of(key)
