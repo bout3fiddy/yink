@@ -128,7 +128,7 @@ export class AgyBridge {
 
   private steered(): Bridged {
     assert(this.queued.length > 0, 'work is paused for a message')
-    const cut = [...this.active].map(tool_ended)
+    const cut = [...this.helpers_ended(), ...[...this.active].map(tool_ended)]
     this.reset_turn()
     this.owed = true
     this.phase = 'running'

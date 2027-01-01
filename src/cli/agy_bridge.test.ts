@@ -466,3 +466,41 @@ test('a tool first reported done is closed in the host', () => {
   }
   expect([...open]).toEqual([])
 })
+
+test('a helper announced after steering ends when the restarted agy runs again', () => {
+  const bridge = new AgyBridge('x')
+  bridge.agy({ event: 'init', conversation_id: 'c' })
+  bridge.host(user('u1', 'work'))
+  bridge.host(user('u2', 'question'))
+  expect(bridge.steer().interrupt).toBe(true)
+
+  const helper = {
+    type_name: 'self',
+    role: 'Shell Command Helper',
+    initial_prompt: 'Run the shell command',
+    conversation_id: 'h-1',
+  }
+  const started = bridge.agy({
+    event: 'step_update',
+    step_update: {
+      step_index: 1,
+      state: 'ACTIVE',
+      step_type: 'subagent',
+      tool_name: 'invoke_subagent',
+      subagent_info: { subagents: [helper] },
+    },
+  })
+  const cut = bridge.agy({ event: 'result', result: { status: 'ERROR', error: 'interrupted' } })
+  const resumed = bridge.resumed()
+  const tasks = [...started.host, ...cut.host, ...resumed.host].filter(
+    (message) => message.type === 'system' && message.subtype === 'background_tasks_changed',
+  )
+  expect(tasks.at(-1)?.tasks).toEqual([])
+
+  bridge.host(user('u3', 'also this'))
+  const next = bridge.agy({
+    event: 'step_update',
+    step_update: { step_index: 9, step_type: 'tool', state: 'DONE', tool_name: 'run_command' },
+  })
+  expect(next.interrupt).toBe(true)
+})
