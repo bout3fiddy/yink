@@ -270,3 +270,24 @@ test('a malformed todo binding asks to check the binding path', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('todo commands refuse the machine key in titles and notes', async () => {
+  await setup()
+  const { todo_suggest } = await import('./todo_commands')
+  const encoded = Buffer.from(machine_key, 'hex').toString('base64url')
+  for (const secret of [machine_key, encoded]) {
+    const title = await todo_add(opts({ title: `Check ${secret}` }))
+    expect(title).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    const note = await todo_add(opts({ title: 'Check', note: `Use ${secret}` }))
+    expect(note).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    const suggest = await todo_suggest(
+      opts({ binding: '/nonexistent/binding', title: 'Check', note: `Use ${secret}` }),
+    )
+    expect(suggest).toMatchObject({ kind: 'failure', code: 'usage_error' })
+  }
+  const digest = '503a2bc21fa9ed8a3882cee637e6ee780040a45259d460022c216cdce998cdbf'
+  const safe = await todo_add(opts({ title: 'Verify', note: `Compare SHA-256 ${digest}` }))
+  expect(safe.kind).toBe('success')
+  const listed = await todo_list(opts({}))
+  expect(listed.kind === 'success' ? (listed.data.items as unknown[]).length : -1).toBe(1)
+})

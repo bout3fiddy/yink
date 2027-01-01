@@ -16,9 +16,39 @@ import { data_directory } from './board_process'
 import { invalid_response, unconfirmed, type Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
-import { binding_headers, machine_headers } from './whiteboard_scope'
+import {
+  binding_headers,
+  leaked_text,
+  machine_headers,
+  private_credential_refusal,
+} from './whiteboard_scope'
 
 const help_of = (command: string) => `yink ${command} --help`
+const credential_hex = /(?:^|[^0-9a-f])[0-9a-f]{64}(?:[^0-9a-f]|$)/iu
+
+function machine_key_readable(): boolean {
+  try {
+    return /^Bearer [0-9a-f]{64}$/u.test(machine_headers().authorization)
+  } catch {
+    return false
+  }
+}
+
+function secret_fields(
+  fields: readonly (string | undefined)[],
+  command: string,
+): Outcome | null {
+  const present = fields.filter((text): text is string => text !== undefined)
+  const joined = present.join('')
+  const unverified = !machine_key_readable() && credential_hex.test(joined)
+  if (present.some(leaked_text) || leaked_text(joined) || unverified) {
+    return failure('usage_error', private_credential_refusal, {
+      action: 'fix_usage',
+      command: help_of(command),
+    })
+  }
+  return null
+}
 
 function board_stuck(state: { readonly pid: number; readonly port: number }): Outcome {
   return failure('not_responding',
@@ -165,6 +195,8 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
   if (typeof title !== 'string') return title
   const unnoted = note_missing(options, command)
   if (unnoted !== null) return unnoted
+  const secret = secret_fields([title, options.note, options.key], command)
+  if (secret !== null) return secret
   const binding = binding_load(options.binding)
   if ('kind' in binding) return binding
   const daemon = await daemon_find()
@@ -233,6 +265,8 @@ export async function todo_add(options: Options): Promise<Outcome> {
   }
   const unnoted = options.binding !== undefined ? note_missing(options, command) : null
   if (unnoted !== null) return unnoted
+  const secret = secret_fields([title, options.note, options.key], command)
+  if (secret !== null) return secret
 
   const daemon = await daemon_find()
   if ('kind' in daemon) return daemon
