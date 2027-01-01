@@ -259,3 +259,50 @@ test('an expired switch working copy is swept even when its pid is live', () => 
   expect(features_switched(home)).toEqual({})
   expect(fs.existsSync(expired)).toBe(false)
 })
+
+test('two switches made at once both stay switched', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'features-race-'))
+  const home_dir = path.join(root, 'home')
+  const module_url = new URL('./features_kept.ts', import.meta.url).href
+  const child_file = path.join(root, 'child.ts')
+  fs.writeFileSync(child_file, [
+    "import fs from 'node:fs'",
+    `import { feature_switch } from ${JSON.stringify(module_url)}`,
+    `const home = ${JSON.stringify(home_dir)}`,
+    'const original = fs.renameSync',
+    'let held = false',
+    'fs.renameSync = ((from, to) => {',
+    "  if (!held && String(to) === home + '/features.json') {",
+    '    held = true',
+    "    process.stdout.write('ready\\n')",
+    '    fs.readFileSync(0)',
+    '  }',
+    '  return original(from, to)',
+    '})',
+    "const on = feature_switch(home, 'workflows', false)",
+    "process.stdout.write('child ' + String(on) + '\\n')",
+  ].join('\n'))
+  const child = Bun.spawn([process.execPath, child_file], {
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  try {
+    const reader = child.stdout.getReader()
+    const decoder = new TextDecoder()
+    let out = ''
+    while (!out.includes('ready\n')) {
+      const part = await reader.read()
+      if (part.done) break
+      out += decoder.decode(part.value, { stream: true })
+    }
+    expect(out).toContain('ready\n')
+    expect(feature_switch(home_dir, 'gifs', false)).toBe(false)
+    child.stdin.end()
+    expect(await child.exited).toBe(0)
+    expect(features_switched(home_dir)).toEqual({ workflows: false, gifs: false })
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL')
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 20_000)
