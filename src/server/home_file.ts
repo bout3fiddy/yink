@@ -122,11 +122,17 @@ const ways_bytes = (ports: readonly OwedPort[]) =>
   Buffer.from(JSON.stringify(ports.map(({ way, since_ms }) =>
     way.renew_at_ms > 0 ? way : { ...way, since_ms })))
 
+const profile_stored = (value: string): string | null =>
+  person_name_clean(value.replace(profile_refused, ''))
+
 function setting_valid(key: unknown, value: unknown): boolean {
   if (typeof key !== 'string' || !key || typeof value !== 'string') return false
   if (Buffer.byteLength(value) > home_setting_bytes_max) return false
   if (key === 'voice_keep') return value === 'off'
-  return key !== 'profile_name' || person_name_clean(value) === value
+  if (key !== 'profile_name') return true
+  const shown = value.replace(profile_refused, '')
+  if (shown === value) return person_name_clean(value) === value
+  return shown.trim() === '' || person_name_clean(shown) !== null
 }
 
 function settings_rows_valid(db: Sqlite): boolean {
@@ -719,7 +725,7 @@ export class HomeFile {
     const row = this.db.prepare('SELECT value FROM settings WHERE key=?').get(key)
     if (!row) return null
     if (!setting_valid(key, row.value)) throw new StorageError('Invalid home setting.')
-    return row.value as string
+    return key === 'profile_name' ? profile_stored(row.value as string) : row.value as string
   }
 
   settings_all(): Record<string, string> {

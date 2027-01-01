@@ -1868,3 +1868,51 @@ test('a whole agents.state envelope with a damaged payload keeps the saved state
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a home file saved with a bidi mark keeps its owner name on update', async () => {
+  const { HomeFile } = await load_home_file()
+  const cases = [
+    ['Maya\u200fLin', 'MayaLin'],
+    ['Maya \u200f', 'Maya'],
+    ['\u200fMaya', 'Maya'],
+    ['Maya \u200f Lin', 'Maya Lin'],
+    ['\u200f', null],
+    ['\u200f ', null],
+  ] as const
+  for (const [index, [saved, expected]] of cases.entries()) {
+    const directory = path.join(root, `bidi-${index}`)
+    const data = path.join(directory, 'data')
+    const home = path.join(directory, 'home')
+    fs.mkdirSync(data, { recursive: true })
+    fs.mkdirSync(home, { recursive: true })
+    const first = HomeFile.open(data, { home })
+    try {
+      first.setting_set('profile_name', 'Maya Lin')
+    } finally {
+      first.close()
+    }
+    const mirror = Buffer.from(`${JSON.stringify({ name: saved })}\n`)
+    fs.writeFileSync(path.join(home, 'profile.json'), mirror)
+    const db = sqlite_open(path.join(data, 'home.sqlite'))
+    try {
+      db.prepare("UPDATE settings SET value=? WHERE key='profile_name'").run(saved)
+      db.prepare("UPDATE stamps SET stamp=? WHERE name='profile.json'")
+        .run(createHash('sha256').update(mirror).digest('hex'))
+    } finally {
+      db.close()
+    }
+    let outcome: string | null
+    try {
+      const reopened = HomeFile.open(data, { home })
+      try {
+        outcome = reopened.setting_get('profile_name')
+      } finally {
+        reopened.close()
+      }
+    } catch (error) {
+      outcome = error instanceof Error ? error.message : String(error)
+    }
+    expect(outcome).toBe(expected)
+    expect(profile_name_read(home)).toBe(expected)
+  }
+})
