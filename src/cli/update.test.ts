@@ -2208,3 +2208,58 @@ test('a kept release missing a referenced image asset is discarded before use', 
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('yink update keeps using a custom YINK_SETTINGS file', () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-custom-settings-')),
+  )
+  try {
+    const repo = path.resolve(import.meta.dir, '../..')
+    const home = path.join(root, 'home')
+    const data = path.join(home, 'data')
+    const runner = path.join(home, 'releases', '2.9.9.run000')
+    const custom = path.join(root, 'custom', 'settings.json')
+    fs.mkdirSync(data, { recursive: true })
+    fs.mkdirSync(path.dirname(custom), { recursive: true })
+    fs.cpSync(path.join(repo, 'src'), path.join(runner, 'src'), { recursive: true })
+    fs.copyFileSync(path.join(repo, 'package.json'), path.join(runner, 'package.json'))
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(runner, 'node_modules'), 'dir')
+    fs.writeFileSync(custom, JSON.stringify({ YINK_PORT: '8444' }), { mode: 0o600 })
+    const latest = path.join(root, 'latest')
+    fs.writeFileSync(latest, '9.9.9\n')
+    const mark = path.join(root, 'mark')
+    const install = path.join(root, 'install.sh')
+    fs.writeFileSync(
+      install,
+      '#!/bin/sh\nprintf \'%s\' "$YINK_SETTINGS" > "$MARK"\nexit 0\n',
+      { mode: 0o700 },
+    )
+    const ran = Bun.spawnSync(
+      [process.execPath, path.join(runner, 'src', 'cli', 'main.ts'), 'update'],
+      {
+        cwd: root,
+        env: {
+          HOME: root,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          BOARD_DATA_DIR: data,
+          YINK_HOME: home,
+          YINK_SETTINGS: custom,
+          MARK: mark,
+          TLDRAW_SYNC_RELEASES_URL: pathToFileURL(latest).href,
+          TLDRAW_SYNC_INSTALL_URL: pathToFileURL(install).href,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout: 20_000,
+      },
+    )
+    expect(ran.exitCode).toBe(0)
+    expect(fs.existsSync(mark)).toBe(true)
+    const recorded = fs.readFileSync(mark, 'utf8')
+    const inside = recorded.startsWith(root + path.sep) ? recorded.slice(root.length + 1) : recorded
+    expect(inside).toBe(path.join('custom', 'settings.json'))
+    expect(fs.existsSync(path.join(home, 'settings.json'))).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)

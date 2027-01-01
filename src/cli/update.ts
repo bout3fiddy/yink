@@ -971,7 +971,7 @@ export async function update_main(rest: readonly string[]): Promise<number> {
 
 function settings_prepare(home: string, directory: string): string {
   const folder = fs.existsSync(path.join(home, '.git')) ? directory : home
-  const file = path.join(folder, settings_file_name)
+  const file = process.env.YINK_SETTINGS || path.join(folder, settings_file_name)
   settings_write(file, settings_collect(process.env, directory, file))
   return file
 }

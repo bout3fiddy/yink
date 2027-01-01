@@ -419,3 +419,35 @@ test('percent-unicode escapes of the machine key and its base64 are refused', ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('repeated-u Java unicode escapes of the machine key base64 are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-java-u-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const base64 = Buffer.from(machine_key).toString('base64')
+    const escaped = (marker: string) =>
+      [...base64]
+        .map((char) => `\\${marker}${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
+        .join('')
+    const single = escaped('u')
+    expect(leaked_text(single)).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(single))).toBe(true)
+    const single_file = path.join(root, 'single.java')
+    fs.writeFileSync(single_file, single, { mode: 0o600 })
+    expect(String(show_source({ file: single_file } as Options, root))).toContain('Not shown')
+    const repeated = escaped('uu')
+    const repeated_file = path.join(root, 'repeated.java')
+    fs.writeFileSync(repeated_file, repeated, { mode: 0o600 })
+    expect(String(show_source({ file: repeated_file } as Options, root))).toContain('Not shown')
+    expect(leaked_text(repeated)).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(repeated))).toBe(true)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
