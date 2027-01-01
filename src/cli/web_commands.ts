@@ -388,6 +388,19 @@ function read_args(
   return args
 }
 
+function limited_markdown(text: string, limit: number): string {
+  if (text.length <= limit) return text
+
+  let end = limit
+  const before = text.charCodeAt(end - 1)
+  const after = text.charCodeAt(end)
+
+  if (end > 0 && end < text.length && before >= 0xd800 && before <= 0xdbff &&
+      after >= 0xdc00 && after <= 0xdfff) end -= 1
+
+  return text.slice(0, end)
+}
+
 export async function web_read(options: WebOptions): Promise<Outcome> {
   const help = 'yink web-read --help'
   const checked = web_url_validate(options.url ?? '')
@@ -448,7 +461,7 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
     }
     const full_chars = run.stdout.length
     const truncated = full_chars > limit.value
-    const markdown = truncated ? run.stdout.slice(0, limit.value) : run.stdout
+    const markdown = limited_markdown(run.stdout, limit.value)
     return success('web_read', markdown, markdown, {
       url: checked.url, markdown, chars: markdown.length, total_chars: full_chars, truncated,
       fallback_no_js, fallback_full, duration_ms: run.duration_ms, sandbox: run.sandbox,

@@ -807,3 +807,29 @@ test('a public host that begins with the localhost label is not refused', () => 
   expect(web_url_validate('http://localhost.com/').ok).toBe(true)
   expect(web_url_validate('https://localhost.company.com/docs').ok).toBe(true)
 })
+
+test('web_read never cuts a printed surrogate pair when limiting the page', async () => {
+  const printed = Buffer.from('a'.repeat(199) + '\u{1F600}' + 'b'.repeat(10), 'utf8')
+  const page = path.join(tmp_root, 'printed-page.txt')
+  fs.writeFileSync(page, printed)
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(fake_bin, `#!/bin/sh\nexec cat '${page}'\n`, { mode: 0o755 })
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const cut = await web_read(base_options({ url: 'https://example.com', limit: '200', full: true }))
+  expect(cut.kind).toBe('success')
+  if (cut.kind === 'success') {
+    const reported = Buffer.from(cut.data.markdown as string, 'utf8')
+    expect(reported.equals(printed.subarray(0, reported.length))).toBe(true)
+  }
+
+  const whole = await web_read(
+    base_options({ url: 'https://example.com', limit: '201', full: true }),
+  )
+  expect(whole.kind).toBe('success')
+  if (whole.kind === 'success') {
+    const reported = Buffer.from(whole.data.markdown as string, 'utf8')
+    expect(reported.equals(printed.subarray(0, reported.length))).toBe(true)
+  }
+})
