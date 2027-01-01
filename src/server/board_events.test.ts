@@ -914,3 +914,31 @@ test('pictures named in progress steps and agent text stay kept', async () => {
   const asked = chat_pictures([{ text: `Look.\n\n${visual}` }], [])
   expect(asked.has(hash)).toBe(true)
 })
+
+test('a Stop leaves a re-handed request in its own turn running', () => {
+  const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`
+  const events = BoardEvents.open(new SimulatedDisk())
+  events.staffed([{ ...initial_member, label: 'First' }], () => true)
+  for (const n of [1, 2, 3]) {
+    const request = `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`
+    expect(events.queue('sketch_notify', 'a'.repeat(16), n * 10, id(n), {
+      request_id: request, text: '@First Hi', include_sketch: false,
+    })).toMatchObject({ state: 'queued' })
+  }
+  for (const n of [1, 2, 3]) {
+    events.poll(initial_member)
+    expect(events.ack(id(n), 'received', undefined, undefined, 'initial')).toMatchObject({
+      state: 'received',
+    })
+    expect(events.ack(id(n), 'working', undefined, {
+      revision: 0, now_ms: 100 + n, turn: { id: id(1), part: 'active' },
+    }, 'initial')).toMatchObject({ state: 'working', turn: { id: id(1), part: 'active' } })
+  }
+  expect(events.stop(id(1), 200, [id(2), id(3)])).toMatchObject({ state: 'failed', stopped: true })
+  expect(events.find(id(3))).toMatchObject({ state: 'working' })
+  expect(events.ack(id(3), 'working', undefined, {
+    revision: 0, now_ms: 300, turn: { id: id(3), part: 'active' },
+  }, 'initial')).toMatchObject({ state: 'working', turn: { id: id(3), part: 'active' } })
+  expect(events.stop(id(2), 400, [id(3)])).toMatchObject({ state: 'failed', stopped: true })
+  expect(events.find(id(3))).toMatchObject({ state: 'working' })
+})

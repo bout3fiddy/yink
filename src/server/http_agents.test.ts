@@ -195,3 +195,231 @@ test('a chosen model starts at once after the model book is cold', async () => {
   expect(launched).toHaveLength(1)
   registry.close()
 })
+
+test('a workflow run starts at its listed model while the listing is in flight', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { claude_listed } = await import('./agent_models')
+  const { Devices } = await import('./devices')
+  const { agents_serve, models_wait_ms } = await import('./http_agents')
+  const listed = claude_listed([{ value: 'opus' }, { value: 'sonnet' }])
+  type Listed = NonNullable<ReturnType<typeof claude_listed>>
+  const pending = Promise.withResolvers<Listed | null>()
+  const claude = { name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Runs')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const board = created.session.id
+  const launched: string[] = []
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    (_session, agent, _chat, model) => {
+      launched.push(`${agent}@${model}`)
+      return { ended: new Promise<void>(() => {}) }
+    },
+    () => [claude],
+    { ask: () => pending.promise, save: () => true, settings: () => '', thinking: () => true },
+  )
+  const added = registry.workflows().add({
+    name: 'Own', board, recipe: 'Do it.', schedule: null,
+    thinking: { agent: 'Claude', model: 'opus', effort: null },
+  })
+  if (!added.ok || added.workflow === undefined) throw Error('expected a workflow')
+  const played = registry.workflows().play(added.workflow.id, 'k', { kind: 'person' })
+  if (!played.ok || played.run === undefined) throw Error('expected a run')
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  await flush()
+  time.advance(models_wait_ms)
+  await flush()
+  pending.resolve(listed)
+  await flush()
+  await flush()
+  expect(launched).toEqual(['Claude@opus'])
+  registry.destroy()
+})
+
+test('a pressed Starts offer keeps its model while the listing is in flight', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { claude_listed } = await import('./agent_models')
+  const { Devices } = await import('./devices')
+  const { agents_serve, models_wait_ms } = await import('./http_agents')
+  const listed = claude_listed([
+    { value: 'opus', supportedEffortLevels: ['low', 'high'] },
+    { value: 'sonnet', supportedEffortLevels: ['low'] },
+  ])
+  type Listed = NonNullable<ReturnType<typeof claude_listed>>
+  const pending = Promise.withResolvers<Listed | null>()
+  const claude = { name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const from = registry.create('Dashboards')
+  const board = registry.create('Issues')
+  if (from.kind !== 'created' || board.kind !== 'created') throw Error('expected boards')
+  const launched: string[] = []
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    (_session, _agent, _chat, model, effort) => {
+      launched.push(`${model}/${effort}`)
+      return { ended: new Promise<void>(() => {}) }
+    },
+    () => [claude],
+    { ask: () => pending.promise, save: () => true, settings: () => '', thinking: () => true },
+  )
+  const offer = {
+    key: 'e1:answer s', from: from.session.id, board: board.session.id,
+    title: 'Dashboard is blank on iPad', task: 'It opens on the desktop. Find why and fix it.',
+    agent: 'Claude', model: 'opus', effort: 'high' as const,
+  }
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  const pressing = registry.starts().press(offer)
+  await flush()
+  time.advance(models_wait_ms)
+  await flush()
+  pending.resolve(listed)
+  await flush()
+  await flush()
+  expect(await pressing).toBe('starting')
+  expect(launched).toEqual(['opus/high'])
+  registry.destroy()
+})
+
+test('a workflow add keeps its offered model while the listing is in flight', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { path_workflows } = await import('../shared/workflows')
+  const { claude_listed } = await import('./agent_models')
+  const { Devices } = await import('./devices')
+  const { agents_serve, models_wait_ms } = await import('./http_agents')
+  const { workflows_route } = await import('./http_workflows')
+  const listed = claude_listed([{ value: 'opus', supportedEffortLevels: ['low', 'high'] }])
+  type Listed = NonNullable<ReturnType<typeof claude_listed>>
+  const pending = Promise.withResolvers<Listed | null>()
+  const claude = { name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', new TextEncoder().encode('a'.repeat(64)))
+  const created = registry.create('Runs')
+  if (created.kind !== 'created') throw Error('expected a board')
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    () => ({ ended: new Promise<void>(() => {}) }),
+    () => [claude],
+    { ask: () => pending.promise, save: () => true, settings: () => '', thinking: () => true },
+  )
+  const body = JSON.stringify({
+    action: 'add', name: 'Own', board: created.session.id, recipe: 'Do it.',
+    thinking: { agent: 'Claude', model: 'opus', effort: 'high' },
+  })
+  const request = new Request(`http://mac.local${path_workflows}`, {
+    method: 'POST', body,
+    headers: { 'content-type': 'application/json', 'content-length': `${Buffer.byteLength(body)}` },
+  })
+  const add = () => workflows_route(request, new URL(`http://mac.local${path_workflows}`), {
+    registry, machine_key: 'a'.repeat(64),
+  })
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  const adding = add()
+  await flush()
+  time.advance(models_wait_ms)
+  await flush()
+  pending.resolve(listed)
+  await flush()
+  await flush()
+  const response = await adding
+  expect(response.status).toBe(200)
+  expect((await response.json()).workflow.thinking).toEqual({
+    agent: 'Claude', model: 'opus', effort: 'high',
+  })
+  registry.destroy()
+})
+
+test('Start accepts a listed model while its listing is still in flight', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { claude_listed } = await import('./agent_models')
+  const { Devices } = await import('./devices')
+  const { agents_serve, models_wait_ms } = await import('./http_agents')
+  const listed = claude_listed([{ value: 'fable', supportedEffortLevels: ['low', 'high'] }])
+  type Listed = NonNullable<ReturnType<typeof claude_listed>>
+  const pending = Promise.withResolvers<Listed | null>()
+  const claude = { name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Agents')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const session = created.session.id
+  const launched: string[] = []
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    (_session, agent, _chat, model) => {
+      launched.push(`${agent}@${model}`)
+      return { ended: new Promise<void>(() => {}) }
+    },
+    () => [claude],
+    { ask: () => pending.promise, save: () => true, settings: () => '', thinking: () => true },
+  )
+  const body = JSON.stringify({ agent: 'Claude', model: 'fable' })
+  const request = new Request(`http://mac.local/api/whiteboard/agent/start?session=${session}`, {
+    method: 'POST', body,
+    headers: { 'content-type': 'application/json', 'content-length': `${Buffer.byteLength(body)}` },
+  })
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  const starting = whiteboard_route(request, registry, session, key, true)
+  await flush()
+  time.advance(models_wait_ms)
+  await flush()
+  pending.resolve(listed)
+  await flush()
+  await flush()
+  expect((await starting).status).toBe(200)
+  expect(launched).toEqual(['Claude@fable'])
+  registry.destroy()
+})
+
+test('a workflow added without a model gets the default once listed', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { path_workflows } = await import('../shared/workflows')
+  const { claude_listed } = await import('./agent_models')
+  const { Devices } = await import('./devices')
+  const { agents_serve, models_wait_ms } = await import('./http_agents')
+  const { workflows_route } = await import('./http_workflows')
+  const listed = claude_listed([{ value: 'opus', supportedEffortLevels: ['low', 'high'] }])
+  type Listed = NonNullable<ReturnType<typeof claude_listed>>
+  const pending = Promise.withResolvers<Listed | null>()
+  const usual = { agent: 'Claude', model: 'opus', effort: null }
+  const claude = { name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', new TextEncoder().encode('a'.repeat(64)))
+  const created = registry.create('Runs')
+  if (created.kind !== 'created') throw Error('expected a board')
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    () => ({ ended: new Promise<void>(() => {}) }),
+    () => [claude],
+    { ask: () => pending.promise, save: () => true, settings: () => '', thinking: () => true },
+  )
+  registry.workflows()
+  const body = JSON.stringify({
+    action: 'add', name: 'Own', board: created.session.id, recipe: 'Do it.',
+  })
+  const request = new Request(`http://mac.local${path_workflows}`, {
+    method: 'POST', body,
+    headers: { 'content-type': 'application/json', 'content-length': `${Buffer.byteLength(body)}` },
+  })
+  const add = () => workflows_route(request, new URL(`http://mac.local${path_workflows}`), {
+    registry, machine_key: 'a'.repeat(64),
+  })
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  await flush()
+  const adding = add()
+  await flush()
+  time.advance(models_wait_ms)
+  await flush()
+  pending.resolve(listed)
+  await flush()
+  await flush()
+  expect((await adding).status).toBe(200)
+  expect(registry.workflows().read().workflows.map((one) => one.thinking)).toEqual([usual])
+  registry.destroy()
+})

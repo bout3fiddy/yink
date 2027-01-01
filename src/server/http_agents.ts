@@ -671,13 +671,11 @@ export async function workflow_thinking_offered(
 async function offers_asked(agents: readonly AgentConfig[], grant?: Grant) {
   assert(state !== null, 'models are asked of a board serving agents')
   assert(agents.length <= agents_max, 'the agents set up are few')
-  const time = grant?.time ?? state.devices.time
   const { promise, resolve } = Promise.withResolvers<null>()
-  const timer = time.timeout_set(() => resolve(null), models_wait_ms)
   const release = grant?.own(() => resolve(null))
   const offered = await Promise.all(
     agents.map((agent) => Promise.race([state!.models.offered(agent), promise])),
-  ).finally(() => { release?.(); time.timeout_clear(timer) })
+  ).finally(() => release?.())
   assert(offered.length === agents.length, 'each agent asked has its answer or none')
   return offered
 }

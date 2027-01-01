@@ -1227,7 +1227,7 @@ export class BoardEvents {
     assert(item.asked === undefined, 'another agent’s question is not a person’s')
     const own = person_ask(item) && item.workflow === undefined && item.held_for === undefined
     if (!own || head === undefined || item.id === head) return false
-    if (item.turn !== undefined && item.turn.id !== head) return false
+    if (item.turn !== undefined && item.turn.id !== head) return true
 
     return !this.events.some((event) =>
       event.turn?.id === head &&
