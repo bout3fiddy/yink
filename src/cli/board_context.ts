@@ -380,7 +380,16 @@ function style_cleared(held: string): void {
   const kept = fs.lstatSync(file, { throwIfNoEntry: false })
   if (kept === undefined) return
   const link = kept.isSymbolicLink() || (kept.isFile() && kept.nlink !== 1)
-  if (link) fs.unlinkSync(file)
+  if (!link) return
+
+  try {
+    fs.unlinkSync(file)
+  } catch (error) {
+    const now = fs.lstatSync(file, { throwIfNoEntry: false })
+    const linked = now?.isSymbolicLink() === true ||
+      (now?.isFile() === true && now.nlink !== 1)
+    if (linked) throw error
+  }
 }
 
 export function style_swept(folder: string): void {

@@ -734,3 +734,38 @@ test('a hard line break takes the same two-line box as two paragraphs', async ()
   expect(rich_plain(hard.props?.richText)).toBe('Alpha / Beta')
   expect(box_of(hard, by_id)).toEqual(box_of(lines, by_id))
 })
+
+test('a style link swapped while the board folder opens does not stop it', () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const { folder } = folder_ensure(home, id, 'Mechanics')
+    fs.symlinkSync(path.join(outside, 'style.md'), path.join(folder, 'style.md'))
+    const real = fs.lstatSync
+    let swapped = false
+    const spy = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      const seen = (real as (...values: unknown[]) => fs.Stats)(...args)
+      if (
+        !swapped &&
+        typeof args[0] === 'string' &&
+        args[0].endsWith(`${path.sep}style.md`) &&
+        !args[0].startsWith(folder)
+      ) {
+        swapped = true
+        fs.unlinkSync(args[0])
+        fs.mkdirSync(args[0])
+      }
+      return seen
+    }) as typeof fs.lstatSync)
+    try {
+      expect(() => folder_ensure(home, id, 'Mechanics')).not.toThrow()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(swapped).toBe(true)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
