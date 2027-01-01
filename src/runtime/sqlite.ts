@@ -68,7 +68,9 @@ export function sqlite_open(file: string): Sqlite {
   const name = runtime === 'bun' ? 'bun:sqlite' : 'node:sqlite'
   const driver = load(name)
   const Database = runtime === 'bun' ? driver.Database : driver.DatabaseSync
-  const db = new Database(file)
+  const db = runtime === 'bun'
+    ? new Database(file)
+    : new Database(file, { enableDoubleQuotedStringLiterals: true })
   const statements = new Map<string, ReturnType<Sqlite['prepare']>>()
   return {
     exec: db.exec.bind(db),
@@ -133,7 +135,10 @@ export function sqlite_open_readonly(file: string): Sqlite {
   const db: Sqlite =
     runtime === 'bun'
       ? new driver.Database(file, { readonly: true })
-      : new driver.DatabaseSync(file, { readOnly: true })
+      : new driver.DatabaseSync(file, {
+          readOnly: true,
+          enableDoubleQuotedStringLiterals: true,
+        })
   const kept = sqlite_feed_own(file)
   if (kept === null || kept.dev !== own.dev || kept.ino !== own.ino) {
     db.close()
@@ -208,7 +213,8 @@ const seen = folder_kept() && sides_kept() ? own(ask.file) : null;
 if (seen === null) {
   refused();
 } else {
-const db = bun ? new Db(ask.file, { readonly: true }) : new Db(ask.file, { readOnly: true });
+const db = bun ? new Db(ask.file, { readonly: true })
+  : new Db(ask.file, { readOnly: true, enableDoubleQuotedStringLiterals: true });
 db.exec('PRAGMA query_only = ON'); db.exec('PRAGMA busy_timeout = 1000');
 if (own(ask.file) !== seen || !folder_kept() || !sides_kept()) {
   db.close(); refused();

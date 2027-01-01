@@ -2,7 +2,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { file_forced, folder_forced, temps_swept, temporary_remove } from '../cli/context_files'
-import { private_folder_ensure } from './feed_fs'
 
 export const settings_file_name = 'settings.json'
 
@@ -89,28 +88,85 @@ export function settings_read(file: string): Record<string, string> {
   return state.kind === 'read' ? state.values : {}
 }
 
-export function settings_write(file: string, values: Readonly<Record<string, string>>): void {
-  if (settings_state(file).kind === 'refused') {
-    throw new Error('The settings file could not be read, so it was left unchanged.')
+function settings_folder_base(fd: number): string | null {
+  const opened = fs.fstatSync(fd)
+  for (const held of [`/proc/self/fd/${fd}`, `/.vol/${opened.dev}/${opened.ino}`]) {
+    let probe: number
+    try {
+      probe = fs.openSync(held, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY)
+    } catch {
+      continue
+    }
+    try {
+      const stat = fs.fstatSync(probe)
+      if (stat.isDirectory() && stat.dev === opened.dev && stat.ino === opened.ino) return held
+    } finally {
+      fs.closeSync(probe)
+    }
   }
-  temps_swept(path.dirname(file), (base) => base === path.basename(file))
-  const entries = Object.entries(values)
-    .filter(([key, value]) => setting_key_valid(key) && typeof value === 'string')
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(0, settings_entries_max)
-  const body = JSON.stringify(Object.fromEntries(entries), null, 2) + '\n'
-  const folder = path.dirname(file)
-  private_folder_ensure(folder)
-  const partial = `${file}.${process.pid}.partial`
-  temporary_remove(partial)
+  return null
+}
+
+function settings_folder_open(
+  folder: string,
+): { readonly fd: number; readonly base: string } | null {
+  if (!path.isAbsolute(folder) || path.resolve(folder) !== folder) return null
+  const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW
+  let fd: number
   try {
-    fs.writeFileSync(partial, body, { mode: 0o600, flag: 'wx' })
-    fs.chmodSync(partial, 0o600)
-    file_forced(partial)
-    fs.renameSync(partial, file)
-    folder_forced(folder)
-  } finally {
+    fd = fs.openSync(folder, flags)
+  } catch {
+    return null
+  }
+  let base: string | null = null
+  try {
+    const stat = fs.fstatSync(fd)
+    const uid = process.getuid?.()
+    const own = uid === undefined || stat.uid === uid
+    if (stat.isDirectory() && own && (stat.mode & 0o022) === 0) {
+      base = settings_folder_base(fd)
+    }
+  } catch {
+    base = null
+  }
+  if (base === null) {
+    fs.closeSync(fd)
+    return null
+  }
+  return { fd, base }
+}
+
+export function settings_write(file: string, values: Readonly<Record<string, string>>): void {
+  const absolute = path.resolve(file)
+  const name = path.basename(absolute)
+  const opened = settings_folder_open(path.dirname(absolute))
+  if (opened === null) {
+    throw new Error('The settings folder could not be used, so the settings were left unchanged.')
+  }
+  try {
+    const target = path.join(opened.base, name)
+    if (settings_state(target).kind === 'refused') {
+      throw new Error('The settings file could not be read, so it was left unchanged.')
+    }
+    temps_swept(opened.base, (base) => base === name)
+    const entries = Object.entries(values)
+      .filter(([key, value]) => setting_key_valid(key) && typeof value === 'string')
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, settings_entries_max)
+    const body = JSON.stringify(Object.fromEntries(entries), null, 2) + '\n'
+    const partial = path.join(opened.base, `${name}.${process.pid}.partial`)
     temporary_remove(partial)
+    try {
+      fs.writeFileSync(partial, body, { mode: 0o600, flag: 'wx' })
+      fs.chmodSync(partial, 0o600)
+      file_forced(partial)
+      fs.renameSync(partial, target)
+      folder_forced(opened.base)
+    } finally {
+      temporary_remove(partial)
+    }
+  } finally {
+    fs.closeSync(opened.fd)
   }
 }
 

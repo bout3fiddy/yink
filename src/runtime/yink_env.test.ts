@@ -241,3 +241,130 @@ test('empty environment values do not erase saved settings', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('settings_write refuses a linked settings folder without touching outside', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-link-')))
+  try {
+    const outside = path.join(root, 'outside')
+    const linked = path.join(root, 'linked')
+    const partial = path.join(outside, `${settings_file_name}.999999999.partial`)
+    fs.mkdirSync(outside, { mode: 0o700 })
+    fs.chmodSync(outside, 0o755)
+    fs.writeFileSync(partial, 'outside partial', { mode: 0o600 })
+    fs.symlinkSync(outside, linked, 'dir')
+
+    expect(() => settings_write(
+      path.join(linked, settings_file_name),
+      { YINK_VOICE_KEY: 'sk-test-0123456789' },
+    )).toThrow()
+    expect(fs.existsSync(path.join(outside, settings_file_name))).toBe(false)
+    expect(fs.existsSync(partial)).toBe(true)
+    expect(fs.statSync(outside).mode & 0o777).toBe(0o755)
+
+    const missing = path.join(root, 'gone')
+    expect(() => settings_write(path.join(missing, settings_file_name), { YINK_PORT: '8444' }))
+      .toThrow()
+    expect(fs.existsSync(missing)).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a request without a Host header reaches the route on every runtime', async () => {
+  const net = await import('node:net')
+  const { serve } = await import('./serve')
+  const { serve_node } = await import('./serve_node')
+  const options = () => ({
+    port: 0,
+    hostname: '127.0.0.1',
+    max_body_bytes: 1024,
+    fetch(request: Request) {
+      const url = URL.parse(request.url)
+      if (url === null || !url.pathname.startsWith('/')) {
+        return new Response('Bad request.', { status: 400 })
+      }
+      return new Response(url.pathname, { status: 200 })
+    },
+    websocket: { max_message_bytes: 1024, open() {}, message() {}, close() {} },
+  })
+  const answer = async (server: Awaited<ReturnType<typeof serve>>) => {
+    try {
+      const said = await new Promise<string>((resolve) => {
+        const socket = net.connect(server.port, '127.0.0.1', () =>
+          socket.write('GET /echo HTTP/1.0\r\n\r\n'),
+        )
+        let text = ''
+        const done = () => {
+          clearTimeout(timer)
+          socket.destroy()
+          resolve(text)
+        }
+        const timer = setTimeout(done, 1000)
+        socket.on('data', (chunk) => {
+          text += chunk.toString('latin1')
+          if (text.includes('Bad request.')) done()
+        })
+        socket.on('error', done)
+        socket.on('close', done)
+      })
+      const [head = '', ...rest] = said.split('\r\n\r\n')
+      return { status: head.split('\r\n')[0] ?? '', body: rest.join('\r\n\r\n') }
+    } finally {
+      await server.stop(true)
+    }
+  }
+  const node = await answer(await serve_node<null>(options()))
+  const bun = await answer(await serve<null>(options()))
+  expect(node).toEqual({ status: 'HTTP/1.1 200 OK', body: '/echo' })
+  expect(bun).toEqual(node)
+}, 10_000)
+
+test('an Upgrade other than websocket is refused on every runtime', async () => {
+  const net = await import('node:net')
+  const { serve } = await import('./serve')
+  const { serve_node } = await import('./serve_node')
+  const options = () => ({
+    port: 0,
+    hostname: '127.0.0.1',
+    max_body_bytes: 1024,
+    fetch() {
+      return new Response('ok')
+    },
+    websocket: { max_message_bytes: 1024, open() {}, message() {}, close() {} },
+  })
+  const status = async (server: Awaited<ReturnType<typeof serve>>) => {
+    try {
+      return await new Promise<string>((resolve) => {
+        const socket = net.connect(server.port, '127.0.0.1', () => {
+          socket.write([
+            'GET /x HTTP/1.1',
+            'Host: 127.0.0.1',
+            'Connection: Upgrade, close',
+            'Upgrade: h2c-not',
+            '',
+            '',
+          ].join('\r\n'))
+        })
+        let said = ''
+        const done = () => {
+          clearTimeout(timer)
+          socket.destroy()
+          resolve(said.split('\r\n')[0] ?? '')
+        }
+        const timer = setTimeout(done, 1000)
+        socket.on('data', (chunk) => {
+          said += chunk.toString('latin1')
+          if (said.includes('\r\n')) done()
+        })
+        socket.on('error', done)
+        socket.on('close', done)
+      })
+    } finally {
+      await server.stop(true)
+    }
+  }
+  const node = await status(await serve_node<null>(options()))
+  const bun = await status(await serve<null>(options()))
+  expect(node).toBe('HTTP/1.1 400 Bad Request')
+  expect(bun).toBe(node)
+}, 10_000)

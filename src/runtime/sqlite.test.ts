@@ -70,3 +70,29 @@ test('on Node a feed query binds safe integer params like Bun', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('feed queries accept double-quoted string literals on Node and Bun', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-sqlite-double-quote-'))
+  const database = new Database(path.join(directory, 'runs.sqlite'))
+  database.exec("CREATE TABLE runs (day TEXT NOT NULL); INSERT INTO runs VALUES ('2024');")
+  database.close()
+  const store = new SqliteFeedStore(directory)
+  const original = process.execPath
+  const node = Bun.which('node')
+  expect(typeof node).toBe('string')
+  try {
+    for (const exec of [original, node!]) {
+      process.execPath = exec
+      const results = store.query_batch('runs', [
+        { id: 'match', sql: 'SELECT day FROM runs WHERE day = "2024"' },
+        { id: 'literal', sql: 'SELECT "hello" AS word' },
+      ]).results
+      expect(results.match).toEqual({ ok: true, rows: [{ day: '2024' }] })
+      expect(results.literal).toEqual({ ok: true, rows: [{ word: 'hello' }] })
+    }
+  } finally {
+    process.execPath = original
+    store.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

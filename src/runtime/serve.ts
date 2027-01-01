@@ -44,12 +44,33 @@ export async function serve<T>(options: ServeOptions<T>): Promise<Server<T>> {
 
 function serve_bun<T>(options: ServeOptions<T>, bun_serve: BunServe): Server<T> {
   const { websocket } = options
+  const fetch = (request: Request, server: Server<T>) => {
+    const upgrade = request.headers.get('upgrade')
+    const connection = request.headers.get('connection')?.toLowerCase() ?? ''
+    const upgrading = connection.split(',').some((token) => token.trim() === 'upgrade')
+    if (upgrading && upgrade !== null && upgrade.toLowerCase() !== 'websocket') {
+      return new Response(null, { status: 400 })
+    }
+    if (!request.url.startsWith('/') || URL.parse(request.url) !== null) {
+      return options.fetch(request, server)
+    }
+    const host = request.headers.get('host') ??
+      `${server.hostname ?? options.hostname ?? '0.0.0.0'}:${server.port}`
+    const init: RequestInit = {
+      method: request.method,
+      headers: request.headers,
+      signal: request.signal,
+    }
+    if (request.body !== null) Object.assign(init, { body: request.body, duplex: 'half' })
+    const scheme = options.tls ? 'https' : 'http'
+    return options.fetch(new Request(`${scheme}://${host}${request.url}`, init), server)
+  }
   return bun_serve<T>({
     port: options.port,
     hostname: options.hostname,
     ...(options.tls ? { tls: options.tls } : {}),
     maxRequestBodySize: options.max_body_bytes,
-    fetch: options.fetch,
+    fetch,
     websocket: {
       maxPayloadLength: websocket.max_message_bytes,
       perMessageDeflate: { compress: 'shared', decompress: 'shared' },
