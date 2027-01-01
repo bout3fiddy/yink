@@ -26,8 +26,11 @@ export function page_turn(
 
 function words_open(): boolean {
   const at = document.activeElement
-  if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) return at.value !== ''
-  return at instanceof HTMLElement && at.isContentEditable && at.textContent !== ''
+  const input = typeof HTMLInputElement !== 'undefined' && at instanceof HTMLInputElement
+  const area = typeof HTMLTextAreaElement !== 'undefined' && at instanceof HTMLTextAreaElement
+  if (input || area) return (at as HTMLInputElement | HTMLTextAreaElement).value !== ''
+  return typeof HTMLElement !== 'undefined' && at instanceof HTMLElement &&
+    at.isContentEditable && at.textContent !== ''
 }
 
 const page_busy = () => page_held() || words_open()
@@ -93,7 +96,7 @@ let free_waiting = false
 export function reload_when_free(): void {
   if (free_waiting) return
   const check = (): void => {
-    if (page_held()) {
+    if (page_busy()) {
       window.setTimeout(check, held_look_ms)
       return
     }

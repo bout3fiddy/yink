@@ -164,6 +164,9 @@ class FingerBoard {
   private reset() {
     this.pinch_end()
     if (this.editor.isIn('draw.drawing')) this.editor.complete()
+    if (this.editor.getCurrentToolId() === 'select' && !this.editor.isIn('select.idle')) {
+      this.editor.cancel()
+    }
     this.change({ phase: 'free' })
   }
 

@@ -128,3 +128,69 @@ test('a held gathered mark leaves room for a free mark', async () => {
   expect(inputs!.roles.get('shape:free')).toBe('Pegs')
   expect(inputs!.roles.has('shape:held')).toBe(false)
 })
+
+
+test('moving a caption refreshes a running read-only sketch', () => {
+  const frames: { isConnected: boolean; contentWindow: object; remove(): void }[] = []
+  const document_listeners: (() => void)[] = []
+  const doc = {
+    hidden: false,
+    body: { append: (frame: { isConnected: boolean }) => { frame.isConnected = true } },
+    createElement: () => {
+      const frame = { isConnected: false, style: {}, setAttribute() {}, contentWindow: {},
+        remove() { frame.isConnected = false } }
+      frames.push(frame)
+      return frame
+    },
+    addEventListener() {}, removeEventListener() {},
+  }
+  const win = { setTimeout: () => 1, clearTimeout() {}, removeEventListener() {},
+    addEventListener() {} }
+  const globals: [string, unknown][] = [
+    ['window', win], ['document', doc],
+    ['MutationObserver', class { observe() {} disconnect() {} }],
+    ['requestAnimationFrame', () => 1], ['cancelAnimationFrame', () => {}],
+    ['CSS', { escape: (text: string) => text }],
+  ]
+  for (const [name, value] of globals) {
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+  }
+  const shape = (id: string) => ({ id, typeName: 'shape', type: 'text', parentId: 'page:here',
+    x: 0, y: 0, rotation: 0, opacity: 1, isLocked: false, props: {}, meta: {} })
+  const owner = shape('shape:caption')
+  const pad = shape('shape:pad')
+  const shapes = [owner, pad]
+  let current = owner
+  const editor = {
+    getCurrentPageId: () => 'page:here', getCurrentPageShapes: () => shapes,
+    getCurrentPageShapesSorted: () => shapes,
+    getShape: (id: string) => id === owner.id ? current : pad, getSelectedShapeIds: () => [],
+    getAncestorPageId: () => 'page:here', getShapeAncestors: () => [],
+    getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }),
+    getShapePageTransform: () => Mat.Identity(), getShapePageBounds: () => undefined,
+    getShapeUtil: () => ({ getText: () => '' }), isShapeHidden: () => false,
+    getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    getContainer: () => ({ querySelector: () => ({ querySelectorAll: () => [] }) }),
+    store: { listen: (run: () => void) => {
+      document_listeners.push(run)
+      return () => {}
+    } },
+    run: (work: () => void) => work(), selectNone() {},
+  } as never
+  const scripts = new BoardScripts('board', 'draw', {
+    choose: () => false, visibility: () => 'inherit' as const,
+  }, () => null)
+  const sketch = { source: '', action: 'Play', roles: new Map([['shape:pad', 'Pad']]),
+    controls: new Set<string>(), starts: new Set<string>(), writable: new Set<string>(),
+    gather: new Map<string, string>() }
+  const run = new SketchRun(editor, scripts, owner.id, sketch, new Tones(), () => false)
+  try {
+    run.start()
+    current = { ...current, x: 120 }
+    for (const listener of [...document_listeners]) listener()
+    expect(run.notice.get()).toBe('')
+  } finally {
+    run.stop()
+    for (const [name] of globals) Reflect.deleteProperty(globalThis, name)
+  }
+})

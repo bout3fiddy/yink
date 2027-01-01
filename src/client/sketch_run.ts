@@ -195,9 +195,11 @@ export class SketchRun {
     }
     this.timer = window.setTimeout(() => this.stop('Time is up. Start again.'), lifetime_ms)
     const caption = this.editor.getShape(this.owner as TLShapeId)
+    const source = JSON.stringify(caption?.meta.sketch)
     this.unlisten = this.editor.store.listen(() => {
       if (this.sending.get()) return
-      if (this.editor.getShape(this.owner as TLShapeId) !== caption) return this.stop(stale)
+      const current = this.editor.getShape(this.owner as TLShapeId)
+      if (!current || JSON.stringify(current.meta.sketch) !== source) return this.stop(stale)
       this.refresh()
     }, { scope: 'document' })
     document.addEventListener('visibilitychange', this.visibility)

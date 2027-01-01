@@ -108,3 +108,44 @@ test('a Pencil stroke interrupted by blur completes on reset', async () => {
     await page.done()
   }
 })
+
+test('a hovering Pencil after blur does not continue a select drag', async () => {
+  const page = await finger_board_page()
+  try {
+    const { win, act, container, editor } = page
+    editor.setCurrentTool('select')
+    editor.updateInstanceState({ isPenMode: true })
+    editor.createShape({ type: 'geo', x: 200, y: 200,
+      props: { w: 120, h: 120, fill: 'solid' } })
+    const id = editor.getCurrentPageShapes()[0]!.id
+    editor.select(id)
+    const pen = (type: string, x: number, buttons: number) => {
+      const event = new win.PointerEvent(type, { bubbles: true, cancelable: true,
+        pointerId: 9, pointerType: 'pen', isPrimary: true,
+        button: 0, buttons, clientX: x, clientY: 250 })
+      Object.defineProperty(event, 'getCoalescedEvents', { value: () => [event] })
+      return event
+    }
+    const canvas = container.querySelector('.tl-canvas')!
+    await act(async () => {
+      canvas.dispatchEvent(pen('pointerdown', 250, 1))
+      await new Promise<void>((done) => setTimeout(done, 30))
+      win.document.body.dispatchEvent(pen('pointermove', 300, 1))
+      await new Promise<void>((done) => setTimeout(done, 50))
+    })
+    expect(editor.isIn('select.translating')).toBe(true)
+    await act(async () => {
+      win.dispatchEvent(new win.Event('blur'))
+      win.document.dispatchEvent(new win.Event('visibilitychange'))
+      await new Promise<void>((done) => setTimeout(done, 30))
+    })
+    const before = editor.getShape(id)!.x
+    await act(async () => {
+      win.document.body.dispatchEvent(pen('pointermove', 450, 0))
+      await new Promise<void>((done) => setTimeout(done, 50))
+    })
+    expect(editor.getShape(id)!.x).toBe(before)
+  } finally {
+    await page.done()
+  }
+})

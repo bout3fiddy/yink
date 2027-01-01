@@ -488,17 +488,19 @@ export function board_split_to(session: string, mark: number): string | null {
 
 export function board_draft_split(session: string, joined: Joined, opening: string): void {
   const board = slot_get(session, undefined)
-  const draft = board.view.draft
   const quiet = board.view.readable && !board.view.busy
-  const held = draft_written(draft) || draft.pending !== null
+  const fresh = quiet ? board_fresh(board) : null
+  if (quiet && fresh === null) return slot_release(board)
+  const draft = fresh?.draft ?? board.view.draft
+  let board_raw = fresh?.raw ?? null
+  const waiting = quiet ? displaced_list(session, '') : []
+  const held = draft_written(draft) || draft.pending !== null || waiting.length > 0
   const answered =
     board.view.refusal !== null || board.view.doubt !== '' || board.view.returned !== null
-
   if (!quiet || (!held && !answered)) {
     if (quiet && !held) film_carried(session, opening)
     return slot_release(board)
   }
-
   let moved = false
   let carried = false
   const homes = draft_homes(draft, joined, opening)
@@ -510,8 +512,9 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
     const left = draft.pending === null ? draft_empty : {
       ...draft_empty, chat: draft.chat, pending: draft.pending, aside: draft.aside,
     }
-
-    if (joined !== null && base !== null && move_part(board, left, home, joined, base)) {
+    if (joined !== null && base !== null &&
+      move_part(board, left, home, joined, base, board_raw)) {
+      board_raw = JSON.stringify(left)
       film_carried(session, homes.message)
       carried = true
       follow_hub.push_draft(session, homes.message, home.view.draft.text)
@@ -520,20 +523,23 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
     }
     slot_release(home)
   }
-
   if (homes.request !== null) {
     const home = slot_get(session, homes.request)
     const base = slot_stored_draft(home)
     if (base !== null && base.pending === null && home.view.draft.pending === null) {
       const next = { ...base, pending: draft.pending, aside: draft.aside }
       const left = { ...board.view.draft, pending: null, aside: undefined }
-      if (move_part(board, draft_written(left) ? left : draft_empty, home, next, base)) {
+      if (move_part(
+        board, draft_written(left) ? left : draft_empty, home, next, base, board_raw,
+      )) {
         moved = true
         if (draft_written(left)) split_moved(session, homes.request)
       }
     }
     slot_release(home)
   }
+
+  displaced_split(session, joined, opening, draft.chat)
 
   if (!held && answered) {
     const home = slot_get(session, opening)
@@ -549,6 +555,115 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
   }
   slot_release(board)
   if (emptied) follow_hub.push_draft(session, null, '')
+}
+
+function displaced_split(
+  session: string,
+  joined: Joined,
+  opening: string,
+  written_in: string | undefined,
+): void {
+  for (const entry of displaced_list(session, '')) {
+    const draft = { ...draft_empty, pending: entry.send, chat: written_in }
+    const to = draft_homes(draft, joined, opening).request
+    if (to === null) continue
+    const home = slot_get(session, to)
+    const base = slot_stored_draft(home)
+    if (base !== null && !home.view.busy && home.view.readable && home.view.stored) {
+      displaced_move(home, base, entry)
+    }
+    slot_release(home)
+  }
+}
+
+function raw_restore(
+  local: typeof stores.local,
+  key: string,
+  raw: string | null,
+): void {
+  if (raw === null) local.removeItem(key)
+  else local.setItem(key, raw)
+}
+
+function displaced_move(home: Slot, base: Draft, entry: Displaced): boolean {
+  const session = home.session
+  const chat = home.chat
+  assert(chat !== undefined, 'a displaced request moves to a chat')
+  const local = stores.local
+  const source = displaced_key(session, '')
+  const home_draft_key = draft_chat_key(session, chat)
+  const home_displaced_key = displaced_key(session, chat)
+  const id = entry.send.request_id
+  const settled =
+    settled_ids(session, '').includes(id) || settled_ids(session, chat).includes(id)
+  const waiting = displaced_list(session, chat)
+  const duplicate =
+    base.pending?.request_id === id || home.view.draft.pending?.request_id === id ||
+    waiting.some((one) => one.send.request_id === id)
+  const current = !settled && !duplicate && base.pending === null &&
+    home.view.draft.pending === null
+  if (!settled && !duplicate && !current && waiting.length >= displaced_max) return false
+  let source_raw: string | null = null
+  let draft_raw: string | null = null
+  let displaced_raw: string | null = null
+  try {
+    source_raw = local.getItem(source)
+    draft_raw = local.getItem(home_draft_key)
+    displaced_raw = local.getItem(home_displaced_key)
+    if (!displaced_list(session, '').some((one) => one.send.request_id === id)) return false
+    if (current) {
+      const strict = { tab: stores.tab, local }
+      draft_chat_save(session, strict, {
+        ...base, pending: entry.send, aside: entry.aside, chat,
+      })
+    } else if (!settled && !duplicate) {
+      displaced_save(session, chat, [...waiting, entry], true)
+    }
+    if (local.getItem(source) !== source_raw) throw Error('waiting requests changed')
+    const left = displaced_list(session, '').filter((one) => one.send.request_id !== id)
+    displaced_save(session, '', left, true)
+  } catch {
+    try {
+      raw_restore(local, draft_chat_key(session, chat), draft_raw)
+      raw_restore(local, displaced_key(session, chat), displaced_raw)
+    } catch {}
+    return false
+  }
+  if (current) {
+    slot_set(home, {
+      draft: { ...base, pending: entry.send, aside: entry.aside, chat }, stored: true,
+    })
+  }
+  return true
+}
+
+type BoardStored = { draft: Draft; raw: string | null }
+
+function board_fresh(board: Slot): BoardStored | null {
+  const stored = board_stored(board.session)
+  if (stored === null) return null
+  const draft = board.view.draft
+  if (stored.draft.pending === null || pending_same(stored.draft, draft)) {
+    return { ...stored, draft }
+  }
+  const merged = { ...draft, pending: stored.draft.pending, aside: stored.draft.aside }
+  slot_set(board, { draft: merged })
+  return { ...stored, draft: merged }
+}
+
+function board_stored(session: string): BoardStored | null {
+  for (let turn = 0; turn < slot_store_tries_max; turn += 1) {
+    try {
+      const before = stores.local.getItem(draft_key(session))
+      const draft = draft_cleared(session, undefined, draft_load(session, stores))
+      const raw = stores.local.getItem(draft_key(session))
+      if (before === raw) return { draft, raw }
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      return null
+    }
+  }
+  return null
 }
 
 function slot_stored_draft(slot: Slot): Draft | null {
@@ -573,11 +688,12 @@ function move_part(
   home: Slot,
   next: Draft,
   restore: Draft,
+  expected: string | null,
 ): boolean {
   assert(board.chat === undefined && home.chat !== undefined, 'a board draft moves to a chat')
   if (home.view.busy || !home.view.readable || !home.view.stored) return false
   const kept = { ...next, chat: home.chat }
-  if (move_saved(board, left, home, kept, restore) !== 'moved') return false
+  if (move_saved(board, left, home, kept, restore, expected) !== 'moved') return false
   slot_set(board, { draft: left, stored: true })
   slot_set(home, { draft: kept, stored: true, ...feedback_carried(board, home) })
   return true
@@ -601,7 +717,14 @@ function feedback_carried(board: Slot, home: Slot) {
   }
 }
 
-function move_saved(board: Slot, left: Draft, home: Slot, kept: Draft, restore: Draft) {
+function move_saved(
+  board: Slot,
+  left: Draft,
+  home: Slot,
+  kept: Draft,
+  restore: Draft,
+  expected: string | null,
+) {
   try {
     const local = stores.local
     const strict = {
@@ -614,6 +737,7 @@ function move_saved(board: Slot, left: Draft, home: Slot, kept: Draft, restore: 
     }
     draft_chat_save(home.session, strict, kept)
     try {
+      if (local.getItem(draft_key(board.session)) !== expected) throw Error('board changed')
       draft_save(board.session, strict, left)
       return 'moved'
     } catch (error) {

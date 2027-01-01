@@ -1045,3 +1045,42 @@ test('a refused settings switch uses the last confirmed value', async () => {
     win.close()
   }
 })
+
+test('stale board splits preserve newer sends and every displaced request', async () => {
+  const load = (tab: string): Promise<typeof import('./composer_slots')> =>
+    import(`./composer_slots.ts?${tab}`)
+  const splitter = await load('regression-stale-splitter')
+  const sender = await load('regression-stale-sender')
+  splitter.slot_keep(splitter.slot_get(session, undefined), {
+    ...draft_empty, text: 'older words',
+  })
+  const request = send_prepare('@Moss new message')
+  const other = sender.slot_get(session, undefined)
+  sender.slot_store(other, { ...draft_empty, pending: request })
+  sender.slot_set(other, { draft: { ...draft_empty, pending: request }, stored: true })
+  splitter.board_draft_split(session, joined, moss.id)
+  const moved = await load('regression-stale-reloaded')
+  expect(moved.slot_get(session, moss.id).view.draft).toMatchObject({
+    text: 'older words', pending: request,
+  })
+
+  local.clear()
+  const first = send_prepare('@Pip first outstanding message')
+  const second = send_prepare('@Moss second outstanding message')
+  const third = send_prepare('@Moss third message settled before split')
+  for (const [tab, pending] of [['one', first], ['two', second], ['three', third]] as const) {
+    const writer = await load(`regression-displaced-${tab}`)
+    const slot = writer.slot_get(session, undefined)
+    writer.slot_store(slot, { ...draft_empty, pending })
+    writer.slot_set(slot, { draft: { ...draft_empty, pending }, stored: true })
+  }
+  const settler = await load('regression-displaced-three')
+  settler.slot_store(settler.slot_get(session, undefined), draft_empty)
+  const divided = await load('regression-displaced-splitter')
+  divided.board_draft_split(session, joined, moss.id)
+  expect(divided.slot_get(session, moss.id).view.draft.pending).toEqual(second)
+  divided.slot_store(divided.slot_get(session, moss.id), { ...draft_empty, chat: moss.id })
+  const restored = await load('regression-displaced-reloaded')
+  expect(restored.slot_get(session, moss.id).view.draft.pending).toBeNull()
+  expect(restored.slot_get(session, pip.id).view.draft.pending).toEqual(first)
+})

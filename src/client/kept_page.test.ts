@@ -325,3 +325,20 @@ test('Reload loads the page it has when nothing answers in time', async () => {
     close()
   }
 })
+
+test('an automatic update waits for words open in a field', async () => {
+  const { page, close } = page_open()
+  const field = new (globalThis.HTMLTextAreaElement)() as HTMLTextAreaElement
+  field.value = 'half-typed'
+  Object.assign(document, { activeElement: field })
+  try {
+    const { reload_when_free } = await import('./kept_page')
+    reload_when_free()
+    expect(page.reloads).toBe(0)
+    field.value = ''
+    await passed(30)
+    expect(page.reloads).toBe(1)
+  } finally {
+    close()
+  }
+})
