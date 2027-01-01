@@ -855,3 +855,14 @@ test('web_url_validate refuses the localdomain4 loopback alias', () => {
   }
   expect(web_url_validate('https://localhost.company.com/docs').ok).toBe(true)
 })
+
+test('web_search fails when the browser exits without printing a search page', async () => {
+  const silent = path.join(tmp_root, 'silent-blood-browser')
+  fs.writeFileSync(silent, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  process.env.YINK_BLOOD_BROWSER = silent
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+
+  const outcome = await web_search(base_options({ query: 'example docs', limit: '5' }))
+  expect(outcome.kind).toBe('failure')
+  if (outcome.kind === 'failure') expect(outcome.code).toBe('web_failed')
+})

@@ -352,6 +352,12 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
     ]
     const run = await run_blood_browser(args, timeout.value, scratch_dir)
     if (!run.ok) return run.outcome
+    if (run.stdout.trim().length === 0) {
+      return failure('web_failed', 'The search page printed no text.', {
+        action: 'retry',
+        command: help,
+      })
+    }
     const results = ddg_markdown_parse(run.stdout, limit.value)
     const lines = results.map((hit, idx) => `${idx + 1}. ${hit.title} — ${hit.url}`)
     const human =
