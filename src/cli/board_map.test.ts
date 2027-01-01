@@ -203,3 +203,17 @@ test('a large shape found by its words gives an area the scene part reads', () =
   expect(scene_part(whole, '0,0,150000,0', page.id)).toMatchObject({ code: 'usage_error' })
   expect(part.base_sequence).toBe(1)
 })
+
+test('empty pages do not hide the words of a page that has shapes in the brief', () => {
+  const records: SceneRecord[] = []
+  for (let n = 0; n < 39; n++) {
+    records.push({ id: `page:e${n}`, typeName: 'page', name: `E${n}` })
+  }
+  records.push(page)
+  for (let k = 0; k < 12; k++) {
+    records.push({ ...geo(`g${k}`, k * 500, 0, 'alpha'), parentId: 'page:a' })
+  }
+  const text = brief_text({ board: 'Mechanics', records, agents: [], chat: [] }, new Date(0))
+  expect(text.length).toBeLessThan(4000)
+  expect(text).toContain('alpha')
+})

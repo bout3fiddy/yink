@@ -977,7 +977,8 @@ export function brief_text(input: BriefInput, now: Date): string {
   const chat = chat_section(input.chat)
   const headings = pages.map((page) => `## Page "${page.name}" (${page.id}): ${page.counts}`)
   const room = brief_chars_max - head.length - chat.length - headings.join('\n\n').length - 64
-  const share = Math.floor(Math.max(0, room) / Math.max(1, pages.length))
+  const mapped = pages.filter((page) => page.regions.length > 0).length
+  const share = Math.floor(Math.max(0, room) / Math.max(1, mapped))
   const body = pages.map((page, index) => `${headings[index]}\n${regions_section(page, share)}`)
   return cut([head, ...body, chat].join('\n').trim(), brief_chars_max)
 }
