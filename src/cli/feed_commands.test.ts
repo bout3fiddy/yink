@@ -496,3 +496,23 @@ test('feed-list and feed-schema keep legal sqlite-prefixed tables', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('feed query edit refuses more widget queries than one batch', () => {
+  const edit_file = path.join(temp_root, 'too-many.json')
+  const widgets = (count: number) => Array.from({ length: count }, (_, i) => ({
+    id: `shape:new-q${i}`,
+    type: 'geo',
+    x: 0,
+    y: 0,
+    meta: {
+      widget: { kind: 'metrics', feed: 'missing', sql: 'SELECT 1 AS value, 1 AS label' },
+    },
+  }))
+  fs.writeFileSync(edit_file, JSON.stringify({ adds: widgets(48) }))
+  const at_limit = feed_query({ ...base_opts, edit: edit_file })
+  expect(at_limit.kind === 'failure' ? at_limit.code : '').toBe('edit_queries_failed')
+  fs.writeFileSync(edit_file, JSON.stringify({ adds: widgets(49) }))
+  const over = feed_query({ ...base_opts, edit: edit_file })
+  expect(over.kind).toBe('failure')
+  if (over.kind === 'failure') expect(over.code).toBe('edit_queries_too_many')
+})

@@ -12,6 +12,7 @@ import {
   data_bound_read,
   data_meta_problem,
   data_widget_read,
+  feed_batch_max,
   feed_name_valid,
   feed_rows_max,
   feed_sql_bytes_max,
@@ -554,6 +555,31 @@ function extract_edit_records(edit_obj: Record<string, unknown>): Record<string,
   return records
 }
 
+function record_query_count(rec: Record<string, unknown>): number {
+  const meta = rec.meta
+  if (!meta || typeof meta !== 'object') return 0
+  if (data_meta_problem(meta)) return 0
+  let count = 0
+  const widget = data_widget_read(meta)
+  if (widget) {
+    if (widget.sql) count += 1
+    if (widget.footer_sql) count += 1
+    if (widget.title_sql) count += 1
+    for (const control of widget.controls ?? []) if (control.options_sql) count += 1
+  }
+  if (data_bound_read(meta)) count += 1
+  return count
+}
+
+function edit_query_total(records: readonly Record<string, unknown>[]): number {
+  let total = 0
+  for (const rec of records) {
+    total += record_query_count(rec)
+    if (total > feed_batch_max) return total
+  }
+  return total
+}
+
 function check_shape_query(
   shape: string,
   field: string,
@@ -709,6 +735,16 @@ function feed_query_edit(
     if (d) Object.assign(defaults, d)
   }
   const merged_state: Record<string, SqlValue> = { ...defaults, ...override_params }
+
+  if (edit_query_total(records) > feed_batch_max) {
+    return failure(
+      'edit_queries_too_many',
+      `The edit has more than ${feed_batch_max} feed queries; check it in smaller edits.`,
+      query_help,
+      exit_codes.failure,
+      { state: merged_state, checked: 0, failed: 0, warnings: [], results: [] },
+    )
+  }
 
   const checks: CheckEntry[] = []
   const warnings: string[] = []

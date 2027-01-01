@@ -695,3 +695,42 @@ test('board files with concealed characters are refused when read into prompts',
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a hard line break takes the same two-line box as two paragraphs', async () => {
+  const { box_of } = await import('./board_context')
+  const text = (id: string, content: unknown[]): SceneRecord => ({
+    id,
+    typeName: 'shape',
+    type: 'text',
+    parentId: 'page:a',
+    x: 0,
+    y: 0,
+    props: {
+      richText: { type: 'doc', content: [{ type: 'paragraph', content }] },
+      autoSize: true,
+      size: 'm',
+    },
+  })
+  const hard = text('shape:hard', [
+    { type: 'text', text: 'Alpha' },
+    { type: 'hardBreak' },
+    { type: 'text', text: 'Beta' },
+  ])
+  const lines: SceneRecord = {
+    ...text('shape:lines', [{ type: 'text', text: 'Alpha' }]),
+    props: {
+      richText: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Alpha' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Beta' }] },
+        ],
+      },
+      autoSize: true,
+      size: 'm',
+    },
+  }
+  const by_id = new Map([hard, lines].map((record) => [record.id, record]))
+  expect(rich_plain(hard.props?.richText)).toBe('Alpha / Beta')
+  expect(box_of(hard, by_id)).toEqual(box_of(lines, by_id))
+})

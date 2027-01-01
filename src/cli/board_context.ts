@@ -903,7 +903,9 @@ function rich_events(value: unknown): RichEvent[] {
 
     if (node.type === 'text' && typeof node.text === 'string') out.push({ text: node.text })
 
-    if (node.type === 'paragraph' && out.length > 0) out.push({ paragraph: true })
+    if ((node.type === 'paragraph' || node.type === 'hardBreak') && out.length > 0) {
+      out.push({ paragraph: true })
+    }
 
     if (Array.isArray(node.content)) pending.unshift(...node.content)
   }
