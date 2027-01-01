@@ -550,3 +550,42 @@ test('a render save to a long but legal new file name succeeds', async () => {
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('a render to a file sweeps dead working copies and keeps other files', async () => {
+  const session = '0123456789abcdef'
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'render-sweep-')))
+  const data = path.join(base, 'data')
+  const out = path.join(base, 'picture.png')
+  const old_data = process.env.BOARD_DATA_DIR
+  const keeper = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], {
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+  })
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+    const orphan = `${out}.${dead}.partial`
+    const live = `${out}.${keeper.pid}.partial`
+    const other = path.join(base, 'other.png.bak')
+    fs.writeFileSync(orphan, 'stale picture working copy', { mode: 0o600 })
+    fs.writeFileSync(live, 'live\n', { mode: 0o600 })
+    fs.writeFileSync(other, 'backup\n', { mode: 0o600 })
+    const options = { no_open: true, out, session, shapes: 'shape:a' } as Options
+    const saved = await render_command(binding, options)
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    expect(fs.readFileSync(out).equals(Buffer.from(tiny_png, 'base64'))).toBe(true)
+    expect(fs.existsSync(live)).toBe(true)
+    expect(fs.existsSync(other)).toBe(true)
+    expect(fs.existsSync(orphan)).toBe(false)
+  } finally {
+    keeper.kill()
+    await keeper.exited
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

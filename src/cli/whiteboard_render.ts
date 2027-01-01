@@ -23,7 +23,7 @@ import {
   stage_open,
   type Options,
 } from './commands'
-import { file_forced, folder_forced, folder_make, temp_partial } from './context_files'
+import { file_forced, folder_forced, folder_make, temp_partial, temps_swept } from './context_files'
 import { outputs_prune, refusal } from './native_commands'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { board_port } from './session_commands'
@@ -213,6 +213,7 @@ function render_path(session: string, output_root = output_directory_root): stri
 
 function png_write(file: string, png: Uint8Array): void {
   assert(png.byteLength > 0, 'a picture is never empty')
+  temps_swept(path.dirname(file), (base) => base === path.basename(file))
   const partial = temp_partial(file)
   fs.rmSync(partial, { force: true })
   try {

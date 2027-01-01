@@ -1540,3 +1540,30 @@ test('fsyncing a folder does not hang on a pipe at its path', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('sweeping removes dead fallback working copies and keeps live ones', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { temps_swept } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'temps-fallback-')))
+  const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+  const keeper = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], {
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+  })
+  try {
+    const orphan = path.join(root, `.yink-${dead}.partial`)
+    const live = path.join(root, `.yink-${keeper.pid}.partial`)
+    const other = path.join(root, 'notes.txt')
+    fs.writeFileSync(orphan, 'stale\n', { mode: 0o600 })
+    fs.writeFileSync(live, 'live\n', { mode: 0o600 })
+    fs.writeFileSync(other, 'mine\n', { mode: 0o600 })
+    temps_swept(root, (base) => base === 'drawing.png')
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+    expect(fs.existsSync(other)).toBe(true)
+  } finally {
+    keeper.kill()
+    await keeper.exited
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

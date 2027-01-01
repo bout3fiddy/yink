@@ -213,6 +213,7 @@ export function text_write(file: string, text: string): void {
 }
 
 const temp_name = /^(.+)\.(?:([0-9a-f]{16})|(\d+))\.(?:tmp|partial)$/u
+const fallback_name = /^\.yink-(\d+)\.(?:tmp|partial)$/u
 const temp_hex_ms = 24 * 60 * 60 * 1000
 
 function process_live(pid: number): boolean {
@@ -250,7 +251,9 @@ export function temps_swept(
   if (!anchored()) return
   for (const name of names) {
     const match = temp_name.exec(name)
-    if (match === null || !keep(match[1]!)) continue
+    const fallback = match === null ? fallback_name.exec(name) : null
+    if (match === null && fallback === null) continue
+    if (match !== null && !keep(match[1]!)) continue
     const file = path.join(folder, name)
     let info: fs.Stats
     try {
@@ -259,7 +262,7 @@ export function temps_swept(
       continue
     }
     if (!info.isFile()) continue
-    const pid = match[3]
+    const pid = match !== null ? match[3] : fallback![1]
     if (pid !== undefined) {
       const number = Number(pid)
       const expired = Date.now() - info.mtimeMs >= temp_hex_ms
