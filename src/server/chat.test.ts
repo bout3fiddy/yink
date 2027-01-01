@@ -677,7 +677,7 @@ test('a held question from a reader behind on who is connected is answered at on
   registry.close()
 })
 
-test('more readers than a board holds are answered at once, as a plain poll is', async () => {
+test('a reader more than a board holds is answered after a pause, as a plain poll is', async () => {
   const { pad } = await linked()
   const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
   const said = async (n: number, text: string) => {

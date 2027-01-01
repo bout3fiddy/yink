@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { wait_for_change } from './http_wait'
+import { refused_wait_ms, wait_for_change } from './http_wait'
 
 test('a reader already gone reserves nothing', async () => {
   const gone = new AbortController()
@@ -34,3 +34,17 @@ test('a full board releases the read without waiting for the long deadline', asy
   const { signal } = new AbortController()
   expect(await wait_for_change(signal, { watch: () => null }, 60_000)).toBe('refused')
 }, 1000)
+
+test('a reader a full board cannot hold asks again only after a pause', async () => {
+  const { signal } = new AbortController()
+  const began_ms = performance.now()
+  for (let asked = 0; asked < 2; asked += 1) {
+    expect(await wait_for_change(signal, { watch: () => null }, 60_000)).toBe('refused')
+  }
+  expect(performance.now() - began_ms).toBeGreaterThanOrEqual(2 * refused_wait_ms - 20)
+
+  const leaving = new AbortController()
+  const left = wait_for_change(leaving.signal, { watch: () => null }, 60_000)
+  leaving.abort()
+  expect(await left).toBe('quiet')
+})

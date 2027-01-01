@@ -15,6 +15,7 @@ import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { board_file_name } from './board_file'
 import { BoardRegistry } from './board_registry'
+import { refused_wait_ms } from './http_wait'
 import { whiteboard_route } from './http_whiteboard'
 import { disk_open } from './storage'
 import { early_watchers_max, VoiceEarly } from './voice_early'
@@ -181,7 +182,12 @@ test('a 65th concurrent early-voice listener is answered cleanly instead of cras
       )
     const held = Array.from({ length: early_watchers_max }, () => hear())
     const extra = hear()
-    time.advance(0)
+    let answered = false
+    void extra.then(() => (answered = true))
+    time.advance(refused_wait_ms - 1)
+    await Bun.sleep(0)
+    expect(answered).toBe(false)
+    time.advance(1)
     expect((await extra).status).toBe(204)
     const board = registry.board(session)
     if (board.kind !== 'board') throw new Error(board.kind)

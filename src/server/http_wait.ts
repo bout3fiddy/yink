@@ -4,6 +4,8 @@ import { assert } from '../shared/assert'
 
 type Changes = { watch(wake: () => void): (() => void) | null }
 
+export const refused_wait_ms = 500
+
 export type Woken = 'changed' | 'quiet' | 'refused'
 
 export function wait_for_change(
@@ -38,7 +40,8 @@ export function wait_for_change(
     if (phase !== 'registering') return stop?.()
     if (signal.aborted) return quiet()
     phase = stop === null ? 'refused' : 'waiting'
-    timer = stop === null ? time.timeout_set(() => settle('refused'), 0)
+    timer = stop === null
+      ? time.timeout_set(() => settle('refused'), Math.min(wait_ms, refused_wait_ms))
       : time.timeout_set(quiet, wait_ms)
     signal.addEventListener('abort', quiet, { once: true })
     detach = grant?.own(quiet)
