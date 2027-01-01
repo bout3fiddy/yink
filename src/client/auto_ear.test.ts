@@ -146,3 +146,75 @@ test('a recording begun again under a sheet is heard once the sheet closes', () 
   untap_board()
   board.close()
 })
+
+
+test('the ear does not repost the sound of a sent message after forget', async () => {
+  const { ChatEar } = await import('./auto_ear')
+  const posted: { taken: boolean; sound: string }[] = []
+  let elapsed = 0
+  let tick: (() => void) | null = null
+  const nodes: { port: { onmessage: null | ((event: { data: Float32Array }) => void) } }[] = []
+  const controller = new AbortController()
+  class Context {
+    state = 'suspended'
+    readonly destination = {}
+    readonly audioWorklet = { addModule: async () => undefined }
+    async resume() {
+      this.state = 'running'
+    }
+    async close() {
+      this.state = 'closed'
+    }
+    createGain = () => ({ gain: { value: 1 }, connect: () => undefined })
+    createMediaStreamSource = () => ({ connect: (node: unknown) => node })
+  }
+  class Node {
+    readonly port = { onmessage: null as null | ((event: { data: Float32Array }) => void) }
+    constructor() {
+      nodes.push(this)
+    }
+    connect = (node: unknown) => node
+  }
+  provide({
+    AudioContext: Context,
+    AudioWorkletNode: Node,
+    fetch: async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { taken?: boolean; sound?: string }
+      posted.push({ taken: body.taken === true, sound: body.sound ?? '' })
+      return new Response('{}', { status: 503 })
+    },
+  })
+  const host = {
+    session: 'default',
+    signal: () => controller.signal,
+    elapsed_ms: () => elapsed,
+    every: (_ms: number, run: () => void) => {
+      tick = run
+      return () => void (tick = null)
+    },
+  }
+  const ear = new ChatEar(host)
+  const sound = (value: number) => nodes.at(-1)?.port.onmessage?.({ data: Float32Array.of(value) })
+  const advance = async (ms: number) => {
+    elapsed += ms
+    tick?.()
+    await microtasks_drain()
+  }
+  ear.start()
+  await microtasks_drain()
+  ear.tap({} as MediaStream, () => true, [])
+  await microtasks_drain()
+  sound(1)
+  await advance(100)
+  expect(posted.filter((one) => one.sound !== '')).toEqual([])
+
+  ear.forget()
+  const after = posted.length
+  await advance(2000)
+  expect(posted.slice(after).filter((one) => one.sound !== '')).toEqual([])
+
+  sound(2)
+  await advance(100)
+  expect(posted.slice(after).filter((one) => one.sound !== '')).toHaveLength(1)
+  ear.pause()
+})
