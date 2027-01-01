@@ -2451,11 +2451,17 @@ function asked_valid(asked: Asked, event: BoardEvent): boolean {
 }
 
 export function chat_pictures(
-  events: readonly Pick<BoardEvent, 'message' | 'draft'>[],
+  events: readonly Pick<BoardEvent, 'message' | 'draft' | 'text' | 'said'>[],
   messages: readonly Pick<AgentMessage, 'text'>[],
 ): Set<string> {
-  const words = events.flatMap(({ message, draft }) => [message ?? '', draft ?? ''])
-  assert(words.length === 2 * events.length, 'each request is read')
+  const words = events.flatMap(({ message, draft, text, said }) => [
+    message ?? '',
+    draft ?? '',
+    text ?? '',
+    ...(said ?? []).map((step) => step.text),
+  ])
+  const read = events.reduce((count, { said }) => count + 3 + (said?.length ?? 0), 0)
+  assert(words.length === read, 'each request is read')
   const all = [...words, ...messages.map(({ text }) => text)]
   assert(all.every((one) => typeof one === 'string'), 'the chat is words')
   return new Set(all.flatMap(drawn_pictures))

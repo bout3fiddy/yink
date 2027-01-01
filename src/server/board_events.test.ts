@@ -902,3 +902,15 @@ test('Stop ends the work and keeps a question that had no words yet', () => {
   expect(log.find(event_id(2))).toMatchObject({ state: 'failed', stopped: true })
   expect(log.find(event_id(3))).toMatchObject({ state: 'working' })
 })
+
+test('pictures named in progress steps and agent text stay kept', async () => {
+  const { chat_pictures } = await import('./board_events')
+  const hash = 'a'.repeat(64)
+  const spec = { root: 'a', elements: { a: { type: 'Picture', props: { hash, alt: 'Dial' } } } }
+  const visual = `\`\`\`visual\n${JSON.stringify(spec)}\n\`\`\``
+  const step = { at_ms: 1, text: `Working on it.\n\n${visual}` }
+  const said = chat_pictures([{ text: 'Say it', said: [step] }], [])
+  expect(said.has(hash)).toBe(true)
+  const asked = chat_pictures([{ text: `Look.\n\n${visual}` }], [])
+  expect(asked.has(hash)).toBe(true)
+})
