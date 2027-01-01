@@ -926,6 +926,103 @@ function installer_checks_patch(durable: string): string {
   return patched
 }
 
+const container_shell = `container_running() {
+  if container_state=$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null); then
+    [ "$container_state" != false ]
+  else
+    docker inspect "$container" 2>/dev/null | grep -Eq '"Running": *true'
+  fi
+}
+
+container_keep() {
+  [ ! -f "$tmp/container.old" ] || return 0
+  docker inspect "$container" >/dev/null 2>&1 || return 0
+  if container_running; then container_was=running; else container_was=stopped; fi
+  printf 'current %s\n' "$container_was" >"$tmp/container.old"
+  docker stop "$container" >/dev/null 2>&1 || fail "The running board could not be stopped."
+}
+
+container_restore() {
+  [ -f "$tmp/container.old" ] || return 0
+  container_moved='' container_was='' container_backup=''
+  read -r container_moved container_was container_backup <"$tmp/container.old" || true
+  if [ "$container_moved" = previous ] &&
+    docker inspect "$container_backup" >/dev/null 2>&1; then
+    docker container rename "$container_backup" "$container" >/dev/null 2>&1 ||
+      docker rm -f "$container" >/dev/null 2>&1 || true
+    docker container rename "$container_backup" "$container" >/dev/null 2>&1 || true
+  fi
+  if [ "$container_was" = running ]; then
+    docker start "$container" >/dev/null 2>&1 || true
+  fi
+  rm -f "$tmp/container.old"
+}
+
+container_run() {
+  case $settings_file in '' | /*) ;; *) settings_file=$PWD/$settings_file ;; esac
+  container_keep
+  if [ -f "$tmp/container.old" ]; then
+    container_moved='' container_was='' container_backup=''
+    read -r container_moved container_was container_backup <"$tmp/container.old" || true
+    if [ "$container_moved" = current ]; then
+      container_backup="$container.previous.$$"
+      docker container rename "$container" "$container_backup" >/dev/null 2>&1 ||
+        fail "Docker could not set the running board aside for the update."
+      printf 'previous %s %s\n' "$container_was" "$container_backup" >"$tmp/container.old"
+    fi
+  fi
+  mkdir -p "$home/data" "$data"
+  chmod go-w "$home" "$home/data" "$data"
+  set -- -d --name "$container" --restart unless-stopped --network host \
+    --user "$(id -u):$(id -g)" \
+    -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
+    -v "$HOME:$HOME" -e HOME="$HOME" -e USER="$(id -un)" -w "$HOME"
+  case $data in
+    "$HOME" | "$HOME"/*) ;;
+    *) set -- "$@" -v "$data:$data" ;;
+  esac
+  case $settings_file in
+    "$HOME" | "$HOME"/*) ;;
+    *) set -- "$@" -v "$settings_file:$settings_file:ro" ;;
+  esac
+  docker run "$@" -e YINK_SETTINGS="$settings_file" \
+    "$image" serve >/dev/null || fail "Docker did not start the board."
+  if ! board_up; then
+    docker logs --tail 20 "$container" 2>&1 || true
+    fail "The board did not start in Docker."
+  fi
+  row_put "$row" label 'Board running in Docker, and starts with it'
+  container_commit
+}
+
+container_commit() {
+  [ -f "$tmp/container.old" ] || return 0
+  container_moved='' container_was='' container_backup=''
+  read -r container_moved container_was container_backup <"$tmp/container.old" || true
+  if [ "$container_moved" = previous ]; then
+    docker container rm -f "$container_backup" >/dev/null 2>&1 || true
+  fi
+  rm -f "$tmp/container.old"
+}
+`
+
+function installer_container_restore_patch(script: string): string {
+  const start = script.indexOf('container_run() {')
+  const end = script.indexOf('\ndocker_retire() {', start)
+  if (start < 0 || end < 0) return script
+  let durable = `${script.slice(0, start)}${container_shell}${script.slice(end + 1)}`
+  durable = durable.replace(
+    '  native_retire\n  docker stop "$container" >/dev/null 2>&1 || true\n  port_choose',
+    '  native_retire\n  container_keep\n  port_choose',
+  )
+  durable = durable.replace(
+    'install_finish() {\n  status=$?\n  cursor_show\n',
+    'install_finish() {\n  status=$?\n  cursor_show\n' +
+      '  if [ "$status" != 0 ]; then container_restore; fi\n',
+  )
+  return durable
+}
+
 export function install_script_durable(script: string): string {
   if (!script.includes('settings_write() {')) return script
   const synced = script.includes('settings_sync_js=')
@@ -947,13 +1044,16 @@ export function install_script_durable(script: string): string {
     script.includes('$home/data/server.log') ||
     (script.includes('board_keep() {') && !script.includes('log_ready() {'))
   const staging_patch = installer_staging_patch(script) !== script
+  const container_patch =
+    script.includes('container_run() {') && !script.includes('container_keep() {')
   if (
     !move_patch &&
     !restore_patch &&
     !check_patch &&
     !partial_patch &&
     !log_patch &&
-    !staging_patch
+    !staging_patch &&
+    !container_patch
   ) {
     return script
   }
@@ -982,6 +1082,7 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
   if (partial_patch) durable = installer_partial_patch(durable)
   if (log_patch) durable = installer_log_patch(durable)
   if (staging_patch) durable = installer_staging_patch(durable)
+  if (container_patch) durable = installer_container_restore_patch(durable)
   return durable
 }
 

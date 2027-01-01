@@ -3,7 +3,7 @@ import { effort_valid, model_pattern } from '../shared/agent_models'
 import { member_label_valid } from '../shared/board_member'
 import { board_label } from '../shared/board_session'
 import {
-  start_ask_valid, starts_max, type StartAsk, type StartPhase, type StartsShown,
+  start_ask_same, start_ask_valid, starts_max, type StartAsk, type StartPhase, type StartsShown,
 } from '../shared/starts'
 import type { TimerHandle } from '../shared/time'
 import { event_state_terminal, request_id_pattern, type BoardEvent } from '../shared/whiteboard'
@@ -31,9 +31,6 @@ type Start = {
 }
 
 export type Pressed = 'starting' | 'ended' | 'busy' | 'no_board' | 'no_agent' | 'full'
-
-const same = (a: StartAsk, b: Pick<StartAsk, 'key' | 'from'>) =>
-  a.key === b.key && a.from === b.from
 
 function start_valid(value: unknown): value is Start {
   if (typeof value !== 'object' || value === null) return false
@@ -83,7 +80,7 @@ export class Starts {
     if (this.registry.find(ask.board) === null) return 'no_board'
 
     const prior = this.current()
-    const known = prior.find((one) => same(one.ask, ask))
+    const known = prior.find((one) => start_ask_same(one.ask, ask))
 
     if (known !== undefined && known.phase !== 'failed') return 'starting'
 
@@ -135,7 +132,12 @@ export class Starts {
     this.ends_keep()
     const boards = this.registry.list().map((one) => [one.id, board_label(one)] as const)
     const starts = this.current().map((start) => ({
-      key: start.ask.key, from: start.ask.from, board: start.ask.board, who: start.who,
+      key: start.ask.key, from: start.ask.from, board: start.ask.board,
+      title: start.ask.title, task: start.ask.task,
+      ...(start.ask.agent !== undefined && { agent: start.ask.agent }),
+      ...(start.ask.model !== undefined && { model: start.ask.model }),
+      ...(start.ask.effort !== undefined && { effort: start.ask.effort }),
+      who: start.who,
       phase: start.phase === 'sent' ? this.work_phase(start) : start.phase,
       said: start.end?.said ?? null,
     }))

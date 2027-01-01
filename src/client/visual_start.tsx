@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react'
 import { board_draw_path } from '../shared/board_session'
-import { start_ask_valid, type StartAsk, type StartShown } from '../shared/starts'
+import { start_ask_same, start_ask_valid, type StartAsk, type StartShown } from '../shared/starts'
 import { Button, ButtonLink } from './button'
 import { DrawnReplies } from './drawn_reply'
 import { use_features } from './features_data'
@@ -33,7 +33,7 @@ export function StartPart({ part, ...offer }: Props) {
   const [outcome, outcome_set] = useState<StartOutcome | null>(null)
   const from = reply?.session ?? null
   const ask = { ...offer, key: `${reply?.key ?? ''} ${part}`, from: from ?? '' }
-  const start = starts?.starts.find((one) => one.key === ask.key && one.from === from) ?? null
+  const start = starts?.starts.find((one) => start_ask_same(one, ask)) ?? null
   const board = starts?.boards[offer.board]
   const model = start_model_words(offer)
 

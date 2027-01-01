@@ -229,9 +229,9 @@ function Keeps({ session, name }: { session: string; name: string }) {
   return null
 }
 
-type BlockProps = { text: string; builds: boolean; broken: ReactNode }
+type BlockProps = { text: string; at: number; builds: boolean; broken: ReactNode }
 
-export function VisualBlock({ text, builds, broken }: BlockProps) {
+export function VisualBlock({ text, at, builds, broken }: BlockProps) {
   const reply = useContext(DrawnReplies)
   const writing = reply?.at === 'writing'
   const read = useMemo(() => visual_read(text, { builds, writing }), [text, builds, writing])
@@ -248,14 +248,18 @@ export function VisualBlock({ text, builds, broken }: BlockProps) {
   return (
     <div className="visual" onKeyDown={keys_kept}>
       <Drawn.Provider value={read}>
-        <JSONUIProvider
-          key={`${session === null ? 'read' : 'kept'} ${JSON.stringify(given)}`}
-          registry={registry}
-          initialState={begun}
+        <DrawnReplies.Provider
+          value={reply !== null && at > 0 ? { ...reply, key: `${reply.key} ${at}` } : reply}
         >
-          <Renderer spec={read.spec} registry={registry} />
-          {session !== null && <Keeps session={session} name={name} />}
-        </JSONUIProvider>
+          <JSONUIProvider
+            key={`${session === null ? 'read' : 'kept'} ${JSON.stringify(given)}`}
+            registry={registry}
+            initialState={begun}
+          >
+            <Renderer spec={read.spec} registry={registry} />
+            {session !== null && <Keeps session={session} name={name} />}
+          </JSONUIProvider>
+        </DrawnReplies.Provider>
       </Drawn.Provider>
     </div>
   )

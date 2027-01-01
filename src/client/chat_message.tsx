@@ -56,7 +56,13 @@ export function AnswerText({ text }: { text: string }) {
       <DrawnReplies.Provider value={drawn?.text === text ? drawn : null}>
         <div className="chat-text">
           {blocks.map((block, index) => (
-            <BlockView key={index} block={block} />
+            <BlockView
+              key={index}
+              block={block}
+              at={blocks.slice(0, index).filter(
+                (one) => one.kind === 'code' && one.language === 'visual',
+              ).length}
+            />
           ))}
           {listed && <SlipComments comments={pinned.comments} />}
           {rows}
@@ -140,7 +146,7 @@ function CommentRow({ comment, n }: { comment: ShapeComment; n: number }) {
   )
 }
 
-function BlockView({ block }: { block: Block }) {
+function BlockView({ block, at }: { block: Block; at: number }) {
   switch (block.kind) {
     case 'paragraph':
       return (
@@ -163,7 +169,7 @@ function BlockView({ block }: { block: Block }) {
     case 'list':
       return <ListView ordered={block.ordered} items={block.items} />
     case 'code':
-      if (block.language === 'visual') return <Visual text={block.text} />
+      if (block.language === 'visual') return <Visual text={block.text} at={at} />
 
       return <CodeBlock language={block.language} text={block.text} />
     case 'table':
@@ -175,7 +181,7 @@ function BlockView({ block }: { block: Block }) {
   }
 }
 
-function Visual({ text }: { text: string }) {
+function Visual({ text, at }: { text: string; at: number }) {
   const features = use_features()
   const on = features?.chat_visuals === true
   const builds = features?.chat_builds === true
@@ -185,7 +191,7 @@ function Visual({ text }: { text: string }) {
 
   return (
     <Suspense fallback={null}>
-      <VisualBlock text={text} builds={builds} broken={code} />
+      <VisualBlock text={text} at={at} builds={builds} broken={code} />
     </Suspense>
   )
 }

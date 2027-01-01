@@ -31,6 +31,11 @@ export type StartShown = {
   readonly key: string
   readonly from: string
   readonly board: string
+  readonly title: string
+  readonly task: string
+  readonly agent?: string
+  readonly model?: string
+  readonly effort?: Effort
   readonly phase: StartPhase
   readonly who: string | null
   readonly said: string | null
@@ -51,19 +56,24 @@ const maybe = (value: unknown, valid: (value: unknown) => boolean) =>
   value === undefined || valid(value)
 
 const ask_fields = ['key', 'from', 'board', 'title', 'task', 'agent', 'model', 'effort']
+const model_valid = (value: unknown) => typeof value === 'string' && model_pattern.test(value)
 
 export const start_key_valid = (value: unknown): value is string => line(value, start_key_max)
+
+export const start_ask_same = (a: StartAsk, b: StartAsk): boolean =>
+  a.key === b.key && a.from === b.from && a.board === b.board &&
+  a.title === b.title && a.task === b.task && a.agent === b.agent &&
+  a.model === b.model && a.effort === b.effort
 
 export function start_ask_valid(value: unknown): value is StartAsk {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
 
   const ask = value as Record<string, unknown>
   assert(ask_fields.length === 8, 'an offer is known by all its fields')
-  const model = (one: unknown) => typeof one === 'string' && model_pattern.test(one)
   return Object.keys(ask).every((field) => ask_fields.includes(field)) &&
     start_key_valid(ask.key) && board(ask.from) && board(ask.board) &&
     line(ask.title, start_title_max) && words(ask.task, start_task_max) &&
-    maybe(ask.agent, member_label_valid) && maybe(ask.model, model) &&
+    maybe(ask.agent, member_label_valid) && maybe(ask.model, model_valid) &&
     maybe(ask.effort, effort_valid)
 }
 
@@ -73,6 +83,9 @@ function start_shown_valid(value: unknown): value is StartShown {
   const one = value as Record<string, unknown>
   assert(start_phases.length > 0, 'a start stands somewhere')
   return start_key_valid(one.key) && board(one.from) && board(one.board) &&
+    line(one.title, start_title_max) && words(one.task, start_task_max) &&
+    maybe(one.agent, member_label_valid) && maybe(one.model, model_valid) &&
+    maybe(one.effort, effort_valid) &&
     start_phases.some((phase) => phase === one.phase) &&
     (one.who === null || member_label_valid(one.who)) &&
     (one.said === null || typeof one.said === 'string')

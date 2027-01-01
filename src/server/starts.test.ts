@@ -249,3 +249,29 @@ test('a press refused because an agent is starting is not kept', async () => {
     w.registry.destroy()
   }
 })
+
+test('two offers sharing key and sender start apart and each get their task', async () => {
+  const w = world()
+  const created = w.registry.create('Second work')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const other = created.session.id
+  const two: StartAsk = {
+    ...w.ask, board: other, title: 'Second offer', task: 'Do the second task.',
+  }
+  expect(await w.registry.starts().press(w.ask)).toBe('starting')
+  w.join('Hazel')
+  w.look()
+  expect(await w.registry.starts().press(two)).toBe('starting')
+  const change = w.registry.change_members(machine, other, 'Ivy')
+  if (typeof change === 'string' || change.member === null) throw Error('expected a member')
+  w.look()
+  const texts = (board: string) => {
+    const lookup = w.registry.board(board)
+    if (lookup.kind !== 'board') throw Error('expected the board')
+    return lookup.board.events.chat().events.map((event) => event.text ?? '')
+  }
+  expect(texts(other).filter((text) => text.includes(two.task))).toHaveLength(1)
+  expect(texts(w.ask.board).filter((text) => text.includes(w.ask.task))).toHaveLength(1)
+  expect(w.launches).toHaveLength(2)
+  w.registry.destroy()
+})

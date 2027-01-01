@@ -1067,3 +1067,125 @@ test('a board folder swapped for another folder before it is opened is refused',
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+function docker_fake_script(): string {
+  return [
+    '#!/bin/sh',
+    'case "$1" in',
+    '  inspect)',
+    '    if [ "$2" = -f ]; then name=$4; else name=$2; fi',
+    '    [ -f "$DOCKER_STATE/$name" ] || exit 1',
+    '    [ "$2" = -f ] || exit 0',
+    '    [ "$(cat "$DOCKER_STATE/$name")" = running ] && echo true || echo false ;;',
+    '  stop)',
+    '    [ "$STOP_FAIL" != yes ] || exit 1',
+    '    printf stopped >"$DOCKER_STATE/$2" ;;',
+    '  start) printf running >"$DOCKER_STATE/$2" ;;',
+    '  run)',
+    '    shift; name=""',
+    '    while [ $# -gt 0 ]; do',
+    '      if [ "$1" = --name ]; then name=$2; shift 2; else shift; fi',
+    '    done',
+    '    [ "$FAIL_RUN" != yes ] || exit 1',
+    '    printf running >"$DOCKER_STATE/$name" ;;',
+    '  rm) shift; [ "$1" != -f ] || shift; rm -f "$DOCKER_STATE/$1" ;;',
+    '  container)',
+    '    shift',
+    '    case "$1" in',
+    '      rm) shift; [ "$1" != -f ] || shift; rm -f "$DOCKER_STATE/$1" ;;',
+    '      rename) mv "$DOCKER_STATE/$2" "$DOCKER_STATE/$3" ;;',
+    '      *) exit 1 ;;',
+    '    esac ;;',
+    '  exec) : ;;',
+    '  logs) : ;;',
+    '  *) exit 1 ;;',
+    'esac',
+  ].join('\n')
+}
+
+async function docker_update_result(
+  started: 'running' | 'stopped' | 'none',
+  options: { fail_run?: boolean; fail_port?: boolean; stop_fail?: boolean } = {},
+) {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-docker-update-')))
+  const bin = path.join(root, 'bin')
+  const state = path.join(root, 'state')
+  const tmp = path.join(root, 'tmp')
+  const home = path.join(root, 'home')
+  for (const folder of [bin, state, tmp, home]) fs.mkdirSync(folder)
+  if (started !== 'none') fs.writeFileSync(path.join(state, 'c'), started)
+  fs.writeFileSync(path.join(state, 'c.previous'), 'unrelated')
+  fs.mkdirSync(path.join(tmp, 'code', 'lib'), { recursive: true })
+  fs.writeFileSync(path.join(tmp, 'code', 'lib', 'yink.mjs'), '')
+  const docker = docker_fake_script()
+  fs.writeFileSync(path.join(bin, 'docker'), docker, { mode: 0o755 })
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  const commands = [
+    'tty=no',
+    'download() { :; }',
+    'image_build() { :; }',
+    'native_retire() { :; }',
+    options.fail_port ? 'port_choose() { fail "Port refused"; }' : 'port_choose() { :; }',
+    'settings_write() { :; }',
+    'board_up() { return 0; }',
+    'command_place() { :; }',
+    'signin_check() { :; }',
+    'speech_wait() { :; }',
+    'path_note() { :; }',
+    'container=c',
+    'image=yink:latest',
+    `home=${JSON.stringify(home)}`,
+    `data=${JSON.stringify(path.join(home, 'data'))}`,
+    `settings_file=${JSON.stringify(path.join(home, 'settings.json'))}`,
+    `tmp=${JSON.stringify(tmp)}`,
+    `rows=${JSON.stringify(path.join(tmp, 'rows'))}`,
+    'voice=openai',
+    "install_flags=''",
+    "restore=no discard_stage=no stage='' target_version=''",
+    'trap install_finish EXIT',
+    'install_docker',
+  ].join('\n')
+  try {
+    const ran = Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: {
+        HOME: root,
+        PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
+        DOCKER_STATE: state,
+        FAIL_RUN: options.fail_run ? 'yes' : 'no',
+        STOP_FAIL: options.stop_fail ? 'yes' : 'no',
+      },
+      timeout: 20_000,
+    })
+    const state_files: Record<string, string> = {}
+    for (const name of fs.readdirSync(state)) {
+      state_files[name] = fs.readFileSync(path.join(state, name), 'utf8')
+    }
+    return { code: ran.exitCode, state: state_files, stderr: ran.stderr.toString() }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('a failed Docker update restores only the board it replaced', async () => {
+  const failed = await docker_update_result('running', { fail_run: true })
+  expect(failed.code, failed.stderr).not.toBe(0)
+  expect(failed.state).toEqual({ c: 'running', 'c.previous': 'unrelated' })
+  const early = await docker_update_result('running', { fail_port: true })
+  expect(early.code, early.stderr).not.toBe(0)
+  expect(early.state).toEqual({ c: 'running', 'c.previous': 'unrelated' })
+  const stopped = await docker_update_result('stopped', { fail_run: true })
+  expect(stopped.code, stopped.stderr).not.toBe(0)
+  expect(stopped.state).toEqual({ c: 'stopped', 'c.previous': 'unrelated' })
+  const refused = await docker_update_result('running', { stop_fail: true })
+  expect(refused.code, refused.stderr).not.toBe(0)
+  expect(refused.state).toEqual({ c: 'running', 'c.previous': 'unrelated' })
+  const fresh = await docker_update_result('none')
+  expect(fresh.code, fresh.stderr).toBe(0)
+  expect(fresh.state).toEqual({ c: 'running', 'c.previous': 'unrelated' })
+})
