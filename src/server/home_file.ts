@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { sqlite_write, type Sqlite } from '../runtime/sqlite'
+import { kept_whole } from './agents_kept'
 import { assert, AssertionError } from '../shared/assert'
 import { person_name_clean, person_name_length_max } from '../shared/multiplayer'
 import { time_real } from '../shared/time'
@@ -238,6 +239,17 @@ type Data =
   | { name: 'ways_open.json'; ports: OwedPort[] }
   | { name: 'agents.state' | 'profile.json'; value: string | null }
 
+const agents_kept_text = (bytes: Uint8Array): string | null => {
+  const decoded = envelope_decode(bytes, 'agents')
+  if (!decoded.ok) return null
+  try {
+    const shown = new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload)
+    return kept_whole(JSON.parse(shown)) ? shown : null
+  } catch {
+    return null
+  }
+}
+
 function replace(db: Sqlite, data: Data, stamp: string | null): void {
   switch (data.name) {
     case 'devices.registry':
@@ -379,7 +391,7 @@ export class HomeFile {
       }
 
       if (name === 'agents.state' && stamps.has(name) &&
-          (bytes === null || !envelope_decode(bytes, 'agents')?.ok)) {
+          (bytes === null || agents_kept_text(bytes) === null)) {
         const change = this.rebuild_kept(name, directory, stamps)
         if (change) changes.push(change)
         continue
@@ -404,11 +416,11 @@ export class HomeFile {
       } else if (name === 'profile.json') {
         data = { name, value: profile_decode(bytes) }
       } else {
-        const decoded = bytes && envelope_decode(bytes, 'agents')
-        if (bytes !== null && !decoded?.ok) {
+        const shown = bytes === null ? null : agents_kept_text(bytes)
+        if (bytes !== null && shown === null) {
           throw new StorageError('Invalid agents.state file.')
         }
-        data = { name, value: decoded?.ok ? text(decoded.envelope.payload) : null }
+        data = { name, value: shown }
       }
       if (bytes !== null && bytes.length > 0) mirror_write(directory, name, bytes)
       changes.push({ data, stamp })

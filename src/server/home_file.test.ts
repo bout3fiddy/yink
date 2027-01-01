@@ -1831,3 +1831,40 @@ test('a missing profile mirror keeps the owner name the home file holds', async 
   }
   expect(profile_name_read(home_dir)).toBe('Maya Lin')
 })
+
+test('a whole agents.state envelope with a damaged payload keeps the saved state', async () => {
+  const { HomeFile } = await load_home_file()
+  const kept = '{"work":{"s1":{"a1":{"agent":"Moss"}}},"gauged":{}}'
+  const dir = path.join(root, 'whole-damaged-agents')
+  const file = path.join(dir, 'agents.state')
+  fs.mkdirSync(dir)
+  try {
+    const seeded = HomeFile.open(dir)
+    seeded.setting_set('agents_state', kept)
+    seeded.close()
+    for (const damaged of [
+      '{"work":',
+      '{}',
+      '{"work":{"not-a-board":{"initial":{"agent":"Pip"}}},"gauged":{}}',
+      '{"work":{"s1":{}},"gauged":{}}',
+      '{"work":{"s1":{"bogus":{"agent":"Pip"}}},"gauged":{}}',
+    ]) {
+      envelope_file(file, 'agents', damaged)
+      const opened = HomeFile.open(dir)
+      try {
+        expect(opened.setting_get('agents_state')).toBe(kept)
+      } finally {
+        opened.close()
+      }
+    }
+    envelope_file(file, 'agents', kept)
+    const whole = HomeFile.open(dir)
+    try {
+      expect(whole.setting_get('agents_state')).toBe(kept)
+    } finally {
+      whole.close()
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -39,12 +39,45 @@ export function kept_read(kept: Kept | undefined) {
   return { at_work, gauges }
 }
 
+const kept_session_key_pattern = /^[A-Za-z0-9_]{1,64}$/
+const kept_legacy_key_pattern = /^[0-9a-f]{1,64}$/
+const kept_member_key = (key: string): boolean =>
+  member_id_valid(key) || kept_legacy_key_pattern.test(key)
+
+export const kept_whole = (value: unknown): boolean => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  const keys = Object.keys(record)
+  if (keys.length === 0 || !keys.every((key) => key === 'work' || key === 'gauged')) return false
+  return (record.work === undefined || boards_whole(record.work, at_work_valid)) &&
+    (record.gauged === undefined || boards_whole(record.gauged, gauges_valid))
+}
+
+const boards_whole = (value: unknown, valid: (one: unknown) => boolean): boolean => {
+  assert(typeof valid === 'function', 'a kept entry is checked by its validator')
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+
+  for (const [session, board] of Object.entries(value)) {
+    if (!kept_session_key_pattern.test(session)) return false
+    if (typeof board !== 'object' || board === null || Array.isArray(board)) return false
+    const members = Object.entries(board)
+    if (members.length === 0) return false
+    for (const [member, one] of members) {
+      if (!kept_member_key(member) || !valid(one)) return false
+    }
+  }
+
+  return true
+}
+
 function boards_read<T>(value: unknown, valid: (one: unknown) => one is T, into: Boards<T>) {
   if (typeof value !== 'object' || value === null) return
 
   for (const [session, board] of Object.entries(value)) {
     if (typeof board !== 'object' || board === null) continue
-    const members = Object.entries(board).filter(([id, one]) => member_id_valid(id) && valid(one))
+    const members = Object.entries(board).filter(
+      ([id, one]) => kept_member_key(id) && valid(one),
+    )
     if (members.length > 0) into.set(session, new Map(members as [string, T][]))
   }
 
