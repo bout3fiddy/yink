@@ -900,8 +900,13 @@ export class HostCore {
     return this.rebounds.has(id) ? { rebind: true as const } : {}
   }
 
+  private active_id(): string | undefined {
+    const open = this.turn.requests.filter((one) => !this.stopped.has(one.id))
+    return (open.filter((one) => !this.owned.has(one.id)).at(-1) ?? open.at(-1))?.id
+  }
+
   heartbeat(message: string): HostAction[] {
-    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
+    const id = this.active_id()
     const text = status_line(message)
 
     if (id === undefined || this.naming || text === '' || text === this.said.get(id)) return []
@@ -915,7 +920,7 @@ export class HostCore {
   }
 
   private words_before(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.requests.filter((one) => !this.stopped.has(one.id)).at(-1)?.id
+    const id = this.active_id()
     if (id === undefined || this.naming || typeof message.parent_tool_use_id === 'string') return []
 
     const own = message.message as { content?: unknown; id?: unknown } | undefined
@@ -944,7 +949,7 @@ export class HostCore {
   }
 
   private spoke(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
+    const id = this.active_id()
     const text = typeof message.text === 'string' ? message.text.trim() : ''
 
     if (id === undefined || this.naming || text === '') return []
@@ -955,7 +960,7 @@ export class HostCore {
   }
 
   private stepped(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
+    const id = this.active_id()
 
     if (id === undefined || this.naming) return []
 

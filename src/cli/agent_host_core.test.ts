@@ -1527,3 +1527,31 @@ test('a message asked after Stop is answered apart from the stopped turn', () =>
   expect(more).toEqual([])
   expect(again.message.content[0].text).toContain('Then this')
 })
+
+test('a host note in a person turn keeps steps, words and heartbeats on their request', () => {
+  const { core, written } = host()
+  const [start] = written(core.request({ id: id(1), state: 'queued', text: 'Draw the map' }))
+  core.claude(replay(start!.uuid))
+  const [note] = written(core.own('Your drawer gave back the drawing. Draw it yourself now.'))
+  core.claude(replay(note!.uuid))
+  expect(core.claude({
+    type: 'assistant',
+    message: { id: 'msg_1', content: [{ type: 'text', text: 'I am drawing it myself.' }] },
+  })).toEqual([])
+  expect(core.claude({
+    type: 'assistant',
+    message: {
+      id: 'msg_2',
+      content: [{ type: 'tool_use', name: 'Bash', input: { description: 'Run the unit tests' } }],
+    },
+  })).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', said: 'I am drawing it myself.' },
+    { kind: 'ack', id: id(1), state: 'working', message: 'Run the unit tests' },
+  ])
+  expect(core.heartbeat('Waiting on gate, 3 min')).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 3 min' },
+  ])
+  expect(core.claude({ type: 'said', text: 'Still drawing.' })).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', said: 'Still drawing.' },
+  ])
+})

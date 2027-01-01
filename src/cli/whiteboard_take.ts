@@ -8,6 +8,7 @@ import type { Options } from './commands'
 import { failure, success } from './output'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
+import { file_forced, folder_forced } from './context_files'
 
 export async function download_take(binding: Binding, options: Options) {
   const id = options.take
@@ -33,9 +34,7 @@ export async function download_take(binding: Binding, options: Options) {
   }
 
   const file = path.resolve(options.out)
-  try {
-    fs.writeFileSync(file, JSON.stringify(read.body), { mode: 0o600, flag: 'wx' })
-  } catch {
+  if (!take_saved(file, JSON.stringify(read.body))) {
     return failure('take_not_saved', 'The take could not be saved.', {
       action: 'fix_usage',
       command: 'yink whiteboard-take --out <file>',
@@ -51,4 +50,29 @@ export async function download_take(binding: Binding, options: Options) {
     phrases_count: phrases,
     shapes_count: shapes,
   })
+}
+
+function take_saved(file: string, text: string): boolean {
+  const temporary = `${file}.${process.pid}.partial`
+  try {
+    fs.rmSync(temporary, { force: true })
+    fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+    file_forced(temporary)
+    try {
+      fs.linkSync(temporary, file)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
+      if (code !== 'ENOENT' || !staged) throw error
+      fs.renameSync(temporary, file)
+    }
+    fs.rmSync(temporary, { force: true })
+    folder_forced(path.dirname(file))
+    return true
+  } catch {
+    try {
+      fs.rmSync(temporary, { force: true })
+    } catch {}
+    return false
+  }
 }
