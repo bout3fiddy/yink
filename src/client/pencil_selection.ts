@@ -121,17 +121,56 @@ class BoardEraser extends EraserTool {
     return [...super.children(), BlankPress]
   }
 
+  private pointer_id: number | null = null
+  private unlisten: (() => void) | null = null
+
+  override onEnter(info: { onInteractionEnd?: string } = {}) {
+    super.onEnter(info)
+    this.release()
+    this.unlisten = contacts_listen({
+      ended: ({ contact, reason }) => {
+        if (contact.id !== this.pointer_id) return
+        this.pointer_id = null
+        if (reason !== 'up') this.interrupt_rub()
+      },
+    })
+    this.editor.disposables.add(this.release)
+  }
+
+  private release = () => {
+    this.unlisten?.()
+    this.unlisten = null
+    this.editor.disposables.delete(this.release)
+  }
+
+  override onExit = () => {
+    this.release()
+    this.pointer_id = null
+    super.onExit()
+  }
+
+  private interrupt_rub() {
+    if (this.getCurrent()?.id === 'idle') return
+    eraser_rub_lift(this.editor)
+    this.editor.cancel()
+  }
+
   override onPointerDown(info: TLPointerEventInfo) {
-    if (this.getCurrent()?.id === 'idle') eraser_rub_start(this.editor)
+    if (this.getCurrent()?.id === 'idle') {
+      this.pointer_id = info.pointerId
+      eraser_rub_start(this.editor)
+    }
 
     blank_press(this, info)
   }
 
-  override onPointerUp() {
+  override onPointerUp(info: TLPointerEventInfo) {
+    if (info.pointerId === this.pointer_id) this.pointer_id = null
     this.rub_lift()
   }
 
   override onComplete() {
+    this.pointer_id = null
     this.rub_lift()
   }
 
