@@ -24,6 +24,7 @@ import {
   type Options,
 } from './commands'
 import { failure, success, type Outcome } from './output'
+import { leaked_text, private_credential_refusal } from './whiteboard_scope'
 
 const command_project_list = 'yink project-list --json'
 
@@ -78,6 +79,8 @@ export async function session_list(): Promise<Outcome> {
 }
 
 export async function session_create(options: Options): Promise<Outcome> {
+  if (options.name !== null && leaked_text(options.name)) return credential_refusal()
+
   const found = await board_find(data_directory())
 
   if (found.kind !== 'running') return not_running(found)
@@ -114,6 +117,8 @@ export async function session_rename(options: Options): Promise<Outcome> {
       command: 'yink session-rename --help',
     })
   }
+
+  if (leaked_text(options.name)) return credential_refusal()
 
   const found = await board_find(data_directory())
 
@@ -205,4 +210,11 @@ function answer_failure(answer: Extract<ApiAnswer, { kind: 'answer' }>): Outcome
   }
 
   return failure(code, message, { action: 'retry', command: command_session_list })
+}
+
+function credential_refusal(): Outcome {
+  return failure('usage_error', private_credential_refusal, {
+    action: 'fix_usage',
+    command: 'yink session-create --help',
+  })
 }

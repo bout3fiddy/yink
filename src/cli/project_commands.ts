@@ -29,6 +29,7 @@ import {
   type Options,
 } from './commands'
 import { failure, success, type Outcome } from './output'
+import { leaked_text, private_credential_refusal } from './whiteboard_scope'
 
 const command_list = 'yink project-list --json'
 
@@ -72,6 +73,10 @@ export async function project_list(): Promise<Outcome> {
 export async function project_create(options: Options): Promise<Outcome> {
   if (options.name === null) {
     return usage('Name the project with --name.', 'project-create')
+  }
+
+  if (leaked_text(options.name)) {
+    return usage(private_credential_refusal, 'project-create')
   }
 
   const found = await board_find(data_directory())

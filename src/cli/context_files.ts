@@ -25,11 +25,49 @@ export function descriptor_write_all(descriptor: number, bytes: Uint8Array): voi
 }
 
 export function file_forced(file: string): void {
-  const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  const descriptor = fs.openSync(file, flags)
   try {
+    let stat: fs.Stats
+    try {
+      stat = fs.fstatSync(descriptor)
+      if (!stat.isFile()) throw new Error(`${file} is not a plain file`)
+    } catch {
+      stat = fs.statSync(file)
+    }
+    if (!stat.isFile() || stat.nlink !== 1) throw new Error(`${file} is not a plain file`)
     fs.fsyncSync(descriptor)
   } finally {
     fs.closeSync(descriptor)
+  }
+}
+
+export function file_new_write(file: string, bytes: Uint8Array): boolean {
+  const temporary = path.join(path.dirname(file), `.yink-${process.pid}.partial`)
+  try {
+    fs.rmSync(temporary, { force: true })
+    fs.writeFileSync(temporary, bytes, { mode: 0o600, flag: 'wx' })
+    file_forced(temporary)
+    try {
+      fs.linkSync(temporary, file)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      const unsupported = ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+      const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
+      if (!unsupported && (code !== 'ENOENT' || !staged)) throw error
+      if (fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined) throw error
+      fs.renameSync(temporary, file)
+    }
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
+    return true
+  } catch {
+    return false
+  } finally {
+    try {
+      fs.rmSync(temporary, { force: true })
+    } catch {}
   }
 }
 

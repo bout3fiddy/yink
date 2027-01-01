@@ -211,3 +211,51 @@ test('todo and workflow commands use the not-running exit code', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('session and project names carrying the machine key are refused', async () => {
+  const { session, done } = await setup()
+  const key = 'c'.repeat(64)
+  try {
+    fs.writeFileSync(path.join(process.env.BOARD_DATA_DIR!, 'whiteboard.key'), key, {
+      mode: 0o600,
+    })
+    const created = await session_create({ name: key } as Options)
+    const renamed = await session_rename({ session, name: key } as Options)
+    const { project_create } = await import('./project_commands')
+    const project = await project_create({ name: key } as Options)
+    for (const outcome of [created, renamed, project]) {
+      expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+    const empty = null as unknown as import('../server/board_registry').BoardRegistry
+    const { session_create_route, session_rename_route } = await import('../server/http_sessions')
+    const { projects_route } = await import('../server/http_projects')
+    const request = (path: string, body: unknown) => {
+      const text = JSON.stringify(body)
+      return new Request(`http://127.0.0.1${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+        body: text,
+      })
+    }
+    const direct_created = await session_create_route(request('/api/sessions', {
+      name: key,
+    }), empty, key)
+    const direct_renamed = await session_rename_route(request('/api/sessions/rename', {
+      session, name: key,
+    }), empty, key)
+    const direct_project = await projects_route(request('/api/projects', {
+      name: key,
+    }), empty, key)
+    for (const response of [direct_created, direct_renamed, direct_project]) {
+      expect(response.status).toBe(400)
+    }
+    expect(await session_rename({ session, name: 'Plans' } as Options)).toMatchObject({
+      kind: 'success', code: 'session_renamed',
+    })
+    expect(await project_create({ name: 'Personal' } as Options)).toMatchObject({
+      kind: 'success', code: 'project_created',
+    })
+  } finally {
+    await done()
+  }
+})

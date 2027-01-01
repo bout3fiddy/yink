@@ -1405,3 +1405,60 @@ test('the installer syncs each record it replaces around the move', async () => 
   expect(syncs(restore_copy, restore_move)).toBeGreaterThan(0)
   expect(syncs(restore_move + 1, lines.length)).toBeGreaterThan(0)
 })
+
+test('a text write does not wait forever when its temporary becomes a pipe', () => {
+  const now_ms = 1_000_000
+  const folder = '/home/person/boards/Mechanics'
+  const target = `${folder}/brief.md`
+  const temporary = `${target}.${process.pid}.tmp`
+  const files = new Files(() => now_ms, 501)
+  const waited: string[] = []
+  const caller: Caller = {
+    uid: 501,
+    gone: false,
+    umask: 0o022,
+    cwd: '/',
+    check: () => {},
+    changing: () => {},
+    changed: () => {},
+    output: () => {},
+    waits_for_ever: (file) => void waited.push(file),
+  }
+  const owner = { gone: false, enter: (run: () => void) => run() }
+  const api = new FilesApi(files, caller, new Clock(now_ms), () => 'abc', () => 0, owner)
+  const sim = api.api as Record<string, unknown>
+  const real = fs as unknown as Record<string, unknown>
+  files.make_folder(folder, 0o700, 501)
+  files.make_file(target, 'the board before\n', 0o600, 501)
+  let planted = false
+  files.on_look = (what, seen, name) => {
+    if (planted || what !== 'open' || name !== temporary.split('/').pop()) return
+    planted = true
+    files.entry_remove(seen, name)
+    const pipe = files.node_new('file', 0o600, 501)
+    pipe.pipe = true
+    files.entry_set(seen, name, pipe)
+  }
+  const held = new Map<string, unknown>()
+  const real_constants = fs.constants
+  for (const name of calls) {
+    if (typeof real[name] === 'function') held.set(name, real[name])
+    if (typeof sim[name] === 'function') real[name] = sim[name]
+  }
+  fs.constants = sim.constants as typeof fs.constants
+  try {
+    try {
+      text_write(target, 'the board now\n')
+    } catch {}
+    const node = files.find(target, 501, 'lstat', false).node
+    expect(planted).toBe(true)
+    expect(waited).toEqual([])
+    expect(node?.kind).toBe('file')
+    expect(node?.pipe).toBe(false)
+    expect(['the board before\n', 'the board now\n']).toContain(files.text(target) ?? '')
+  } finally {
+    files.on_look = null
+    fs.constants = real_constants
+    for (const [name, call] of held) real[name] = call
+  }
+})

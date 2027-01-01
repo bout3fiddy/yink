@@ -194,3 +194,72 @@ test('a failed folder sync still reports the saved voice recording', async () =>
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('failed media writes leave a long new path ready for the next save', async () => {
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    const crop = url.pathname.endsWith('/crop')
+    res.writeHead(200, {
+      'content-type': crop ? 'image/png' : 'audio/webm',
+      'content-length': String(audio.length),
+      [crop ? 'x-crop-sha256' : 'x-voice-sha256']: digest,
+    })
+    res.end(audio)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  try {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'media-retry-')))
+    temp_dirs.push(base)
+    const data = path.join(base, 'data')
+    const binding = path.join(base, 'board.binding')
+    fs.mkdirSync(data)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'agent', token: 'a'.repeat(64) }), {
+      mode: 0o600,
+    })
+    process.env.BOARD_DATA_DIR = data
+    for (const [command, extension] of [
+      ['whiteboard-crop', '.png'],
+      ['whiteboard-voice', '.webm'],
+    ] as const) {
+      const out = path.join(base, `${'a'.repeat(249)}${extension}`)
+      const options = { out, event: event_id, binding } as unknown as Options
+      const real = fs.writeFileSync
+      fs.writeFileSync = ((...args: Parameters<typeof real>) => {
+        real(args[0], new Uint8Array(4), args[2])
+        throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+      }) as typeof fs.writeFileSync
+      let first: unknown
+      try {
+        first = await whiteboard(command, options)
+      } finally {
+        fs.writeFileSync = real
+      }
+      expect(first).toMatchObject({ kind: 'failure' })
+      expect(fs.existsSync(out)).toBe(false)
+      const link = fs.linkSync
+      fs.linkSync = (() => {
+        throw Object.assign(new Error('hard links are unavailable'), { code: 'EPERM' })
+      }) as typeof fs.linkSync
+      let second: unknown
+      try {
+        second = await whiteboard(command, options)
+      } finally {
+        fs.linkSync = link
+      }
+      expect(second).toMatchObject({ kind: 'success' })
+      expect(fs.readFileSync(out).equals(Buffer.from(audio))).toBe(true)
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

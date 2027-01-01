@@ -148,6 +148,7 @@ function unescaped_once(text: string): string {
     return text
       .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/\\x([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\\\?U([0-9a-f]{8})/giu, brace_unicode)
       .replace(/\\u\{([0-9a-f]+)\}/giu, brace_unicode)
       .replace(/\\u([0-9a-f]{4})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/\\(["\\/bfnrt])/gu, (_, char: string) => json_escapes[char] ?? char)
@@ -227,16 +228,17 @@ function carries_secret(text: string, key: string): boolean {
 }
 
 export function secret_text(text: string): boolean {
-  if (typeof text !== 'string' || text === '') return false
-
-  let key: string
-
   try {
-    key = whiteboard_key().trim().toLowerCase()
+    return secret_key_text(text, whiteboard_key())
   } catch {
     return false
   }
+}
 
+export function secret_key_text(text: string, key: string): boolean {
+  if (typeof text !== 'string' || text === '') return false
+
+  key = key.trim().toLowerCase()
   if (!credential_pattern.test(key)) return false
 
   let candidate = text

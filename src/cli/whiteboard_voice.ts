@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { board_query } from '../shared/board_session'
@@ -6,7 +5,7 @@ import { voice_bytes_max, voice_types } from '../shared/chat_voice'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { Options } from './commands'
 import { failure, success } from './output'
-import { file_forced, folder_forced } from './context_files'
+import { file_new_write } from './context_files'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
 
@@ -33,18 +32,12 @@ export async function download_voice(binding: Binding, options: Options) {
   const { bytes, type, sha256 } = sound
   const length = bytes.length
   const file = path.resolve(options.out)
-  try {
-    fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
-    file_forced(file)
-  } catch {
+  if (!file_new_write(file, bytes)) {
     return failure('voice_not_saved', 'The recording could not be saved.', {
       action: 'fix_usage',
       command: 'yink whiteboard-voice --out <file>',
     })
   }
-  try {
-    folder_forced(path.dirname(file))
-  } catch {}
   return success('voice_saved', `Saved the recording to ${file}.`, file, {
     session: binding.session,
     event: id,

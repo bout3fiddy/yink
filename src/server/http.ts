@@ -631,7 +631,7 @@ function route(
   if (pathname === path_latest || registry_paths.includes(pathname)) {
     const routed = pathname === path_latest
       ? latest_route(request, options.registry, options.machine_key)
-      : sessions_route(request, options.registry)
+      : sessions_route(request, options.registry, options.machine_key)
     return routed.catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
 
@@ -847,20 +847,24 @@ const registry_paths: readonly string[] = [
   ...project_paths,
 ]
 
-async function sessions_route(request: Request, registry: BoardRegistry): Promise<Response> {
+async function sessions_route(
+  request: Request,
+  registry: BoardRegistry,
+  machine_key?: string,
+): Promise<Response> {
   const pathname = new URL(request.url).pathname
   assert(registry_paths.includes(pathname), 'only registry routes are routed here')
 
-  if (project_paths.includes(pathname)) return projects_route(request, registry)
+  if (project_paths.includes(pathname)) return projects_route(request, registry, machine_key)
 
   if (pathname === path_sessions_delete && request.method === 'POST') {
     return session_delete_route(request, registry)
   }
 
   if (request.method === 'POST') {
-    if (pathname === path_sessions) return session_create_route(request, registry)
+    if (pathname === path_sessions) return session_create_route(request, registry, machine_key)
 
-    return session_rename_route(request, registry)
+    return session_rename_route(request, registry, machine_key)
   }
 
   if (request.method !== 'GET' || pathname !== path_sessions) {

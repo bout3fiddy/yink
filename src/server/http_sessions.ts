@@ -15,6 +15,7 @@ import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
 import { guests_store } from './http_guest_gate'
+import { secret_key_text } from '../cli/whiteboard_scope'
 
 const name_problem = `Send a name of 1 to ${board_name_length_max} characters on one line.`
 
@@ -126,6 +127,7 @@ export function listener_names(
 export async function session_create_route(
   request: Request,
   registry: BoardRegistry,
+  machine_key?: string,
 ): Promise<Response> {
   const body = await body_read(request, session_request_size_bytes_max)
 
@@ -135,7 +137,9 @@ export async function session_create_route(
   const name_input = value?.name ?? null
   const name = name_input === null ? null : board_name_given(name_input, board_name_length_max)
 
-  if (value === null || (name_input !== null && name === null)) {
+  const secret = name !== null && machine_key !== undefined && secret_key_text(name, machine_key)
+
+  if (value === null || (name_input !== null && name === null) || secret) {
     return json_error(400, 'invalid_name', name_problem)
   }
 
@@ -166,6 +170,7 @@ export async function session_create_route(
 export async function session_rename_route(
   request: Request,
   registry: BoardRegistry,
+  machine_key?: string,
 ): Promise<Response> {
   const body = await body_read(request, session_request_size_bytes_max)
 
@@ -180,7 +185,9 @@ export async function session_rename_route(
 
   const name = board_name_given(value?.name, board_name_length_max)
 
-  if (name === null) return json_error(400, 'invalid_name', name_problem)
+  if (name === null || (machine_key !== undefined && secret_key_text(name, machine_key))) {
+    return json_error(400, 'invalid_name', name_problem)
+  }
 
   const namer = request.headers.get('x-board-namer') === 'agent' ? 'agent' : 'person'
   const result = registry.rename(id, name, namer)

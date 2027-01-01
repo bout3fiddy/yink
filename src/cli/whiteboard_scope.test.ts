@@ -326,3 +326,36 @@ test('decimal byte listings of the machine key are refused by screening', () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('eight-digit unicode escapes of the machine key base64 are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-unicode-eight-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const base64 = Buffer.from(machine_key).toString('base64')
+    for (const upper of [false, true]) {
+      const escaped = [...base64]
+        .map((char) => {
+          const hex = char.charCodeAt(0).toString(16).padStart(8, '0')
+          return `\\U${upper ? hex.toUpperCase() : hex}`
+        })
+        .join('')
+      expect(leaked_text(escaped)).toBe(true)
+      expect(credential_bytes(new TextEncoder().encode(escaped))).toBe(true)
+      expect(leaked_text(JSON.stringify(escaped))).toBe(true)
+      const file = path.join(root, `notes-${upper}.txt`)
+      fs.writeFileSync(file, escaped, { mode: 0o600 })
+      expect(String(show_source({ file } as Options, root))).toBe(
+        'Not shown: it is a binding file.',
+      )
+    }
+    expect(leaked_text('a plain note \\u{000041}')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

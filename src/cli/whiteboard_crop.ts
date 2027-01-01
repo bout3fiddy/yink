@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { board_query } from '../shared/board_session'
@@ -6,7 +5,7 @@ import { crop_bytes_max, pictures_count_max } from '../shared/chat_crop'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { Options } from './commands'
 import { failure, success } from './output'
-import { file_forced, folder_forced } from './context_files'
+import { file_new_write } from './context_files'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
 
@@ -17,18 +16,12 @@ const crop_unavailable = (message: string) =>
   })
 
 function crop_save(file: string, bytes: Buffer) {
-  try {
-    fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
-    file_forced(file)
-  } catch {
+  if (!file_new_write(file, bytes)) {
     return failure('crop_not_saved', 'The cropped image could not be saved.', {
       action: 'fix_usage',
       command: 'yink whiteboard-crop --out <file>',
     })
   }
-  try {
-    folder_forced(path.dirname(file))
-  } catch {}
   return null
 }
 

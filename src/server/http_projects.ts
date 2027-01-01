@@ -18,6 +18,7 @@ import {
 } from '../shared/constants'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error } from './http_body'
+import { secret_key_text } from '../cli/whiteboard_scope'
 
 export const project_paths: readonly string[] = [
   path_projects,
@@ -38,7 +39,11 @@ const moved_on = () =>
 const too_deep = () =>
   json_error(409, 'too_deep', `Projects go ${project_depth_max} deep at most.`)
 
-export async function projects_route(request: Request, registry: BoardRegistry): Promise<Response> {
+export async function projects_route(
+  request: Request,
+  registry: BoardRegistry,
+  machine_key?: string,
+): Promise<Response> {
   const pathname = new URL(request.url).pathname
   assert(project_paths.includes(pathname), 'only project routes are routed here')
 
@@ -70,7 +75,7 @@ export async function projects_route(request: Request, registry: BoardRegistry):
 
   const fields = value as Record<string, unknown>
 
-  if (pathname === path_projects) return create(fields, registry)
+  if (pathname === path_projects) return create(fields, registry, machine_key)
 
   if (pathname === path_sessions_move) return move(fields, registry)
 
@@ -82,18 +87,24 @@ export async function projects_route(request: Request, registry: BoardRegistry):
     return json_error(400, 'malformed_project', 'Name the project with its id.')
   }
 
-  if (pathname === path_projects_rename) return rename(id, fields, registry)
+  if (pathname === path_projects_rename) return rename(id, fields, registry, machine_key)
 
   if (pathname === path_projects_move) return project_move(id, fields, registry)
 
   return remove(id, fields, registry)
 }
 
-function create(fields: Record<string, unknown>, registry: BoardRegistry): Response {
+function create(
+  fields: Record<string, unknown>,
+  registry: BoardRegistry,
+  machine_key?: string,
+): Response {
   const name = board_name_given(fields.name, board_name_length_max)
   const parent = fields.parent ?? null
 
-  if (name === null) return json_error(400, 'invalid_name', name_problem)
+  if (name === null || (machine_key !== undefined && secret_key_text(name, machine_key))) {
+    return json_error(400, 'invalid_name', name_problem)
+  }
 
   if (!place_valid(parent)) {
     return json_error(400, 'malformed_project', 'Name the parent with its id, or null.')
@@ -116,10 +127,17 @@ function create(fields: Record<string, unknown>, registry: BoardRegistry): Respo
   return json_no_store({ project: result.project })
 }
 
-function rename(id: string, fields: Record<string, unknown>, registry: BoardRegistry): Response {
+function rename(
+  id: string,
+  fields: Record<string, unknown>,
+  registry: BoardRegistry,
+  machine_key?: string,
+): Response {
   const name = board_name_given(fields.name, board_name_length_max)
 
-  if (name === null) return json_error(400, 'invalid_name', name_problem)
+  if (name === null || (machine_key !== undefined && secret_key_text(name, machine_key))) {
+    return json_error(400, 'invalid_name', name_problem)
+  }
 
   const result = registry.project_rename(id, name)
 
