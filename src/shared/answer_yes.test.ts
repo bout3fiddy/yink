@@ -193,3 +193,13 @@ test('a question shows its code and words as the chat reads them', () => {
     { text: 'Shall I delete `**/.env`?' },
   ])
 })
+
+test('a question of only invisible marks is not a question', () => {
+  expect(answer_yes('Asks\n1. \u200b [Yes|No]')).toBeNull()
+  expect(answer_yes('Asks\n1. \u2060\u2060')).toBeNull()
+  expect(answer_yes('Asks\n1. Send it? [\u200b|No]')).toBeNull()
+  expect(answer_yes('Asks\n1. Send it? [Yes|No]')).toEqual({
+    lead: '',
+    asks: [{ text: 'Send it?', choices: ['Yes', 'No'] }],
+  })
+})

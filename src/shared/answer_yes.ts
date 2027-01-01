@@ -1,4 +1,5 @@
 import { assert } from './assert'
+import { text_shows_words } from './board_session'
 
 export type YesAsk = {
   readonly text: string
@@ -24,7 +25,11 @@ const fence_close_pattern = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const code_mark = '\u0000'
 
 const plain = (text: string, max: number) =>
-  text !== '' && text === text.trim() && Array.from(text).length <= max && !unplain.test(text)
+  text !== '' &&
+  text === text.trim() &&
+  text_shows_words(text) &&
+  Array.from(text).length <= max &&
+  !unplain.test(text)
 
 export const yes_text_valid = (value: unknown): value is string =>
   typeof value === 'string' && plain(value, yes_text_max)
