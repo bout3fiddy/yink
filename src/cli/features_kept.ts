@@ -49,7 +49,9 @@ function features_read(home: string, strict: boolean): Switched {
     if (strict) throw error
     return {}
   } finally {
-    fs.closeSync(fd)
+    try {
+      fs.closeSync(fd)
+    } catch {}
   }
 
   if (count > features_file_bytes_max) return {}

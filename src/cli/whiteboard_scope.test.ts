@@ -241,3 +241,46 @@ test('a content credential refusal does not claim the file is named a secret', a
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('non-canonical padding and hybrid base64 of the machine key are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-variant-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const sources = [Buffer.from(machine_key), Buffer.from(machine_key, 'hex')]
+    for (const source of sources) {
+      const plain = source.toString('base64')
+      const unpadded = plain.replace(/=+$/u, '')
+      const url = plain.replace(/\+/gu, '-').replace(/\//gu, '_')
+      const pads = plain.length - unpadded.length
+      const unused = pads === 2 ? 4 : 2
+      const index = unpadded.length - 1
+      const value = alphabet.indexOf(unpadded[index]!)
+      for (let low = 1; low < 1 << unused; low += 1) {
+        const char = alphabet[(value & ~((1 << unused) - 1)) | low]!
+        for (const form of [plain, unpadded, url]) {
+          const variant = `${form.slice(0, index)}${char}${form.slice(index + 1)}`
+          expect(Buffer.from(variant, 'base64').equals(source)).toBe(true)
+          expect(leaked_text(variant)).toBe(true)
+        }
+      }
+      expect(leaked_text(`the file said ${plain} here`)).toBe(true)
+      if (url !== plain) {
+        const hybrid = [...url]
+          .map((char, at) => (char === '-' && at % 4 === 1 ? '+' : char))
+          .join('')
+        expect(leaked_text(hybrid)).toBe(true)
+        expect(credential_bytes(new TextEncoder().encode(hybrid))).toBe(true)
+      }
+    }
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

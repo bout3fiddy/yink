@@ -29,6 +29,24 @@ export const private_credential_refusal =
   'Refused: the text contains a private whiteboard credential.'
 
 const key_fragment_length = 16
+const base64_alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+function pad_variants(form: string, data_chars: number, pads: number, url_safe: boolean): string[] {
+  if (pads === 0 || data_chars === 0) return []
+  const unused = pads === 2 ? 4 : 2
+  const index = data_chars - 1
+  const value = base64_alphabet.indexOf(form[index]!)
+  if (value < 0) return []
+  const start = value & ~((1 << unused) - 1)
+  const variants: string[] = []
+  for (let low = 0; low < 1 << unused; low += 1) {
+    const sextet = start + low
+    const char = sextet === 62 ? (url_safe ? '-' : '+') : sextet === 63 ? (url_safe ? '_' : '/')
+      : base64_alphabet[sextet]!
+    variants.push(`${form.slice(0, index)}${char}${form.slice(index + 1)}`)
+  }
+  return variants
+}
 
 function base_forms(key: string): string[] {
   const hex = Buffer.from(key).toString('hex')
@@ -39,10 +57,19 @@ function base_forms(key: string): string[] {
     Buffer.from(key, 'hex'),
   ]) {
     const plain = source.toString('base64')
-    const url = plain.replace(/\+/g, '-').replace(/\//g, '_')
-    forms.push(plain, plain.replace(/=+$/, ''), url, url.replace(/=+$/, ''))
+    const unpadded = plain.replace(/=+$/u, '')
+    const url = plain.replace(/\+/gu, '-').replace(/\//gu, '_')
+    const url_unpadded = url.replace(/=+$/u, '')
+    const pads = plain.length - unpadded.length
+    const data_chars = unpadded.length
+    for (const form of [plain, unpadded]) {
+      forms.push(form, ...pad_variants(form, data_chars, pads, false))
+    }
+    for (const form of [url, url_unpadded]) {
+      forms.push(form, ...pad_variants(form, data_chars, pads, true))
+    }
   }
-  return forms
+  return [...new Set(forms)]
 }
 
 function brace_unicode(whole: string, hex: string): string {
@@ -116,10 +143,11 @@ function carries_secret(text: string, key: string): boolean {
   const lowered = cleaned.toLowerCase()
   const compact = lowered.replace(/0x/gu, '').replace(/[^0-9a-f]/gu, '')
   const unspaced = cleaned.replace(/\s+/gu, '')
+  const urlized = unspaced.replace(/-/gu, '+').replace(/_/gu, '/')
   const hex = Buffer.from(key).toString('hex')
 
   for (const form of base_forms(key)) {
-    if (cleaned.includes(form) || unspaced.includes(form)) return true
+    if (cleaned.includes(form) || unspaced.includes(form) || urlized.includes(form)) return true
   }
 
   if (compact.includes(key) || compact.includes(hex)) return true

@@ -208,3 +208,44 @@ test('an unreadable switch file is not rewritten with only the requested switch'
     read.mockRestore()
   }
 })
+
+import { answers_shown, directives, start_capability } from './whiteboard_directives'
+
+test('a close failure on the switch file does not throw out of a read', () => {
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(features_file(home), JSON.stringify({ workflows: false }), { mode: 0o600 })
+  const file = fs.statSync(features_file(home))
+  const real_close = fs.closeSync
+  const close = spyOn(fs, 'closeSync').mockImplementation(((...args: unknown[]) => {
+    const fd = args[0] as number
+    let held: fs.Stats | null = null
+    try {
+      held = fs.fstatSync(fd)
+    } catch {}
+    if (held !== null && held.dev === file.dev && held.ino === file.ino) {
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return (real_close as (...call: unknown[]) => void)(fd)
+  }) as typeof fs.closeSync)
+  let read: unknown
+  try {
+    try {
+      read = features_switched(home)
+    } catch (error) {
+      read = error
+    }
+  } finally {
+    close.mockRestore()
+  }
+  expect(read).toEqual({ workflows: false })
+})
+
+test('starts are still taught while yes thumbs are off', () => {
+  expect(primer('a', home)).toContain('Start {board,title')
+  feature_switch(home, 'yes_thumbs', false)
+  expect(primer('a', home)).toContain('Start {board,title')
+  const outcome = directives('b', answers_shown(home))
+  expect(outcome.kind).toBe('success')
+  const capabilities = (outcome.data as { capabilities: { name: string }[] }).capabilities
+  expect(capabilities.map(({ name }) => name)).toContain(start_capability)
+})

@@ -195,7 +195,7 @@ export function answers_shown(home: string | null): Shown {
   const thumbs = feature_is_on('yes_thumbs', home)
   const visuals = feature_is_on('chat_visuals', home)
   const builds = thumbs && feature_is_on('chat_builds', home)
-  return { thumbs, visuals, builds, starts: builds && feature_is_on('starts', home) }
+  return { thumbs, visuals, builds, starts: feature_is_on('starts', home) }
 }
 
 export const capabilities_answer = ({
