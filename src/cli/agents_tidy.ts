@@ -9,6 +9,7 @@ import { unplain_pattern } from '../shared/multiplayer'
 import { time_real } from '../shared/time'
 import { agents_rule, agents_target_chars, board_write } from './board_context'
 import { board_read } from './context_files'
+import { stop_group_open } from './page_notes'
 
 export const tidy_at_chars = agents_target_chars
 const tidy_run_ms_max = 180_000
@@ -85,13 +86,6 @@ function tidy_start(argv: readonly string[]): ChildProcess | null {
   }
 }
 
-function kill_group(pid: number | undefined): void {
-  try {
-    if (pid !== undefined) process.kill(-pid, 'SIGTERM')
-  } catch {
-  }
-}
-
 function tidy_write(folder: string, before: string, out: string): boolean {
   const after = tidy_accept(before, out)
   if (after === null) return false
@@ -153,6 +147,7 @@ export function tidy_run(
     }
     let out = ''
     let [exited, stopped] = [false, false]
+    const stop_group = stop_group_open(child, run.grant.time, () => exited)
     const abort = () => worker_ref?.stop()
     tidy_feed(child, board, before, abort, (chunk) => {
       if (out.length + chunk.length > 32_000) return abort()
@@ -177,8 +172,8 @@ export function tidy_run(
     })
     return () => {
       stopped = true
-      if (!exited) kill_group(child.pid)
-      else child.stdout!.destroy()
+      if (exited) child.stdout!.destroy()
+      else stop_group()
     }
   })
   if (worker_ref === null) return (finish(false), idle)

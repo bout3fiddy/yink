@@ -147,3 +147,48 @@ test('a page note says how many words past the shown list are left out', () => {
   const whole = note_prompt('Mechanics', page('Whole', words.slice(0, 200)), null)
   expect(whole).not.toContain('more not shown')
 })
+
+test('a note run that ignores the stop signal is killed at its limit', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'note-term-')))
+  const time = new VirtualTime()
+  const owner = grant_open({ kind: 'worker', id: 'host', time })
+  const ready = path.join(home, 'ready')
+  const pid_file = path.join(home, 'pid')
+  let pid = 0
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const script = `trap '' TERM; echo $$ > '${pid_file}'; touch '${ready}'; ` +
+      'while true; do sleep 0.05; done'
+    const run = note_run(
+      ['sh', '-c', script], folder, 'Mechanics', page('Plan', ['a', 'b', 'c']), owner,
+    )
+    await until(() => fs.existsSync(ready))
+    pid = Number(fs.readFileSync(pid_file, 'utf8'))
+    let settled = false
+    void run.done.then(() => (settled = true))
+    expect(time.run_next(time.now_ms() + 120_000)).toBe(true)
+    time.run_next(time.now_ms() + 10_000)
+    const done_by = Date.now() + 1500
+    while (!settled && Date.now() < done_by) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(settled).toBe(true)
+    expect(await run.done).toBe(false)
+    let alive = true
+    try {
+      process.kill(pid, 0)
+    } catch {
+      alive = false
+    }
+    expect(alive).toBe(false)
+  } finally {
+    if (pid > 0) {
+      try {
+        process.kill(-pid, 'SIGKILL')
+      } catch {
+      }
+    }
+    owner.end()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

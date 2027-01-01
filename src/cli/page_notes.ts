@@ -5,7 +5,7 @@ import { grant_open, type Grant } from '../server/grant'
 import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
 import { unplain_pattern } from '../shared/multiplayer'
-import { time_real } from '../shared/time'
+import { time_real, type TimerHandle } from '../shared/time'
 import { board_write, note_read, note_write, type PageSeen } from './board_context'
 import { board_read } from './context_files'
 
@@ -17,6 +17,7 @@ const page_words_min = 3
 const seen_pages_max = 512
 const seen_bytes_max = 256 * 1024
 const note_out_units_max = 16_000
+const stop_grace_ms = 1_000
 
 const page_key = (id: string) => (id.startsWith('page:') ? id.slice('page:'.length) : id)
 
@@ -86,10 +87,35 @@ function out_tail(out: string, chunk: string): string {
   return first >= 0xdc00 && first <= 0xdfff ? tail.slice(1) : tail
 }
 
-function kill_group(pid: number | undefined): void {
+function kill_group(pid: number | undefined, signal: NodeJS.Signals = 'SIGTERM'): void {
   try {
-    if (pid !== undefined) process.kill(-pid, 'SIGTERM')
+    if (pid !== undefined) process.kill(-pid, signal)
   } catch {
+  }
+}
+
+export function stop_group_open(
+  child: ChildProcess,
+  time: Grant['time'],
+  exited: () => boolean,
+): () => void {
+  let timer: TimerHandle | null = null
+  const clear = () => {
+    if (timer !== null) time.timeout_clear(timer)
+    timer = null
+  }
+  child.once('exit', clear)
+  child.on('error', clear)
+  child.on('close', clear)
+  return () => {
+    if (exited()) return
+    kill_group(child.pid)
+    if (timer === null) {
+      timer = time.timeout_set(() => {
+        timer = null
+        if (!exited()) kill_group(child.pid, 'SIGKILL')
+      }, stop_grace_ms, true)
+    }
   }
 }
 
@@ -131,6 +157,7 @@ export function note_run(
     let out = ''
     let exited = false
     let stopped = false
+    const stop_group = stop_group_open(child, run.grant.time, () => exited)
     child.stdout!.setEncoding('utf8')
     child.stdout!.on('data', (chunk: string) => (out = out_tail(out, chunk)))
     child.stdin!.on('error', () => {})
@@ -154,8 +181,8 @@ export function note_run(
     })
     return () => {
       stopped = true
-      if (!exited) kill_group(child.pid)
-      else child.stdout!.destroy()
+      if (exited) child.stdout!.destroy()
+      else stop_group()
     }
   })
   if (worker_ref === null) {
