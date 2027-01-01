@@ -132,7 +132,7 @@ export class AgyBridge {
     this.reset_turn()
     this.owed = true
     this.phase = 'running'
-    const taken = this.queued.splice(0)
+    const taken = this.queued.splice(0, 1)
     const text = [...taken.map((one) => one.text), restarted_note].join('\n\n')
     return { host: [...cut, ...taken.map(({ uuid }) => replay(uuid))], agy: [user_event(text)] }
   }

@@ -2800,6 +2800,23 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
   }
 }
 
+function steer_arm_of(
+  waiting: () => boolean,
+  steer: () => AgyBridged,
+  wait_ms: number,
+  apply: (bridged: AgyBridged) => void,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  return () => {
+    if (!waiting() || timer !== null) return
+    timer = setTimeout(() => {
+      timer = null
+      apply(steer())
+    }, wait_ms)
+    timer.unref()
+  }
+}
+
 export function agy_engine(
   first: ChildProcess,
   agy: AgyBridge,
@@ -2815,7 +2832,6 @@ export function agy_engine(
   let child = first
   let started_ms = performance.now()
   let stopping = false
-  let steer_timer: ReturnType<typeof setTimeout> | null = null
   const apply = (bridged: AgyBridged) => {
     if (live()) bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
     bridged.host.forEach(read)
@@ -2825,6 +2841,7 @@ export function agy_engine(
       child.kill('SIGINT')
     }
   }
+  const arm_steer = steer_arm_of(() => agy.waiting(), () => agy.steer(), steer_wait_ms, apply)
   const watch = (one: ChildProcess) => {
     lines(one.stdout!, (event) => {
       if (one !== child) return
@@ -2843,20 +2860,14 @@ export function agy_engine(
       child = agy_restart(argv, cwd, log_fd, env, conversation)
       watch(child)
       apply(agy.resumed())
+      arm_steer()
     }
     child_ended(one, argv[0]!, log, one_ended)
   }
   watch(child)
   const write = (line: string) => {
     apply(agy.host(line))
-
-    if (!agy.waiting() || steer_timer !== null) return
-
-    steer_timer = setTimeout(() => {
-      steer_timer = null
-      apply(agy.steer())
-    }, steer_wait_ms)
-    steer_timer.unref()
+    arm_steer()
   }
   return {
     get process() {

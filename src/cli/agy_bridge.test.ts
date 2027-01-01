@@ -504,3 +504,68 @@ test('a helper announced after steering ends when the restarted agy runs again',
   })
   expect(next.interrupt).toBe(true)
 })
+
+test('a steered answer hands each queued request its own message and pictures', () => {
+  const as_sent = /The request as the board sent it:\n\n(\{[^\n]*\})/
+  const request_line = /^[^\n]+ says on the board \(request ([^)]+)\):/
+  let ids = 0
+  const host = new HostCore(() => `u${++ids}`)
+  const bridge = new AgyBridge('board')
+  const to_agy: string[] = []
+  const drive = (actions: readonly HostAction[]): void => {
+    for (const action of actions) {
+      if (action.kind !== 'write') continue
+      const bridged = bridge.host(action.line)
+      to_agy.push(...bridged.agy)
+      for (const message of bridged.host) drive(host.claude(message))
+    }
+  }
+  const user_text = (line: string): string => {
+    const event = JSON.parse(line) as { message: { content: { text: string }[] } }
+    return event.message.content.map((part) => part.text).join('\n')
+  }
+  bridge.agy({ event: 'init', conversation_id: 'c' })
+  const start = '019a0000-0000-7000-8000-000000000001'
+  const words = '019a0000-0000-7000-8000-000000000002'
+  const pictures = '019a0000-0000-7000-8000-000000000003'
+  drive(host.request({ id: start, state: 'queued', text: 'start work', include_sketch: false }))
+  bridge.agy({
+    event: 'step_update',
+    step_update: { step_index: 1, step_type: 'tool', state: 'ACTIVE', tool_name: 'run_command' },
+  })
+  drive(host.request({
+    id: words, state: 'queued', text: 'answer in words', include_sketch: false,
+  }))
+  drive(host.request({
+    id: pictures, state: 'queued', text: 'what is in the picture', crop: { bytes: 42 },
+  }))
+  const between = bridge.agy({
+    event: 'step_update',
+    step_update: { step_index: 1, step_type: 'tool', state: 'DONE', tool_name: 'run_command' },
+  })
+  expect(between.interrupt).toBe(true)
+  bridge.agy({ event: 'result', result: { status: 'ERROR', error: 'interrupted' } })
+  const resumed = bridge.resumed()
+  to_agy.push(...resumed.agy)
+  for (const message of resumed.host) drive(host.claude(message))
+  const answered = bridge.agy({
+    event: 'result', result: { status: 'SUCCESS', response: 'done' },
+  })
+  to_agy.push(...answered.agy)
+  for (const message of answered.host) drive(host.claude(message))
+  const handed = to_agy.slice(1).map((line) => {
+    const text = user_text(line)
+    const raw = as_sent.exec(text)?.[1]
+    return {
+      id: request_line.exec(text)?.[1],
+      raw_id: raw === undefined ? null : (JSON.parse(raw) as { id?: unknown }).id,
+    }
+  })
+  expect(handed).toHaveLength(2)
+  for (const one of handed) {
+    expect(one.id).not.toBeUndefined()
+    expect(one.raw_id === null ? null : one.raw_id).toBe(one.raw_id === null ? null : one.id)
+  }
+  expect(user_text(to_agy[1]!)).not.toContain('what is in the picture')
+  expect(user_text(to_agy[2]!)).toContain('what is in the picture')
+})

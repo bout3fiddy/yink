@@ -833,3 +833,14 @@ test('web_read never cuts a printed surrogate pair when limiting the page', asyn
     expect(reported.equals(printed.subarray(0, reported.length))).toBe(true)
   }
 })
+
+test('web_url_validate refuses shorthand loopback IPv4 behind trailing dots', () => {
+  expect(web_url_validate('http://127.1../').ok).toBe(false)
+  expect(web_url_validate('http://0177.0.0.1../').ok).toBe(false)
+  expect(web_url_validate('http://0x7f.1../').ok).toBe(false)
+  expect(web_url_validate('http://127.0.0.1../').ok).toBe(false)
+  expect(web_url_validate('https://example.com./path')).toEqual({
+    ok: true,
+    url: 'https://example.com./path',
+  })
+})

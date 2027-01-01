@@ -73,7 +73,8 @@ export function web_url_validate(
   if (parsed.username !== '' || parsed.password !== '') {
     return { ok: false, error: 'URLs with embedded credentials are not allowed.' }
   }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/u, '')
+  const host = ipv4_spelling(parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    .replace(/\.+$/u, ''))
   const single_label = net.isIP(host) === 0 && !host.includes('.')
   if (
     host === '' ||
@@ -87,6 +88,16 @@ export function web_url_validate(
     return { ok: false, error: 'Private and loopback IP addresses are not allowed.' }
   }
   return { ok: true, url: parsed.toString() }
+}
+
+function ipv4_spelling(host: string): string {
+  if (!host.includes('.') || host.includes(':') || net.isIP(host) !== 0) return host
+
+  try {
+    return new URL(`http://${host}/`).hostname
+  } catch {
+    return host
+  }
 }
 
 export function is_private_ip(host: string): boolean {
