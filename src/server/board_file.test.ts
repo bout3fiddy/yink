@@ -1351,3 +1351,102 @@ test('a repaired first write leaves the board file current for later writes', ()
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+
+async function wake_answered_slot() {
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { BoardWake } = await import('./board_wake')
+  const { wake_read, wake_save } = await import('./wake_store')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const disk = env.disk as SimulatedDisk
+  const registry = BoardRegistry.open(env)
+  const key = 'a'.repeat(64)
+  disk.write_atomic('whiteboard.key', Buffer.from(key))
+  const link = registry.link('owner')
+  if (link.kind !== 'created') throw new Error(link.kind)
+  const lookup = registry.board(link.session.id)
+  if (lookup.kind !== 'board') throw new Error(lookup.kind)
+  const board = lookup.board
+  const first = new BoardWake({ registry, disk, key, time, on_fatal: () => {} })
+  expect(first.enable(board, 'receiver')).toBeNull()
+  const event_id = '00000000-0000-7000-8000-000000000001'
+  const queued = board.events.queue(
+    'sketch_notify',
+    board.document_state().hash,
+    time.now_ms(),
+    event_id,
+    { request_id: '00000000-0000-7000-8000-000000000002', text: 'Look', include_sketch: false },
+  )
+  if (typeof queued === 'string') throw new Error(queued)
+  const claim = registry.members(board.session).find((m) => m.id === 'initial')
+  expect(claim).not.toBeUndefined()
+  expect(board.events.stream_next(new Set(), claim!)?.id).toBe(event_id)
+  expect(typeof board.event_ack(event_id, 'received')).toBe('object')
+  const answered = board.event_ack(event_id, 'updated', 'Done')
+  if (typeof answered === 'string') throw new Error(answered)
+  wake_save(disk, wake_read(disk).map((record) => ({ ...record, attempt: event_id })))
+  await first.close()
+  return { time, disk, registry, key, event_id }
+}
+
+test('an answered wake attempt recovered after restart is recorded as one reply', async () => {
+  const wake = await wake_answered_slot()
+  try {
+    const replies: string[] = []
+    wake.registry.replied = (_session, event, how) => replies.push(`${event.id}:${how}`)
+    const recovered = new (await import('./board_wake')).BoardWake({
+      registry: wake.registry, disk: wake.disk, key: wake.key, time: wake.time, on_fatal: () => {},
+    })
+    recovered.recover()
+    wake.time.advance(1)
+    await Promise.resolve()
+    await recovered.close()
+    expect(replies).toEqual([`${wake.event_id}:answered`])
+
+    const restarted = new (await import('./board_wake')).BoardWake({
+      registry: wake.registry, disk: wake.disk, key: wake.key, time: wake.time, on_fatal: () => {},
+    })
+    restarted.recover()
+    wake.time.advance(1)
+    await Promise.resolve()
+    await restarted.close()
+    expect(replies).toEqual([`${wake.event_id}:answered`])
+  } finally {
+    wake.registry.destroy()
+  }
+})
+
+test('a wake answer interrupted before its attempt is cleared is recorded once', async () => {
+  const { BoardWake } = await import('./board_wake')
+  const wake = await wake_answered_slot()
+  try {
+    const replies: string[] = []
+    wake.registry.replied = (_session, event, how) => replies.push(`${event.id}:${how}`)
+    const write_atomic = wake.disk.write_atomic.bind(wake.disk)
+    const refused = () => {
+      wake.disk.write_atomic = write_atomic
+      throw new StorageError('interrupted before the attempt clear')
+    }
+    wake.disk.write_atomic = refused
+    const broken = new BoardWake({
+      registry: wake.registry, disk: wake.disk, key: wake.key, time: wake.time, on_fatal: () => {},
+    })
+    broken.recover()
+    wake.time.advance(1)
+    await Promise.resolve()
+    await broken.close()
+    expect(replies).toEqual([])
+
+    const finished = new BoardWake({
+      registry: wake.registry, disk: wake.disk, key: wake.key, time: wake.time, on_fatal: () => {},
+    })
+    finished.recover()
+    wake.time.advance(1)
+    await Promise.resolve()
+    await finished.close()
+    expect(replies).toEqual([`${wake.event_id}:answered`])
+  } finally {
+    wake.registry.destroy()
+  }
+})

@@ -231,3 +231,30 @@ test('a crash-orphaned work working copy is swept when its kept work is read', (
     expect(fs.readdirSync(path.dirname(file))).toEqual([path.basename(file)])
   })
 })
+
+test('an updated or failed kept answer with no answer text is not kept for replay', () => {
+  agents_folder((binding) => {
+    const store = work_store(work_kept_file(binding))
+    const updated = {
+      id: id(6),
+      answer: { kind: 'ack' as const, id: id(6), state: 'updated' as const },
+    }
+    const failed = {
+      id: id(7),
+      answer: { kind: 'ack' as const, id: id(7), state: 'failed' as const },
+    }
+    store.write([updated, failed] as never)
+    expect(store.read()).toEqual([])
+    expect(new HostCore(() => id(9), undefined, undefined, store).unheard()).toEqual([])
+    const answered = {
+      id: id(8),
+      answer: { kind: 'ack' as const, id: id(8), state: 'updated' as const, message: 'All done.' },
+    }
+    store.write([answered] as never)
+    expect(store.read()).toEqual([answered] as never)
+    expect(new HostCore(() => id(9), undefined, undefined, store).unheard()).toEqual([
+      { kind: 'ack', id: id(8), state: 'received' },
+      answered.answer,
+    ])
+  })
+})

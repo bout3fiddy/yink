@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
+import type { BoardEvent } from '../shared/whiteboard'
 import type { Time, TimerHandle } from '../shared/time'
 import { wake_receiver_valid } from '../shared/wake'
 import type { Board } from './board'
@@ -357,7 +358,7 @@ export class BoardWake {
       assert(typeof receipt !== 'string', 'confirmed dispatch acknowledges its own request')
       const ack = current.event_ack(event.id, 'updated', result.reply, member)
       assert(typeof ack !== 'string' && ack.answered_at_ms !== undefined, 'durable reply ACK')
-      this.succeeded(slot, ack.answered_at_ms!)
+      this.succeeded(slot, ack.answered_at_ms!, ack)
     } else {
       const attempt = result.kind === 'uncertain' ? event.id : null
       const tries = Math.min(tries_max, slot.saved.tries + 1)
@@ -406,7 +407,7 @@ export class BoardWake {
     assert(!event.stopped && !event.interrupted, 'a cancelled dispatch earns no success')
 
     assert(event.answered_at_ms !== undefined, 'a completed daemon ACK records its time')
-    this.succeeded(slot, event.answered_at_ms!)
+    this.succeeded(slot, event.answered_at_ms!, event)
     return true
   }
 
@@ -432,9 +433,10 @@ export class BoardWake {
     return 'uncertain'
   }
 
-  private succeeded(slot: Slot, last_success_ms: number) {
-    assert(slot.saved.attempt !== null, 'only a fenced dispatch can be confirmed')
+  private succeeded(slot: Slot, last_success_ms: number, event: BoardEvent) {
+    assert(slot.saved.attempt === event.id, 'only a fenced dispatch can be confirmed')
     assert(Number.isSafeInteger(last_success_ms), 'success is dated by the terminal journal ACK')
     this.save(slot, { ...slot.saved, last_success_ms, attempt: null, tries: 0, last_error: null })
+    this.env.registry.replied?.(slot.saved.session, event, 'answered')
   }
 }

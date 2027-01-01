@@ -65,7 +65,7 @@ function work_read(file: string): ParsedWork {
       if (answer?.kind !== 'ack' || answer.id !== id) return empty
       const { state, message, turn, rebind } = answer
       if (state !== 'updated' && state !== 'failed') return empty
-      if (!event_message_valid(state, message)) return empty
+      if (typeof message !== 'string' || !event_message_valid(state, message)) return empty
       if (Object.keys(answer).some(k => !answer_fields.includes(k))) return empty
       if (turn !== undefined && !turn_fits(turn, state)) return empty
       if (rebind !== undefined && rebind !== true) return empty
