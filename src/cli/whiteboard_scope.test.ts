@@ -532,3 +532,44 @@ test('backslash-escaped single-quoted binding records are refused', () => {
   expect(leaked_text(`the file said ${escaped} here`)).toBe(true)
   expect(leaked_text(String.raw`it\'s a plain note about the board`)).toBe(false)
 })
+
+test('a fullwidth percent encoding of the machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-fullwidth-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const base64 = Buffer.from(machine_key, 'hex').toString('base64')
+    const fullwidth = [...base64]
+      .map((char) => `\uff05${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
+      .join('')
+    expect(leaked_text(fullwidth)).toBe(true)
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a base32 encoding of the machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-base32-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const coded = 'MNRWGY3D'.repeat(12) + 'MNRWGYY='
+    expect(leaked_text(coded)).toBe(true)
+    expect(leaked_text(coded.toLowerCase())).toBe(true)
+    expect(leaked_text(coded.slice(0, 44) + '\n' + coded.slice(44))).toBe(true)
+    expect(leaked_text('the 3 of us met at 10 past 5')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

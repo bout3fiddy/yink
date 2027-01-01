@@ -30,6 +30,7 @@ export const private_credential_refusal =
 
 const key_fragment_length = 16
 const base64_alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const base32_alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
 function pad_variants(form: string, data_chars: number, pads: number, url_safe: boolean): string[] {
   if (pads === 0 || data_chars === 0) return []
@@ -133,6 +134,24 @@ function base58(source: Buffer, alphabet: string): string {
   return encoded
 }
 
+function base32_form(bytes: Uint8Array): string {
+  let text = ''
+  let bits = 0
+  let value = 0
+  for (const byte of bytes) {
+    value = (value << 8) | byte
+    bits += 8
+    while (bits >= 5) {
+      bits -= 5
+      text += base32_alphabet[(value >>> bits) & 31]
+    }
+    value &= (1 << bits) - 1
+  }
+  if (bits > 0) text += base32_alphabet[(value << (5 - bits)) & 31]
+  const left = bytes.length % 5
+  return left === 0 ? text : `${text}${'='.repeat(5 - left)}`
+}
+
 function base_forms(key: string): string[] {
   const hex = Buffer.from(key).toString('hex')
   const forms = [key, key.toUpperCase(), hex, hex.toUpperCase()]
@@ -154,6 +173,10 @@ function base_forms(key: string): string[] {
     for (const form of [url, url_unpadded]) {
       forms.push(form, ...pad_variants(form, data_chars, pads, true))
     }
+    const coded = base32_form(source)
+    for (const form of [coded, coded.replace(/=+$/u, '')]) {
+      forms.push(form, form.toLowerCase())
+    }
   }
   return [...new Set(forms)]
 }
@@ -165,6 +188,7 @@ function brace_unicode(whole: string, hex: string): string {
 }
 
 function unescaped_once(text: string): string {
+  text = text.normalize('NFKC')
   if (!text.includes('\\') && !text.includes('%')) return text
 
   try {
