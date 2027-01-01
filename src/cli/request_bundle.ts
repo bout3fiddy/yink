@@ -43,6 +43,8 @@ export type BundleTake = {
   readonly seconds?: number
   readonly phrases: readonly BundlePhrase[]
   readonly shapes?: readonly SceneRecord[]
+  readonly phrases_omitted?: number
+  readonly read_with?: string
 }
 
 export type BundleInput = {
@@ -239,7 +241,17 @@ export function take_bundle_format(input: BundleInput): string | null {
     lines.push(`Take ${take.id} (${page}${secs}):`)
     lines.push(...take.phrases.slice(0, 64).map(phrase_line))
     const more = take.phrases.length - 64
-    if (more > 0) lines.push(`  … and ${more} more (use whiteboard-take for full phrases)`)
+    const listener_omitted =
+      typeof take.phrases_omitted === 'number' &&
+      Number.isSafeInteger(take.phrases_omitted) &&
+      take.phrases_omitted > 0
+        ? take.phrases_omitted
+        : 0
+    const missing = Math.max(more, 0) + listener_omitted
+    if (missing > 0) lines.push(`  … and ${missing} more (use whiteboard-take for full phrases)`)
+    if (typeof take.read_with === 'string' && take.read_with !== '') {
+      lines.push(`  read the whole take with: ${take.read_with}`)
+    }
   }
 
   const all_ids = ordered_take_ids(input.takes)

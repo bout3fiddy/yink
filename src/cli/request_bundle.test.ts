@@ -606,3 +606,29 @@ test('a gone take keeps the inline copy of the other named takes in the bundle',
     server.close()
   }
 })
+
+test('take bundle shows phrases left out of the listener frame and how to read them', () => {
+  const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const read_with = `whiteboard-take --binding <file> --take ${take_id} --out <file>`
+  const bundle = take_bundle_format({
+    takes: [{
+      id: take_id,
+      page: 'page:a',
+      phrases: [{ start_ms: 0, end_ms: 1000, text: 'A words', ids: ['shape:bird'] }],
+      phrases_omitted: 27,
+      read_with,
+    }],
+  })
+  expect(bundle).toContain('… and 27 more (use whiteboard-take for full phrases)')
+  expect(bundle).toContain(`read the whole take with: ${read_with}`)
+
+  const whole = take_bundle_format({
+    takes: [{
+      id: take_id,
+      phrases: [{ start_ms: 0, end_ms: 1000, text: 'A words' }],
+      phrases_omitted: 0,
+    }],
+  })
+  expect(whole).not.toContain('more')
+  expect(whole).not.toContain('read the whole take with')
+})
