@@ -251,7 +251,8 @@ export class VoiceKeep {
     const notes = path.join(this.deps.directory, day, 'notes.jsonl')
     assert(day_pattern.test(day), 'a day is named by its date')
 
-    if (day !== this.day) await this.open_day(day, notes)
+    if (day !== this.day ||
+      !(await day_intact(this.index, folder, day))) await this.open_day(day, notes)
     const index = this.index
     assert(index !== null, 'the index is open')
 
@@ -311,6 +312,35 @@ export class VoiceKeep {
       guard?.close()
     }
   }
+}
+
+async function day_intact(
+  index: Sqlite | null, folder: string, day: string,
+): Promise<boolean> {
+  assert(day_pattern.test(day), 'checked day is named by its date')
+  assert(path.isAbsolute(folder), 'checked day folder is definite')
+  if (index === null) return false
+  const folder_stat = await blob_files.lstat_async(folder)
+  if (folder_stat?.is_dir !== true) return false
+  const names = await blob_files.readdir_async(folder).catch(() => null)
+  if (names === null) return false
+  const rows = index.prepare('SELECT file, line FROM notes WHERE day = ?').all(day)
+  const expected = new Set<string>()
+  let bytes = 0
+  for (const row of rows) {
+    expected.add(String(row.file))
+    bytes += Buffer.byteLength(String(row.line)) + 1
+  }
+  const notes = await blob_files.lstat_async(path.join(folder, 'notes.jsonl'))
+  if (bytes === 0) {
+    if (notes !== null && (notes.is_file !== true || notes.nlink !== 1 || notes.size !== 0)) {
+      return false
+    }
+  } else {
+    expected.add('notes.jsonl')
+    if (notes?.is_file !== true || notes.nlink !== 1 || notes.size !== bytes) return false
+  }
+  return [...expected].every((name) => names.includes(name))
 }
 
 let current: VoiceKeep | null = null

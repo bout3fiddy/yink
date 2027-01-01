@@ -662,3 +662,38 @@ test('a forward wall-clock step does not drop a live early voice draft', async (
     Date.now = date_now
   }
 })
+
+test('a same-day voice save restores a recording whose day folder was lost', async () => {
+  const fs = (await import('node:fs')).default
+  const os = (await import('node:os')).default
+  const path = (await import('node:path')).default
+  const { createHash } = await import('node:crypto')
+  const { VoiceKeep } = await import('./voice_keep')
+  const { telemetry_day } = await import('./telemetry_store')
+  const now = new Date(2026, 11, 17, 12).getTime()
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-voice-day-')))
+  const recording = (marker: number) => {
+    const audio = new Uint8Array(64).fill(marker)
+    const sha256 = createHash('sha256').update(audio).digest('hex')
+    return {
+      session: '14e353d61400000b', request_id: `r-${marker}`, at_ms: now, audio,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm' as const, seconds: 1, bytes: 64, sha256,
+      },
+    }
+  }
+  try {
+    const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    const first = recording(1)
+    expect(keep.keep(first)).toBe(true)
+    await keep.settled()
+    fs.rmSync(path.join(directory, telemetry_day(now)), { recursive: true, force: true })
+    expect(keep.keep(recording(2))).toBe(true)
+    await keep.settled()
+    const file = path.join(directory, telemetry_day(now),
+      `${first.request_id}-${first.ref.sha256}.webm`)
+    expect(fs.existsSync(file)).toBe(true)
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
