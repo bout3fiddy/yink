@@ -3,6 +3,7 @@ import { file_blob } from '../runtime/runtime'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
+import { private_folder_ensure } from '../runtime/feed_fs'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { video_bytes_max, video_hash_pattern } from '../shared/chat_video'
@@ -77,12 +78,14 @@ function dir_ensure_sync(directory: string, message: string): void {
   assert(path.isAbsolute(directory), 'created directories use absolute paths')
   if (!dir_check_sync(directory, message)) blob_files.mkdir_sync(directory)
   assert(dir_check_sync(directory, message), 'ensured directory exists as a real directory')
+  private_folder_ensure(directory)
 }
 
 async function dir_ensure_async(directory: string, message: string): Promise<void> {
   assert(path.isAbsolute(directory), 'created directories use absolute paths')
   if (!dir_check_sync(directory, message)) await blob_files.mkdir_async(directory)
   assert(dir_check_sync(directory, message), 'ensured directory exists as a real directory')
+  private_folder_ensure(directory)
 }
 
 function table_has_columns(db: Sqlite, table: 'media' | 'notes', required: readonly string[]) {

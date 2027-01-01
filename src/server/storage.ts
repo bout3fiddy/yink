@@ -524,9 +524,9 @@ export function home_database_open(file: string, initialize: (db: Sqlite) => voi
   assert(path.isAbsolute(file), 'the home file has a definite directory')
   assert(path.basename(file) === 'home.sqlite', 'only the home database is installed here')
   const directory = path.dirname(file)
+  private_folder_ensure(directory)
   const exists = journal_file_present(file)
   if (!exists) {
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
     const staging = file + '.tmp'
     for (const suffix of ['-journal', '-wal', '-shm']) {
       if (journal_file_present(file + suffix)) throw new StorageError('Incomplete home file.')
@@ -608,7 +608,7 @@ export function mirror_read(directory: string, name: HomeMirror): Uint8Array | n
 export function mirror_write(directory: string, name: HomeMirror, bytes: Uint8Array | null) {
   assert(home_mirrors.includes(name), 'only a home file is mirrored')
   assert(path.isAbsolute(directory), 'a mirror has a definite directory')
-  if (name === 'profile.json') fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  private_folder_ensure(directory)
   if (bytes !== null) {
     assert(bytes.length > 0, 'even an empty registry or list has a representation')
     return file_replace(directory, name, bytes)
@@ -1348,6 +1348,7 @@ export async function folder_hold(
       current = path.join(current, part)
       held = folder_held(fd, current)
     }
+    if (create || fs.existsSync(target)) private_folder_ensure(held)
     return { held, close: () => fs.closeSync(fd) }
   } catch (error) {
     fs.closeSync(fd)

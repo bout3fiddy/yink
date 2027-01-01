@@ -692,3 +692,24 @@ test('a symlinked profile mirror never replaces the owner name', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('opening storage tightens loose board data directories', async () => {
+  const { HomeFile } = await import('./home_file')
+  const { folder_hold } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-loose-storage-')))
+  const old_umask = process.umask(0o002)
+  try {
+    fs.chmodSync(root, 0o755)
+    const file = HomeFile.open(root)
+    file.close()
+    expect(fs.statSync(root).mode & 0o077).toBe(0)
+    fs.chmodSync(root, 0o755)
+    const held = await folder_hold(root, true)
+    expect(held).not.toBeNull()
+    held!.close()
+    expect(fs.statSync(root).mode & 0o077).toBe(0)
+  } finally {
+    process.umask(old_umask)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
