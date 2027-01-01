@@ -214,7 +214,14 @@ function draft_cleared(session: string, chat: string | undefined, draft: Draft):
   if (pending === null || !settled_ids(session, chat ?? '').includes(pending.request_id)) {
     return draft
   }
-  return { ...draft, pending: null, aside: undefined }
+  const cleared = { ...draft, pending: null, aside: undefined }
+  const words = pending.yes_lines?.text
+  if (words === undefined || draft.yes_field !== words) return cleared
+  const { yes_field: _, ...rest } = cleared
+  const between = `${words}\n\n`
+  if (rest.text === words) return { ...rest, text: '' }
+  if (rest.text.startsWith(between)) return { ...rest, text: rest.text.slice(between.length) }
+  return rest
 }
 
 const slot_store_tries_max = 8

@@ -24,6 +24,8 @@ type Manager = {
 
 export const history_entries_max = 256
 
+export type Replacements = WeakMap<Diff, ReadonlySet<string>>
+
 export function history_manager(editor: Editor): Manager {
   const { history } = editor as unknown as { history: Manager }
   assert(typeof history.stacks.get === 'function', 'the pinned manager exposes its stacks')
@@ -79,7 +81,12 @@ export function scene_depth(manager: Manager, direction: Direction, floor: numbe
   return stack.head ? null : 0
 }
 
-export function local_batch(manager: Manager, direction: Direction, floor: number): Diff | null {
+export function local_batch(
+  manager: Manager,
+  direction: Direction,
+  floor: number,
+  replacements: Replacements,
+): Diff | null {
   const { undos, redos } = manager.stacks.get()
   let stack = direction === 'undo' ? undos : redos
   const diffs: Diff[] = []
@@ -92,7 +99,10 @@ export function local_batch(manager: Manager, direction: Direction, floor: numbe
     if (!stack.head || (stack.head.type === 'stop' && diffs.length > 0)) {
       if (diffs.length === 1) return diffs[0]!
 
-      return squashRecordDiffs(direction === 'undo' ? diffs.reverse() : diffs)
+      const batch = squashRecordDiffs(direction === 'undo' ? diffs.reverse() : diffs)
+      const stale = new Set(diffs.flatMap((diff) => [...(replacements.get(diff) ?? [])]))
+      if (stale.size > 0) replacements.set(batch, stale)
+      return batch
     }
 
     if (stack.head.type === 'diff') {
@@ -105,11 +115,44 @@ export function local_batch(manager: Manager, direction: Direction, floor: numbe
   return null
 }
 
-export function batch_current(editor: Editor, diff: Diff, direction: Direction): boolean {
+export function history_replaced(
+  manager: Manager,
+  ids: ReadonlySet<string>,
+  replacements: Replacements,
+): void {
+  if (ids.size === 0) return
+  const mark = (diff: Diff) => {
+    const changed = [
+      ...Object.values(diff.added),
+      ...Object.values(diff.removed),
+      ...Object.values(diff.updated).flat(),
+    ].some((record) => ids.has(record.id))
+    if (!changed) return
+    const stale = new Set(replacements.get(diff))
+    for (const id of ids) stale.add(id)
+    replacements.set(diff, stale)
+  }
+  if (!manager.pendingDiff.isEmpty()) mark(manager.pendingDiff.debug().diff)
+  const { undos, redos } = manager.stacks.get()
+  for (const first of [undos, redos]) {
+    let stack = first
+    for (let i = 0; stack.head && i < history_entries_max; i++, stack = stack.tail) {
+      if (stack.head.type === 'diff') mark(stack.head.diff)
+    }
+  }
+}
+
+export function batch_current(
+  editor: Editor,
+  diff: Diff,
+  direction: Direction,
+  replacements: Replacements,
+): boolean {
   const undo = direction === 'undo'
   const present = undo ? diff.added : diff.removed
   const absent = undo ? diff.removed : diff.added
   const matches = (record: TLRecord) => {
+    if (replacements.get(diff)?.has(record.id)) return false
     const current = editor.store.get(record.id)
     return current === record || isEqual(current, record)
   }

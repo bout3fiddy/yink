@@ -298,8 +298,25 @@ function pending_after_taking(whole: Pending, taken: Pending): Pending | null {
   const updated = whole.updated.filter((pair) => !older(pair[1].id))
   const removed = whole.removed.filter((row) => !older(row.id))
   const taken_pushes = taken.pushes ?? []
-  const pushes = (whole.pushes ?? []).filter((push) =>
-    whole.store !== taken.store || !taken_pushes.some((one) => one.clock === push.clock))
+  const reversed = new Set<string>()
+  const removals = new Set<string>()
+  for (const push of whole.pushes ?? []) {
+    for (const [id, operation] of Object.entries(push.diff)) {
+      if (Array.isArray(operation) && operation[0] === 'remove' && removals.has(id))
+        reversed.add(id)
+      if (!Array.isArray(operation) || operation[0] !== 'remove') removals.add(id)
+    }
+  }
+  const pushes = (whole.pushes ?? []).flatMap((push) => {
+    if (whole.store === taken.store && taken_pushes.some((one) => one.clock === push.clock)) {
+      return []
+    }
+    const entries = Object.entries(push.diff).filter(([id, operation]) =>
+      (Array.isArray(operation) && operation[0] === 'remove') || reversed.has(id) || !older(id))
+    if (entries.length === 0) return []
+    return entries.length === Object.keys(push.diff).length
+      ? [push] : [{ ...push, diff: Object.fromEntries(entries) }]
+  })
   if (added.length + updated.length + removed.length === 0 && pushes.length === 0) return null
   return {
     added, updated, removed,

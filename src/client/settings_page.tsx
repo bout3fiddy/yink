@@ -181,14 +181,17 @@ type SettingsState = {
 function use_settings(): [SettingsState, () => void] {
   const [state, state_set] = useState<SettingsState>({ settings: null, failed: false })
   const [asked, asked_set] = useState(0)
+  const serial = useRef(0)
+  const accept_from = useRef(0)
   use_visit((gone) => {
     let phase: 'idle' | 'reading' | 'closed' = 'idle'
     const closed = () => phase === 'closed'
     const read = async () => {
       if (phase !== 'idle') return
       phase = 'reading'
+      const reading = ++serial.current
       const next = await settings_read(gone)
-      if (closed()) return
+      if (closed() || reading < accept_from.current) return
       phase = 'idle'
       if (next.ok) state_set({ settings: next.value, failed: false })
       else state_set((now) => {
@@ -203,17 +206,27 @@ function use_settings(): [SettingsState, () => void] {
       window.clearInterval(timer)
     }
   }, [asked])
-  return [state, useCallback(() => asked_set((count) => count + 1), [])]
+  const reload = useCallback(() => {
+    accept_from.current = serial.current + 1
+    asked_set((count) => count + 1)
+  }, [])
+  return [state, reload]
 }
 
 type Preference =
   | { phase: 'choosing' | 'saving' | 'saved' }
   | { phase: 'refused'; message: string }
 
-function use_preference(refresh: () => void) {
+function use_preference(refresh: () => void, witness?: unknown) {
   const [state, set] = useState<Preference>({ phase: 'choosing' })
   const [writing, writing_set] = useState(false)
   const pending = useRef<Promise<void> | null>(null)
+  const confirmed = useRef<{ path: string; value: object } | null>(null)
+  const witnessed = useRef(witness)
+  if (witnessed.current !== witness) {
+    witnessed.current = witness
+    confirmed.current = null
+  }
   const change = () => set({ phase: 'choosing' })
   const save = async (path: string, value: object) => {
     const saving = { phase: 'saving' } as const
@@ -223,6 +236,7 @@ function use_preference(refresh: () => void) {
     const request = (async () => {
       if (previous !== null) await previous
       const said = await write(path, value)
+      if (said === null) confirmed.current = { path, value }
       const next: Preference =
         said === null ? { phase: 'saved' } : { phase: 'refused', message: said }
       set(current => current === saving ? next : current)
@@ -235,8 +249,19 @@ function use_preference(refresh: () => void) {
       if (pending.current === request) writing_set(false)
     }
   }
+  const confirmed_for = (path: string): Record<string, unknown> | null => {
+    const last = confirmed.current
+    return last?.path === path ? last.value as Record<string, unknown> : null
+  }
   const refusal = state.phase === 'refused' ? state.message : null
-  return { refusal, change, save, saved: state.phase === 'saved', saving: writing }
+  return {
+    refusal,
+    change,
+    save,
+    saved: state.phase === 'saved',
+    saving: writing,
+    confirmed: confirmed_for,
+  }
 }
 
 function use_read_after_save(snapshot: Settings, saved: boolean): boolean {
@@ -250,16 +275,20 @@ function use_read_after_save(snapshot: Settings, saved: boolean): boolean {
 type AgentProps = { agent: AgentSet; onBack: () => void; onKept: () => void }
 
 function AgentPage({ agent, onBack, onKept }: AgentProps) {
-  const { refusal, save } = use_preference(onKept)
+  const { refusal, save, confirmed } = use_preference(onKept, agent)
   const choose = (permissions: Asks) =>
     save('/api/settings/agent', { name: agent.name, permissions })
+  const previous = confirmed('/api/settings/agent')?.permissions
+  const chosen = refusal !== null &&
+    (previous === 'ask' || previous === 'auto' || previous === 'never-ask')
+    ? previous : agent.permissions
   return (
     <SettingsFrame title={agent.name} back="Settings" onBack={onBack}>
       <div className="settings__column" data-alone="true">
         <Section name="Before it acts">
           <Choices
             name="Before it acts"
-            chosen={agent.permissions}
+            chosen={chosen}
             words={asks_words}
             onChoose={(value) => void choose(value)}
           />
@@ -470,9 +499,11 @@ function KeepRow({
 }) {
   const [chosen, chosen_set] = useState(kept)
   const [edited, edited_set] = useState(false)
-  const { refusal, save, saved, saving } = use_preference(onKept)
+  const { refusal, save, saved, saving, confirmed } = use_preference(onKept, snapshot)
   const read = use_read_after_save(snapshot, saved)
-  const on = edited ? chosen : kept
+  const previous = confirmed('/api/settings/voice-keep')?.keep
+  const based = typeof previous === 'boolean' ? previous : kept
+  const on = refusal !== null ? based : edited ? chosen : kept
   useEffect(() => {
     if (!edited || saving) return
     if (refusal !== null || read || chosen === kept) edited_set(false)

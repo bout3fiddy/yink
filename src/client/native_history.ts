@@ -11,10 +11,12 @@ import {
   batch_current,
   history_entries_max,
   history_manager,
+  history_replaced,
   local_batch,
   open_ink,
   scene_changed,
   scene_depth,
+  type Replacements,
 } from './native_local_history'
 import { assert } from '../shared/assert'
 import { page_write } from './page_generation'
@@ -187,8 +189,10 @@ class NativeHistory {
   readonly flow: Atom<Flow>
   private readonly history: ReturnType<typeof history_manager>
   private readonly local: Local
+  private readonly replacements: Replacements = new WeakMap()
 
   private phase: 'listening' | 'applying' | 'disposed' = 'listening'
+  private reconnecting = false
 
   private marker_timer: ReturnType<typeof setTimeout> | undefined
 
@@ -308,11 +312,11 @@ class NativeHistory {
     const floor = flow_boundary(this.flow.get().timeline, direction)
 
     for (let i = 0; next === 'person' && i < history_entries_max; i++) {
-      const batch = local_batch(this.history, direction, floor)
+      const batch = local_batch(this.history, direction, floor, this.replacements)
 
       if (batch === null) break
 
-      if (!batch_current(this.editor, batch, direction)) {
+      if (!batch_current(this.editor, batch, direction, this.replacements)) {
         this.end('This edit has changed since. It stays on the board.')
         return
       }
@@ -362,7 +366,16 @@ class NativeHistory {
       const document = change?.[1] ?? changes.added[TLDOCUMENT_ID]
       const marker = native_marker_read(document?.meta)
 
-      if (marker === null) return
+      if (marker === null) {
+        if (!this.sync_reconciles(changes)) {
+          const ids = new Set([
+            ...Object.keys(changes.updated),
+            ...Object.keys(changes.removed),
+          ].filter((id) => id !== TLDOCUMENT_ID))
+          history_replaced(this.history, ids, this.replacements)
+        }
+        return
+      }
 
       const trail = () => native_trail_read(document?.meta, marker)
       this.apply(flow_marker(this.flow.get(), marker, trail, this.local))
@@ -373,6 +386,28 @@ class NativeHistory {
     if (this.history.state === 'paused') return
 
     this.apply(flow_edited(this.flow.get(), this.ink_continues(changes), this.local))
+  }
+
+  private sync_reconciles(changes: Changes): boolean {
+    type Client = {
+      isConnectedToRoom?: boolean
+      speculativeChanges?: Changes
+    }
+    const client = (globalThis as { tlsync?: Client }).tlsync
+    if (client === undefined) return false
+    if (client.isConnectedToRoom === false) {
+      if (!this.reconnecting) {
+        this.reconnecting = true
+        queueMicrotask(() => (this.reconnecting = false))
+      }
+      return true
+    }
+    if (this.reconnecting) return true
+    const own = client.speculativeChanges
+    if (own === undefined) return false
+    const has = (id: string) => id in own.added || id in own.updated || id in own.removed
+    const ids = [...Object.keys(changes.updated), ...Object.keys(changes.removed)]
+    return ids.length > 0 && ids.every(has)
   }
 
   private ink_continues(changes: Changes): boolean {

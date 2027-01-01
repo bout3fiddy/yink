@@ -993,7 +993,9 @@ function use_pending_settled(items: readonly ChatItem[] | null, slot: Slot) {
     if (slot.view.busy || items === null || slot.view.draft.pending?.request_id !== pending) return
 
     if (pending !== null && items.some((item) => item.request_id === pending)) {
-      slot_keep_synced(slot, { ...slot.view.draft, pending: null, aside: undefined }, { doubt: '' })
+      const request = slot.view.draft.pending!
+      const cleared = { ...slot.view.draft, pending: null, aside: undefined }
+      slot_keep_synced(slot, yes_settled_draft(cleared, request), { doubt: '' })
     }
   }, [items, busy, pending, slot])
 }

@@ -844,3 +844,204 @@ test('a remote draft while sending keeps the saved draft request-only', () => {
   draft_remote_apply(session, null, word)
   expect(stored()).toEqual({ ...draft_empty, pending: request })
 })
+
+test('dismissal drops covered pushes but preserves untaken offline reversals', async () => {
+  const hold = await import('./page_hold')
+  const values = new Map<string, string>()
+  const store = () => ({
+    get length() { return values.size },
+    key: (at: number) => [...values.keys()][at] ?? null,
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => void values.set(name, value),
+    removeItem: (name: string) => void values.delete(name),
+  })
+  const board = '0123456789abcdef', name = `strokes.${board}`
+  const one = { id: 'shape:one', typeName: 'shape', x: 0 }
+  const other = { id: 'shape:other', typeName: 'shape', x: 8 }
+  const a = 'a'.repeat(21), b = 'b'.repeat(21), c = 'c'.repeat(21)
+  try {
+    hold.strokes_write(name, {
+      added: [], updated: [], removed: [], store: a,
+      pushes: [{ clock: 0, diff: { [one.id]: ['put', one] } }],
+    }, store, 'old')
+    hold.strokes_write(name, {
+      added: [], updated: [[one, { ...one, x: 50 }]], removed: [], store: b,
+      times: { [one.id]: 100 },
+      pushes: [{ clock: 0, diff: { [one.id]: ['patch', { x: ['put', 50] }] } }],
+    }, store, 'new')
+    hold.strokes_dismiss(name, hold.strokes_take(board, store), store)
+    expect(hold.strokes_take(board, store)).toBeNull()
+
+    values.clear()
+    hold.strokes_dropped(board)
+    const reversal = [
+      { clock: 0, diff: { [one.id]: ['put', one] } },
+      { clock: 1, diff: { [one.id]: ['remove'] } },
+    ]
+    hold.strokes_write(name, {
+      added: [other], updated: [], removed: [], store: c,
+      times: { [other.id]: 1 }, pushes: reversal,
+    }, store, 'reversal')
+    hold.strokes_write(name, {
+      added: [one], updated: [], removed: [], store: a, times: { [one.id]: 2 },
+    }, store, 'records')
+    hold.strokes_write(name, {
+      added: [], updated: [], removed: [], store: b,
+      pushes: [{ clock: 0, diff: { [other.id]: ['patch', { x: ['put', 8] }] } }],
+    }, store, 'receipt')
+    hold.strokes_dismiss(name, hold.strokes_take(board, store), store)
+    expect(hold.strokes_take(board, store)?.pushes).toEqual(reversal)
+  } finally {
+    hold.strokes_dropped(board)
+  }
+})
+
+test('Undo refuses a remotely deleted and identically recreated shape', async () => {
+  const { Window } = await import('happy-dom')
+  const win = new Window({ url: 'https://example/' })
+  const names = ['window', 'document', 'navigator', 'HTMLElement', 'Element'] as const
+  const saved = names.map((key) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value: win[key] })
+    return [key, prior] as const
+  })
+  const { createTLSchema, createTLStore, HistoryManager } = await import('tldraw')
+  const { native_history_install } = await import('./native_history')
+  const { segment_points, segments_free } = await import('../shared/ink_points')
+  type Editor = import('tldraw').Editor
+  type TLRecord = import('tldraw').TLRecord
+  type Revert = import('./native_history').Revert
+  const store = createTLStore({ schema: createTLSchema() })
+  ;(store as unknown as { ensureStoreIsUsable(): void }).ensureStoreIsUsable()
+  const history = new HistoryManager<TLRecord>({ store })
+  const fake = {
+    store, history, complete: () => fake,
+    undo: () => (history.undo(), fake), redo: () => (history.redo(), fake),
+    getCanUndo: () => history.getNumUndos() > 0, getCanRedo: () => history.getNumRedos() > 0,
+  }
+  const editor = fake as unknown as Editor
+  const notices: string[] = []
+  const revert: Revert = async () => ({ kind: 'failed', message: 'unused' })
+  const uninstall = native_history_install(editor, revert, (text) => notices.push(text))
+  const page = store.allRecords().find((record) => record.typeName === 'page')!
+  const id = 'shape:recreated' as TLRecord['id']
+  const points = segment_points(segments_free([{ x: 0, y: 0, z: 0.4 }, { x: 9, y: 9, z: 0.5 }])[0]!)
+  const drawn = {
+    id, typeName: 'shape', type: 'draw', x: 0, y: 0, rotation: 0, isLocked: false,
+    opacity: 1, index: 'a1', parentId: page.id, meta: {}, props: {
+      color: 'black', fill: 'none', dash: 'draw', size: 'm', segments: segments_free(points),
+      isComplete: true, isClosed: false, isPen: true, scale: 1, scaleX: 1, scaleY: 1,
+    },
+  } as unknown as TLRecord
+  try {
+    ;(history as unknown as { _mark(id: string): void })._mark('draw')
+    store.put([drawn])
+    const copy = JSON.parse(JSON.stringify(drawn)) as TLRecord
+    store.mergeRemoteChanges(() => {
+      store.remove([id])
+      store.put([copy])
+    })
+    editor.undo()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(store.get(id)).toEqual(copy)
+    expect(notices).toEqual(['This edit has changed since. It stays on the board.'])
+  } finally {
+    uninstall()
+    store.dispose()
+    for (const [key, prior] of [...saved].reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    win.close()
+  }
+})
+
+test('a reloaded settled Yes clears both its request and returned words', async () => {
+  const { draft_save, send_prepare } = await import('./chat_delivery')
+  const yes_session = '0123456789abcdee'
+  const words = 'Ship it? Yes'
+  const pending = { ...send_prepare(words), yes_lines: { at: 0, text: words } }
+  draft_save(yes_session, stores_for_test(), {
+    text: words, include_sketch: false, pending, aside: true, yes_field: words,
+  })
+  local.set(`tldraw-sync.settled.${yes_session}.`, JSON.stringify([pending.request_id]))
+  const slot = slot_get(yes_session, undefined)
+  expect(slot.view.draft.pending).toBeNull()
+  expect(slot.view.draft.text).toBe('')
+})
+
+function stores_for_test() {
+  return { local: storage, tab: storage }
+}
+
+test('a refused settings switch uses the last confirmed value', async () => {
+  const { Window } = await import('happy-dom')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const win = new Window({ url: 'https://example/' })
+  const names = [
+    'window', 'document', 'navigator', 'HTMLElement', 'Element', 'IS_REACT_ACT_ENVIRONMENT',
+    'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame',
+  ] as const
+  const saved = names.map((key) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    const value = key === 'IS_REACT_ACT_ENVIRONMENT' ? true : win[key]
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    return [key, prior] as const
+  })
+  win.setInterval = (() => 0) as unknown as typeof setInterval
+  win.clearInterval = (() => {}) as typeof clearInterval
+  let keep = false, offline = false, posts = 0
+  const before = globalThis.fetch, resize = globalThis.ResizeObserver
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input)
+    if (offline) throw new TypeError('offline')
+    if (!init || init.method !== 'POST') {
+      if (url.includes('/api/features')) return Response.json({ features: { multiplayer: false } })
+      if (url.includes('/api/settings'))
+        return Response.json({ prompt: '', agents: [], version: '1.0.0',
+          voice: { hear: null, keep }, link: null })
+      if (url.includes('/api/devices')) return Response.json({ devices: [] })
+      return Response.json({})
+    }
+    if (url.includes('/api/settings/voice-keep')) {
+      posts += 1
+      keep = (JSON.parse(String(init.body)) as { keep: boolean }).keep
+      offline = true
+      return Response.json({ status: 'success', code: 'voice_keep_kept' })
+    }
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const { SettingsPage } = await import('./settings_page')
+  const container = win.document.body.appendChild(win.document.createElement('DIV'))
+  const root = createRoot(container as unknown as Element)
+  const toggle = () => [...win.document.querySelectorAll('button')].find((node) =>
+    node.getAttribute('aria-label') === 'Keep voice messages')!
+  const props = (node: object) => {
+    const key = Object.keys(node).find((name) => name.startsWith('__reactProps$'))!
+    return (node as never as Record<string, Record<string, () => void>>)[key]!
+  }
+  const settle = () => act(async () => Bun.sleep(0))
+  try {
+    await act(async () => root.render(createElement(SettingsPage, { entry: 0, onHome() {} })))
+    await settle()
+    await act(async () => props(toggle()).onClick?.())
+    await act(async () => props(toggle()).onClick?.())
+    await settle()
+    await settle()
+    expect(posts).toBe(1)
+    expect(keep).toBe(true)
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = before
+    globalThis.ResizeObserver = resize
+    for (const [key, prior] of [...saved].reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    win.close()
+  }
+})
