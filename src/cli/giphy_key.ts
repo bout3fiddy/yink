@@ -137,5 +137,5 @@ export function giphy_key_keep(key: string): void {
   } finally {
     close_quietly(held)
   }
-  assert(giphy_key() === key, 'the key reads back')
+  if (giphy_key() !== key) throw new Error('The Giphy key was not kept.')
 }

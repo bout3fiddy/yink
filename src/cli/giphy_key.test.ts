@@ -127,3 +127,40 @@ test('the Giphy key sweeps a dead writer working copy', () => {
     expect(fs.existsSync(orphaned)).toBe(false)
   })
 })
+
+test('a folder swapped for a link mid-save is refused without a fatal assertion', async () => {
+  const { spyOn } = await import('bun:test')
+  with_config(() => {
+    const folder = path.join(process.env.XDG_CONFIG_HOME!, 'tldraw-sync')
+    fs.mkdirSync(folder, { mode: 0o700 })
+    const outside = path.join(process.env.XDG_CONFIG_HOME!, 'outside')
+    fs.mkdirSync(outside, { mode: 0o700 })
+    const moved = path.join(process.env.XDG_CONFIG_HOME!, 'moved')
+    const real_open = fs.openSync
+    let swapped = false
+    const spy = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+      const fd = (real_open as (...a: unknown[]) => number)(...args)
+      if (args[0] === folder && fd >= 0 && !swapped) {
+        swapped = true
+        fs.renameSync(folder, moved)
+        fs.symlinkSync(outside, folder)
+      }
+      return fd
+    }) as typeof fs.openSync)
+    let caught: unknown = null
+
+    try {
+      giphy_key_keep('zyxwvutsrqponmlkjihgfedc')
+    } catch (error) {
+      caught = error
+    } finally {
+      spy.mockRestore()
+      fs.rmSync(folder, { force: true })
+      fs.renameSync(moved, folder)
+    }
+
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe('Error')
+    expect(fs.existsSync(path.join(outside, 'giphy.toml'))).toBe(false)
+  })
+})
