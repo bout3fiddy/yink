@@ -65,7 +65,7 @@ import {
   type HelpersReport,
 } from '../shared/agent_helpers'
 import { grant_open, type Grant } from './grant'
-import type { Time } from '../shared/time'
+import { elapsed_monotonic_ms, type Time } from '../shared/time'
 import { Board, type AnswerElapsed } from './board'
 import { revision_journal_decode } from './native_edit_revision'
 import { board_summary, type BoardSummary } from './board_summary'
@@ -1632,7 +1632,7 @@ export class BoardRegistry {
     if (open !== undefined) {
       this.boards.delete(id)
       this.boards.set(id, open)
-      this.used_ms.set(id, this.clock().elapsed_ms())
+      this.used_ms.set(id, elapsed_monotonic_ms(this.clock()))
       assert(open.session === id, 'a cached lookup cannot cross a board boundary')
       this.reconcile(open)
       return { kind: 'board', board: open }
@@ -1666,7 +1666,7 @@ export class BoardRegistry {
 
     this.seed_answers(id, board.events.chat().events)
     this.boards.set(id, board)
-    this.used_ms.set(id, this.clock().elapsed_ms())
+    this.used_ms.set(id, elapsed_monotonic_ms(this.clock()))
     this.summary_forget(id)
     this.board_observed(id, board)
 
@@ -1707,7 +1707,7 @@ export class BoardRegistry {
   }
 
   boards_close_idle(): string[] {
-    const now_ms = this.clock().elapsed_ms()
+    const now_ms = elapsed_monotonic_ms(this.clock())
     const failures: string[] = []
 
     for (const [id, board] of [...this.boards]) {

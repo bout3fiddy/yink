@@ -13,7 +13,7 @@ import {
 } from '../shared/board_picture'
 import { shape_shows_media } from '../shared/multiplayer'
 import { picture_ages_of, StorageError, type Disk } from './storage'
-import { time_real, type Time } from '../shared/time'
+import { elapsed_monotonic_ms, time_real, type Time } from '../shared/time'
 
 const png_signature = 0x89504e470d0a1a0an
 const picture_unused_ms_max = 24 * 60 * 60 * 1000
@@ -119,7 +119,7 @@ export class BoardPictures {
     const known = new Map<string, Picture>()
     const deadlines = new Map<string, number>()
     const ages = picture_ages_of(disk)
-    const now_elapsed_ms = time.elapsed_ms()
+    const now_elapsed_ms = elapsed_monotonic_ms(time)
     const now_ms = time.now_ms()
 
     for (const hash of disk.picture_hashes().sort()) {
@@ -219,7 +219,7 @@ export class BoardPictures {
     }
 
     if (modified_ms > 0) {
-      const started = this.time.elapsed_ms()
+      const started = elapsed_monotonic_ms(this.time)
       picture_ages_of(this.disk).set(hash, { modified_ms, started })
       this.deadlines.set(hash, started + picture_unused_ms_max)
     } else {
@@ -281,7 +281,7 @@ export class BoardPictures {
   unexpired(): Set<string> {
     if (this.stale) this.reload()
     const recent = new Set<string>()
-    const now_elapsed_ms = this.time.elapsed_ms()
+    const now_elapsed_ms = elapsed_monotonic_ms(this.time)
 
     for (const hash of this.known.keys()) {
       const deadline = this.deadlines.get(hash) ?? 0

@@ -1255,3 +1255,24 @@ test('a registry read failure after a committed write is an ordinary error', () 
     registry.destroy()
   }
 })
+
+test('a forward wall-clock step does not close an idle board', async () => {
+  const { time_real } = await import('../shared/time')
+  const date_now = Date.now
+  let wall_ms = date_now()
+  Date.now = () => wall_ms
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  try {
+    const created = registry.create('Quiet notes')
+    if (created.kind !== 'created') throw new Error('expected a board')
+    const session = created.session.id
+    expect(registry.board(session).kind).toBe('board')
+    expect(registry.boards_close_idle()).toEqual([])
+    wall_ms += board_idle_close_ms + 1_000
+    expect(registry.boards_close_idle()).toEqual([])
+    expect(registry.board_open(session)).not.toBeNull()
+  } finally {
+    registry.destroy()
+    Date.now = date_now
+  }
+})

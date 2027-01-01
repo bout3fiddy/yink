@@ -239,9 +239,7 @@ const upnp_fault_pattern = /<(?:[A-Za-z_][\w.-]*:)?Fault(?:\s|>|\/)/i
 
 function upnp_plain(answer: string): string {
   assert(typeof answer === 'string', 'an answer is text')
-  const plain = answer.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-  assert(!plain.includes('<!--'), 'stripped XML has no comments left')
-  return plain
+  return answer.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
 }
 
 export function upnp_error_code(answer: string): number | null {

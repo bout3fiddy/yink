@@ -35,7 +35,7 @@ import {
 } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import { grant_open, grant_place_take, grant_places_open, grant_timer, type Grant } from './grant'
-import type { Time, TimerHandle } from '../shared/time'
+import { elapsed_monotonic_ms, type Time, type TimerHandle } from '../shared/time'
 import {
   text_code_points_max, type BoardEvent, type EventRequest, type EventState,
 } from '../shared/whiteboard'
@@ -234,7 +234,7 @@ export class Board {
     this.takes = new BoardTakes(environment.disk, environment.time, () =>
       this.events.takes_unheard().flatMap((event) => takes_named(event.text)))
     this.multiplayer = new BoardMultiplayer(environment.time, environment.disk)
-    this.early = new VoiceEarly(() => environment.time.elapsed_ms())
+    this.early = new VoiceEarly(() => elapsed_monotonic_ms(environment.time))
     events.videos_shown_by(() => this.videos_on_canvas())
     events.retired_by((event) => {
       const draft = event.approval?.draft

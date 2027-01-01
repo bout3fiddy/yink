@@ -15,3 +15,11 @@ test('a padded client address in a mapping answer names this computer', () => {
   const noClient = '<NewInternalPort>50000</NewInternalPort>'
   expect(upnp_mapping_read(noClient, '192.168.1.20', 50_000)).toBeNull()
 })
+
+test('a UPnP answer whose comments join into a marker is read without asserting', async () => {
+  const { upnp_clean, upnp_error_code, upnp_fault } = await import('./port_words')
+  const body = '<<!--x-->!--'
+  expect(upnp_fault(body)).toBe(false)
+  expect(upnp_clean(body)).toBe(false)
+  expect(upnp_error_code(body)).toBeNull()
+})

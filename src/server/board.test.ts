@@ -637,3 +637,28 @@ test('a transient sleep record read error leaves the record for retry', async ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a forward wall-clock step does not drop a live early voice draft', async () => {
+  const { time_real } = await import('../shared/time')
+  const { early_kept_ms } = await import('./voice_early')
+  const date_now = Date.now
+  let wall_ms = date_now()
+  Date.now = () => wall_ms
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  try {
+    const created = registry.create('Voice notes')
+    if (created.kind !== 'created') throw new Error('expected a board')
+    const opened = registry.board(created.session.id)
+    if (opened.kind !== 'board') throw new Error('expected a board')
+    const draft = '0190a0b0-0000-4000-8000-000000000001'
+    const sound = new Uint8Array(
+      Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 1)]),
+    )
+    expect(opened.board.early.put(draft, 0, sound)).toBe('kept')
+    wall_ms += 2 * early_kept_ms
+    expect(opened.board.early.hear(null, 0)?.id).toBe(draft)
+  } finally {
+    registry.destroy()
+    Date.now = date_now
+  }
+})

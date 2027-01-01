@@ -20,7 +20,7 @@ import {
   type TakeNow,
   type TakeView,
 } from '../shared/take'
-import type { Time } from '../shared/time'
+import { elapsed_monotonic_ms, type Time } from '../shared/time'
 import { text_code_points_max } from '../shared/whiteboard'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -410,7 +410,7 @@ export class BoardTakes {
   }
 
   private hearing(): boolean {
-    const since_ms = this.time.elapsed_ms() - this.hearer_seen_ms
+    const since_ms = elapsed_monotonic_ms(this.time) - this.hearer_seen_ms
     assert(hearer_fresh_ms > 0, 'a listener is fresh for a while')
     assert(!Number.isNaN(since_ms), 'the clock reads a time')
     return since_ms <= hearer_fresh_ms
@@ -489,7 +489,7 @@ export class BoardTakes {
     const pushed_out = full ? takes[evict]!.id : undefined
     this.commit(
       trimmed,
-      { id: value.take, elapsed_ms: this.time.elapsed_ms() },
+      { id: value.take, elapsed_ms: elapsed_monotonic_ms(this.time) },
       pushed_out,
     )
     return 'kept'
@@ -572,7 +572,7 @@ export class BoardTakes {
   }
 
   now(guest_id?: string | null): TakeNow {
-    const now_ms = this.time.elapsed_ms()
+    const now_ms = elapsed_monotonic_ms(this.time)
     const recording = this.load().filter((take) => {
       if (guest_id != null && (take.guest_id ?? null) !== guest_id) return false
       const since_ms = now_ms - (this.pieced_ms.get(take.id) ?? Number.NEGATIVE_INFINITY)
@@ -609,7 +609,7 @@ export class BoardTakes {
   }
 
   hear_next(): Hearing | null {
-    this.hearer_seen_ms = this.time.elapsed_ms()
+    this.hearer_seen_ms = elapsed_monotonic_ms(this.time)
 
     for (const take of this.load()) {
       for (const phrase of take.phrases) {
