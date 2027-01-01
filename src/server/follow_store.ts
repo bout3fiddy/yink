@@ -180,8 +180,9 @@ export class FollowStore {
     try {
       this.disk.write_atomic(file_name, bytes)
     } catch (error) {
+      assert(this.state !== stamped, 'a refuted write is not kept')
       this.state = null
-      throw error
+      if (!(error instanceof StorageError) || !this.written(bytes)) throw error
     }
     if (kept_epoch !== null) {
       this.served_epoch = kept_epoch
@@ -256,6 +257,17 @@ export class FollowStore {
     assert(this.watchers.size <= follow_watchers_max, 'watcher set stays within bound')
     return () => {
       this.watchers.delete(listener)
+    }
+  }
+
+  private written(bytes: Uint8Array): boolean {
+    try {
+      const stored = this.disk.read(file_name)
+      assert(stored === null || stored instanceof Uint8Array, 'follow reads its own file')
+      return stored !== null && stored.byteLength === bytes.byteLength &&
+        stored.every((byte, index) => byte === bytes[index])
+    } catch {
+      return false
     }
   }
 

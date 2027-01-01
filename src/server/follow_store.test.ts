@@ -268,3 +268,37 @@ test('a failing label write keeps one served epoch until the disk recovers', () 
   expect(next).not.toBe(first)
   expect(new FollowStore(disk, make_epoch).served().epoch).toBe(next)
 })
+
+test('a follow patch whose directory sync fails still counts as applied', async () => {
+  const { spyOn } = await import('bun:test')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-follow-sync-'))
+  try {
+    const disk = disk_open(directory)
+    const store = new FollowStore(disk)
+    const writer = 'tab_new_0001'
+    expect(store.apply({ kind: 'place', board: null, place: 'home', writer }).changed).toBe(true)
+
+    const sync = fs.fsyncSync.bind(fs)
+    const failing = spyOn(fs, 'fsyncSync').mockImplementation((fd: number, ...rest: unknown[]) => {
+      if (fs.fstatSync(fd).isDirectory()) {
+        throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      }
+      return (sync as (fd: number, ...args: unknown[]) => number)(fd, ...rest)
+    })
+    let failure: unknown = null
+    let applied: ReturnType<FollowStore['apply']> | null = null
+    try {
+      applied = store.apply({ kind: 'place', board: null, place: 'settings', writer })
+    } catch (error) {
+      failure = error
+    } finally {
+      failing.mockRestore()
+    }
+    expect(failure).toBeNull()
+    expect(applied).toMatchObject({ changed: true, state: { version: 2 } })
+    expect(store.read().version).toBe(2)
+    expect(new FollowStore(disk).read().place.place).toBe('settings')
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
