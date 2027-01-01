@@ -1253,6 +1253,7 @@ export class BoardEvents {
     id: string,
     now_ms: number,
     along: readonly string[] = [],
+    ended_events?: BoardEvent[],
   ): BoardEvent | 'missing' | 'ended' {
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a stop happens at a time')
     const prior = this.events.find((event) => event.id === id)
@@ -1272,11 +1273,13 @@ export class BoardEvents {
       if (this.kept_through_stop(item, head)) return item
       const ended = end_without_answer(item, { kind: 'stopped', now_ms })
       assert(event_valid(ended), 'a stopped turn member is replayable')
+      ended_events?.push(ended)
       return ended
     })
     assert(next.length === this.events.length, 'stopping never removes a request')
     this.commit(next)
     assert(this.events.includes(stopped), 'the stop is durable')
+    ended_events?.unshift(stopped)
     return stopped
   }
 

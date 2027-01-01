@@ -175,3 +175,25 @@ test('a feed reached by a link or a second name is not read as the board own fee
     fs.rmSync(outside, { recursive: true, force: true })
   }
 }, 20000)
+
+test('removing a feed file advances its revision and pings subscribers', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-removed-'))
+  const file = path.join(directory, 'live.sqlite')
+  const writer = new Database(file)
+  writer.exec('CREATE TABLE metrics (k TEXT PRIMARY KEY, v INTEGER NOT NULL)')
+  writer.close()
+  const store = new SqliteFeedStore(directory)
+  try {
+    const pings: number[] = []
+    const stop = store.subscribe('live', (ping) => pings.push(ping.rev))
+    const before = store.ping_of('live').rev
+    fs.rmSync(file, { force: true })
+    const after = store.ping_of('live').rev
+    expect(after).toBeGreaterThan(before)
+    expect(pings.length).toBeGreaterThan(0)
+    stop()
+  } finally {
+    store.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

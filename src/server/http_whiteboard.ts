@@ -695,7 +695,8 @@ async function stop_route(
 
   if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
-  const result = lookup.board.event_stop(value.id, along)
+  const ended: BoardEvent[] = []
+  const result = lookup.board.event_stop(value.id, along, ended)
   assert(result === 'missing' || result === 'ended' || result.id === value.id, 'stops the named')
 
   if (result === 'missing') return json_error(404, 'unknown_event', 'No such request here.')
@@ -703,7 +704,9 @@ async function stop_route(
   if (result === 'ended') return json_error(409, 'already_ended', 'That request has ended.')
 
   assert(result.state === 'failed' && result.stopped === true, 'a stopped request has ended')
-  if (!first_words(result)) registry.replied?.(session, result, 'stopped')
+  for (const event of ended.length === 0 ? [result] : ended) {
+    if (!first_words(event)) registry.replied?.(session, event, 'stopped')
+  }
   registry.requests_ready(session)
   return json_no_store({ status: 'success', code: 'stopped', id: result.id })
 }

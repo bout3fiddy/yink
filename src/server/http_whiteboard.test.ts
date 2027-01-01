@@ -171,3 +171,71 @@ test('a crop naming an empty held GIF is refused as gif_gone', async () => {
     registry.close()
   }
 })
+
+test('stopping a crew row reports every unanswered request it stops', async () => {
+  const { createHmac } = await import('node:crypto')
+  const { time_real } = await import('../shared/time')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const machine_key = '1'.repeat(64)
+  const owner = 'probe-owner'
+  const env = registry_environment_simulated(time_real)
+  const registry = BoardRegistry.open(env)
+  const request = (action: string, token: string, value?: object) => {
+    const body = value === undefined ? undefined : JSON.stringify(value)
+    return new Request(`http://127.0.0.1/api/whiteboard/${action}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      body,
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-board-owner': owner,
+        ...(body === undefined
+          ? {}
+          : { 'content-type': 'application/json', 'content-length': `${Buffer.byteLength(body)}` }),
+      },
+    })
+  }
+  try {
+    env.disk.write_atomic('whiteboard.key', Buffer.from(machine_key))
+    const binding = await (await whiteboard_route(
+      request('link', machine_key, { owner, protocol: whiteboard_protocol }),
+      registry, 'default', machine_key, true,
+    )).json()
+    const session = String(binding.session)
+    const host = String(binding.token)
+    const pad = createHmac('sha256', machine_key)
+      .update(`event:${session}:${owner}`).digest('hex')
+    const run = (req: Request, local = true) =>
+      whiteboard_route(req, registry, session, machine_key, local)
+    const visit = (action: string, value?: object) =>
+      run(request(`${action}?session=${session}`, pad, value), false)
+    const polled = await (await run(
+      request(`poll?protocol=${whiteboard_protocol}`, host),
+    )).json()
+    const sketch_hash = String(polled.sketch_hash)
+    const ask = (n: number) => visit('event', {
+      kind: 'sketch_notify',
+      sketch_hash,
+      text: `Look at ${n}`,
+      request_id: `00000000-0000-7aaa-8000-00000000000${n}`,
+    })
+    const first = await ask(1)
+    const second = await ask(2)
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    const id_one = String(((await first.json()) as { id: string }).id)
+    const id_two = String(((await second.json()) as { id: string }).id)
+    const replies: { id: string; how: string }[] = []
+    registry.replied = (_board, event, how) => void replies.push({ id: event.id, how })
+    const stopped = await visit('event/stop', { id: id_one, along: [id_two] })
+    expect(stopped.status).toBe(200)
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw Error('no board')
+    const all = lookup.board.events.chat().events
+    const states = [id_one, id_two].map((id) => all.find((one) => one.id === id)?.state ?? '')
+    expect(states).toEqual(['failed', 'failed'])
+    expect(replies.map((one) => one.id).sort()).toEqual([id_one, id_two].sort())
+    expect(replies.every((one) => one.how === 'stopped')).toBe(true)
+  } finally {
+    registry.close()
+  }
+})

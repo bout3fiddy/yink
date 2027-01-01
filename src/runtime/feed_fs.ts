@@ -69,7 +69,7 @@ export function feed_file_sig(file: string): FeedFileSig {
     return {
       exists: true,
       ino: st.ino,
-      sig: `${st.ino}:${st.size}:${Math.round(st.mtimeMs)}`,
+      sig: `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.mode}`,
     }
   } catch {
     return { exists: false, ino: 0, sig: '' }

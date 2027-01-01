@@ -270,40 +270,51 @@ export class SqliteFeedStore {
     const wal = feed_file_sig(`${handle.file}-wal`)
     const combined_sig = `${main.sig}|${wal.sig}`
 
-    if (!main.exists) {
+    const advance = (): void => {
+      handle.wal_sig = combined_sig
+      handle.rev += 1
+      handle.updated_ms = this.time.now_ms()
+      assert(handle.rev >= 1, 'changed feed advances rev')
+
+      if (!notify) return
+      const ping: FeedPingEvent = {
+        feed: handle.name,
+        epoch: this.epoch,
+        rev: handle.rev,
+        updated_ms: handle.updated_ms,
+      }
+      for (const fn of handle.listeners) fn(ping)
+    }
+    const lost = (): void => {
       close_db(handle)
       handle.ino = 0
       handle.data_version = 0
+      if (handle.rev > 0 && combined_sig !== handle.wal_sig) advance()
       this.release_handle(handle)
+    }
+
+    if (!main.exists) {
+      lost()
       return
     }
 
     const reopened = this.ensure_open(handle, main.ino)
     if (!handle.db) {
-      this.release_handle(handle)
+      lost()
       return
     }
 
     const dv = read_data_version(handle.db, handle.data_version)
-    if (dv === null) return
+    if (dv === null) {
+      lost()
+      return
+    }
 
     const changed = reopened || dv !== handle.data_version || combined_sig !== handle.wal_sig
     if (!changed) return
 
     handle.data_version = dv
-    handle.wal_sig = combined_sig
-    handle.rev += 1
-    handle.updated_ms = this.time.now_ms()
-    assert(handle.rev >= 1, 'changed feed advances rev')
-
-    if (!notify) return
-    const ping: FeedPingEvent = {
-      feed: handle.name,
-      epoch: this.epoch,
-      rev: handle.rev,
-      updated_ms: handle.updated_ms,
-    }
-    for (const fn of handle.listeners) fn(ping)
+    advance()
   }
 
   private ensure_open(handle: FeedHandle, ino: number): boolean {

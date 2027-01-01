@@ -1064,9 +1064,9 @@ export class Board {
     return result
   }
 
-  event_stop(id: string, along: readonly string[] = []) {
+  event_stop(id: string, along: readonly string[] = [], ended?: BoardEvent[]) {
     assert(!this.closed, 'board is open')
-    const result = this.events.stop(id, this.environment.time.now_ms(), along)
+    const result = this.events.stop(id, this.environment.time.now_ms(), along, ended)
     assert(typeof result === 'string' || result.id === id, 'a stop names its request')
     return result
   }
