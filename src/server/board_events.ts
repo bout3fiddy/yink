@@ -1726,6 +1726,9 @@ const saved_marks_clean = (value: string): string => {
   return clean
 }
 
+const saved_page_marks_clean = (value: string): string =>
+  value.replace(/[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu, '')
+
 function event_fields_saved(cleaned: BoardEvent, event: BoardEvent): void {
   if (event.viewing_board !== undefined && typeof event.viewing_board_name === 'string') {
     const name = saved_name(event.viewing_board_name, 120)
@@ -1741,7 +1744,7 @@ function event_fields_saved(cleaned: BoardEvent, event: BoardEvent): void {
   ] as const) {
     const value = event[key]
     if (parent === undefined || typeof value !== 'string') continue
-    const name = page_name_clean(saved_marks_clean(value))
+    const name = page_name_clean(saved_page_marks_clean(value))
     if (name === value) continue
     if (name === null) delete cleaned[key]
     else cleaned[key] = name

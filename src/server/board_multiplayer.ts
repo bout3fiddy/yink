@@ -136,19 +136,25 @@ const hidden_text_removed = 'Hidden text removed.'
 const legacy_signs_removed = (value: string): string =>
   value.replace(legacy_unplain_pattern, '')
 
+const name_signs_removed = (value: string): string =>
+  value.replace(/[\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu, '')
+
+const name_control_pattern = /[\0-\x08\x0b-\x1f\x7f-\x9f]/u
+
 const plain_words_ok = (value: unknown): boolean => plain_words_valid(value)
 const people_words_ok = (value: unknown, author_kind: 'owner' | 'guest'): boolean =>
   people_words_valid(value, author_kind)
 
 const saved_agent = (value: unknown): unknown => {
   if (typeof value !== 'string') return value
-  const saved = board_name_saved(legacy_signs_removed(value), 64)
+  const saved = board_name_saved(name_signs_removed(value), 64)
   return saved !== null && member_label_valid(saved) && plain_words_valid(saved) ? saved : null
 }
 
 const saved_name = (value: unknown, fallback: string): unknown => {
   if (typeof value !== 'string') return value
-  const plain = legacy_signs_removed(value)
+  const plain = name_signs_removed(value)
+  if (name_control_pattern.test(plain)) return fallback
   if (plain.trim().length > 0) return plain
   return plain !== value ? fallback : value
 }

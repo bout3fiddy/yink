@@ -53,7 +53,7 @@ function page_name_read(text: string, repair: boolean, legacy: boolean): string 
     const refused = page_name_unplain_pattern.test(ch) &&
       (!legacy || !page_name_control_pattern.test(ch))
     if (refused) {
-      if (repair) continue
+      if (repair && !page_name_control_pattern.test(ch)) continue
       return null
     }
 

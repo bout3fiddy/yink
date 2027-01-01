@@ -957,3 +957,41 @@ test('a page name of only invisible marks is refused', async () => {
   expect(page_name_clean('\u2060\u2060')).toBeNull()
   expect(page_name_clean(' \u200d ')).toBeNull()
 })
+
+test('a saved journal page name with a control character is refused not cleaned', async () => {
+  const { envelope_encode } = await import('./storage')
+  const { BoardMultiplayer } = await import('./board_multiplayer')
+  const disk = new SimulatedDisk()
+  const payload = new TextEncoder().encode(JSON.stringify({
+    events: [{
+      id: '00000000-0000-0000-0000-000000000001',
+      kind: 'sketch_notify',
+      sketch_hash: 'a'.repeat(16),
+      created_at_ms: 1,
+      state: 'received',
+      page: 'page:one',
+      page_name: 'Flow\u0001\u200f',
+    }],
+    retired_through_ms: -1,
+  }))
+  disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+  const events = BoardEvents.open(disk).chat().events
+  expect(events[0]?.page_name).toBeUndefined()
+
+  const state = {
+    changes: 1,
+    messages: [],
+    drafts: [{
+      id: 'draft-1', guest_id: 'guest-1', guest_name: 'Guest',
+      agent: 'Bir\u0001ch\u200f', target: null, text: 'hello', shapes: [],
+      shape_ids: [], shape_count: 0, extracted_texts: [],
+      bundle_hash: 'a'.repeat(16), created_at_ms: 10, state: 'pending',
+    }],
+  }
+  const saved = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic(
+    'multiplayer.state', envelope_encode({ kind: 'multiplayer', label: '-', payload: saved }),
+  )
+  const loaded = new BoardMultiplayer(new VirtualTime(), disk)
+  expect(loaded.list_drafts()[0]?.agent).toBeNull()
+})
