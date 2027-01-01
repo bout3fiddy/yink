@@ -37,9 +37,13 @@ export async function picture_put_route(
 
   const value = body.value as Record<string, unknown> | null
 
-  const keys = typeof value === 'object' && value !== null ? Object.keys(value).join() : ''
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return unreadable()
 
-  if (value === null || (keys !== 'png' && keys !== 'png,page')) return unreadable()
+  const keys = Object.keys(value)
+
+  if (!keys.includes('png') || !keys.every((key) => key === 'png' || key === 'page')) {
+    return unreadable()
+  }
 
   const { png } = value
   const page = value.page ?? null

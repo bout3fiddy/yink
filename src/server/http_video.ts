@@ -10,7 +10,7 @@ import {
   type VideoType,
 } from '../shared/chat_video'
 import type { BoardRegistry } from './board_registry'
-import { video_admit } from './board_videos'
+import { video_admit, video_stream_slot, type BoardVideos } from './board_videos'
 import {
   body_discard, body_grant, body_reader, body_reserve, body_revoked, json_error,
   lookup_error,
@@ -47,7 +47,13 @@ export async function video_put_route(
     return lookup_error(lookup)
   }
 
-  const release = video_admit(session, lookup.board.videos, declared)
+  let release = video_admit(session, lookup.board.videos, declared)
+  let provisional = false
+
+  if (release === 'full' && lookup.board.videos.sized(declared)) {
+    release = video_stream_slot()
+    provisional = typeof release === 'function'
+  }
 
   if (typeof release === 'string') {
     await body_discard(request, declared)
@@ -58,7 +64,9 @@ export async function video_put_route(
   try {
     if (body_grant(request)?.signal.aborted) return body_revoked(request)!
     const upload = await lookup.board.videos.upload()
-    const arrival = { request, registry, session, current, upload, declared, pdf }
+    const arrival = {
+      request, registry, session, current, upload, declared, pdf, provisional,
+    }
     return await video_arrive(arrival)
   } finally {
     give_back()
@@ -94,6 +102,7 @@ type Arrival = {
   upload: VideoUpload
   pdf: boolean
   declared: number
+  provisional: boolean
 }
 
 async function video_arrive(arrival: Arrival): Promise<Response> {
@@ -125,6 +134,10 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
     const lookup = registry.board(session)
 
     if (lookup.kind !== 'board') return lookup_error(lookup)
+
+    if (arrival.provisional && !video_room_kept(lookup.board.videos, received.video)) {
+      return video_full()
+    }
 
     release()
     try {
@@ -222,6 +235,13 @@ async function video_receive(
   const video = { type: probe.type, bytes, sha256: hash.digest('hex') }
   assert(video.bytes <= video_bytes_max, 'a kept video is within its bound')
   return { kind: 'whole', video }
+}
+
+function video_room_kept(videos: BoardVideos, video: VideoKept | Pdf): boolean {
+  assert(video.bytes > 0, 'a video has bytes')
+  return video.type === pdf_type
+    ? videos.pdf(video.sha256)?.bytes === video.bytes
+    : videos.kept(video)
 }
 
 const not_video = () =>

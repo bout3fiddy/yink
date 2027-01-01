@@ -117,6 +117,14 @@ export class BoardVideos {
     return recent
   }
 
+  sized(bytes: number): boolean {
+    assert(Number.isSafeInteger(bytes) && bytes > 0, 'a video has a bounded size')
+    const kept = this.disk.video_files().filter((file) => !video_part_pattern.test(file.name))
+    const found = kept.some((file) => file.bytes === bytes)
+    assert(!found || bytes <= videos_bytes_max, 'a kept video fits the board allowance')
+    return found
+  }
+
   bytes_kept(): number {
     const kept = this.disk.video_files().filter((file) => !video_part_pattern.test(file.name))
     const bytes = kept.reduce((total, file) => total + file.bytes, 0)
@@ -237,6 +245,19 @@ export function videos_shown_named(records: Iterable<Named | null>): Set<string>
 
 const arriving = new Map<string, number>()
 let arriving_count = 0
+
+export function video_stream_slot(): 'busy' | (() => void) {
+  assert(arriving_count >= 0, 'arrivals are counted')
+  if (arriving_count === video_uploads_max) return 'busy'
+  arriving_count += 1
+  let open = true
+  return () => {
+    assert(open, 'a stream slot is released once')
+    open = false
+    arriving_count -= 1
+    assert(arriving_count >= 0, 'open stream slots are counted')
+  }
+}
 
 export function video_admit(
   session: string,

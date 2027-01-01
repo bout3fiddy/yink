@@ -1273,3 +1273,31 @@ test('a board-bound agent cannot write the owner telemetry', async () => {
     fs.rmSync(telemetry, { recursive: true, force: true })
   }
 })
+
+test('content codings with q=0 are refused and higher quality wins', async () => {
+  const cases = [
+    ['gzip, br;q=0', 'gzip'],
+    ['br, gzip;q=0', 'br'],
+    ['gzip;q=1, br;q=0.1', 'gzip'],
+    ['gzip;q=0.1, br;q=1', 'br'],
+    ['br;q=0', null],
+    [`${'x'.repeat(252)}, br;q=0, gzip`, 'gzip'],
+  ] as const
+
+  for (const [accept, encoding] of cases) {
+    const reply = await fetch(`${origin}/assets/packed.js`, {
+      headers: { 'accept-encoding': accept },
+      decompress: false,
+    } as RequestInit)
+    expect(reply.status).toBe(200)
+    expect(reply.headers.get('content-encoding')).toBe(encoding)
+    const body = Buffer.from(await reply.arrayBuffer())
+    const text =
+      encoding === 'br'
+        ? zlib.brotliDecompressSync(body)
+        : encoding === 'gzip'
+          ? zlib.gunzipSync(body)
+          : body
+    expect(text.toString()).toBe(packed_script)
+  }
+})

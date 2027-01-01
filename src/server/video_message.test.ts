@@ -395,3 +395,25 @@ test('revocation while streaming discards both video and document uploads', asyn
     registry.destroy()
   }
 })
+
+test('a kept video is sent again without needing new room on a full board', async () => {
+  const { registry, session, film, disk, env } = setup()
+  const clip = mp4(21)
+  try {
+    expect((await film(clip)).status).toBe(200)
+    const files = disk.video_files.bind(disk)
+    const filler = {
+      name: sha(mp4(99)),
+      bytes: videos_bytes_max - clip.length,
+      modified_ms: env.time.now_ms(),
+    }
+    disk.video_files = () => [...files(), filler]
+    const again = await film(clip)
+    expect(again.status).toBe(200)
+    expect(await again.json()).toMatchObject({
+      status: 'success', code: 'video_kept', session, video: { sha256: sha(clip) },
+    })
+  } finally {
+    registry.destroy()
+  }
+})

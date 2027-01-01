@@ -1522,16 +1522,35 @@ const encodings = [
 ] as const
 
 function static_encoded(static_files: StaticFiles, pathname: string, request: Request) {
-  const accepted = (request.headers.get('accept-encoding') ?? '').slice(0, 256).toLowerCase()
-  const names = accepted.split(',').map((part) => part.split(';')[0]!.trim())
+  const accepted = (request.headers.get('accept-encoding') ?? '').toLowerCase()
+  const weights = new Map<string, number>()
+
+  for (const part of accepted.split(',')) {
+    const [name = '', ...parameters] = part.split(';').map((piece) => piece.trim())
+    let weight = 1
+    for (const parameter of parameters) {
+      const [key, value] = parameter.split('=').map((piece) => piece.trim())
+      if (key !== 'q') continue
+      const parsed = Number(value)
+      weight = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0
+    }
+    if (name === 'br' || name === 'gzip') {
+      weights.set(name, Math.max(weights.get(name) ?? 0, weight))
+    }
+  }
   assert(pathname.startsWith('/'), 'a served path is absolute')
 
-  for (const [encoding, suffix] of encodings) {
-    const file = names.includes(encoding) ? static_files.get(pathname + suffix) : undefined
+  const offered = encodings
+    .map(([encoding, suffix], order) => ({
+      encoding, suffix, order, weight: weights.get(encoding) ?? 0,
+    }))
+    .filter(({ weight }) => weight > 0)
+    .sort((a, b) => b.weight - a.weight || a.order - b.order)
 
+  for (const { encoding, suffix } of offered) {
+    const file = static_files.get(pathname + suffix)
     if (file !== undefined) return { encoding, file }
   }
-
   assert(encodings.length === 2, 'two encodings are written by the build')
   return null
 }

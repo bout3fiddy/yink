@@ -706,3 +706,17 @@ test('a failed video read reports a sweep but propagates a fault on a kept file'
   expect(await response.json()).toMatchObject({ code: 'unknown_video' })
   expect(board.video_shown(vid.sha256)).toBeNull()
 })
+
+test('a picture sent with the page key before png is kept', async () => {
+  const run = open_board('Picture Order')
+  const png = picture(11)
+  const body = JSON.stringify({ page: page_id, png: png.toString('base64') })
+  const request = new Request(`http://127.0.0.1/api/picture?session=${run.session}`, {
+    method: 'POST',
+    body,
+    headers: { 'content-type': 'application/json', 'content-length': `${body.length}` },
+  })
+  const response = await picture_put_route(request, run.registry, run.session)
+  expect(response.status).toBe(200)
+  expect((await response.json()).hash).toBe(sha256(png))
+})
