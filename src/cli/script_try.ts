@@ -276,7 +276,7 @@ export class Drawing {
     const mark = (shape: Json) =>
       !['group', 'frame'].includes(String(shape.type)) && shape.isLocked !== true &&
       shape.props?.isComplete !== false &&
-      !this.lineage(shape.id).some((id) => named(id) || shape_is_guest(this.records.get(id)!))
+      !this.lineage(shape.id).some((id) => named(id))
     const marks = shapes.filter(mark)
       .sort((a, b) => String(a.index).localeCompare(String(b.index)))
       .map((shape) => {

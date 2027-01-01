@@ -772,3 +772,19 @@ test('a scene sketch run with --source gets the living-sketch harness', async ()
     }),
   )
 }, 15_000)
+
+test('script-try gathers a guest mark the board gathers', () => {
+  const area = shape('shape:area', 0, {}, { y: 0, props: { geo: 'rectangle', w: 400, h: 300 } })
+  const stamp = { guest: { id: '0123456789abcdef', name: 'Sam' } }
+  const guest = shape('shape:guest', 150, {}, { meta: stamp })
+  const plain = shape('shape:plain', 100)
+  const locked = shape('shape:locked', 140, {}, { isLocked: true })
+  const drawing = drawing_of([page, area, guest, plain, locked])
+  const sketch = {
+    source: 'board.end()', action: 'Play', roles: new Map([['shape:area', 'Frame']]),
+    controls: new Set(['Pegs']), starts: new Set(), writable: new Set(),
+    gather: new Map([['Pegs', 'Frame']]),
+  }
+  const gathered = drawing.sketch_gathered(sketch as never, 'shape:owner')
+  expect([...gathered.roles.keys()].sort()).toEqual(['shape:area', 'shape:guest', 'shape:plain'])
+})
