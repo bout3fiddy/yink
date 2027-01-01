@@ -995,3 +995,34 @@ test('a saved journal page name with a control character is refused not cleaned'
   const loaded = new BoardMultiplayer(new VirtualTime(), disk)
   expect(loaded.list_drafts()[0]?.agent).toBeNull()
 })
+
+
+test('a turn anchor ends with its own answer after a sibling ended first', () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  const now = 1_000_000
+  const hash = 'a'.repeat(16)
+  const one = '00000001-0000-4000-8000-000000000001'
+  const two = '00000002-0000-4000-8000-000000000002'
+  for (const [id, n] of [[one, 1], [two, 2]] as const) {
+    expect(events.queue('sketch_notify', hash, now + n, id, {
+      request_id: `00000000-0000-7100-8000-00000000000${n}`, text: `Ask ${n}`,
+      include_sketch: false,
+    })).toMatchObject({ id })
+  }
+  events.poll()
+  expect(events.ack(one, 'received', undefined, { revision: 0, now_ms: now + 1 }))
+    .toMatchObject({ state: 'received' })
+  expect(events.ack(one, 'working', undefined, {
+    revision: 0, now_ms: now + 2, turn: { id: one, part: 'active' },
+  })).toMatchObject({ state: 'working' })
+  expect(events.ack(two, 'received', undefined, { revision: 0, now_ms: now + 3 }))
+    .toMatchObject({ state: 'received' })
+  expect(events.ack(two, 'working', undefined, {
+    revision: 0, now_ms: now + 4, turn: { id: one, part: 'active' },
+  })).toMatchObject({ state: 'working' })
+  expect(events.ack(two, 'updated', 'Saved it.', { revision: 0, now_ms: now + 5 }))
+    .toMatchObject({ state: 'updated', turn: { id: one, part: 'answer' } })
+  expect(events.ack(one, 'updated', 'Done.', {
+    revision: 0, now_ms: now + 6, turn: { id: one, part: 'answer' }, rebind: true,
+  })).toMatchObject({ state: 'updated', turn: { id: one, part: 'answer' } })
+})

@@ -1411,3 +1411,15 @@ test('a local-use NAT64 address carrying this computer is refused', () => {
   expect(place_allowed(at('64:ff9c:1::7f00:1'))).toBe(true)
   expect(place_allowed(at('2001:db8:0:0:0:ffff:7f00:1'))).toBe(true)
 })
+
+
+test('a 6to4 address carrying loopback or link-local is refused', () => {
+  const at = (address: string) => `candidate:1 1 udp 2122260223 ${address} 40000 typ host`
+  for (const address of [
+    '2002:7f00:1::', '2002:a9fe:a9fe::', '2002:e000:1::', '2002::1',
+  ]) {
+    expect(place_allowed(at(address))).toBe(false)
+  }
+  expect(place_allowed(at('2002:0808:0808::'))).toBe(true)
+  expect(place_allowed(at('2002:0a00:0001::'))).toBe(true)
+})

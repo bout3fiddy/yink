@@ -220,3 +220,126 @@ test('a provisional re-upload after its video is let go stays within the board b
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+test('a video kept while the board is reassigned answers unconfirmed, not a refusal', async () => {
+  const key = 'a'.repeat(64)
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-reassign-')))
+  const storage = session_storage(root)
+  let next_id = 0
+  const hook: { run: (() => void) | null } = { run: null }
+  const wrap = (disk: Disk): Disk => ({
+    ...disk,
+    async video_upload(now_ms) {
+      const upload = await disk.video_upload(now_ms)
+      return {
+        write: (chunk: Uint8Array) => upload.write(chunk),
+        async keep(hash: string, kept_ms: number, signal?: AbortSignal) {
+          await upload.keep(hash, kept_ms, signal)
+          const run = hook.run
+          hook.run = null
+          run?.()
+        },
+        discard: () => upload.discard(),
+      }
+    },
+  })
+  const env: RegistryEnvironment = {
+    time: time_real,
+    disk: disk_open(root),
+    disk_board: (id) => wrap(storage.disk_board(id)),
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const term = registry.host_term(session)
+    const current = () =>
+      registry.members(session).length > 0 && registry.host_term(session) === term
+    hook.run = () => {
+      const plan = registry.inspect_deliveries(key, session, 'other')
+      if (plan === null) throw new Error('no plan')
+      const attached = registry.attach(key, session, 'other', {
+        ...plan.public, interrupt: null,
+      })
+      if (attached !== 'attached') throw new Error(attached)
+    }
+    const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+    const response = await video_put_route(
+      quota_request(session, bytes), registry, session, current,
+    )
+    expect(response.status).toBe(503)
+  } finally {
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+
+test('a video upload ended while it was kept leaves no partial on the board', async () => {
+  const { grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const { video_part_pattern } = await import('./storage')
+  const key = 'a'.repeat(64)
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-abort-')))
+  const storage = session_storage(root)
+  let next_id = 0
+  const grant = grant_open({ kind: 'agent', id: 'cli', time: time_real })
+  const env: RegistryEnvironment = {
+    time: time_real,
+    disk: disk_open(root),
+    disk_board: (id) => {
+      const disk = storage.disk_board(id)
+      return {
+        ...disk,
+        async video_upload(now_ms: number) {
+          const upload = await disk.video_upload(now_ms)
+          return {
+            write: (chunk: Uint8Array) => upload.write(chunk),
+            async keep(hash: string, kept_ms: number, signal?: AbortSignal) {
+              grant.end()
+              await upload.keep(hash, kept_ms, signal)
+            },
+            discard: () => upload.discard(),
+          }
+        },
+      }
+    },
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+    const request = new Request(
+      `http://localhost/api/whiteboard/video?session=${session}`,
+      { method: 'POST', headers: { 'content-type': 'video/mp4',
+        'content-length': String(bytes.length) }, body: Buffer.from(bytes),
+        signal: grant.signal },
+    )
+    body_admit(request, () => true, grant)
+    const response = await video_put_route(request, registry, session, () => true)
+    expect(response.status).toBe(403)
+    const files = storage.disk_board(session).video_files()
+      .filter((one) => video_part_pattern.test(one.name))
+    expect(files).toHaveLength(0)
+  } finally {
+    grant.end()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

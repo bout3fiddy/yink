@@ -742,7 +742,11 @@ export function place_allowed(candidate: string): boolean {
     const ipv4 = (zeros(5) && (sixth === 0 || sixth === 0xffff)) || (zeros(4) && fifth === 0xffff)
     const nat64 = parts[0] === 0x64 && parts[1] === 0xff9b &&
       (parts[2] === 0 || parts[2] === 1) && parts.slice(3, 6).every((part) => part === 0)
-    return !ipv4 && !nat64 && (first & 0xffc0) !== 0xfe80 && first >> 8 !== 0xff
+    const carried = parts[1]! >> 8
+    const six_to_four = first === 0x2002 && (carried === 0 || carried === 127 ||
+      carried >= 224 || (carried === 169 && (parts[1]! & 0xff) === 254))
+    return !ipv4 && !nat64 && !six_to_four &&
+      (first & 0xffc0) !== 0xfe80 && first >> 8 !== 0xff
   }
   if (/^[0-9a-f-]{8,64}\.local$/.test(address)) return true
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(address)) return false

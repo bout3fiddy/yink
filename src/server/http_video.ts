@@ -144,17 +144,17 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
       await lookup.board.videos.keep(upload, received.video.sha256, signal)
     } catch (error) {
       if (error instanceof AssertionError) throw error
-      if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+      if (!current()) return rehosted_answer(registry, session)
       const after = registry.board(session)
       if (after.kind !== 'board') return lookup_error(after)
       throw error
     }
     if (signal?.aborted) return body_revoked(request)!
-    if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+    kept = true
+    if (!current()) return rehosted_answer(registry, session)
     const after = registry.board(session)
     if (after.kind !== 'board') return lookup_error(after)
     const board = after.board
-    kept = true
     if (received.video.type === pdf_type) {
       assert(arrival.pdf, 'only a PDF upload can store a document')
       if (board.videos.pdf(received.video.sha256)?.bytes !== declared) {
@@ -235,6 +235,12 @@ async function video_receive(
   const video = { type: probe.type, bytes, sha256: hash.digest('hex') }
   assert(video.bytes <= video_bytes_max, 'a kept video is within its bound')
   return { kind: 'whole', video }
+}
+
+function rehosted_answer(registry: BoardRegistry, session: string): Response {
+  return registry.board(session).kind === 'board'
+    ? json_error(503, 'storage_failure', 'Save unconfirmed. Check the board before trying again.')
+    : json_error(403, 'not_linked', 'Board assignment changed.')
 }
 
 function video_room_kept(videos: BoardVideos, video: VideoKept | Pdf): boolean {

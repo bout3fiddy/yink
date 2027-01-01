@@ -1144,9 +1144,10 @@ export class BoardEvents {
     } else if (prior.turn && terminal(prior.state)) {
       return prior.turn.part === turn.part
     }
-    if (turn.part === 'answer' && this.events.some(event =>
-      event !== prior && event.turn?.id === turn.id && event.turn.part === 'answer',
-    )) return false
+    if (turn.part === 'answer' && (rebind !== true || prior.id !== turn.id) &&
+      this.events.some(event =>
+        event !== prior && event.turn?.id === turn.id && event.turn.part === 'answer',
+      )) return false
     if (turn.id === prior.id || (prior.turn !== undefined && !changed)) return true
     if (prior.asked || prior.guest_name !== undefined) return false
     const anchor = this.events.find(event => event.id === turn.id)
