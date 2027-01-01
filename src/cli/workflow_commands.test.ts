@@ -513,3 +513,19 @@ test('absent workflow or run id on writes points to workflow list', async () => 
     })
   }
 })
+
+test('drawing text keeps subdivision flags and refuses hidden tag text', async () => {
+  const { port_text_valid } = await import('./drawer_port')
+  const tags = (...points: number[]) => String.fromCodePoint(...points)
+  const flags = [
+    tags(0x1f3f4, 0xe0067, 0xe0062, 0xe0065, 0xe006e, 0xe0067, 0xe007f),
+    tags(0x1f3f4, 0xe0067, 0xe0062, 0xe0073, 0xe0063, 0xe0074, 0xe007f),
+    tags(0x1f3f4, 0xe0067, 0xe0062, 0xe0077, 0xe006c, 0xe0073, 0xe007f),
+  ]
+  for (const flag of flags) {
+    expect(port_text_valid(`Draw the flag ${flag} here`)).toBe(true)
+  }
+  expect(port_text_valid(`Draw the hidden ${flags[0]}${tags(0xe0061)} here`)).toBe(false)
+  expect(port_text_valid(`Draw ${tags(0x1f600, 0xe0069, 0xe0067)} now`)).toBe(false)
+  expect(port_text_valid(`Draw ${tags(0xe0067, 0xe0062)} now`)).toBe(false)
+})

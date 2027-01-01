@@ -5,7 +5,7 @@ import { assert } from '../shared/assert'
 import { descriptor_read_bounded } from './proposal_reader'
 import { temps_swept } from './context_files'
 import { text_code_points_max } from '../shared/whiteboard'
-import { unplain_pattern } from '../shared/multiplayer'
+import { unplain_pattern, visible_flag_pattern } from '../shared/multiplayer'
 
 export type PortAnswer = {
   code: 'drawn' | 'draw_failed' | 'handed_up' | 'handed'
@@ -26,7 +26,7 @@ export function port_text_valid(text: unknown): text is string {
     typeof text === 'string' &&
     text.trim() !== '' &&
     [...text].length <= text_code_points_max &&
-    !unplain_pattern.test(text) &&
+    !unplain_pattern.test(text.replace(visible_flag_pattern, '')) &&
     !text.includes('\ufffd')
   )
 }

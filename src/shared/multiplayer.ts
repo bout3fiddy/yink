@@ -46,6 +46,13 @@ export const folded_name_key = (value: string): string =>
   value.replace(separating_name_key_pattern, '').normalize('NFC').toLowerCase()
     .replace(invisible_name_key_pattern, '')
 
+export const visible_flag_pattern = new RegExp(
+  '(?:\\u{1f3f4}\\u{e0067}\\u{e0062}\\u{e0065}\\u{e006e}\\u{e0067}\\u{e007f}' +
+    '|\\u{1f3f4}\\u{e0067}\\u{e0062}\\u{e0073}\\u{e0063}\\u{e0074}\\u{e007f}' +
+    '|\\u{1f3f4}\\u{e0067}\\u{e0062}\\u{e0077}\\u{e006c}\\u{e0073}\\u{e007f})',
+  'gu',
+)
+
 export const unplain_pattern =
   /[\0-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
 
