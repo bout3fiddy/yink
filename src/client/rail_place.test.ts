@@ -138,3 +138,14 @@ test('the last place in a project: after its boards for a board, its projects fo
   expect(place_last(filing, held_project(rowing), work)).toEqual({ to: work, index: 1 })
   expect(place_last(filing, held_project(rowing), null)).toEqual({ to: null, index: 1 })
 })
+
+test('a project dropped on a stale stand lands in a listed project', () => {
+  const held = held_project(rowing)
+  const stale = 'd000000000000001'
+  const place = place_over(filing, held, { kind: 'end' }, true, stale)
+  expect(place).toEqual({ to: null, index: 1 })
+  const placed = filing_with(filing, held, place!)
+  const moved = placed.projects.find((one) => one.id === rowing)!
+  expect(moved.parent === undefined ||
+    placed.projects.some((one) => one.id === moved.parent)).toBe(true)
+})

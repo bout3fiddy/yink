@@ -263,6 +263,8 @@ export function project_fits(
 ): boolean {
   if (to === null) return true
 
+  if (!projects.some((project) => project.id === to)) return false
+
   if (projects_within(projects, id).has(to)) return false
 
   assert(to !== id, 'no project fits in itself')

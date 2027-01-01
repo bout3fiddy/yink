@@ -67,7 +67,8 @@ function board_over(
 
     if (over.kind === 'loose') return { to: null, index: 0 }
 
-    return { to: stand, index: without(list_of(filing, stand), id).length }
+    const to = stand !== null && filing.projects.some((one) => one.id === stand) ? stand : null
+    return { to, index: without(list_of(filing, to), id).length }
   })()
 
   return id === board_default_id && place.to !== null ? null : place
@@ -100,7 +101,8 @@ function project_over(
 
     if (over.kind === 'loose') return last(null)
 
-    return last(stand)
+    const listed = stand !== null && projects.some((one) => one.id === stand) ? stand : null
+    return last(listed)
   })()
 
   assert(place.index >= 0, 'a place is counted from the top')
