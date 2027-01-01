@@ -866,7 +866,7 @@ async function update_apply(
   let ran: { code: number; tail: string }
   try {
     const settings_file = named
-      ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
+      ? process.env.YINK_SETTINGS || path.join(home, settings_file_name)
       : settings_prepare(home, directory)
     legacy_context_link(home, directory, latest)
     if (named !== undefined) kept_release_discard(home, named, directory)
@@ -1140,7 +1140,7 @@ async function update_handoff_watch(
   directory: string,
   handoff_at_ms?: number,
 ): Promise<number> {
-  const settings_file = process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
+  const settings_file = process.env.YINK_SETTINGS || path.join(home, settings_file_name)
   const env = launch_env(settings_file)
   if (handoff_at_ms !== undefined) env[handoff_at_key] = String(handoff_at_ms)
   const child = spawn(process.execPath, [cli_entry, 'update', '--from-board'], {

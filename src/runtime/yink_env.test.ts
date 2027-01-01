@@ -207,3 +207,16 @@ test('settings use sweeps dead process partial files but keeps live and foreign 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an empty YINK_SETTINGS still reads the install settings file', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-'))
+  try {
+    settings_write(path.join(root, settings_file_name), { YINK_WAY_IN: '1' })
+    const env: NodeJS.ProcessEnv = { YINK_SETTINGS: '' }
+    yink_env(env, root)
+    expect(env.YINK_WAY_IN).toBe('1')
+    expect(env.TLDRAW_SYNC_WAY_IN).toBe('1')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

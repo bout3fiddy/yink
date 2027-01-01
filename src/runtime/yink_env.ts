@@ -146,7 +146,7 @@ function alias_of(key: string): string | null {
 
 export function yink_env(env: NodeJS.ProcessEnv, package_root?: string): void {
   const file =
-    env.YINK_SETTINGS ??
+    env.YINK_SETTINGS ||
     (package_root === undefined
       ? undefined
       : path.join(install_home(package_root), settings_file_name))
