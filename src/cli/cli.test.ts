@@ -306,3 +306,21 @@ test('whiteboard-render opens the board stage when none is open, as fetch does',
     close()
   }
 }, 30_000)
+
+test('a valid workflow name is not limited by board name rules', async () => {
+  const name = '😀'.repeat(41)
+  expect([...name].length).toBe(41)
+  expect(name.length).toBe(82)
+  const result = await cli(
+    directory_create(),
+    'workflow-add',
+    '--name',
+    name,
+    '--recipe',
+    'Do the work.',
+    '--board',
+    'default',
+    '--json',
+  )
+  expect(result.json).toMatchObject({ code: 'not_running' })
+})

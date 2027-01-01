@@ -298,6 +298,12 @@ type Unparsed =
   | 'whiteboard-key'
 type Parsable = Exclude<Command, Unparsed>
 
+function argument_name(command: Parsable, value: string | boolean | undefined): string | null {
+  if (typeof value !== 'string') return null
+  if (command === 'workflow-add' || command === 'workflow-change') return value
+  return board_name_clean(value, board_name_length_max)
+}
+
 function arguments_parse(command: Parsable, rest: string[]): Parsed {
   const help_command = `yink ${command} --help`
   const action = command === 'whiteboard-wake' && !rest[0]?.startsWith('-') ? rest.shift() : null
@@ -333,8 +339,7 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     return { outcome: usage_error(message, help_command) }
   }
 
-  const name =
-    typeof values.name === 'string' ? board_name_clean(values.name, board_name_length_max) : null
+  const name = argument_name(command, values.name)
 
   if (typeof values.name === 'string' && name === null) {
     const message = `--name takes 1 to ${board_name_length_max} characters on one line.`
