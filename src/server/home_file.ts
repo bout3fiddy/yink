@@ -8,7 +8,7 @@ import { device_read, devices_max, registry_bytes, registry_read } from './devic
 import { way_ok, ways_kept_max, ways_read, type Way } from './port_map'
 import {
   envelope_decode, envelope_encode, home_database_open, home_mirrors, home_working_copies_sweep,
-  mirror_read, mirror_write, profile_bytes_max, StorageError, type HomeMirror,
+  mirror_present, mirror_read, mirror_write, profile_bytes_max, StorageError, type HomeMirror,
 } from './storage'
 
 export const home_file_name = 'home.sqlite'
@@ -384,8 +384,7 @@ export class HomeFile {
         if (change) changes.push(change)
         continue
       }
-      if (name === 'profile.json' && stamps.has(name) && bytes !== null &&
-          !profile_whole(bytes) && this.setting_get('profile_name') !== null) {
+      if (name === 'profile.json' && this.profile_damaged(stamps, bytes, directory)) {
         const change = this.rebuild_kept(name, directory, stamps)
         if (change) changes.push(change)
         continue
@@ -418,6 +417,14 @@ export class HomeFile {
     assert(changes.every(({ data, stamp }) => stamps.get(data.name) !== stamp),
       'unchanged files never replace committed rows')
     return changes
+  }
+
+  private profile_damaged(
+    stamps: Map<string, string | null>, bytes: Uint8Array | null, directory: string,
+  ): boolean {
+    assert(path.isAbsolute(directory), 'a profile mirror has a definite directory')
+    if (!stamps.has('profile.json') || this.setting_get('profile_name') === null) return false
+    return bytes === null ? !mirror_present(directory, 'profile.json') : !profile_whole(bytes)
   }
 
   private rebuild_kept(

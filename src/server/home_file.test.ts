@@ -1815,3 +1815,19 @@ test('an overlong terminal line does not become the next answer', async () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a missing profile mirror keeps the owner name the home file holds', async () => {
+  const { HomeFile } = await load_home_file()
+  const seeded = HomeFile.open(data_dir, { home: home_dir })
+  seeded.setting_set('profile_name', 'Maya Lin')
+  seeded.close()
+  const file = path.join(home_dir, 'profile.json')
+  fs.rmSync(file)
+  const reopened = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(reopened.setting_get('profile_name')).toBe('Maya Lin')
+  } finally {
+    reopened.close()
+  }
+  expect(profile_name_read(home_dir)).toBe('Maya Lin')
+})

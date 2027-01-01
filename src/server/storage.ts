@@ -557,6 +557,12 @@ export const home_mirrors = [
 export type HomeMirror = typeof home_mirrors[number]
 export const profile_bytes_max = 512
 
+export function mirror_present(directory: string, name: HomeMirror): boolean {
+  assert(home_mirrors.includes(name), 'only a home file may be present')
+  assert(path.isAbsolute(directory), 'a mirror has a definite directory')
+  return fs.lstatSync(path.join(directory, name), { throwIfNoEntry: false }) !== undefined
+}
+
 export function mirror_read(directory: string, name: HomeMirror): Uint8Array | null {
   assert(home_mirrors.includes(name), 'only a home file may be read')
   assert(path.isAbsolute(directory), 'a mirror has a definite directory')
