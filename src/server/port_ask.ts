@@ -164,8 +164,9 @@ async function search(
 function fetch_home(url: string, init: RequestInit): Promise<Response> {
   assert(url.startsWith('http://'), 'a router is asked over plain http, at home')
   assert(init.method === 'GET' || init.method === 'POST', 'read, or given an order')
-  const proxied = process.env.http_proxy ?? process.env.HTTP_PROXY ?? ''
-  if (proxied !== '') return Promise.reject(new Error('a proxy stands between'))
+  const proxied = [process.env.http_proxy, process.env.HTTP_PROXY, process.env.all_proxy,
+    process.env.ALL_PROXY].some((value) => typeof value === 'string' && value.trim() !== '')
+  if (proxied) return Promise.reject(new Error('a proxy stands between'))
   return fetch(url, init)
 }
 

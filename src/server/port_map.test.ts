@@ -1114,3 +1114,30 @@ test('a PCP renewal is confirmed only by an answer naming its own address', asyn
   expect(await map.renew(way!)).toBe(false)
   await map.close(way!)
 })
+
+test('a proxy set through ALL_PROXY does not answer in the router place', async () => {
+  const { port_map_deps } = await import('./port_ask')
+  const contacted: string[] = []
+  const proxy = Bun.serve({
+    port: 0, hostname: '127.0.0.1',
+    fetch(request) {
+      contacted.push(request.url)
+      return new Response('<root/>', { status: 200 })
+    },
+  })
+  const names = ['http_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY']
+  const saved = names.map((name) => [name, process.env[name]] as const)
+  try {
+    for (const name of names) delete process.env[name]
+    process.env.ALL_PROXY = `http://127.0.0.1:${proxy.port}`
+    const deps = port_map_deps(() => {}, '/tmp', {} as never)
+    try { await deps.fetch('http://192.168.1.1:5000/root.xml', { method: 'GET' }) } catch {}
+    expect(contacted).toEqual([])
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    proxy.stop(true)
+  }
+})
