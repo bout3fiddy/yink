@@ -3,11 +3,13 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import type { TelemetryRecord } from '../shared/telemetry'
 import {
+  file_text_read_checked,
   folder_file_remove,
   folder_list,
   folder_make,
   folder_use,
 } from '../cli/context_files'
+import { file_replace } from './storage'
 
 export const telemetry_records_per_minute_max = 600
 export const telemetry_queued_bytes_max = 1024 * 1024
@@ -136,7 +138,25 @@ export class TelemetryStore {
   private record(day: string, text: string, bytes: number): void {
     const directory = this.deps.directory
     folder_use([path.dirname(directory), path.basename(directory)], (held) => {
-      const handle = day_open(path.join(held, telemetry_file(day)), day_append_flags)
+      const file = path.join(held, telemetry_file(day))
+      const found = this.day_bytes === 0
+        ? file_text_read_checked(file, telemetry_day_bytes_max + 1024)
+        : null
+      if (found !== null && !found.read) throw new Error('the day file could not be read')
+      const previous = found?.text ?? null
+      if (previous !== null && previous.length > 0 && !previous.endsWith('\n')) {
+        const kept = previous.slice(0, previous.lastIndexOf('\n') + 1)
+        const kept_bytes = Buffer.byteLength(kept)
+        const full = kept_bytes + bytes > telemetry_day_bytes_max
+        const written = kept_bytes < telemetry_day_bytes_max
+          ? (full ? `${JSON.stringify({ t: this.deps.now_ms(), ev: 'full' })}\n` : text)
+          : ''
+        file_replace(held, telemetry_file(day), Buffer.from(`${kept}${written}`))
+        this.day_bytes = full ? telemetry_day_bytes_max
+          : kept_bytes + (written === text ? bytes : 0)
+        return
+      }
+      const handle = day_open(file, day_append_flags)
       try {
         const standing = fs.fstatSync(handle)
         if (!standing.isFile() || standing.nlink !== 1) {

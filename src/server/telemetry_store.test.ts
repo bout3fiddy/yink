@@ -382,3 +382,23 @@ test('a linked data folder keeps telemetry from being written or pruned outside'
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a cut-short telemetry write does not swallow the next record', async () => {
+  const directory = folder()
+  fs.mkdirSync(directory, { recursive: true })
+  const file = path.join(directory, telemetry_file(telemetry_day(noon)))
+  const first = `${JSON.stringify(tap(noon, 'First'))}\n`
+  const cut = JSON.stringify(tap(noon, 'Second')).slice(0, 12)
+  fs.writeFileSync(file, `${first}${cut}`)
+  const { store } = store_at(directory, { now: noon })
+  expect(store.accept([tap(noon, 'Third')], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+  await store.settled()
+  const names = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => {
+    try {
+      return (JSON.parse(line) as { name?: string }).name ?? '?'
+    } catch {
+      return '<damaged>'
+    }
+  })
+  expect(names).toEqual(['First', 'Third'])
+})
