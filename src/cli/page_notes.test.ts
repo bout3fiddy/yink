@@ -135,3 +135,15 @@ test('a page note with concealed Unicode is not kept', async () => {
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a page note says how many words past the shown list are left out', () => {
+  const words = Array.from({ length: 205 }, (_, index) => `word ${index + 1}`)
+  const asked = note_prompt('Mechanics', page('Big', words), null)
+  expect(asked).toContain('- word 200')
+  expect(asked).not.toContain('- word 201')
+  expect(asked).toContain('5 more not shown')
+  const one = note_prompt('Mechanics', page('One', words.slice(0, 201)), null)
+  expect(one).toContain('1 more not shown')
+  const whole = note_prompt('Mechanics', page('Whole', words.slice(0, 200)), null)
+  expect(whole).not.toContain('more not shown')
+})
