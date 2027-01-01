@@ -8,7 +8,7 @@ import type { Options } from './commands'
 import { failure, success } from './output'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
-import { file_forced, folder_forced, temp_partial } from './context_files'
+import { file_forced, folder_forced, temp_partial, temps_swept } from './context_files'
 
 export async function download_take(binding: Binding, options: Options) {
   const id = options.take
@@ -53,6 +53,7 @@ export async function download_take(binding: Binding, options: Options) {
 }
 
 function take_saved(file: string, text: string): boolean {
+  temps_swept(path.dirname(file), (base) => base === path.basename(file))
   const temporary = temp_partial(file)
   try {
     fs.rmSync(temporary, { force: true })

@@ -120,3 +120,65 @@ test('a take save to a long but legal new file name succeeds', async () => {
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+function dead_process_id(): number {
+  for (let pid = 999_000; pid < 1_000_000; pid += 1) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return pid
+    }
+  }
+  throw new Error('no dead process id was found')
+}
+
+test('saving a take sweeps dead working copies beside the output', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { server, port } = await board_start()
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'take-sweep-')))
+  const data = path.join(base, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const keeper = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], {
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+  })
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    const dead = dead_process_id()
+    const out = path.join(base, 'take.json')
+    const fallen = `${out}.${dead}.partial`
+    const long = path.join(base, `${'a'.repeat(249)}.json`)
+    fs.writeFileSync(fallen, 'old take', { mode: 0o600 })
+    fs.writeFileSync(path.join(base, `other.json.${dead}.partial`), 'foreign', { mode: 0o600 })
+    fs.writeFileSync(`${out}.bak`, 'backup', { mode: 0o600 })
+    const saved = await download_take(
+      { session, owner: 'm-1', token: 'a'.repeat(64) },
+      { take, out } as unknown as Options,
+    )
+    expect(saved).toMatchObject({ kind: 'success', code: 'take_saved' })
+    expect(fs.readFileSync(out, 'utf8')).toBe(content)
+    expect(fs.existsSync(fallen)).toBe(false)
+    expect(fs.existsSync(path.join(base, `other.json.${dead}.partial`))).toBe(true)
+    expect(fs.existsSync(`${out}.bak`)).toBe(true)
+
+    fs.writeFileSync(path.join(base, `.yink-${dead}.partial`), 'old take', { mode: 0o600 })
+    fs.writeFileSync(path.join(base, `.yink-${keeper.pid}.partial`), 'live', { mode: 0o600 })
+    const saved_long = await download_take(
+      { session, owner: 'm-1', token: 'a'.repeat(64) },
+      { take, out: long } as unknown as Options,
+    )
+    expect(saved_long).toMatchObject({ kind: 'success', code: 'take_saved' })
+    expect(fs.readFileSync(long, 'utf8')).toBe(content)
+    expect(fs.existsSync(path.join(base, `.yink-${dead}.partial`))).toBe(false)
+    expect(fs.existsSync(path.join(base, `.yink-${keeper.pid}.partial`))).toBe(true)
+  } finally {
+    keeper.kill()
+    await keeper.exited
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
