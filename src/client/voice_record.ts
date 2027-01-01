@@ -691,6 +691,39 @@ const piece_stop = ({ recorder }: Piece) => {
   if (recorder.state !== 'inactive') recorder.stop()
 }
 
+
+function early_lifetime(signal: AbortSignal) {
+  const owner = new AbortController()
+  const abort = () => owner.abort()
+  if (signal.aborted) owner.abort()
+  else signal.addEventListener('abort', abort, { once: true })
+  const cancel = () => {
+    owner.abort()
+    signal.removeEventListener('abort', abort)
+  }
+  return { signal: owner.signal, cancel }
+}
+
+function limit_watch(
+  timers: HealTimers,
+  said_ms: () => number,
+  full: () => void,
+  spent_seconds: number,
+) {
+  let stop_limit: Stop = noop
+  const start = () => {
+    stop_limit = timers.every(250, () => {
+      if (said_ms() >= (voice_seconds_max - spent_seconds) * 1000) full()
+    })
+  }
+  const stop = () => {
+    stop_limit()
+    stop_limit = noop
+  }
+  const idle = () => stop_limit === noop
+  return { start, stop, idle }
+}
+
 function recorder_end(
   pieces: readonly Piece[],
   release: () => void,
@@ -891,10 +924,14 @@ function recording_build(
   begun: () => void,
 ): Recording {
   const { signal, timers } = host
+  const early = early_lifetime(signal)
   const clock = spoken_clock(() => timers.elapsed_ms())
   const { said_ms } = clock
   const taped = pieces_recorder(
-    { session, format, clock, after: timers.after, signal, raw }, spent, full,
+    {
+      session, format, clock, after: timers.after, signal: early.signal, raw,
+    },
+    spent, full,
   )
   const { pieces } = taped
   const pausing = pieces_pausing(taped, clock, () => input.levels)
@@ -906,38 +943,35 @@ function recording_build(
     !raw,
   )
   recording_begin(taped, input, held.stream, begun)
-  let stop_limit: Stop = noop
-  const limit_start = () => {
-    stop_limit = timers.every(250, () => {
-      if (said_ms() >= (voice_seconds_max - spent.seconds) * 1000) full()
-    })
-  }
-  limit_start()
+  const limit = limit_watch(timers, said_ms, full, spent.seconds)
+  limit.start()
   let released = false
   const release = () => {
     if (released) return
     released = true
     unhook()
-    stop_limit()
-    stop_limit = noop
+    limit.stop()
     input.stop()
   }
   const draft = (seconds: number) =>
     voice_draft(
       session, pieces.map((piece) => piece.parts), seconds, input.levels, taped.early(), raw,
     )
-  const { finish, cancel } = recorder_end(pieces, release, draft, said_ms)
+  const { finish, cancel: end_cancel } = recorder_end(pieces, release, draft, said_ms)
+  const cancel = () => {
+    early.cancel()
+    end_cancel()
+  }
   const unhook = host.on_end(cancel)
   const pause = () => {
     pausing.pause()
-    stop_limit()
-    stop_limit = noop
+    limit.stop()
     input.pause()
   }
   const resume = () => {
     if (signal.aborted || released) return
     pausing.resume()
-    if (stop_limit === noop) limit_start()
+    if (limit.idle()) limit.start()
     input.resume()
   }
   const seconds = () => said_ms() / 1000

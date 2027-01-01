@@ -658,3 +658,53 @@ test('a failed microphone replacement stops the recording clock', async () => {
     restore()
   }
 })
+
+class EarlyRecorder extends Recorder {
+  ondataavailable?: (event: { data: Blob }) => void
+  static made: EarlyRecorder[] = []
+  constructor() {
+    super()
+    EarlyRecorder.made.push(this)
+  }
+}
+
+test('a canceled recording posts no early piece after cancellation', async () => {
+  const src = source()
+  const gate = Promise.withResolvers<void>()
+  const calls: string[] = []
+  let after_cancel = 0
+  let canceled = false
+  const before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('voice/early')) {
+      if (canceled) after_cancel += 1
+      calls.push(url)
+      if (calls.length === 1) await gate.promise
+    }
+    return new Response(null, { status: 200 })
+  }) as typeof fetch
+  const { restore } = page([Promise.resolve(src.stream)], EarlyRecorder)
+  EarlyRecorder.made = []
+  const time = new VirtualTime()
+  const scope = chat_scope('default', time)
+  try {
+    const recording = await scope.record(() => {})
+    expect(recording).not.toBeNull()
+    const recorder = () => EarlyRecorder.made.at(-1)!
+    recorder().ondataavailable?.({ data: new Blob(['chunk-one']) })
+    for (let n = 0; n < 50 && calls.length === 0; n += 1) await microtasks_drain()
+    recorder().ondataavailable?.({ data: new Blob(['chunk-two']) })
+    recording!.cancel()
+    canceled = true
+    gate.resolve()
+    await microtasks_drain()
+    await microtasks_drain()
+    expect(after_cancel).toBe(0)
+  } finally {
+    scope.close()
+    globalThis.fetch = before
+    gate.resolve()
+    restore()
+  }
+})
