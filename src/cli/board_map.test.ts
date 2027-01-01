@@ -217,3 +217,12 @@ test('empty pages do not hide the words of a page that has shapes in the brief',
   expect(text.length).toBeLessThan(4000)
   expect(text).toContain('alpha')
 })
+
+test('a page of far-apart shapes is grouped into at most twelve regions', () => {
+  const items = Array.from({ length: 20 }, (_, n) => item(`s${n}`, n * 3000, 0))
+  const regions = regions_of(items)
+  expect(regions.length).toBeLessThanOrEqual(regions_max)
+  expect(regions.flatMap((region) => region.ids).sort()).toEqual(
+    items.map(({ id }) => id).sort(),
+  )
+})

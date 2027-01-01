@@ -20,14 +20,14 @@ export function regions_of(items: readonly MapItem[], max = regions_max): Region
   const solid = items.filter((item) => !item.connector)
   const joined = solid.length > 0 ? solid : [...items]
   let gap = region_gap
-  let groups = groups_of(joined, gap)
+  let regions = grouped(joined, gap)
 
-  for (let round = 0; round < widenings_max && groups.length > max; round++) {
+  for (let round = 0; round < widenings_max && regions.length > max; round++) {
     gap *= 1.5
-    groups = groups_of(joined, gap)
+    regions = grouped(joined, gap)
   }
 
-  const regions = folded(groups.map((group) => ({ box: box_around(group), items: [...group] })))
+  if (regions.length > max) regions = folded(capped(regions, max))
 
   for (const item of solid.length > 0 ? items.filter((item) => item.connector) : []) {
     region_nearest(regions, item.box).items.push(item)
@@ -78,6 +78,26 @@ export const area_text = (box: Box) =>
 
 type Held = { box: Box; items: MapItem[] }
 const folds_max = 200
+
+function grouped(items: readonly MapItem[], gap: number): Held[] {
+  return folded(
+    groups_of(items, gap).map((group) => ({ box: box_around(group), items: [...group] })),
+  )
+}
+
+function capped(regions: readonly Held[], max: number): Held[] {
+  const sorted = [...regions].sort((a, b) => reading_order(a.box, b.box))
+  const buckets = Array.from({ length: max }, () => [] as Held[])
+
+  sorted.forEach((region, index) => {
+    buckets[Math.floor((index * max) / sorted.length)]!.push(region)
+  })
+
+  return buckets.filter((bucket) => bucket.length > 0).map((bucket) => ({
+    box: box_around(bucket),
+    items: bucket.flatMap((region) => region.items),
+  }))
+}
 
 function folded(regions: Held[]): Held[] {
   if (regions.length > folds_max) return regions
