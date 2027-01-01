@@ -108,3 +108,25 @@ test('a live link binding is kept when stale bindings are pruned', async () => {
     fs.rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('binding install succeeds in a folder that cannot be listed', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'binding-drop-')))
+  const folder = path.join(root, 'drop')
+  fs.mkdirSync(folder, { mode: 0o700 })
+  fs.chmodSync(folder, 0o300)
+
+  try {
+    const file = path.join(folder, 'board.binding')
+    let failed = false
+    try {
+      binding_install(file, { session, owner, token })
+    } catch {
+      failed = true
+    }
+    expect(failed).toBe(false)
+    expect(binding_read(file)).toEqual({ session, owner, token })
+  } finally {
+    fs.chmodSync(folder, 0o700)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -219,13 +219,15 @@ export function binding_install(file: string, binding: Binding): void {
   )
     throw refused()
 
-  const dir = fs.openSync(parent, 'r')
-
   try {
-    fs.fsyncSync(dir)
-  } finally {
-    fs.closeSync(dir)
-  }
+    const dir = fs.openSync(parent, 'r')
+
+    try {
+      fs.fsyncSync(dir)
+    } finally {
+      fs.closeSync(dir)
+    }
+  } catch {}
 }
 
 const bindings_scanned_max = 10_000
