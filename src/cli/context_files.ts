@@ -51,8 +51,10 @@ export function temp_partial(file: string, suffix: '.tmp' | '.partial' = '.parti
 }
 
 export function file_new_write(file: string, bytes: Uint8Array): boolean {
-  const temporary = path.join(path.dirname(file), `.yink-${process.pid}.partial`)
+  const directory = path.dirname(file)
+  const temporary = path.join(directory, `.yink-${process.pid}.partial`)
   try {
+    temps_swept(directory, (base) => base === path.basename(file))
     fs.rmSync(temporary, { force: true })
     fs.writeFileSync(temporary, bytes, { mode: 0o600, flag: 'wx' })
     file_forced(temporary)

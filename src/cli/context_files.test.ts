@@ -1567,3 +1567,33 @@ test('sweeping removes dead fallback working copies and keeps live ones', async 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a new file write sweeps dead fallback working copies and keeps live ones', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { file_new_write } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'file-new-sweep-')))
+  const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+  const keeper = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], {
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+  })
+  try {
+    const out = path.join(root, 'voice.webm')
+    const orphan = path.join(root, `.yink-${dead}.partial`)
+    const live = path.join(root, `.yink-${keeper.pid}.partial`)
+    const other = path.join(root, 'notes.txt')
+    fs.writeFileSync(orphan, 'stale working copy', { mode: 0o600 })
+    fs.writeFileSync(live, 'live\n', { mode: 0o600 })
+    fs.writeFileSync(other, 'mine\n', { mode: 0o600 })
+    const sound = new TextEncoder().encode('recorded sound')
+    expect(file_new_write(out, sound)).toBe(true)
+    expect(fs.readFileSync(out).equals(Buffer.from(sound))).toBe(true)
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+    expect(fs.existsSync(other)).toBe(true)
+  } finally {
+    keeper.kill()
+    await keeper.exited
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
