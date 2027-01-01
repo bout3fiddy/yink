@@ -1734,6 +1734,22 @@ test('a damaged home file does not change the owner name the string store serves
   expect(profile_read(home_dir, data_dir)).toBe('Maya Lin')
 })
 
+test('a home file that cannot be opened leaves the owner name of its mirror', async () => {
+  const { HomeFile } = await load_home_file()
+  const store = HomeFile.open(data_dir, { home: home_dir })
+  store.setting_set('profile_name', 'Maya Lin')
+  store.close()
+  const file = path.join(data_dir, 'home.sqlite')
+  fs.chmodSync(file, 0o000)
+  try {
+    expect(() => sqlite_open(file).prepare('SELECT * FROM settings').all()).toThrow()
+    expect(profile_read(home_dir, data_dir)).toBe('Maya Lin')
+  } finally {
+    fs.chmodSync(file, 0o600)
+  }
+  expect(profile_read(home_dir, data_dir)).toBe('Maya Lin')
+})
+
 test('an overlong terminal line does not become the next answer', async () => {
   const { answer_bytes_max, terminal_open } = await import('../cli/install_terminal')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terminal-line-'))

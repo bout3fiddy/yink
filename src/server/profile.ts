@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
 import { person_name_clean } from '../shared/multiplayer'
 import { journal_file_present, journal_open } from './approval_journal'
@@ -19,8 +20,9 @@ export function profile_name_read(
 
     const file = path.join(store, home_file_name)
     if (!journal_file_present(file)) return profile_decode(bytes)
-    const db = journal_open(file)
+    let db: Sqlite | undefined
     try {
+      db = journal_open(file)
       if (!home_database_valid(db)) return profile_decode(bytes)
       const row = db.prepare(`
         SELECT stamp, value FROM stamps LEFT JOIN settings ON key='profile_name'
@@ -35,7 +37,7 @@ export function profile_name_read(
       if (error instanceof AssertionError) throw error
       return profile_decode(bytes)
     } finally {
-      db.close()
+      db?.close()
     }
   } catch (error) {
     if (error instanceof AssertionError) throw error
