@@ -505,7 +505,9 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
         fs.chmodSync(temporary, 0o600)
         file_forced(temporary)
         fs.renameSync(temporary, dest)
-        folder_forced(path.dirname(dest))
+        try {
+          folder_forced(path.dirname(dest))
+        } catch {}
         bytes = fs.statSync(dest).size
       } finally {
         scratch_remove(folder)

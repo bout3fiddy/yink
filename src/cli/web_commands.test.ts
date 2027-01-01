@@ -768,3 +768,36 @@ test('closing web research ends a CONNECT whose DNS lookup was pending', async (
     await new Promise<void>((resolve) => pending_target.close(() => resolve()))
   }
 })
+
+test('a screenshot in a directory it cannot list is reported saved', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'if [ "$1" = "screenshot" ]; then',
+      '  out=""',
+      '  while [ $# -gt 0 ]; do',
+      '    if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi',
+      '  done',
+      '  printf "PNGDATA" > "$out"',
+      '  exit 0',
+      'fi',
+      'exit 1',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+  const drop = path.join(tmp_root, 'drop')
+  fs.mkdirSync(drop, { mode: 0o700 })
+  const out = path.join(drop, 'shot.png')
+  fs.chmodSync(drop, 0o300)
+  try {
+    const outcome = await web_shot(base_options({ url: 'https://example.com', out }))
+    expect(outcome.kind).toBe('success')
+    expect(fs.readFileSync(out, 'utf8')).toBe('PNGDATA')
+  } finally {
+    fs.chmodSync(drop, 0o700)
+  }
+})
