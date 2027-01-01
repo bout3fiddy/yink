@@ -943,9 +943,10 @@ export class Board {
       shared,
       revision_sent: this.native.revision,
       approval: draft.approval,
+      heard: this.takes_heard_words(draft.text),
       ...(has_shapes && { selected_shapes: [...shapes] }),
     }
-    return this.events.queue(
+    const queued = this.events.queue(
       'sketch_notify',
       hash,
       this.environment.time.now_ms(),
@@ -953,6 +954,8 @@ export class Board {
       request,
       context,
     )
+    if (typeof queued !== 'string') this.takes_words_keep()
+    return queued
   }
 
   takes_words_keep(): void {

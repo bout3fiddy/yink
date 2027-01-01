@@ -738,3 +738,48 @@ test('a chat post saved before a sync failure answers success once', async () =>
     registry.destroy()
   }
 })
+
+test('an accepted guest draft naming a heard take carries its words', async () => {
+  const { approval_digest } = await import('./board_events')
+  const { take_text } = await import('../shared/take')
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const lookup = registry.board('default')
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const board = lookup.board
+    const take = '0190f3a2-7c1e-7b0a-9d3e-000000000001'
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(board.takes.hear_next()).toBeNull()
+    expect(board.takes.piece({
+      take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 1000,
+      ids: [], closed: true, audio: webm.toString('base64'),
+    })).toBe('kept')
+    expect(board.takes.hear_next()).toMatchObject({ take, whole: true })
+    expect(board.takes.heard(take, 1, 1, 'these heard words', true)).toBe('kept')
+    expect(board.takes.stop(take, 1000)).toBe('kept')
+    expect(board.takes.said(take)).toBe('these heard words')
+    const draft = board.multiplayer.draft_create({
+      guest_id: 'guest', guest_name: 'Sam', agent: null, text: take_text(take), shapes: [],
+      now_ms: 1,
+    })
+    if (typeof draft === 'string') throw new Error(draft)
+    const decided = board.multiplayer.draft_decide(draft.id, draft.bundle_hash, 'accept')
+    if (!decided.ok || decided.state !== 'prepared') throw new Error('draft not prepared')
+    const ms = Math.floor(time.now_ms()).toString(16).padStart(12, '0')
+    const request_id = `${ms.slice(0, 8)}-${ms.slice(8)}-7000-8000-0000000000a1`
+    const event = board.queue_accepted_guest_draft({
+      request_id,
+      text: decided.accepted.text,
+      guest_name: 'Sam',
+      approval: { draft: draft.id, digest: approval_digest(draft.bundle_hash, undefined) },
+      shapes: [],
+    })
+    if (typeof event === 'string') throw new Error(event)
+    const queued = board.events.chat().events.find((one) => one.id === event.id)
+    expect(queued?.takes_heard).toBe('these heard words')
+    expect(queued?.heard).toBe('these heard words')
+  } finally {
+    registry.destroy()
+  }
+})
