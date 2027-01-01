@@ -1733,3 +1733,69 @@ test('a damaged home file does not change the owner name the string store serves
   expect(() => HomeFile.open(data_dir, { home: home_dir })).toThrow(StorageError)
   expect(profile_read(home_dir, data_dir)).toBe('Maya Lin')
 })
+
+test('an overlong terminal line does not become the next answer', async () => {
+  const { answer_bytes_max, terminal_open } = await import('../cli/install_terminal')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terminal-line-'))
+  const tty = path.join(dir, 'tty')
+  fs.writeFileSync(tty, '', { mode: 0o600 })
+  const real = fs as unknown as Record<string, unknown>
+  const raw_open = fs.openSync
+  const raw_read = fs.readSync
+  const opened = (content: string) => {
+    const original_open = raw_open.bind(fs) as (
+      file: unknown, flags: unknown, mode?: unknown
+    ) => number
+    const original_read = raw_read.bind(fs) as (
+      fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null
+    ) => number
+    let tty_fd = -1
+    let at = 0
+    real.openSync = (file: unknown, flags: unknown, mode?: unknown) => {
+      if (file !== '/dev/tty') return original_open(file, flags, mode)
+      tty_fd = original_open(tty, 'r+')
+      return tty_fd
+    }
+    real.readSync = (
+      fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null
+    ) => {
+      if (fd !== tty_fd) return original_read(fd, buffer, offset, length, position)
+      if (at >= content.length) return 0
+      const rest = content.slice(at)
+      const newline = rest.indexOf('\n')
+      const take = newline !== -1 && newline < length ? newline + 1 : length
+      const bytes = Buffer.from(rest.slice(0, take))
+      buffer.set(bytes, offset)
+      at += bytes.length
+      return bytes.length
+    }
+    return {
+      terminal: terminal_open(),
+      restore: () => {
+        real.openSync = raw_open
+        real.readSync = raw_read
+      },
+    }
+  }
+  try {
+    const overlong = opened(`${'x'.repeat(answer_bytes_max)}3\n1\n`)
+    try {
+      expect(overlong.terminal).not.toBeNull()
+      expect([overlong.terminal!.line(), overlong.terminal!.line()]).toEqual([null, '1'])
+    } finally {
+      overlong.terminal?.close()
+      overlong.restore()
+    }
+
+    const ordinary = opened('1\n3\n')
+    try {
+      expect(ordinary.terminal).not.toBeNull()
+      expect([ordinary.terminal!.line(), ordinary.terminal!.line()]).toEqual(['1', '3'])
+    } finally {
+      ordinary.terminal?.close()
+      ordinary.restore()
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

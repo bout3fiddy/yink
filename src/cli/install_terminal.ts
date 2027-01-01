@@ -22,15 +22,34 @@ export function terminal_open(): (Terminal & { close(): void }) | null {
     write: (text) => void fs.writeSync(fd, text),
     line: () => {
       const bytes = Buffer.alloc(answer_bytes_max)
-      let read = 0
+      let filled = 0
 
-      try {
-        read = fs.readSync(fd, bytes, 0, bytes.length, null)
-      } catch {
-        return null
+      for (;;) {
+        if (filled === bytes.length) {
+          const discard = Buffer.alloc(answer_bytes_max)
+          for (;;) {
+            let read = 0
+            try {
+              read = fs.readSync(fd, discard, 0, discard.length, null)
+            } catch {
+              return null
+            }
+            if (read === 0 || discard.subarray(0, read).includes(0x0a)) return null
+          }
+        }
+        let read = 0
+        try {
+          read = fs.readSync(fd, bytes, filled, bytes.length - filled, null)
+        } catch {
+          return null
+        }
+        if (read === 0) {
+          return filled === 0 ? null : bytes.subarray(0, filled).toString('utf8')
+        }
+        filled += read
+        const newline = bytes.subarray(0, filled).indexOf(0x0a)
+        if (newline !== -1) return bytes.subarray(0, newline).toString('utf8')
       }
-
-      return read === 0 ? null : bytes.subarray(0, read).toString('utf8').split('\n')[0]!
     },
     hidden: (on) => {
       spawnSync('stty', [on ? '-echo' : 'echo'], { stdio: [fd, 'ignore', 'ignore'] })
