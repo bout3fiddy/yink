@@ -1,7 +1,7 @@
 import { assert } from '../shared/assert'
 import { reason_cut } from '../shared/relay_frames'
 import type { App } from '../shared/app_pack'
-import { time_real, type Time, type TimerHandle } from '../shared/time'
+import { elapsed_monotonic_ms, time_real, type Time, type TimerHandle } from '../shared/time'
 import { RelayCarrier } from './relay_carrier'
 
 export { headers_local } from './relay_carrier'
@@ -91,7 +91,7 @@ export class RelayClient {
     socket.onopen = () => {
       const call = this.connection
       if (call.phase !== 'dialing' || call.socket !== socket) return
-      const heard_ms = this.time.elapsed_ms()
+      const heard_ms = elapsed_monotonic_ms(this.time)
       this.connection = { phase: 'connected', socket, heard_ms }
       this.backoff_ms = backoff_ms_min
       this.options.log('handshake: open, reachable from any network')
@@ -101,7 +101,7 @@ export class RelayClient {
     socket.onmessage = (event) => {
       const call = this.connection
       if (call.phase !== 'connected' || call.socket !== socket) return
-      call.heard_ms = this.time.elapsed_ms()
+      call.heard_ms = elapsed_monotonic_ms(this.time)
       if (typeof event.data === 'string') return
       this.carrier.heard(new Uint8Array(event.data as ArrayBuffer))
     }
@@ -152,7 +152,7 @@ export class RelayClient {
     const call = this.connection
     if (call.phase !== 'connected' || call.socket.readyState !== WebSocket.OPEN) return
     assert(Number.isFinite(call.heard_ms), 'the current call opened at a known time')
-    const silent_ms = this.time.elapsed_ms() - call.heard_ms
+    const silent_ms = elapsed_monotonic_ms(this.time) - call.heard_ms
     assert(silent_ms >= 0, 'silence is measured since the last frame')
     if (silent_ms > silent_ms_max) {
       this.options.log('handshake: silent, calling again')

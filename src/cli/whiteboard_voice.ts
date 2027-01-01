@@ -36,13 +36,15 @@ export async function download_voice(binding: Binding, options: Options) {
   try {
     fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
     file_forced(file)
-    folder_forced(path.dirname(file))
   } catch {
     return failure('voice_not_saved', 'The recording could not be saved.', {
       action: 'fix_usage',
       command: 'yink whiteboard-voice --out <file>',
     })
   }
+  try {
+    folder_forced(path.dirname(file))
+  } catch {}
   return success('voice_saved', `Saved the recording to ${file}.`, file, {
     session: binding.session,
     event: id,

@@ -1559,3 +1559,42 @@ test('a damaged old row never replaces the good line of its recording', async ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a lost day folder keeps its recording on the next day', async () => {
+  const directory = folder()
+  const early = now - day_ms
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 5)])
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const first: VoiceNote = {
+    session: '14e353d61400000b',
+    request_id: 'request-1',
+    at_ms: early,
+    audio,
+    ref: {
+      session: '14e353d61400000b', type: 'audio/webm', seconds: 2.5,
+      bytes: audio.length, sha256: sha,
+    },
+  }
+  try {
+    const initial = new VoiceKeep({
+      directory, now_ms: () => early, log: () => undefined,
+    })
+    expect(initial.keep(first)).toBe(true)
+    await initial.settled()
+    const lost = path.join(directory, telemetry_day(early))
+    fs.rmSync(lost, { recursive: true, force: true })
+
+    const later = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(later.keep(note('b'.repeat(64), 16))).toBe(true)
+    await later.settled()
+
+    const saved = path.join(directory, 'blobs', sha)
+    expect(fs.existsSync(saved)).toBe(true)
+    expect(fs.readFileSync(saved)).toEqual(audio)
+    expect(fs.readFileSync(path.join(lost, `request-1-${sha}.webm`))).toEqual(audio)
+    const lines = fs.readFileSync(path.join(lost, 'notes.jsonl'), 'utf8').trim().split('\n')
+    expect(lines.map((line) => JSON.parse(line).sha256)).toEqual([sha])
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

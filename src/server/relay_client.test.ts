@@ -195,3 +195,49 @@ test('queued message and close callbacks from a closed socket ignore a reused st
     else Reflect.deleteProperty(globalThis, 'WebSocket')
   }
 })
+
+test('a forward wall-clock correction does not drop a heard handshake', async () => {
+  const { elapsed_monotonic_ms, time_real } = await import('../shared/time')
+  const date_now = Date.now
+  let wall_ms = date_now()
+  Date.now = () => wall_ms
+  const logged: string[] = []
+  const socket = {
+    readyState: 0,
+    binaryType: 'blob',
+    sent: [] as unknown[],
+    send(bytes: unknown) { this.sent.push(bytes) },
+    close() {},
+    onopen: null as null | (() => void),
+    onmessage: null as null | ((event: { data: unknown }) => void),
+    onclose: null as null | ((event: { code: number; reason: string }) => void),
+  }
+  const client = new RelayClient({
+    handshake_url: 'wss://handshake.example/.relay/mac',
+    secret: 'a'.repeat(64),
+    local: 'http://127.0.0.1:1',
+    time: time_real,
+    app: { id: 'e'.repeat(64), generation: null },
+    log: (line) => logged.push(line),
+    connect: () => socket as unknown as WebSocket,
+  })
+  try {
+    socket.readyState = WebSocket.OPEN
+    socket.onopen!()
+    expect(client.up).toBe(true)
+    const heard_at = time_real.elapsed_ms()
+    const steady_ms = elapsed_monotonic_ms(time_real)
+
+    wall_ms += 71_000
+
+    expect(time_real.elapsed_ms() - heard_at).toBeGreaterThan(70_000)
+    expect(elapsed_monotonic_ms(time_real) - steady_ms).toBeLessThan(70_000)
+    const ping = (client as unknown as { ping(): void }).ping.bind(client)
+    ping()
+    expect(logged).not.toContain('handshake: silent, calling again')
+    expect(client.up).toBe(true)
+  } finally {
+    client.stop()
+    Date.now = date_now
+  }
+})

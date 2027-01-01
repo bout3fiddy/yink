@@ -140,3 +140,57 @@ test('an interrupted voice or crop response body reports it unavailable', async 
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('a failed folder sync still reports the saved voice recording', async () => {
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    if (url.pathname === '/api/status') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    res.writeHead(200, {
+      'content-type': 'audio/webm',
+      'content-length': String(audio.length),
+      'x-voice-sha256': digest,
+    })
+    res.end(audio)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+
+  try {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voice-folder-')))
+    temp_dirs.push(base)
+    const data = path.join(base, 'data')
+    const binding = path.join(base, 'board.binding')
+    const out = path.join(base, 'voice.webm')
+    fs.mkdirSync(data)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'agent', token: 'a'.repeat(64) }), {
+      mode: 0o600,
+    })
+    process.env.BOARD_DATA_DIR = data
+    const real = fs.fsyncSync
+    fs.fsyncSync = ((descriptor: number) => {
+      if (fs.fstatSync(descriptor).isDirectory()) {
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+      return real(descriptor)
+    }) as typeof real
+    try {
+      const options = { out, event: event_id, binding } as unknown as Options
+      const outcome = await whiteboard('whiteboard-voice', options)
+
+      expect(outcome).toMatchObject({ kind: 'success', code: 'voice_saved' })
+      expect(fs.readFileSync(out, 'utf8')).toBe(new TextDecoder().decode(audio))
+    } finally {
+      fs.fsyncSync = real
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

@@ -181,6 +181,7 @@ export class VoiceKeep {
       const opened = this.index === null
       const index = this.index ?? await index_open(directory, blob_root)
       try {
+        await voice_days_restore(directory, blobs_dir, index, day)
         await voice_prune(directory, day, log, blob_root, index, false)
         await reconcile_voice_days(
           index, directory, blobs_dir, day, active, mirror, was_absent,
@@ -376,6 +377,48 @@ async function voice_rows_repair(
     }
   } finally {
     for (const guard of guards) guard.close()
+  }
+}
+
+async function voice_days_restore(
+  directory: string, blobs_dir: string, index: Sqlite, today: string,
+): Promise<void> {
+  assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'restores keep absolute paths')
+  assert(day_pattern.test(today), 'a lost day is restored while today opens')
+  if (!index.prepare(has_notes).get()) return
+  const cutoff = days_before(today, voice_days_kept - 1)
+  const rows = index.prepare(
+    'SELECT day, file, sha256, bytes FROM notes WHERE day >= ? AND day < ? ORDER BY day, rowid',
+  ).all(cutoff, today)
+  const missing = new Map<string, Record<string, unknown>[]>()
+  for (const row of rows) {
+    const day = String(row.day)
+    if (blob_files.lstat_sync(path.join(directory, day))?.is_dir === true) continue
+    const rows_of_day = missing.get(day) ?? []
+    rows_of_day.push(row)
+    missing.set(day, rows_of_day)
+  }
+  assert(missing.size <= voice_days_kept, 'only kept days wait for their folder')
+  for (const [day, day_rows] of missing) {
+    const whole = day_rows.filter((row) => {
+      const sha256 = String(row.sha256)
+      const bytes = Number(row.bytes)
+      return blob_sha_pattern.test(sha256) && Number.isSafeInteger(bytes) && bytes > 0 &&
+        voice_file_usable(path.join(blobs_dir, sha256), sha256, bytes)
+    })
+    if (whole.length === 0) continue
+    const guard = await folder_hold(path.join(directory, day), true).catch(() => null)
+    if (guard === null) continue
+    try {
+      for (const row of whole) {
+        const file = String(row.file)
+        if (path.basename(file) !== file) continue
+        const saved = path.join(blobs_dir, String(row.sha256))
+        await blob_hardlink_async(saved, path.join(guard.held, file)).catch(() => undefined)
+      }
+    } finally {
+      guard.close()
+    }
   }
 }
 
@@ -668,7 +711,7 @@ async function reconcile_voice_days(
     const pruned = new Set<string>()
     for (const row of has_table ? index.prepare('SELECT day, line, sha256 FROM notes').all() : []) {
       const d = String(row.day)
-      if (!disk_set.has(d)) pruned.add(d)
+      if (d < cutoff && !disk_set.has(d)) pruned.add(d)
       else if (d >= cutoff && note_line(String(row.line)) !== null) {
         seen.add(String(row.sha256))
       }
@@ -908,7 +951,8 @@ export async function voice_prune(
   assert(days.every((day) => day < today), 'today is never pruned')
   assert(first <= today, "today's rows stay")
   assert(kept_bytes >= voice_day_bytes_max, 'today stays counted as full')
-  voice_indexes_prune(directory, blob_root, today, kept, open_index, sweep)
+  const dropped = new Set(days.filter((day) => !kept.has(day)))
+  voice_indexes_prune(directory, blob_root, today, kept, dropped, open_index, sweep)
 }
 
 function sweep_indexes(
@@ -954,6 +998,7 @@ function voice_indexes_prune(
   blob_root: string | undefined,
   today: string,
   kept: ReadonlySet<string>,
+  dropped: ReadonlySet<string>,
   open_index?: Sqlite,
   sweep = true,
 ): void {
@@ -969,6 +1014,7 @@ function voice_indexes_prune(
     if (legacy_db !== null && blob_files.lstat_sync(legacy_db)?.is_file) {
       legacy = blob_index_open(legacy_db, false)
     }
+    const cutoff = days_before(today, voice_days_kept - 1)
     const prune_rows = (db: Sqlite) => {
       if (!db.prepare(has_notes).get()) return
       sqlite_write(db, () => {
@@ -976,7 +1022,9 @@ function voice_indexes_prune(
         const older = db.prepare('SELECT DISTINCT day FROM notes WHERE day < ?').all(today)
         for (const row of older) {
           const d = String(row.day)
-          if (!kept.has(d)) drop.run(d)
+          const kept_folder = kept.has(d)
+          const waited = d >= cutoff && !dropped.has(d)
+          if (!kept_folder && !waited) drop.run(d)
         }
       })
     }
