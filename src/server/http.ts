@@ -1680,7 +1680,12 @@ function agent_claim(
   }
 
   const bearer = request.headers.has('authorization')
-  if (!mac && bearer && whiteboard && !agent_bearer(request, url, options)) return agent_denied()
+  const staged = url.pathname === `${whiteboard_path}stage-inspect` ||
+    url.pathname === `${whiteboard_path}stage-attach`
+
+  if (!mac && bearer && whiteboard && !staged && !agent_bearer(request, url, options)) {
+    return agent_denied()
+  }
 
   if (paired !== null) device_admit(request, paired, options.registry)
   return null

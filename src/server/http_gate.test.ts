@@ -674,3 +674,56 @@ test('a page on a tailnet name with a final root dot is licensed', async () => {
     board.close()
   }
 })
+
+test('a locally signed stage takeover proof reaches the attach route', async () => {
+  const { createHmac } = await import('node:crypto')
+  const { takeover_scope } = await import('../shared/takeover_scope')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { takeover_key } = await import('./whiteboard_keys')
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const linked = registry.link('stage-owner')
+
+  if (linked.kind !== 'created') throw new Error('Could not link the board.')
+
+  const session = linked.session.id
+  const server = await server_start({
+    registry,
+    hostname: '127.0.0.1',
+    tailnet_address: async () => null,
+    port: 0,
+    pairing: pairing_create('mac.local', 50041),
+    machine_key,
+    prepare_binding: () => {},
+    static_files: new Map([['/index.html', { bytes: entry_page, type: 'text/html' }]]),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+
+  try {
+    const origin = `http://127.0.0.1:${server.port}`
+    const proof = createHmac('sha256', takeover_key(machine_key, registry.generation))
+      .update(takeover_scope('inspect', session, 'next-owner', ''))
+      .digest('hex')
+    const body = JSON.stringify({ session, owner: 'next-owner', protocol: whiteboard_protocol })
+    const stage = (token: string) =>
+      fetch(`${origin}/api/whiteboard/stage-inspect?session=${session}`, {
+        method: 'POST',
+        body,
+        headers: {
+          authorization: `Bearer ${token}`,
+          origin,
+          'content-type': 'application/json',
+          'content-length': `${Buffer.byteLength(body)}`,
+        },
+      })
+
+    const plan = await stage(proof)
+    expect(plan.status).toBe(200)
+    expect(await plan.json()).toMatchObject({ session, workflow_version: 1 })
+    expect((await stage('b'.repeat(64))).status).toBe(403)
+  } finally {
+    await server.stop(true)
+    registry.destroy()
+  }
+})
