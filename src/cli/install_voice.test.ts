@@ -333,3 +333,22 @@ test('a terminal that cannot hide a key falls back before the key is read', asyn
   expect(terminal.shown).toContain('cannot hide a key')
   expect(terminal.shown).not.toContain(key)
 })
+
+test('echo is off before the key prompt is shown', async () => {
+  const events: string[] = []
+  const answers = ['2', key]
+  const terminal = {
+    write: (text: string) => void events.push(`write:${text}`),
+    line: () => (answers.length === 0 ? null : answers.shift()!),
+    hidden: (on: boolean) => {
+      events.push(`hidden:${on}`)
+      return true
+    },
+  }
+  expect(await voice_ask(terminal, takes)).toEqual({ hear: 'openai', key })
+  const hidden = events.indexOf('hidden:true')
+  const prompt = events.findIndex((event) => event.startsWith('write:Paste your'))
+  expect(hidden).toBeGreaterThanOrEqual(0)
+  expect(prompt).toBeGreaterThan(hidden)
+  expect(events.indexOf('hidden:false')).toBeGreaterThan(prompt)
+})

@@ -1303,3 +1303,105 @@ test('a failed Docker to native switch keeps an already stopped container stoppe
   expect(ran.code).not.toBe(0)
   expect(ran.state).toBe('stopped')
 })
+
+
+
+async function installer_records_lines(): Promise<string[]> {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const call = '\nmain \"$@\"'
+  expect(script.trimEnd().endsWith(call)).toBe(true)
+  const functions = script.slice(0, script.lastIndexOf(call))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-records-sync-')))
+  const stubs = path.join(root, 'stubs')
+  const log = path.join(root, 'calls.log')
+  const mv = Bun.which('mv')
+  const cp = Bun.which('cp')
+  expect([mv, cp]).toEqual([mv, cp])
+  const stub = (name: string, body: string) => {
+    fs.writeFileSync(path.join(stubs, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  }
+  fs.mkdirSync(stubs)
+  try {
+    stub('node', 'for last; do :; done\necho "sync $last" >> "$LOG"')
+    stub('sync', 'echo "sync $*" >> "$LOG"')
+    stub('mv', `echo "mv $*" >> "$LOG"\nexec '${mv}' "$@"`)
+    stub('cp', `echo "cp $*" >> "$LOG"\nexec '${cp}' "$@"`)
+    stub('systemctl', 'echo "systemctl $*" >> "$LOG"')
+    stub('loginctl', 'echo "loginctl $*" >> "$LOG"')
+    const home = path.join(root, 'home')
+    const agent = path.join(home, 'config', 'tldraw-sync.service')
+    const tmp = path.join(root, 'tmp')
+    fs.mkdirSync(path.dirname(agent), { recursive: true })
+    fs.mkdirSync(tmp)
+    fs.writeFileSync(path.join(tmp, 'service'), '[Unit]\n')
+    const commands = `
+bin=$HOME/bin
+unit=tldraw-sync.service
+agent=${JSON.stringify(agent)}
+os=linux
+home=${JSON.stringify(home)}
+data=${JSON.stringify(path.join(root, 'data'))}
+settings_file=${JSON.stringify(path.join(home, 'settings.json'))}
+runtime=$HOME/stubs/node
+entry=$home/lib/yink.mjs
+board_path=/usr/bin
+tmp=${JSON.stringify(tmp)}
+domain=gui/501
+command_write "echo hi"
+board_systemd
+cursor_show() { :; }
+board_stop() { :; }
+board_up() { :; }
+restore=yes
+target_version=
+discard_stage=no
+old_link=
+stage=
+install_finish
+`
+    const ran = Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      cwd: root,
+      env: { HOME: root, PATH: `${stubs}:/usr/bin:/bin`, LOG: log },
+      timeout: 10_000,
+    })
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('the installer syncs each record it replaces around the move', async () => {
+  const lines = await installer_records_lines()
+  const agent_move = lines.findIndex(
+    (line) => line.startsWith('mv ') && line.includes('.service.partial'),
+  )
+  expect(agent_move).toBeGreaterThanOrEqual(0)
+  const command_moves = lines
+    .map((line, index) => (line.startsWith('mv ') ? index : -1))
+    .filter((index) => index >= 0 && index < agent_move)
+  expect(command_moves.length).toBe(2)
+  const syncs = (from: number, to: number) =>
+    lines.slice(from, to).filter((line) => line.startsWith('sync')).length
+  for (const at of command_moves) {
+    expect(syncs(0, at)).toBeGreaterThan(0)
+    expect(syncs(at + 1, lines.length)).toBeGreaterThan(0)
+  }
+  expect(syncs(0, agent_move)).toBeGreaterThan(0)
+  expect(syncs(agent_move + 1, lines.length)).toBeGreaterThan(0)
+  const restore_copy = lines.findIndex(
+    (line) => line.startsWith('cp ') && line.endsWith('.service.restore'),
+  )
+  expect(restore_copy).toBeGreaterThanOrEqual(0)
+  const restore_move = lines.findIndex(
+    (line, index) => index > restore_copy && line.startsWith('mv ') && line.includes('.service'),
+  )
+  expect(restore_move).toBeGreaterThan(restore_copy)
+  expect(syncs(restore_copy, restore_move)).toBeGreaterThan(0)
+  expect(syncs(restore_move + 1, lines.length)).toBeGreaterThan(0)
+})

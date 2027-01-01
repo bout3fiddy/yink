@@ -938,6 +938,34 @@ function installer_checks_patch(durable: string): string {
   return patched
 }
 
+const installer_command_move = /^([ \t]*)mv "\$bin\/\$name\.partial" "\$bin\/\$name"[ \t]*$/gmu
+const installer_agent_move = /^([ \t]*)mv "\$agent\.partial" "\$agent"[ \t]*$/gmu
+const installer_service_restore = /^([ \t]*)cp -p "\$tmp\/service" "\$agent"$/m
+
+function installer_records_missing(script: string): boolean {
+  return (
+    (script.includes('mv "$bin/$name.partial" "$bin/$name"') &&
+      !script.includes('settings_sync "$bin/$name.partial"')) ||
+    (script.includes('mv "$agent.partial" "$agent"') &&
+      !script.includes('settings_sync "$agent.partial"')) ||
+    (script.includes('cp -p "$tmp/service" "$agent"') &&
+      !script.includes('settings_sync "$agent.restore"'))
+  )
+}
+
+function installer_records_patch(script: string): string {
+  const durable = script
+    .replace(installer_command_move, (move, indent: string) =>
+      `${indent}settings_sync "$bin/$name.partial"\n${move}\n${indent}settings_sync "$bin"`)
+    .replace(installer_agent_move, (move, indent: string) =>
+      `${indent}settings_sync "$agent.partial"\n${move}\n${indent}` +
+      `settings_sync "$(dirname "$agent")"`)
+  return durable.replace(installer_service_restore, (_restore, indent: string) =>
+    `${indent}rm -f "$agent.restore"\n${indent}cp -p "$tmp/service" "$agent.restore"\n` +
+    `${indent}settings_sync "$agent.restore"\n${indent}mv -f "$agent.restore" "$agent"\n` +
+    `${indent}settings_sync "$(dirname "$agent")"`)
+}
+
 const container_shell = `container_running() {
   if container_state=$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null); then
     [ "$container_state" != false ]
@@ -1118,6 +1146,7 @@ export function install_script_durable(script: string): string {
     script.includes('docker_retire() {') && !script.includes('docker_was')
   const container_patch =
     script.includes('container_run() {') && !script.includes('container_keep() {')
+  const records_patch = installer_records_missing(script)
   if (
     !move_patch &&
     !restore_patch &&
@@ -1126,7 +1155,8 @@ export function install_script_durable(script: string): string {
     !log_patch &&
     !staging_patch &&
     !docker_switch_patch &&
-    !container_patch
+    !container_patch &&
+    !records_patch
   ) {
     return script
   }
@@ -1154,6 +1184,7 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
   if (check_patch) durable = installer_checks_patch(durable)
   if (partial_patch) durable = installer_partial_patch(durable)
   if (log_patch) durable = installer_log_patch(durable)
+  if (records_patch) durable = installer_records_patch(durable)
   if (staging_patch) durable = installer_staging_patch(durable)
   if (docker_switch_patch) durable = installer_docker_switch_patch(durable)
   if (container_patch) durable = installer_container_restore_patch(durable)
