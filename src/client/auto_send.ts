@@ -22,7 +22,6 @@ export function voice_rest({ done }: { done: number | null }): number {
   return Math.min(rest.most, Math.max(rest.least, rest.most - 3.6 * (done - 0.5)))
 }
 
-const mic_gone_ms = 1500
 const kept_shown_ms = 1000
 
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
@@ -114,7 +113,6 @@ export class AutoSend {
   private running: string | null | undefined
   private spoke = false
   private recorded = { chat: false, take: false }
-  private take_ms = 0
   private owed: Owed | null = null
   private stop_timer: () => void = noop
   private active = false
@@ -260,7 +258,8 @@ export class AutoSend {
     if (!chat.free) return
     if (board && this.owed !== null) {
       const owed = this.owed
-      if ((chat.chat_id ?? null) === owed.chat_id && chat.lane === owed.lane) {
+      const same = (chat.chat_id ?? null) === owed.chat_id
+      if (same && (owed.chat_id !== null || chat.lane === owed.lane)) {
         return this.owed_go(chat, board.editor, owed)
       }
     }
@@ -307,6 +306,7 @@ export class AutoSend {
     const current = this.chat
     const same =
       current !== null &&
+      current.free &&
       (current.chat_id ?? null) === (chat.chat_id ?? null) &&
       current.lane === chat.lane
     if (!same || this.microphone !== microphone || sig.aborted || !this.active) return false
@@ -326,15 +326,12 @@ export class AutoSend {
     chat: ChatLine | null,
   ): void {
     const was = this.recorded
-    const now = this.host.elapsed_ms()
     const phase = take.phase.get()
     const both = { chat: microphone !== null, take: phase === 'starting' || phase === 'running' }
     this.recorded = both
-    if (both.take && !was.take) this.take_ms = now
     if (microphone === null || !both.take || (was.chat && was.take)) return
 
-    const pressed_last = was.take && now - this.take_ms >= mic_gone_ms
-    if (pressed_last) return this.stop_held(take, chat)
+    if (was.take) return this.stop_held(take, chat)
 
     if (!this.spoke) {
       const heard = was.chat ? this.ear.heard() : null
@@ -390,7 +387,7 @@ export class AutoSend {
       if (
         current === null ||
         (current.chat_id ?? null) !== owed.chat_id ||
-        current.lane !== owed.lane
+        (owed.chat_id === null && current.lane !== owed.lane)
       ) {
         this.owed ??= owed
         return
@@ -525,7 +522,7 @@ export class AutoSend {
     if (ready === false || !take.held.get().some((one) => one.id === held.id)) return true
     const to = this.take_chats.get(held.id)
     if (to === undefined || page_hidden()) return false
-    if (!chat_same(to, this.chat)) return false
+    if (!chat_same(to, this.chat) || this.chat === null || !this.chat.free) return false
 
     const in_flight = sending_takes.get(take) ?? new Set<string>()
     if (in_flight.has(held.id)) return false
@@ -535,6 +532,7 @@ export class AutoSend {
       const text = lane_addressed(takes_text([held.id]), chat.agents, chat.lane)
       const outcome = await chat.aside(text, undefined, () => undefined)
       if (outcome.kind !== 'refused') take.sent([held.id])
+      else if (this.chat === null || !this.chat.free) return false
       return true
     } finally {
       in_flight.delete(held.id)

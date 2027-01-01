@@ -79,9 +79,10 @@ export class LiveSession {
       if (a.currentPageId !== b.currentPageId) this.clear()
     })
     const remove = effects.registerAfterDeleteHandler('shape', s => this.stop(s.id))
-    const change = effects.registerAfterChangeHandler('shape', (a, b) => {
+    const change = effects.registerAfterChangeHandler('shape', (_a, b) => {
       const current = this.state.get()
-      if (b.parentId !== a.parentId || b.isLocked || shape_is_guest(b)) this.stop(b.id)
+      const left_page = editor.getAncestorPageId(b.id) !== editor.getCurrentPageId()
+      if (left_page || b.isLocked || shape_is_guest(b)) this.stop(b.id)
       else if (current.runs.has(b.id) && !same_file(current.runs.get(b.id)!.file, b.meta.live)) {
         this.stop(b.id)
       }

@@ -45,8 +45,7 @@ export function sketch_inputs(
     if (id !== owner) parts.push(shape)
     if (records.size > sketch_reads_max) return null
   }
-  for (const [id, role] of gathered(editor, owner, sketch)) {
-    if (held?.(id)) continue
+  for (const [id, role] of gathered(editor, owner, sketch, held)) {
     const shape = editor.getShape(id as TLShapeId)
     const family = shape && family_of(editor, sketch, shape, 'mark')
     if (!shape || !family) continue
@@ -74,7 +73,12 @@ function family_of(editor: Editor, sketch: Sketch, shape: TLShape, kind: Kind) {
 
 type Kind = 'sketch' | 'role' | 'mark'
 
-function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, string> {
+function gathered(
+  editor: Editor,
+  owner: string,
+  sketch: Sketch,
+  held?: (id: string) => boolean,
+): Map<string, string> {
   if (!sketch.gather.size) return new Map()
   const wanted = new Set(sketch.gather.values())
   const areas = new Map<string, SketchArea[]>()
@@ -87,6 +91,7 @@ function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, st
   const marks: SketchMark[] = []
   for (const shape of editor.getCurrentPageShapesSorted()) {
     if (named(shape.id) || ['group', 'frame'].includes(shape.type) || shape.isLocked) continue
+    if (held?.(shape.id)) continue
     if ('isComplete' in shape.props && shape.props.isComplete === false) continue
     if (editor.isShapeHidden(shape)) continue
     if (editor.getShapeAncestors(shape).some((a) => named(a.id))) continue

@@ -78,3 +78,53 @@ test('a sketch keeps its earlier poses after it discards a proposed move', () =>
     restore()
   }
 })
+
+test('a held gathered mark leaves room for a free mark', async () => {
+  const { sketch_inputs } = await import('./sketch_run')
+  type Shape = {
+    id: string
+    typeName: string
+    type: string
+    parentId: string
+    isLocked: boolean
+    props: object
+    meta: object
+  }
+  const shape = (id: string, type = 'text'): Shape => ({
+    id, typeName: 'shape', type, parentId: 'page:here', isLocked: false, props: {}, meta: {},
+  })
+  const roles = new Map<string, string>([['shape:area', 'Area']])
+  for (let n = 0; n < 126; n += 1) roles.set(`shape:pad${n}`, 'Pad')
+  const shapes: Shape[] = [
+    shape('shape:caption'),
+    shape('shape:area'),
+    ...Array.from(roles.keys()).filter((id) => id !== 'shape:area').map((id) => shape(id)),
+    shape('shape:held', 'note'),
+    shape('shape:free', 'note'),
+  ]
+  const boxes = new Map<string, object>([
+    ['shape:area', { x: 0, y: 0, w: 100, h: 100, midX: 50, midY: 50 }],
+    ['shape:held', { x: 0, y: 0, w: 10, h: 10, midX: 5, midY: 5 }],
+    ['shape:free', { x: 20, y: 0, w: 10, h: 10, midX: 25, midY: 5 }],
+  ])
+  const editor = {
+    getCurrentPageId: () => 'page:here',
+    getCurrentPageShapesSorted: () => shapes,
+    getShape: (id: string) => shapes.find((one) => one.id === id),
+    getAncestorPageId: () => 'page:here',
+    getShapeAncestors: () => [],
+    getShapePageBounds: (given: string | Shape) =>
+      boxes.get(typeof given === 'string' ? given : given.id),
+    isShapeHidden: () => false,
+  }
+  const sketch = {
+    source: '', action: 'Play', roles, controls: new Set<string>(), starts: new Set<string>(),
+    writable: new Set<string>(), gather: new Map([['Pegs', 'Area']]),
+  }
+  const inputs = sketch_inputs(
+    editor as never, 'shape:caption', sketch, (id) => id === 'shape:held',
+  )
+  expect(inputs).not.toBeNull()
+  expect(inputs!.roles.get('shape:free')).toBe('Pegs')
+  expect(inputs!.roles.has('shape:held')).toBe(false)
+})

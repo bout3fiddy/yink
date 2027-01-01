@@ -561,6 +561,15 @@ function use_rail_focus(rail: RefObject<HTMLElement>, focus: boolean, empty: boo
 const not_made = (name: string | null) =>
   `${name === null ? 'The board' : `“${name}”`} was not made: the computer did not answer.`
 
+function naming_opened(
+  task: Creation,
+  kind: 'board' | 'project',
+  project?: string | null,
+): boolean {
+  if (task.kind !== kind || task.phase !== 'naming') return false
+  return kind === 'project' || task.kind === 'board' && task.project === project
+}
+
 function use_making(
   sessions: SessionsState,
   stand: string | null,
@@ -569,6 +578,7 @@ function use_making(
   const [task, change] = useState<Creation>({ kind: 'idle' })
   const [problem, problem_set] = useState<string | null>(null)
   const [made, made_set] = useState(0)
+  const [attempt, attempt_set] = useState(0)
   const naming = task.kind === 'project'
   const board_naming = task.kind === 'board' ? task : null
   const creating = task.kind !== 'idle' && task.phase === 'creating'
@@ -609,7 +619,9 @@ function use_making(
   }
 
   const board_begin = (project: string | null) => {
-    if (!creating) change({ kind: 'board', phase: 'naming', project })
+    if (creating || naming_opened(task, 'board', project)) return
+    attempt_set((count) => count + 1)
+    change({ kind: 'board', phase: 'naming', project })
   }
 
   const onBoardNamed = (name: string | null, unnamed: boolean) => {
@@ -619,10 +631,12 @@ function use_making(
     void create(board_naming.project, name)
   }
   const project_begin = () => {
-    if (!creating) change({ kind: 'project', phase: 'naming' })
+    if (creating || naming_opened(task, 'project')) return
+    attempt_set((count) => count + 1)
+    change({ kind: 'project', phase: 'naming' })
   }
 
-  const board = { board_naming, onBoardNamed, made }
+  const board = { board_naming, onBoardNamed, made, attempt }
   const making = { creating, naming, project_begin, problem, problem_set, name_project }
   return { ...making, board_begin, board }
 }
@@ -775,6 +789,7 @@ type ListProps = {
   onBoardNamed: (name: string | null, unnamed: boolean) => void
 
   made: number
+  attempt: number
   onStand: (id: string | null) => void
 
   onProject: ((id: string) => void) | null
@@ -872,12 +887,12 @@ function use_stand_turn(
 function name_fields(props: ListProps) {
   const naming = (
     <Fold key={`project ${props.made}`} open={props.naming}>
-      <ProjectNaming onNamed={props.onNamed} />
+      <ProjectNaming key={props.attempt} onNamed={props.onNamed} />
     </Fold>
   )
   const board_field = (project: string | null) => (
     <Fold key={`board ${props.made}`} open={props.board_naming?.project === project}>
-      <BoardNamingField onNamed={props.onBoardNamed} />
+      <BoardNamingField key={props.attempt} onNamed={props.onBoardNamed} />
     </Fold>
   )
   return { naming, board_field }
