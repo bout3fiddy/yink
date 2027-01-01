@@ -1,4 +1,5 @@
 import { board_query } from '../shared/board_session'
+import { project_id_pattern } from '../shared/board_project'
 import { generation_headers } from '../shared/generation'
 import {
   path_todos,
@@ -64,6 +65,12 @@ function line_of(item: TodoItem): string {
 }
 
 export async function todo_list(options: Options): Promise<Outcome> {
+  if (options.project !== undefined && !project_id_pattern.test(options.project)) {
+    return failure('usage_error', 'Pass --project <id> from project-list: 16 hex digits.', {
+      action: 'fix_usage',
+      command: help_of('todo-list'),
+    })
+  }
   const daemon = await daemon_find()
   if ('kind' in daemon) return daemon
 

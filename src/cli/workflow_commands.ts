@@ -163,6 +163,9 @@ function line_of(workflow: Workflow, state: WorkflowState): string {
 }
 
 export async function workflow_list(options: Options): Promise<Outcome> {
+  if (options.board !== undefined && !board_id_pattern.test(options.board)) {
+    return usage('workflow-list', 'Pass --board <id> from session-list, or leave it out.')
+  }
   const asked = await asked_as(options)
 
   if ('kind' in asked) return asked

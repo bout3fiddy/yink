@@ -214,3 +214,68 @@ test('project-list and session-move name a live stuck board process', async () =
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('list filters reject malformed project and board ids', async () => {
+  const { todo_add, todo_list } = await import('./todo_commands')
+  const { workflow_command, workflow_list } = await import('./workflow_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'list-filter-')))
+  const statics = path.join(root, 'static')
+  const data_dir = path.join(root, 'data')
+  fs.mkdirSync(statics)
+  fs.mkdirSync(data_dir)
+  fs.writeFileSync(path.join(statics, 'index.html'), '<!doctype html><html></html>')
+  const machine_key = 'a'.repeat(64)
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const server = await server_start({
+    registry, port: 0, hostname: '127.0.0.1', machine_key,
+    static_files: static_files_load(statics), pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  const prior = process.env.BOARD_DATA_DIR
+  try {
+    fs.writeFileSync(
+      path.join(data_dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: server.port }),
+      { mode: 0o600 },
+    )
+    fs.writeFileSync(path.join(data_dir, 'whiteboard.key'), machine_key, { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data_dir
+    const added = await todo_add({ binding: undefined, title: 'Review notes' } as Options)
+    expect(added.kind).toBe('success')
+    const workflow = await workflow_command('workflow-add', {
+      binding: undefined, board: 'default', name: 'Tidy', recipe: 'Sort the notes.',
+    } as Options)
+    expect(workflow.kind).toBe('success')
+    const all_todos = await todo_list({} as Options)
+    expect(all_todos.kind === 'success' && (all_todos.data.items as unknown[]).length).toBe(1)
+    const all_workflows = await workflow_list({
+      binding: undefined, board: undefined,
+    } as Options)
+    expect(all_workflows.kind === 'success' &&
+      (all_workflows.data.workflows as unknown[]).length).toBe(1)
+    const todos = await todo_list({ project: 'not-a-project' } as Options)
+    expect(todos.kind).toBe('failure')
+    const empty_todos = await todo_list({ project: '' } as Options)
+    expect(empty_todos.kind).toBe('failure')
+    const workflows = await workflow_list({
+      binding: undefined, board: 'not-a-board',
+    } as Options)
+    expect(workflows.kind).toBe('failure')
+    const empty_workflows = await workflow_list({
+      binding: undefined, board: '',
+    } as Options)
+    expect(empty_workflows.kind).toBe('failure')
+    const valid_todos = await todo_list({ project: '0123456789abcdef' } as Options)
+    expect(valid_todos.kind).toBe('success')
+    const valid_workflows = await workflow_list({
+      binding: undefined, board: 'default',
+    } as Options)
+    expect(valid_workflows.kind).toBe('success')
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.stop(true)
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
