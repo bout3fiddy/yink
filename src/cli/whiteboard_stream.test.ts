@@ -769,3 +769,89 @@ test('a wrapped base64 binding record inside prose is refused before any send', 
     server.stop(true)
   }
 })
+
+test('a single quoted or JavaScript shaped binding record is refused before any send', async () => {
+  const posts: string[] = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as { state?: string; message?: string; draft?: string }
+      if (body.message !== undefined || body.draft !== undefined) posts.push(body.state ?? '')
+      return Response.json({ session: binding.session, event, state: body.state })
+    },
+  })
+  try {
+    const noted = (record: string) => `The config held ${record} there.`
+    const python = `{'session': '${binding.session}', 'owner': '${binding.owner}', ` +
+      `'token': '${binding.token}', 'remember': True}`
+    const javascript = `{session: '${binding.session}', owner: '${binding.owner}', ` +
+      `token: '${binding.token}'}`
+    const commented = `{
+  session: '${binding.session}', // the board session
+  owner: '${binding.owner}',
+  token: '${binding.token}',
+}`
+    const gapped = `{session /* board */ : '${binding.session}', owner: '${binding.owner}', ` +
+      `token: '${binding.token}'}`
+    const templated = '{session: `' + binding.session + '`, owner: `' + binding.owner +
+      '`, token: `' + binding.token + '`}'
+    const drawer = `{port: 0x10f, token: '${binding.token}'}`
+    const prefixed = `{u'session': u'${binding.session}', 'owner': 'reviewer', ` +
+      `'token': u'${binding.token}'}`
+    const remarked = `{
+  'session': '${binding.session}',  # the board session
+  'owner': '${binding.owner}',
+  'token': '${binding.token}',
+}`
+    const records = [python, javascript, commented, gapped, templated, drawer, prefixed, remarked]
+    for (const record of records) {
+      const input = (async function* () { yield noted(record) })()
+      expect(await answer_stream(server.port!, binding, event, () => refused, input))
+        .toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+    expect(posts).toEqual([])
+    const note = (async function* () { yield 'A plain note about the board.' })()
+    expect(await answer_stream(server.port!, binding, event, () => refused, note))
+      .toMatchObject({ kind: 'success', code: 'acknowledged' })
+    expect(posts).toEqual(['updated'])
+  } finally {
+    server.stop(true)
+  }
+})
+
+test('a colored console logged binding record is refused', async () => {
+  const posted: Array<{ state?: string; message?: string; draft?: string }> = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as { state?: string; message?: string; draft?: string }
+      if (body.message !== undefined || body.draft !== undefined) posted.push(body)
+      return Response.json({ session: binding.session, event, state: body.state })
+    },
+  })
+  try {
+    const with_generation = `{ session: '${binding.session}', owner: '${binding.owner}', ` +
+      `token: '${binding.token}', generation: undefined }`
+    const input = (async function* () { yield `Logged ${with_generation} earlier.` })()
+    const outcome = await answer_stream(server.port!, binding, event, () => refused, input)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(posted).toEqual([])
+  } finally {
+    server.stop(true)
+  }
+  const { show_source } = await import('./whiteboard_show')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-colored-')))
+  const green = (value: string) => `\u001b[32m'${value}'\u001b[39m`
+  const colored = `{ session: ${green(binding.session)}, owner: ${green(binding.owner)}, ` +
+    `token: ${green(binding.token)}, generation: undefined }`
+  const file = path.join(root, 'logged.txt')
+  fs.writeFileSync(file, `Logged ${colored} earlier.`, { mode: 0o600 })
+  try {
+    expect(String(show_source({ file } as Options, root)))
+      .toContain('Not shown: it is a binding file.')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

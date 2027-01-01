@@ -186,15 +186,223 @@ export function secret_text(text: string): boolean {
   return carries_secret(candidate, key)
 }
 
-function credential_json(text: string): boolean {
-  for (const spaced of [text, text.replace(/\+/gu, ' ')]) {
-    for (const candidate of [spaced, spaced.replace(/\s+/gu, '')]) {
-      try {
-        const data: unknown = JSON.parse(candidate)
-        if (binding_valid(data) || port_record_valid(data)) return true
-      } catch {
+const literal_chars_max = 16 * 1024
+
+function literal_shaped(text: string): boolean {
+  if (text.length > literal_chars_max || !text.includes('{')) return false
+  return (
+    text.includes("'") ||
+    text.includes('`') ||
+    text.includes('#') ||
+    /\/\/|\/\*/u.test(text) ||
+    /[{,]\s*[A-Za-z_$][A-Za-z0-9_$]*\s*:/u.test(text)
+  )
+}
+
+function literal_gap(text: string, index: number): number {
+  let at = index
+
+  for (;;) {
+    while (at < text.length && /\s/u.test(text[at]!)) at += 1
+
+    if (text[at] === '/' && text[at + 1] === '/') {
+      const end = text.indexOf('\n', at)
+      at = end < 0 ? text.length : end
+      continue
+    }
+
+    if (text[at] === '/' && text[at + 1] === '*') {
+      const end = text.indexOf('*/', at + 2)
+      at = end < 0 ? text.length : end + 2
+      continue
+    }
+
+    if (text[at] === '#') {
+      const end = text.indexOf('\n', at)
+      at = end < 0 ? text.length : end
+      continue
+    }
+
+    return at
+  }
+}
+
+function literal_quoted(
+  text: string,
+  index: number,
+  quote: string,
+): { value: string; next: number } {
+  let value = ''
+  let at = index
+
+  while (at < text.length) {
+    const char = text[at]!
+
+    if (char === quote) return { value, next: at + 1 }
+
+    if (char === '\\') {
+      const escaped = text[at + 1]
+      if (escaped === undefined) return { value, next: at + 1 }
+      if (escaped === 'x' && /^[0-9a-f]{2}$/iu.test(text.slice(at + 2, at + 4))) {
+        value += String.fromCharCode(parseInt(text.slice(at + 2, at + 4), 16))
+        at += 4
         continue
       }
+      if (escaped === 'u' && /^[0-9a-f]{4}$/iu.test(text.slice(at + 2, at + 6))) {
+        value += String.fromCharCode(parseInt(text.slice(at + 2, at + 6), 16))
+        at += 6
+        continue
+      }
+      if (escaped === 'u' && text[at + 2] === '{') {
+        const end = text.indexOf('}', at + 3)
+        const point = end < 0 ? NaN : parseInt(text.slice(at + 3, end), 16)
+        if (Number.isSafeInteger(point) && point >= 0 && point <= 0x10ffff) {
+          value += String.fromCodePoint(point)
+          at = end + 1
+          continue
+        }
+      }
+      value += json_escapes[escaped] ?? (escaped === quote ? quote : escaped)
+      at += 2
+      continue
+    }
+
+    value += char
+    at += 1
+  }
+
+  return { value, next: at }
+}
+
+const literal_word_pattern = /[A-Za-z0-9_$]/u
+
+function literal_number(text: string, index: number): { form: string; next: number } | null {
+  let at = text[index] === '-' ? index + 1 : index
+  const sign = at > index ? '-' : ''
+
+  if (text[at] === '0' && /[xX]/u.test(text[at + 1] ?? '')) {
+    at += 2
+    const start = at
+    while (at < text.length && /[0-9a-fA-F_]/u.test(text[at]!)) at += 1
+    if (at === start) return null
+    return { form: String(parseInt(text.slice(start, at).replace(/_/gu, ''), 16)), next: at }
+  }
+
+  const start = at
+  while (at < text.length && /[0-9_.eE]/u.test(text[at]!)) at += 1
+  if (at < text.length && /[+-]/u.test(text[at]!) && /[eE]/u.test(text[at - 1]!)) at += 1
+  while (at < text.length && /[0-9_]/u.test(text[at]!)) at += 1
+  if (at === start) return null
+
+  let digits = text.slice(start, at).replace(/_/gu, '')
+  if (digits.startsWith('.')) digits = `0${digits}`
+  if (digits.endsWith('.')) digits = `${digits}0`
+  if (/\.[0-9]*[eE][+-]?$/u.test(digits)) return null
+  return { form: `${sign}${digits}`, next: at }
+}
+
+function literal_json(text: string): string {
+  let out = ''
+  let index = 0
+
+  while (index < text.length) {
+    const char = text[index]!
+
+    if (char === '/' || char === '#') {
+      const after = literal_gap(text, index)
+      if (after !== index) {
+        index = after
+        continue
+      }
+    }
+
+    if (char === '"' || char === "'" || char === '`') {
+      const quoted = literal_quoted(text, index + 1, char)
+      out += JSON.stringify(quoted.value)
+      index = quoted.next
+      continue
+    }
+
+    if (
+      char === ',' &&
+      (text[literal_gap(text, index + 1)] === '}' || text[literal_gap(text, index + 1)] === ']')
+    ) {
+      index = literal_gap(text, index + 1)
+      continue
+    }
+
+    if (/[A-Za-z_$]/u.test(char)) {
+      let end = index + 1
+      while (end < text.length && literal_word_pattern.test(text[end]!)) end += 1
+      const word = text.slice(index, end)
+      const after = literal_gap(text, end)
+
+      if (word.length === 1 && /[uUbBrR]/u.test(word) && /['"`]/u.test(text[after] ?? '')) {
+        index = after
+        continue
+      }
+
+      if (text[after] === ':') {
+        out += `${JSON.stringify(word)}:`
+        index = after + 1
+        continue
+      }
+
+      const keyword = literal_keywords[word]
+      out += keyword === undefined ? word : keyword
+      index = end
+      continue
+    }
+
+    if (char === '-' || (char >= '0' && char <= '9') || char === '.') {
+      const number = literal_number(text, index)
+      if (number !== null) {
+        out += number.form
+        index = number.next
+        continue
+      }
+    }
+
+    out += char
+    index += 1
+  }
+
+  return out
+}
+
+const literal_keywords: Readonly<Record<string, string>> = {
+  True: 'true',
+  False: 'false',
+  None: 'null',
+  undefined: '"\\u0000"',
+}
+const ansi_sequence = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu
+
+function uncolored(text: string): string {
+  return text.includes('\u001b') ? text.replace(ansi_sequence, '') : text
+}
+
+function record_parse(form: string): boolean {
+  try {
+    const data: unknown = JSON.parse(form)
+    if (data !== null && typeof data === 'object') {
+      const record = data as Record<string, unknown>
+      for (const key of Object.keys(record)) {
+        if (record[key] === '\u0000') delete record[key]
+      }
+    }
+    return binding_valid(data) || port_record_valid(data)
+  } catch {
+    return false
+  }
+}
+
+function credential_json(text: string): boolean {
+  for (const spaced of [text, text.replace(/\+/gu, ' ')]) {
+    for (const form of [spaced, spaced.replace(/\s+/gu, '')]) {
+      if (record_parse(form)) return true
+      const plain = uncolored(form)
+      if (literal_shaped(plain) && record_parse(literal_json(plain))) return true
     }
   }
   return false
