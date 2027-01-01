@@ -139,3 +139,42 @@ test('a poll from another device does not replace words typed during a save', as
     env.restore()
   }
 })
+
+test('typed words are not lost when the field closes and the first save is refused', async () => {
+  const env = browser_install()
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const posted: string[] = []
+  let accepted = false
+  const keep = async (text: string) => {
+    posted.push(text)
+    if (posted.length === 1) return 'The setting was not kept. Check storage and retry.'
+    accepted = true
+    return null
+  }
+  try {
+    await act(async () => {
+      root.render(
+        createElement(KeptField, {
+          label: 'System prompt',
+          placeholder: 'What every agent should know',
+          length_max: 1000,
+          kept: 'old words',
+          save: keep,
+        }),
+      )
+    })
+    const field = find_node(root_container(root), 'TEXTAREA')
+    if (field === null) throw new Error('textarea not found')
+    await act(async () => {
+      react_props(field).onChange!({ target: { value: 'new words' } })
+    })
+    await act(async () => {
+      root.unmount()
+    })
+    await act(async () => {})
+    expect(accepted).toBe(true)
+    expect(posted).toEqual(['new words', 'new words'])
+  } finally {
+    env.restore()
+  }
+})

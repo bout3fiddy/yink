@@ -33,7 +33,7 @@ export class KeptWords {
         this.writing = null
       }
       if (refusal === null) this.saved = words
-      if (this.latest === words && refusal !== null) {
+      if (this.latest === words && refusal !== null && !again) {
         return show({ phase: 'refused', message: refusal })
       }
       if (!again && this.latest !== this.saved) return show({ phase: 'typed' })

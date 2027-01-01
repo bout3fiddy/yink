@@ -2057,3 +2057,29 @@ test('a late lift does not double press and a fresh lift still presses', async (
     }
   })
 })
+
+test('a click delivered while a touch is down is not recovered again', () => {
+  return with_env((env) => {
+    const advance = fake_timers(env.win)
+    const button = new MockControl(env.doc)
+    env.point_to(button)
+    const stop = touch_wake_install(env.doc as unknown as Document, 250, 500)
+    try {
+      env.pointer('pointerdown', {
+        pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0,
+        clientX: 40, clientY: 60, timeStamp: 100, target: button,
+      })
+      const click = new Event('click', { cancelable: true })
+      Object.defineProperty(click, 'target', { value: button, configurable: true })
+      Object.defineProperty(click, 'timeStamp', { value: 110, configurable: true })
+      env.doc.dispatchEvent(click)
+      env.pointer('pointerup', {
+        pointerId: 7, clientX: 40, clientY: 60, timeStamp: 130, target: button,
+      })
+      advance(300)
+      expect(button.clicks).toBe(0)
+    } finally {
+      stop()
+    }
+  })
+})

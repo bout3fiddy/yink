@@ -111,6 +111,7 @@ export function SettingsFrame({ title, back, onBack, children }: PageProps) {
 }
 
 const prompt_idle_ms = 900
+const close_save_tries_max = 3
 
 type FieldProps = {
   label: string
@@ -152,6 +153,21 @@ function use_followed_kept(
     text_set(kept)
     state_set({ phase: 'saved' })
   }, [kept, based, text, text_set, state, state_set, words, written])
+}
+
+async function close_save(
+  words: KeptWords,
+  keep: (text: string, base: string) => Promise<string | null>,
+  show: (state: Kept) => void,
+): Promise<void> {
+  for (let tries = 0; tries < close_save_tries_max; tries += 1) {
+    if (words.latest === words.saved) return
+    try {
+      await words.save(keep, show)
+    } catch {
+      return
+    }
+  }
 }
 
 function KeptLine({ state, saved }: { state: Kept; saved: boolean }) {
@@ -196,7 +212,7 @@ export function KeptField(props: FieldProps) {
   use_followed_kept(kept, based, text, text_set, state, state_set, words, written)
   useEffect(
     () => () => {
-      void words.save(keep_ref.current, state_set)
+      void close_save(words, keep_ref.current, state_set)
     },
     [words],
   )

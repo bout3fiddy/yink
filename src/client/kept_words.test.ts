@@ -41,3 +41,23 @@ test('a superseded save cannot mark the newest text saved or change a refused ba
   await words.save(async () => { throw new Error('already saved') }, show)
   expect(seen.at(-1)?.phase).toBe('saved')
 })
+
+test('a queued retry posts again when the answer is refused', async () => {
+  const words = new KeptWords('first')
+  const seen: Kept[] = []
+  const show = (state: Kept) => seen.push(state)
+  const held = Promise.withResolvers<string | null>()
+  const posted: string[] = []
+  const keep = async (text: string) => {
+    posted.push(text)
+    return posted.length === 1 ? held.promise : null
+  }
+  words.latest = 'typed'
+  const first = words.save(keep, show)
+  void words.save(keep, show)
+  held.resolve('no')
+  await first
+  expect(posted).toEqual(['typed', 'typed'])
+  expect(words.saved).toBe('typed')
+  expect(seen.at(-1)?.phase).toBe('saved')
+})

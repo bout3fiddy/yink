@@ -176,6 +176,7 @@ class ClickRecovery {
   private pending: Timed[] = []
   private suppressed: Timed[] = []
   private seen_taps: SeenTap[] = []
+  private touched: { control: HTMLElement; at_ms: number }[] = []
   private native_click: NativeClick | null = null
   private order_next = 1
   private recovering = false
@@ -211,6 +212,14 @@ class ClickRecovery {
     this.clear_suppressed()
     this.clear_native_click()
     this.seen_taps = []
+    this.touched = []
+  }
+
+  private remember_touched(control: HTMLElement, at_ms: number): void {
+    this.touched = this.touched.filter((one) => one.control.isConnected)
+    if (this.touched.length >= suppressed_max) this.touched.shift()
+    this.touched.push({ control, at_ms })
+    assert(this.touched.length <= suppressed_max, 'in-tap clicks are bounded')
   }
 
   native_ended(contact: Contact, reason: EndReason, target: unknown): void {
@@ -233,6 +242,8 @@ class ClickRecovery {
     source: TapSource = tap_source(from),
   ): void {
     const end = Math.max(at_ms, end_ms)
+    if (this.touched.some((one) => one.control === control &&
+      one.at_ms >= at_ms && one.at_ms <= end)) return
     const seen_at = this.seen_taps.findIndex(
       (one) =>
         one.control === control &&
@@ -307,6 +318,7 @@ class ClickRecovery {
 
   on_click(event: Event): void {
     if (this.recovering) return
+    const touched = target_control(event.target)
     if (
       this.native_click !== null &&
       click_matches(this.page, event, this.native_click.control)
@@ -346,6 +358,7 @@ class ClickRecovery {
       event.stopImmediatePropagation()
       return
     }
+    if (touched !== null) this.remember_touched(touched, event.timeStamp)
     if (pending_at >= 0) {
       const [hit] = this.pending.splice(pending_at, 1)
       if (hit !== undefined) window.clearTimeout(hit.timer)
