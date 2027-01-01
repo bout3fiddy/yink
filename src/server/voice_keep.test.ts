@@ -1598,3 +1598,58 @@ test('a lost day folder keeps its recording on the next day', async () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('startup tidy and board opening keep the shared blob of a lost day file', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const day = path.join(directory, telemetry_day(now))
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 4)])
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const file = `request-lost-${sha}.webm`
+  const line = JSON.stringify({
+    t: now, session: '14e353d61400000b', request_id: 'request-lost', file,
+    type: 'audio/webm', seconds: 2.5, bytes: audio.length, sha256: sha,
+  })
+  try {
+    const seed = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    expect(seed.keep(note('a'.repeat(64)))).toBe(true)
+    await seed.settled()
+    fs.mkdirSync(day, { recursive: true })
+    fs.writeFileSync(path.join(root, 'blobs', sha), audio)
+    fs.appendFileSync(path.join(day, 'notes.jsonl'), `${line}\n`)
+
+    const keeper = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    keeper.tidy()
+    await keeper.settled()
+    expect(fs.existsSync(path.join(root, 'blobs', sha))).toBe(true)
+
+    const { disk_open } = await import('./storage')
+    const disk = disk_open(root)
+    disk.board_active(true)
+    disk.board_active(false)
+    expect(fs.existsSync(path.join(root, 'blobs', sha))).toBe(true)
+
+    const read = blob_files.read_text_sync
+    const fault = spyOn(blob_files, 'read_text_sync').mockImplementation((target: string) => {
+      if (target === path.join(day, 'notes.jsonl')) {
+        throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      }
+      return read(target)
+    })
+    keeper.tidy()
+    await keeper.settled()
+    fault.mockRestore()
+    expect(fs.existsSync(path.join(root, 'blobs', sha))).toBe(true)
+
+    expect(keeper.keep(note('b'.repeat(64)))).toBe(true)
+    await keeper.settled()
+    expect(fs.existsSync(path.join(day, file))).toBe(true)
+    expect(fs.readFileSync(path.join(day, file))).toEqual(audio)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

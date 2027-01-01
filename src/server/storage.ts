@@ -1388,6 +1388,18 @@ export const blob_files = {
   rmdir_sync: (dir: string): void => fs.rmdirSync(dir),
   readdir_async: (dir: string): Promise<string[]> => fs.promises.readdir(dir),
   read_bytes_sync: (file: string): Uint8Array => new Uint8Array(fs.readFileSync(file)),
+  read_text_sync: (file: string): string => {
+    const descriptor = fs.openSync(
+      file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0),
+    )
+    try {
+      const stat = fs.fstatSync(descriptor)
+      if (!stat.isFile() || stat.nlink !== 1) throw new StorageError('Invalid file.')
+      return fs.readFileSync(descriptor, 'utf8')
+    } finally {
+      fs.closeSync(descriptor)
+    }
+  },
   read_text_async: (file: string, shown: string): Promise<string> =>
     fs.promises.readFile(Object.assign(pathToFileURL(file), { toString: () => shown }), {
       encoding: 'utf8',

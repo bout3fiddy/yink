@@ -273,6 +273,47 @@ export function blob_release(target: string): void {
   else active_blobs.set(target, holds - 1)
 }
 
+const voice_day_pattern = /^\d{4}-\d{2}-\d{2}$/
+
+function voice_named_shas(blobs_dir: string): Set<string> | null {
+  assert(path.isAbsolute(blobs_dir), 'voice notes sit beside the blobs directory')
+  const root = path.dirname(blobs_dir)
+  const named = new Set<string>()
+  for (const folder of new Set([path.join(root, 'telemetry', 'voice'), root])) {
+    let days: string[]
+    try {
+      if (blob_files.lstat_sync(folder)?.is_dir !== true) continue
+      days = blob_files.readdir_sync(folder)
+    } catch {
+      return null
+    }
+    for (const day of days) {
+      if (!voice_day_pattern.test(day)) continue
+      const notes = path.join(folder, day, 'notes.jsonl')
+      let text: string
+      try {
+        if (blob_files.lstat_sync(notes)?.is_file !== true) continue
+        text = blob_files.read_text_sync(notes)
+      } catch {
+        return null
+      }
+      for (const line of text.split('\n')) {
+        if (!line) continue
+        let entry: unknown
+        try {
+          entry = JSON.parse(line)
+        } catch {
+          continue
+        }
+        const sha = (entry as { sha256?: unknown } | null)?.sha256
+        if (typeof sha === 'string' && blob_sha_pattern.test(sha)) named.add(sha)
+      }
+    }
+  }
+  assert([...named].every((sha) => blob_sha_pattern.test(sha)), 'a named sound has its hash')
+  return named
+}
+
 export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): void {
   assert(path.isAbsolute(blobs_dir), 'blobs live in an absolute directory')
   assert(blob_sha_pattern.test(sha256), 'a swept blob is named by sha256')
@@ -284,6 +325,8 @@ export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): v
       db.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1').get(sha256)) {
     return
   }
+  const voice = voice_named_shas(blobs_dir)
+  if (voice === null || voice.has(sha256)) return
   const file = path.join(blobs_dir, sha256)
   if (active_blobs.has(file)) return
   const stat = blob_files.lstat_sync(file)
@@ -308,6 +351,8 @@ export function blob_sweep_all(
   const also_notes_q = also !== null && has_table(also, 'notes')
     ? also.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1')
     : null
+  const voice = voice_named_shas(blobs_dir)
+  if (voice === null) return
   for (const name of blob_files.readdir_sync(blobs_dir)) {
     const file = path.join(blobs_dir, name)
     if (name.startsWith(temp_prefix) || name.startsWith(blob_link_prefix)) {
@@ -316,7 +361,7 @@ export function blob_sweep_all(
     }
     if (!blob_sha_pattern.test(name)) continue
     if (media_q?.get(name) || notes_q?.get(name) ||
-        also_media_q?.get(name) || also_notes_q?.get(name)) continue
+        also_media_q?.get(name) || also_notes_q?.get(name) || voice.has(name)) continue
     if (active_blobs.has(file)) continue
     const stat = blob_files.lstat_sync(file)
     if (stat?.is_file && stat.nlink > 1) continue
