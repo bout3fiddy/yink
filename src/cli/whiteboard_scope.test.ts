@@ -525,3 +525,10 @@ test('zero padded braced hex escapes beyond six digits are refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('backslash-escaped single-quoted binding records are refused', () => {
+  const escaped = compact.replace(/"/gu, "'").replace(/'/gu, "\\'")
+  expect(credential_text(escaped)).toBe(true)
+  expect(leaked_text(`the file said ${escaped} here`)).toBe(true)
+  expect(leaked_text(String.raw`it\'s a plain note about the board`)).toBe(false)
+})

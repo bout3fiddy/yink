@@ -486,6 +486,8 @@ function credential_json(text: string): boolean {
 
 const json_escapes: Readonly<Record<string, string>> = {
   '"': '"',
+  "'": "'",
+  '`': '`',
   '\\': '\\',
   '/': '/',
   b: '\b',
@@ -500,7 +502,7 @@ function escaped_json(text: string): string {
   let form = text
   for (let round = 0; round < 4; round += 1) {
     const next = form.replace(
-      /\\(?:u([0-9a-f]{4})|(["\\/bfnrt]))/gu,
+      /\\(?:u([0-9a-f]{4})|(["\\/bfnrt'`]))/gu,
       (_, hex: string | undefined, simple: string | undefined) =>
         hex !== undefined
           ? String.fromCharCode(parseInt(hex, 16))
