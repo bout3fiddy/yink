@@ -51,6 +51,7 @@ import {
   credential_bytes,
   leaked_text,
   machine_headers,
+  private_credential_refusal,
 } from './whiteboard_scope'
 import { ack_delivery, answer_stream } from './whiteboard_stream'
 import { port_ask, port_read, port_text_valid, port_wait_s_max } from './drawer_port'
@@ -248,7 +249,7 @@ function message_filed(options: Options): Options | string {
 
   if (file === undefined) {
     return options.message !== undefined && leaked_text(options.message)
-      ? message_file_secret
+      ? private_credential_refusal
       : options
   }
 
@@ -268,7 +269,7 @@ function message_filed(options: Options): Options | string {
 
   if (read.kind !== 'read') return message_file_hint
 
-  if (credential_bytes(read.bytes)) return message_file_secret
+  if (credential_bytes(read.bytes)) return private_credential_refusal
 
   try {
     const message = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes).trim()
@@ -802,7 +803,7 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   const secret = [message, draft, heard, said]
     .filter((text): text is string => text !== undefined)
   if (secret.some(leaked_text) || leaked_text(secret.join(''))) {
-    return usage(command, message_file_secret)
+    return usage(command, private_credential_refusal)
   }
   const untellable = words_untellable(state, draft, heard, said)
 

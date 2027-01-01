@@ -177,3 +177,67 @@ test('a hex byte encoding of the machine key is refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a content credential refusal does not claim the file is named a secret', async () => {
+  const { whiteboard } = await import('./whiteboard_commands')
+  const { private_credential_refusal } = await import('./whiteboard_scope')
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-refusal-')))
+  const prior = process.env.BOARD_DATA_DIR
+  const key = '01890f3c-8b1a-7def-8000-000000000000'
+  const options = (extra: Record<string, unknown>) =>
+    ({
+      message: undefined,
+      out: null,
+      file: null,
+      session: null,
+      name: null,
+      port: null,
+      terminal: false,
+      no_open: false,
+      ...extra,
+    }) as Parameters<typeof whiteboard>[1]
+  try {
+    const data = path.join(base, 'data')
+    fs.mkdirSync(data, { mode: 0o700 })
+    process.env.BOARD_DATA_DIR = data
+    const binding = path.join(base, 'agent.binding')
+    const record = JSON.stringify({
+      session: '0123456789abcdef',
+      owner: 'agent',
+      token: 'a'.repeat(64),
+    })
+    fs.writeFileSync(binding, record, { mode: 0o600 })
+    const named = path.join(base, '.env')
+    fs.writeFileSync(named, 'PLAIN=1\n', { mode: 0o600 })
+    expect(
+      await whiteboard(
+        'whiteboard-say',
+        options({ binding, 'message-file': named, 'idempotency-key': key }),
+      ),
+    ).toMatchObject({
+      kind: 'failure',
+      code: 'usage_error',
+      message:
+        'Refused: --message-file is named as a secret ' +
+        '(.env, binding, key, pem, id_rsa, .ssh, .aws).',
+    })
+    const note = path.join(base, 'notes.md')
+    fs.writeFileSync(note, `${record}\n`, { mode: 0o600 })
+    expect(
+      await whiteboard(
+        'whiteboard-say',
+        options({ binding, 'message-file': note, 'idempotency-key': key }),
+      ),
+    ).toMatchObject({ kind: 'failure', code: 'usage_error', message: private_credential_refusal })
+    expect(
+      await whiteboard(
+        'whiteboard-say',
+        options({ binding, message: record, 'idempotency-key': key }),
+      ),
+    ).toMatchObject({ kind: 'failure', code: 'usage_error', message: private_credential_refusal })
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
