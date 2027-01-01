@@ -372,3 +372,27 @@ test('joining held sound with speech keeps it held and names no transcriber', ()
   expect(reversed.voice?.raw).toBe(true)
   expect(reversed.voice?.early).toBeUndefined()
 })
+
+test('a recording saved while sending keeps sent words out of the saved draft', async () => {
+  const { draft_load } = await import('./chat_delivery')
+  const { slot_keep, slot_set, slot_store } = await import('./composer_slots')
+  const slot = slot_get(session, undefined)
+  const request = send_prepare('hello there')
+  try {
+    slot_keep(slot, { ...draft_empty, text: 'hello there' }, {}, false)
+    slot_store(slot, { ...draft_empty, pending: request })
+    slot_set(slot, {
+      draft: { ...draft_empty, text: 'hello there', pending: request }, busy: true,
+    })
+    expect(voice_keep(session, undefined, piece([1], 1), heard)).toBe(true)
+    const saved = draft_load(session, stores)
+    expect(saved.text).toBe('')
+    expect(saved.pending?.request_id).toBe(request.request_id)
+    expect(saved.voice?.seconds).toBe(1)
+    expect(slot.view.draft.text).toBe('hello there')
+    expect(slot.view.draft.voice?.seconds).toBe(1)
+  } finally {
+    slot_set(slot, { busy: false })
+    slot_release(slot)
+  }
+})

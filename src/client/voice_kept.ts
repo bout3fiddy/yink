@@ -1,4 +1,4 @@
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import {
   voice_bits_per_second,
   voice_bytes_max,
@@ -8,7 +8,16 @@ import {
   voice_seconds_max,
   type VoiceDraft,
 } from '../shared/chat_voice'
-import { draft_voiced, slot_get, slot_keep, slot_release } from './composer_slots'
+import { draft_chat_load, draft_load } from './chat_delivery'
+import {
+  draft_voiced,
+  slot_get,
+  slot_keep,
+  slot_release,
+  slot_set,
+  slot_store,
+  stores,
+} from './composer_slots'
 import { base64_bytes, bytes_base64 } from './picture_attach'
 import { strip_level_max, type VoiceStrip } from './voice_strip'
 import type { VoiceSpent } from './voice_record'
@@ -91,8 +100,20 @@ export function voice_keep(
   const voice = prior ? voice_joined(prior, piece, levels, heard.after) : alone
 
   if (voice !== null) {
-    const next = draft_voiced(slot.view.draft, voice)
-    slot_keep(slot, { ...next, strip: { seconds: voice.seconds, levels, pauses } })
+    const strip = { seconds: voice.seconds, levels, pauses }
+    const next = { ...draft_voiced(slot.view.draft, voice), strip }
+    if (!slot.view.busy) slot_keep(slot, next)
+    else {
+      try {
+        const base =
+          chat === undefined ? draft_load(session, stores) : draft_chat_load(session, stores, chat)
+        slot_store(slot, { ...draft_voiced(base, voice), strip })
+        slot_set(slot, { draft: next, stored: true })
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+        slot_set(slot, { draft: next, stored: false })
+      }
+    }
   }
 
   slot_release(slot)
