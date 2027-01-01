@@ -237,10 +237,6 @@ export async function answer_stream(
     })
   }
 
-  const blocked = await ack_recover(tell, received, working)
-  const outcome = await answer_finish(port, route, binding, event, message, refusal)
-  if (blocked !== null && outcome.kind === 'failure' && outcome.code === 'invalid_transition') {
-    return refusal(blocked)
-  }
-  return outcome
+  await ack_recover(tell, received, working)
+  return answer_finish(port, route, binding, event, message, refusal)
 }

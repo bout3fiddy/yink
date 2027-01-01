@@ -855,3 +855,41 @@ test('a colored console logged binding record is refused', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a streamed answer returns its own refused final acknowledgement', async () => {
+  let updated = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as { state: EventState }
+      if (body.state === 'updated') {
+        updated += 1
+        return Response.json(
+          { code: 'invalid_transition', message: 'Invalid event state.' },
+          { status: 409 },
+        )
+      }
+      return Response.json({ code: 'storage_failure' }, { status: 503 })
+    },
+  })
+  try {
+    const input = (async function* () { yield 'The complete answer.' })()
+    const outcome = await answer_stream(
+      server.port!,
+      binding,
+      event,
+      (answer) => {
+        const code = answer.kind === 'answer' && typeof answer.body.code === 'string'
+          ? answer.body.code
+          : 'unreachable'
+        return failure(code, 'The acknowledgement was refused.', next)
+      },
+      input,
+    )
+    expect(updated).toBe(1)
+    expect(outcome).toMatchObject({ kind: 'failure', code: 'invalid_transition' })
+  } finally {
+    server.stop(true)
+  }
+})
