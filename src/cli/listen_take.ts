@@ -60,11 +60,17 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
   const known = voice_types.some((voice) => voice === type) && take_id_pattern.test(take)
 
   if (!reply.ok || !known || !Number.isInteger(phrase) || !Number.isInteger(pieces)) {
-    await reply.body?.cancel()
+    await reply.body?.cancel().catch(() => {})
     return reply.status === 404 ? unknown_retry_ms : retry_ms
   }
 
-  const bytes = Buffer.from(await reply.arrayBuffer())
+  let bytes: Buffer
+
+  try {
+    bytes = Buffer.from(await reply.arrayBuffer())
+  } catch {
+    return retry_ms
+  }
 
   if (bytes.length === 0 || bytes.length > phrase_bytes_max) return retry_ms
 

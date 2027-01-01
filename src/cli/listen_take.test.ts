@@ -187,3 +187,47 @@ test('a recording keeps the words it was first heard as when it is heard again',
     registry.destroy()
   }
 })
+
+test('a take response cut short keeps the take-hearing loop running', async () => {
+  const { createServer } = await import('node:net')
+  const { takes_hear } = await import('./listen_take')
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
+  const controller = new AbortController()
+  const handled = Promise.withResolvers<void>()
+  const sockets = new Set<import('node:net').Socket>()
+  const server = createServer((socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    socket.once('data', () => {
+      socket.write(
+        'HTTP/1.1 200 OK\r\n' +
+          'Content-Type: audio/webm\r\n' +
+          'X-Take: 0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55\r\n' +
+          'X-Take-Phrase: 1\r\n' +
+          'X-Take-Pieces: 1\r\n' +
+          'X-Take-Whole: 1\r\n' +
+          'Content-Length: 1000\r\n' +
+          'Connection: close\r\n\r\n',
+      )
+      socket.write(Buffer.from([1, 2, 3, 4]), () => socket.end())
+      handled.resolve()
+    })
+  })
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (address === null || typeof address === 'string') throw Error('no port')
+    const outcome = takes_hear(binding, address.port, async () => 'words', controller.signal).then(
+      () => 'resolved',
+      (error: unknown) => `rejected:${(error as Error).name}`,
+    )
+    await handled.promise
+    await Bun.sleep(100)
+    controller.abort()
+    expect(await Promise.race([outcome, Bun.sleep(2_000).then(() => 'timeout')])).toBe('resolved')
+  } finally {
+    controller.abort()
+    for (const socket of sockets) socket.destroy()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+}, 10_000)

@@ -349,3 +349,93 @@ test('SIGTERM ends a listener whose downstream output is stalled', async () => {
   ])
   expect(outcome).toBe('settled:stopped')
 })
+
+function streaming_voice_board(
+  early_hit: { promise: Promise<void>; resolve: () => void },
+  routes: { whiteboard: string; stream: string; protocol: number },
+) {
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request, srv) {
+      const url = new URL(request.url)
+      if (url.pathname === '/api/status') {
+        return Response.json({
+          app: 'tldraw-sync',
+          port: srv.port,
+          pid: process.pid,
+          protocol: routes.protocol,
+          session: null,
+        })
+      }
+      if (url.pathname === `${routes.whiteboard}binding`) {
+        return Response.json({ session: binding.session, owner: binding.owner, sleep: false })
+      }
+      if (url.pathname === `${routes.whiteboard}voice/hear`) {
+        early_hit.resolve()
+        const body = new ReadableStream<Uint8Array>({
+          start(stream) {
+            stream.enqueue(new Uint8Array([1, 2, 3]))
+          },
+        })
+        return new Response(body, {
+          headers: {
+            'content-type': 'audio/webm',
+            'x-voice-draft': '00000000-0000-4000-8000-000000000001',
+            'x-voice-pieces': '1',
+          },
+        })
+      }
+      if (url.pathname === `${routes.whiteboard}take/hear`) {
+        return new Response(null, { status: 404 })
+      }
+      if (url.pathname === routes.stream && srv.upgrade(request)) return
+      return new Response(null, { status: 404 })
+    },
+    websocket: {
+      open() {},
+      message() {},
+    },
+  })
+  return { server, binding }
+}
+
+test('stopping a hosted listener during a streaming voice body ends cleanly', async () => {
+  const { stream_path } = await import('../shared/request_stream')
+  const { whiteboard_path, whiteboard_protocol } = await import('../shared/whiteboard')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'listener-hear-abort-')))
+  const saved = process.env.BOARD_DATA_DIR
+  process.env.BOARD_DATA_DIR = dir
+  const early_hit = Promise.withResolvers<void>()
+  const { server, binding } = streaming_voice_board(early_hit, {
+    whiteboard: whiteboard_path,
+    stream: stream_path,
+    protocol: whiteboard_protocol,
+  })
+  const binding_file = path.join(dir, 'agent.binding')
+  try {
+    fs.writeFileSync(binding_file, JSON.stringify(binding), { mode: 0o600 })
+    fs.writeFileSync(
+      path.join(dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: server.port }),
+      { mode: 0o600 },
+    )
+    const listener = listen_hosted(binding_file, '/nonexistent/hear-program', false, () => {})
+    await early_hit.promise
+    await Bun.sleep(100)
+    listener.stop()
+    let outcome = ''
+    try {
+      outcome = await listener.ended
+    } catch (error) {
+      outcome = error instanceof Error ? error.name : String(error)
+    }
+    expect(outcome).toBe('')
+  } finally {
+    if (saved === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = saved
+    await server.stop(true)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}, 10_000)

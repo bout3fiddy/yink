@@ -401,12 +401,15 @@ export async function take_bundle_fetch(
   if (ids.length === 0) return null
 
   try {
-    const [fetched_takes, scene] = await Promise.all([
-      Promise.all(ids.map((id) => fetch_take_heard(port, binding, id))),
-      fetch_scene(port, binding),
-    ])
-    const takes = fetched_takes.filter((take): take is BundleTake => take !== null)
-    const usable = takes.length > 0 ? takes : inline_takes(request)
+    const fetched_takes = await Promise.all(ids.map((id) => fetch_take_heard(port, binding, id)))
+    const scene = await fetch_scene(port, binding)
+    const inline = inline_takes(request)
+    const usable = ids.flatMap((id, place): BundleTake[] => {
+      const fetched = fetched_takes[place]
+      if (fetched != null) return [fetched]
+      const carried = inline.find((take) => take.id === id)
+      return carried === undefined ? [] : [carried]
+    })
     if (usable.length === 0) return null
 
     const known = new Set((scene?.records ?? []).filter(is_shape).map((record) => record.id))

@@ -471,11 +471,18 @@ async function early_ask(url: string, binding: Binding, signal: AbortSignal) {
   const type = reply.headers.get('content-type') ?? ''
 
   if (!reply.ok || !voice_early_pattern.test(draft) || !Number.isSafeInteger(pieces)) {
-    await reply.body?.cancel()
+    await reply.body?.cancel().catch(() => {})
     return reply.status === 404 ? early_unknown_ms : early_retry_ms
   }
 
-  const bytes = Buffer.from(await reply.arrayBuffer())
+  let bytes: Buffer
+
+  try {
+    bytes = Buffer.from(await reply.arrayBuffer())
+  } catch {
+    return signal.aborted ? null : early_retry_ms
+  }
+
   assert(bytes.length > 0, 'the board sends sound or no content')
   return { draft, pieces, type, bytes }
 }

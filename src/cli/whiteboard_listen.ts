@@ -441,7 +441,7 @@ async function attempt_stream(
     sleep?.connect(null)
     stop()
     signal.removeEventListener('abort', stop)
-    await Promise.all([takes, early])
+    await Promise.all([takes, early].map((task) => task?.catch(() => {})))
   }
 }
 

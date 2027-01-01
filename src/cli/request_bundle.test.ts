@@ -538,3 +538,71 @@ test('a selected child of a rotated group reports a turned page box', () => {
   expect(line).toContain('box=90,50 10x20 c=95,60')
   expect(line).toContain('rectangle green "Inside"')
 })
+
+test('a gone take keeps the inline copy of the other named takes in the bundle', async () => {
+  const take_a = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const take_b = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e66'
+  const bird = draw_stroke('shape:bird', 300, 400, false)
+  const box = draw_stroke('shape:box', 600, 700, false)
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === `${whiteboard_path}take/read`) {
+      if (url.searchParams.get('take') === take_b) {
+        res.statusCode = 404
+        res.end(JSON.stringify({ code: 'gone' }))
+        return
+      }
+      res.end(
+        JSON.stringify({
+          id: take_a,
+          page: 'page:a',
+          seconds: 1,
+          phrases: [{ n: 1, start_ms: 0, end_ms: 1000, text: 'A words', ids: ['shape:bird'] }],
+          shapes: [bird],
+        }),
+      )
+      return
+    }
+    if (url.pathname === `${whiteboard_path}native/scene`) {
+      res.end(
+        JSON.stringify({
+          base_sequence: 19,
+          records: [bird, box],
+          hashes: { 'shape:bird': 'h1', 'shape:box': 'h2' },
+        }),
+      )
+      return
+    }
+    res.statusCode = 503
+    res.end(JSON.stringify({ code: 'stage_closed' }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const binding: Binding = { session: '0123456789abcdef', owner: 'm-1', token: 'tok-1' }
+  const phrase = (text: string, id: string) => ({
+    n: 1,
+    start_ms: 0,
+    end_ms: 1000,
+    text,
+    ids: [id],
+    state: 'heard',
+  })
+  const request = {
+    id: 'ev-1',
+    state: 'received',
+    text: `@Fern Talked while sketching: take ${take_a}\nTalked while sketching: take ${take_b}`,
+    takes: [
+      { id: take_a, page: 'page:a', phrases: [phrase('A words', 'shape:bird')] },
+      { id: take_b, page: 'page:a', phrases: [phrase('B words', 'shape:box')] },
+    ],
+  }
+  try {
+    const bundle = await take_bundle_fetch(request, port, binding)
+    expect(bundle).toContain(`Take ${take_a}`)
+    expect(bundle).toContain(`Take ${take_b}`)
+    expect(bundle).toContain('B words')
+  } finally {
+    server.close()
+  }
+})
