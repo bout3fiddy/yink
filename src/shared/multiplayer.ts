@@ -39,8 +39,12 @@ const reserved_names = new Set([
 const invisible_name_key_pattern =
   /[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\u303f\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 
+const separating_name_key_pattern =
+  /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800\u303f\ufffc\u{13441}\u{13442}\u{1d159}]/gu
+
 export const folded_name_key = (value: string): string =>
-  value.normalize('NFC').toLowerCase().replace(invisible_name_key_pattern, '')
+  value.replace(separating_name_key_pattern, '').normalize('NFC').toLowerCase()
+    .replace(invisible_name_key_pattern, '')
 
 export const unplain_pattern =
   /[\0-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u

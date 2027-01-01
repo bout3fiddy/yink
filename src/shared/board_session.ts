@@ -29,14 +29,18 @@ const unplain_name_strip = new RegExp(refused_name_pattern.source, 'gu')
 export const text_shows_words = (text: string): boolean =>
   text.replace(invisible_name_pattern, '').length > 0
 
+const separating_name_pattern =
+  /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800\u303f\ufffc\u{13441}\u{13442}\u{1d159}]/gu
+
 export function board_label_key(value: string): string {
   assert(typeof value === 'string', 'a label key reads a name')
-  return value.replace(invisible_name_pattern, '')
+  return value.replace(separating_name_pattern, '').normalize('NFC')
+    .replace(invisible_name_pattern, '')
 }
 
 export function board_name_key(value: string): string {
   assert(typeof value === 'string', 'a name key reads a name')
-  return board_label_key(value).toLowerCase()
+  return board_label_key(value).toLowerCase().replace(invisible_name_pattern, '')
 }
 
 function name_plain(value: unknown, length_max: number): string | null {

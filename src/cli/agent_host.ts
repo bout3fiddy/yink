@@ -19,7 +19,7 @@ import { time_real } from '../shared/time'
 import { grant_open, grant_timer, type Grant } from '../server/grant'
 import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
 import type { ChatResponse } from '../shared/board_chat'
-import { board_query } from '../shared/board_session'
+import { board_name_key, board_query } from '../shared/board_session'
 import { poll_interval_ms, start_wait_ms_max } from '../shared/constants'
 import { generation_headers } from '../shared/generation'
 import {
@@ -1049,7 +1049,7 @@ class AgentHost {
     this.core.naming_done()
     this.thinker_pace()
     const usable = chosen !== '' &&
-      !taken.some((label) => label.toLowerCase() === chosen.toLowerCase())
+      !taken.some((label) => board_name_key(label) === board_name_key(chosen))
     return usable ? chosen : HostCore.name_fallback(taken)
   }
 

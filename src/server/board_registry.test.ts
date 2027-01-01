@@ -1276,3 +1276,18 @@ test('a forward wall-clock step does not close an idle board', async () => {
     Date.now = date_now
   }
 })
+
+test('an agent label that renders alike through Unicode forms cannot join the board', () => {
+  const { registry } = fixture()
+  const id = create(registry)
+  const key = 'a'.repeat(64)
+  const join = (label: string) =>
+    registry.change_members(key, id, label, undefined, registry.membership_revision(key, id))
+
+  expect(join('Caf\u00e9')).toMatchObject({ member: { label: 'Caf\u00e9' } })
+  expect(join('Cafe\u0301')).toBe('invalid_label')
+  expect(join('Cafe\u200b\u0301')).toBe('invalid_label')
+  expect(join('Cafe \u0301')).toMatchObject({ member: { label: 'Cafe \u0301' } })
+  expect(registry.members(id).map((member) => member.label)).toEqual(['Caf\u00e9', 'Cafe \u0301'])
+  registry.close()
+})
