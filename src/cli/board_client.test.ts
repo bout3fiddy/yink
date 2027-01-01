@@ -29,3 +29,40 @@ test('the simulation looks for the crash startup refusal again', async () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('an interrupted drawing response is unreachable instead of throwing', async () => {
+  const { createServer } = await import('node:net')
+  const { header_document_hash } = await import('../shared/constants')
+  const { image_fetch } = await import('./board_client')
+  const handled = Promise.withResolvers<void>()
+  const sockets = new Set<import('node:net').Socket>()
+  const server = createServer((socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    socket.once('data', () => {
+      socket.write(
+        'HTTP/1.1 200 OK\r\n' +
+          'Content-Type: image/png\r\n' +
+          'Content-Length: 1000\r\n' +
+          `${header_document_hash}: ${'a'.repeat(64)}\r\n` +
+          'Connection: close\r\n\r\n',
+      )
+      socket.write(Buffer.from([137, 80, 78, 71]), () => socket.end())
+      handled.resolve()
+    })
+  })
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (address === null || typeof address === 'string') throw Error('no port')
+    const outcome = image_fetch(address.port, '0123456789abcdef').then(
+      (found) => found.kind,
+      (error: unknown) => `rejected:${(error as Error).name}`,
+    )
+    await handled.promise
+    expect(await outcome).toBe('unreachable')
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

@@ -144,7 +144,13 @@ export async function image_fetch(port: number, session: string): Promise<ImageF
   if (response.status !== 200) return { kind: 'stale' }
 
   const document_hash = response.headers.get(header_document_hash) ?? ''
-  const bytes = new Uint8Array(await response.arrayBuffer())
+  let body: ArrayBuffer
+  try {
+    body = await response.arrayBuffer()
+  } catch {
+    return { kind: 'unreachable' }
+  }
+  const bytes = new Uint8Array(body)
   assert(document_hash_pattern.test(document_hash), 'an image names its document')
   assert(bytes.byteLength > 0, 'an image is never empty')
   return { kind: 'image', bytes, document_hash }
