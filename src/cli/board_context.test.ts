@@ -844,3 +844,46 @@ test('a code link target with concealed characters is kept out of folders.txt', 
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a code link unread while the folder opens still becomes its hint on a later open', () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const { folder } = folder_ensure(home, id, 'Mechanics')
+    const file = path.join(folder, 'folders.txt')
+    const code = path.join(folder, 'code')
+    fs.rmSync(file, { force: true })
+    fs.symlinkSync(outside, code)
+    const real = fs.lstatSync
+    let swapped = false
+    const spy = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      const seen = (real as (...a: unknown[]) => fs.Stats)(...args)
+      if (
+        !swapped &&
+        typeof args[0] === 'string' &&
+        args[0].endsWith(`${path.sep}code`) &&
+        !args[0].startsWith(folder)
+      ) {
+        swapped = true
+        fs.unlinkSync(args[0])
+        fs.mkdirSync(args[0])
+      }
+      return seen
+    }) as typeof fs.lstatSync)
+    try {
+      expect(() => folder_ensure(home, id, 'Mechanics')).not.toThrow()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(swapped).toBe(true)
+    expect(fs.existsSync(file)).toBe(false)
+    fs.rmSync(code, { recursive: true, force: true })
+    fs.symlinkSync(outside, code)
+    folder_ensure(home, id, 'Mechanics')
+    expect(fs.readFileSync(file, 'utf8')).toBe(`? ${outside}\n`)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})

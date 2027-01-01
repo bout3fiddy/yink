@@ -419,6 +419,7 @@ export function folders_ensure(folder: string, held = folder): void {
 
   const link = path.join(held, 'code')
   let hint = ''
+  let unread = false
   if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) {
     try {
       const target = path.resolve(folder, fs.readlinkSync(link))
@@ -427,8 +428,11 @@ export function folders_ensure(folder: string, held = folder): void {
         !unplain_pattern.test(target) &&
         !target.includes('\ufffd')
       ) hint = `? ${target}\n`
-    } catch {}
+    } catch {
+      unread = true
+    }
   }
+  if (unread) return
 
   try {
     fs.writeFileSync(file, hint, { mode: 0o600, flag: 'wx' })
