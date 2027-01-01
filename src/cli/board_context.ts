@@ -19,6 +19,7 @@ import {
   folder_forced,
   file_forced,
   file_text_read,
+  folder_make,
   folder_use,
   folder_use_outer,
   temps_swept,
@@ -227,7 +228,7 @@ export function folder_ensure(
   const folder = path.join(boards, chosen)
 
   const pages = path.join(folder, 'pages')
-  folder_use_outer([boards, chosen], (held) => {
+  const prepare = () => folder_use_outer([boards, chosen], (held) => {
     const made = path.join(held, 'pages')
     const named = entry_at(pages)
     const seen = entry_at(made)
@@ -243,6 +244,11 @@ export function folder_ensure(
     style_cleared(held)
     folders_ensure(folder, held)
   })
+  try {
+    prepare()
+  } catch {
+    if (entry_at(folder)?.isDirectory() === true) prepare()
+  }
   parts_ensure(home)
   readme_ensure(home)
   return { folder, created }
@@ -429,13 +435,14 @@ export function folders_ensure(folder: string, held = folder): void {
 
 export function parts_ensure(home: string): string {
   const parts = path.join(home, 'parts')
-  fs.mkdirSync(parts, { recursive: true, mode: 0o700 })
-  file_ensure_own(path.join(parts, 'README.md'), parts_readme)
-  return parts
+  return folder_make([home, 'parts'], (held) => {
+    file_ensure_own(path.join(held, 'README.md'), parts_readme)
+    return parts
+  })
 }
 
 function readme_ensure(home: string): void {
-  file_ensure_own(path.join(home, 'README.md'), home_readme)
+  folder_use([home], (held) => file_ensure_own(path.join(held, 'README.md'), home_readme))
 }
 
 function file_ensure_own(file: string, text: string): void {

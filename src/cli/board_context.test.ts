@@ -769,3 +769,57 @@ test('a style link swapped while the board folder opens does not stop it', () =>
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a pages folder replaced by a link during opening does not stop the board', () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const { folder } = folder_ensure(home, id, 'Mechanics')
+    const pages = path.join(folder, 'pages')
+    fs.mkdirSync(path.join(outside, 'target'))
+    const real = fs.lstatSync
+    let swapped = false
+    const spy = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+      const seen = (real as (...a: unknown[]) => fs.Stats)(...args)
+      if (
+        !swapped &&
+        typeof args[0] === 'string' &&
+        args[0].endsWith(`${path.sep}pages`) &&
+        !args[0].startsWith(folder)
+      ) {
+        swapped = true
+        fs.renameSync(pages, `${pages} away`)
+        fs.symlinkSync(path.join(outside, 'target'), pages)
+      }
+      return seen
+    }) as typeof fs.lstatSync)
+    try {
+      expect(() => folder_ensure(home, id, 'Mechanics')).not.toThrow()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(swapped).toBe(true)
+    expect(fs.readdirSync(path.join(outside, 'target'))).toEqual([])
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('the shared parts readme is never written through a folder link', () => {
+  const home = temporary()
+  const outside = temporary()
+  try {
+    fs.symlinkSync(outside, path.join(home, 'parts'))
+    expect(() => folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')).toThrow()
+    expect(fs.readdirSync(outside)).toEqual([])
+    fs.unlinkSync(path.join(home, 'parts'))
+    folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    expect(fs.readFileSync(path.join(home, 'parts', 'README.md'), 'utf8')).toContain('# Parts')
+    expect(fs.readdirSync(outside)).toEqual([])
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
