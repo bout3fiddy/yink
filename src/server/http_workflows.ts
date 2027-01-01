@@ -386,6 +386,23 @@ function post_done(
   return change_response(change, board)
 }
 
+function change_version_refused(value: unknown, current: number): Response | null {
+  assert(
+    Number.isSafeInteger(current) && current >= 0,
+    'a workflow state has a version',
+  )
+  if (value === undefined) return null
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    return json_error(400, 'invalid_version', 'Name the workflow version as a whole number.')
+  }
+  if (value === current) return null
+  return json_error(
+    409,
+    'conflict',
+    'The workflow changed since it was read. Read it and try again.',
+  )
+}
+
 function post_named(
   input: Record<string, unknown>,
   asker: Asker,
@@ -415,6 +432,8 @@ function post_named(
   if (input.action === 'chat') return post_chat(workflow, input.chat, registry, asker.board)
 
   if (input.action === 'change') {
+    const stale = change_version_refused(input.version, workflows.read().version)
+    if (stale !== null) return stale
     const fields = fields_read(input, false)
     if (fields instanceof Response) return fields
     return change_response(workflows.change(id, { ...fields, thinking, fallback }), asker.board)

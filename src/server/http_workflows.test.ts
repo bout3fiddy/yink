@@ -450,3 +450,22 @@ test('a schedule whose days are not numbers is refused as invalid schedule', asy
   expect(change.status).toBe(400)
   expect(await change.json()).toMatchObject({ code: 'invalid_schedule' })
 })
+
+test('a stale version change is refused and the workflow is left alone', async () => {
+  const { origin } = await setup(true)
+  agents_none()
+  const added = await (await post(origin, {
+    action: 'add', name: 'Tidy', board: 'default', recipe: 'Do it.',
+  })).json()
+  const id = added.workflow.id
+  const version = added.state.version
+  const refused = await post(origin, { action: 'change', id, version: 0, name: 'Old' })
+  expect(refused.status).toBe(409)
+  const good = await post(origin, { action: 'change', id, version, name: 'Renamed' })
+  expect(good.status).toBe(200)
+  const stale = await post(origin, { action: 'change', id, version, name: 'Stale' })
+  expect(stale.status).toBe(409)
+  const state = await (await fetch(`${origin}${path_workflows}`)).json()
+  const found = state.workflows.find((w: { id: string }) => w.id === id)
+  expect(found.name).toBe('Renamed')
+})

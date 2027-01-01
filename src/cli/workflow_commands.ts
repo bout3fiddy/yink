@@ -402,11 +402,11 @@ export async function workflow_change(options: Options): Promise<Outcome> {
 
   if (typeof id !== 'string') return id
 
-  const prior = await workflow_kept(options, command, id)
+  const kept = await workflow_kept(options, command, id)
 
-  if ('kind' in prior) return prior
+  if ('kind' in kept) return kept
 
-  const fields = fields_of(options, command, prior)
+  const fields = fields_of(options, command, kept.workflow)
 
   if ('kind' in fields) return fields as Outcome
 
@@ -417,7 +417,12 @@ export async function workflow_change(options: Options): Promise<Outcome> {
     )
   }
 
-  const answer = await post(options, command, { action: 'change', id, ...fields })
+  const answer = await post(options, command, {
+    action: 'change',
+    id,
+    version: kept.version,
+    ...fields,
+  })
 
   if ('kind' in answer) return answer as Outcome
 
@@ -450,7 +455,7 @@ async function workflow_kept(options: Options, command: string, id: string) {
   }
 
   assert(workflow.id === id, 'the workflow found is the one named')
-  return workflow
+  return { workflow, version: state.version }
 }
 
 export async function workflow_play(options: Options): Promise<Outcome> {

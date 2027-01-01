@@ -129,13 +129,10 @@ function groups_of(items: readonly MapItem[], gap: number): MapItem[][] {
 
     return at
   }
-  const paired = sorted.length <= map_items_max
-
   for (let i = 0; i < sorted.length; i++) {
     const a = sorted[i]!.box
-    const last = paired ? sorted.length : Math.min(sorted.length, i + 2)
 
-    for (let j = i + 1; j < last; j++) {
+    for (let j = i + 1; j < sorted.length; j++) {
       const b = sorted[j]!.box
 
       if (b.x > a.x + a.w + gap) break

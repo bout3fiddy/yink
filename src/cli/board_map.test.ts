@@ -226,3 +226,12 @@ test('a page of far-apart shapes is grouped into at most twelve regions', () => 
     items.map(({ id }) => id).sort(),
   )
 })
+
+test('more than four thousand touching shapes still form one region', () => {
+  const grid = Array.from({ length: 4032 }, (_, index) =>
+    item(`s${index}`, Math.floor(index / 64) * 120, (index % 64) * 120),
+  )
+  const regions = regions_of(grid)
+  expect(regions.length).toBe(1)
+  expect(regions[0]!.ids.length).toBe(4032)
+})

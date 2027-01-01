@@ -252,17 +252,23 @@ export const workflow_stop = async (run: string) => {
   return stopped
 }
 
+const version_sent = () =>
+  feed.phase === 'current' && feed.state !== null ? feed.state.version : undefined
+
+const workflow_change_post = (payload: Record<string, unknown>) =>
+  workflow_post({ ...payload, action: 'change', version: version_sent() })
+
 export const workflow_schedule = (id: string, schedule: ScheduleAsked) =>
-  workflow_post({ action: 'change', id, schedule })
+  workflow_change_post({ id, schedule })
 
 export const workflow_scheduled = (id: string, on: boolean) =>
-  workflow_post({ action: 'change', id, scheduled: on })
+  workflow_change_post({ id, scheduled: on })
 
 export const workflow_thinking = (id: string, thinking: WorkflowThinking | null) =>
-  workflow_post({ action: 'change', id, thinking })
+  workflow_change_post({ id, thinking })
 
 export const workflow_fallback = (id: string, fallback: WorkflowThinking | null) =>
-  workflow_post({ action: 'change', id, fallback })
+  workflow_change_post({ id, fallback })
 
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 
