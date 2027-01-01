@@ -669,8 +669,12 @@ function voice_addition_fit(
 ): VoiceAdditionFit {
   if (!verified) {
     const stat = blob_files.lstat_sync(shown)
-    if (!stat?.is_file || stat.size !== bytes) return 'skip'
     const existing = blob_files.lstat_sync(target)
+    if (!stat?.is_file || stat.size !== bytes) {
+      if (stat?.is_dir === true) return 'skip'
+      return existing?.is_file === true && voice_file_usable(target, sha256, bytes)
+        ? 'keep' : 'skip'
+    }
     const linked = existing?.is_file === true &&
       existing.dev === stat.dev && existing.ino === stat.ino
     if (existing === null || linked) return 'keep'

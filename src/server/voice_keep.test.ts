@@ -1653,3 +1653,32 @@ test('startup tidy and board opening keep the shared blob of a lost day file', a
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a standalone day missing its day file restores its line and blob', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(60, 5)])
+  const sha = createHash('sha256').update(audio).digest('hex')
+  const file = `request-1-${sha}.webm`
+  const line = JSON.stringify({
+    t: now, session: '14e353d61400000b', request_id: 'request-1', file,
+    type: 'audio/webm', seconds: 2.5, bytes: audio.length, sha256: sha,
+  })
+  try {
+    fs.mkdirSync(path.join(directory, 'blobs'), { recursive: true })
+    fs.writeFileSync(path.join(directory, 'blobs', sha), audio)
+    fs.mkdirSync(day, { recursive: true })
+    fs.writeFileSync(path.join(day, 'notes.jsonl'), `${line}\n`)
+
+    const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(keep.keep(note('b'.repeat(64), 16))).toBe(true)
+    await keep.settled()
+
+    const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+    expect(lines.map((text) => JSON.parse(text).sha256)).toEqual([sha, 'b'.repeat(64)])
+    expect(fs.readFileSync(path.join(day, file))).toEqual(audio)
+    expect(fs.readFileSync(path.join(directory, 'blobs', sha))).toEqual(audio)
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
