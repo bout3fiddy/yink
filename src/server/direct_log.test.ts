@@ -224,3 +224,31 @@ test('opening the log sweeps a dead writer working copy', () => {
   expect(fs.existsSync(other)).toBe(true)
   expect(fs.existsSync(orphan)).toBe(false)
 })
+
+test('a short write keeps the whole record in the log', () => {
+  const at = directory()
+  const real = fs as unknown as Record<string, unknown>
+  const raw = fs.writeSync.bind(fs) as (...args: unknown[]) => number
+  let cut = true
+  real.writeSync = ((...args: unknown[]) => {
+    const [fd, data, ...rest] = args
+    if (cut && typeof data === 'string' && rest.length === 0) {
+      cut = false
+      return raw(fd, data.slice(0, 2))
+    }
+    return raw(fd, data, ...rest)
+  }) as typeof fs.writeSync
+  try {
+    direct_log_keep(at, () => 0, () => undefined)
+  } finally {
+    real.writeSync = raw
+  }
+  const text = fs.readFileSync(path.join(at, direct_log_name), 'utf8')
+  let parsed: { what?: string } | null = null
+  try {
+    parsed = JSON.parse(text) as { what?: string }
+  } catch {
+    parsed = null
+  }
+  expect(parsed?.what).toBe('started')
+})

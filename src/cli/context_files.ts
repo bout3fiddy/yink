@@ -15,6 +15,15 @@ export function descriptor_forced(descriptor: number): void {
   fs.fsyncSync(descriptor)
 }
 
+export function descriptor_write_all(descriptor: number, bytes: Uint8Array): void {
+  let written = 0
+  while (written < bytes.byteLength) {
+    const count = fs.writeSync(descriptor, bytes, written, bytes.byteLength - written)
+    assert(count > 0, 'a write makes progress')
+    written += count
+  }
+}
+
 export function file_forced(file: string): void {
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
   try {

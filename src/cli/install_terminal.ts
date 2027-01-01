@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import { descriptor_write_all } from './context_files'
 
 export const answer_bytes_max = 1024
 
@@ -19,7 +20,7 @@ export function terminal_open(): (Terminal & { close(): void }) | null {
   }
 
   return {
-    write: (text) => void fs.writeSync(fd, text),
+    write: (text) => descriptor_write_all(fd, Buffer.from(text)),
     line: () => {
       const bytes = Buffer.alloc(answer_bytes_max)
       let filled = 0

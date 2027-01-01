@@ -77,7 +77,7 @@ import {
   type PageSeen,
   type SceneRecord,
 } from './board_context'
-import { folder_check } from './context_files'
+import { descriptor_write_all, folder_check } from './context_files'
 import {
   note_run,
   notes_per_hour_max,
@@ -699,7 +699,7 @@ class AgentHost {
   }
 
   private log(line: string) {
-    fs.writeSync(this.log_fd, `${new Date().toISOString()} ${line}\n`)
+    descriptor_write_all(this.log_fd, Buffer.from(`${new Date().toISOString()} ${line}\n`))
   }
 
   async run(): Promise<number> {

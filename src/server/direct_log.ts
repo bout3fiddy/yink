@@ -126,7 +126,13 @@ function log_append(file: string, line: string): void {
       throw new Error('the log is not a private file')
     }
     assert(Buffer.byteLength(line) <= record_chars_max * 4, 'a record stays short')
-    fs.writeSync(descriptor, line)
+    const bytes = Buffer.from(line)
+    let written = 0
+    while (written < bytes.byteLength) {
+      const count = fs.writeSync(descriptor, bytes, written, bytes.byteLength - written)
+      assert(count > 0, 'a write makes progress')
+      written += count
+    }
     descriptor_forced(descriptor)
   } finally {
     fs.closeSync(descriptor)
