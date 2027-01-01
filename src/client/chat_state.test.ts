@@ -1001,3 +1001,74 @@ test('a departed chat still names the agents that are here', async () => {
     }
   }
 })
+
+test('a confirmed request does not return after the chat journal evicts it', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { thread_entries } = await import('./chat_thread')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'abcdabcdabcdabcd', event_id = '11111111-1111-4111-8111-111111111111'
+  const env = draft_browser_install()
+  const state = {
+    request_id: '', changes_count: 1,
+    items: [] as import('../shared/board_chat').ChatItem[],
+  }
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/status')) {
+      return Response.json({ protocol: whiteboard_protocol, session, pages: true })
+    }
+    if (url.includes('/api/whiteboard/chat')) return Response.json({
+      protocol: whiteboard_protocol, session, changes_count: state.changes_count,
+      answers_count: 0, items: state.items, messages: [], asked: [],
+      listening: [], crew: ['Agent'], members: [initial_member] })
+    if (url.includes('/api/whiteboard/event/v2')) {
+      const sent = JSON.parse(String(init?.body))
+      state.request_id = sent.request_id
+      return Response.json({ id: event_id, kind: sent.kind, request_id: state.request_id,
+        text: sent.text, include_sketch: false, sketch_hash: '0123456789abcdef',
+        created_at_ms: 1, state: 'queued' })
+    }
+    return Response.json({})
+  }) as typeof fetch
+  let board: ReturnType<typeof use_board_chat> | null = null
+  function Page() {
+    board = use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true }, 'board')
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  const settle = () => act(async () => Bun.sleep(10))
+  const locals = () => thread_entries(state.items, board!.composer.locals, null).length
+  try {
+    await act(async () => root.render(createElement(Page)))
+    await settle()
+    await act(async () => {
+      expect((await board!.composer.aside('once', undefined, () => {})).kind).toBe('sent')
+    })
+    expect(locals()).toBe(1)
+    state.changes_count += 1
+    state.items = [{
+      id: event_id, request_id: state.request_id, kind: 'sketch_notify',
+      include_sketch: false, text: 'once', sketch_hash: null, shapes_count: null,
+      created_at_ms: 1, state: 'queued', status: null, reply: null, answer_seq: null,
+      answered_at_ms: null, canvas_revision: null,
+    }]
+    await act(async () => board!.chat.refresh())
+    await settle()
+    expect(locals()).toBe(1)
+    state.changes_count += 1
+    state.items = []
+    await act(async () => board!.chat.refresh())
+    await settle()
+    expect(locals()).toBe(0)
+  } finally {
+    await act(async () => root.unmount())
+    slot_release(slot_get(session, undefined))
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})

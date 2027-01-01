@@ -989,15 +989,29 @@ assert(draft_typing_length_max + 2 + 8000 <= draft_length_max, 'handed-back word
 function use_pending_settled(items: readonly ChatItem[] | null, slot: Slot) {
   const { busy } = slot.view
   const pending = slot.view.draft.pending?.request_id ?? null
+  const sent = slot.view.sent?.send.request_id ?? null
+  const seen = useRef<string | null>(null)
   useEffect(() => {
-    if (slot.view.busy || items === null || slot.view.draft.pending?.request_id !== pending) return
+    if (items === null) {
+      if (sent !== null) slot_set(slot, { sent: null })
+      return
+    }
 
-    if (pending !== null && items.some((item) => item.request_id === pending)) {
+    const shown = (request_id: string) =>
+      items.some((item) => item.request_id === request_id)
+    if (pending !== null && shown(pending)) seen.current = pending
+
+    if (sent !== null && (sent === seen.current || shown(sent))) {
+      slot_set(slot, { sent: null })
+    }
+    if (busy || slot.view.draft.pending?.request_id !== pending) return
+
+    if (pending !== null && shown(pending)) {
       const request = slot.view.draft.pending!
       const cleared = { ...slot.view.draft, pending: null, aside: undefined }
       slot_keep_synced(slot, yes_settled_draft(cleared, request), { doubt: '' })
     }
-  }, [items, busy, pending, slot])
+  }, [items, busy, pending, sent, slot])
 }
 
 type Flight = {
