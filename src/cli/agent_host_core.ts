@@ -246,6 +246,8 @@ export class HostCore {
   private readonly after_stop = new Map<string, ReadonlySet<string>>()
 
   private readonly asking = new Map<string, 'late' | 'stopped'>()
+
+  private readonly cut_with_stopped = new Set<string>()
   private readonly worded = new Set<string>()
   private readonly waited = new Map<string, number>()
   private readonly agent_waits = new Map<string, number>()
@@ -307,6 +309,7 @@ export class HostCore {
     this.rebounds.delete(id)
     this.last_turn.delete(id)
     this.after_stop.delete(id)
+    this.cut_with_stopped.delete(id)
     this.finished.delete(id)
     this.finished.add(id)
     if (this.finished.size > work_kept_max) {
@@ -572,6 +575,7 @@ export class HostCore {
       }
     }
     const steers = this.sender === 'person'
+    const after_stop = this.cut_with_stopped.delete(request.id)
     const uuid = this.uuid()
     this.sent.set(uuid, request)
     this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
@@ -588,6 +592,7 @@ export class HostCore {
     const note = why !== undefined ? asking_notes[why]
       : cut !== undefined ? (paused ? paused_note : cut_note)
       : this.let_in.has(request.id) ? let_in_note
+      : after_stop ? after_stop_note
       : steers ? steer_note : null
     const parts = [words, note, told]
     const text = parts.filter((part) => part !== null).join('\n\n')
@@ -792,6 +797,7 @@ export class HostCore {
     this.said.clear()
     this.spoken.clear()
     this.asking.clear()
+    this.cut_with_stopped.clear()
     this.worded.clear()
     this.waited.clear()
     this.let_in.clear()
@@ -1076,14 +1082,20 @@ export class HostCore {
       ...saved.filter((id) => !this.owned.has(id))
         .map((id) => this.paused_kept(id)),
     ])
-    this.held.unshift(...after)
     if (after.length > 0) {
-      const handed = this.released()
+      const handed = this.handed_anew(after)
       this.held.unshift(...saved_requests)
       return [...answered, ...handed]
     }
     this.held.unshift(...saved_requests)
     return [...answered, ...this.released()]
+  }
+
+  private handed_anew(cut: readonly HostRequest[]): HostAction[] {
+    assert(this.turn.phase === 'idle', 'only what an ended turn held is handed anew')
+    this.held.unshift(...cut)
+    for (const { id } of cut) this.cut_with_stopped.add(id)
+    return this.released()
   }
 
   private forget_progress(
@@ -1253,6 +1265,12 @@ export const let_in_note = [
   'This waited while you worked, so your work was paused for it. Answer it now, in a few words,',
   'and end your turn: your work comes back to you after. Start no long work for it here: if it',
   'asks for some, say when you will do it. If other messages waited too, they come next.',
+].join(' ')
+
+export const after_stop_note = [
+  'This came just as the person stopped your other work, and the turn it reached you in was cut',
+  'short, so here it is again: it is one message, not two. Do not go on with what was stopped. Do',
+  'what this asks, once: if you had begun it, go on from there.',
 ].join(' ')
 
 const asking_notes = {

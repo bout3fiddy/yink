@@ -40,6 +40,7 @@ const had_before = new RegExp([
   'You were stopped from outside while',
   'You had begun this request when',
   'This came while you worked and had no answer',
+  'This came just as the person stopped your other work',
 ].join('|'))
 const names = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Ash', 'Moss', 'Lark', 'Rowan', 'Teal',
   'Clover', 'Finch', 'Hazel', 'Linden', 'Bramble', 'Sage']

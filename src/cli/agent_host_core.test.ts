@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { tasks_line } from '../shared/agent_helpers'
 import type { Who } from '../shared/board_news'
 import {
+  after_stop_note,
   agent_wait_ticks,
   answer_text,
   carried_message,
@@ -1526,6 +1527,26 @@ test('a message asked after Stop is answered apart from the stopped turn', () =>
   const [again, ...more] = written(core.claude(result('Painted.')))
   expect(more).toEqual([])
   expect(again.message.content[0].text).toContain('Then this')
+})
+
+test('a message cut short with the work stopped before it comes back saying so, once', () => {
+  const { core, written } = host()
+  const words = (line: { message: { content: { text: string }[] } } | undefined) =>
+    line!.message.content[0]!.text
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Paint' }))
+  core.claude(replay(first!.uuid))
+  core.stop(id(1))
+  const [after] = written(core.request({ id: id(2), state: 'queued', text: 'Then this' }))
+  expect(words(after)).not.toContain(after_stop_note)
+  core.claude(replay(after!.uuid))
+  const [again, ...more] = written(core.claude(result('', 'error_during_execution')))
+  expect(more).toEqual([])
+  expect(words(again)).toContain('Then this')
+  expect(words(again)).toContain(after_stop_note)
+  core.claude(replay(again!.uuid))
+  core.claude(result('Done.'))
+  const [next] = written(core.request({ id: id(3), state: 'queued', text: 'And now' }))
+  expect(words(next)).not.toContain(after_stop_note)
 })
 
 test('a host note in a person turn keeps steps, words and heartbeats on their request', () => {
