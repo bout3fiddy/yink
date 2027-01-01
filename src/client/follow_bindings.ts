@@ -128,8 +128,8 @@ export function use_follow_sync(
       slot_release(slot)
     })
     const stop_place = follow_hub.on_place((place, initial) => {
-      if (initial && !home_screen_opened()) return
       prehydrate_place(role, place)
+      if (initial && !home_screen_opened()) return
       if (place.board !== null) {
         on_board(place.board)
         return

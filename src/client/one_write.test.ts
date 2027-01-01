@@ -88,3 +88,40 @@ test('the newest save queued before the sheet closes is still sent', async () =>
     env.restore()
   }
 })
+
+test('a refused slot stays refused after another slot queued behind it succeeds', async () => {
+  const env = browser_install()
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  const holds: { resolve: (done: Written) => void }[] = []
+  const send = () => {
+    const held = Promise.withResolvers<Written>()
+    holds.push(held)
+    return held.promise
+  }
+  try {
+    key = 'save-slots'
+    await act(async () => root.render(createElement(Harness)))
+    const run = seen.run as (
+      write: () => Promise<Written>,
+      then?: () => void,
+      slot?: string,
+    ) => void
+    await act(async () => run(send, undefined, 'fallback'))
+    await act(async () => run(send, undefined, 'primary'))
+    await act(async () => {
+      holds[0]!.resolve({ ok: false, message: 'Could not keep that model.' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(seen.error).toBeNull()
+    await act(async () => {
+      holds[1]!.resolve({ ok: true })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(seen.error).toBe('Could not keep that model.')
+    expect(seen.busy).toBe(false)
+  } finally {
+    for (const held of holds) held.resolve({ ok: true })
+    await act(async () => root.unmount())
+    env.restore()
+  }
+})

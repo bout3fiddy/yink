@@ -861,3 +861,63 @@ test('a draft edit in flight across a subscription restart reaches the host', as
     expect(host.drafts.default?.text).toBe('typed words')
   })
 })
+
+test('an initial remote page is kept before its board is opened on a browser tab', async () => {
+  let state = follow_apply(follow_empty(), {
+    kind: 'place', board: 'default', place: null, page: 'page:two', chat_open: false,
+    writer: 'tab_phone_1234',
+  }).state
+  follow_hub.enable(false)
+  await microtasks_drain()
+  const restore = install(async (_url, init) => {
+    if (init?.method !== 'POST') return Response.json(state)
+    const patch = JSON.parse(String(init.body))
+    state = follow_apply(state, patch).state
+    return Response.json({ state })
+  })
+  const win = new (await import('happy-dom')).Window({ url: 'https://board.example/' })
+  const saved = ['window', 'document'].map((key) => ({
+    key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
+  }))
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: win.document })
+  const { page_key } = await import('./board_pages')
+  const { follow_board_chosen, use_follow_sync } = await import('./follow_bindings')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT',
+    { configurable: true, writable: true, value: true })
+  win.localStorage.setItem(page_key('default'), 'page:one')
+  const seen: string[] = []
+  function Harness() {
+    use_follow_sync('draw', true, ['default'], (id) => seen.push(id), () => {})
+    return null
+  }
+  const root = createRoot(win.document.createElement('div') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(Harness)))
+    for (let turn = 0; turn < 400 && state.place.page === 'page:one'; turn += 1) {
+      await act(async () => Bun.sleep(2))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    await act(async () => Bun.sleep(20))
+    expect(win.localStorage.getItem(page_key('default'))).toBe('page:two')
+    await act(async () => follow_board_chosen('draw', 'default'))
+    for (let turn = 0; turn < 400 && state.version === 1; turn += 1) {
+      await act(async () => Bun.sleep(2))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    expect(state.place.page).toBe('page:two')
+  } finally {
+    await act(async () => root.unmount())
+    follow_hub.enable(false)
+    for (const { key, descriptor: was } of [...saved].reverse()) {
+      if (was) Object.defineProperty(globalThis, key, was)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    restore()
+    if (prior) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', prior)
+    else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
+  }
+})
