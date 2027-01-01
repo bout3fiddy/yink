@@ -1085,6 +1085,17 @@ button.title__board {
     font: var(--text-label);
   }
 
+  .views__pill button {
+    position: relative;
+  }
+
+  .views__pill button::after {
+    position: absolute;
+    inset: -2px;
+    border-radius: var(--round);
+    content: '';
+  }
+
   .title__name {
     padding: 10px 16px;
     border-radius: var(--round);

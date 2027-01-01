@@ -228,3 +228,135 @@ test('a panel ending in words pads 24 at its sides', () => {
     expect({ panel, side: padding?.[1] ?? padding?.[0] }).toEqual({ panel, side: '24px' })
   }
 })
+
+function px_length(text: string, win: any): number | null {
+  const value = String(text).trim()
+  if (value === '' || value === 'auto' || value === 'none') return null
+  if (/^-?[\d.]+px$/.test(value)) return Number(value.slice(0, -2))
+  const variable = /^var\((--[\w-]+)\)$/.exec(value)
+  if (variable === null) return null
+  const root = win.getComputedStyle(win.document.documentElement)
+  return px_length(root.getPropertyValue(variable[1]), win)
+}
+
+function declarations_of(rule: any): Map<string, string> {
+  const found = new Map<string, string>()
+  for (const chunk of String(rule.style?.cssText ?? '').split(';')) {
+    const colon = chunk.indexOf(':')
+    if (colon < 0) continue
+    found.set(chunk.slice(0, colon).trim(), chunk.slice(colon + 1).trim())
+  }
+  return found
+}
+
+function ring_reach(decls: Map<string, string>, own: number, win: any): number {
+  if (decls.get('position') !== 'absolute') return own
+  if (decls.get('display') === 'none' || decls.get('visibility') === 'hidden') return own
+  if (decls.get('pointer-events') === 'none') return own
+  const content = decls.get('content')
+  if (content === undefined || content === 'none' || content === 'normal') return own
+  const inset = decls.get('inset')
+  const parts = inset === undefined ? [] : inset.trim().split(/\s+/)
+  const four = parts.length === 1 ? [parts[0], parts[0], parts[0], parts[0]]
+    : parts.length === 2 ? [parts[0], parts[1], parts[0], parts[1]] : parts
+  const top = px_length(four[0] ?? decls.get('top') ?? '', win)
+  const bottom = px_length(four[2] ?? decls.get('bottom') ?? '', win)
+  const above = top === null ? 0 : Math.max(0, -top)
+  const below = bottom === null ? 0 : Math.max(0, -bottom)
+  return Math.max(own, own + above + below)
+}
+
+function target_height(button: Element, win: any): number {
+  const style = win.getComputedStyle(button)
+  const own = Math.max(px_length(style.height, win) ?? 0, px_length(style.minHeight, win) ?? 0)
+  let reach = own
+  const visit = (rule: any) => {
+    if (typeof rule.selectorText === 'string') {
+      for (const selector of split_selectors(rule.selectorText)) {
+        const one = selector.trim()
+        if (!one.endsWith('::after')) continue
+        if (!button.matches(one.slice(0, -7).trim())) continue
+        reach = Math.max(reach, ring_reach(declarations_of(rule), own, win))
+      }
+      return
+    }
+    if (rule.cssRules === undefined) return
+    if (
+      rule.constructor?.name === 'CSSMediaRule' &&
+      !win.matchMedia(rule.conditionText ?? rule.media?.mediaText ?? '').matches
+    ) return
+    for (const child of rule.cssRules) visit(child)
+  }
+  for (const sheet of [...win.document.styleSheets] as any[]) {
+    if (sheet.cssRules === undefined) continue
+    for (const rule of sheet.cssRules) visit(rule)
+  }
+  return reach
+}
+
+test('the views pill reaches the 44 point finger target on an upright phone', async () => {
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { Window } = await import('happy-dom')
+  const { TitleSlotContext } = await import('./title_slot')
+  const { SwitchPlaced } = await import('./view_switch')
+  const win = new Window({ width: 393, height: 659, url: 'http://127.0.0.1/' })
+  const values: Record<string, unknown> = {
+    window: win, document: win.document, navigator: win.navigator,
+    HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node,
+    Event: win.Event, KeyboardEvent: win.KeyboardEvent, PointerEvent: win.PointerEvent,
+    getComputedStyle: win.getComputedStyle.bind(win),
+    IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: (run: () => void) => (run(), 0),
+    cancelAnimationFrame: () => {},
+  }
+  const saved = Object.entries(values).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const doc = win.document
+  for (const name of ['type.css', 'buttons.css', 'styles.css']) {
+    const tag = doc.createElement('style')
+    tag.textContent = readFileSync(join(dir, name), 'utf8').replace(/^@import .*$/gm, '')
+    doc.head.appendChild(tag)
+  }
+  const shell = doc.createElement('div')
+  shell.className = 'shell'
+  shell.innerHTML = '<div class="headline"><div class="headline__slot"></div></div>'
+  doc.body.appendChild(shell)
+  const slot = shell.querySelector('.headline__slot') as unknown as HTMLElement
+  const choice = {
+    controls: [{
+      id: 'topic',
+      kind: 'choice',
+      label: 'View',
+      options: [
+        { value: 'full', label: 'Full Vision' },
+        { value: 'flow', label: 'Sign-up flow' },
+      ],
+    }],
+    state: { topic: 'full' },
+    choose: () => true,
+  }
+  const host = doc.body.appendChild(doc.createElement('div'))
+  const root = createRoot(host as unknown as Element)
+  try {
+    await act(async () => {
+      root.render(
+        createElement(TitleSlotContext.Provider, { value: slot },
+          createElement(SwitchPlaced, { editor: {} as never, choice: choice as never })),
+      )
+    })
+    const button = slot.querySelector('button')
+    expect(button).not.toBeNull()
+    expect(target_height(button as unknown as Element, win)).toBeGreaterThanOrEqual(44)
+  } finally {
+    await act(async () => root.unmount())
+    for (const [key, prior] of [...saved].reverse()) {
+      if (prior !== undefined) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    win.close()
+  }
+})

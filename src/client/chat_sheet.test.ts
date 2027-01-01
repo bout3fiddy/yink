@@ -122,3 +122,89 @@ import { Window } from 'happy-dom'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { SheetEdge } from './chat_sheet'
+
+async function grip_at(rest_start: 'half' | 'full') {
+  const { useState } = await import('react')
+  const win = new Window({ url: 'http://localhost/' })
+  const values: Record<string, unknown> = {
+    window: win, document: win.document, navigator: win.navigator,
+    HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, Event: win.Event,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    getComputedStyle: win.getComputedStyle,
+    requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  }
+  const saved = Object.entries(values).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    return [key, prior] as const
+  })
+  const rect = (y: number): DOMRect =>
+    ({ top: y, height: 432, toJSON() { return {} } }) as DOMRect
+  const board = win.document.createElement('div')
+  board.className = 'board'
+  const drawer = win.document.createElement('div')
+  drawer.className = 'drawer'
+  const host = win.document.createElement('div')
+  board.appendChild(drawer)
+  drawer.appendChild(host)
+  win.document.body.appendChild(board)
+  Object.assign(board, { getBoundingClientRect: () => rect(0) })
+  Object.assign(drawer, {
+    getBoundingClientRect: () => rect(drawer.style.top === '' ? 198 : Number(drawer.style.top)),
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  })
+  function Host() {
+    const [rest, rest_set] = useState<'half' | 'full'>(rest_start)
+    return createElement(SheetEdge, { rest, rest_set, controls: 'c', close() {} })
+  }
+  const root = createRoot(host as unknown as Element)
+  await act(async () => {
+    root.render(createElement(Host))
+  })
+  const grip = host.querySelector('.sheet-edge') as unknown as HTMLElement
+  Object.assign(grip, { setPointerCapture() {}, releasePointerCapture() {} })
+  const send = (type: string, x: number, y: number, at: number) => {
+    const event = new win.Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperties(event, {
+      pointerId: { value: 1 },
+      pointerType: { value: 'touch' },
+      isPrimary: { value: true },
+      button: { value: 0 },
+      buttons: { value: 1 },
+      clientX: { value: x },
+      clientY: { value: y },
+      timeStamp: { value: at },
+    })
+    grip.dispatchEvent(event as never)
+  }
+  const close = () => act(async () => {
+    await root.unmount()
+    for (const [key, prior] of saved.reverse()) {
+      if (prior) Object.defineProperty(globalThis, key, prior)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+    win.close()
+  })
+  return { grip, send, close }
+}
+
+test('a sideways swipe across the grip leaves the sheet at its rest', async () => {
+  const sheet = await grip_at('half')
+  try {
+    await act(async () => {
+      sheet.send('pointerdown', 100, 400, 0)
+      sheet.send('pointermove', 160, 400, 16)
+      sheet.send('pointerup', 160, 400, 32)
+    })
+    expect(sheet.grip.getAttribute('aria-valuenow')).toBe('54')
+    await act(async () => {
+      sheet.send('pointerdown', 100, 400, 40)
+      sheet.send('pointerup', 100, 400, 64)
+    })
+    expect(sheet.grip.getAttribute('aria-valuenow')).toBe('100')
+  } finally {
+    await sheet.close()
+  }
+})

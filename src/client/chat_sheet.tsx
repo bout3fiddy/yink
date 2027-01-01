@@ -19,6 +19,10 @@ export const sheet_lower_event = 'yink-sheet-lower'
 
 const press_slop_px = 10
 
+function strayed(start: Drag, event: { clientX: number }): boolean {
+  return Math.abs(event.clientX - start.x) >= press_slop_px
+}
+
 const rest_ms = 50
 
 export function sheet_after(top: number, height: number, speed: number): SheetRest | 'away' {
@@ -43,7 +47,7 @@ type Props = {
 }
 
 type Drag = {
-  id: number; y: number; top: number; height: number; pull: Pull
+  id: number; x: number; y: number; top: number; height: number; pull: Pull
   phase: 'testing' | 'dragging'
 }
 
@@ -66,11 +70,18 @@ function settle(drawer: HTMLElement) {
   drawer.style.removeProperty('top')
 }
 
-function drag_begin(drawer: HTMLElement, id: number, y: number, at_ms: number): Drag {
+function drag_begin(
+  drawer: HTMLElement,
+  id: number,
+  x: number,
+  y: number,
+  at_ms: number,
+): Drag {
   const board = board_of(drawer).getBoundingClientRect()
   assert(board.height > 0, 'the board the sheet is on has a height')
   return {
     id,
+    x,
     y,
     top: drawer.getBoundingClientRect().top - board.top,
     height: board.height,
@@ -134,14 +145,19 @@ function use_grip_drag(
     const drawer = drawer_of(event.currentTarget)
 
     if (!end) {
-      if (start.phase === 'testing' && Math.abs(event.clientY - start.y) < press_slop_px) return
-
+      if (start.phase === 'testing') {
+        if (strayed(start, event)) return void (drag.current = null)
+        if (Math.abs(event.clientY - start.y) < press_slop_px) return
+      }
       return drag_follow(drawer, start, event.clientY, event.timeStamp)
     }
 
     drag.current = null
 
-    if (start.phase === 'testing') return go(rest === 'half' ? 'full' : 'half')
+    if (start.phase === 'testing') {
+      if (!strayed(start, event)) go(rest === 'half' ? 'full' : 'half')
+      return
+    }
 
     go(drag_end(drawer, start, event.clientY, event.timeStamp))
   }
@@ -164,7 +180,13 @@ function use_grip_drag(
         event.currentTarget.focus({ preventScroll: true })
         event.currentTarget.setPointerCapture(event.pointerId)
         const drawer = drawer_of(event.currentTarget)
-        drag.current = drag_begin(drawer, event.pointerId, event.clientY, event.timeStamp)
+        drag.current = drag_begin(
+          drawer,
+          event.pointerId,
+          event.clientX,
+          event.clientY,
+          event.timeStamp,
+        )
       },
       onPointerMove: (event: PointerEvent<HTMLDivElement>) => track(event, false),
       onPointerUp: (event: PointerEvent<HTMLDivElement>) => track(event, true),
@@ -296,7 +318,7 @@ class BodyFinger {
       return null
     }
 
-    press.drag = drag_begin(this.drawer, id, press.y, press.at_ms)
+    press.drag = drag_begin(this.drawer, id, press.x, press.y, press.at_ms)
     this.raised = true
     hold(this.drawer, id)
     return press.drag
