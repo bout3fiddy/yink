@@ -1960,3 +1960,74 @@ test('a host whose binding cannot be written tells the person to check', async (
     await cleanup()
   }
 })
+
+test('a run take retries after a temporary storage failure', async () => {
+  const board = await daemon()
+  const session = (await board.run('session-create', '--name', 'Retry')).session.id as string
+  const at = (name: string) => path.join(board.dir, name)
+  fs.writeFileSync(at('claude'), [
+    `#!${process.execPath}`,
+    "import { createInterface } from 'node:readline'",
+    "const sid = '77777777-7777-4777-8777-777777777777'",
+    "const print = (value) => console.log(JSON.stringify({ ...value, session_id: sid }))",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    "const m = JSON.parse(line); if (m.type !== 'user') continue",
+    "print({ type: 'user', isReplay: true, uuid: m.uuid })",
+    "const text = m.message.content.map((part) => part.text ?? '').join(' ')",
+    "if (text.includes('Choose a name')) {",
+    "print({ type: 'result', subtype: 'success', result: 'Wren' }); continue }",
+    '}',
+  ].join('\n'), { mode: 0o700 })
+  fs.mkdirSync(at('tldraw-sync'), { recursive: true })
+  fs.writeFileSync(at('tldraw-sync/agents.toml'),
+    '[Claude]\nstart="claude"\npermissions="never-ask"\nfolder="~"\n')
+  const take = '00000000-0001-7aaa-8000-000000000300', root = board.origin
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  let run_posts = 0
+  let failed = false
+  try {
+    proxy = Bun.serve({
+      hostname: '127.0.0.1', port: 0,
+      async fetch(request) {
+        const url = new URL(request.url)
+        const target = `${root}${url.pathname}${url.search}`
+        try {
+          const body = request.method === 'GET' ? undefined : await request.text()
+          const forward = () => fetch(target, {
+            method: request.method, headers: request.headers, body,
+          })
+          if (url.pathname === '/api/status') {
+            const status = await (await fetch(target)).json() as Record<string, unknown>
+            return Response.json({ ...status, port: proxy!.port })
+          }
+          if (url.pathname === '/api/whiteboard/run' && request.method === 'POST') {
+            run_posts += 1
+            if (!failed) {
+              failed = true
+              return Response.json({ code: 'storage_failure' }, { status: 503 })
+            }
+          }
+          return await forward()
+        } catch {
+          return new Response(null, { status: 503 })
+        }
+      },
+    })
+    const file = at('server.json'), state = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(state), port: proxy.port }))
+    const host = Bun.spawn([process.execPath, path.join(import.meta.dir, 'main.ts'), 'agent-host',
+      '--session', session, '--agent', 'Claude', '--take', take], {
+      cwd: process.cwd(), env: { ...process.env, BOARD_DATA_DIR: board.dir, TMPDIR: board.dir,
+        XDG_CONFIG_HOME: board.dir, PATH: `${board.dir}:${process.env.PATH}` },
+      stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+    })
+    try {
+      expect(await until(() => run_posts >= 2, 10_000)).toBe(true)
+    } finally {
+      host.kill('SIGKILL')
+      await host.exited
+    }
+  } finally {
+    proxy?.stop(true)
+  }
+}, 60_000)

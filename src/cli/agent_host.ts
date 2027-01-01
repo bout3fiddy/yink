@@ -777,15 +777,27 @@ class AgentHost {
 
     if (take === undefined) return true
 
-    const status = await this.host_post('run', {
+    const body = {
       request_id: take,
       agent: agent.name,
       model: this.place.model ?? null,
       ...(this.place.take_key === undefined ? {} : { key: this.place.take_key }),
-    })
-    this.log(`asked to take run ${take}: ${status ?? 'no answer'}`)
-    this.run_phase = status === 200 ? 'taken' : 'none'
-    return status === 200
+    }
+    let retry_ms = 500
+
+    for (;;) {
+      const status = await this.host_post('run', body)
+      this.log(`asked to take run ${take}: ${status ?? 'no answer'}`)
+
+      if (!this.ending && (status === 503 || status === null)) {
+        await sleep(retry_ms)
+        retry_ms = Math.min(retry_ms * 2, 30_000)
+        continue
+      }
+
+      this.run_phase = status === 200 ? 'taken' : 'none'
+      return status === 200
+    }
   }
 
   private run_end() {
