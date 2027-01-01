@@ -423,3 +423,48 @@ test('a workflow added without a model gets the default once listed', async () =
   expect(registry.workflows().read().workflows.map((one) => one.thinking)).toEqual([usual])
   registry.destroy()
 })
+
+test('an agent started after the same name left is reported as started', async () => {
+  const { agents_serve } = await import('./http_agents')
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { Devices } = await import('./devices')
+  const claude = { name: 'Claude', start: 'claude', permissions: 'ask' as const, folder: '/tmp' }
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Agents')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const session = created.session.id
+  agents_serve(
+    Devices.open(new SimulatedDisk(), time),
+    () => ({ ended: new Promise<void>(() => {}) }),
+    () => [claude],
+  )
+  const route = (request: Request, local: boolean) =>
+    whiteboard_route(request, registry, session, key, local)
+  const post = (action: string, body: object) => {
+    const text = JSON.stringify(body)
+    return new Request(`http://mac.local/api/whiteboard/${action}?session=${session}`, {
+      method: 'POST',
+      body: text,
+      headers: {
+        'content-type': 'application/json',
+        'content-length': `${Buffer.byteLength(text)}`,
+      },
+    })
+  }
+  const chat = async () =>
+    ((await route(new Request(`http://mac.local/api/whiteboard/chat?session=${session}`), true))
+      .json()) as Promise<{ started?: string }>
+  const birch = registry.change_members(key, session, 'Birch')
+  if (typeof birch === 'string' || birch.member === null) throw Error('expected a member')
+  expect((await route(post('agent/start', { agent: 'Claude' }), true)).status).toBe(200)
+  const revision = registry.membership_revision(key, session)
+  expect(registry.change_members(key, session, null, birch.member.id, revision)).toEqual({
+    member: null,
+  })
+  const next = registry.change_members(key, session, 'Birch')
+  if (typeof next === 'string' || next.member === null) throw Error('expected a member')
+  expect(next.member.id).not.toBe(birch.member.id)
+  expect(await chat()).toMatchObject({ started: 'Birch' })
+  registry.close()
+})

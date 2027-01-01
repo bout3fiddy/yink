@@ -97,7 +97,7 @@ export class Starts {
       ask, pick,
       request_id: this.registry.run_request_id(),
       at_ms: this.registry.now_ms(),
-      before: this.registry.members(ask.board).map((member) => member.label),
+      before: this.registry.members(ask.board).map((member) => member.id),
       phase: 'starting', who: null, end: null,
     }
     assert(kept.length < starts_max, 'room was made for it')
@@ -245,8 +245,10 @@ export class Starts {
 
   private hand(start: Start, who: string): boolean {
     const { ask, request_id } = start
+    assert(who.length > 0, 'a taker is named')
+    const taker = this.registry.members(ask.board).find((member) => member.label === who)
     assert(start.phase === 'starting', 'a task is handed over once')
-    assert(!start.before.includes(who), 'the agent came for it')
+    assert(taker !== undefined && !start.before.includes(taker.id), 'the agent came for it')
     const lookup = this.registry.board(ask.board)
 
     if (lookup.kind !== 'board') return false

@@ -24,12 +24,24 @@ export type HandshakeKeep = {
 const ask_again_ms = 60_000
 const look_again_ms = 5_000
 
+type Startup =
+  | { phase: 'looking' | 'waiting' | 'backoff' }
+  | { phase: 'serving'; server: Server<unknown> }
+  | { phase: 'running'; server: Server<unknown>; origin: string; client: RelayClient }
+
+const retire_handshake = (
+  deps: HandshakeDeps,
+  server: Server<unknown>,
+  client: RelayClient,
+  retry: () => void,
+) => {
+  client.stop()
+  deps.time.timeout_set(retry, ask_again_ms, true)
+  void server.stop(true).catch((stopped: Error) => deps.log(`handshake: ${stopped.message}`))
+}
+
 export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
   assert(path.isAbsolute(deps.directory), 'the data directory is an absolute path')
-  type Startup =
-    | { phase: 'looking' | 'waiting' | 'backoff' }
-    | { phase: 'serving'; server: Server<unknown> }
-    | { phase: 'running'; server: Server<unknown>; origin: string; client: RelayClient }
   let startup: Startup = { phase: 'looking' }
   let refused_why: string | null = null
 
@@ -71,6 +83,12 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
         app: await deps.app,
         direct: (await deps.direct?.()) ?? false,
         log: deps.log,
+        lost: () => {
+          if (startup.phase !== 'running' || startup.client !== client) return
+          const { server: opened, client: running } = startup
+          startup = { phase: 'backoff' }
+          retire_handshake(deps, opened, running, look)
+        },
       })
       startup = { phase: 'running', origin, client, server }
     } catch (error) {

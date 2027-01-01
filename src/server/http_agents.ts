@@ -167,9 +167,6 @@ export function agents_offer(registry: BoardRegistry, session: string) {
   }
 }
 
-const labels = (registry: BoardRegistry, session: string) =>
-  registry.members(session).map((member) => member.label)
-
 export function agent_started(registry: BoardRegistry, session: string): { started?: string } {
   const started = state?.started.get(session)
 
@@ -198,12 +195,12 @@ export function agent_joined(
   if (runs.some((run) => run.phase === 'starting')) return null
 
   const taken = new Set(runs.map((run) => run.agent))
-  const label = registry
+  const came = registry
     .members(session)
-    .map((member) => member.label)
-    .find((one) => !before.includes(one) && !taken.has(one))
-  assert(label === undefined || !before.includes(label), 'the one started came after')
-  return label ?? null
+    .filter((member) => !before.includes(member.id))
+  const found = came.find((member) => !taken.has(member.label))
+  assert(found === undefined || !before.includes(found.id), 'the one started came after')
+  return found?.label ?? null
 }
 
 export type StartWish = {
@@ -407,13 +404,15 @@ function start_reserved(registry: BoardRegistry, session: string, agent: AgentCo
 
   assert(state !== null, 'agents are served')
   assert(registry.find(session) !== null, 'an agent starts on a listed board')
+  const before = registry.members(session).map((member) => member.id)
+  assert(before.every(member_id_valid), 'a start snapshots member ids')
   const starting = {
     agent: agent.name,
     at_ms: state.devices.time.elapsed_ms(),
-    before: registry.members(session).map((member) => member.id),
+    before,
   }
   state.starting.set(session, starting)
-  state.started.set(session, { agent: agent.name, before: labels(registry, session), label: null })
+  state.started.set(session, { agent: agent.name, before, label: null })
   assert(agents_offer(registry, session).starting === agent.name, 'the board says it is starting')
   return starting
 }

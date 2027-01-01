@@ -14,6 +14,7 @@ export type RelayOptions = {
   readonly direct?: boolean
   readonly time?: Time
   readonly log: (line: string) => void
+  readonly lost?: () => void
   readonly connect?: (url: string, headers: Record<string, string>) => WebSocket
 }
 
@@ -21,13 +22,14 @@ type SocketOptions = { headers?: Record<string, string>; protocols?: string[] }
 const SocketWithHeaders = WebSocket as unknown as new (url: string, o: SocketOptions) => WebSocket
 
 const ping_ms = 25_000
+const dial_ms_max = 20_000
 const silent_ms_max = 70_000
 const backoff_ms_min = 1000
 const backoff_ms_max = 60_000
 
 type Connection =
   | { phase: 'idle' | 'closed' }
-  | { phase: 'dialing'; socket: WebSocket }
+  | { phase: 'dialing'; socket: WebSocket; since_ms: number }
   | { phase: 'connected'; socket: WebSocket; heard_ms: number }
   | { phase: 'backoff'; retry: TimerHandle }
 
@@ -87,7 +89,7 @@ export class RelayClient {
     const connect = this.options.connect ?? ((url, h) => new SocketWithHeaders(url, { headers: h }))
     const socket = connect(this.options.handshake_url, headers)
     socket.binaryType = 'arraybuffer'
-    this.connection = { phase: 'dialing', socket }
+    this.connection = { phase: 'dialing', socket, since_ms: elapsed_monotonic_ms(this.time) }
     socket.onopen = () => {
       const call = this.connection
       if (call.phase !== 'dialing' || call.socket !== socket) return
@@ -108,11 +110,13 @@ export class RelayClient {
     socket.onclose = (event) => {
       const call = this.connection
       if (!('socket' in call) || call.socket !== socket) return
-      if (call.phase === 'connected') {
+      const opened = call.phase === 'connected'
+      if (opened) {
         this.options.log(`handshake: closed (${closed_why(event)}), calling again`)
       }
       this.dropped('idle')
-      this.later()
+      if (!opened) this.options.lost?.()
+      if (this.connection.phase === 'idle') this.later()
     }
   }
 
@@ -135,7 +139,7 @@ export class RelayClient {
   private later(): void {
     if (this.connection.phase === 'closed' || this.connection.phase === 'backoff') return
     assert(this.connection.phase === 'idle', 'the previous call is over before another')
-    const wait = this.backoff_ms * (0.8 + Math.random() * 0.4)
+    const wait = Math.round(this.backoff_ms * (0.8 + Math.random() * 0.4))
     this.backoff_ms = Math.min(this.backoff_ms * 2, backoff_ms_max)
     assert(this.backoff_ms >= backoff_ms_min && this.backoff_ms <= backoff_ms_max, 'a bounded wait')
     assert(wait > 0 && wait < 2 * backoff_ms_max, 'the wait itself stays near its bound')
@@ -150,6 +154,20 @@ export class RelayClient {
 
   private ping(): void {
     const call = this.connection
+
+    if (call.phase === 'dialing') {
+      assert(call.since_ms >= 0, 'a dial starts at a known time')
+      const dialing_ms = elapsed_monotonic_ms(this.time) - call.since_ms
+      assert(dialing_ms >= 0, 'a dial is measured from its start')
+      if (dialing_ms > dial_ms_max) {
+        this.options.log('handshake: silent, calling again')
+        this.dropped('idle')
+        this.options.lost?.()
+        if (this.connection.phase === 'idle') this.later()
+      }
+      return
+    }
+
     if (call.phase !== 'connected' || call.socket.readyState !== WebSocket.OPEN) return
     assert(Number.isFinite(call.heard_ms), 'the current call opened at a known time')
     const silent_ms = elapsed_monotonic_ms(this.time) - call.heard_ms
