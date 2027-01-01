@@ -1214,3 +1214,92 @@ test('writing a setting sweeps only its expired working copies', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+function docker_to_native_commands(home: string, tmp: string): string[] {
+  return [
+    'tty=no',
+    'cursor_show() { :; }',
+    'board_stop() { :; }',
+    'container=c',
+    `home=${JSON.stringify(home)}`,
+    `data=${JSON.stringify(require('node:path').join(home, 'data'))}`,
+    `settings_file=${JSON.stringify(require('node:path').join(home, 'settings.json'))}`,
+    `tmp=${JSON.stringify(tmp)}`,
+    'os=linux',
+    'restore=no',
+    'target_version=',
+    'discard_stage=no',
+    "stage=''",
+    'trap install_finish EXIT',
+    'docker_retire',
+    'fail "The new board did not start."',
+  ]
+}
+
+async function docker_to_native(started: 'running' | 'stopped') {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-native-switch-'))
+  const bin = path.join(root, 'bin')
+  const state = path.join(root, 'state')
+  const tmp = path.join(root, 'tmp')
+  const home = path.join(root, 'home')
+  for (const folder of [bin, state, tmp, home]) fs.mkdirSync(folder)
+  fs.writeFileSync(path.join(state, 'c'), started)
+  fs.writeFileSync(
+    path.join(bin, 'docker'),
+    [
+      '#!/bin/sh',
+      `state=${JSON.stringify(state)}`,
+      'case "$1" in',
+      '  inspect)',
+      '    [ -f "$state/c" ] || exit 1',
+      '    if [ "$2" = -f ]; then',
+      '      [ "$(cat "$state/c")" = running ] && echo true || echo false',
+      '      exit 0',
+      '    fi',
+      '    exit 0 ;;',
+      '  stop) printf stopped >"$state/c" ;;',
+      '  start) printf running >"$state/c" ;;',
+      '  rm) shift; [ "$1" != -f ] || shift; rm -f "$state/$1" ;;',
+      '  container)',
+      '    shift; [ "$1" = rm ] || exit 1; shift',
+      '    [ "$1" != -f ] || shift; rm -f "$state/$1" ;;',
+      '  *) exit 1 ;;',
+      'esac',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  const script = install_script_durable(
+    fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+  )
+  const commands = docker_to_native_commands(home, tmp).join('\n')
+  const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+  try {
+    const ran = Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: { HOME: root, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
+      timeout: 10_000,
+    })
+    const file = path.join(state, 'c')
+    return {
+      code: ran.exitCode,
+      state: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null,
+      stderr: ran.stderr.toString(),
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('a failed Docker to native switch restores the running container', async () => {
+  const ran = await docker_to_native('running')
+  expect(ran.code).not.toBe(0)
+  expect(ran.state).toBe('running')
+})
+
+test('a failed Docker to native switch keeps an already stopped container stopped', async () => {
+  const ran = await docker_to_native('stopped')
+  expect(ran.code).not.toBe(0)
+  expect(ran.state).toBe('stopped')
+})

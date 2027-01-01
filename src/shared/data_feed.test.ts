@@ -208,3 +208,29 @@ test('dollar and at named parameters bind their values', () => {
     db.close()
   }
 })
+
+test('non-finite numbers in string-map metadata are refused', async () => {
+  const { data_meta_problem } = await import('./data_feed')
+  expect(data_meta_problem({ state_defaults: { day: 'mon' } })).toBeNull()
+  expect(
+    data_meta_problem({ bind: { feed: 'sample', sql: 'SELECT 1 AS label', tap_set: { x: 1 } } }),
+  ).toBeNull()
+  const edit = JSON.parse('{"state_defaults":{"x":1e999}}') as {
+    state_defaults: { x: number }
+  }
+  expect(data_meta_problem(edit)).not.toBeNull()
+  expect(
+    data_meta_problem({ bind: { feed: 'sample', sql: 'SELECT 1 AS label',
+      tap_set: { x: Infinity } } }),
+  ).not.toBeNull()
+  expect(
+    data_meta_problem({
+      widget: {
+        kind: 'list',
+        feed: 'sample',
+        sql: 'SELECT 1 AS label',
+        controls: [{ key: 'day', options: [{ value: 'a', label: 'A', reset: { x: Infinity } }] }],
+      },
+    }),
+  ).not.toBeNull()
+})

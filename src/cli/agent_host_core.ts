@@ -1056,7 +1056,7 @@ export class HostCore {
       ? unanswered.filter((id) => open.includes(id) && !(cut_short && this.saved_work.has(id)))
       : [])
     const saved = open.filter((id) =>
-      kept_asks.has(id) || (cut_short && this.saved_work.has(id)))
+      kept_asks.has(id) || (cut_short && (this.saved_work.has(id) || this.owned.has(id))))
     const saved_requests = turn_requests.filter(({ id }) => saved.includes(id))
     const aside = new Set(waiting.map(({ id }) => id))
 

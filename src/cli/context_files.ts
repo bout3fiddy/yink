@@ -1018,6 +1018,64 @@ container_commit() {
 }
 `
 
+const installer_docker_retire_old = `docker_retire() {
+  [ "$os" = linux ] && command -v docker >/dev/null 2>&1 || return 0
+  docker inspect "$container" >/dev/null 2>&1 || return 0
+  docker stop "$container" >/dev/null 2>&1 || true
+  docker rm "$container" >/dev/null 2>&1 || true
+}`
+
+const installer_docker_retire_new = `docker_retire() {
+  [ "$os" = linux ] && command -v docker >/dev/null 2>&1 || return 0
+  docker inspect "$container" >/dev/null 2>&1 || return 0
+  if container_state=$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null); then
+    [ "$container_state" != false ] && docker_was=running || docker_was=stopped
+  else
+    if docker inspect "$container" 2>/dev/null | grep -Eq '"Running": *true'; then
+      docker_was=running
+    else
+      docker_was=stopped
+    fi
+  fi
+  printf '%s\n' "$docker_was" >"$tmp/docker_was"
+  docker stop "$container" >/dev/null 2>&1 || true
+}`
+
+const installer_docker_finish_anchor = 'install_finish() {\n  status=$?\n  cursor_show\n'
+
+const installer_docker_finish_new = `install_finish() {
+  status=$?
+  cursor_show
+  docker_switch=no
+  if [ -f "$tmp/docker_was" ]; then
+    docker_switch=yes
+    if [ "$status" != 0 ]; then
+      board_stop
+      if [ "$(cat "$tmp/docker_was")" = running ]; then
+        docker start "$container" >/dev/null 2>&1 || true
+      fi
+    else
+      docker rm -f "$container" >/dev/null 2>&1 || true
+    fi
+    rm -f "$tmp/docker_was"
+  fi
+`
+
+const installer_docker_restore_guard = 'if [ "$restore" = yes ]; then'
+
+const installer_docker_restore_guarded =
+  'if [ "$restore" = yes ] && [ "$docker_switch" != yes ]; then'
+
+function installer_docker_switch_patch(script: string): string {
+  if (script.includes('docker_was')) return script
+  if (!script.includes(installer_docker_retire_old)) return script
+  if (!script.includes(installer_docker_finish_anchor)) return script
+  return script
+    .replace(installer_docker_retire_old, installer_docker_retire_new)
+    .replace(installer_docker_finish_anchor, installer_docker_finish_new)
+    .replace(installer_docker_restore_guard, installer_docker_restore_guarded)
+}
+
 function installer_container_restore_patch(script: string): string {
   const start = script.indexOf('container_run() {')
   const end = script.indexOf('\ndocker_retire() {', start)
@@ -1056,6 +1114,8 @@ export function install_script_durable(script: string): string {
     script.includes('$home/data/server.log') ||
     (script.includes('board_keep() {') && !script.includes('log_ready() {'))
   const staging_patch = installer_staging_patch(script) !== script
+  const docker_switch_patch =
+    script.includes('docker_retire() {') && !script.includes('docker_was')
   const container_patch =
     script.includes('container_run() {') && !script.includes('container_keep() {')
   if (
@@ -1065,6 +1125,7 @@ export function install_script_durable(script: string): string {
     !partial_patch &&
     !log_patch &&
     !staging_patch &&
+    !docker_switch_patch &&
     !container_patch
   ) {
     return script
@@ -1094,6 +1155,7 @@ ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
   if (partial_patch) durable = installer_partial_patch(durable)
   if (log_patch) durable = installer_log_patch(durable)
   if (staging_patch) durable = installer_staging_patch(durable)
+  if (docker_switch_patch) durable = installer_docker_switch_patch(durable)
   if (container_patch) durable = installer_container_restore_patch(durable)
   return durable
 }

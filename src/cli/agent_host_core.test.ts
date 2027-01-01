@@ -1608,3 +1608,15 @@ test('a host note in hand is sent again after the engine is stopped from outside
   }
   expect(texts.some((text) => text.includes(note))).toBe(true)
 })
+
+test('a drawing given back before Stop is still to be drawn', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Paint it' }))
+  core.claude(replay(first!.uuid))
+  const [note] = written(core.own('Your drawer gave back the drawing. Draw it yourself now.'))
+  core.claude(replay(note!.uuid))
+  expect(written(core.stop(id(1)))[0].request.subtype).toBe('interrupt')
+  const ended = core.claude({ type: 'result', subtype: 'error_during_execution', result: '' })
+  const texts = written(ended).map((line) => line.message.content[0].text as string)
+  expect(texts.some((text) => text.includes('Your drawer gave back the drawing'))).toBe(true)
+})

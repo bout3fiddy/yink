@@ -505,6 +505,9 @@ function string_map_problem(value: unknown, label: string): string | null {
     if (typeof v !== 'string' && typeof v !== 'number') {
       return `${label}.${k} must be a string`
     }
+    if (typeof v === 'number' && !Number.isFinite(v)) {
+      return `${label}.${k} must be a finite number`
+    }
   }
   assert(is_plain_object(value), 'validated string map')
   return null
