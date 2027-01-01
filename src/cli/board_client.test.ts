@@ -66,3 +66,30 @@ test('an interrupted drawing response is unreachable instead of throwing', async
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('base58 encodings of the machine key bytes are refused', async () => {
+  const { leaked_text } = await import('./whiteboard_scope')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-base58-')))
+  const prior = process.env.BOARD_DATA_DIR
+  const data = path.join(root, 'data')
+  const key = 'abcdef0123456789'.repeat(4)
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    let value = 0n
+    for (const byte of Buffer.from(key, 'hex')) value = value * 256n + BigInt(byte)
+    let encoded = ''
+    while (value > 0n) {
+      encoded = `${alphabet[Number(value % 58n)]}${encoded}`
+      value /= 58n
+    }
+    expect(leaked_text(encoded)).toBe(true)
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -113,6 +113,26 @@ function decimal_secret(text: string, key: string): boolean {
   return false
 }
 
+const base58_alphabets = [
+  '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz',
+  '123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ',
+]
+
+function base58(source: Buffer, alphabet: string): string {
+  let value = 0n
+  for (const byte of source) value = value * 256n + BigInt(byte)
+  let encoded = ''
+  while (value > 0n) {
+    encoded = `${alphabet[Number(value % 58n)]}${encoded}`
+    value /= 58n
+  }
+  for (const byte of source) {
+    if (byte !== 0) break
+    encoded = `${alphabet[0]}${encoded}`
+  }
+  return encoded
+}
+
 function base_forms(key: string): string[] {
   const hex = Buffer.from(key).toString('hex')
   const forms = [key, key.toUpperCase(), hex, hex.toUpperCase()]
@@ -121,6 +141,7 @@ function base_forms(key: string): string[] {
     Buffer.from(key.toUpperCase()),
     Buffer.from(key, 'hex'),
   ]) {
+    for (const alphabet of base58_alphabets) forms.push(base58(source, alphabet))
     const plain = source.toString('base64')
     const unpadded = plain.replace(/=+$/u, '')
     const url = plain.replace(/\+/gu, '-').replace(/\//gu, '_')
