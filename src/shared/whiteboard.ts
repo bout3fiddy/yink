@@ -1,6 +1,6 @@
 import type { BoardMember } from './board_member'
 import { assert } from './assert'
-import { board_id_pattern, board_name_clean } from './board_session'
+import { board_id_pattern, board_name_clean, text_shows_words } from './board_session'
 
 import { crop_ref_valid, crops_valid, pictures_count_max, type CropRef } from './chat_crop'
 import { voice_ref_valid, type VoiceRef } from './chat_voice'
@@ -134,7 +134,7 @@ export const workflow_mark_valid = (value: unknown): value is WorkflowMark => {
     typeof mark.id === 'string' &&
     /^[0-9a-f]{16}$/.test(mark.id) &&
     typeof mark.name === 'string' &&
-    mark.name.trim() !== '' &&
+    text_shows_words(mark.name) &&
     [...mark.name].length <= 60 &&
     request_text_valid(mark.name)
   )

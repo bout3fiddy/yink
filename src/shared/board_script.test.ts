@@ -763,3 +763,35 @@ test('checking an answer leaves its open question waiting on Home', async () => 
   expect(after.open.map((question) => question.asks[0]!.text)).toEqual(['Shall I push?'])
   expect(after.now.map((ask) => ask.yes?.text)).toEqual(['Shall I push?'])
 })
+
+test('a start and a workflow mark must show words', async () => {
+  const [{ start_ask_valid, starts_parse }, { workflow_mark_valid }, { visual_read }] =
+    await Promise.all([
+      import('./starts'),
+      import('./whiteboard'),
+      import('../client/visual_catalog'),
+    ])
+  const ask = {
+    key: 'e1', from: 'default', board: 'default', title: 'Fix it', task: 'Do the work.',
+  }
+  const hidden = '\u200b\u200b'
+  expect(start_ask_valid(ask)).toBe(true)
+  for (const field of ['key', 'title', 'task'] as const) {
+    expect(start_ask_valid({ ...ask, [field]: hidden })).toBe(false)
+  }
+  const shown = (title: string) => JSON.stringify({
+    starts: [{ ...ask, title, phase: 'starting', who: null, said: null }],
+    boards: {},
+  })
+  expect(starts_parse(shown('Fix it'))).not.toBeNull()
+  expect(starts_parse(shown(hidden))).toBeNull()
+  expect(workflow_mark_valid({ id: '0123456789abcdef', name: 'Release check' })).toBe(true)
+  expect(workflow_mark_valid({ id: '0123456789abcdef', name: hidden })).toBe(false)
+  const spec = (props: Record<string, unknown>) =>
+    JSON.stringify({ root: 'a', elements: { a: { type: 'Start', props } } })
+  const offer = { board: 'default', title: 'Fix it', task: 'Do the work.' }
+  expect(visual_read(spec(offer), { builds: true }).ok).toBe(true)
+  for (const field of ['title', 'task', 'agent'] as const) {
+    expect(visual_read(spec({ ...offer, [field]: hidden }), { builds: true }).ok).toBe(false)
+  }
+})

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
 import { place_named } from '../shared/shape_comments'
-import { board_id_pattern } from '../shared/board_session'
+import { board_id_pattern, text_shows_words } from '../shared/board_session'
 import { efforts, model_pattern } from '../shared/agent_models'
 import { drawn_ask_valid, drawn_says_max } from '../shared/drawn_asks'
 import { start_task_max, start_title_max } from '../shared/starts'
@@ -232,9 +232,9 @@ const parts_build = {
   }),
   Start: z.object({
     board: z.string().regex(board_id_pattern),
-    title: z.string().min(1).max(start_title_max),
-    task: z.string().min(1).max(start_task_max),
-    agent: words.optional(),
+    title: z.string().min(1).max(start_title_max).refine(text_shows_words, 'shows words'),
+    task: z.string().min(1).max(start_task_max).refine(text_shows_words, 'shows words'),
+    agent: words.refine(text_shows_words, 'shows words').optional(),
     model: z.string().regex(model_pattern).optional(),
     effort: z.enum(efforts).optional(),
   }),

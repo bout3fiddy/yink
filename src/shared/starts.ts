@@ -1,7 +1,7 @@
 import { assert } from './assert'
 import { effort_valid, model_pattern, type Effort } from './agent_models'
 import { member_label_valid } from './board_member'
-import { board_id_pattern } from './board_session'
+import { board_id_pattern, text_shows_words } from './board_session'
 import { request_text_valid } from './whiteboard'
 
 export const path_starts = '/api/starts'
@@ -47,7 +47,7 @@ export type StartsShown = {
 }
 
 const words = (value: unknown, max: number): value is string =>
-  request_text_valid(value) && value.trim() !== '' && value.length <= max
+  request_text_valid(value) && text_shows_words(value) && value.length <= max
 const line = (value: unknown, max: number): value is string =>
   words(value, max) && !/[\n\t]/u.test(value)
 const board = (value: unknown): value is string =>
