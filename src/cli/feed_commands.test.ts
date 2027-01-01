@@ -463,3 +463,36 @@ test('feed query --edit reports required columns per plot form', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('feed-list and feed-schema keep legal sqlite-prefixed tables', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-sqlite-prefix-'))
+  const previous = process.env.BOARD_DATA_DIR
+  try {
+    const feeds = path.join(root, 'feeds')
+    fs.mkdirSync(feeds, { recursive: true, mode: 0o700 })
+    const db = new Database(path.join(feeds, 'p.sqlite'))
+    db.exec(
+      'CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, a INTEGER);' +
+        'CREATE TABLE sqlite2 (b INTEGER);' +
+        'CREATE TABLE sqliteX (c INTEGER);',
+    )
+    db.close()
+    process.env.BOARD_DATA_DIR = root
+    const schema = feed_schema({ ...base_opts, feed: 'p', sample: '0' })
+    expect(schema.kind).toBe('success')
+    if (schema.kind === 'success') {
+      const names = (schema.data.tables as { name: string }[]).map((table) => table.name)
+      expect(names).toEqual(['items', 'sqlite2', 'sqliteX'])
+    }
+    const listed = feed_list()
+    expect(listed.kind).toBe('success')
+    if (listed.kind === 'success') {
+      const feeds_seen = listed.data.feeds as { name: string; tables: string[] }[]
+      expect(feeds_seen[0]!.tables).toEqual(['items', 'sqlite2', 'sqliteX'])
+    }
+  } finally {
+    if (previous === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

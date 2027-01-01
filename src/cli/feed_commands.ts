@@ -95,7 +95,7 @@ function quote_ident(name: string): string {
 function list_tables_brief(db_path: string): string[] {
   const query =
     "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')" +
-    " AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    " AND substr(lower(name), 1, 7) <> 'sqlite_' ORDER BY name"
   try {
     const db = sqlite_open_readonly(db_path)
     try {
@@ -315,7 +315,7 @@ function read_feed_schema(full: string, sample_limit: number): FeedSchemaRead {
     db = sqlite_open_readonly(full)
     const query =
       "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')" +
-      " AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT ?"
+      " AND substr(lower(name), 1, 7) <> 'sqlite_' ORDER BY name LIMIT ?"
     objs = db.prepare(query).all(feed_schema_objects_max + 1)
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

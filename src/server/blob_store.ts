@@ -96,7 +96,8 @@ function table_has_columns(db: Sqlite, table: 'media' | 'notes', required: reado
 function blob_index_layout(db: Sqlite): 'empty' | 'migrate' | 'current' {
   const version = db.prepare('PRAGMA user_version').get()?.user_version
   const rows = db.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND " +
+      "substr(lower(name), 1, 7) <> 'sqlite_'",
   ).all()
   const tables = new Set(rows.map((row) => String(row.name)))
   assert(tables.size === rows.length, 'index table names are distinct')
