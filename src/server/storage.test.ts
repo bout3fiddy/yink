@@ -654,3 +654,41 @@ test('a board state file linked outside between check and read is refused', asyn
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a symlinked profile mirror never replaces the owner name', async () => {
+  const { HomeFile } = await import('./home_file')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'storage-profile-link-')))
+  const data = path.join(root, 'data')
+  const home = path.join(root, 'home')
+  const outside = path.join(root, 'outside')
+  try {
+    fs.mkdirSync(data, { mode: 0o700 })
+    fs.mkdirSync(home, { mode: 0o700 })
+    fs.mkdirSync(outside, { mode: 0o700 })
+    const first = HomeFile.open(data, { home })
+    try {
+      first.setting_set('profile_name', 'Maya Lin')
+    } finally {
+      first.close()
+    }
+    const profile = path.join(home, 'profile.json')
+    const target = path.join(outside, 'profile.json')
+    fs.writeFileSync(target, '{"name":"Outside"}\n', { mode: 0o600 })
+    fs.rmSync(profile)
+    fs.symlinkSync(target, profile)
+    let kept: string | null | 'refused'
+    try {
+      const reopened = HomeFile.open(data, { home })
+      try {
+        kept = reopened.setting_get('profile_name')
+      } finally {
+        reopened.close()
+      }
+    } catch {
+      kept = 'refused'
+    }
+    expect(kept === 'refused' || kept === 'Maya Lin').toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

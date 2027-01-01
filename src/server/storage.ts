@@ -573,7 +573,7 @@ export function mirror_read(directory: string, name: HomeMirror): Uint8Array | n
     descriptor = fs.openSync(file, flags)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'ENOTDIR' || (profile && code === 'ELOOP')) return null
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
     throw new StorageError(`Invalid ${name} file.`, { cause: error })
   }
   try {

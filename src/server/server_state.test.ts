@@ -180,3 +180,28 @@ test('two boards starting together leave one claim', async () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 }, 20_000)
+
+test('a stale symbolic link at the server state is taken over', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'server-state-claim-link-')))
+  const directory = path.join(root, 'data')
+  const outside = path.join(root, 'outside')
+  try {
+    fs.mkdirSync(directory, { mode: 0o700 })
+    fs.mkdirSync(outside, { mode: 0o700 })
+    const target = path.join(outside, 'state.json')
+    const holder = JSON.stringify({ pid: 799999, port: 7357 })
+    fs.writeFileSync(target, holder, { mode: 0o600 })
+    fs.symlinkSync(target, path.join(directory, 'server.json'))
+    let result: unknown
+    try {
+      result = server_state_claim(directory, { pid: process.pid, port: 7358 })
+    } catch (error) {
+      result = error
+    }
+    expect(result).toEqual({ kind: 'claimed' })
+    expect(server_state_read(directory)).toEqual({ pid: process.pid, port: 7358 })
+    expect(fs.readFileSync(target, 'utf8')).toBe(holder)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
