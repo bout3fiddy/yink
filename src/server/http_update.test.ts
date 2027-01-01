@@ -543,3 +543,81 @@ test('a reader joining the update lookup during a press reports the fresh update
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+
+function update_marker_starts(marker: string): number {
+  return fs.existsSync(marker)
+    ? fs.readFileSync(marker, 'utf8').split('\n').filter((line) => line === 'started').length
+    : 0
+}
+
+test('an unreadable live update lock starts no second updater', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-eio-'))
+  const data = path.join(root, 'data')
+  const bin = path.join(root, 'bin')
+  const marker = path.join(root, 'starts')
+  const release = path.join(root, 'release')
+  const launcher = path.join(root, 'launcher')
+  fs.mkdirSync(data, { recursive: true })
+  fs.mkdirSync(bin)
+  fs.writeFileSync(release, '99.0.0\n')
+  fs.writeFileSync(launcher, `#!/bin/sh\nprintf 'started\\n' >> '${marker}'\n`, { mode: 0o700 })
+  fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  const holder = Bun.spawn(['sleep', '60'])
+  const keys = [
+    'HOME', 'PATH', 'BOARD_DATA_DIR', 'TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL',
+  ] as const
+  const saved_exec = process.execPath
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
+  const real_open = fs.openSync
+  const { spyOn } = await import('bun:test')
+  const spy = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+    if (typeof args[0] === 'string' && args[0].endsWith('/update.lock')) {
+      throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+    }
+    return (real_open as (...open_args: unknown[]) => unknown)(...args)
+  }) as typeof fs.openSync)
+  try {
+    const aged = Date.now() - updating_ms_max - 1000
+    fs.writeFileSync(
+      path.join(data, 'update.lock'),
+      JSON.stringify({
+        pid: holder.pid,
+        started: process_started(holder.pid)!,
+        token: '0123456789abcdef',
+        to: '99.0.0',
+        at_ms: aged,
+      }),
+    )
+    update_record_write({ state: 'updating', from: version_here, to: '99.0.0', at_ms: aged }, data)
+    process.execPath = launcher
+    process.env.HOME = root
+    process.env.PATH = bin
+    process.env.BOARD_DATA_DIR = data
+    process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(release).href
+    process.env.TLDRAW_SYNC_INSTALL_URL = 'https://example.invalid/install'
+    const post = await update_route(
+      new Request('http://local/api/update', { method: 'POST' }),
+      true,
+      'test',
+    )
+    await post.text()
+    let starts = 0
+    for (let waited = 0; waited < 1000; waited += 25) {
+      starts = update_marker_starts(marker)
+      if (starts > 0) break
+      await Bun.sleep(25)
+    }
+    expect(starts).toBe(0)
+  } finally {
+    spy.mockRestore()
+    holder.kill()
+    await holder.exited
+    process.execPath = saved_exec
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

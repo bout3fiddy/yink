@@ -321,6 +321,10 @@ function update_lock_read(directory: string): LockRead {
   return { known: true, lock: null }
 }
 
+export function update_lock_unreadable(directory = data_directory()): boolean {
+  return update_lock_files(directory).some((file) => !lock_read(file).known)
+}
+
 export function update_record_or_lock(
   directory = data_directory(),
   now_ms = Date.now(),

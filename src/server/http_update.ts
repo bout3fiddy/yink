@@ -3,6 +3,7 @@ import { assert } from '../shared/assert'
 import {
   update_in_flight,
   update_launch,
+  update_lock_unreadable,
   update_record_or_lock,
   update_record_read,
   update_record_write,
@@ -97,9 +98,30 @@ export function update_answer(
   return { ...base, state: 'idle' }
 }
 
+function answer_updating(known: string | null, refused: string | null): UpdateAnswer {
+  return {
+    version: version_here,
+    latest: known,
+    refused,
+    state: 'updating',
+    from: null,
+    words: null,
+  }
+}
+
+function update_answer_now(
+  now_ms: number,
+  known: string | null,
+  refused: string | null,
+): UpdateAnswer {
+  if (update_lock_unreadable()) return answer_updating(known, refused)
+  return update_answer(update_record_or_lock(undefined, now_ms), known, refused, now_ms)
+}
+
 function update_start(to: string, after_ms: number, who: string): Response {
   assert(version_valid(to) && version_newer(to, version_here), 'an update goes to a newer release')
   assert(Number.isSafeInteger(after_ms), 'update start is stamped at a moment')
+  if (update_lock_unreadable()) return json_no_store(answer_updating(to, null))
   const record: UpdateRecord = { state: 'updating', from: version_here, to, at_ms: after_ms }
   update_record_write(record)
   console.error(`update: ${version_here} to ${to}, asked by ${who}`)
@@ -128,11 +150,10 @@ export async function update_route(request: Request, writer: boolean, who: strin
     else if (elapsed_ms - lookup.latest.at_ms > latest_fresh_ms) void latest_ask(elapsed_ms)
 
     const answered_ms = time.now_ms()
-    const answer = update_answer(
-      update_record_or_lock(undefined, answered_ms),
+    const answer = update_answer_now(
+      answered_ms,
       lookup.latest?.version ?? null,
       update_refused(),
-      answered_ms,
     )
     return json_no_store(answer)
   }
@@ -151,12 +172,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
 
   if (refused !== null) return json_error(409, 'update_refused', refused)
 
-  const now = update_answer(
-    update_record_or_lock(undefined, now_ms),
-    lookup.latest?.version ?? null,
-    null,
-    now_ms,
-  )
+  const now = update_answer_now(now_ms, lookup.latest?.version ?? null, null)
 
   if (now.state === 'updating') return json_no_store(now)
 
@@ -170,7 +186,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
   }
 
   const after_ms = time.now_ms()
-  const again = update_answer(update_record_or_lock(undefined, after_ms), to, null, after_ms)
+  const again = update_answer_now(after_ms, to, null)
 
   if (again.state === 'updating') return json_no_store(again)
 

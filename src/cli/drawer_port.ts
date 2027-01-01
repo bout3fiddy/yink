@@ -5,6 +5,7 @@ import { assert } from '../shared/assert'
 import { descriptor_read_bounded } from './proposal_reader'
 import { temps_swept } from './context_files'
 import { text_code_points_max } from '../shared/whiteboard'
+import { unplain_pattern } from '../shared/multiplayer'
 
 export type PortAnswer = {
   code: 'drawn' | 'draw_failed' | 'handed_up' | 'handed'
@@ -21,6 +22,16 @@ export const port_wait_s_max = 600
 export const port_file = (binding_file: string) => `${binding_file}.drawer`
 
 export function port_text_valid(text: unknown): text is string {
+  return (
+    typeof text === 'string' &&
+    text.trim() !== '' &&
+    [...text].length <= text_code_points_max &&
+    !unplain_pattern.test(text) &&
+    !text.includes('\ufffd')
+  )
+}
+
+function port_request_valid(text: unknown): text is string {
   return typeof text === 'string' && text.trim() !== '' && [...text].length <= text_code_points_max
 }
 
@@ -71,7 +82,7 @@ export async function port_answer_read(
 
   try {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
-    return port_text_valid(body.text)
+    return port_request_valid(body.text)
       ? { text: body.text, wait: body.wait === true }
       : refusal(400, 'invalid_request', 'Send {"text": what to draw}.')
   } catch {

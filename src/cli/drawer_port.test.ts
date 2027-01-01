@@ -213,3 +213,13 @@ test('a streamed answer carrying a credential reports the credential refusal', a
     server.stop(true)
   }
 })
+
+
+test('drawing text with concealed characters is refused', async () => {
+  const { port_text_valid } = await import('./drawer_port')
+  expect(port_text_valid('Draw a box safely\u202e now')).toBe(false)
+  expect(port_text_valid('Draw a box safely\u0000 now')).toBe(false)
+  expect(port_text_valid('Draw a box safely\u0001 now')).toBe(false)
+  expect(port_text_valid('Draw a box safely\ufffd now')).toBe(false)
+  expect(port_text_valid('Draw a box safely \u{1f600}')).toBe(true)
+})
