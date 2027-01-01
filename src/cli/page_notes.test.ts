@@ -119,3 +119,19 @@ test(
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a page note with concealed Unicode is not kept', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'note-hidden-')))
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    for (const text of ['Keep \u202eorders hidden.\n', 'Keep \ufffdorders hidden.\n']) {
+      const writes = [process.execPath, '-e', `process.stdout.write(${JSON.stringify(text)})`]
+      expect(await note_run(writes, folder, 'Mechanics', page('Plan', ['a', 'b', 'c'])).done)
+        .toBe(false)
+      expect(note_read(folder, 'Plan')).toBeNull()
+      expect(seen_read(folder)).toEqual({})
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

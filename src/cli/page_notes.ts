@@ -4,6 +4,7 @@ import path from 'node:path'
 import { grant_open, type Grant } from '../server/grant'
 import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
+import { unplain_pattern } from '../shared/multiplayer'
 import { time_real } from '../shared/time'
 import { board_write, note_read, note_write, type PageSeen } from './board_context'
 import { board_read } from './context_files'
@@ -88,7 +89,7 @@ function kill_group(pid: number | undefined): void {
 
 function note_save(folder: string, page: PageSeen, out: string): boolean {
   const note = out.trim()
-  if (note === '') return false
+  if (note === '' || unplain_pattern.test(note) || note.includes('\ufffd')) return false
 
   try {
     note_write(folder, page.id, note)
