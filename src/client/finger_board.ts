@@ -163,7 +163,7 @@ class FingerBoard {
 
   private reset() {
     this.pinch_end()
-    this.end_finger_stroke()
+    if (this.editor.isIn('draw.drawing')) this.editor.complete()
     this.change({ phase: 'free' })
   }
 

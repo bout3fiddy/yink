@@ -78,3 +78,33 @@ test('a lost finger lift ends its stroke before the next finger draws', async ()
     expect(done(2)).toBe(true)
   } finally { await page.done() }
 })
+
+test('a Pencil stroke interrupted by blur completes on reset', async () => {
+  const page = await finger_board_page()
+  try {
+    const { win, act, container, editor } = page
+    editor.updateInstanceState({ isPenMode: true })
+    const pen = (type: string, x: number, y: number, buttons: number) => {
+      const event = new win.PointerEvent(type, { bubbles: true, cancelable: true,
+        pointerId: 9, pointerType: 'pen', isPrimary: true,
+        button: type === 'pointerup' ? -1 : 0, buttons, clientX: x, clientY: y })
+      Object.defineProperty(event, 'getCoalescedEvents', { value: () => [event] })
+      return event
+    }
+    const canvas = container.querySelector('.tl-canvas')!
+    await act(async () => {
+      canvas.dispatchEvent(pen('pointerdown', 200, 200, 1))
+      win.document.body.dispatchEvent(pen('pointermove', 250, 230, 1))
+      await new Promise<void>((done) => setTimeout(done, 60))
+    })
+    expect(editor.isIn('draw.drawing')).toBe(true)
+    await act(async () => {
+      win.dispatchEvent(new win.Event('blur'))
+      await new Promise<void>((done) => setTimeout(done, 20))
+    })
+    const stroke = editor.getCurrentPageShapes().find((shape) => shape.type === 'draw')!
+    expect((stroke.props as { isComplete: boolean }).isComplete).toBe(true)
+  } finally {
+    await page.done()
+  }
+})
