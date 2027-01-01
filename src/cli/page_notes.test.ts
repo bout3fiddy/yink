@@ -192,3 +192,27 @@ test('a note run that ignores the stop signal is killed at its limit', async () 
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('a note run does not load the board folder as project instructions', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'note-cwd-')))
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const script = path.join(home, 'claude')
+    fs.writeFileSync(
+      script,
+      '#!/bin/sh\n' +
+        'cat > /dev/null\n' +
+        'if [ -f CLAUDE.md ] || [ -f AGENTS.md ]; then\n' +
+        "  printf 'Project instructions loaded.\\n'\n" +
+        'else\n' +
+        "  printf 'Page summary.\\n'\n" +
+        'fi\n',
+      { mode: 0o700 },
+    )
+    const run = note_run(['sh', script], folder, 'Mechanics', page('Plan', ['a', 'b', 'c']))
+    expect(await run.done).toBe(true)
+    expect(note_read(folder, 'Plan')).toBe('Page summary.')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

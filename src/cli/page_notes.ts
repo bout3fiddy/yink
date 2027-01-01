@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { grant_open, type Grant } from '../server/grant'
 import { worker_open, type Worker } from '../server/supervisor'
@@ -132,6 +134,24 @@ function note_save(folder: string, page: PageSeen, out: string): boolean {
   }
 }
 
+function note_start(argv: readonly string[]): ChildProcess | null {
+  let cwd: string | undefined
+  try {
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-note-'))
+    const child = spawn(argv[0]!, argv.slice(1), {
+      cwd,
+      stdio: ['pipe', 'pipe', 'ignore'],
+      detached: true,
+    })
+    const folder = cwd
+    child.once('close', () => fs.rm(folder, { force: true, recursive: true }, () => {}))
+    return child
+  } catch {
+    if (cwd) fs.rm(cwd, { force: true, recursive: true }, () => {})
+    return null
+  }
+}
+
 export function note_run(
   argv: readonly string[],
   folder: string,
@@ -149,11 +169,12 @@ export function note_run(
     finished.resolve(ok)
   }
   worker_ref = worker_open(owner ?? own!, 'note', note_run_ms_max, (run) => {
-    const child: ChildProcess = spawn(argv[0]!, argv.slice(1), {
-      cwd: folder,
-      stdio: ['pipe', 'pipe', 'ignore'],
-      detached: true,
-    })
+    const child = note_start(argv)
+    if (child === null) {
+      run.exited()
+      finish(false)
+      return () => {}
+    }
     let out = ''
     let exited = false
     let stopped = false
