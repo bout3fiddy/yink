@@ -11,6 +11,7 @@ import {
   guest_message_length_max,
   guest_meta_key,
   person_name_clean,
+  plain_json_clean,
   shape_guest_stamp,
   shape_texts_extract,
   unplain_pattern,
@@ -24,6 +25,7 @@ import type { Disk } from './storage'
 
 export type FrozenDraft = GuestDraftView & {
   readonly shapes: readonly DocumentRecord[]
+  readonly legacy_bundle_hash?: string
 }
 
 type SpentAsk = { readonly guest_id: string; readonly request_id: string }
@@ -90,13 +92,14 @@ function draft_valid(value: unknown): value is FrozenDraft {
   if (draft === null || typeof draft !== 'object' ||
       (draft.state !== 'pending' && draft.state !== 'dismissed')) return false
   const { id, guest_id, guest_name, agent, target, text, shapes, shape_ids, shape_count } = draft
-  const { extracted_texts, bundle_hash, created_at_ms, request_id } = draft
+  const { extracted_texts, bundle_hash, created_at_ms, request_id, legacy_bundle_hash } = draft
   if (!Array.isArray(shapes) || shapes.length > guest_draft_shapes_max ||
       !Array.isArray(shape_ids) || shape_ids.length !== shapes.length ||
       shape_count !== shapes.length || !shapes.every(shape_valid) ||
       !shape_ids.every((one, at) => one === (shapes[at] as DocumentRecord).id)) return false
   if (!plain_words_valid(text) || !plain_words_valid(bundle_hash) || !count_ok(created_at_ms) ||
       !nonempty(id) || !nonempty(guest_id) || !nonempty(guest_name)) return false
+  if (legacy_bundle_hash !== undefined && !plain_words_valid(legacy_bundle_hash)) return false
   if (agent !== null && !(typeof agent === 'string' &&
       member_label_valid(agent) && plain_words_valid(agent))) return false
   if (target !== undefined && target !== null && !(typeof target === 'string' &&
@@ -181,6 +184,24 @@ const saved_message_text = (value: unknown, author_kind: unknown): unknown => {
   return hidden_text_removed
 }
 
+const shape_nodes_steps_max = 1 << 24
+
+function shape_has_unplain(value: unknown): boolean {
+  assert(shape_nodes_steps_max > 0, 'the shape walk is bounded')
+  const pending: unknown[] = [value]
+  for (let at = 0; at < pending.length; at += 1) {
+    if (at === shape_nodes_steps_max) return true
+    const item = pending[at]
+    if (typeof item === 'string' && unplain_pattern.test(item)) return true
+    if (item === null || typeof item !== 'object') continue
+    const keys = Object.keys(item)
+    if (keys.some((key) => unplain_pattern.test(key))) return true
+    for (const key of keys) pending.push((item as Record<string, unknown>)[key])
+  }
+  assert(pending.length <= shape_nodes_steps_max, 'a shape is walked within the bound')
+  return false
+}
+
 const draft_saved = (value: unknown): unknown => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const draft = value as Partial<FrozenDraft>
@@ -196,26 +217,48 @@ const draft_saved = (value: unknown): unknown => {
     text,
     extracted_texts: saved_extracted_texts(draft.extracted_texts),
   }
-  if (!Array.isArray(draft.shapes) ||
+  if (!Array.isArray(draft.shapes) || draft.shapes.length > guest_draft_shapes_max ||
       !draft.shapes.every((shape) =>
         shape !== null && typeof shape === 'object' && typeof shape.id === 'string')) return saved
-  const shapes = [...new Map(draft.shapes.map((shape) => [shape.id, shape])).values()]
-  if (shapes.length === draft.shapes.length) return saved
-  const extracted = saved_extracted_texts(
-    shapes.flatMap((shape) => shape_texts_extract(shape) ?? []),
-  )
-  const bundle_hash =
-    plain_words_valid(text) && (agent === null || plain_words_valid(agent)) &&
-    shapes.every(shape_valid)
+
+  const unique = [...new Map(draft.shapes.map((shape) => [shape.id, shape])).values()]
+  const shapes: DocumentRecord[] = []
+  const lines: string[] = []
+  const seen = new Set<string>()
+  for (const shape of unique) {
+    if (!shape_valid(shape)) continue
+    const raw = shape as DocumentRecord
+    const clean = shape_sanitized(plain_json_clean(raw) as DocumentRecord)
+    if (!shape_valid(clean)) continue
+    const after = shape_texts_extract(clean)
+    if (after === null) continue
+    const before = shape_texts_extract(raw) ?? []
+    shapes.push(clean)
+    const collected = saved_extracted_texts([...before, ...after])
+    if (!Array.isArray(collected)) continue
+    for (const line of collected) {
+      if (typeof line === 'string' && !seen.has(line)) {
+        seen.add(line)
+        lines.push(line)
+      }
+    }
+  }
+  const extracted_texts = draft.shapes.length > 0 ? lines : saved.extracted_texts
+  const prior = draft.bundle_hash
+  const hash = plain_words_valid(text) && (agent === null || plain_words_valid(agent)) &&
+    shapes.length <= guest_draft_shapes_max && shapes.every(shape_valid)
       ? draft_bundle_hash(text, agent as string | null, shapes)
-      : saved.bundle_hash
+      : prior
+  const legacy = draft.legacy_bundle_hash ?? (typeof prior === 'string' &&
+    prior !== hash && plain_words_valid(prior) ? prior : undefined)
   return {
     ...saved,
     shapes,
     shape_ids: shapes.map((shape) => shape.id),
     shape_count: shapes.length,
-    extracted_texts: extracted,
-    bundle_hash,
+    extracted_texts,
+    bundle_hash: hash,
+    ...(legacy === undefined ? {} : { legacy_bundle_hash: legacy }),
   }
 }
 
@@ -494,23 +537,23 @@ export class BoardMultiplayer {
         this.drafts.filter((d) => d.state === 'pending').length >= guest_drafts_max) return 'full'
 
     const frozen_shapes: DocumentRecord[] = []
-    const extracted: string[] = []
+    let extracted: string[] = []
+    let plain = true
     for (const shape of new Map(input.shapes.map((s) => [s.id, s])).values()) {
       const stamp = shape_guest_stamp(shape)
       if (stamp === null || stamp.id !== input.guest_id) return 'forbidden_shape'
       const clean = shape_sanitized(shape)
-      const texts = shape_texts_extract(clean)
-      if (texts === null) return 'invalid'
       frozen_shapes.push(clean)
-      for (const line of texts) {
-        if (unplain_pattern.test(line)) return 'invalid'
-        extracted.push(line)
-      }
+      const texts = shape_texts_extract(clean)
+      if (texts === null || shape_has_unplain(clean)) plain = false
+      else extracted = extracted.concat(texts)
     }
 
     const text = input.text.trim()
     const bundle_hash = draft_bundle_hash(text, input.agent, frozen_shapes)
-    if (held !== undefined) return held.bundle_hash === bundle_hash ? held : 'conflict'
+    if (held !== undefined) return held.bundle_hash === bundle_hash ||
+      held.legacy_bundle_hash === bundle_hash ? held : 'conflict'
+    if (!plain) return 'invalid'
     if (spent) return 'spent'
 
     const target = input.agent === null && this.staff.length === 1
@@ -629,12 +672,20 @@ export class BoardMultiplayer {
     assert(this.drafts[at]!.state === 'accepted', 'a journal approval settles its draft')
   }
 
+  draft_hash_legacy(draft_id: string): string | null {
+    assert(draft_id.length > 0, 'legacy hash lookup names its draft')
+    const draft = this.drafts.find((one) => one.id === draft_id)
+    const legacy = typeof draft?.legacy_bundle_hash === 'string' ? draft.legacy_bundle_hash : null
+    assert(legacy === null || plain_words_valid(legacy), 'a legacy hash is a frozen hash')
+    return legacy
+  }
+
   list_drafts(guest_id: string | null = null): GuestDraftView[] {
     this.ready()
     assert(guest_id === null || guest_id.length > 0, 'optional guest filter is non-empty')
     const matching =
       guest_id === null ? this.drafts : this.drafts.filter((d) => d.guest_id === guest_id)
-    const views = matching.map(({ shapes: _, ...view }) => view)
+    const views = matching.map(({ shapes: _, legacy_bundle_hash: __, ...view }) => view)
     assert(views.length <= guest_drafts_max * 2, 'listed drafts stay bounded')
     return views
   }

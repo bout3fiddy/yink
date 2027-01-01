@@ -490,7 +490,7 @@ async function draft_create_route(
   if (created === 'full') return json_error(409, 'drafts_full', 'Too many pending drafts.')
   if (created === 'spent') return json_error(409, 'settled', 'That ask was already sent.')
 
-  const { shapes: _, ...view } = created
+  const { shapes: _, legacy_bundle_hash: __, ...view } = created
   assert(view.bundle_hash.length === 16, 'draft is frozen by hash')
   return json_no_store({ draft: view })
 }
@@ -562,7 +562,8 @@ async function draft_decide_route(
   }
 
   if (action === 'accept') {
-    const prior = lookup.board.events.approval(draft_id, bundle_hash, edited_text)
+    const legacy = lookup.board.multiplayer.draft_hash_legacy(draft_id)
+    const prior = lookup.board.events.approval(draft_id, bundle_hash, edited_text, legacy)
     if (prior === 'conflict') return json_error(409, 'settled', 'This draft was already accepted.')
     if (prior) return json_no_store({ status: 'accepted', ...prior })
   }

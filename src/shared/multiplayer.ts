@@ -49,6 +49,34 @@ export const folded_name_key = (value: string): string =>
 export const unplain_pattern =
   /[\0-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
 
+const unplain_global = new RegExp(unplain_pattern.source, 'gu')
+
+export const plain_json_clean = (value: unknown): unknown => {
+  const links: [unknown, unknown][] = []
+  const open = (item: unknown): unknown => {
+    if (typeof item === 'string') return item.replace(unplain_global, '')
+    if (item === null || typeof item !== 'object') return item
+    const copy: unknown = Array.isArray(item) ? [] : {}
+    links.push([item, copy])
+    return copy
+  }
+  const root = open(value)
+  assert(Array.isArray(root) === Array.isArray(value), 'cleaning keeps the container kind')
+  for (const [from, to] of links) {
+    if (Array.isArray(from)) {
+      for (const item of from) (to as unknown[]).push(open(item))
+      continue
+    }
+    for (const [key, item] of Object.entries(from as Record<string, unknown>)) {
+      Object.defineProperty(to as object, key.replace(unplain_global, ''), {
+        value: open(item), enumerable: true, writable: true, configurable: true,
+      })
+    }
+  }
+  assert(links.length > 0 || typeof value !== 'object' || value === null, 'links hold objects')
+  return root
+}
+
 export type GuestStamp = { readonly id: string; readonly name: string }
 
 export type GuestListed = {

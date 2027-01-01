@@ -1,5 +1,5 @@
 import { addressed_to } from '../shared/addressed'
-import { person_name_clean, person_name_length_max } from '../shared/multiplayer'
+import { person_name_clean, person_name_length_max, plain_json_clean } from '../shared/multiplayer'
 import { createHash } from 'node:crypto'
 import {
   event_kept, selection_delivery_valid, selection_equal,
@@ -956,7 +956,7 @@ export class BoardEvents {
     return message
   }
 
-  approval(draft: string, hash: string, edit: unknown) {
+  approval(draft: string, hash: string, edit: unknown, legacy: string | null = null) {
     const event = this.events.find((one) => one.approval?.draft === draft)
 
     if (!event) return null
@@ -966,7 +966,10 @@ export class BoardEvents {
 
     if (edit !== undefined && typeof edit !== 'string') return 'conflict' as const
 
-    if (event.approval?.digest !== approval_digest(hash, edit)) return 'conflict' as const
+    if (event.approval?.digest !== approval_digest(hash, edit) &&
+      (legacy === null || event.approval?.digest !== approval_digest(legacy, edit))) {
+      return 'conflict' as const
+    }
 
     return { event_id: event.id, request_id: event.request_id }
   }
@@ -1854,7 +1857,8 @@ function event_shapes_cleaned(cleaned: BoardEvent, event: BoardEvent): void {
       (shape as DocumentRecord).typeName === 'shape')
   ) return
 
-  const sanitized = shapes.map((shape) => shape_sanitized(shape as DocumentRecord))
+  const sanitized = shapes.map((shape) =>
+    shape_sanitized(plain_json_clean(shape as DocumentRecord) as DocumentRecord))
   const hash = document_hash(sanitized)
   if (hash === event.selection.hash) return
 
