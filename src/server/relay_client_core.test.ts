@@ -107,3 +107,46 @@ test('a direct line holds a bounded total of unfinished live messages', async ()
   expect(overflow.some((a) => a.kind === 'leave')).toBe(true)
   expect(core.streams_open).toBe(0)
 })
+
+test('an upload credit in flight does not abort a request taking its stream', () => {
+  const handshake = new HandshakeCore(own)
+  handshake.restore([], false, null)
+  handshake.mac_open()
+  const named = { type: frame.app, id: 0, app: app.id, generation: app.generation } as const
+  handshake.from_mac(frame_encode(named))
+  const mac = new RelayClientCore()
+
+  for (let n = 0; n < 64; n++) {
+    const upload = {
+      ...visit(`/api/status?session=0123456789abcdef&n=${n}`),
+      method: 'POST',
+      body: true,
+      origin: own,
+    }
+    const at = handshake.visit(upload)
+    if (!('id' in at)) throw new Error('an upload was refused')
+    to_mac(at.actions).forEach((bytes) => mac.from_handshake(bytes))
+  }
+  const piece = handshake.visitor_piece(1, new Uint8Array(10))
+  to_mac(piece).forEach((bytes) => mac.from_handshake(bytes))
+  const credit = mac.local_took(1).flatMap((a) => (a.kind === 'handshake' ? [a.bytes] : []))
+  expect(credit.length).toBe(1)
+
+  const held = handshake.visit(visit('/api/status?session=0123456789abcdef'))
+  if (!('id' in held)) throw new Error('the request was refused')
+  expect(held.id).toBe(1)
+
+  const stale = [
+    credit[0]!,
+    frame_encode({ type: frame.body, id: 1, bytes: new Uint8Array(3) }),
+    frame_encode({ type: frame.end, id: 1 }),
+  ]
+  for (const bytes of stale) expect(handshake.from_mac(bytes)).toEqual([])
+
+  to_mac(held.actions).forEach((bytes) => mac.from_handshake(bytes))
+  const said = mac.local_head(held.id, 200, [['content-type', 'application/json']])
+  const reply = said.find((a) => a.kind === 'handshake')
+  if (reply?.kind !== 'handshake') throw new Error('the Mac did not answer')
+  const answered = handshake.from_mac(reply.bytes)
+  expect(answered.some((a) => a.kind === 'head' && a.id === held.id)).toBe(true)
+})

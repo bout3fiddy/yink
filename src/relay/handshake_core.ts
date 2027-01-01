@@ -428,10 +428,8 @@ export class HandshakeCore {
   private http_frame(f: Frame, stream: Http): HandshakeAction[] {
     const id = f.id
     if (stream.reused !== null) {
-      const said =
-        f.type === frame.response
-          ? f.headers.find(([name]) => name === relay_token_header)?.[1]
-          : undefined
+      if (f.type !== frame.response) return []
+      const said = f.headers.find(([name]) => name === relay_token_header)?.[1]
       if (said !== stream.reused) {
         this.streams.delete(id)
         return [{ kind: 'fail', id }, mac({ type: frame.abort, id })]
