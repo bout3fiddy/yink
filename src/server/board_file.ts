@@ -854,6 +854,7 @@ class BoardFile {
           }
         })
         kept = true
+        if (this.state === 'empty') this.state = 'current'
       } catch (error) {
         if (error instanceof AssertionError) throw error
       }

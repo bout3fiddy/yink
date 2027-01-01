@@ -1321,3 +1321,33 @@ test('a failed repair keeps the whole copy after a cut-short mirror', () => {
     }
   }
 })
+
+test('a repaired first write leaves the board file current for later writes', () => {
+  const directory = directory_temporary('repaired-first')
+  try {
+    fs.writeFileSync(path.join(directory, board_file_name), Buffer.alloc(0))
+    const { old, refused } = old_files()
+    const file = board_file_open(directory, old)
+    refused.add('takes.state')
+    const restore = old.restore
+    let failed_once = false
+    old.restore = (name, bytes) => {
+      if (name === 'asks.state' && !failed_once) {
+        failed_once = true
+        throw new StorageError('asks.state restore refused')
+      }
+      restore(name, bytes)
+    }
+    expect(() => file.transaction(() => {
+      file.write('asks.state', kept('asks.state', '[1]'))
+      file.write('takes.state', kept('takes.state', '[1]'))
+    })).toThrow('takes.state refused')
+    refused.clear()
+    const next = kept('asks.state', '[2]')
+    expect(() => file.write('asks.state', next)).not.toThrow()
+    expect(file.read('asks.state')).toEqual(next)
+    file.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
