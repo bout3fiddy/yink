@@ -111,6 +111,7 @@ export function config_folder_use<T>(file: string, use: (base: string) => T): T 
   try {
     const base = config_folder_base(folder, directory)
     if (base === null) return null
+    temps_swept(base, (name) => name === path.basename(file))
     const result = use(base)
     try {
       fs.fsyncSync(folder)
@@ -205,7 +206,9 @@ export function temps_swept(
     const pid = match[3]
     if (pid !== undefined) {
       const number = Number(pid)
-      if (!Number.isSafeInteger(number) || number <= 0 || process_live(number)) continue
+      const expired = Date.now() - info.mtimeMs >= temp_hex_ms
+      if (!Number.isSafeInteger(number) || number <= 0) continue
+      if (process_live(number) && !expired) continue
     } else if (Date.now() - info.mtimeMs < temp_hex_ms) {
       continue
     }

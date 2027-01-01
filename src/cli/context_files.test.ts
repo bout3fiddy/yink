@@ -1189,3 +1189,28 @@ test('a failed Docker update restores only the board it replaced', async () => {
   expect(fresh.code, fresh.stderr).toBe(0)
   expect(fresh.state).toEqual({ c: 'running', 'c.previous': 'unrelated' })
 })
+
+test('writing a setting sweeps only its expired working copies', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { config_file_write } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'setting-sweep-')))
+  try {
+    const file = path.join(root, 'voice.toml')
+    const stale = `${file}.0123456789abcdef.tmp`
+    const fresh = `${file}.fedcba9876543210.tmp`
+    const other = path.join(root, 'agents.toml.0123456789abcdef.tmp')
+    fs.writeFileSync(stale, 'old')
+    fs.writeFileSync(fresh, 'new')
+    fs.writeFileSync(other, 'other')
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    fs.utimesSync(stale, old, old)
+    fs.utimesSync(other, old, old)
+    expect(config_file_write(file, 'hear = "here"\n')).toBe(true)
+    expect(fs.existsSync(stale)).toBe(false)
+    expect(fs.existsSync(fresh)).toBe(true)
+    expect(fs.existsSync(other)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

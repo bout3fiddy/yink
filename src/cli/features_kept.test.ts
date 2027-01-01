@@ -249,3 +249,13 @@ test('starts are still taught while yes thumbs are off', () => {
   const capabilities = (outcome.data as { capabilities: { name: string }[] }).capabilities
   expect(capabilities.map(({ name }) => name)).toContain(start_capability)
 })
+
+test('an expired switch working copy is swept even when its pid is live', () => {
+  fs.mkdirSync(home, { recursive: true })
+  const expired = `${features_file(home)}.${process.pid}.tmp`
+  fs.writeFileSync(expired, '{"workflows":false}', { mode: 0o600 })
+  const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  fs.utimesSync(expired, old, old)
+  expect(features_switched(home)).toEqual({})
+  expect(fs.existsSync(expired)).toBe(false)
+})

@@ -130,6 +130,7 @@ export function giphy_key_keep(key: string): void {
   const held = folder_open_plain(folder, true)
   if (held === null) throw new Error(`Cannot keep the Giphy key in ${folder}.`)
   try {
+    temps_swept(folder_held(held, folder), (name) => name === 'giphy.toml')
     text_write(
       path.join(folder_held(held, folder), 'giphy.toml'),
       `# The key GIFs are looked for with, on giphy.com.\nkey = "${key}"\n`,
