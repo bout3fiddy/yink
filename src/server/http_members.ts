@@ -1,4 +1,6 @@
-import { member_id_valid, member_label_given } from '../shared/board_member'
+import { chats_by_id, member_id_valid, member_label_given } from '../shared/board_member'
+import type { BoardMember } from '../shared/board_member'
+import { chats_heard } from '../shared/board_news'
 import { credential_pattern } from '../shared/whiteboard'
 import { assert } from '../shared/assert'
 import type { BoardRegistry } from './board_registry'
@@ -71,7 +73,8 @@ export async function membership_route(
 }
 
 function members_listed(registry: BoardRegistry, session: string, key: string) {
-  const members = registry.members(session)
+  const crew = registry.members(session)
+  const members = members_read(registry, session, crew)
   const listening = members.filter((m) => registry.listening(session, m.id)).map((m) => m.id)
   assert(listening.length <= members.length, 'only members listen')
   assert(new Set(members.map((m) => m.label)).size === members.length, 'each member is named once')
@@ -81,4 +84,27 @@ function members_listed(registry: BoardRegistry, session: string, key: string) {
     listening,
     revision: registry.membership_revision(key, session),
   })
+}
+
+function members_read(registry: BoardRegistry, session: string, crew: readonly BoardMember[]) {
+  assert(crew.length <= 64, 'a roster is bounded')
+  const read = chats_by_id(crew)
+  const shown = crew.map(read)
+  assert(shown.length === crew.length, 'each member is listed once')
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return shown
+
+  try {
+    const { events, messages } = lookup.board.events.chat()
+    const asks = events.flatMap(({ asked }) =>
+      asked === undefined ? [] : asked.board === undefined ? [asked.by, asked.to] : [asked.to],
+    )
+    const heard = chats_heard([...events, ...messages, ...asks.map((claim) => ({ claim }))], crew)
+    const next = crew.map(heard)
+    assert(next.every((member, at) => member.id === crew[at]!.id), 'each member is read as itself')
+    return next
+  } catch {
+    return shown
+  }
 }

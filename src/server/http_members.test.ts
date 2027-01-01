@@ -47,3 +47,44 @@ test('a carried chat is named by the id of the agent that began it', async () =>
   expect(registry.members(session).find((m) => m.label === 'Ivy')?.chat).toBe(fern_id)
   registry.close()
 })
+
+test('the membership list names a legacy carried chat by the id join accepts', async () => {
+  const { envelope_decode, envelope_encode } = await import('./storage')
+  const env = registry_environment_simulated(new VirtualTime())
+  const opened = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  const created = opened.create('Board')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const session = created.session.id
+  opened.close()
+  const fern = 'm-0000000000000001-1'
+  const ash = 'm-0000000000000002-2'
+  const decoded = envelope_decode(env.disk.read('sessions.registry')!, 'registry')
+  if (!decoded.ok) throw Error(decoded.reason)
+  const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+  json.format = 'tldraw-sync.sessions.v7'
+  json.rosters = {
+    [session]: {
+      version: 2,
+      members: [{ id: fern, label: 'Fern' }, { id: ash, label: 'Ash', chat: 'Fern' }],
+    },
+  }
+  env.disk.write_atomic(
+    'sessions.registry',
+    envelope_encode({
+      ...decoded.envelope,
+      payload: new TextEncoder().encode(JSON.stringify(json)),
+    }),
+  )
+  const registry = BoardRegistry.open(env)
+  try {
+    const listed = await membership(registry, session, { action: 'list' })
+    expect(listed.status).toBe(200)
+    const members = listed.body.members as { id: string; chat?: string }[]
+    expect(members.find((one) => one.id === ash)?.chat).toBe(fern)
+    const joined = await membership(registry, session, { action: 'join', label: 'Ivy', chat: fern })
+    expect(joined.status).toBe(200)
+  } finally {
+    registry.close()
+  }
+})
