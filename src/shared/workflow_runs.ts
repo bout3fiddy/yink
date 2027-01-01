@@ -38,6 +38,10 @@ const decline = (code: WorkflowRefusal, message: string): Decided => ({
   message,
 })
 
+const play_starting = (state: WorkflowState, workflow: string): boolean =>
+  state.runs.some((r) =>
+    r.workflow === workflow && r.phase === 'starting' && r.by.kind === 'person')
+
 export function run_decide(state: WorkflowState, decision: RunDecision, now_ms: number): Decided {
   assert(request_id_pattern.test(decision.request_id), 'a run has a replay key')
   assert(/^(play|due):/u.test(decision.cause), 'a run is caused by a play or a due time')
@@ -55,6 +59,10 @@ export function run_decide(state: WorkflowState, decision: RunDecision, now_ms: 
 
   if (workflow.retired_causes?.includes(decision.cause)) {
     return decline('invalid', 'That key has already run this workflow.')
+  }
+
+  if (decision.by.kind === 'person' && play_starting(state, workflow.id)) {
+    return decline('starting', 'This workflow is already starting.')
   }
 
   const runs = state.runs.slice()

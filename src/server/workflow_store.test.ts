@@ -514,6 +514,24 @@ function own(host: ReturnType<typeof bench>) {
   return added.workflow.id
 }
 
+test('pressing Run again while a run is starting adds nothing, and after it may', () => {
+  const host = bench(new SimulatedDisk(), new VirtualTime(), () => true, undefined, false)
+  const id = own(host)
+  const played = host.workflows.play(id, 'one', you)
+  assert(played.ok && played.run !== undefined, 'played')
+  for (const key of ['two', 'three']) {
+    expect(host.workflows.play(id, key, you)).toMatchObject({ ok: false, code: 'starting' })
+  }
+  expect(host.workflows.play(id, 'one', you)).toMatchObject({ run: { id: played.run.id } })
+  expect(host.launched.length).toBe(1)
+  expect(host.workflows.play(id, 'theirs', agent)).toMatchObject({ ok: true, run: { by: agent } })
+
+  expect(host.workflows.take(played.run.request_id, fresh, 'Claude')).toBe('taken')
+  const later = host.workflows.play(id, 'two', you)
+  expect(later).toMatchObject({ ok: true, run: { phase: 'starting', cause: 'play:two' } })
+  expect(host.workflows.play(own(host), 'k', you)).toMatchObject({ ok: true })
+})
+
 test('a run of its own model starts an agent, which alone takes it, once', () => {
   const time = new VirtualTime()
   const host = bench(new SimulatedDisk(), time, () => true, undefined, false)

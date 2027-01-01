@@ -125,7 +125,13 @@ export type WorkflowState = {
   readonly runs: readonly Run[]
 }
 
-export type WorkflowRefusal = 'not_found' | 'invalid' | 'list_full' | 'runs_full' | 'conflict'
+export type WorkflowRefusal =
+  | 'not_found'
+  | 'invalid'
+  | 'list_full'
+  | 'runs_full'
+  | 'starting'
+  | 'conflict'
 
 export type WorkflowChange =
   | {

@@ -43,6 +43,7 @@ const refusal_status: Record<WorkflowRefusal, number> = {
   invalid: 400,
   list_full: 409,
   runs_full: 429,
+  starting: 409,
   conflict: 409,
 }
 
