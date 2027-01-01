@@ -919,6 +919,7 @@ type RichEvent = { text: string } | { paragraph: true }
 function rich_events(value: unknown): RichEvent[] {
   const out: RichEvent[] = []
   const pending: unknown[] = [value]
+  let paragraphs = 0
 
   for (let seen = 0; pending.length > 0 && seen < 10_000; seen++) {
     const node = pending.shift() as { type?: unknown; text?: unknown; content?: unknown } | null
@@ -927,8 +928,11 @@ function rich_events(value: unknown): RichEvent[] {
 
     if (node.type === 'text' && typeof node.text === 'string') out.push({ text: node.text })
 
-    if ((node.type === 'paragraph' || node.type === 'hardBreak') && out.length > 0) {
-      out.push({ paragraph: true })
+    if (node.type === 'hardBreak') out.push({ paragraph: true })
+
+    if (node.type === 'paragraph') {
+      paragraphs += 1
+      if (paragraphs > 1) out.push({ paragraph: true })
     }
 
     if (Array.isArray(node.content)) pending.unshift(...node.content)
@@ -940,22 +944,21 @@ function rich_events(value: unknown): RichEvent[] {
 function rich_text_lines(value: unknown): string[] {
   const lines: string[] = []
   let line = ''
-  let filled = false
+  let started = false
 
   for (const event of rich_events(value)) {
     if ('text' in event) {
       line += event.text
-      if (event.text !== '') filled = true
+      started = true
       continue
     }
 
-    if (!filled) continue
     lines.push(line)
     line = ''
-    filled = false
+    started = true
   }
 
-  if (filled) lines.push(line)
+  if (started) lines.push(line)
   return lines
 }
 

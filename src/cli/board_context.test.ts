@@ -887,3 +887,46 @@ test('a code link unread while the folder opens still becomes its hint on a late
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('blank lines from hard breaks and empty paragraphs keep their drawn height', async () => {
+  const { box_of } = await import('./board_context')
+  const text = (id: string, content: unknown[]): SceneRecord => ({
+    id,
+    typeName: 'shape',
+    type: 'text',
+    parentId: 'page:a',
+    x: 0,
+    y: 0,
+    props: { richText: { type: 'doc', content }, autoSize: true, size: 'm' },
+  })
+  const paragraphs = (...words: string[]) =>
+    words.map((word) => ({ type: 'paragraph', content: [{ type: 'text', text: word }] }))
+  const height = (shape: SceneRecord) => box_of(shape, new Map([[shape.id, shape]]))?.h
+  const two = text('shape:two', paragraphs('Alpha', 'Beta'))
+  const three = text('shape:three', paragraphs('Alpha', 'Beta', 'Gamma'))
+  const broken = text('shape:broken', [{
+    type: 'paragraph',
+    content: [
+      { type: 'text', text: 'Alpha' },
+      { type: 'hardBreak' },
+      { type: 'hardBreak' },
+      { type: 'text', text: 'Beta' },
+    ],
+  }])
+  const leading = text('shape:leading', paragraphs('', 'Alpha'))
+  const trailing = text('shape:trailing', paragraphs('Alpha', ''))
+  const ended = text('shape:ended', [{
+    type: 'paragraph',
+    content: [{ type: 'text', text: 'Alpha' }, { type: 'hardBreak' }],
+  }])
+  const blank_first = text('shape:first', [{ type: 'paragraph' }, {
+    type: 'paragraph',
+    content: [{ type: 'text', text: 'Alpha' }],
+  }])
+  expect(height(broken)).toBe(height(three))
+  expect(height(leading)).toBe(height(two))
+  expect(height(trailing)).toBe(height(two))
+  expect(height(ended)).toBe(height(two))
+  expect(height(blank_first)).toBe(height(two))
+  expect(height(text('shape:one', paragraphs('Alpha')))!).toBeLessThan(height(two)!)
+})
