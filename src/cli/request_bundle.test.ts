@@ -632,3 +632,23 @@ test('take bundle shows phrases left out of the listener frame and how to read t
   expect(whole).not.toContain('more')
   expect(whole).not.toContain('read the whole take with')
 })
+
+test('a take bundle distinguishes unheard and pending phrases from silent ones', () => {
+  const bundle = take_bundle_format({
+    takes: [{
+      id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+      phrases: [
+        { n: 1, start_ms: 0, end_ms: 1000, text: 'Make it blue', state: 'heard' },
+        { n: 2, start_ms: 1000, end_ms: 2000, state: 'unheard' },
+        { n: 3, start_ms: 2000, end_ms: 3000, state: 'closed' },
+        { n: 4, start_ms: 3000, end_ms: 4000, state: 'open' },
+        { n: 5, start_ms: 4000, end_ms: 5000, state: 'silent' },
+      ],
+    }],
+  })
+  expect(bundle).toContain('"Make it blue"')
+  expect(bundle).toContain('[1.0-2.0s] (not heard)')
+  expect(bundle).toContain('[2.0-3.0s] (not yet heard)')
+  expect(bundle).toContain('[3.0-4.0s] (not yet heard)')
+  expect(bundle).toContain('[4.0-5.0s] (silent)')
+})

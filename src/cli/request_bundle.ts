@@ -180,7 +180,12 @@ function phrase_line(phrase: BundlePhrase): string {
   const start = typeof phrase.start_ms === 'number' ? (phrase.start_ms / 1000).toFixed(1) : '?'
   const end = typeof phrase.end_ms === 'number' ? (phrase.end_ms / 1000).toFixed(1) : '?'
   const raw = typeof phrase.text === 'string' ? phrase.text.trim() : ''
-  const said = raw === '' ? '(silent)' : `"${raw}"`
+  const empty = phrase.state === 'unheard'
+    ? '(not heard)'
+    : phrase.state === 'open' || phrase.state === 'closed'
+      ? '(not yet heard)'
+      : '(silent)'
+  const said = raw === '' ? empty : `"${raw}"`
   const ids = Array.isArray(phrase.ids) ? phrase.ids.filter((id) => typeof id === 'string') : []
   const drew = ids.length === 0 ? '' : ` -> ${ids.join(', ')}`
   const line = `  [${start}-${end}s] ${said}${drew}`
