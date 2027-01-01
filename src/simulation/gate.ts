@@ -37,15 +37,26 @@ export function share_of(at: number, shares: number, chosen: Chosen): number[] {
   return all[at - 1]!.seeds
 }
 
-export function work_s_of(tried: readonly Tried[], chosen: Chosen): number {
-  const seeds = new Set(chosen.map(([seed]) => seed))
-  const again = tried.filter(({ seed }) => seeds.has(seed))
-  assert(again.length === seeds.size, 'the runs of the gate are tried again too')
-  return again.reduce((sum, { work_ms }) => sum + work_ms, 0) / 1000
+const run_work_s_max = 60
+const unended = 'a run does not end'
+export const unended_of = (found: readonly FoundIn[]): ReadonlySet<number> =>
+  new Set(found.filter(({ key }) => key === unended).flatMap(({ seeds }) => seeds))
+
+export function work_s_of(
+  tried: readonly Tried[], chosen: Chosen, without_end: ReadonlySet<number> = new Set(),
+): number {
+  const work_s = new Map(tried.map(({ seed, work_ms }) => [seed, work_ms / 1000]))
+  return chosen.reduce((sum, [seed, before_s]) => {
+    const again_s = work_s.get(seed)
+    assert(again_s !== undefined || without_end.has(seed),
+      'the runs of the gate are tried again too')
+    return sum + (again_s ?? before_s)
+  }, 0)
 }
 
 export function chosen_of(tried: readonly Tried[], work_s_max: number): Chosen {
-  const left = new Map(tried.map(({ seed, work_ms, reached }) =>
+  const light = tried.filter(({ work_ms }) => work_ms <= run_work_s_max * 1000)
+  const left = new Map(light.map(({ seed, work_ms, reached }) =>
     [seed, { work_s: work_ms / 1000, bits: Buffer.from(reached, 'base64') }]))
   const all = Buffer.from(tried[0]?.reached ?? '', 'base64').fill(0)
   const chosen: [number, number][] = []
@@ -69,7 +80,7 @@ const bits_in = Array.from({ length: 256 }, (_, byte) =>
   byte.toString(2).replaceAll('0', '').length)
 
 const of_simulation = ({ check, key }: FoundIn) =>
-  check === 'the simulation itself' || key === 'a run does not end'
+  check === 'the simulation itself' || key === unended
 
 export function decide(shares: readonly Share[], runs: number, reach: number): Decision {
   const made = shares.reduce((sum, { count }) => sum + count, 0)
@@ -168,10 +179,14 @@ async function runs_make(seeds: readonly number[], file: string): Promise<void> 
   assert(fs.statSync(file).size > 0, 'the runs were made and written')
 }
 
-function choose(file: string): void {
-  const [{ runs, statements }] = shares_read([file]) as [Share]
-  assert(runs !== undefined, 'what each run reached by itself is there')
-  const chosen = chosen_of(runs, work_s_of(runs, chosen_read()))
+function choose(files: readonly string[]): void {
+  const shares = shares_read(files)
+  const [{ source, statements }] = shares as [Share]
+  assert(shares.every((share) => share.source === source), 'all tried the same source')
+  const runs = shares.flatMap((share) => share.runs ?? [])
+  assert(runs.length > 0, 'what each run reached by itself is there')
+  const without_end = unended_of(shares.flatMap(({ found }) => found))
+  const chosen = chosen_of(runs, work_s_of(runs, chosen_read(), without_end))
   const lines = chosen.map((one) => `  ${JSON.stringify(one)}`).join(',\n')
   fs.writeFileSync(chosen_file, `[\n${lines}\n]\n`)
   const part = (some: readonly Tried[]) =>
@@ -183,7 +198,7 @@ function choose(file: string): void {
 
 async function main([what, ...words]: string[]): Promise<number> {
   if (what === 'choose') {
-    choose(words[0]!)
+    choose(words)
     return 0
   }
   const chosen = chosen_read()

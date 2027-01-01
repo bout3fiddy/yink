@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import {
-  chosen_of, chosen_read, decide, reach_min, share_of, work_s_of, type Chosen,
+  chosen_of, chosen_read, decide, reach_min, share_of, unended_of, work_s_of, type Chosen,
 } from './gate'
 import type { FoundIn, Share, Tried } from './reach'
 
@@ -40,6 +40,16 @@ test('the runs that add the most for their time are chosen, as long as there is 
   expect(chosen_of([], 3)).toEqual([])
   expect(work_s_of(all, [[1, 9], [3, 9]])).toBe(6)
   expect(() => work_s_of(all, [[1, 9], [5, 9]])).toThrow()
+})
+
+test('a run that did not end is chosen no more, nor is one that comes near its limit', () => {
+  const tried = (seed: number, work_s: number, bits: number): Tried =>
+    ({ seed, work_ms: work_s * 1000, reached: Buffer.from([bits]).toString('base64') })
+  const all = [tried(1, 61, 0b11111111), tried(2, 60, 0b11), tried(3, 2, 0b100)]
+  expect(chosen_of(all, 1000).map(([seed]) => seed)).toEqual([3, 2])
+  const without_end = unended_of([found('a run does not end', [5]), found('odd', [7])])
+  expect(work_s_of(all, [[3, 9], [5, 40]], without_end)).toBe(42)
+  expect(() => work_s_of(all, [[3, 9], [7, 40]], without_end)).toThrow()
 })
 
 test('what is new and comes in two runs makes it red, also when two shares have one each', () => {
