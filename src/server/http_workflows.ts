@@ -32,6 +32,7 @@ import { workflow_thinking_default, workflow_thinking_offered } from './http_age
 import { agent_header_claimed, bound_agent } from './http_todos'
 import { StorageError } from './storage'
 import { model_always, type ScheduleAsked } from './workflow_store'
+import { secret_key_text } from '../cli/whiteboard_scope'
 
 export type WorkflowsContext = {
   readonly registry: BoardRegistry
@@ -52,6 +53,11 @@ export const stream_read_max = 64
 function state_told(state: WorkflowState): WorkflowState {
   const { stream_epoch: _, ...told } = state
   return told
+}
+
+function carries_key(value: unknown, machine_key?: string): boolean {
+  return typeof value === 'string' && machine_key !== undefined &&
+    secret_key_text(value, machine_key)
 }
 
 assert(stream_read_max <= stream_entries_max, 'a read asks no more than the stream holds')
@@ -202,7 +208,7 @@ export function schedule_read(value: unknown): ScheduleAsked | undefined {
 
 type Asker = { readonly board: string | null; readonly who: string | null }
 
-function fields_read(input: Record<string, unknown>, adding: boolean) {
+function fields_read(input: Record<string, unknown>, adding: boolean, machine_key?: string) {
   const name = input.name === undefined && !adding ? undefined : workflow_name_clean(input.name)
   const recipe =
     input.recipe === undefined && !adding ? undefined : workflow_recipe_clean(input.recipe)
@@ -211,13 +217,19 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
   const scheduled = input.scheduled
   assert(typeof input === 'object' && input !== null, 'fields are read from an object')
 
-  if (name === null) return json_error(400, 'invalid_name', 'Give the workflow a short name.')
+  if (name === null || carries_key(name, machine_key)) {
+    return json_error(400, 'invalid_name', 'Give the workflow a short name.')
+  }
 
   const means = input.done_means === undefined ? undefined : workflow_done_clean(input.done_means)
 
-  if (means === null) return json_error(400, 'invalid_done', 'Say what done means in a line.')
+  if (means === null || carries_key(means, machine_key)) {
+    return json_error(400, 'invalid_done', 'Say what done means in a line.')
+  }
 
-  if (recipe === null) return json_error(400, 'invalid_recipe', 'Give a recipe in plain words.')
+  if (recipe === null || carries_key(recipe, machine_key)) {
+    return json_error(400, 'invalid_recipe', 'Give a recipe in plain words.')
+  }
 
   if ((asked !== undefined && asked !== null) !== (schedule !== undefined)) {
     const message = 'A schedule has days 0 to 6, minutes of day in order, and dates 2027-01-31.'
@@ -290,9 +302,10 @@ function post_add(
   registry: BoardRegistry,
   thinking: WorkflowThinking | null,
   fallback: WorkflowThinking | null,
+  machine_key?: string,
 ) {
   assert(asker.board === null || board_id_pattern.test(asker.board), 'an agent is of a board')
-  const fields = fields_read(input, true)
+  const fields = fields_read(input, true, machine_key)
   const board = asker.board ?? input.board
 
   if (fields instanceof Response) return fields
@@ -311,6 +324,13 @@ function post_add(
       400,
       'invalid_request_id',
       'Use a request id of 1 to 64 letters, digits, _ or -.',
+    )
+  }
+  if (carries_key(given, machine_key)) {
+    return json_error(
+      400,
+      'invalid_request_id',
+      'That request id contains the board’s private key.',
     )
   }
 
@@ -375,11 +395,14 @@ function post_done(
   why: unknown,
   registry: BoardRegistry,
   board: string | null,
+  machine_key?: string,
 ) {
   const line = workflow_done_clean(why)
   assert(workflow_id_pattern.test(workflow.id), 'the workflow done is a kept one')
 
-  if (line === null) return json_error(400, 'invalid_why', 'Say why it is done in a short line.')
+  if (line === null || carries_key(line, machine_key)) {
+    return json_error(400, 'invalid_why', 'Say why it is done in a short line.')
+  }
 
   const change = registry.workflows().done(workflow.id, line)
   assert(!change.ok || change.workflow?.schedule?.done?.at_ms !== null, 'one done has ended')
@@ -409,6 +432,7 @@ function post_named(
   registry: BoardRegistry,
   thinking: WorkflowThinking | null | undefined,
   fallback: WorkflowThinking | null | undefined,
+  machine_key?: string,
 ) {
   assert(named_actions.includes(input.action as string), 'a named action')
   const id = input.id
@@ -427,14 +451,16 @@ function post_named(
 
   if (input.action === 'remove') return change_response(workflows.remove(id), asker.board)
 
-  if (input.action === 'done') return post_done(workflow, input.why, registry, asker.board)
+  if (input.action === 'done') {
+    return post_done(workflow, input.why, registry, asker.board, machine_key)
+  }
 
   if (input.action === 'chat') return post_chat(workflow, input.chat, registry, asker.board)
 
   if (input.action === 'change') {
     const stale = change_version_refused(input.version, workflows.read().version)
     if (stale !== null) return stale
-    const fields = fields_read(input, false)
+    const fields = fields_read(input, false, machine_key)
     if (fields instanceof Response) return fields
     return change_response(workflows.change(id, { ...fields, thinking, fallback }), asker.board)
   }
@@ -443,6 +469,9 @@ function post_named(
 
   if (typeof key !== 'string' || !workflow_key_pattern.test(key)) {
     return json_error(400, 'invalid_key', 'Use a key of 1 to 64 letters, digits, _ or -.')
+  }
+  if (carries_key(key, machine_key)) {
+    return json_error(400, 'invalid_key', 'That key contains the board’s private key.')
   }
 
   const by =
@@ -488,13 +517,13 @@ async function workflows_post(request: Request, context: WorkflowsContext) {
     const revoked = body_revoked(request)
     if (revoked) return revoked
 
-    return post_add(input, asker, context.registry, model, fallback ?? null)
+    return post_add(input, asker, context.registry, model, fallback ?? null, context.machine_key)
   }
 
   if (input.action === 'stop') return post_run(input, asker, context.registry)
 
   if (named_actions.includes(input.action as string)) {
-    return post_named(input, asker, context.registry, thinking, fallback)
+    return post_named(input, asker, context.registry, thinking, fallback, context.machine_key)
   }
 
   const message = 'An action is add, change, remove, play, stop, done or chat.'

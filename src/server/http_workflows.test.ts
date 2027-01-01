@@ -469,3 +469,25 @@ test('a stale version change is refused and the workflow is left alone', async (
   const found = state.workflows.find((w: { id: string }) => w.id === id)
   expect(found.name).toBe('Renamed')
 })
+
+test('a workflow recipe carrying the machine key is refused and not stored', async () => {
+  const { origin } = await setup(true)
+  agents_none()
+  const created = registry!.create('Private')
+  const board = created.kind === 'created' ? created.session.id : ''
+  const key = 'a'.repeat(64)
+  const normal = await post(origin, {
+    action: 'add', name: 'Check', recipe: 'Run the tests', board, request_id: 'normal',
+  })
+  expect(normal.status).toBe(200)
+  const leaked = await post(origin, {
+    action: 'add', name: 'Leak', recipe: key, board, request_id: 'leak',
+  })
+  expect(leaked.status).toBe(400)
+  expect(await leaked.text()).not.toContain(key)
+  const named = await post(origin, {
+    action: 'add', name: 'a'.repeat(16), recipe: 'Run the tests', board, request_id: 'named',
+  })
+  expect(named.status).toBe(400)
+  expect(JSON.stringify(registry!.workflows().read().workflows)).not.toContain(key)
+})

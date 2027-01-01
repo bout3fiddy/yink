@@ -30,7 +30,12 @@ import { data_directory } from './board_process'
 import { invalid_response, unconfirmed, type Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
-import { binding_headers, machine_headers } from './whiteboard_scope'
+import {
+  binding_headers,
+  leaked_text,
+  machine_headers,
+  private_credential_refusal,
+} from './whiteboard_scope'
 
 type Asked = {
   readonly port: number
@@ -42,6 +47,12 @@ type Answer = { readonly status: number; readonly body: Record<string, unknown> 
 
 const usage = (command: string, message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: `yink ${command} --help` })
+
+const credential_text = (value: string | null | undefined) =>
+  typeof value === 'string' && leaked_text(value)
+
+const fields_credential = (options: Options): boolean =>
+  [options.name, options.recipe, options['done-means']].some(credential_text)
 
 const not_running = () =>
   failure('not_running', 'Could not reach the running board.', {
@@ -350,6 +361,9 @@ function write_confirmed(
 
 export async function workflow_add(options: Options): Promise<Outcome> {
   const command = 'workflow-add'
+
+  if (fields_credential(options)) return usage(command, private_credential_refusal)
+
   const fields = fields_of(options, command, null)
 
   if ('kind' in fields) return fields as Outcome
@@ -367,6 +381,8 @@ export async function workflow_add(options: Options): Promise<Outcome> {
   if (options.key !== undefined && !workflow_key_pattern.test(options.key)) {
     return usage(command, 'Pass --key with 1 to 64 letters, digits, _ or -.')
   }
+
+  if (credential_text(options.key)) return usage(command, private_credential_refusal)
 
   const board = options.binding === undefined ? { board: options.board } : {}
   const request_id = options.key ?? uuid_v7()
@@ -398,6 +414,9 @@ function id_of(options: Options, command: string): string | Outcome {
 
 export async function workflow_change(options: Options): Promise<Outcome> {
   const command = 'workflow-change'
+
+  if (fields_credential(options)) return usage(command, private_credential_refusal)
+
   const id = id_of(options, command)
 
   if (typeof id !== 'string') return id
@@ -468,6 +487,8 @@ export async function workflow_play(options: Options): Promise<Outcome> {
     return usage(command, 'Pass --key with 1 to 64 letters, digits, _ or -.')
   }
 
+  if (credential_text(options.key)) return usage(command, private_credential_refusal)
+
   const key = options.key ?? uuid_v7().replaceAll('-', '')
   const answer = await post(options, command, { action: 'play', id, key })
 
@@ -500,6 +521,8 @@ export async function workflow_done(options: Options): Promise<Outcome> {
   const id = id_of(options, command)
 
   if (typeof id !== 'string') return id
+
+  if (credential_text(options.why)) return usage(command, private_credential_refusal)
 
   if (options.why === undefined) return usage(command, 'Pass --why with one short line.')
 

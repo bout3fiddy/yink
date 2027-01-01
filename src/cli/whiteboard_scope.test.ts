@@ -451,3 +451,45 @@ test('repeated-u Java unicode escapes of the machine key base64 are refused', ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('three JSON string layers around a wrapped base64 machine key are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-json-layers-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const base = Buffer.from(machine_key).toString('base64')
+    const wrapped = `${base.slice(0, 76)}\n${base.slice(76)}`
+    const thrice = JSON.stringify(JSON.stringify(JSON.stringify(wrapped)))
+    expect(leaked_text(thrice)).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(thrice))).toBe(true)
+    expect(leaked_text(JSON.stringify(JSON.stringify(JSON.stringify('plain note'))))).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deep octal delayed percent chains carrying the machine key are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-chain-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const pairs = [...machine_key.slice(0, 16)].map((char) =>
+      char.charCodeAt(0).toString(16).padStart(2, '0'))
+    const chained = pairs.map((pair) => `%${'\\62\\65'.repeat(20)}${pair}`).join('')
+    expect(leaked_text(chained)).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(chained))).toBe(true)
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

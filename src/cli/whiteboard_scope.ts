@@ -144,6 +144,8 @@ function brace_unicode(whole: string, hex: string): string {
 }
 
 function unescaped_once(text: string): string {
+  if (!text.includes('\\') && !text.includes('%')) return text
+
   try {
     return text
       .replace(/%u([0-9a-f]{4})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
@@ -245,16 +247,19 @@ export function secret_key_text(text: string, key: string): boolean {
   key = key.trim().toLowerCase()
   if (!credential_pattern.test(key)) return false
 
+  return unescaped_has(text, (candidate) => carries_secret(candidate, key))
+}
+
+function unescaped_has(text: string, found: (candidate: string) => boolean): boolean {
   let candidate = text
 
-  for (let round = 0; round < 2; round += 1) {
-    if (carries_secret(candidate, key)) return true
+  for (;;) {
+    if (found(candidate)) return true
+
     const next = unescaped_once(candidate)
     if (next === candidate) return false
     candidate = next
   }
-
-  return carries_secret(candidate, key)
 }
 
 const literal_chars_max = 16 * 1024
@@ -563,16 +568,7 @@ function base64_text(text: string): boolean {
 }
 
 export function credential_text(text: string): boolean {
-  let candidate = text
-
-  for (let round = 0; round < 2; round += 1) {
-    if (record_text(candidate) || base64_text(candidate)) return true
-    const next = unescaped_once(candidate)
-    if (next === candidate) return false
-    candidate = next
-  }
-
-  return record_text(candidate) || base64_text(candidate)
+  return unescaped_has(text, (candidate) => record_text(candidate) || base64_text(candidate))
 }
 
 export function leaked_text(text: string): boolean {
