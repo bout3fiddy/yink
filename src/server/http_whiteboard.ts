@@ -523,12 +523,15 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   if (checking) return check_route(request, registry, session)
 
-  if (!registry.members(session).length) return unlinked(request)
+  if (!registry.members(session).length && !(reverting && registry.find(session) !== null)) {
+    return unlinked(request)
+  }
 
   assert(registry.find(session) !== null, 'only a listed board is visited')
 
   const term = registry.host_term(session)
-  const current = () => registry.members(session).length > 0 && registry.host_term(session) === term
+  const current = () =>
+    (reverting || registry.members(session).length > 0) && registry.host_term(session) === term
 
   if (stopping) {
     const choosing = action === 'event/choose'

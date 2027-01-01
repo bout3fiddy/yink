@@ -328,3 +328,46 @@ test('an agent stamp on the board page leaves the page visible to agents', async
     registry.close()
   }
 })
+
+test('a device can undo the last agent revision after the agent ended', async () => {
+  const { registry, session, token } = await linked()
+  try {
+    const edit = await whiteboard_route(
+      request(`native/edit?session=${session}`, token, {
+        request_id: 'undo_find_0001',
+        base_sequence: 1,
+        adds: [{ id: 'shape:new-a', type: 'geo' }],
+        updates: [],
+        deletes: [],
+      }),
+      registry,
+      session,
+      key,
+      true,
+    )
+    expect(edit.status).toBe(200)
+    const members = registry.members(session)
+    expect(members).toHaveLength(1)
+    const revision = registry.membership_revision(key, session)
+    expect(registry.change_members(key, session, null, members[0]!.id, revision)).toEqual({
+      member: null,
+    })
+    expect(registry.members(session)).toEqual([])
+    const before = registry.board(session)
+    if (before.kind !== 'board') throw new Error('board missing')
+    const shapes_before = before.board.shapes().length
+    const undo = await whiteboard_route(
+      request(`native/revert?session=${session}`, token, { sequence: 1 }),
+      registry,
+      session,
+      key,
+      true,
+    )
+    expect(undo.status).toBe(200)
+    const after = registry.board(session)
+    if (after.kind !== 'board') throw new Error('board missing')
+    expect(after.board.shapes().length).toBe(shapes_before - 1)
+  } finally {
+    registry.close()
+  }
+})

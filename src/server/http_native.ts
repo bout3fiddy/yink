@@ -214,10 +214,6 @@ export async function native_revert_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  if (!registry.members(session).length) {
-    return json_error(403, 'not_linked', 'No agent is linked to this board.')
-  }
-
   if (!current()) {
     return json_error(403, 'not_authorized', 'The host assignment changed.')
   }
