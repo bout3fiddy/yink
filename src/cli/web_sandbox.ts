@@ -78,7 +78,6 @@ export function web_url_validate(
   if (
     host === '' ||
     private_host_names.has(host) ||
-    host.startsWith('localhost.') ||
     single_label ||
     private_host_suffixes.some((s) => host.endsWith(s))
   ) {

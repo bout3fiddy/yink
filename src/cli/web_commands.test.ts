@@ -801,3 +801,9 @@ test('a screenshot in a directory it cannot list is reported saved', async () =>
     fs.chmodSync(drop, 0o700)
   }
 })
+
+test('a public host that begins with the localhost label is not refused', () => {
+  expect(web_url_validate('https://example.com/').ok).toBe(true)
+  expect(web_url_validate('http://localhost.com/').ok).toBe(true)
+  expect(web_url_validate('https://localhost.company.com/docs').ok).toBe(true)
+})
