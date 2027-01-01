@@ -1336,6 +1336,12 @@ function picture_store(
           VALUES (?, 'picture', ?, ?, ?)
         `).run(ctx.session, hash, bytes.byteLength, modified_ms)
       }))
+    } else {
+      ctx.use(true, (db) => sqlite_write(db, () => {
+        db.prepare(
+          'UPDATE media SET modified_ms = ? WHERE session = ? AND kind = ? AND sha256 = ?',
+        ).run(modified_ms, ctx.session, 'picture', hash)
+      }))
     }
   } catch (error) {
     if (!existing) {

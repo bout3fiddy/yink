@@ -183,6 +183,14 @@ export class BoardPictures {
     if (vacancy !== 'new') {
       if (typeof vacancy === 'string') return vacancy
       this.disk.picture_write(vacancy.hash, bytes, modified_ms)
+      if (modified_ms > 0) {
+        const started = this.time.elapsed_ms()
+        picture_ages_of(this.disk).set(vacancy.hash, { modified_ms, started })
+        this.deadlines.set(vacancy.hash, started + picture_unused_ms_max)
+      } else {
+        picture_ages_of(this.disk).delete(vacancy.hash)
+        this.deadlines.delete(vacancy.hash)
+      }
       confirm?.(vacancy)
       return vacancy
     }

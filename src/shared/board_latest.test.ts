@@ -242,3 +242,16 @@ test('latest words and entries keep hidden marks out while ordinary writing stay
   }
   expect(latest_valid(hidden)).toBe(false)
 })
+
+test('zero-width hidden marks never become the opening words', () => {
+  expect(latest_text('\u200b')).toBe('')
+  expect(latest_text('\u2060')).toBe('')
+  expect(latest_text('\u2060Done')).toBe('Done')
+  expect(latest_text('Draft\u200bthe vision')).not.toMatch(/[\u200b\u2060]/u)
+  expect(latest_text('👩\u200d💻')).toBe('👩\u200d💻')
+  const entry: LatestEntry = {
+    board, seq: 1, chat: null, who: null, text: '\u200b',
+    page: null, page_name: null, at_ms: 4,
+  }
+  expect(latest_valid({ entries: [entry], boards: [{ id: board, at_ms: 4 }] })).toBe(false)
+})

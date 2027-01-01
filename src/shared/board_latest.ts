@@ -48,11 +48,18 @@ export type LatestSaid = AnswerSaid & { readonly text: string; readonly created_
 
 const marker_pattern = /^(?:#{1,6}\s+|[-*>]\s+)/u
 const markers_max = 4
-export const latest_text_unplain_pattern =
-  /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
+export const latest_text_unplain_pattern = new RegExp(
+  '[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\p{Bidi_Control}' +
+    '\\u{e0000}-\\u{e007f}\\p{Cs}]|' +
+    '(?![\\u200c\\u200d\\ufe00-\\ufe0f])' +
+    '[\\p{Default_Ignorable_Code_Point}\\p{Cf}]',
+  'u',
+)
 const latest_text_hidden = new RegExp(
-  '[\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\p{Bidi_Control}' +
-    '\\u{e0000}-\\u{e007f}\\p{Cs}]+',
+  '(?:[\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\p{Bidi_Control}' +
+    '\\u{e0000}-\\u{e007f}\\p{Cs}]|' +
+    '(?![\\u200c\\u200d\\ufe00-\\ufe0f])' +
+    '[\\p{Default_Ignorable_Code_Point}\\p{Cf}])+',
   'gu',
 )
 
