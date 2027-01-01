@@ -25,11 +25,11 @@ import { generation_headers } from '../shared/generation'
 import {
   type Binding,
   event_state_terminal,
+  hidden_spelled,
   question_detail_max,
   question_text_max,
   recovery_question,
   request_id_pattern,
-  request_text_clean,
   whiteboard_path,
   whiteboard_protocol,
 } from '../shared/whiteboard'
@@ -2575,10 +2575,10 @@ export async function saved_run(agent: AgentConfig, resume: string | null, owner
 }
 
 function question_words(value: string, max: number, fallback: string) {
-  const cleaned = request_text_clean(value)
-  if (cleaned.trim() === '') return fallback
-  const points = [...cleaned]
-  if (points.length <= max) return cleaned
+  const spelled = hidden_spelled(value)
+  if (spelled.trim() === '') return fallback
+  const points = [...spelled]
+  if (points.length <= max) return spelled
   return `${points.slice(0, max - 1).join('')}…`
 }
 

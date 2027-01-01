@@ -173,6 +173,22 @@ export const request_text_valid = (value: unknown): value is string =>
 
 const unshown =
   /[\p{Bidi_Control}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\u{e0000}-\u{e007f}]/u
+
+const unseen =
+  /[\p{Default_Ignorable_Code_Point}\r\u2028\u2029\u2800\ufff9-\ufffb]/u
+const emoji_sign = '\\p{Extended_Pictographic}'
+const emoji_join = `(?<=${emoji_sign})\\ufe0f|` +
+  `(?<=${emoji_sign}[\\ufe0f\\p{Emoji_Modifier}]?)\\u200d(?=${emoji_sign})`
+const to_spell = new RegExp(
+  `(?!${emoji_join})(?:${unshown.source}|${unseen.source})`, 'gu')
+
+export function hidden_spelled(value: string): string {
+  const spelled = value.replace(to_spell, (sign) =>
+    `\\u{${sign.codePointAt(0)!.toString(16)}}`)
+  assert(!unshown.test(spelled), 'what a person approves hides nothing')
+  return spelled
+}
+
 export const reply_size_bytes_max = 16 * 1024
 export const reply_text_valid = (value: unknown): value is string =>
   typeof value === 'string' &&

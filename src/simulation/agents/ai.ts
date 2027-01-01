@@ -54,6 +54,9 @@ type Ways = {
   readonly waits_for_helpers?: boolean
 }
 
+const unspelled = (shown: string) => shown.replace(/\\u\{([\da-f]+)\}/gu, (_, code: string) =>
+  String.fromCodePoint(parseInt(code, 16)))
+
 export class Ai {
   readonly prng: Prng
   readonly ledger: Ledger
@@ -384,7 +387,7 @@ export class Ai {
     }
     const command = String(given.command ?? given.file_path ?? JSON.stringify(given))
     const yes = ledger.choices.find(({ board, shown, said, used }) => !used && said === 'Allow' &&
-      board === agent.board && shown === command)
+      board === agent.board && (shown === command || unspelled(shown) === command))
     if (yes !== undefined) yes.used = true
     else {
       world.finding('what you approved is what runs', 'ran without a yes: a command',

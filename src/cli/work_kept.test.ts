@@ -197,6 +197,28 @@ test('a long or hidden-character tool request is still a question the board acce
   expect(question_valid(ask('Bash', { payload: hidden }))).toBe(true)
 })
 
+test('what is approved spells out hidden signs, and leaves plain words and emoji', async () => {
+  const { question_of } = await import('./agent_host')
+  const key = '00000000-0000-4000-8000-000000000001'
+  const shown = (input: Record<string, unknown>) =>
+    question_of({ kind: 'ask', key, tool: 'Bash', input }, '/board')
+  const spelled = [
+    ['echo hi\u{e0001}\u{e003f} x', 'echo hi\\u{e0001}\\u{e003f} x'],
+    ['rm \u202e/tmp\x07', 'rm \\u{202e}/tmp\\u{7}'],
+    ['ls a\u200bb\u00ad', 'ls a\\u{200b}b\\u{ad}'],
+    ['ls 1\ufe0f a\u200db', 'ls 1\\u{fe0f} a\\u{200d}b'],
+    ['ls\rrm x\ud800', 'ls\\u{d}rm x\\u{d800}'],
+    ['\u200b', '\\u{200b}'],
+  ]
+  for (const [raw, detail] of spelled) {
+    expect(shown({ command: raw })).toMatchObject({ detail })
+    expect(shown({ file_path: raw })).toMatchObject({ detail })
+  }
+  for (const plain of ['ls -la\n\techo "é ü 日本 نام"', 'echo ❤️ 👩🏽‍💻 👁️‍🗨️']) {
+    expect(shown({ command: plain })).toMatchObject({ detail: plain })
+  }
+})
+
 test('a crash-orphaned work working copy is swept when its kept work is read', () => {
   agents_folder((binding) => {
     const file = work_kept_file(binding)
