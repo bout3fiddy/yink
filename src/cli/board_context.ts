@@ -422,7 +422,11 @@ export function folders_ensure(folder: string, held = folder): void {
   if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) {
     try {
       const target = path.resolve(folder, fs.readlinkSync(link))
-      if (!/[\r\n]/u.test(target)) hint = `? ${target}\n`
+      if (
+        !/[\r\n\u2028\u2029]/u.test(target) &&
+        !unplain_pattern.test(target) &&
+        !target.includes('\ufffd')
+      ) hint = `? ${target}\n`
     } catch {}
   }
 

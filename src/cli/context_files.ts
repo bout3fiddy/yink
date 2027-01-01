@@ -80,7 +80,8 @@ export function file_new_write(file: string, bytes: Uint8Array): boolean {
 }
 
 export function folder_forced(folder: string): void {
-  const descriptor = fs.openSync(folder, 'r')
+  const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NONBLOCK
+  const descriptor = fs.openSync(folder, flags)
   try {
     fs.fsyncSync(descriptor)
   } finally {
@@ -492,6 +493,39 @@ export function board_read(folder: string, file: string, bytes_max: number): str
   } catch {
     return null
   }
+}
+
+const settings_partials_sweep = `settings_partials_sweep() {
+  partial_dir=$(dirname "$settings_file")
+  partial_base=$(basename "$settings_file")
+  for partial_file in "$partial_dir/$partial_base".*.partial; do
+    [ -f "$partial_file" ] && [ ! -L "$partial_file" ] || continue
+    partial_name=\${partial_file##*/}
+    partial_pid=\${partial_name#"$partial_base".}
+    partial_pid=\${partial_pid%.partial}
+    case $partial_pid in '' | *[!0-9]*) continue ;; esac
+    [ "$partial_pid" = "$$" ] && continue
+    kill -0 "$partial_pid" 2>/dev/null && continue
+    rm -f "$partial_file"
+  done
+}
+`
+
+function installer_sweep_missing(script: string): boolean {
+  return !script.includes('settings_partials_sweep')
+}
+
+function installer_settings_sweep_patch(script: string): string {
+  if (script.includes('settings_partials_sweep')) return script
+  let patched = script.replace(
+    /^settings_write\(\) \{$/m,
+    (start) => `${settings_partials_sweep}\n${start}`,
+  )
+  patched = patched.replace(
+    /^([ \t]*)mv -f "\$partial" "\$settings_file"[ \t]*$/mu,
+    (line) => `${line}\n  settings_partials_sweep`,
+  )
+  return patched
 }
 
 const installer_settings_move = /^([ \t]*)mv -f "\$partial" "\$settings_file"[ \t]*$/gmu
@@ -1194,7 +1228,7 @@ export function install_script_durable(script: string): string {
     script.includes('docker_retire() {') && !script.includes('docker_was')
   const container_patch =
     script.includes('container_run() {') && !script.includes('container_keep() {')
-  const records_patch = installer_records_missing(script)
+  const records_patch = installer_records_missing(script) || installer_sweep_missing(script)
   if (
     !move_patch &&
     !restore_patch &&
@@ -1229,6 +1263,7 @@ ${indent}mv -f "$settings_file.restore" "$settings_file"
 ${indent}settings_sync "$(dirname "$settings_file")" 2>/dev/null || sync`
     durable = durable.replace(installer_settings_restore, restore)
   }
+  durable = installer_settings_sweep_patch(durable)
   if (check_patch) durable = installer_checks_patch(durable)
   if (partial_patch) durable = installer_partial_patch(durable)
   if (log_patch) durable = installer_log_patch(durable)

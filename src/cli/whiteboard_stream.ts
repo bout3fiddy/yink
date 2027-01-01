@@ -73,6 +73,9 @@ const ack_confirmed = (answer: ApiAnswer): boolean =>
 const ack_retryable = (answer: ApiAnswer): boolean =>
   answer.kind === 'unreachable' || ack_unavailable(answer)
 
+const ack_refused = (answer: ApiAnswer): boolean =>
+  answer.kind === 'answer' && (answer.status < 200 || answer.status >= 300)
+
 const ack_teller = (
   port: number,
   route: string,
@@ -201,7 +204,7 @@ export async function answer_stream(
 
     shown = draft
     const done = tell('working', { draft }).then((answer) => {
-      if (ack_unavailable(answer)) failed = answer
+      if (ack_refused(answer)) failed = answer
     }).finally(() => {
       stream.current = { phase: text.trimEnd() === shown ? 'receiving' : 'dirty' }
     })

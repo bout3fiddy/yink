@@ -1462,3 +1462,81 @@ test('a text write does not wait forever when its temporary becomes a pipe', () 
     for (const [name, call] of held) real[name] = call
   }
 })
+
+test('the installer settings write sweeps dead working copies', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { install_script_durable } = await import('./context_files')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-sweep-')))
+  try {
+    const home = path.join(root, 'home')
+    const settings = path.join(home, 'settings.json')
+    const dead = Bun.spawnSync([process.execPath, '-e', '']).pid
+    const stale = `${settings}.${dead}.partial`
+    const live = `${settings}.${process.pid}.partial`
+    const foreign = path.join(home, `other.json.${dead}.partial`)
+    const other = path.join(home, 'settings.json.bak')
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(settings, JSON.stringify({ YINK_VOICE_KEY: 'sk-old' }), { mode: 0o600 })
+    fs.writeFileSync(stale, JSON.stringify({ YINK_VOICE_KEY: 'sk-old' }), { mode: 0o600 })
+    fs.writeFileSync(live, 'live\n', { mode: 0o600 })
+    fs.writeFileSync(foreign, 'foreign\n', { mode: 0o600 })
+    fs.writeFileSync(other, 'backup\n', { mode: 0o600 })
+    const script = install_script_durable(
+      fs.readFileSync(path.resolve(import.meta.dir, '../../site/install'), 'utf8'),
+    )
+    const functions = script.slice(0, script.lastIndexOf('\nmain "$@"'))
+    const commands = [
+      'settings_file=$SETTINGS_FILE',
+      'data=$SETTINGS_DATA',
+      'port=8444',
+      'voice_key=',
+      'settings_write',
+    ].join('\n')
+    const ran = Bun.spawnSync(['sh', '-c', `${functions}\n${commands}`], {
+      env: {
+        HOME: home,
+        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        SETTINGS_FILE: settings,
+        SETTINGS_DATA: path.join(home, 'data'),
+      },
+      timeout: 10_000,
+    })
+    expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toMatchObject({ YINK_PORT: '8444' })
+    expect(fs.existsSync(live)).toBe(true)
+    expect(fs.existsSync(foreign)).toBe(true)
+    expect(fs.existsSync(other)).toBe(true)
+    expect(fs.existsSync(stale)).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('fsyncing a folder does not hang on a pipe at its path', async () => {
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'context-pipe-folder-')))
+  const pipe = path.join(root, 'native')
+  try {
+    const made = Bun.spawnSync(['mkfifo', pipe])
+    expect(made.exitCode).toBe(0)
+    const module = path.join(import.meta.dir, 'context_files.ts')
+    const code = `import { folder_forced } from ${JSON.stringify(module)}\n` +
+      `folder_forced(${JSON.stringify(pipe)})`
+    const child = Bun.spawn([process.execPath, '-e', code], {
+      stdout: 'ignore', stderr: 'ignore',
+    })
+    const hung = await Promise.race([
+      child.exited.then(() => false),
+      Bun.sleep(4000).then(() => true),
+    ])
+    if (hung) {
+      child.kill()
+      await child.exited
+    }
+    expect(hung).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -893,3 +893,67 @@ test('a streamed answer returns its own refused final acknowledgement', async ()
     server.stop(true)
   }
 })
+
+test('a preview write refused with 409 halts further previews', async () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  const id = '00000000-0000-7000-8000-000000000001'
+  const queued = events.queue('sketch_notify', 'a'.repeat(16), 1, id, {
+    request_id: id, text: 'Answer this.',
+  })
+  if (typeof queued === 'string') throw new Error(queued)
+  events.poll()
+  let clock = 0
+  let later_draft = false
+  const first_refused = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as {
+        state: EventState; message?: string; draft?: string
+      }
+      if (body.state === 'working' && body.draft !== undefined) {
+        if (body.draft.includes('More')) {
+          later_draft = true
+          second.resolve()
+        } else {
+          first_refused.resolve()
+          events.stop(queued.id, (clock += 1))
+        }
+        return Response.json(
+          { code: 'invalid_transition', message: 'Invalid event state.' },
+          { status: 409 },
+        )
+      }
+      const result = events.ack(
+        queued.id, body.state, body.message,
+        { revision: 0, now_ms: (clock += 1) },
+        undefined, body.draft,
+      )
+      if (result === 'missing') return Response.json({ code: 'unknown_event' }, { status: 404 })
+      if (result === 'transition') {
+        return Response.json(
+          { code: 'invalid_transition', message: 'Invalid event state.' },
+          { status: 409 },
+        )
+      }
+      return Response.json({ session: binding.session, event: result.id, state: result.state })
+    },
+  })
+  try {
+    const input = (async function* () {
+      yield 'First words.'
+      await first_refused.promise
+      yield ' More words.'
+      await Promise.race([
+        second.promise,
+        new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+      ])
+    })()
+    await answer_stream(server.port!, binding, queued.id, () => refused, input)
+    expect(later_draft).toBe(false)
+  } finally {
+    server.stop(true)
+  }
+})

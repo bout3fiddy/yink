@@ -823,3 +823,24 @@ test('the shared parts readme is never written through a folder link', () => {
     fs.rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('a code link target with concealed characters is kept out of folders.txt', () => {
+  const home = temporary()
+  const id = 'acc4ecca1f00000c'
+  try {
+    const { folder } = folder_ensure(home, id, 'Mechanics')
+    const file = path.join(folder, 'folders.txt')
+    fs.unlinkSync(file)
+    fs.symlinkSync('/tmp/project\u202Etxt', path.join(folder, 'code'))
+    folder_ensure(home, id, 'Mechanics')
+    expect(fs.readFileSync(file, 'utf8').includes('\u202e')).toBe(false)
+    fs.unlinkSync(path.join(folder, 'code'))
+    fs.unlinkSync(file)
+    const broken = Buffer.from([0x2f, 0x74, 0x6d, 0x70, 0x2f, 0xff, 0xfe])
+    fs.symlinkSync(broken, path.join(folder, 'code'))
+    folder_ensure(home, id, 'Mechanics')
+    expect(fs.readFileSync(file, 'utf8').includes('\ufffd')).toBe(false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
