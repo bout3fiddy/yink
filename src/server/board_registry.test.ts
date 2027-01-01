@@ -1291,3 +1291,39 @@ test('an agent label that renders alike through Unicode forms cannot join the bo
   expect(registry.members(id).map((member) => member.label)).toEqual(['Caf\u00e9', 'Cafe \u0301'])
   registry.close()
 })
+
+test('a legacy roster chat keeps the member whose raw label it names', () => {
+  const { env, registry } = fixture()
+  const linked = registry.link('owner')
+  if (linked.kind !== 'created') throw Error(linked.kind)
+  const id = linked.session.id
+  registry.close()
+  const decoded = envelope_decode(env.disk.read('sessions.registry')!, 'registry')
+  if (!decoded.ok) throw Error(decoded.reason)
+  const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+  const member = (n: number, label: string, chat?: string) => ({
+    id: `m-${n.toString(16).padStart(16, '0')}-${n}`,
+    label,
+    ...(chat !== undefined && { chat }),
+  })
+  json.format = 'tldraw-sync.sessions.v7'
+  json.rosters = {
+    [id]: {
+      version: 3,
+      members: [
+        member(1, 'Alice'),
+        member(2, 'Al\u200fice'),
+        member(3, 'Cedar', 'Al\u200fice'),
+      ],
+    },
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(json))
+  env.disk.write_atomic('sessions.registry', envelope_encode({ ...decoded.envelope, payload }))
+  const reopened = BoardRegistry.open(env)
+  try {
+    const cedar = reopened.members(id).find((one) => one.label === 'Cedar')
+    expect(cedar?.chat).toBe('m-0000000000000002-2')
+  } finally {
+    reopened.destroy()
+  }
+})

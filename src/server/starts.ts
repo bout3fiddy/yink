@@ -1,4 +1,4 @@
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { effort_valid, model_pattern } from '../shared/agent_models'
 import { member_label_valid } from '../shared/board_member'
 import { board_label } from '../shared/board_session'
@@ -106,7 +106,8 @@ export class Starts {
     try {
       this.save(saved)
     } catch (error) {
-      if (error instanceof StorageError && this.on_disk(bytes) && !this.restore(prior)) {
+      if (error instanceof AssertionError) throw error
+      if (this.on_disk(bytes) && !this.restore(prior)) {
         this.starts = saved
         this.registry.news.ring()
       } else {
@@ -297,7 +298,7 @@ export class Starts {
       try {
         this.registry.environment_disk().write_atomic(file_name, bytes)
       } catch (error) {
-        if (!(error instanceof StorageError)) throw error
+        if (error instanceof AssertionError) throw error
         if (!this.on_disk(bytes)) continue
       }
       this.starts = prior

@@ -205,3 +205,30 @@ test('a full bell still rechecks after a refused wait', async () => {
     for (const stop of stops) stop?.()
   }
 })
+
+test('a forward wall-clock step does not end a held read early', async () => {
+  const { grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const date_now = Date.now
+  let wall_ms = date_now()
+  Date.now = () => wall_ms
+  const request = new Request(`http://127.0.0.1${path_sessions}?since=0`)
+  const grant = grant_open({ kind: 'device', id: 'device', time: time_real })
+  body_admit(request, grant)
+  let calls = 0
+  try {
+    const answer = await held_look(request, new ChangeBell(), async () => {
+      calls += 1
+      if (calls === 1) {
+        wall_ms += 4000
+        return null
+      }
+      return Response.json({ version: '1' })
+    }, { held_ms: 2000, recheck_ms: 10, settle_ms: 1 })
+    expect(calls).toBe(2)
+    expect(answer).not.toBeNull()
+  } finally {
+    grant.end()
+    Date.now = date_now
+  }
+})

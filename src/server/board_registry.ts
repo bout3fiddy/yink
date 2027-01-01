@@ -7,6 +7,7 @@ import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events
 import {
   initial_member,
   member_chat,
+  member_place,
   member_id_valid,
   member_label_valid,
   member_saved,
@@ -255,6 +256,34 @@ function labels_shrink(entries: readonly RosterLabel[], excess_bytes: number): n
   return excess
 }
 
+type RosterRaw = { readonly id: string; readonly label: string | null; readonly chat: unknown }
+
+function roster_raw(member: unknown): RosterRaw | null {
+  const one = member as Partial<BoardMember> | null
+  if (!one || typeof one !== 'object' || Array.isArray(one) || !member_id_valid(one.id)) {
+    return null
+  }
+  return {
+    id: one.id,
+    label: typeof one.label === 'string' ? one.label : null,
+    chat: one.chat,
+  }
+}
+
+function member_chat_kept(member: unknown, placed: readonly RosterRaw[]): unknown {
+  const raw = roster_raw(member)
+  assert(raw === null || member_id_valid(raw.id), 'a roster entry is named by its id')
+  if (raw === null || typeof raw.chat !== 'string' || member_id_valid(raw.chat)) return member
+  const before = placed.filter((one) => member_place(one.id) < member_place(raw.id))
+  const began = before.filter((one) => one.label === raw.chat && one.chat === undefined).at(-1)
+  const carried = before.find((one) => one.chat === raw.chat)
+  assert(began === undefined || member_id_valid(began.id), 'a named chat is a member id')
+  const named = (began ?? carried) as RosterRaw | undefined
+  if (named === undefined) return member
+  assert(member_id_valid(named.id), 'a carried chat names a roster member')
+  return { ...(member as object), chat: named.id }
+}
+
 function rosters_saved(input: unknown, owners: ReadonlyMap<string, string>): unknown {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input
   const saved: Record<string, unknown> = {}
@@ -273,9 +302,13 @@ function rosters_saved(input: unknown, owners: ReadonlyMap<string, string>): unk
     }
     const taken = new Set<string>()
     if (owners.has(id)) taken.add(board_label_key(initial_member.label))
+    const placed = roster.members.map(roster_raw).filter((one): one is RosterRaw => one !== null)
+    if (owners.has(id)) {
+      placed.unshift({ id: initial_member.id, label: initial_member.label, chat: undefined })
+    }
     const members: unknown[] = []
     for (const member of roster.members) {
-      const result = member_label_minted(member, used, taken)
+      const result = member_label_minted(member_chat_kept(member, placed), used, taken)
       if (result.minted !== null) {
         minted.push({ members, index: members.length, member: result.minted, taken })
       }

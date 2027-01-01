@@ -275,3 +275,22 @@ test('two offers sharing key and sender start apart and each get their task', as
   expect(w.launches).toHaveLength(2)
   w.registry.destroy()
 })
+
+test('a press whose save faults after it landed never hands its task later', async () => {
+  const w = world()
+  try {
+    const disk = w.registry.environment_disk() as SimulatedDisk
+    disk.on_write = (name) => {
+      if (name === 'starts.state') throw new Error('directory sync failed')
+    }
+    await expect(w.registry.starts().press(w.ask)).rejects.toThrow()
+    disk.on_write = undefined
+    expect(w.launches).toHaveLength(0)
+    w.again()
+    w.join('Hazel')
+    w.look()
+    expect(w.requests()).toHaveLength(0)
+  } finally {
+    w.registry.destroy()
+  }
+})

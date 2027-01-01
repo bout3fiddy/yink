@@ -713,3 +713,47 @@ test('opening storage tightens loose board data directories', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a failed directory sync after a home database rename still opens it', async () => {
+  const { spyOn } = await import('bun:test')
+  const fs = (await import('node:fs')).default
+  const os = (await import('node:os')).default
+  const path = (await import('node:path')).default
+  const { HomeFile } = await import('./home_file')
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-rename-sync-')))
+  const file = path.join(directory, 'home.sqlite')
+  const sync = fs.fsyncSync.bind(fs)
+  const failing = spyOn(fs, 'fsyncSync').mockImplementation((fd: number, ...rest: unknown[]) => {
+    if (fs.fstatSync(fd).isDirectory()) {
+      throw Object.assign(new Error('EIO'), { code: 'EIO' })
+    }
+    return (sync as (fd: number, ...args: unknown[]) => number)(fd, ...rest)
+  })
+  let failure: string | null = null
+  try {
+    try {
+      const store = HomeFile.open(directory)
+      try {
+        expect(store.setting_get('profile_name')).toBeNull()
+      } finally {
+        store.close()
+      }
+    } catch (error) {
+      failure = error instanceof Error ? error.message : 'unknown error'
+    }
+  } finally {
+    failing.mockRestore()
+  }
+  try {
+    expect(fs.existsSync(file)).toBe(true)
+    expect(failure).toBeNull()
+    const reopened = HomeFile.open(directory)
+    try {
+      expect(reopened.setting_get('profile_name')).toBeNull()
+    } finally {
+      reopened.close()
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

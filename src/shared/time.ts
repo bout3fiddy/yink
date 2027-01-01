@@ -131,6 +131,29 @@ export const time_real: Time = {
 
 const real_elapsed_ms = time_real.elapsed_ms
 
+let held_elapsed_ms = 0
+
+function held_uptime_candidate_ms(): number | null {
+  if (uptime_base_ms === null) return null
+  const now_ms = system_uptime_ms()
+  assert(now_ms === null || now_ms >= uptime_base_ms, 'system uptime never steps back')
+  return now_ms === null ? null : perf_base_ms + now_ms - uptime_base_ms
+}
+
+export const elapsed_held_ms = (time: Time): number => {
+  assert(typeof time.elapsed_ms === 'function', 'a held read keeps a clock')
+  if (time.elapsed_ms !== real_elapsed_ms) return time.elapsed_ms()
+  const uptime_candidate_ms = held_uptime_candidate_ms()
+  let now_ms = Math.max(held_elapsed_ms, Math.floor(performance.now()))
+  if (
+    uptime_candidate_ms !== null && uptime_candidate_ms > now_ms + coarse_clock_slack_ms
+  ) now_ms = uptime_candidate_ms
+  held_elapsed_ms = now_ms
+  assert(Number.isSafeInteger(held_elapsed_ms) && held_elapsed_ms >= 0,
+    'held time fits in whole milliseconds')
+  return held_elapsed_ms
+}
+
 export const elapsed_monotonic_ms = (time: Time): number => {
   const now_ms = time.elapsed_ms === real_elapsed_ms
     ? time.steady_ms?.() ?? time.elapsed_ms()

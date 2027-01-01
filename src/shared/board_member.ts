@@ -75,7 +75,7 @@ export function member_chat(member: BoardMember): string {
   return member.chat ?? member.id
 }
 
-function member_place(id: string): number {
+export function member_place(id: string): number {
   assert(member_id_valid(id), 'a member is placed by its id')
   const place = id === initial_member.id ? 0 : Number(id.slice(id.lastIndexOf('-') + 1))
   assert(Number.isSafeInteger(place) && place >= 0, 'a member has a place')

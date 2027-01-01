@@ -542,7 +542,7 @@ export function home_database_open(file: string, initialize: (db: Sqlite) => voi
       }
       assert(fs.statSync(staging).size > 0, 'the imported database has a schema')
       fs.renameSync(staging, file)
-      directory_sync(directory)
+      directory_sync_saved(file, () => directory_sync(directory))
     } finally {
       fs.rmSync(staging, { force: true })
     }
@@ -721,6 +721,16 @@ export function file_remove(file: string): void {
   const parent = path.dirname(file)
   if (fs.existsSync(parent)) directory_sync(parent)
   assert(!fs.existsSync(file), 'the file is gone')
+}
+
+function directory_sync_saved(file: string, sync: () => void): void {
+  try {
+    sync()
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    const saved = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (!saved?.isFile() || saved.size === 0) throw error
+  }
 }
 
 export function file_replace(directory: string, name: string, bytes: Uint8Array): void {
