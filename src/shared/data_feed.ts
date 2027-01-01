@@ -380,7 +380,12 @@ export function compile_readonly_sql(
     if (ch === ';') {
       return { ok: false, error: 'Multiple statements (or trailing semicolons) are not allowed.' }
     }
-    if (ch === ':' && i + 1 < n) {
+    if (ch === '?') {
+      return { ok: false, error: 'Positional parameters are not supported. Use :name parameters.' }
+    }
+    const named_prefix = ch === ':' || ch === '@' ||
+      (ch === '$' && (i === 0 || !sql_word_char(raw_sql[i - 1]!)))
+    if (named_prefix && i + 1 < n) {
       const end = sql_param_name_end(raw_sql, i + 1)
       if (end > i + 1) {
         const key = raw_sql.slice(i + 1, end)

@@ -301,10 +301,10 @@ function canvas_records_full(context: RecordAuthContext): boolean {
   return count >= canvas_records_count_max
 }
 
-function pages_full(context: RecordAuthContext): boolean {
+function pages_count(context: RecordAuthContext): number {
   const count = context.pages_count?.() ?? Math.max(0, context.canvas_records_count() - 1)
   assert(Number.isSafeInteger(count) && count >= 0, 'canvas pages have a whole count')
-  return count >= pages_max
+  return count
 }
 
 function guest_parent_problem(
@@ -355,9 +355,12 @@ export function record_authorize<T extends CanvasRuleRecord>(
   switch (record.typeName) {
     case 'document':
       return guest === null ? { kind: 'kept', record } : refused
-    case 'page':
-      if (guest !== null || (prev === null && pages_full(context))) return refused
+    case 'page': {
+      if (guest !== null) return refused
+      const count = pages_count(context)
+      if ((prev === null && count >= pages_max) || (next === null && count <= 1)) return refused
       return { kind: 'kept', record }
+    }
     case 'asset':
       if (guest !== null || (next !== null && !asset_own(next, context.session, context))) {
         return refused

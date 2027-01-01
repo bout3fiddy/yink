@@ -148,7 +148,9 @@ export function sql_param_names(sql: string): readonly string[] {
       }
       continue
     }
-    if (ch === ':' && i + 1 < sql.length) {
+    const named_prefix = ch === ':' || ch === '@' ||
+      (ch === '$' && (i === 0 || !/[A-Za-z0-9_$\u0080-\uffff]/.test(sql[i - 1]!)))
+    if (named_prefix && i + 1 < sql.length) {
       const end = sql_param_name_end(sql, i + 1)
       if (end > i + 1) {
         found.add(sql.slice(i + 1, end))

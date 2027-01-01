@@ -745,3 +745,28 @@ test('an owner sync cannot activate a planted guest stamp without a minted sourc
     record_authorize({ guest: null, prev: seed.shape_sam, next: preserved }, base),
   ).toEqual({ kind: 'kept', record: preserved })
 })
+
+test('deleting the last remaining page is refused', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const base = {
+    session: session_a,
+    ...strict_media(),
+    record_get: () => undefined,
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => 2,
+  } as unknown as RecordAuthContext
+  expect(record_authorize({ guest: null, prev: seed.page_extra, next: null }, base)).toEqual({
+    kind: 'refused',
+  })
+  const renamed = { ...seed.page_extra, name: 'Renamed' }
+  expect(record_authorize({ guest: null, prev: seed.page_extra, next: renamed }, base)).toEqual({
+    kind: 'kept',
+    record: renamed,
+  })
+  const roomy = { ...base, canvas_records_count: () => seed.records.length }
+  expect(record_authorize({ guest: null, prev: seed.page_extra, next: null }, roomy)).toEqual({
+    kind: 'kept',
+    record: seed.page_extra,
+  })
+})

@@ -188,3 +188,23 @@ test('named parameters with parenthesized TCL suffix bind as one value', () => {
     db.close()
   }
 })
+
+test('dollar and at named parameters bind their values', () => {
+  const db = new Database(':memory:')
+  try {
+    const compiled = compile_readonly_sql('SELECT $day AS v, @kind AS w', {
+      day: 'mon',
+      kind: 2,
+    })
+    expect(compiled.ok).toBe(true)
+    if (compiled.ok) {
+      expect(compiled.param_names).toEqual(['day', 'kind'])
+      expect(db.query(compiled.sql).all(...compiled.args)).toEqual([{ v: 'mon', w: 2 }])
+    }
+    expect(compile_readonly_sql('SELECT ? AS v', {}).ok).toBe(false)
+    expect(compile_readonly_sql('SELECT ?1 AS v', {}).ok).toBe(false)
+    expect(compile_readonly_sql('SELECT foo$bar FROM (SELECT 1 AS foo$bar)').ok).toBe(true)
+  } finally {
+    db.close()
+  }
+})
