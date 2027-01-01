@@ -127,7 +127,10 @@ class NodeServer<T> implements Server<T> {
     }
 
     const host = incoming.headers.host ?? `${this.hostname}:${this.port}`
-    const url = `${this.secure ? 'https' : 'http'}://${host}${incoming.url ?? '/'}`
+    const target = incoming.url ?? '/'
+    const absolute = /^https?:\/\//i.test(target) ? URL.parse(target) : null
+    const route = absolute === null ? target : `${absolute.pathname}${absolute.search}`
+    const url = `${this.secure ? 'https' : 'http'}://${host}${route}`
     const init: RequestInit = { method: incoming.method, headers, signal }
     if (body) {
       const sent = body_stream(incoming, this.options.max_body_bytes, () => this.over.add(incoming))
@@ -160,16 +163,28 @@ class NodeServer<T> implements Server<T> {
       return
     }
 
-    const answered = await this.options.fetch(request, this)
-    const response = answered ?? new Response(null, { status: 400 })
-
-    if (this.over.has(incoming)) {
-      await response.body?.cancel()
-      outgoing.writeHead(413, { connection: 'close' }).end()
-      return
+    const socket = incoming.socket
+    const clear_idle = () => {
+      if (!socket.destroyed) socket.setTimeout(0)
     }
+    if (!body || incoming.complete) clear_idle()
+    else incoming.once('end', clear_idle)
+    try {
+      const answered = await this.options.fetch(request, this)
+      const response = answered ?? new Response(null, { status: 400 })
 
-    await response_send(response, outgoing, incoming.method === 'HEAD')
+      if (this.over.has(incoming)) {
+        await response.body?.cancel()
+        outgoing.writeHead(413, { connection: 'close' }).end()
+        return
+      }
+
+      if (!socket.destroyed) socket.setTimeout(this.idle_ms)
+      await response_send(response, outgoing, incoming.method === 'HEAD')
+    } finally {
+      incoming.off('end', clear_idle)
+      if (!socket.destroyed) socket.setTimeout(this.idle_ms)
+    }
   }
 
   private upgrade_handle(incoming: http.IncomingMessage, stream: Duplex, head: Buffer) {
@@ -208,6 +223,7 @@ class NodeServer<T> implements Server<T> {
 
     this.upgrades.set(request, { phase: 'offered' })
     const early = early_read(socket)
+    socket.setTimeout(0)
     Promise.resolve()
       .then(() => this.options.fetch(request, this))
       .then(async (response) => {
@@ -216,7 +232,10 @@ class NodeServer<T> implements Server<T> {
         socket.off('close', abort)
         const sent = early()
         if (socket.destroyed) return void (await response?.body?.cancel())
-        if (upgrade?.phase !== 'taken') return refusal_send(socket, response)
+        if (upgrade?.phase !== 'taken') {
+          socket.setTimeout(this.idle_ms, () => socket.destroy())
+          return refusal_send(socket, response)
+        }
         const { data } = upgrade
         const first = Buffer.concat([head, sent])
         this.sockets.handleUpgrade(incoming, socket, first, (open) => this.socket_open(open, data))
