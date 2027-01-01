@@ -604,3 +604,167 @@ test('web_shot saves a private screenshot in a private folder', async () => {
     process.umask(saved_umask)
   }
 })
+
+test('a public page cannot redirect web research to private or site-local addresses', async () => {
+  expect(is_private_ip('198.18.0.1')).toBe(true)
+  expect(is_private_ip('198.19.255.255')).toBe(true)
+  expect(is_private_ip('198.17.0.1')).toBe(false)
+  expect(is_private_ip('fec0::1')).toBe(true)
+  expect(is_private_ip('2606:4700::1')).toBe(false)
+  expect(web_url_validate('http://198.18.0.1/internal').ok).toBe(false)
+  expect(web_url_validate('http://[fec0::1]/').ok).toBe(false)
+
+  const secret = 'private-metadata '.repeat(100)
+  let private_requested = 0
+  let public_requested = 0
+  const internal = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => {
+      private_requested += 1
+      return new Response(secret)
+    },
+  })
+  const external = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => {
+      public_requested += 1
+      return new Response(null, {
+        status: 302,
+        headers: { location: `http://127.0.0.1:${internal.port}/metadata` },
+      })
+    },
+  })
+  const fake_bin = path.join(tmp_root, 'redirect-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'for url do :; done',
+      'headers=$(mktemp)',
+      `curl --noproxy "*" --silent --show-error --max-time 4 --head --output /dev/null \\`,
+      `  --dump-header "$headers" --resolve "redirect.test:${external.port}:127.0.0.1" \\`,
+      '  "$url" || exit 1',
+      `location=$(awk 'tolower($1)=="location:" {sub(/\\r$/, "", $2); print $2}' "$headers")`,
+      '[ -n "$location" ] || exit 0',
+      'if [ -n "$HTTP_PROXY" ]; then',
+      '  exec curl --proxy "$HTTP_PROXY" --silent --show-error --max-time 4 "$location"',
+      'fi',
+      'exec curl --noproxy "*" --silent --show-error --max-time 4 "$location"',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+  try {
+    const outcome = await web_read(
+      base_options({ url: `http://redirect.test:${external.port}/start` }),
+    )
+    expect(public_requested).toBeGreaterThan(0)
+    expect(outcome.kind).toBe('failure')
+    expect(private_requested).toBe(0)
+  } finally {
+    external.stop(true)
+    internal.stop(true)
+  }
+})
+
+test('closing web research ends an active HTTP upstream', async () => {
+  const { default: http } = await import('node:http')
+  const { default: net } = await import('node:net')
+  const { web_proxy_open } = await import('./web_sandbox')
+  const target_sockets = new Set<import('node:net').Socket>()
+  const target = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain' })
+    response.write('first chunk')
+    setInterval(() => response.write('more'), 20).unref()
+  })
+  target.on('connection', (socket) => {
+    target_sockets.add(socket)
+    socket.once('close', () => target_sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve))
+  const target_port = (target.address() as import('node:net').AddressInfo).port
+  const original_request = http.request
+  const mutable_http = http as unknown as { request: typeof http.request }
+  mutable_http.request = ((options: import('node:http').RequestOptions, callback: never) => {
+    const mapped = options.host === '203.0.113.10'
+      ? { ...options, host: '127.0.0.1', port: target_port }
+      : options
+    return original_request(mapped, callback)
+  }) as typeof http.request
+  const opened = await web_proxy_open()
+  if (!opened.ok) throw new Error(opened.message)
+  let client: import('node:net').Socket | undefined
+  try {
+    const proxy = new URL(opened.url)
+    client = net.connect({ host: proxy.hostname, port: Number(proxy.port) })
+    await new Promise<void>((resolve) => client!.once('connect', resolve))
+    client.write('GET http://203.0.113.10/start HTTP/1.1\r\nHost: 203.0.113.10\r\n\r\n')
+    await new Promise<void>((resolve) => client!.once('data', () => resolve()))
+    expect(target_sockets.size).toBe(1)
+    client.destroy()
+    await opened.close()
+    await Bun.sleep(30)
+    expect(target_sockets.size).toBe(0)
+  } finally {
+    client?.destroy()
+    for (const socket of target_sockets) socket.destroy()
+    mutable_http.request = original_request
+    await new Promise<void>((resolve) => target.close(() => resolve()))
+  }
+})
+
+test('closing web research ends a CONNECT whose DNS lookup was pending', async () => {
+  const { default: dns } = await import('node:dns/promises')
+  const { default: net } = await import('node:net')
+  const { web_proxy_open } = await import('./web_sandbox')
+  const pending_sockets = new Set<import('node:net').Socket>()
+  const pending_target = net.createServer((socket) => {
+    pending_sockets.add(socket)
+    socket.once('close', () => pending_sockets.delete(socket))
+  })
+  await new Promise<void>((resolve) => pending_target.listen(0, '127.0.0.1', resolve))
+  const address = pending_target.address() as import('node:net').AddressInfo
+  const original_lookup = dns.lookup
+  const original_connect = net.connect
+  const started = Promise.withResolvers<void>()
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const mutable_dns = dns as unknown as { lookup: typeof dns.lookup }
+  const mutable_net = net as unknown as { connect: typeof net.connect }
+  mutable_dns.lookup = (async () => {
+    started.resolve()
+    await gate
+    return [{ address: '203.0.113.10', family: 4 }]
+  }) as unknown as typeof dns.lookup
+  mutable_net.connect = ((options: import('node:net').NetConnectOpts) => {
+    const tcp = options as import('node:net').TcpNetConnectOpts
+    return original_connect(tcp.host === '203.0.113.10'
+      ? { ...options, host: '127.0.0.1', port: address.port } as import('node:net').NetConnectOpts
+      : options)
+  }) as typeof net.connect
+  const pending = await web_proxy_open()
+  if (!pending.ok) throw new Error(pending.message)
+  let client: import('node:net').Socket | undefined
+  try {
+    const proxy = new URL(pending.url)
+    client = net.connect({ host: proxy.hostname, port: Number(proxy.port) })
+    await new Promise<void>((resolve) => client!.once('connect', resolve))
+    client.write('CONNECT public.test:443 HTTP/1.1\r\nHost: public.test:443\r\n\r\n')
+    await started.promise
+    client.destroy()
+    await pending.close()
+    release()
+    await Bun.sleep(30)
+    expect(pending_sockets.size).toBe(0)
+  } finally {
+    release()
+    client?.destroy()
+    for (const socket of pending_sockets) socket.destroy()
+    mutable_dns.lookup = original_lookup
+    mutable_net.connect = original_connect
+    await new Promise<void>((resolve) => pending_target.close(() => resolve()))
+  }
+})

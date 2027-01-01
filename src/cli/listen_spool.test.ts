@@ -307,3 +307,49 @@ test('a spooled request linked to an outside text file is not taken as a request
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('two listeners starting together are not both admitted', async () => {
+  const spool = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-race-'))
+  const sync = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-sync-'))
+  const drafts = path.join(spool, 'drafts')
+  fs.mkdirSync(drafts, { recursive: true, mode: 0o700 })
+  for (let count = 0; count < 2000; count += 1) {
+    fs.writeFileSync(path.join(drafts, `${process.pid}-${crypto.randomUUID()}`), '{}', {
+      mode: 0o600,
+    })
+  }
+  const module_path = path.join(import.meta.dir, 'listen_spool.ts')
+  const script = (mark: string) => [
+    `import fs from 'node:fs'`,
+    `import { spool_open } from ${JSON.stringify(module_path)}`,
+    `fs.writeFileSync(${JSON.stringify(path.join(sync, `${mark}.ready`))}, '')`,
+    `while (!fs.existsSync(${JSON.stringify(path.join(sync, 'go'))})) {}`,
+    `const close = spool_open(${JSON.stringify(spool)})`,
+    `process.stdout.write(close === null ? 'busy\\n' : 'got\\n')`,
+    `if (close !== null) setTimeout(() => { close(); process.exit(0) }, 5000)`,
+  ].join('\n')
+  const options = { stdout: 'pipe' as const }
+  const a = Bun.spawn([process.execPath, '-e', script('a')], options)
+  const b = Bun.spawn([process.execPath, '-e', script('b')], options)
+  const first_line = async (stdout: ReadableStream<Uint8Array>) => {
+    const { value } = await stdout.getReader().read()
+    return value === undefined ? '' : new TextDecoder().decode(value).trim()
+  }
+  try {
+    const ready = () =>
+      fs.existsSync(path.join(sync, 'a.ready')) && fs.existsSync(path.join(sync, 'b.ready'))
+    const until = Date.now() + 20_000
+    while (!ready() && Date.now() < until) await Bun.sleep(5)
+    expect(ready()).toBe(true)
+    fs.writeFileSync(path.join(sync, 'go'), '')
+    const [first, second] = await Promise.all([first_line(a.stdout), first_line(b.stdout)])
+    expect([first, second].filter((word) => word === 'got').length).toBe(1)
+    expect(spool_listening(spool, Math.floor(os.uptime() * 1000))).toBe(true)
+  } finally {
+    a.kill()
+    b.kill()
+    await Promise.all([a.exited, b.exited])
+    fs.rmSync(spool, { recursive: true, force: true })
+    fs.rmSync(sync, { recursive: true, force: true })
+  }
+}, 30_000)

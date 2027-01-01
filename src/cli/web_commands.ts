@@ -12,6 +12,7 @@ import {
   executable_find,
   platform_current,
   sandbox_plan,
+  web_proxy_open,
   web_timeout_ms_default,
   web_timeout_ms_max,
   web_url_validate,
@@ -270,32 +271,47 @@ async function run_blood_browser(
   } catch (err) {
     return { ok: false, outcome: scratch_failure(err) }
   }
-  const plan = sandbox_plan({
-    platform,
-    binary_path,
-    binary_args,
-    scratch_dir: real_scratch,
-    home_dir: os.homedir(),
-    bwrap_path: platform === 'linux' ? executable_find('bwrap') : null,
-    sandbox_exec_path: platform === 'darwin' ? executable_find('/usr/bin/sandbox-exec') : null,
-    allow_unsandboxed: process.env.YINK_WEB_UNSANDBOXED === '1',
-  })
-  if (!plan.ok) {
-    const outcome = failure(plan.code, plan.message, {
+  const opened = await web_proxy_open()
+  if (!opened.ok) {
+    const outcome = failure('web_failed', opened.message, {
       action: 'ask_human',
-      message: plan.message,
+      message: opened.message,
     })
     return { ok: false, outcome }
   }
-  if (plan.spec.sandbox === 'sandbox-exec' && plan.spec.profile_path !== undefined) {
-    const profile = darwin_sandbox_profile(path.dirname(binary_path), real_scratch, os.homedir())
-    try {
-      fs.writeFileSync(plan.spec.profile_path, profile, { encoding: 'utf8', mode: 0o600 })
-    } catch (err) {
-      return { ok: false, outcome: scratch_failure(err) }
+  try {
+    const plan = sandbox_plan({
+      platform,
+      binary_path,
+      binary_args,
+      scratch_dir: real_scratch,
+      home_dir: os.homedir(),
+      bwrap_path: platform === 'linux' ? executable_find('bwrap') : null,
+      sandbox_exec_path: platform === 'darwin' ? executable_find('/usr/bin/sandbox-exec') : null,
+      allow_unsandboxed: process.env.YINK_WEB_UNSANDBOXED === '1',
+      proxy_url: opened.url,
+    })
+    if (!plan.ok) {
+      const outcome = failure(plan.code, plan.message, {
+        action: 'ask_human',
+        message: plan.message,
+      })
+      return { ok: false, outcome }
     }
+    if (plan.spec.sandbox === 'sandbox-exec' && plan.spec.profile_path !== undefined) {
+      const profile = darwin_sandbox_profile(
+        path.dirname(binary_path), real_scratch, os.homedir(), opened.url,
+      )
+      try {
+        fs.writeFileSync(plan.spec.profile_path, profile, { encoding: 'utf8', mode: 0o600 })
+      } catch (err) {
+        return { ok: false, outcome: scratch_failure(err) }
+      }
+    }
+    return await spawn_sandboxed(plan.spec, timeout_ms)
+  } finally {
+    await opened.close()
   }
-  return spawn_sandboxed(plan.spec, timeout_ms)
 }
 
 export async function web_search(options: WebOptions): Promise<Outcome> {

@@ -42,30 +42,6 @@ function draft_write(directory: string, text: string, at_ms: number): string {
   }
 }
 
-function file_replace(directory: string, file: string, text: string, at_ms: number): void {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    let draft = ''
-    try {
-      draft = draft_write(directory, text, at_ms)
-    } catch (error) {
-      if (code_of(error) === 'ENOENT' && attempt === 0) continue
-      throw error
-    }
-    try {
-      try {
-        fs.renameSync(draft, file)
-      } catch (error) {
-        if (code_of(error) === 'ENOENT' && attempt === 0) continue
-        throw error
-      }
-      folder_forced(path.dirname(file))
-      return
-    } finally {
-      fs.rmSync(draft, { force: true })
-    }
-  }
-}
-
 function file_create(directory: string, file: string, text: string, at_ms: number): boolean {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let draft = ''
@@ -136,6 +112,35 @@ function spool_private(directory: string): void {
   for (const folder of folders) folder_check(folder)
 }
 
+function beat_reclaim(directory: string, beat: string, up_now_ms: number): boolean {
+  const stat = fs.statSync(beat, { throwIfNoEntry: false })
+  if (stat === undefined) return true
+  const raw = file_text_read(beat, spool_text_bytes_max)
+  const lock = path.join(claims_of(directory), 'listening.reclaim')
+  if (!reclaim_lock_acquire(directory, lock, up_now_ms)) return false
+  try {
+    const again = fs.statSync(beat, { throwIfNoEntry: false })
+    if (again === undefined) return true
+    if (again.mtimeMs !== stat.mtimeMs || file_text_read(beat, spool_text_bytes_max) !== raw) {
+      return false
+    }
+    if (spool_listening(directory, up_now_ms)) return false
+    fs.rmSync(beat, { force: true })
+    return true
+  } finally {
+    fs.rmSync(lock, { force: true })
+  }
+}
+
+function beat_claim(directory: string, beat: string, mine: string, up_now_ms: number): boolean {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (file_create(directory, beat, mine, up_now_ms)) return true
+    if (spool_listening(directory, up_now_ms)) return false
+    if (attempt === 1 || !beat_reclaim(directory, beat, up_now_ms)) return false
+  }
+  return false
+}
+
 export function spool_open(directory: string): (() => void) | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
 
@@ -145,11 +150,12 @@ export function spool_open(directory: string): (() => void) | null {
   fs.mkdirSync(drafts_of(directory), { recursive: true, mode: 0o700 })
   spool_private(directory)
 
-  if (spool_listening(directory, uptime_ms())) return null
-
   drafts_swept(directory)
   const beat = beat_of(directory)
-  file_replace(directory, beat, `${process.pid}\n`, uptime_ms())
+  const mine = `${process.pid} ${crypto.randomUUID()}\n`
+  const up_now_ms = uptime_ms()
+  if (!beat_claim(directory, beat, mine, up_now_ms)) return null
+
   const timer = setInterval(() => {
     const at_ms = uptime_ms()
     const stamp = new Date(at_ms)
@@ -157,13 +163,13 @@ export function spool_open(directory: string): (() => void) | null {
       fs.utimesSync(beat, stamp, stamp)
     } catch (error) {
       if (code_of(error) !== 'ENOENT') throw error
-      file_replace(directory, beat, `${process.pid}\n`, at_ms)
+      file_create(directory, beat, mine, at_ms)
     }
   }, beat_ms)
 
   return () => {
     clearInterval(timer)
-    fs.rmSync(beat, { force: true })
+    claim_drop(beat, mine)
   }
 }
 
