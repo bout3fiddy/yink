@@ -353,3 +353,24 @@ test('two listeners starting together are not both admitted', async () => {
     fs.rmSync(sync, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('a spool whose drafts folder reaches outside is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spool-drafts-')))
+  try {
+    const directory = path.join(root, 'spool')
+    const outside = path.join(root, 'outside')
+    const id = '01890000-0000-7000-8000-000000000001'
+    fs.mkdirSync(path.join(directory, 'ready'), { recursive: true, mode: 0o700 })
+    fs.mkdirSync(outside, { mode: 0o700 })
+    fs.writeFileSync(
+      path.join(directory, 'ready', `0000000000000010-${id}.json`),
+      JSON.stringify({ id, created_at_ms: 10, text: 'wake up' }),
+      { mode: 0o600 },
+    )
+    fs.symlinkSync(outside, path.join(directory, 'drafts'))
+    expect(() => spool_take(directory)).toThrow()
+    expect(fs.readdirSync(outside)).toEqual([])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

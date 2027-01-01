@@ -108,7 +108,13 @@ export function spool_listening(directory: string, up_now_ms: number): boolean {
 }
 
 function spool_private(directory: string): void {
-  const folders = [directory, ready_of(directory), claims_of(directory), taken_of(directory)]
+  const folders = [
+    directory,
+    ready_of(directory),
+    claims_of(directory),
+    taken_of(directory),
+    drafts_of(directory),
+  ]
   for (const folder of folders) folder_check(folder)
 }
 

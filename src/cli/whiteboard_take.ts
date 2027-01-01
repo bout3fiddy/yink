@@ -67,7 +67,9 @@ function take_saved(file: string, text: string): boolean {
       fs.renameSync(temporary, file)
     }
     fs.rmSync(temporary, { force: true })
-    folder_forced(path.dirname(file))
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
     return true
   } catch {
     try {

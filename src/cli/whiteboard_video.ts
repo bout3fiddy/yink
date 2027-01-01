@@ -142,7 +142,11 @@ async function video_write(
   }
   await fs.promises.rm(partial, { force: true })
   if (write_error !== null) throw write_error
-  if (whole) folder_forced(path.dirname(file))
+  if (whole) {
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
+  }
 
   return whole
 }

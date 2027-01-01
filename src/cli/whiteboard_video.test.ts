@@ -166,3 +166,29 @@ test('whiteboard-video syncs the partial before linking the final file', async (
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a video saved into a folder it cannot list is reported saved', async () => {
+  const board = await fake_board()
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-cli-')))
+  const drop = path.join(dir, 'drop')
+  fs.mkdirSync(drop, { mode: 0o700 })
+  try {
+    board.set_full(true)
+    fs.writeFileSync(path.join(dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: board.port }))
+    const binding = path.join(dir, 'binding')
+    fs.writeFileSync(binding, JSON.stringify({ session, owner: 'owner', token: 'a'.repeat(64) }),
+      { mode: 0o600 })
+    fs.chmodSync(drop, 0o300)
+    const out = path.join(drop, 'film.mp4')
+    const run = download(dir, binding, out)
+    const stdout = await new Response(run.stdout).text()
+    await run.exited
+    expect(JSON.parse(stdout)).toMatchObject({ code: 'video_saved' })
+    expect(fs.readFileSync(out).equals(video)).toBe(true)
+  } finally {
+    fs.chmodSync(drop, 0o700)
+    board.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
