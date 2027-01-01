@@ -263,3 +263,41 @@ test('a folder sync that stays failing still keeps the sleep record outcome', as
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('reading a sleep record sweeps its dead writer working copy', async () => {
+  const path = await import('node:path')
+  const os = await import('node:os')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sleep-sweep-')))
+  try {
+    const directory = path.join(root, 'agents')
+    fs.mkdirSync(directory, { mode: 0o700 })
+    const dead = (() => {
+      for (let pid = 900_000; pid < 1_000_000; pid += 1) {
+        try {
+          process.kill(pid, 0)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EPERM') return pid
+        }
+      }
+      throw Error('no dead process id was found')
+    })()
+    const session = 'a'.repeat(16)
+    const binding = path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+    const record: SleepRecord = {
+      session, member: `m-${session}-1`, agent: 'Claude', resume: crypto.randomUUID(),
+      last_active_ms: 1,
+    }
+    sleep_write(binding, record)
+    const file = sleep_file(binding)
+    const orphan = `${file}.${dead}.tmp`
+    const live = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(orphan, JSON.stringify(record), { mode: 0o600 })
+    fs.writeFileSync(live, JSON.stringify(record), { mode: 0o600 })
+
+    expect(sleep_read(file)).toEqual(record)
+    expect(fs.existsSync(orphan)).toBe(false)
+    expect(fs.existsSync(live)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

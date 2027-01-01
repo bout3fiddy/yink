@@ -140,6 +140,7 @@ function sleep_read_checked(
   read_bytes: (file: string, bytes_max: number) => PrivateRead,
 ): SleepRead {
   assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is read by its whole name')
+  temps_swept(path.dirname(file), (base) => base === path.basename(file))
   const read = read_bytes(file, record_bytes_max)
 
   if (read.kind === 'unreadable') return { kind: 'unreadable' }
