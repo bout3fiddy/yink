@@ -1714,3 +1714,22 @@ test('a downgrade releases a long running way from a committed or repaired mirro
     expect(router.ways.size).toBe(0)
   }
 })
+
+test('a damaged home file does not change the owner name the string store serves', async () => {
+  const { HomeFile } = await load_home_file()
+  const store = HomeFile.open(data_dir, { home: home_dir })
+  store.setting_set('profile_name', 'Maya Lin')
+  store.close()
+  const file = path.join(data_dir, 'home.sqlite')
+  const clean = sqlite_open(file)
+  clean.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  clean.close()
+  for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(file + suffix, { force: true })
+  const bytes = fs.readFileSync(file)
+  const at = bytes.indexOf(Buffer.from('Maya Lin'))
+  expect(at).toBeGreaterThanOrEqual(0)
+  bytes[at] = 0x20
+  fs.writeFileSync(file, bytes)
+  expect(() => HomeFile.open(data_dir, { home: home_dir })).toThrow(StorageError)
+  expect(profile_read(home_dir, data_dir)).toBe('Maya Lin')
+})

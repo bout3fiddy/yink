@@ -128,6 +128,76 @@ function setting_valid(key: unknown, value: unknown): boolean {
   return key !== 'profile_name' || person_name_clean(value) === value
 }
 
+function settings_rows_valid(db: Sqlite): boolean {
+  assert(db !== null, 'a home database holds settings')
+  const rows = db.prepare('SELECT * FROM settings').all()
+  assert(rows.length >= 0, 'settings are counted')
+  return rows.every(({ key, value }) => setting_valid(key, value))
+}
+
+function devices_rows_valid(db: Sqlite): boolean {
+  assert(db !== null, 'a home database holds devices')
+  const rows = db.prepare('SELECT * FROM devices ORDER BY rowid LIMIT ?').all(devices_max + 1)
+  assert(rows.length <= devices_max + 1, 'paired devices are bounded while read')
+  if (rows.length > devices_max) return false
+  const devices = rows.map((row) => device_read(row))
+  if (devices.some((device) => device === null)) return false
+  const digests = new Set(devices.map((device) => device!.digest))
+  assert(digests.size <= rows.length, 'checked devices have distinct digests')
+  return digests.size === rows.length
+}
+
+function ports_rows_valid(db: Sqlite): boolean {
+  assert(db !== null, 'a home database holds ports')
+  const rows = db.prepare('SELECT * FROM ports ORDER BY id LIMIT ?').all(home_ports_max + 1)
+  assert(rows.length <= home_ports_max + 1, 'router ports are bounded while read')
+  if (rows.length > home_ports_max) return false
+  for (const [index, row] of rows.entries()) {
+    const { id, address, port, internal, gateway, local, mac, nonce, renew_at_ms, since_ms } = row
+    const route = mac === null ? { gateway, local } : { gateway, local, mac }
+    const { via_by: by, via_address, control, service } = row
+    const via = by === 'upnp'
+      ? { by, address: via_address, route, control, service }
+      : { by, route, address: via_address }
+    const way = { address, port, internal, via, nonce, renew_at_ms }
+    if (!date_valid(id) || !id || !way_ok(way) || !date_valid(renew_at_ms) ||
+        !date_valid(since_ms) || (by !== 'upnp' && (control !== null || service !== null))) {
+      return false
+    }
+    if (index > 0 && Number(rows[index - 1]!.id) >= id) return false
+  }
+  return true
+}
+
+function stamp_rows_valid(db: Sqlite): boolean {
+  assert(db !== null, 'a home database holds stamps')
+  const rows = db.prepare('SELECT * FROM stamps LIMIT 5').all()
+  assert(rows.length <= 5, 'a home database has a bounded stamp list')
+  const names = new Set<string>()
+  for (const { name, stamp } of rows) {
+    if (!home_mirrors.some((file) => file === name) || typeof name !== 'string' ||
+        (stamp !== null && (typeof stamp !== 'string' || !/^[0-9a-f]{64}$/.test(stamp)))) {
+      return false
+    }
+    names.add(name)
+  }
+  assert(names.size === rows.length, 'each mirror has one stamp')
+  for (const name of home_mirrors) {
+    if (name !== 'profile.json' && !names.has(name)) return false
+  }
+  return true
+}
+
+export function home_database_valid(db: Sqlite): boolean {
+  assert(db !== null, 'a home database is checked')
+  const version = db.prepare('PRAGMA user_version').get()?.user_version
+  const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table'").all()
+  if (version !== 1 || !tables.every((sql) => schema.some((row) => row.sql === sql)) ||
+      db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok') return false
+  return settings_rows_valid(db) && devices_rows_valid(db) &&
+    ports_rows_valid(db) && stamp_rows_valid(db)
+}
+
 function device_insert(db: Sqlite, device: DeviceRecord): void {
   if (!device_read(device)) throw new StorageError('Invalid device.')
   const saved = db.prepare('INSERT INTO devices VALUES(?, ?, ?, ?) RETURNING digest')
@@ -243,15 +313,9 @@ export class HomeFile {
       })
       const store = new HomeFile(file, db, home)
       if (!created) {
-        const version = db.prepare('PRAGMA user_version').get()?.user_version
-        const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table'").all()
-        if (version !== 1 || !tables.every((sql) => schema.some((row) => row.sql === sql)) ||
-            db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok') {
+        if (!home_database_valid(db)) {
           throw new StorageError('Invalid home database. Restore it before serving.')
         }
-        store.devices_list()
-        store.ports_list()
-        store.settings_all()
         const changes = store.imports(store.stamps(), now_ms)
         if (changes.length) sqlite_write(db, () => {
           for (const { data, stamp } of changes) replace(db!, data, stamp)
