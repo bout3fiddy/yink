@@ -35,3 +35,38 @@ test('bounded query rows read as numbers on Node for large integers', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('on Node a feed query binds safe integer params like Bun', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-sqlite-params-'))
+  const database = new Database(path.join(directory, 'runs.sqlite'))
+  database.exec(
+    "CREATE TABLE runs (day TEXT NOT NULL, n INTEGER NOT NULL);" +
+      " INSERT INTO runs VALUES ('2024', 10), ('1970', -3);",
+  )
+  database.close()
+  const store = new SqliteFeedStore(directory)
+  const original = process.execPath
+  const node = Bun.which('node')
+  expect(typeof node).toBe('string')
+  try {
+    for (const exec of [original, node!]) {
+      process.execPath = exec
+      const results = store.query_batch('runs', [
+        { id: 'match', sql: 'SELECT day FROM runs WHERE day = :year', params: { year: 2024 } },
+        { id: 'negative', sql: 'SELECT n FROM runs WHERE n = :n', params: { n: -3 } },
+        { id: 'zero', sql: "SELECT :n || 'px' AS label", params: { n: 0 } },
+        { id: 'kind', sql: 'SELECT typeof(:n) AS kind', params: { n: 7 } },
+        { id: 'real', sql: 'SELECT typeof(:n) AS kind', params: { n: 1.5 } },
+      ]).results
+      expect(results.match).toEqual({ ok: true, rows: [{ day: '2024' }] })
+      expect(results.negative).toEqual({ ok: true, rows: [{ n: -3 }] })
+      expect(results.zero).toEqual({ ok: true, rows: [{ label: '0px' }] })
+      expect(results.kind).toEqual({ ok: true, rows: [{ kind: 'integer' }] })
+      expect(results.real).toEqual({ ok: true, rows: [{ kind: 'real' }] })
+    }
+  } finally {
+    process.execPath = original
+    store.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

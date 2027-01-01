@@ -6,6 +6,7 @@ import { assert } from '../shared/assert'
 import { runtime } from './runtime'
 
 type Value = string | number | Uint8Array | null
+type BindValue = Value | bigint
 type Row = Record<string, Value>
 const statements_per_disk_max = 64
 export type Sqlite = {
@@ -20,11 +21,20 @@ export type Sqlite = {
 }
 
 type RawStatement = {
-  all(...params: Value[]): Record<string, unknown>[]
-  iterate(...params: Value[]): IterableIterator<Record<string, unknown>>
-  get(...params: Value[]): Record<string, unknown> | null | undefined
-  run(...params: Value[]): unknown
+  all(...params: BindValue[]): Record<string, unknown>[]
+  iterate(...params: BindValue[]): IterableIterator<Record<string, unknown>>
+  get(...params: BindValue[]): Record<string, unknown> | null | undefined
+  run(...params: BindValue[]): unknown
   setReadBigInts?: (enabled: boolean) => void
+}
+
+function bound_values(params: readonly Value[]): BindValue[] {
+  if (runtime === 'bun') return params.slice()
+  return params.map((value) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && !Object.is(value, -0)
+      ? BigInt(value)
+      : value,
+  )
 }
 
 function reading_statement(raw: RawStatement): ReturnType<Sqlite['prepare']> {
@@ -40,16 +50,16 @@ function reading_statement(raw: RawStatement): ReturnType<Sqlite['prepare']> {
     return row as Row
   }
   return {
-    all: (...params) => raw.all(...params).map(normalize),
+    all: (...params) => raw.all(...bound_values(params)).map(normalize),
     get: (...params) => {
-      const row = raw.get(...params)
+      const row = raw.get(...bound_values(params))
       return row === null || row === undefined ? row : normalize(row)
     },
     iterate: (...params) =>
       (function* () {
-        for (const row of raw.iterate(...params)) yield normalize(row)
+        for (const row of raw.iterate(...bound_values(params))) yield normalize(row)
       })(),
-    run: (...params) => raw.run(...params),
+    run: (...params) => raw.run(...bound_values(params)),
   }
 }
 
@@ -192,6 +202,8 @@ const refused = () => {
 const norm = (v) => v === null || v === undefined ? null
   : typeof v === 'string' || typeof v === 'number' ? v
   : typeof v === 'bigint' ? Number(v) : typeof v === 'boolean' ? (v ? 1 : 0) : String(v);
+const bind = (args) => bun ? args : args.map((v) =>
+  typeof v === 'number' && Number.isSafeInteger(v) && !Object.is(v, -0) ? BigInt(v) : v);
 const seen = folder_kept() && sides_kept() ? own(ask.file) : null;
 if (seen === null) {
   refused();
@@ -207,7 +219,7 @@ for (let i = 0; i < ask.items.length; i += 1) {
     const rows = [];
     const statement = db.prepare(item.sql);
     if (typeof statement.setReadBigInts === 'function') statement.setReadBigInts(true);
-    for (const raw of statement.iterate(...item.args)) {
+    for (const raw of statement.iterate(...bind(item.args))) {
       const row = Object.create(null);
       for (const [k, v] of Object.entries(raw)) row[k] = norm(v);
       rows.push(row); if (rows.length === item.rows_max) break;
