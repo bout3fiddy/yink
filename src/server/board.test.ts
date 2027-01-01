@@ -485,3 +485,51 @@ test('a video shown before its placement stays until its day passes', async () =
   expect(board().video_shown(hash)).toBeNull()
   expect(board().videos.kept_named(hash)).toBeNull()
 })
+
+
+test('a failed copy keeps the save deadline of the first unsaved edit', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { save_delay_ms } = await import('../shared/constants')
+  const { sketch_square, sketch_write } = await import('../simulation/test_sketch')
+  const { Board: RealBoard } = await import('./board')
+  const { disk_open } = await import('./storage')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-copy-deadline-'))
+  const base = disk_open(directory)
+  let fail_copy = false
+  const disk = {
+    ...base,
+    write_atomic(
+      name: Parameters<typeof base.write_atomic>[0],
+      bytes: Uint8Array,
+      approval?: boolean,
+    ) {
+      if (name === 'board.snapshot' && fail_copy) {
+        fail_copy = false
+        throw new Error('EIO')
+      }
+      return base.write_atomic(name, bytes, approval)
+    },
+  }
+  const time = new VirtualTime()
+  let board: ReturnType<typeof RealBoard.open> | undefined
+  try {
+    RealBoard.initialize_native(disk, '0000000000000001', '0000000000000002')
+    board = RealBoard.open({ disk, time })
+    const mirror = () => fs.readFileSync(path.join(directory, 'board.snapshot'))
+    const initial = mirror()
+    sketch_write(board['room'], (store) => store.put(sketch_square('shape:first', 0)))
+    fail_copy = true
+    time.advance(save_delay_ms)
+    expect(mirror()).toEqual(initial)
+    for (let i = 1; i <= 8; i += 1) {
+      time.advance(500)
+      sketch_write(board['room'], (store) => store.put(sketch_square(`shape:${i}`, i)))
+    }
+    expect(new TextDecoder().decode(mirror())).toContain('shape:first')
+  } finally {
+    board?.destroy()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

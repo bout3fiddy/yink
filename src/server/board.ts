@@ -1079,14 +1079,16 @@ export class Board {
     return result
   }
 
-  private copy_schedule(): void {
+  private copy_schedule(retry_ms = 0): void {
     assert(!this.closed, 'only a live room can owe a copy')
     const { time } = this.environment
     const now_ms = time.elapsed_ms()
     const deadline_ms = this.copy_due?.deadline_ms ?? now_ms + save_delay_ms_max
     if (this.copy_due) time.timeout_clear(this.copy_due.timer)
-    const delay_ms = Math.max(0, Math.min(save_delay_ms, deadline_ms - now_ms))
-    assert(delay_ms <= save_delay_ms, 'a copy is never postponed past its delay')
+    const delay_ms = deadline_ms > now_ms
+      ? Math.min(save_delay_ms, deadline_ms - now_ms)
+      : retry_ms
+    assert(delay_ms >= 0 && delay_ms <= save_delay_ms, 'a copy is never postponed past its delay')
     const timer = time.timeout_set(() => this.copy_later(), delay_ms)
     this.copy_due = { deadline_ms, timer }
   }
@@ -1113,7 +1115,10 @@ export class Board {
       snapshot_save(disk, current)
       this.native.copy_to(disk)
     } catch (error) {
-      if (due) this.copy_schedule()
+      if (due) {
+        this.copy_due = due
+        this.copy_schedule(save_delay_ms)
+      }
       throw error
     }
   }
