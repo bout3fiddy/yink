@@ -922,6 +922,7 @@ function owner_wide_claim(
   if (
     !registry_paths.includes(url.pathname) &&
     url.pathname !== path_pairing &&
+    url.pathname !== telemetry_path &&
     url.pathname !== path_settings
   ) return null
 

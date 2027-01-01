@@ -1212,3 +1212,64 @@ test('page files are refused from a writable folder or file', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a board-bound agent cannot write the owner telemetry', async () => {
+  const { TelemetryStore, telemetry_day, telemetry_file } = await import('./telemetry_store')
+  const key = '07'.repeat(32)
+  const now = 1_700_000_000_000
+  const telemetry = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-telemetry-'))
+  const store = new TelemetryStore({ directory: telemetry, now_ms: () => now, log: () => {} })
+  const own = BoardRegistry.open(registry_environment_simulated(time_real))
+  const serving = await server_start({
+    registry: own, telemetry: store, port: 0, hostname: '127.0.0.1', machine_key: key,
+    static_files: static_files_load(directory),
+    pairing: pairing_create('127.0.0.1', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  try {
+    const made = own.create('Agent board')
+    if (made.kind !== 'created') throw new Error('board not created')
+    const id = made.session.id
+    const added = own.change_members(key, id, 'Birch')
+    if (typeof added === 'string' || added.member === null) throw new Error('member not added')
+    const agent = added.member.id
+    const credential = own.credential(key, id, agent)
+    const base = `http://127.0.0.1:${serving.port}`
+    const day = path.join(telemetry, telemetry_file(telemetry_day(now)))
+    const body = JSON.stringify({
+      records: [{ ev: 'tap', dev: 'mac', page: 'aaaaaaaa', scr: 'forged', board: id }],
+      dropped: 0,
+    })
+    const claims: Record<string, string>[] = [
+      { authorization: `Bearer ${credential}`, 'x-board-owner': agent },
+      { authorization: `Bearer ${credential}` },
+    ]
+    for (const headers of claims) {
+      const refused = await fetch(`${base}/api/telemetry?session=${id}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body,
+      })
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toMatchObject({ code: 'unauthorized_agent' })
+    }
+    await store.settled()
+    expect(fs.existsSync(day) ? fs.readFileSync(day, 'utf8') : '').not.toContain('"scr":"forged"')
+    const owner = await fetch(`${base}/api/telemetry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        records: [{ ev: 'tap', dev: 'mac', page: 'aaaaaaaa', scr: 'home' }],
+        dropped: 0,
+      }),
+    })
+    expect(owner.status).toBe(204)
+    await store.settled()
+    expect(fs.readFileSync(day, 'utf8')).toContain('"scr":"home"')
+  } finally {
+    await store.settled()
+    serving.stop(true)
+    own.destroy()
+    fs.rmSync(telemetry, { recursive: true, force: true })
+  }
+})
