@@ -727,3 +727,16 @@ test('a locally signed stage takeover proof reaches the attach route', async () 
     registry.destroy()
   }
 })
+
+test('a root-dotted localhost is still the board computer', async () => {
+  const board = await listener()
+  try {
+    expect((await board.call('/index.html')).status).toBe(200)
+    for (const host of [`localhost.:${board.port}`, `127.0.0.1.:${board.port}`]) {
+      const dotted = await board.call('/index.html', { headers: { host } })
+      expect(dotted.status).toBe(200)
+    }
+  } finally {
+    board.close()
+  }
+})

@@ -1213,7 +1213,8 @@ function loopback_request(
   if (options.relay_origin !== undefined) return false
 
   assert(url.protocol === 'http:' || url.protocol === 'https:', 'a request is web')
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return false
+  const host = url.hostname.replace(/\.+$/u, '')
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) return false
 
   if (proxy_headers.some((name) => request.headers.has(name))) return false
 

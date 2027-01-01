@@ -165,7 +165,7 @@ function first_address(
 }
 
 export const local_editor = typeof window !== 'undefined' &&
-  ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname.replace(/\.+$/u, '')) &&
   !window.matchMedia('(pointer: coarse)').matches
 
 function board_uri(role: Role, session: string, renders: boolean) {
