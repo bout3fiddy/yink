@@ -44,6 +44,7 @@ const private_host_suffixes = [
   '.localhost',
   '.localdomain',
   '.localdomain6',
+  '.localdomain4',
   '.home.arpa',
 ] as const
 const private_host_names = new Set(['localhost', 'home.arpa'])

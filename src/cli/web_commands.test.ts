@@ -844,3 +844,14 @@ test('web_url_validate refuses shorthand loopback IPv4 behind trailing dots', ()
     url: 'https://example.com./path',
   })
 })
+
+test('web_url_validate refuses the localdomain4 loopback alias', () => {
+  for (const bad of [
+    'http://localhost4.localdomain4/',
+    'http://localhost.localdomain4/',
+    'http://LOCALHOST4.LOCALDOMAIN4./',
+  ]) {
+    expect(web_url_validate(bad).ok).toBe(false)
+  }
+  expect(web_url_validate('https://localhost.company.com/docs').ok).toBe(true)
+})
