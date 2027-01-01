@@ -576,3 +576,31 @@ test('web_url_validate refuses local aliases that resolve to loopback', () => {
     expect(web_url_validate(bad).ok).toBe(false)
   }
 })
+
+test('web_shot saves a private screenshot in a private folder', async () => {
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      'while [ $# -gt 0 ]; do',
+      '  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi',
+      'done',
+      'printf "PNGDATA" > "$out"',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+  const folder = path.join(tmp_root, 'new-folder')
+  const out = path.join(folder, 'shot.png')
+  const saved_umask = process.umask(0o022)
+  try {
+    const outcome = await web_shot(base_options({ url: 'https://example.com', out }))
+    expect(outcome.kind).toBe('success')
+    expect(fs.statSync(out).mode & 0o777).toBe(0o600)
+    expect(fs.statSync(folder).mode & 0o077).toBe(0)
+  } finally {
+    process.umask(saved_umask)
+  }
+})

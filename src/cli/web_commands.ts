@@ -481,11 +481,12 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
     }
     let bytes = 0
     try {
-      fs.mkdirSync(path.dirname(dest), { recursive: true })
+      fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 })
       const folder = fs.mkdtempSync(path.join(path.dirname(dest), '.yink-web-shot-'))
       try {
         const temporary = path.join(folder, 'shot.png')
         fs.copyFileSync(staged, temporary, fs.constants.COPYFILE_EXCL)
+        fs.chmodSync(temporary, 0o600)
         file_forced(temporary)
         fs.renameSync(temporary, dest)
         folder_forced(path.dirname(dest))
