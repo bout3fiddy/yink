@@ -371,3 +371,50 @@ test('a device can undo the last agent revision after the agent ended', async ()
     registry.close()
   }
 })
+
+test('whiteboard-scene reports the page names the board holds', async () => {
+  const { createTLSchema } = await import('@tldraw/tlschema')
+  const { registry, session, token } = await linked()
+  try {
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw new Error('board')
+    const board = lookup.board
+    const opening = board.native.scene_read().records.find(
+      (record) => record.typeName === 'page',
+    )!
+    const socket = { readyState: 1, send() {}, close() { this.readyState = 3 } }
+    expect(board.session_open('rename-device', 'draw', socket as never)).toBe(true)
+    board.session_message('rename-device', socket as never, JSON.stringify({
+      type: 'connect',
+      connectRequestId: 'rename-device',
+      lastServerClock: 0,
+      protocolVersion: 8,
+      schema: createTLSchema().serialize(),
+    }))
+    let clock = 0
+    for (const name of ['Plain page', '\ud896Plan', 'Plan\x07']) {
+      clock += 1
+      board.session_message('rename-device', socket as never, JSON.stringify({
+        type: 'push',
+        clientClock: clock,
+        diff: { [opening.id]: ['put', { ...opening, name }] },
+      }))
+      const held = board.native.scene_read().records.find(
+        (record) => record.id === opening.id,
+      )!
+      const heldName = held.name as string
+      expect(heldName).toBe(name)
+      const answer = await whiteboard_route(
+        request(`native/scene?session=${session}`, token), registry, session, key, true,
+      )
+      expect(answer.status).toBe(200)
+      const scene = (await answer.json()) as {
+        records: { id: string; name?: string }[]
+      }
+      const told = scene.records.find((record) => record.id === opening.id)!
+      expect(told.name).toBe(heldName)
+    }
+  } finally {
+    registry.close()
+  }
+})
