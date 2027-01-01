@@ -2031,3 +2031,35 @@ test('a run take retries after a temporary storage failure', async () => {
     proxy?.stop(true)
   }
 }, 60_000)
+
+test('a helper report carrying the machine key is screened before posting', async () => {
+  const os = await import('node:os')
+  const host = await import('./agent_host')
+  const { helpers_valid } = await import('../shared/agent_helpers')
+  const { private_credential_refusal } = await import('./whiteboard_scope')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'helper-screen-')))
+  const key = 'e'.repeat(64)
+  const prior = process.env.BOARD_DATA_DIR
+  fs.writeFileSync(path.join(dir, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = dir
+  try {
+    expect(typeof host.helpers_report_screened).toBe('function')
+    const secret = Buffer.from(key, 'hex').toString('base64')
+    const report = host.helpers_report_screened(
+      [{ id: 't1', text: `Checking ${secret}`, since_ms: 0 }],
+      null,
+    )
+    expect(helpers_valid(report)).toBe(true)
+    expect(report.text).toBe(private_credential_refusal)
+    expect(JSON.stringify(report)).not.toContain(secret)
+    const plain = host.helpers_report_screened(
+      [{ id: 't2', text: 'Drafting the vision', since_ms: 0 }],
+      null,
+    )
+    expect(plain.text).toBe('Drafting the vision')
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

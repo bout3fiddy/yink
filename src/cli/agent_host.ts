@@ -102,6 +102,7 @@ import {
   helpers_of_tasks,
   helpers_report,
   type Helper,
+  type HelpersReport,
 } from '../shared/agent_helpers'
 import {
   CodexBridge, codex_answers, commands_begun, interrupting, type CodexThread,
@@ -574,6 +575,15 @@ export function ack_after(attempt: number, status: number | null): AckStep {
   assert(attempt >= 1 && attempt <= ack_tries, 'bounded acknowledgement attempts')
   if (status !== null || attempt === ack_tries) return { phase: 'settled', status }
   return { phase: 'backoff', wait_ms: 500 * attempt }
+}
+
+export function helpers_report_screened(
+  helpers: readonly Helper[],
+  own_ms: number | null,
+): HelpersReport {
+  const report = helpers_report(helpers, own_ms)
+  if (!leaked_text(report.text)) return report
+  return { ...report, text: private_credential_refusal }
 }
 
 class AgentHost {
@@ -1805,7 +1815,7 @@ class AgentHost {
   }
 
   private async helpers_tell() {
-    const body = helpers_report(this.helpers, this.own_ms)
+    const body = helpers_report_screened(this.helpers, this.own_ms)
     const said = JSON.stringify(body)
     if (said === this.helpers_told || this.binding === null) return
 
