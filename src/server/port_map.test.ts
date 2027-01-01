@@ -1141,3 +1141,34 @@ test('a proxy set through ALL_PROXY does not answer in the router place', async 
     proxy.stop(true)
   }
 })
+
+
+test('UPnP discovery passes over a place with no address and reaches the fifth', async () => {
+  const router = new Router(['upnp'])
+  const deps = router.deps()
+  const gateway = router.gateway
+  const service = upnp_services[1]
+  const places = [5000, 5001, 5002, 5003, 5004].map(
+    (port) => `http://${gateway}:${port}/root.xml`,
+  )
+  const description = (port: number) =>
+    `<root><service><serviceType>${service}</serviceType>` +
+    `<controlURL>http://${gateway}:${port}/ctl</controlURL></service></root>`
+  const map = new PortMap({
+    ...deps,
+    search: async (_gateway, bytes) =>
+      new TextDecoder().decode(bytes).includes(`ST: ${service}`)
+        ? places.map((at) =>
+          `HTTP/1.1 200 OK\r\nLOCATION: ${at}\r\nST: ${service}\r\n\r\n`)
+        : [],
+    fetch: async (url, init) => {
+      const at = new URL(url)
+      if (init.method === 'GET') return new Response(description(Number(at.port)))
+      if (at.port !== '5004') return new Response('<root><ok/></root>', { status: 200 })
+      return deps.fetch(url, init)
+    },
+  })
+  await map.look()
+  expect(map.known).toBe(true)
+  expect(await map.open(50_000, seen)).not.toBeNull()
+})

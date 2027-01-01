@@ -206,10 +206,11 @@ export class PortMap {
 
   private async find_upnp(route: Route): Promise<Speaks | null> {
     assert(route.gateway.length > 0 && route.local.length > 0, 'a route names both ends')
+    let refused = false
     for (const service of upnp_services) {
       const answers = await this.deps.search(route.gateway, upnp_search(service), search_wait_ms)
       const places = answers.map((answer) => upnp_found(answer, route.gateway)?.href ?? null)
-      const read = [...new Set(places.filter((href) => href !== null))].slice(0, 4)
+      const read = [...new Set(places.filter((href) => href !== null))]
       for (const at of read.map((href) => new URL(href))) {
         const described = await this.read(at.href, { method: 'GET' })
         const body = described !== null && described.status === 200 ? described.text : null
@@ -224,11 +225,10 @@ export class PortMap {
         const address = said === null ? null : upnp_address_read(said)
         if (address !== null) return { by: 'upnp', address, ...orders }
         assert(new URL(orders.control).hostname === route.gateway, 'orders went to the router')
-        if (said === null) continue
-        this.deps.log('way in: the router says no address of its own outside (upnp)')
-        return null
+        if (said !== null) refused = true
       }
     }
+    if (refused) this.deps.log('way in: the router says no address of its own outside (upnp)')
     return null
   }
 
