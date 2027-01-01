@@ -175,3 +175,85 @@ test('one bad part or look does not turn the whole visual into code', () => {
   expect(got.spec.elements.c!.type).toBe('Words')
   expect(visual_read(JSON.stringify({ root: 'c', elements })).ok).toBe(false)
 })
+
+test('a part over the child limit is left out, not the whole visual', () => {
+  const items = Array.from({ length: 33 }, (_, at) => `w${at}`)
+  const wide = {
+    root: 'a',
+    elements: {
+      a: { type: 'Column', props: {}, children: ['ok', 'wide'] },
+      ok: words,
+      wide: { type: 'Column', props: {}, children: items },
+      ...Object.fromEntries(items.map((key) => [key, words])),
+    },
+  }
+  const got = read(wide)
+  expect(got.ok).toBe(true)
+  if (!got.ok) return
+  expect(got.spec.elements.a).toBeDefined()
+  expect(got.spec.elements.ok).toBeDefined()
+  expect(got.spec.elements.wide!.type).toBe('Words')
+
+  const almost = {
+    root: 'a',
+    elements: {
+      a: { type: 'Column', props: {}, children: ['full'] },
+      full: { type: 'Column', props: {}, children: items.slice(0, 32) },
+      ...Object.fromEntries(items.slice(0, 32).map((key) => [key, words])),
+    },
+  }
+  expect(read(almost).ok).toBe(true)
+
+  const blind = read({
+    root: 'a',
+    elements: {
+      a: { type: 'Column', props: {}, children: ['ok', 'bad'] },
+      ok: words,
+      bad: { type: 'Number', props: { label: 'n', value: 1 }, visible: { $state: '/n', gt: '2' } },
+    },
+  })
+  expect(blind.ok).toBe(true)
+  if (blind.ok) expect(blind.spec.elements.bad!.type).toBe('Words')
+})
+
+test('a part left out sets no starting state for what is drawn', () => {
+  const slider = { type: 'Slider', props: { label: 'N', bind: '/x', min: 5, max: 9 } }
+  const field = { type: 'Field', props: { label: 'Note', bind: '/x' } }
+  const hidden = visual_read(JSON.stringify({
+    root: 'a',
+    elements: {
+      a: { type: 'Column', props: {}, children: ['gone', 'f'] },
+      gone: { type: 'Box', props: { title: 't'.repeat(2001) }, children: ['s'] },
+      s: slider,
+      f: field,
+    },
+  }), { builds: true })
+  const seen = visual_read(JSON.stringify({
+    root: 'a',
+    elements: {
+      a: { type: 'Column', props: {}, children: ['s', 'f'] },
+      s: slider,
+      f: field,
+    },
+  }), { builds: true })
+  const calc = visual_read(JSON.stringify({
+    root: 'a',
+    elements: {
+      a: { type: 'Box', props: {}, children: ['s', 'd'] },
+      s: { type: 'Slider', props: { label: 'N', bind: '/n', min: 12, max: 90 } },
+      d: {
+        type: 'Drawing',
+        props: {
+          alt: 'dial', width: { $calc: '/n * 20' }, height: 60,
+          marks: [{ kind: 'box', x: 0, y: 0, w: 9, h: 9 }],
+        },
+      },
+    },
+  }), { builds: true })
+  expect(hidden.ok && seen.ok && calc.ok).toBe(true)
+  if (!hidden.ok || !seen.ok || !calc.ok) throw new Error('all three read')
+  expect(hidden.spec.state?.x).toBeUndefined()
+  expect(seen.spec.state?.x).toBe(5)
+  expect(calc.spec.state).toEqual({ n: 12 })
+  expect(calc.spec.elements.d!.type).toBe('Drawing')
+})

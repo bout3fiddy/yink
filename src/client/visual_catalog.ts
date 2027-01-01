@@ -253,15 +253,10 @@ const looks: ReadonlySet<PropertyKey> = new Set([
 ])
 const left_out = { type: 'Words', props: { text: 'Part of this could not be drawn.', quiet: true } }
 
-const element = z.strictObject({
-  type: z.string(),
-  props: z.record(z.string(), z.unknown()).default({}),
-  children: z.array(z.string()).max(children_max).optional(),
-  visible: VisibilityConditionSchema.optional(),
-})
+const element_keys: ReadonlySet<string> = new Set(['type', 'props', 'children', 'visible'])
 const visual = z.strictObject({
   root: z.string(),
-  elements: z.record(z.string(), element),
+  elements: z.record(z.string(), z.unknown()),
   state: z.record(z.string(), z.unknown()).optional(),
 })
 
@@ -290,7 +285,12 @@ export type VisualRead =
   | ({ readonly ok: true } & VisualDrawn)
   | { readonly ok: false; readonly problem: string }
 
-type Element = z.infer<typeof element>
+type Element = {
+  type: string
+  props: Record<string, unknown>
+  children?: string[]
+  visible?: z.infer<typeof VisibilityConditionSchema>
+}
 type Elements = Record<string, Element>
 type State = Record<string, unknown>
 const refused = (problem: string) => ({ ok: false, problem }) as const
@@ -304,9 +304,41 @@ function look_dropped(props: unknown, path: readonly PropertyKey[]): unknown {
   return copy
 }
 
-function part_read(key: string, one: Element, state: State, builds: boolean): Element | string {
-  const { type, children = [], visible } = one
-  let { props } = one
+function element_read(key: string, raw: unknown): Element | string {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+    return `"${key}" is not a part.`
+  const one = raw as Record<string, unknown>
+  const extra = Object.keys(one).find((name) => !element_keys.has(name))
+  if (extra !== undefined) return `"${key}" has "${extra}".`
+  if (typeof one.type !== 'string') return `"${key}" has no type.`
+  const props = one.props === undefined ? {} : one.props
+  if (props === null || typeof props !== 'object' || Array.isArray(props))
+    return `"${key}" has no props.`
+  const children = one.children === undefined ? [] : one.children
+  if (
+    !Array.isArray(children) ||
+    children.length > children_max ||
+    !children.every((child) => typeof child === 'string')
+  )
+    return `"${key}" holds no list of parts.`
+  const visible = one.visible
+  const read_visible =
+    visible === undefined ? undefined : VisibilityConditionSchema.safeParse(visible)
+  if (read_visible !== undefined && !read_visible.success)
+    return `"${key}": ${z.prettifyError(read_visible.error)}`
+  return {
+    type: one.type,
+    props: props as Record<string, unknown>,
+    ...(one.children === undefined ? {} : { children: children as string[] }),
+    ...(read_visible === undefined ? {} : { visible: read_visible.data }),
+  }
+}
+
+function part_read(key: string, raw: unknown, state: State, builds: boolean): Element | string {
+  const envelope = element_read(key, raw)
+  if (typeof envelope === 'string') return envelope
+  const { type, children = [], visible } = envelope
+  let { props } = envelope
   if (!Object.hasOwn(parts, type) || (!builds && Object.hasOwn(parts_build, type)))
     return `There is no part ${type}.`
   const name = type as PartName
@@ -324,12 +356,15 @@ function part_read(key: string, one: Element, state: State, builds: boolean): El
   }
   if (!now.success) return `"${key}": ${z.prettifyError(now.error)}`
   const sets = name === 'Button' ? Object.keys((props.set ?? {}) as object) : []
-  return sets.every(place_safe) ? { ...one, props } : `"${key}" sets a place it may not.`
+  return sets.every(place_safe) ? { ...envelope, props } : `"${key}" sets a place it may not.`
 }
 
-function state_begun(elements: Elements, given: State): State {
+function state_begun(elements: Record<string, unknown>, given: State): State {
   let state = given
-  for (const { type, props } of Object.values(elements)) {
+  for (const [key, raw] of Object.entries(elements)) {
+    const one = element_read(key, raw)
+    if (typeof one === 'string') continue
+    const { type, props } = one
     const place = props.bind
     if (!place_safe(place) || place_read(state, place) !== undefined) continue
     if (type === 'Slider' && typeof props.min === 'number')
@@ -339,8 +374,14 @@ function state_begun(elements: Elements, given: State): State {
   return state
 }
 
-function parts_walked(root: string, elements: Elements): string | readonly string[] {
+function parts_walked(
+  root: string,
+  elements: Record<string, unknown>,
+  state: State,
+  builds: boolean,
+): { readonly keys: readonly string[]; readonly mended: Elements } | string {
   const seen = new Set<string>()
+  const mended: Elements = {}
   const waiting = [{ key: root, depth: 1, inside: false }]
   for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
     const { key, depth, inside } = next
@@ -348,18 +389,29 @@ function parts_walked(root: string, elements: Elements): string | readonly strin
     if (seen.has(key)) return `Part "${key}" is placed twice.`
     if (depth > visual_depth_max) return 'Its parts are nested too deep.'
     seen.add(key)
-    const { type, children = [] } = elements[key]!
-    if (inside && pressed.has(type)) return `"${key}" is pressed inside an Option.`
-    const under = { depth: depth + 1, inside: inside || type === 'Option' }
-    for (const child of [...children].reverse()) waiting.push({ key: child, ...under })
+    const one = part_read(key, elements[key], state, builds)
+    if (typeof one === 'string') {
+      if (key === root) return one
+      mended[key] = left_out
+      continue
+    }
+    if (inside && pressed.has(one.type)) return `"${key}" is pressed inside an Option.`
+    mended[key] = one
+    const under = { depth: depth + 1, inside: inside || one.type === 'Option' }
+    for (const child of [...(one.children ?? [])].reverse()) waiting.push({ key: child, ...under })
   }
-  return [...seen]
+  return { keys: [...seen], mended }
 }
 
-function parts_whole(elements: Elements, state: State, builds: boolean): Elements {
-  const whole = Object.entries(elements).filter(
-    ([key, one]) => typeof part_read(key, one, state, builds) !== 'string',
-  )
+function parts_whole(
+  elements: Record<string, unknown>,
+  state: State,
+  builds: boolean,
+): Elements {
+  const whole = Object.entries(elements).flatMap(([key, one]) => {
+    const read = part_read(key, one, state, builds)
+    return typeof read === 'string' ? [] : [[key, read] as const]
+  })
   const known = new Set(whole.map(([key]) => key))
   return Object.fromEntries(
     whole.map(([key, one]) => [
@@ -403,23 +455,18 @@ export function visual_read(text: string, how: VisualHow = {}): VisualRead {
   if (Object.keys(read.data.elements).length > visual_parts_max) {
     return refused('It has too many parts.')
   }
-  const state = state_begun(read.data.elements, read.data.state ?? {})
-  const elements = part ? parts_whole(read.data.elements, state, builds) : read.data.elements
-  const keys = parts_walked(root, elements)
-  if (typeof keys === 'string') return refused(keys)
-
-  const mended: Elements = {}
-  for (const key of keys) {
-    const one = part_read(key, elements[key]!, state, builds)
-    if (typeof one === 'string' && key === root) return refused(one)
-    mended[key] = typeof one === 'string' ? left_out : one
-  }
-  const shown = parts_walked(root, mended)
-  assert(typeof shown !== 'string', 'leaving parts out keeps the rest placed')
+  const given = read.data.state ?? {}
+  const begun = state_begun(read.data.elements, given)
+  const elements = part ? parts_whole(read.data.elements, begun, builds) : read.data.elements
+  const walked = parts_walked(root, elements, begun, builds)
+  if (typeof walked === 'string') return refused(walked)
+  const { keys, mended } = walked
   assert(keys.length <= visual_parts_max, 'the parts drawn are bounded')
+  const drawn: Elements = Object.fromEntries(keys.map((key) => [key, mended[key]!]))
+  const state = state_begun(drawn, given)
   const keyed = Object.fromEntries(
-    shown.map((key) => [key, { ...mended[key]!, props: { ...mended[key]!.props, part: key } }]),
+    keys.map((key) => [key, { ...mended[key]!, props: { ...mended[key]!.props, part: key } }]),
   )
   const spec = { root, elements: keyed, state } as unknown as Spec
-  return { ok: true, spec, ...drawn_of(mended, shown) }
+  return { ok: true, spec, ...drawn_of(mended, keys) }
 }
