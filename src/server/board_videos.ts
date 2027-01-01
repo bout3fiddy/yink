@@ -246,19 +246,6 @@ export function videos_shown_named(records: Iterable<Named | null>): Set<string>
 const arriving = new Map<string, number>()
 let arriving_count = 0
 
-export function video_stream_slot(): 'busy' | (() => void) {
-  assert(arriving_count >= 0, 'arrivals are counted')
-  if (arriving_count === video_uploads_max) return 'busy'
-  arriving_count += 1
-  let open = true
-  return () => {
-    assert(open, 'a stream slot is released once')
-    open = false
-    arriving_count -= 1
-    assert(arriving_count >= 0, 'open stream slots are counted')
-  }
-}
-
 export function video_admit(
   session: string,
   videos: BoardVideos,
@@ -275,6 +262,28 @@ export function video_admit(
 
   if (!room() && (videos.sweep() === 0 || !room())) return 'full'
 
+  arriving_count += 1
+  arriving.set(session, promised + bytes)
+  let phase: 'admitted' | 'released' = 'admitted'
+  return () => {
+    assert(phase === 'admitted', 'room is given back once')
+    phase = 'released'
+    arriving_count -= 1
+    const left = (arriving.get(session) ?? 0) - bytes
+    assert(left >= 0, 'only reserved bytes are released')
+
+    if (left > 0) arriving.set(session, left)
+    else arriving.delete(session)
+  }
+}
+
+export function video_admit_existing(session: string, bytes: number): 'busy' | (() => void) {
+  assert(Number.isSafeInteger(bytes) && bytes > 0, 'a re-upload has a size')
+  assert(arriving_count <= video_uploads_max, 'uploads are bounded')
+
+  if (arriving_count === video_uploads_max) return 'busy'
+
+  const promised = arriving.get(session) ?? 0
   arriving_count += 1
   arriving.set(session, promised + bytes)
   let phase: 'admitted' | 'released' = 'admitted'

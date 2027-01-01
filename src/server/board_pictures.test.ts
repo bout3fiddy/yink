@@ -210,3 +210,21 @@ test('putting a known picture again repairs its damaged blob and mirror', async 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a picture put again keeps its whole day on a host up more than a day', async () => {
+  const { SimulatedDisk } = await import('../simulation/simulated_disk')
+  const { BoardPictures } = await import('./board_pictures')
+  const { time_real } = await import('../shared/time')
+  const disk = new SimulatedDisk()
+  const time = { ...time_real, steady_ms: () => 25 * 60 * 60 * 1000 }
+  const pictures = BoardPictures.open(disk, time)
+  const bytes = picture(1)
+  const first = pictures.put(bytes, time.now_ms())
+  if (typeof first === 'string') throw new Error(first)
+  expect(pictures.unexpired().has(first.hash)).toBe(true)
+  const again = pictures.put(bytes, time.now_ms())
+  if (typeof again === 'string') throw new Error(again)
+  expect(pictures.unexpired().has(first.hash)).toBe(true)
+  const reopened = BoardPictures.open(disk, time)
+  expect(reopened.unexpired().has(first.hash)).toBe(true)
+})

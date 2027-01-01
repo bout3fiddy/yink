@@ -757,3 +757,61 @@ test('a failed directory sync after a home database rename still opens it', asyn
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a saved startup file survives a directory sync failure after its rename', () => {
+  const saved = [
+    ['whiteboard.key', Buffer.from('a'.repeat(64))],
+    ['takeover.key', Buffer.from('b'.repeat(64))],
+    ['drawing.image', Buffer.from('a saved drawing')],
+  ] as const
+  for (const [name, bytes] of saved) {
+    const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'saved-sync-')))
+    const disk = disk_open(directory)
+    const file = path.join(directory, name)
+    const real = fs.fsyncSync
+    let failed = false
+    fs.fsyncSync = ((fd: number, ...rest: []) => {
+      if (!failed && fs.fstatSync(fd).isDirectory() && fs.existsSync(file) &&
+          !fs.existsSync(`${file}.tmp`)) {
+        failed = true
+        throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      }
+      return (real as (fd: number, ...args: []) => void)(fd, ...rest)
+    }) as typeof fs.fsyncSync
+    try {
+      expect(() => disk.write_atomic(name, bytes)).not.toThrow()
+      expect(failed).toBe(true)
+      expect(disk.read(name)).toEqual(new Uint8Array(bytes))
+    } finally {
+      fs.fsyncSync = real
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+  }
+})
+
+test('a bootstrap retire whose directory sync fails still leaves the root retired', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'retire-sync-')))
+  const storage = session_storage(root)
+  for (const name of ['board.snapshot', 'native.journal']) {
+    fs.writeFileSync(path.join(root, name), encoded)
+  }
+  const real = fs.fsyncSync
+  let failed = false
+  fs.fsyncSync = ((fd: number, ...rest: []) => {
+    if (!failed && fs.fstatSync(fd).isDirectory() &&
+        !fs.existsSync(path.join(root, 'board.snapshot'))) {
+      failed = true
+      throw Object.assign(new Error('EIO'), { code: 'EIO' })
+    }
+    return (real as (fd: number, ...args: []) => void)(fd, ...rest)
+  }) as typeof fs.fsyncSync
+  try {
+    expect(() => storage.root_bootstrap_retire()).not.toThrow()
+    expect(failed).toBe(true)
+    expect(fs.existsSync(path.join(root, 'board.snapshot'))).toBe(false)
+    expect(fs.existsSync(path.join(root, 'native.journal'))).toBe(false)
+  } finally {
+    fs.fsyncSync = real
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

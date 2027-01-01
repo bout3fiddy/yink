@@ -10,7 +10,7 @@ import {
   type VideoType,
 } from '../shared/chat_video'
 import type { BoardRegistry } from './board_registry'
-import { video_admit, video_stream_slot, type BoardVideos } from './board_videos'
+import { video_admit, video_admit_existing, type BoardVideos } from './board_videos'
 import {
   body_discard, body_grant, body_reader, body_reserve, body_revoked, json_error,
   lookup_error,
@@ -51,7 +51,7 @@ export async function video_put_route(
   let provisional = false
 
   if (release === 'full' && lookup.board.videos.sized(declared)) {
-    release = video_stream_slot()
+    release = video_admit_existing(session, declared)
     provisional = typeof release === 'function'
   }
 

@@ -443,7 +443,8 @@ function file_replace_verified(directory: string, name: FileName, bytes: Uint8Ar
     file_replace(directory, name, bytes)
   } catch (error) {
     if (error instanceof AssertionError) throw error
-    if (name !== 'board.snapshot' && name !== 'native.journal') throw error
+    if (name !== 'board.snapshot' && name !== 'native.journal' && name !== 'whiteboard.key' &&
+        name !== 'takeover.key' && name !== 'drawing.image') throw error
     const written = file_read(directory, name)
     if (written === null || Buffer.compare(written, bytes) !== 0) throw error
   }
@@ -876,7 +877,14 @@ function root_bootstrap_retire(root: string): void {
     ),
     'a retired bootstrap keeps only its fence marker',
   )
-  directory_sync(root)
+  try {
+    directory_sync(root)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    if (bootstrap_files.some(
+        (name) => fs.lstatSync(path.join(root, name), { throwIfNoEntry: false }) !== undefined,
+      )) throw error
+  }
 }
 
 export function session_storage(root: string) {

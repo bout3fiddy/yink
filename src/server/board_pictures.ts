@@ -184,7 +184,7 @@ export class BoardPictures {
       if (typeof vacancy === 'string') return vacancy
       this.disk.picture_write(vacancy.hash, bytes, modified_ms)
       if (modified_ms > 0) {
-        const started = this.time.elapsed_ms()
+        const started = elapsed_monotonic_ms(this.time)
         picture_ages_of(this.disk).set(vacancy.hash, { modified_ms, started })
         this.deadlines.set(vacancy.hash, started + picture_unused_ms_max)
       } else {
