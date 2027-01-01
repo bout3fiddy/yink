@@ -481,3 +481,51 @@ test('a transcriber transcript carrying the machine key is not sent or shown', a
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('early hearing survives a temporary folder it cannot use', async () => {
+  const { voice_early_hear } = await import('./listen_ear')
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
+  const controller = new AbortController()
+  const served = Promise.withResolvers<void>()
+  const blocker = path.join(os.tmpdir(), `blocked-early-${process.pid}-${Date.now()}`)
+  fs.writeFileSync(blocker, 'not a folder')
+  const came = process.env.TMPDIR
+  let requests = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      requests += 1
+      if (requests === 1) {
+        served.resolve()
+        return new Response(new Uint8Array([1, 2, 3, 4]), {
+          status: 200,
+          headers: {
+            'content-type': 'audio/webm',
+            'x-voice-draft': '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+            'x-voice-pieces': '1',
+          },
+        })
+      }
+      return new Promise<Response>(() => {})
+    },
+  })
+  process.env.TMPDIR = blocker
+  try {
+    const outcome = voice_early_hear(binding, server.port!, async () => 'words', controller.signal)
+      .then(
+        () => 'resolved',
+        (error: unknown) => `rejected:${(error as Error).name}`,
+      )
+    await served.promise
+    await Bun.sleep(100)
+    controller.abort()
+    expect(await Promise.race([outcome, Bun.sleep(2000).then(() => 'timeout')])).toBe('resolved')
+  } finally {
+    controller.abort()
+    if (came === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = came
+    server.stop(true)
+    fs.rmSync(blocker, { force: true })
+  }
+})

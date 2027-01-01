@@ -6,7 +6,7 @@ import { grant_open, grant_timer, type Grant } from '../server/grant'
 import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
 import { process_alive } from '../server/server_state'
 import { hearer_idle_ms_default } from '../shared/agent_idle'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { time_real } from '../shared/time'
 import {
@@ -438,15 +438,21 @@ export async function voice_early_hear(
 
     if (sound === null) continue
 
-    const directory = staged_open(`board-early-${binding.session}`)
-    const name = `voice-${sound.draft}-so-far.${extensions[sound.type] ?? 'audio'}`
-    const file = path.join(directory, name)
-
     try {
-      fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
-      await hearer(file)
-    } finally {
-      fs.rmSync(path.dirname(directory), { recursive: true, force: true })
+      const directory = staged_open(`board-early-${binding.session}`)
+      const name = `voice-${sound.draft}-so-far.${extensions[sound.type] ?? 'audio'}`
+      const file = path.join(directory, name)
+
+      try {
+        fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
+        await hearer(file)
+      } finally {
+        fs.rmSync(path.dirname(directory), { recursive: true, force: true })
+      }
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      await rested(early_retry_ms, signal)
+      continue
     }
 
     heard = { draft: sound.draft, pieces: sound.pieces }
