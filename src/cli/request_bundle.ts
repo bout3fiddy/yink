@@ -348,7 +348,9 @@ async function render_if_open(
     fs.writeFileSync(partial, png!, { mode: 0o600, flag: 'wx' })
     file_forced(partial)
     fs.renameSync(partial, path.join(held, name))
-    folder_forced(held)
+    try {
+      folder_forced(held)
+    } catch {}
   })
   const png_path = path.join(board, 'native', name)
   outputs_prune(png_path, Date.now(), path.join(data_directory(), 'agents'))

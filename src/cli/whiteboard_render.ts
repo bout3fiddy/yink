@@ -219,7 +219,9 @@ function png_write(file: string, png: Uint8Array): void {
     fs.writeFileSync(partial, png, { mode: 0o600, flag: 'wx' })
     file_forced(partial)
     fs.renameSync(partial, file)
-    folder_forced(path.dirname(file))
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
   } finally {
     fs.rmSync(partial, { force: true })
   }

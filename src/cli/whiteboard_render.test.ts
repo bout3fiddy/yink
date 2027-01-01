@@ -498,3 +498,31 @@ test('render_command flushes the picture before renaming and the folder after', 
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+test('a render saved into a folder it cannot list is reported saved', async () => {
+  const session = '0123456789abcdef'
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'render-drop-')))
+  const data = path.join(base, 'data')
+  const drop = path.join(base, 'drop')
+  const out = path.join(drop, 'render.png')
+  const old_data = process.env.BOARD_DATA_DIR
+  try {
+    fs.mkdirSync(data)
+    fs.mkdirSync(drop)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    fs.chmodSync(drop, 0o300)
+    const options = { no_open: true, out, session, shapes: 'shape:a' } as Options
+    const saved = await render_command(binding, options)
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    expect(fs.readFileSync(out)).toEqual(Buffer.from(tiny_png, 'base64'))
+  } finally {
+    fs.chmodSync(drop, 0o700)
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
