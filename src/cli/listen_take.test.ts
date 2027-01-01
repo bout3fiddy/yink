@@ -231,3 +231,37 @@ test('a take response cut short keeps the take-hearing loop running', async () =
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 }, 10_000)
+
+test('an aborted take poll ends the hearing loop without its retry delay', async () => {
+  const { takes_hear } = await import('./listen_take')
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
+  const controller = new AbortController()
+  const asked = Promise.withResolvers<void>()
+  const held: (() => void)[] = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      asked.resolve()
+      return new Promise<Response>((resolve) => {
+        const done = () => resolve(new Response(null, { status: 204 }))
+        held.push(done)
+        request.signal.addEventListener('abort', done, { once: true })
+      })
+    },
+  })
+  const port = server.port
+  if (typeof port !== 'number') throw Error('no port')
+  try {
+    const hearing = takes_hear(binding, port, async () => 'words', controller.signal)
+      .then(() => 'resolved', (error: unknown) => `rejected:${(error as Error).name}`)
+    await asked.promise
+    await Bun.sleep(50)
+    controller.abort()
+    expect(await Promise.race([hearing, Bun.sleep(300).then(() => 'timeout')])).toBe('resolved')
+  } finally {
+    controller.abort()
+    for (const done of held) done()
+    await server.stop(true)
+  }
+}, 10_000)

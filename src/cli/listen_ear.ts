@@ -495,6 +495,7 @@ async function early_ask(url: string, binding: Binding, signal: AbortSignal) {
 
 const rested = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve()
     const done = () => {
       clearTimeout(timer)
       signal.removeEventListener('abort', done)

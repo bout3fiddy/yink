@@ -30,6 +30,7 @@ type Heard = {
 
 const rested = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve()
     const done = () => {
       clearTimeout(timer)
       signal.removeEventListener('abort', done)
@@ -47,7 +48,7 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
     const headers = binding_headers(binding)
     reply = await fetch(url, { headers, redirect: 'error', signal: bounded })
   } catch {
-    return retry_ms
+    return signal.aborted ? null : retry_ms
   }
 
   if (reply.status === 204) return null
@@ -69,7 +70,7 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
   try {
     bytes = Buffer.from(await reply.arrayBuffer())
   } catch {
-    return retry_ms
+    return signal.aborted ? null : retry_ms
   }
 
   if (bytes.length === 0 || bytes.length > phrase_bytes_max) return retry_ms

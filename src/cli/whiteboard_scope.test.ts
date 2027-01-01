@@ -493,3 +493,35 @@ test('deep octal delayed percent chains carrying the machine key are refused', (
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('zero padded braced hex escapes beyond six digits are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-brace-pad-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+
+  try {
+    const base64 = Buffer.from(machine_key).toString('base64')
+    const padded = (digits: number) =>
+      [...base64]
+        .map((char) => `\\x{${char.charCodeAt(0).toString(16).padStart(digits, '0')}}`)
+        .join('')
+    for (const digits of [6, 8]) {
+      expect(leaked_text(padded(digits))).toBe(true)
+      expect(credential_bytes(new TextEncoder().encode(padded(digits)))).toBe(true)
+    }
+    const file = path.join(root, 'padded.txt')
+    fs.writeFileSync(file, padded(8), { mode: 0o600 })
+    expect(String(show_source({ file } as Options, root))).toBe(
+      'Not shown: it is a binding file.',
+    )
+    expect(leaked_text('a plain note \\x{0000041} about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

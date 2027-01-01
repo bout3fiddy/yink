@@ -159,7 +159,7 @@ function unescaped_once(text: string): string {
       .replace(/\\(["\\/bfnrt])/gu, (_, char: string) => json_escapes[char] ?? char)
       .replace(/\\([0-3][0-7]{2}|[0-7]{1,2})/gu, (_, oct: string) =>
         String.fromCharCode(parseInt(oct, 8)))
-      .replace(/\\x\{([0-9a-f]{1,6})\}/giu, brace_unicode)
+      .replace(/\\x\{([0-9a-f]+)\}/giu, brace_unicode)
   } catch {
     return text
   }
