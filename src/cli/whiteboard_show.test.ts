@@ -244,3 +244,24 @@ test('a shown file whose name has control characters is refused', () => {
   }
   expect(source(written('plain.txt', 'hello\n'))).toMatchObject({ block: { label: 'plain.txt' } })
 })
+
+test('a file path carrying the machine key is refused as a block label', () => {
+  const prior = process.env.BOARD_DATA_DIR
+  const data = path.join(root, 'secret-data')
+  const key = 'd'.repeat(64)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const direct = written(`${key}.txt`, 'Hello board\n')
+    expect(typeof source(direct)).toBe('string')
+    const secret = Buffer.from(key).toString('base64')
+    const split = written(path.join(secret.slice(0, 44), `${secret.slice(44)}.txt`), 'Hello')
+    expect(typeof source(split)).toBe('string')
+    const plain = written('notes.txt', 'Hello board\n')
+    expect(typeof source(plain)).toBe('object')
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+  }
+})

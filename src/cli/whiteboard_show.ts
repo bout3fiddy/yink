@@ -31,7 +31,7 @@ import { digest, refusal } from './native_commands'
 import { failure, success, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
 import { path_real_or_null } from './whiteboard_file'
-import { binding_headers, credential_bytes } from './whiteboard_scope'
+import { binding_headers, credential_bytes, leaked_text } from './whiteboard_scope'
 
 const show_help = 'yink whiteboard-show --help'
 
@@ -127,6 +127,12 @@ export function show_source(options: Options, cwd: string): Source | string {
   if (credential_bytes(read.bytes)) return 'Not shown: it is a binding file.'
 
   const label = show_label(file, cwd)
+  const bare_label = label.replace(/[\\/]+/gu, '')
+  const bare_path = resolved.replace(/[\\/]+/gu, '')
+
+  if (leaked_text(label) || leaked_text(bare_label) || leaked_text(bare_path)) {
+    return 'Not shown: it is a binding file.'
+  }
 
   if (block_read({ [block_key]: { language, label, first: 1, rows: null } }) === null) {
     return 'Not shown: its name has characters that cannot be shown.'
