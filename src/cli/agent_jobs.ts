@@ -107,9 +107,9 @@ const shell_wrapper_pattern = /^(?:\/(?:usr\/)?bin\/)?(?:sh|zsh|bash|dash)(?:\s|
 
 export function child_job_label(args: string): string {
   const line = args.trim()
-  if (/\bgate(?:\.ts)?\b/u.test(line)) return 'Waiting on gate'
-  if (/\bgh\s+(?:run\s+watch|pr\s+checks)\b/u.test(line)) return 'Waiting on CI'
   if (/\b(?:playwright|vitest|jest)\b|\bbun\s+test\b/u.test(line)) return 'Running tests'
+  if (/\bgate(?:\.ts)?(?![\w.])/u.test(line)) return 'Waiting on gate'
+  if (/\bgh\s+(?:run\s+watch|pr\s+checks)\b/u.test(line)) return 'Waiting on CI'
   if (/\b(?:vite\s+build|tsc)\b|\bbun\s+run\s+build\b/u.test(line)) return 'Building'
   if (/\bsleep\s+\d/u.test(line)) return 'Waiting'
 

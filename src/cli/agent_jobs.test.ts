@@ -71,3 +71,11 @@ describe('live_child_jobs', () => {
     ).toBe('Waiting on CI, 9 min')
   })
 })
+
+test('test runs mentioning gate are reported as running tests', () => {
+  const heartbeat = (args: string) => child_job_heartbeat([{ pid: 1, elapsed_ms: 60_000, args }])
+  expect(heartbeat('bun test -t gate')).toBe('Running tests, 1 min')
+  expect(heartbeat('bun test ./src/gate.test.ts')).toBe('Running tests, 1 min')
+  expect(heartbeat('bun src/dev/gate.ts')).toBe('Waiting on gate, 1 min')
+  expect(heartbeat('bun test ./src/other.test.ts')).toBe('Running tests, 1 min')
+})
