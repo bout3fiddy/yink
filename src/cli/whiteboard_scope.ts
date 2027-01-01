@@ -401,12 +401,22 @@ function literal_number(text: string, index: number): { form: string; next: numb
   let at = text[index] === '-' ? index + 1 : index
   const sign = at > index ? '-' : ''
 
-  if (text[at] === '0' && /[xX]/u.test(text[at + 1] ?? '')) {
+  const marker = text[at + 1] ?? ''
+  const radix = text[at] === '0' && /[xX]/u.test(marker)
+    ? 16
+    : text[at] === '0' && /[bB]/u.test(marker)
+      ? 2
+      : text[at] === '0' && /[oO]/u.test(marker)
+        ? 8
+        : null
+
+  if (radix !== null) {
     at += 2
     const start = at
-    while (at < text.length && /[0-9a-fA-F_]/u.test(text[at]!)) at += 1
+    const digit = radix === 16 ? /[0-9a-fA-F_]/u : radix === 8 ? /[0-7_]/u : /[01_]/u
+    while (at < text.length && digit.test(text[at]!)) at += 1
     if (at === start) return null
-    return { form: String(parseInt(text.slice(start, at).replace(/_/gu, ''), 16)), next: at }
+    return { form: String(parseInt(text.slice(start, at).replace(/_/gu, ''), radix)), next: at }
   }
 
   const start = at
@@ -419,6 +429,7 @@ function literal_number(text: string, index: number): { form: string; next: numb
   if (digits.startsWith('.')) digits = `0${digits}`
   if (digits.endsWith('.')) digits = `${digits}0`
   if (/\.[0-9]*[eE][+-]?$/u.test(digits)) return null
+  if (/^0[0-7]+$/u.test(digits)) digits = String(parseInt(digits, 8))
   return { form: `${sign}${digits}`, next: at }
 }
 

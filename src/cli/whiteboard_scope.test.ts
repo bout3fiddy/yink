@@ -573,3 +573,15 @@ test('a base32 encoding of the machine key is refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('binary octal and leading-zero drawer ports are refused', () => {
+  const token = 'a'.repeat(64)
+  const ports = ['0b10000', '0B10000', '0o20', '0O20', '0b1_0000', '0o2_0', '020']
+  for (const port of ports) {
+    const record = `{port: ${port}, token: '${token}'}`
+    expect(credential_text(record)).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(record))).toBe(true)
+  }
+  expect(credential_text(`{port: 16, token: '${token}'}`)).toBe(true)
+  expect(credential_text('a plain note about the board')).toBe(false)
+})
