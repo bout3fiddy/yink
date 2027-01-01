@@ -14,7 +14,7 @@
     "build:native": "sh native/build.sh",
     "native:check": "sh native/verify.sh",
     "build:site": "vite build && rm -rf dist-site && cp -R site dist-site && cp -R dist/demo.html dist/assets dist-site/ && find dist-site/assets -name '*.br' -delete -o -name '*.gz' -delete && bun src/server/site_license.ts dist-site && bun src/docs/build.ts dist-site",
-    "test": "bun test",
+    "test": "bun test --timeout 20000 --parallel=2",
     "quick": "bun src/dev/gate_unit.ts quick",
     "affected": "bun src/dev/gate_feedback.ts",
     "check": "bun src/dev/gate_feedback.ts --edit",

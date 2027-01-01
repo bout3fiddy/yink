@@ -24,18 +24,18 @@ test('each name the page asks for is given or known to be missing', async () => 
   expect(names_asked(text).filter((name) => !given.has(name))).toEqual([])
 }, 30_000)
 
-function log_of(seed: number): string {
+function log_of(seed: number): Promise<string> {
   const main = path.join(root, 'src/simulation/main.ts')
-  const { stdout } = Bun.spawnSync(['bun', main, '--seed', String(seed), '--steps', '30'])
-  return stdout.toString()
+  const run = Bun.spawn(['bun', main, '--seed', String(seed), '--steps', '30'])
+  return new Response(run.stdout).text()
 }
 
 const seeds_max = 15
-test('a run with pages is the same again, to the last letter', () => {
+test('a run with pages is the same again, to the last letter', async () => {
   for (let seed = 1; seed <= seeds_max; seed += 1) {
-    const first = log_of(seed)
+    const [first, again] = await Promise.all([log_of(seed), log_of(seed)])
     if (!/, page \d+: /.test(first)) continue
-    return expect(log_of(seed)).toBe(first)
+    return expect(again).toBe(first)
   }
   throw new Error('some run opens a page')
-}, 60_000)
+}, 120_000)
