@@ -284,3 +284,45 @@ test('non-canonical padding and hybrid base64 of the machine key are refused', (
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('decimal byte listings of the machine key are refused by screening', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-decimal-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'abcdef0123456789'.repeat(4)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const bytes = [...Buffer.from(key, 'hex')]
+    const signed = bytes.map((byte) => (byte > 127 ? byte - 256 : byte))
+    const rows = bytes
+      .map((byte, index) => (index % 8 === 0 ? `\n0000${index.toString(16)}:${byte}` : ` ${byte}`))
+      .join('')
+    const listings = [
+      `[${bytes.join(', ')}]`,
+      signed.join(', '),
+      bytes.map((byte, index) => `[${index}, ${byte}]`).join(', '),
+      `[${bytes.map((byte, index) => `(${index}, ${byte})`).join(', ')}]`,
+      bytes.map((byte, index) => `${index}->${byte}`).join(', '),
+      bytes.map((byte, index) => `index ${index} value ${byte}`).join('\n'),
+      bytes.map((byte, index) => `[${index}] = ${byte}`).join(', '),
+      rows,
+    ]
+    for (const listing of listings) expect(leaked_text(listing)).toBe(true)
+    const table = Array.from({ length: 32 }, () =>
+      Array.from({ length: 256 }, (_, byte) => byte).join(', '),
+    ).join('\n')
+    expect(leaked_text(table)).toBe(false)
+    expect(leaked_text('the 3 of us met at 10 past 5')).toBe(false)
+    const file = path.join(root, 'bytes.txt')
+    fs.writeFileSync(file, listings[0]!, { mode: 0o600 })
+    expect(String(show_source({ file } as Options, root))).toContain(
+      'Not shown: it is a binding file.',
+    )
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

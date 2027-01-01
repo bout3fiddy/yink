@@ -48,6 +48,71 @@ function pad_variants(form: string, data_chars: number, pads: number, url_safe: 
   return variants
 }
 
+function sequence_has(values: Iterable<number>, targets: readonly Buffer[]): boolean {
+  const keep = Math.max(...targets.map((target) => target.length))
+  const window: number[] = []
+
+  for (const value of values) {
+    const byte = value >= -128 && value <= 255 ? (value < 0 ? value + 256 : value) : -1
+    if (byte < 0) {
+      window.length = 0
+      continue
+    }
+    window.push(byte)
+    if (window.length > keep) window.shift()
+    if (targets.some((target) => target[target.length - 1] === byte &&
+      Buffer.from(window).includes(target))) return true
+  }
+
+  return false
+}
+
+function* decimal_numbers(text: string): Generator<number> {
+  for (const match of text.matchAll(/(?<![0-9A-Za-z_])-?\d+(?![0-9A-Za-z_])/gu)) {
+    yield Number(match[0])
+  }
+}
+
+function* assigned_numbers(text: string): Generator<number> {
+  for (const match of text.matchAll(/(?:->|=>|[:=])[ \t]*(-?\d+)(?![0-9A-Za-z_])/gu)) {
+    yield Number(match[1])
+  }
+}
+
+function* every_other(text: string, parity: number): Generator<number> {
+  let position = 0
+  for (const value of decimal_numbers(text)) {
+    if (position++ % 2 === parity) yield value
+  }
+}
+
+function line_trimmed(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      if ([...line.matchAll(/-?\d+/gu)].length < 2) return line
+      const cut = /^[ \t]*(?:(?:0x)?[0-9a-fA-F]+[:.)]?[ \t]*|\S+[ \t]+)/u.exec(line)
+      return cut === null || cut[0].length >= line.length ? line : line.slice(cut[0].length)
+    })
+    .join('\n')
+}
+
+function decimal_secret(text: string, key: string): boolean {
+  const targets = [Buffer.from(key), Buffer.from(key, 'hex')]
+  const trimmed = line_trimmed(text)
+
+  for (const view of trimmed === text ? [text] : [text, trimmed]) {
+    if (
+      sequence_has(decimal_numbers(view), targets) ||
+      sequence_has(assigned_numbers(view), targets) ||
+      sequence_has(every_other(view, 0), targets) ||
+      sequence_has(every_other(view, 1), targets)
+    ) return true
+  }
+
+  return false
+}
+
 function base_forms(key: string): string[] {
   const hex = Buffer.from(key).toString('hex')
   const forms = [key, key.toUpperCase(), hex, hex.toUpperCase()]
@@ -158,7 +223,7 @@ function carries_secret(text: string, key: string): boolean {
     if (compact.includes(Buffer.from(fragment).toString('hex'))) return true
   }
 
-  return dump_leak(lowered, hex) || stride_leak(compact, hex)
+  return dump_leak(lowered, hex) || stride_leak(compact, hex) || decimal_secret(cleaned, key)
 }
 
 export function secret_text(text: string): boolean {

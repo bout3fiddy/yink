@@ -21,6 +21,7 @@ import {
   key_plain,
   voice_config_path,
   voice_text,
+  voice_with_options,
   type Hear,
   check_ms,
   type KeyCheck,
@@ -435,8 +436,9 @@ function voice_kept(voice: Voice, checked: boolean, start: VoiceStart): Response
   assert(path.isAbsolute(file), 'the voice file is kept in a definite place')
   const written = config_folder_use(file, (base) => {
     const name = path.basename(file)
-    const desired = voice_text(voice, false)
     const now = voice_state_read(file)
+    const desired = (now.kind === 'text' ? voice_with_options(now.text, voice) : null) ??
+      voice_text(voice, false)
     if (voice_state_desired(now, voice)) {
       if (start.order > voice_kept_order) {
         voice_kept_order = start.order

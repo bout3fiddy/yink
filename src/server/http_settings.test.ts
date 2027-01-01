@@ -863,3 +863,38 @@ test('a board prompt with hidden characters on disk is refused when read', async
   }
   expect(latest.boards.find((board) => board.id === id)?.told.about).toBe('')
 })
+
+test('changing the voice choice keeps quoted and multiline voice options', async () => {
+  const file = voice_config_path()
+  const original = [
+    '# my voice settings',
+    '"hear" = "groq"',
+    'vocab = ["""',
+    'key = "a vocabulary term, not the service key"',
+    '"""]',
+    'key = "sk-old-0123456789abcdef"',
+    'url = "http://127.0.0.1:9/custom"',
+    'cleanup = false',
+    '',
+    '[sounds_like]',
+    '"yank" = "Yink"',
+    '',
+  ].join('\n')
+  fs.writeFileSync(file, original, { mode: 0o600 })
+  expect((await post('/api/settings/voice', { hear: 'here' })).status).toBe(200)
+  const here = fs.readFileSync(file, 'utf8')
+  expect(here).toContain('# my voice settings')
+  expect(here).toContain('url = "http://127.0.0.1:9/custom"')
+  expect(here).toContain('cleanup = false')
+  expect(here).toContain('a vocabulary term, not the service key')
+  expect(here).toContain('"yank" = "Yink"')
+  expect(here).not.toContain('sk-old')
+  expect((await settings()).voice).toEqual({ hear: 'here', keep: true })
+  expect((await post('/api/settings/voice', { hear: 'groq', key: key_good })).status).toBe(200)
+  const groq = fs.readFileSync(file, 'utf8')
+  expect(groq).toContain(`key = "${key_good}"`)
+  expect(groq).toContain('url = "http://127.0.0.1:9/custom"')
+  expect(groq).toContain('a vocabulary term, not the service key')
+  expect(groq).toContain('"yank" = "Yink"')
+  expect((await settings()).voice).toEqual({ hear: 'groq', keep: true })
+})
