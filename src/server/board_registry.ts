@@ -811,7 +811,7 @@ export class BoardRegistry {
 
         const disk = id === board_default_id ? env.disk : env.disk_board(id)
         try {
-          Board.verify_native(disk, activating)
+          Board.verify_native(disk)
         } catch (error) {
           if (activating || id === board_default_id || !(error instanceof BoardFileError)) {
             throw error

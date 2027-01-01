@@ -254,12 +254,8 @@ export class Board {
     assert(this.copy_due === undefined, 'the room opens with a current copy')
   }
 
-  static verify_native(disk: Disk, activating: boolean): void {
-    const { journal } = room_read(disk)
-
-    if (activating && journal.pending !== null) {
-      throw new StorageError('Settle pending edits before activation.')
-    }
+  static verify_native(disk: Disk): void {
+    room_read(disk)
   }
 
   static initialize_native(disk: Disk, room_epoch: string, id_namespace: string): void {

@@ -533,3 +533,107 @@ test('a failed copy keeps the save deadline of the first unsaved edit', async ()
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+
+test('activating a root whose board kept a pending import opens it', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { PageRecordType, toRichText } = await import('@tldraw/tlschema')
+  const { board_default_id } = await import('../shared/board_session')
+  const { disk_open, envelope_decode, envelope_encode, session_storage } = await import('./storage')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pending-import-'))
+  const env = () => ({
+    time: new VirtualTime(), disk: disk_open(root), ...session_storage(root),
+    id_create: () => '000000000000000a',
+  })
+  try {
+    const registry = BoardRegistry.open(env())
+    const found = registry.board(board_default_id)
+    if (found.kind !== 'board') throw Error(found.kind)
+    const board = found.board
+    const box = {
+      id: 'shape:pending-box', typeName: 'shape', type: 'geo', x: 10, y: 10, rotation: 0,
+      index: 'a2', parentId: PageRecordType.createId('page'), isLocked: false, opacity: 1,
+      meta: {},
+      props: {
+        geo: 'rectangle', dash: 'draw', url: '', w: 100, h: 60, growY: 0, scale: 1,
+        flipX: false, flipY: false, labelColor: 'black', color: 'black', fill: 'none',
+        size: 'm', font: 'draw', align: 'middle', verticalAlign: 'middle',
+        richText: toRichText('Box'),
+      },
+    }
+    const edit = {
+      request_id: 'pending-activation-1', base_sequence: board.native.scene_read().base_sequence,
+      request: { adds: [box], updates: [], deletes: [] },
+    }
+    const read = (bytes: Uint8Array) => {
+      const decoded = envelope_decode(bytes, 'native')
+      if (!decoded.ok) throw Error(decoded.reason)
+      return { decoded, journal: JSON.parse(new TextDecoder().decode(decoded.envelope.payload)) }
+    }
+    const before = read(fs.readFileSync(path.join(root, 'native.journal'))).journal
+    expect(board.native.edit(edit as never, () => true)).toMatchObject({ kind: 'written' })
+    registry.close()
+    const { decoded, journal } = read(fs.readFileSync(path.join(root, 'native.journal')))
+    const pending = {
+      ...before, entries: [], id_sequence_next: journal.id_sequence_next,
+      pending: { entry: journal.entries[0], id_sequence_next: journal.id_sequence_next },
+    }
+    fs.writeFileSync(path.join(root, 'native.journal'), envelope_encode({
+      ...decoded.envelope, payload: new TextEncoder().encode(JSON.stringify(pending)),
+    }))
+    fs.writeFileSync(path.join(root, 'native.generation'), `n1-${'a'.repeat(32)}`)
+    let reopened: ReturnType<typeof BoardRegistry.open> | null = null
+    let failure: unknown = null
+    try {
+      reopened = BoardRegistry.open(env())
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeNull()
+    reopened?.close()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a transient sleep record read error leaves the record for retry', async () => {
+  const fs = (await import('node:fs')).default
+  const os = (await import('node:os')).default
+  const path = (await import('node:path')).default
+  const { spyOn } = await import('bun:test')
+  const { sleep_claim, sleep_file, sleep_write } = await import('./agent_sleep')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-sleep-io-')))
+  const directory = path.join(root, 'agents')
+  fs.mkdirSync(directory, { mode: 0o700 })
+  const session = 'a'.repeat(16)
+  const binding = path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+  const record = {
+    session,
+    member: `m-${session}-1`,
+    agent: 'Claude',
+    resume: crypto.randomUUID(),
+    last_active_ms: 1,
+  }
+  try {
+    sleep_write(binding, record)
+    const file = sleep_file(binding)
+    const real_open = fs.openSync
+    const spy = spyOn(fs, 'openSync').mockImplementation(((...args: unknown[]) => {
+      if (args[0] === file) {
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+      return (real_open as (...a: unknown[]) => unknown)(...args)
+    }) as typeof fs.openSync)
+    try {
+      expect(() => sleep_claim(file)).toThrow()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(fs.existsSync(file)).toBe(true)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(record)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

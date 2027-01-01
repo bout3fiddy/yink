@@ -4,7 +4,7 @@ import { assert } from '../shared/assert'
 import { generation_valid } from '../shared/generation'
 import { board_id_pattern } from '../shared/board_session'
 import { credential_pattern, owner_pattern, type Binding } from '../shared/whiteboard'
-import { descriptor_read_bounded, type BoundedRead } from './proposal_reader'
+import { chunks_read_bounded, descriptor_read_bounded, type BoundedRead } from './proposal_reader'
 
 const refused = () => new Error('Use a private regular binding file under a safe absolute path.')
 const uid = process.getuid?.()
@@ -36,13 +36,38 @@ export function binding_directory(file: string, create: boolean): string {
   return parent
 }
 
-export function private_bytes_read(file: string, bytes_max = 4096): BoundedRead {
+const structural_codes = new Set([
+  'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'ELOOP', 'EISDIR', 'EOPNOTSUPP', 'ENXIO',
+  'ENAMETOOLONG', 'EINVAL',
+])
+
+const read_unsafe = (error: unknown): boolean => {
+  const code = (error as NodeJS.ErrnoException).code
+  return code === undefined || structural_codes.has(code)
+}
+
+export type PrivateRead = BoundedRead | { kind: 'failed' }
+
+function private_descriptor_read(fd: number, bytes_max: number): PrivateRead {
+  let failed = false
+  const result = chunks_read_bounded((target, offset) => {
+    try {
+      return fs.readSync(fd, target, offset, target.byteLength - offset, null)
+    } catch {
+      failed = true
+      return 0
+    }
+  }, bytes_max)
+  return failed ? { kind: 'failed' } : result
+}
+
+export function private_bytes_read(file: string, bytes_max = 4096): PrivateRead {
   assert(path.isAbsolute(file), 'a private file is named whole')
   assert(Number.isSafeInteger(bytes_max) && bytes_max > 0, 'a read limit is a positive count')
   try {
     binding_directory(file, false)
-  } catch {
-    return { kind: 'unreadable' }
+  } catch (error) {
+    return { kind: read_unsafe(error) ? 'unreadable' : 'failed' }
   }
 
   const flags = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW
@@ -50,8 +75,8 @@ export function private_bytes_read(file: string, bytes_max = 4096): BoundedRead 
 
   try {
     fd = fs.openSync(file, flags)
-  } catch {
-    return { kind: 'unreadable' }
+  } catch (error) {
+    return { kind: read_unsafe(error) ? 'unreadable' : 'failed' }
   }
 
   try {
@@ -59,8 +84,8 @@ export function private_bytes_read(file: string, bytes_max = 4096): BoundedRead 
 
     try {
       stat = fs.fstatSync(fd)
-    } catch {
-      return { kind: 'unreadable' }
+    } catch (error) {
+      return { kind: read_unsafe(error) ? 'unreadable' : 'failed' }
     }
 
     if (
@@ -72,7 +97,7 @@ export function private_bytes_read(file: string, bytes_max = 4096): BoundedRead 
 
     if (stat.size > bytes_max) return { kind: 'too_large' }
 
-    return descriptor_read_bounded(fd, bytes_max)
+    return private_descriptor_read(fd, bytes_max)
   } finally {
     fs.closeSync(fd)
   }

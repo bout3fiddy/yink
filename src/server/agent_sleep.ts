@@ -1,14 +1,14 @@
 import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
-import { file_read_bounded, type BoundedRead } from '../cli/proposal_reader'
+import { file_read_bounded } from '../cli/proposal_reader'
 import {
   file_forced,
   folder_forced,
   temps_swept,
   temporary_remove,
 } from '../cli/context_files'
-import { binding_read, private_bytes_read } from '../cli/whiteboard_file'
+import { binding_read, private_bytes_read, type PrivateRead } from '../cli/whiteboard_file'
 import { port_file } from '../cli/drawer_port'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -133,15 +133,18 @@ type SleepRead =
   | { readonly kind: 'valid'; readonly record: SleepRecord }
   | { readonly kind: 'invalid' }
   | { readonly kind: 'unreadable' }
+  | { readonly kind: 'failed' }
 
 function sleep_read_checked(
   file: string,
-  read_bytes: (file: string, bytes_max: number) => BoundedRead,
+  read_bytes: (file: string, bytes_max: number) => PrivateRead,
 ): SleepRead {
   assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is read by its whole name')
   const read = read_bytes(file, record_bytes_max)
 
   if (read.kind === 'unreadable') return { kind: 'unreadable' }
+
+  if (read.kind === 'failed') return { kind: 'failed' }
 
   if (read.kind === 'too_large') return { kind: 'invalid' }
 
@@ -172,7 +175,12 @@ export function sleep_read_private(file: string): SleepRecord | null {
 }
 
 export function sleep_claim(file: string): SleepRecord | null {
-  const record = sleep_read_private(file)
+  assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is claimed by its whole name')
+  const found = sleep_read_checked(file, private_bytes_read)
+
+  if (found.kind === 'failed') throw new Error('The sleep record could not be read.')
+
+  const record = found.kind === 'valid' ? found.record : null
   assert(record === null || file.includes(`${record.session}-`), 'a record is its board’s')
 
   try {
@@ -218,7 +226,7 @@ export function sleepers_sweep(
     const file = path.join(directory, name)
     const read = sleep_read_checked(file, private_bytes_read)
 
-    if (read.kind === 'unreadable') continue
+    if (read.kind === 'unreadable' || read.kind === 'failed') continue
 
     if (read.kind === 'invalid' || !name.startsWith(`${read.record.session}-`)) {
       on_invalid?.(file)
