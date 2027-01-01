@@ -140,3 +140,12 @@ test('an answer that links its places in its sentences pins them, numbered as th
   expect(answer_pinned('Plain [words](https://example.com) only.')).toBeNull()
   expect(answer_pinned('A line on two shapes: [no](shape:a shape:b @3).')).toBeNull()
 })
+
+test('an answer title of only invisible marks is not a title', () => {
+  expect(answer_titled('Title: \u200b\nBody text')).toEqual({
+    title: null,
+    body: 'Title: \u200b\nBody text',
+  })
+  expect(answer_titled('Title: \u2060\u2060\nBody text').title).toBeNull()
+  expect(answer_titled('Title: Plan\nBody text')).toEqual({ title: 'Plan', body: 'Body text' })
+})

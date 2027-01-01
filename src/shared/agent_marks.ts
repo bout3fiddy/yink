@@ -1,5 +1,6 @@
 import { answer_yes } from './answer_yes'
 import { assert } from './assert'
+import { text_shows_words } from './board_session'
 import { selection_count_max } from './chat_selection'
 import {
   comments_header,
@@ -90,6 +91,7 @@ export const title_valid = (value: unknown): value is string =>
   typeof value === 'string' &&
   value === value.trim() &&
   value.length > 0 &&
+  text_shows_words(value) &&
   Array.from(value).length <= title_length_max &&
   !title_unplain_pattern.test(value)
 
