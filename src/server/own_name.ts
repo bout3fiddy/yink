@@ -177,11 +177,17 @@ export function names_client(base = names_service, request = fetch): Names {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     })
-    const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
+    const parsed: unknown = await response.json().catch(() => ({}))
+    const answer = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
     if (!response.ok) {
-      const message = `names ${route}: ${response.status} ${answer.error ?? ''}`
+      const message = `names ${route}: ${response.status} ${answer?.error ?? ''}`
       if (response.status >= 500) throw new Error(message)
       throw new NamesRefusal(message)
+    }
+    if (answer === null) {
+      throw new NamesAnswerError(`names ${route}: an answer that is not an object`)
     }
     return answer
   }

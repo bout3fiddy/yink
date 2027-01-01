@@ -362,3 +362,22 @@ test('a folder sync failure after saving https.name keeps the migration', () => 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a names answer with no object is not an outage for the cached door', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-name-answer-'))
+  const identity = { name: 'k3f9q2mz7x4c.yink.app', secret: 'a'.repeat(64) }
+  const stale = `${'c'.repeat(26)}.yink.app`
+  try {
+    identity_write(dir, identity)
+    fs.writeFileSync(path.join(dir, handshake_file), `${stale}\n`, { mode: 0o600 })
+    const names = names_client(
+      'https://names.test',
+      (async () => new Response('null', { status: 200 })) as unknown as typeof fetch,
+    )
+    const served = await handshake_ensure(dir, names).then((door) => door, () => null)
+    expect(served).toBeNull()
+    expect(fs.readFileSync(path.join(dir, handshake_file), 'utf8').trim()).toBe(stale)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
