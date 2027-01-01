@@ -146,6 +146,7 @@ function brace_unicode(whole: string, hex: string): string {
 function unescaped_once(text: string): string {
   try {
     return text
+      .replace(/%u([0-9a-f]{4})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/\\x([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/\\\\?U([0-9a-f]{8})/giu, brace_unicode)

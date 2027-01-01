@@ -387,3 +387,35 @@ test('rust braced hex escapes of the machine key base64 are refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('percent-unicode escapes of the machine key and its base64 are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-percent-u-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const encode = (text: string, upper: boolean) => [...text].map((char) => {
+      const hex = char.charCodeAt(0).toString(16).padStart(4, '0')
+      return `%${upper ? 'U' : 'u'}${upper ? hex.toUpperCase() : hex}`
+    }).join('')
+    const base64 = Buffer.from(machine_key).toString('base64')
+    for (const upper of [false, true]) {
+      for (const form of [encode(machine_key, upper), encode(base64, upper)]) {
+        expect(leaked_text(form)).toBe(true)
+        expect(credential_bytes(new TextEncoder().encode(form))).toBe(true)
+        const file = path.join(root, `notes-${upper}.txt`)
+        fs.writeFileSync(file, form, { mode: 0o600 })
+        expect(String(show_source({ file } as Options, root))).toBe(
+          'Not shown: it is a binding file.',
+        )
+      }
+    }
+    expect(leaked_text('a plain note %u0041 about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
