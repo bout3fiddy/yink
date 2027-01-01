@@ -1620,3 +1620,16 @@ test('a drawing given back before Stop is still to be drawn', () => {
   const texts = written(ended).map((line) => line.message.content[0].text as string)
   expect(texts.some((text) => text.includes('Your drawer gave back the drawing'))).toBe(true)
 })
+
+test('a drawing given back before a stopped turn succeeds is still drawn', () => {
+  const { core, written } = host()
+  const note = 'Your drawer gave back the drawing. Draw it yourself now.'
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Paint it' }))
+  core.claude(replay(first!.uuid))
+  const [back] = written(core.own(note))
+  core.claude(replay(back!.uuid))
+  expect(written(core.stop(id(1)))[0].request.subtype).toBe('interrupt')
+  const ended = core.claude(result('Painted.'))
+  const texts = written(ended).map((line) => line.message.content[0].text as string)
+  expect(texts.some((text) => text.includes(note))).toBe(true)
+})

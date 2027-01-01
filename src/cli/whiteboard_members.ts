@@ -8,11 +8,20 @@ import { data_directory } from './board_process'
 import { daemon_upgrade, not_running, type Options } from './commands'
 import { success, failure } from './output'
 import { binding_install, binding_directory } from './whiteboard_file'
-import { machine_headers } from './whiteboard_scope'
+import { machine_headers, leaked_text, private_credential_refusal } from './whiteboard_scope'
 
 const inspect = {
   action: 'ask_human' as const,
   message: 'Check whiteboard-members before retrying.',
+}
+
+const membership_fields_problem = 'Supply an exact board and the required membership fields.'
+
+function membership_refusal(operation: string, message: string) {
+  return failure('usage_error', message, {
+    action: 'fix_usage',
+    command: `yink whiteboard-${operation} --help`,
+  })
 }
 
 export async function membership_command(operation: string, options: Options, sig?: AbortSignal) {
@@ -26,11 +35,10 @@ export async function membership_command(operation: string, options: Options, si
     (adding && (!out || !member_label_valid(label))) ||
     (chat !== undefined && (action !== 'join' || !member_id_valid(chat) || chat === label)) ||
     (removing && (!member_id_valid(member) || !revision || !credential_pattern.test(revision)))
-  ) {
-    return failure('usage_error', 'Supply an exact board and the required membership fields.', {
-      action: 'fix_usage',
-      command: `yink whiteboard-${operation} --help`,
-    })
+  ) return membership_refusal(operation, membership_fields_problem)
+
+  if (adding && typeof label === 'string' && leaked_text(label)) {
+    return membership_refusal(operation, private_credential_refusal)
   }
 
   if (adding && out) {

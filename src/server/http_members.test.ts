@@ -88,3 +88,27 @@ test('the membership list names a legacy carried chat by the id join accepts', a
     registry.close()
   }
 })
+
+test('a member label carrying the machine key is refused', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Board')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const session = created.session.id
+  try {
+    const fern = await membership(registry, session, { action: 'join', label: 'Fern' })
+    expect(fern.status).toBe(200)
+    const owner = fern.body.owner as string
+    const revision = registry.membership_revision(key, session)
+    expect((await membership(registry, session, { action: 'join', label: key })).status).toBe(400)
+    expect((await membership(registry, session, {
+      action: 'replace', label: key, member: owner, revision,
+    })).status).toBe(400)
+    const listed = await membership(registry, session, { action: 'list' })
+    const members = listed.body.members as { label: string }[]
+    expect(members.map((member) => member.label)).toContain('Fern')
+    expect(members.map((member) => member.label)).not.toContain(key)
+  } finally {
+    registry.close()
+  }
+})

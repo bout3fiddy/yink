@@ -2,6 +2,7 @@ import { chats_by_id, member_id_valid, member_label_given } from '../shared/boar
 import type { BoardMember } from '../shared/board_member'
 import { chats_heard } from '../shared/board_news'
 import { credential_pattern } from '../shared/whiteboard'
+import { secret_key_text } from '../cli/whiteboard_scope'
 import { assert } from '../shared/assert'
 import type { BoardRegistry } from './board_registry'
 import { body_read, json_error } from './http_body'
@@ -30,7 +31,7 @@ export async function membership_route(
   if (
     !value ||
     (!adds && !removes && action !== 'list') ||
-    (adds && !member_label_given(label)) ||
+    (adds && (!member_label_given(label) || secret_key_text(String(label), key))) ||
     (carries && (action !== 'join' || !member_id_valid(chat) || chat === label)) ||
     (removes &&
       (!member_id_valid(remove) ||
