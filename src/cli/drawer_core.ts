@@ -128,7 +128,11 @@ export class DrawerCore {
 
     const told: DrawerAction =
       !failed && hand_up.test(words)
-        ? { kind: 'handed_up', id: job.id, why: words.replace(hand_up, '').trim() }
+        ? {
+          kind: 'handed_up',
+          id: job.id,
+          why: answer_text(words.replace(hand_up, ''), false),
+        }
         : { kind: 'done', id: job.id, text: answer_text(words, failed), failed }
     return [told, ...this.next()]
   }

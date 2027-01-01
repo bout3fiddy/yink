@@ -150,3 +150,30 @@ test('zero-width spaces inside the key base64 are refused as a secret', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a hex byte encoding of the machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-hex-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const pairs = [...Buffer.from(machine_key)].map((byte) => byte.toString(16).padStart(2, '0'))
+    const hex = pairs.join('')
+    expect(leaked_text(hex)).toBe(true)
+    expect(leaked_text(hex.match(/.{1,60}/gu)!.join('\n'))).toBe(true)
+    expect(leaked_text(pairs.join(':'))).toBe(true)
+    expect(leaked_text(pairs.map((pair) => `0x${pair}`).join(','))).toBe(true)
+    const rows: string[] = []
+    for (let at = 0; at < pairs.length; at += 16) {
+      rows.push(`${at.toString(8).padStart(7, '0')} ${pairs.slice(at, at + 16).join(' ')}`)
+    }
+    expect(leaked_text(`The key file holds:\n${rows.join('\n')}`)).toBe(true)
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

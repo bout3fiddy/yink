@@ -31,7 +31,8 @@ export const private_credential_refusal =
 const key_fragment_length = 16
 
 function base_forms(key: string): string[] {
-  const forms = [key, key.toUpperCase()]
+  const hex = Buffer.from(key).toString('hex')
+  const forms = [key, key.toUpperCase(), hex, hex.toUpperCase()]
   for (const source of [
     Buffer.from(key),
     Buffer.from(key.toUpperCase()),
@@ -65,24 +66,71 @@ function unescaped_once(text: string): string {
   }
 }
 
+const dump_address = /^[0-9a-f]{1,8}\s*:?[\t ]+/iu
+const dump_window = 16
+
+function dump_leak(text: string, hex: string): boolean {
+  let stream = ''
+
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/^[ \t]+/u, '')
+    const rest = dump_address.exec(line)
+    if (rest === null) continue
+    const data = line.slice(rest[0].length).replace(/\s{2,}.*$/u, '')
+    stream += data.replace(/[^0-9a-f]/giu, '')
+  }
+
+  for (let at = 0; at + dump_window <= stream.length; at += 1) {
+    if (hex.includes(stream.slice(at, at + dump_window))) return true
+  }
+
+  return false
+}
+
+function stride_leak(compact: string, hex: string): boolean {
+  const first = hex.slice(0, 2)
+
+  for (let gap = 1; gap <= 16; gap += 1) {
+    const step = gap + 2
+    let at = compact.indexOf(first)
+    while (at >= 0) {
+      let found = true
+      for (let index = 1; index * 2 < hex.length; index += 1) {
+        const start = at + index * step
+        if (compact.slice(start, start + 2) !== hex.slice(index * 2, index * 2 + 2)) {
+          found = false
+          break
+        }
+      }
+      if (found) return true
+      at = compact.indexOf(first, at + 1)
+    }
+  }
+
+  return false
+}
+
 function carries_secret(text: string, key: string): boolean {
   const normalized = text.normalize('NFKC')
   const cleaned = normalized.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
   const lowered = cleaned.toLowerCase()
   const compact = lowered.replace(/0x/gu, '').replace(/[^0-9a-f]/gu, '')
   const unspaced = cleaned.replace(/\s+/gu, '')
+  const hex = Buffer.from(key).toString('hex')
 
   for (const form of base_forms(key)) {
     if (cleaned.includes(form) || unspaced.includes(form)) return true
   }
 
-  if (compact.includes(key)) return true
+  if (compact.includes(key) || compact.includes(hex)) return true
 
   for (let at = 0; at + key_fragment_length <= key.length; at += 1) {
-    if (compact.includes(key.slice(at, at + key_fragment_length))) return true
+    const fragment = key.slice(at, at + key_fragment_length)
+    if (compact.includes(fragment)) return true
+    if (compact.includes(Buffer.from(fragment).toString('hex'))) return true
   }
 
-  return false
+  return dump_leak(lowered, hex) || stride_leak(compact, hex)
 }
 
 export function secret_text(text: string): boolean {

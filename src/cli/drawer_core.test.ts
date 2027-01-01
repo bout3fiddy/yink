@@ -118,3 +118,18 @@ test('a hydrated request reaches the agent once', () => {
   expect(thinker_text).toContain('Pre-hydrated take bundle')
   expect(thinker_text).not.toContain('"hydrated":')
 })
+
+test('a handed-up reason reaches the agent cleaned and bounded', () => {
+  const { core } = drawer()
+  core.draw(job('a'))
+  const noisy = `\u{202E}${'x'.repeat(40_000)}\u0001`
+  const actions = core.claude(result(`HANDUP: it needs thought. ${noisy}`))
+  expect(actions).toHaveLength(1)
+  const handed = actions[0]!
+  expect(handed.kind).toBe('handed_up')
+  if (handed.kind !== 'handed_up') return
+  expect(handed.why.startsWith('it needs thought.')).toBe(true)
+  expect(handed.why.includes('\u202E')).toBe(false)
+  expect(handed.why.includes('\u0001')).toBe(false)
+  expect(Buffer.from(handed.why).length).toBeLessThanOrEqual(16 * 1024)
+})

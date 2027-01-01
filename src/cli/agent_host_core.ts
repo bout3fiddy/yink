@@ -759,14 +759,15 @@ export class HostCore {
   cut(): void {
     this.stopped_forget()
     const in_hand = [...this.turn.requests, ...this.sent.values()]
-    const hand = in_hand.filter(({ id }) => !this.owned.has(id) && !this.stopped.has(id))
-    const marked = hand.map(({ id }): WorkKept => {
-      const cut = (this.cuts.get(id) ?? 0) + 1
-      return cut > cuts_max ? { id } : { id, cut }
-    })
+    const hand = in_hand.filter(({ id }) => !this.stopped.has(id))
+    const marked = hand
+      .filter(({ id }) => !this.owned.has(id))
+      .map(({ id }): WorkKept => {
+        const cut = (this.cuts.get(id) ?? 0) + 1
+        return cut > cuts_max ? { id } : { id, cut }
+      })
     this.keep(hand.map(({ id }) => id), marked)
     for (const request of hand) this.recovering.set(request.id, { request })
-    for (const request of in_hand) this.owned.delete(request.id)
     this.hand_clear()
     assert(!this.busy(), 'nothing is in the hand of an agent that was stopped')
   }

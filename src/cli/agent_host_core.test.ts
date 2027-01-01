@@ -1569,3 +1569,21 @@ test('a message asked after Stop is answered when the stopped turn succeeds', ()
     { kind: 'ack', id: id(2), state: 'updated', message: 'Done.' },
   ])
 })
+
+test('a host note in hand is sent again after the engine is stopped from outside', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'A' }))
+  core.claude(replay(first.uuid))
+  const note = 'Your drawer gave back the drawing. Draw it yourself now.'
+  const [sent] = written(core.own(note))
+  expect(sent.message.content[0].text).toBe(note)
+  core.cut()
+  const actions = core.returned()
+  const texts = written(actions).map((line) => line.message.content[0].text as string)
+  for (const action of actions) {
+    if (action.kind !== 'recall') continue
+    texts.push(...written(core.recalled(action.id, null)).map((line) =>
+      line.message.content[0].text as string))
+  }
+  expect(texts.some((text) => text.includes(note))).toBe(true)
+})
