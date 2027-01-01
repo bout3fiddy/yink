@@ -279,3 +279,52 @@ test('list filters reject malformed project and board ids', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('project-list keeps the saved order of ungrouped boards', async () => {
+  const { project_list } = await import('./project_commands')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'project-order-')))
+  const static_dir = path.join(root, 'static')
+  const data_dir = path.join(root, 'data')
+  fs.mkdirSync(static_dir)
+  fs.mkdirSync(data_dir)
+  fs.writeFileSync(path.join(static_dir, 'index.html'), '<!doctype html><html></html>')
+  const prior = process.env.BOARD_DATA_DIR
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const server = await server_start({
+    registry, port: 0, hostname: '127.0.0.1',
+    static_files: static_files_load(static_dir),
+    pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => { throw error },
+  })
+  try {
+    const create = (name: string) => {
+      const made = registry.create(name)
+      if (made.kind !== 'created') throw Error(made.kind)
+      return made.session.id
+    }
+    const one = create('One')
+    const two = create('Two')
+    const three = create('Three')
+    const order = [one, 'default', three, two]
+    const ordered = await fetch(`http://127.0.0.1:${server.port}/api/sessions/order`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ project: null, boards: order }),
+    })
+    expect(ordered.status).toBe(200)
+    fs.writeFileSync(
+      path.join(data_dir, 'server.json'),
+      JSON.stringify({ pid: process.pid, port: server.port }),
+    )
+    process.env.BOARD_DATA_DIR = data_dir
+    const outcome = await project_list()
+    expect(outcome.kind).toBe('success')
+    if (outcome.kind === 'success') expect(outcome.data.loose).toEqual(order)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    server.stop(true)
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

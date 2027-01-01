@@ -1,6 +1,7 @@
 import { generation_headers } from '../shared/generation'
 import { assert } from '../shared/assert'
 import {
+  arranged_consistent,
   boards_loose,
   project_boards,
   project_id_pattern,
@@ -199,7 +200,7 @@ async function list_read(): Promise<Listed | Outcome> {
 
   if (answer.status !== 200) return refused(answer.body, answer.status)
 
-  const { sessions: raw_sessions, projects: raw_projects } = answer.body
+  const { sessions: raw_sessions, projects: raw_projects, arranged: raw_arranged } = answer.body
 
   if (!Array.isArray(raw_sessions)) return invalid_response()
 
@@ -226,9 +227,18 @@ async function list_read(): Promise<Listed | Outcome> {
 
   if (!projects_consistent(shaped_projects, ids)) return invalid_response()
 
+  const arranged = raw_arranged ?? []
+
+  if (!Array.isArray(arranged) || !arranged.every((id) => typeof id === 'string')) {
+    return invalid_response()
+  }
+
+  if (!arranged_consistent(arranged, shaped_projects, ids)) return invalid_response()
+
   return {
     sessions: shaped_sessions,
     projects: shaped_projects,
+    arranged,
     port,
     generation: generation ?? null,
   }
