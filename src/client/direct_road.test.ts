@@ -739,3 +739,23 @@ test('board writes during replacement meetings stay off the handshake server', a
   const seen = lines[2]!.seen.map((one) => one.path).sort()
   expect(seen).toEqual(['/api/video', '/api/whiteboard'])
 })
+
+test('a lost line with refused meetings stops holding requests forever', async () => {
+  const { road, lines, waits, handshake, state } = road_fixture()
+  expect(await text(road.fetch('/api/first'))).toBe('/api/first')
+  state.next = { unmet: 'now' }
+  lines[0]!.cut()
+  await tick()
+  const asked = text(road.fetch('/api/multiplayer/me'))
+  for (let round = 0; round < 3 && waits.length > 0; round += 1) {
+    waits.at(-1)!.end()
+    await tick()
+  }
+  const outcome = await Promise.race([
+    asked.then((answered) => answered),
+    tick(20).then(() => 'pending'),
+  ])
+  expect(outcome).toBe('handshake')
+  expect(handshake).toEqual(['/api/multiplayer/me'])
+  expect(state.meetings).toBe(3)
+})

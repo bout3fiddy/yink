@@ -8,6 +8,7 @@ const sync_path = '/sync'
 const retry_ms = [1000, 3000, 8000, 20_000, 60_000]
 const return_ms = [1000, 1000, 1000, 1000, ...retry_ms.slice(1)]
 const lasted_ms_min = 5000
+const hold_misses_max = 1
 const probe_wait_ms = 3000
 const meeting_stale_ms = 1000
 const rest_look_ms = 2000
@@ -41,6 +42,7 @@ export class DirectRoad {
   private opened_ms = 0
   private returning = false
   private had_line = false
+  private misses = 0
   private again: Promise<void> | null = null
   private again_end: (() => void) | null = null
   private readonly turned = new Set<() => void>()
@@ -64,6 +66,10 @@ export class DirectRoad {
     this.deps.noted?.(state)
   }
 
+  private can_hold(hold: boolean): boolean {
+    return hold && this.had_line && this.misses <= hold_misses_max
+  }
+
   ready(hold = true): Promise<Route> {
     if (this.open) return Promise.resolve(this.line!)
     if (this.state.at === 'blocked' && (this.meeting || this.again)) {
@@ -71,13 +77,13 @@ export class DirectRoad {
     }
     if (this.meeting !== null) {
       const meeting = this.meeting
-      if (!this.had_line || !hold) return meeting
-      return meeting.then((route) => (route === 'handshake' ? this.ready() : route))
+      if (!this.can_hold(hold)) return meeting
+      return meeting.then((route) => (route === 'handshake' ? this.ready(hold) : route))
     }
     if (this.state.at === 'off') return Promise.resolve('handshake')
     if (this.again !== null) {
       const waiting = this.state.at === 'idle' ||
-        (this.state.at === 'unmet' && this.had_line && hold)
+        (this.state.at === 'unmet' && this.can_hold(hold))
       if (!waiting) return Promise.resolve('handshake')
       return this.again.then(() => this.ready(hold))
     }
@@ -86,8 +92,8 @@ export class DirectRoad {
       if (this.meeting === meeting) this.meeting = null
     })
     this.meeting = meeting
-    if (!this.had_line || !hold) return meeting
-    return meeting.then((route) => (route === 'handshake' ? this.ready() : route))
+    if (!this.can_hold(hold)) return meeting
+    return meeting.then((route) => (route === 'handshake' ? this.ready(hold) : route))
   }
 
   private async met(): Promise<Route> {
@@ -101,6 +107,7 @@ export class DirectRoad {
 
     if (!('line' in met)) {
       this.failures += 1
+      this.misses += 1
       this.note('why' in met ? { at: 'blocked', why: met.why } : { at: 'unmet' })
       this.retry()
       return 'why' in met ? 'blocked' : 'handshake'
@@ -110,6 +117,7 @@ export class DirectRoad {
     this.close = met.close
     this.opened_ms = this.deps.now_ms()
     this.had_line = true
+    this.misses = 0
     if (this.returning) this.failures = 0
     this.returning = false
     this.note({ at: 'open' })
