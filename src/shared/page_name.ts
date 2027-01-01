@@ -1,4 +1,5 @@
 import { assert } from './assert'
+import { text_shows_words } from './board_session'
 
 export const page_name_length_max = 60
 
@@ -69,7 +70,7 @@ function page_name_read(text: string, repair: boolean, legacy: boolean): string 
     if (count === page_name_length_max) break
   }
 
-  if (count === 0) return null
+  if (count === 0 || !text_shows_words(clean)) return null
 
   assert(count <= page_name_length_max, 'a kept name is bounded')
   assert(clean === clean.trim(), 'a kept name has no outer spaces')

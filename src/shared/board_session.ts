@@ -20,7 +20,7 @@ const path_session_pattern = /^\/s\/([^/]{1,64})(\/draw)?$/
 const unplain_name_pattern =
   /[\0-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}]/u
 const invisible_name_pattern =
-  /[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
+  /[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\u303f\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 
 const half_sign_name_pattern = /\p{Cs}/u
 const refused_name_pattern = /[\p{Bidi_Control}\u{e0000}-\u{e007f}]/u

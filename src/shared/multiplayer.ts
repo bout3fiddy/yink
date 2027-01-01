@@ -37,7 +37,7 @@ const reserved_names = new Set([
 ])
 
 const invisible_name_key_pattern =
-  /[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
+  /[\s\p{M}\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\u303f\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 
 export const folded_name_key = (value: string): string =>
   value.normalize('NFC').toLowerCase().replace(invisible_name_key_pattern, '')

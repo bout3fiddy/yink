@@ -942,3 +942,18 @@ test('a Stop leaves a re-handed request in its own turn running', () => {
   expect(events.stop(id(2), 400, [id(3)])).toMatchObject({ state: 'failed', stopped: true })
   expect(events.find(id(3))).toMatchObject({ state: 'working' })
 })
+
+
+test('a guest name cannot hide the owner or an agent behind the blank filler U+303F', async () => {
+  const { guest_name_clean } = await import('../shared/multiplayer')
+  expect(guest_name_clean('Owner\u303f', [], null)).toBeNull()
+  expect(guest_name_clean('Maya\u303f', [], 'Maya')).toBeNull()
+  expect(guest_name_clean('Birch\u303f', ['Birch'], null)).toBeNull()
+})
+
+test('a page name of only invisible marks is refused', async () => {
+  const { page_name_clean } = await import('../shared/page_name')
+  expect(page_name_clean('\u200b')).toBeNull()
+  expect(page_name_clean('\u2060\u2060')).toBeNull()
+  expect(page_name_clean(' \u200d ')).toBeNull()
+})
