@@ -1399,3 +1399,15 @@ test('a late meeting body belongs only to the manager that admitted it', async (
   expect((await pending).status).toBe(503)
   expect(next.size).toBe(0)
 })
+
+test('a local-use NAT64 address carrying this computer is refused', () => {
+  const at = (address: string) => `candidate:1 1 udp 2122260223 ${address} 40000 typ host`
+  for (const address of [
+    '64:ff9b:1::7f00:1', '64:ff9b:1::127.0.0.1', '64:ff9b:1::a00:5', '64:ff9b:1:0:0:0:7f00:1',
+  ]) {
+    expect(place_allowed(at(address))).toBe(false)
+  }
+  expect(place_allowed(at('64:ff9b::7f00:1'))).toBe(false)
+  expect(place_allowed(at('64:ff9c:1::7f00:1'))).toBe(true)
+  expect(place_allowed(at('2001:db8:0:0:0:ffff:7f00:1'))).toBe(true)
+})

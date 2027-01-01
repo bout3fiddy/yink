@@ -1033,7 +1033,6 @@ function video_upload_create(
     },
     async keep(hash, now_ms, signal, clock) {
       assert(open && video_hash_pattern.test(hash), 'a whole video is kept under its hash')
-      active.close()
       assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'a kept video has bounded bytes')
       const stamp = () => clock?.() ?? now_ms
       await handle.sync()
@@ -1042,13 +1041,20 @@ function video_upload_create(
       if (signal?.aborted) return
       ctx.use(true, () => undefined)
       published_hash = hash
-      await video_publish_kept(ctx, part, hash, size_bytes, stamp, signal)
+      try {
+        await video_publish_kept(ctx, part, hash, size_bytes, stamp, signal)
+      } finally {
+        active.close()
+      }
       assert(!open, 'a kept video is closed')
     },
     async discard() {
-      active.close()
-      await close()
-      await blob_files.rm_async(part)
+      try {
+        await close()
+        await blob_files.rm_async(part)
+      } finally {
+        active.close()
+      }
       if (published_hash !== undefined) {
         const hash = published_hash
         ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))

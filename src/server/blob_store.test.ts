@@ -1222,3 +1222,74 @@ test('a damaged linked video reopens whole from another board mirror', async () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a second upload fits while the first is being kept', async () => {
+  const { spyOn } = await import('bun:test')
+  const { BoardRegistry } = await import('./board_registry')
+  const { video_put_route } = await import('./http_video')
+  const { VirtualTime } = await import('../simulation/virtual_time')
+  const { videos_bytes_max } = await import('../shared/chat_video')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-keep-room-')))
+  const time = new VirtualTime()
+  const storage = session_storage(root)
+  const clip = (seed: number, extra: number) =>
+    Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(extra, seed)])
+  const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+  const request = (bytes: Uint8Array) =>
+    new Request(`http://localhost/api/whiteboard/video?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length) },
+      body: Buffer.from(bytes),
+    })
+  let session = ''
+  let allowed = 0
+  let paused = false
+  let wrapped: Disk | undefined
+  const env = {
+    time,
+    disk: disk_open(root),
+    disk_board: (id: string) => {
+      if (id !== session) return storage.disk_board(id)
+      if (wrapped !== undefined) return wrapped
+      const fresh = storage.disk_board(id)
+      const files = fresh.video_files.bind(fresh)
+      fresh.video_files = () => [...files(), {
+        name: sha(clip(99, 1)),
+        bytes: videos_bytes_max - 1012,
+        modified_ms: time.now_ms(),
+      }]
+      wrapped = fresh
+      return wrapped
+    },
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => '0000000000000001',
+  }
+  const registry = BoardRegistry.open(env)
+  const first = clip(31, 600), second = clip(32, 200)
+  const utimes = fs.promises.utimes.bind(fs.promises)
+  const spy = spyOn(fs.promises, 'utimes').mockImplementation(async (file, atime, mtime) => {
+    if (!paused && String(file).endsWith('.part')) {
+      paused = true
+      allowed = (await video_put_route(request(second), registry, session,
+        () => registry.members(session).length > 0)).status
+    }
+    return utimes(file, atime, mtime)
+  })
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    session = linked.session.id
+    const response = await video_put_route(
+      request(first), registry, session, () => registry.members(session).length > 0,
+    )
+    expect(response.status).toBe(200)
+    expect(allowed).toBe(200)
+  } finally {
+    spy.mockRestore()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

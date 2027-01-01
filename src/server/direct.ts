@@ -740,7 +740,8 @@ export function place_allowed(candidate: string): boolean {
     const [first, , , , fifth, sixth] = parts as [number, ...number[]]
     const zeros = (count: number) => parts.slice(0, count).every((part) => part === 0)
     const ipv4 = (zeros(5) && (sixth === 0 || sixth === 0xffff)) || (zeros(4) && fifth === 0xffff)
-    const nat64 = [0x64, 0xff9b, 0, 0, 0, 0].every((part, at) => parts[at] === part)
+    const nat64 = parts[0] === 0x64 && parts[1] === 0xff9b &&
+      (parts[2] === 0 || parts[2] === 1) && parts.slice(3, 6).every((part) => part === 0)
     return !ipv4 && !nat64 && (first & 0xffc0) !== 0xfe80 && first >> 8 !== 0xff
   }
   if (/^[0-9a-f-]{8,64}\.local$/.test(address)) return true
