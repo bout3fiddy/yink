@@ -1555,3 +1555,17 @@ test('a host note in a person turn keeps steps, words and heartbeats on their re
     { kind: 'ack', id: id(1), state: 'working', said: 'Still drawing.' },
   ])
 })
+
+test('a message asked after Stop is answered when the stopped turn succeeds', () => {
+  const { core, written, acks } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Paint' }))
+  core.claude(replay(first!.uuid))
+  expect(written(core.stop(id(1)))[0].request.subtype).toBe('interrupt')
+  const [after] = written(core.request({ id: id(2), state: 'queued', text: 'Then this' }))
+  core.claude(replay(after!.uuid))
+  core.claude({ type: 'said', text: 'Working on it.' })
+  const ended = core.claude(result('Done.'))
+  expect(acks(ended).filter((action) => action.id === id(2))).toMatchObject([
+    { kind: 'ack', id: id(2), state: 'updated', message: 'Done.' },
+  ])
+})

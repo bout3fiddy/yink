@@ -198,3 +198,68 @@ test('a file with a second name or link is refused', () => {
   const read = file_read_bounded(plain, limit)
   expect(read.kind === 'read' ? new TextDecoder().decode(read.bytes) : null).toBe('{"a":1}')
 })
+
+test('linked PDFs and videos are refused before reaching the board', async () => {
+  const directory = directory_create()
+  const { createServer } = await import('node:http')
+  const { native_picture_or_video } = await import('./native_video')
+  const binding = { session: '0123456789abcdef', owner: 'agent', token: 'a'.repeat(64) }
+  const options = (file: string) => ({ file, page: 'page:page' }) as never
+  const requests: { path: string; length: number; bytes: number }[] = []
+  const server = createServer((req, res) => {
+    const length = Number(req.headers['content-length'])
+    const pathname = new URL(req.url!, 'http://127.0.0.1').pathname
+    let bytes = 0
+    req.on('data', (chunk: Buffer) => {
+      bytes += chunk.length
+    })
+    req.on('end', () => {
+      requests.push({ path: pathname, length, bytes })
+      res.writeHead(500, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ code: 'refused', message: 'No.' }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  try {
+    const pdf_file = path.join(directory, 'private.pdf')
+    fs.writeFileSync(pdf_file, '%PDF-1.7\n1 0 obj\nendobj\n%%EOF\n')
+    const pdf_link = path.join(directory, 'shown.pdf')
+    fs.symlinkSync(pdf_file, pdf_link)
+    const video_file = path.join(directory, 'private.mp4')
+    const video = Buffer.alloc(70 * 1024)
+    video.write('ftyp', 4, 'ascii')
+    video.write('isom', 8, 'ascii')
+    fs.writeFileSync(video_file, video)
+    const video_link = path.join(directory, 'shown.mp4')
+    fs.symlinkSync(video_file, video_link)
+
+    for (const file of [pdf_link, video_link]) {
+      const outcome = await native_picture_or_video(port, binding as never, options(file))
+      expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+    expect(requests).toEqual([])
+
+    const pdf = await native_picture_or_video(port, binding as never, options(pdf_file))
+    expect(pdf).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+    const clip = await native_picture_or_video(port, binding as never, options(video_file))
+    expect(clip).toMatchObject({ kind: 'failure', code: 'save_unconfirmed' })
+    const pdf_bytes = fs.statSync(pdf_file).size
+    expect(requests).toEqual([
+      { path: '/api/whiteboard/pdf', length: pdf_bytes, bytes: pdf_bytes },
+      { path: '/api/whiteboard/video', length: video.length, bytes: video.length },
+    ])
+
+    const pdf_hard = path.join(directory, 'hard.pdf')
+    fs.linkSync(pdf_file, pdf_hard)
+    const video_hard = path.join(directory, 'hard.mp4')
+    fs.linkSync(video_file, video_hard)
+    for (const file of [pdf_hard, video_hard]) {
+      const outcome = await native_picture_or_video(port, binding as never, options(file))
+      expect(outcome).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+    expect(requests).toHaveLength(2)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

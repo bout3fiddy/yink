@@ -1054,16 +1054,19 @@ export class HostCore {
     const aside = new Set(waiting.map(({ id }) => id))
 
     const kept_before = turn_requests.filter(({ id }) => this.asking.get(id) === 'stopped')
+    const whole = message.subtype === 'success'
+      ? after_requests.filter(({ id }) => this.worded.has(id)).map(({ id }) => id) : []
     this.forget_progress(turn, aside, kept_asks)
 
     if (waiting.length > 0) return [...this.set_aside(waiting), ...this.released()]
 
     if (turn.length === 0) return [...unasked_question(message, words), ...this.released()]
 
-    const answered = this.answered(
-      open.filter((id) => !saved.includes(id)), interrupted, message, words, first,
-      [...after_requests, ...kept_before],
-    )
+    const answered = [
+      ...this.answered(open.filter((id) => !saved.includes(id) && !whole.includes(id)),
+        interrupted, message, words, first, [...after_requests, ...kept_before]),
+      ...this.answered(whole, false, message, words, first, []),
+    ]
     this.keep(turn, [
       ...answered.flatMap(answer =>
         this.owned.has(answer.id) ? [] : [{ id: answer.id, answer }],
