@@ -866,3 +866,43 @@ test('web_search fails when the browser exits without printing a search page', a
   expect(outcome.kind).toBe('failure')
   if (outcome.kind === 'failure') expect(outcome.code).toBe('web_failed')
 })
+
+test('a web search query carrying the machine key is refused before it is sent', async () => {
+  const data = path.join(tmp_root, 'data')
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), 'a'.repeat(64), { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  const capture = path.join(tmp_root, 'args.txt')
+  const fake_bin = path.join(tmp_root, 'fake-blood-browser')
+  fs.writeFileSync(
+    fake_bin,
+    [
+      '#!/bin/sh',
+      `printf '%s\\n' "$@" > '${capture}'`,
+      'echo "## [Example Docs](https://example.com/docs)"',
+      'echo "Helpful documentation snippet."',
+    ].join('\n'),
+    { mode: 0o755 },
+  )
+  process.env.YINK_BLOOD_BROWSER = fake_bin
+  process.env.YINK_WEB_UNSANDBOXED = '1'
+  try {
+    const refused = await web_search(base_options({ query: 'a'.repeat(64) }))
+    expect(refused.kind).toBe('failure')
+    expect(fs.existsSync(capture)).toBe(false)
+    const key_url = `https://example.com/${'a'.repeat(64)}`
+    const routed = await web_search(base_options({ query: 'example', 'search-url': key_url }))
+    const read = await web_read(base_options({ url: key_url }))
+    const selected = await web_read(
+      base_options({ url: 'https://example.com', selector: 'a'.repeat(64) }),
+    )
+    const shot = await web_shot(base_options({ url: key_url, out: path.join(tmp_root, 's.png') }))
+    for (const outcome of [routed, read, selected, shot]) expect(outcome.kind).toBe('failure')
+    expect(fs.existsSync(capture)).toBe(false)
+    const plain = await web_search(base_options({ query: 'example docs', limit: '3' }))
+    expect(plain.kind).toBe('success')
+    expect(fs.readFileSync(capture, 'utf8')).not.toContain('a'.repeat(64))
+  } finally {
+    delete process.env.BOARD_DATA_DIR
+  }
+})

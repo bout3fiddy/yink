@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { data_directory } from './board_process'
 import type { Options } from './commands'
+import { leaked_text, private_credential_refusal } from './whiteboard_scope'
 import { file_forced, folder_forced } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import {
@@ -320,6 +321,7 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
   if (query === '' || query.length > 500) {
     return usage_fail('--query takes 1 to 500 characters.', help)
   }
+  if (leaked_text(query)) return usage_fail(private_credential_refusal, help)
   const limit = parse_int_in_range(
     options.limit, '--limit', search_limit_default, 1, search_limit_max,
   )
@@ -334,6 +336,7 @@ export async function web_search(options: WebOptions): Promise<Outcome> {
   if (!validated.ok) {
     return failure('invalid_url', validated.error, { action: 'fix_usage', command: help })
   }
+  if (leaked_text(validated.url)) return usage_fail(private_credential_refusal, help)
   let encoded: string
   try {
     encoded = encodeURIComponent(query)
@@ -413,6 +416,9 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
   if (!checked.ok) {
     return failure('invalid_url', checked.error, { action: 'fix_usage', command: help })
   }
+  if (leaked_text(checked.url) || leaked_text(options.selector ?? '')) {
+    return usage_fail(private_credential_refusal, help)
+  }
   const limit = parse_int_in_range(
     options.limit, '--limit', read_chars_default, 200, read_chars_max,
   )
@@ -421,17 +427,15 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
     options.timeout, '--timeout', web_timeout_ms_default, 1_000, web_timeout_ms_max,
   )
   if (!timeout.ok) return usage_fail(timeout.error, help)
-
   const use_main = options.full !== true && options.selector === undefined
   const force_no_js = options.no_js === true
   const scratch = scratch_create()
   if (!scratch.ok) return scratch.outcome
-  const scratch_dir = scratch.dir
   try {
     let run = await run_blood_browser(
       [...read_args(timeout.value, options, use_main, force_no_js), checked.url],
       timeout.value,
-      scratch_dir,
+      scratch.dir,
     )
     if (!run.ok) return run.outcome
     let fallback_no_js = false
@@ -440,7 +444,7 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
       const retry = await run_blood_browser(
         [...read_args(timeout.value, options, use_main, true), checked.url],
         timeout.value,
-        scratch_dir,
+        scratch.dir,
       )
       const ok = retry.ok && retry.stdout.trim().length > 0 && !looks_like_spa_failure(retry.stdout)
       if (ok) {
@@ -452,7 +456,7 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
       const retry = await run_blood_browser(
         [...read_args(timeout.value, options, false, force_no_js || fallback_no_js), checked.url],
         timeout.value,
-        scratch_dir,
+        scratch.dir,
       )
       if (retry.ok && retry.stdout.trim().length > run.stdout.trim().length * 1.5) {
         run = retry
@@ -465,16 +469,15 @@ export async function web_read(options: WebOptions): Promise<Outcome> {
         command: help,
       })
     }
-    const full_chars = run.stdout.length
-    const truncated = full_chars > limit.value
     const markdown = limited_markdown(run.stdout, limit.value)
     return success('web_read', markdown, markdown, {
-      url: checked.url, markdown, chars: markdown.length, total_chars: full_chars, truncated,
+      url: checked.url, markdown, chars: markdown.length, total_chars: run.stdout.length,
+      truncated: run.stdout.length > limit.value,
       fallback_no_js, fallback_full, duration_ms: run.duration_ms, sandbox: run.sandbox,
       untrusted_content: true,
     })
   } finally {
-    scratch_remove(scratch_dir)
+    scratch_remove(scratch.dir)
   }
 }
 
@@ -484,6 +487,7 @@ export async function web_shot(options: WebOptions): Promise<Outcome> {
   if (!checked.ok) {
     return failure('invalid_url', checked.error, { action: 'fix_usage', command: help })
   }
+  if (leaked_text(checked.url)) return usage_fail(private_credential_refusal, help)
   if (options.out === null || options.out.trim() === '') {
     return usage_fail('--out <path> is required.', help)
   }
