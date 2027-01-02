@@ -87,6 +87,7 @@ export class RequestListener {
     if (message !== 'next' || this.subscription.phase !== 'delivered') return this.stop(peer, 1002)
 
     this.subscription.phase = 'waiting'
+    this.registry.listener_delivery(this.session, this.member.id, false)
     this.pump(peer)
   }
 
@@ -119,6 +120,7 @@ export class RequestListener {
         this.registry.listener_seen(this.session)
         this.seen.add(event.id)
         subscription.phase = 'delivered'
+        this.registry.listener_delivery(this.session, this.member.id, true)
         return peer.send(frame)
       })
 

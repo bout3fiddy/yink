@@ -272,6 +272,24 @@ export function workflows_read(disk: Disk): WorkflowState {
   return state
 }
 
+export function workflows_run_open(disk: Disk, board: string, request_id: string): boolean {
+  assert(board_id_pattern.test(board), 'a held run is on a board named by its id')
+  assert(request_id_pattern.test(request_id), 'a held run names its request')
+
+  if (disk.read(file.name) === null) return false
+
+  try {
+    return workflows_read(disk).runs.some(
+      (run) => run.board === board && run.request_id === request_id && run.phase !== 'ended',
+    )
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error
+
+    console.error(`${error.message} A request of an open run may leave the journal.`)
+    return false
+  }
+}
+
 export function workflows_board_remove(disk: Disk, board: string): void {
   assert(board_id_pattern.test(board), 'a board removed is named by its id')
 
@@ -915,7 +933,15 @@ export class Workflows {
 
     const read = this.stream.after(state.cursor, stream_entries_max)
 
-    if (read.gap) console.error('Workflows missed some of the board event stream; runs may wait.')
+    if (read.gap) {
+      console.error('Workflows missed some of the board event stream; runs may wait.')
+
+      for (const run of this.read().runs.filter((one) => one.phase === 'started')) {
+        this.settle(run)
+      }
+
+      state = this.read()
+    }
 
     if (read.entries.length === 0) return
 

@@ -239,3 +239,71 @@ test('stopping a crew row reports every unanswered request it stops', async () =
     registry.close()
   }
 })
+
+test('a poll is refused while a listener has not accepted its frame', async () => {
+  const { RequestListener } = await import('./request_listener')
+  const { stream_path } = await import('../shared/request_stream')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw Error(linked.kind)
+    const session = linked.session.id
+    const token = registry.credential(key, session, 'owner')
+    const target =
+      `http://127.0.0.1:7358${stream_path}?protocol=${whiteboard_protocol}&session=${session}`
+    const admitted = RequestListener.admit(
+      new Request(target, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${token}`, 'x-board-owner': 'owner' },
+      }),
+      registry,
+      key,
+      true,
+    )
+    if (admitted === null) throw Error('listener not admitted')
+    let frames = 0
+    const peer = {
+      send: () => {
+        frames += 1
+        return 1
+      },
+      close: () => {},
+    }
+    admitted.open(peer)
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw Error(lookup.kind)
+    const queued = lookup.board.events.queue(
+      'sketch_notify',
+      lookup.board.document_state().hash,
+      registry.now_ms(),
+      request_id,
+      { request_id: '00000000-0001-7000-8000-000000000001', text: 'Are you there?' },
+    )
+    if (typeof queued === 'string') throw Error(queued)
+    registry.requests_ready(session)
+    expect(frames).toBe(1)
+    const poll = () =>
+      whiteboard_route(
+        new Request(`http://mac.local/api/whiteboard/poll?protocol=${whiteboard_protocol}`, {
+          method: 'GET',
+          headers: { authorization: `Bearer ${token}`, 'x-board-owner': 'owner' },
+        }),
+        registry,
+        session,
+        key,
+        true,
+      )
+    const busy = await poll()
+    expect({ status: busy.status, body: await busy.json() }).toMatchObject({
+      status: 409,
+      body: { code: 'listener_busy' },
+    })
+    admitted.next(peer, 'next')
+    const replayed = await poll()
+    expect(replayed.status).toBe(200)
+    expect(await replayed.json()).toMatchObject({ events: [{ id: queued.id }] })
+  } finally {
+    registry.close()
+  }
+})

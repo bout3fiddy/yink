@@ -1421,8 +1421,13 @@ export class BoardEvents {
   } | null {
     const future = retired_keys_prune(this.counts.retired_keys, watermark)
     const held = questions_held(events, this.log.messages)
-    const free = events.findIndex((item) => terminal(item.state) && !held.has(item))
-    const index = free < 0 ? events.findIndex((item) => terminal(item.state)) : free
+    const protected_event = (item: BoardEvent) => this.keeper?.(item) === true
+    const free = events.findIndex(
+      (item) => terminal(item.state) && !held.has(item) && !protected_event(item),
+    )
+    const index = free >= 0
+      ? free
+      : events.findIndex((item) => terminal(item.state) && !protected_event(item))
     if (index < 0) return null
     const retired = events.splice(index, 1)[0]
     assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
@@ -1508,6 +1513,14 @@ export class BoardEvents {
   private observer: ((events: readonly BoardEvent[]) => void) | null = null
 
   private retirement: ((event: BoardEvent) => void) | null = null
+
+  private keeper: ((event: BoardEvent) => boolean) | null = null
+
+  kept_by(keeper: (event: BoardEvent) => boolean): void {
+    assert(this.keeper === null, 'one keeper of retired requests')
+    this.keeper = keeper
+    assert(this.keeper === keeper, 'the journal reports what it keeps')
+  }
 
   retired_by(retire: (event: BoardEvent) => void): void {
     assert(this.retirement === null, 'one observer of retired requests')

@@ -147,3 +147,67 @@ test('a renamed workflow is shown under its new name on the board it runs', () =
     registry.destroy()
   }
 })
+
+test('a run whose end entry is evicted still ends from its journal', async () => {
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', new TextEncoder().encode(machine))
+    const made = registry.create('Runs')
+    if (made.kind !== 'created') throw new Error('board not created')
+    const board = made.session.id
+    agents_serve(
+      Devices.open(new SimulatedDisk()),
+      () => ({ ended: new Promise(() => {}) }),
+      () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: '/tmp' }],
+    )
+    const workflows = registry.workflows()
+    const added = workflows.add({ name: 'Read', board, recipe: 'Read.', schedule: null })
+    if (!added.ok || added.workflow === undefined) throw new Error('workflow not added')
+    const played = workflows.play(added.workflow.id, 'k', { kind: 'person' })
+    if (!played.ok || played.run === undefined) throw new Error('run not played')
+    const joined = registry.change_members(machine, board, 'Wren')
+    if (typeof joined !== 'object' || joined.member === null) throw new Error('no member')
+    expect(workflows.take(played.run.request_id, joined.member, 'Claude')).toBe('taken')
+
+    const lookup = registry.board(board)
+    if (lookup.kind !== 'board') throw new Error('board not open')
+    const events = lookup.board.events
+    const event = events.chat().events.find((one) => one.request_id === played.run!.request_id)
+    if (event === undefined || event.held_for === undefined) throw new Error('no request')
+    expect(events.poll(event.held_for).map((one) => one.id)).toContain(event.id)
+    expect(
+      events.ack(event.id, 'received', undefined, undefined, event.held_for.id),
+    ).toMatchObject({ state: 'received' })
+
+    registry.workflows_on = () => false
+    expect(
+      events.ack(event.id, 'updated', 'Done.', undefined, event.held_for.id),
+    ).toMatchObject({ state: 'updated' })
+    await Bun.sleep(0)
+
+    const later = time.now_ms() + 10_000
+    time.advance(10_000)
+    const hash = 'a'.repeat(16)
+    for (let n = 1; n <= events_count_max + 2; n++) {
+      const ms = later + n
+      const id = (1_000 + n).toString(16).padStart(36, '0')
+      const queued = events.queue('sketch_notify', hash, ms, id, {
+        request_id: replay_id(ms, n),
+        text: `fill ${n}`,
+        include_sketch: false,
+      })
+      if (typeof queued === 'string') throw new Error(queued)
+      events.stop(id, ms + 1)
+    }
+
+    registry.workflows_on = () => true
+    workflows.pump()
+    await Bun.sleep(0)
+    const run = workflows.read().runs.find((one) => one.id === played.run!.id)
+    expect(run).toMatchObject({ phase: 'ended', outcome: { outcome: 'done' } })
+  } finally {
+    registry.destroy()
+  }
+})

@@ -452,7 +452,11 @@ function host_read(
 
   if (action !== 'poll') return native_scene_route(board)
 
-  if (registry.managed(session) && registry.listening(session, member.id)) {
+  if (
+    registry.managed(session)
+      ? registry.listening(session, member.id)
+      : registry.listener_delivering(session, member.id)
+  ) {
     return json_error(409, 'listener_busy', 'Close this member’s listener before polling.')
   }
 

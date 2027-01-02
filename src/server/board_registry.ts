@@ -76,7 +76,7 @@ import { TodoStore } from './todo_store'
 import { BoardStream } from './board_stream'
 import { ChangeBell } from './change_bell'
 import { gif_words } from './gif_words'
-import { workflows_board_remove, type Workflows } from './workflow_store'
+import { workflows_board_remove, workflows_run_open, type Workflows } from './workflow_store'
 import { Starts } from './starts'
 import { AsksAway, type AskAway } from './asks_away'
 import { WorkflowHost } from './workflow_host'
@@ -414,6 +414,7 @@ export class BoardRegistry {
     notify: (detached: boolean) => void
     since_ms: number
     phase: 'awake' | 'sleeping'
+    delivering: boolean
 
     helpers?: HelpersReport
     helpers_step_ms?: number
@@ -483,7 +484,7 @@ export class BoardRegistry {
     const owner = this.member_owner(session, member)
     assert(owner !== null, 'a subscriber has an owner')
     const since_ms = this.members_since_ms.get(id) ?? 0
-    const listener = { notify, since_ms, phase: 'awake' as const }
+    const listener = { notify, since_ms, phase: 'awake' as const, delivering: false }
     const release = this.agent_grant(session, member).own(() => notify(true))
     this.listeners.set(id, listener)
     this.asleep.delete(id)
@@ -730,6 +731,11 @@ export class BoardRegistry {
     assert(board.session === id, 'a board is observed under its own id')
     assert(this.boards.get(id) === board, 'only a board held open is observed')
     board.events.observed_by((events) => this.stream_note(id, events))
+    const disk = this.environment.disk
+    board.events.kept_by((event) =>
+      event.request_id !== undefined &&
+      event.workflow !== undefined &&
+      workflows_run_open(disk, id, event.request_id))
     this.stream_note(id, board.events.chat().events)
   }
 
@@ -911,6 +917,17 @@ export class BoardRegistry {
 
   listening(session: string, member: string) {
     return this.listeners.has(`${session}:${member}`)
+  }
+
+  listener_delivering(session: string, member: string): boolean {
+    assert(session.length > 0 && member.length > 0, 'a listener belongs to a member')
+    return this.listeners.get(`${session}:${member}`)?.delivering ?? false
+  }
+
+  listener_delivery(session: string, member: string, delivering: boolean): void {
+    const listener = this.listeners.get(`${session}:${member}`)
+    assert(listener !== undefined, 'only a connected listener reports delivery')
+    listener.delivering = delivering
   }
 
   listener_full(): boolean {
