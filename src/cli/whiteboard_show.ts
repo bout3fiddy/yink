@@ -22,6 +22,7 @@ import {
   type Block,
 } from '../shared/board_block'
 import { board_query } from '../shared/board_session'
+import { unplain_pattern } from '../shared/multiplayer'
 import { native_route_edit, native_route_scene, sequence_valid } from '../shared/native_scene'
 import { page_id_pattern } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
@@ -34,6 +35,8 @@ import { path_real_or_null } from './whiteboard_file'
 import { binding_headers, credential_bytes, leaked_text } from './whiteboard_scope'
 
 const show_help = 'yink whiteboard-show --help'
+
+const hidden_marks = new RegExp(unplain_pattern.source, 'gu')
 
 export const show_file_bytes_max = 4 * 1024 * 1024
 
@@ -153,6 +156,11 @@ function source_decoded(
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
     return 'Not shown: it is not UTF-8 text.'
+  }
+
+  const joined = named.label + text
+  if (leaked_text(joined) || leaked_text(joined.replace(hidden_marks, ''))) {
+    return 'Not shown: it is a binding file.'
   }
 
   const taken = block_text(text, range?.from ?? null, range?.to ?? null)

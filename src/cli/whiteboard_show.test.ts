@@ -265,3 +265,30 @@ test('a file path carrying the machine key is refused as a block label', () => {
     else process.env.BOARD_DATA_DIR = prior
   }
 })
+
+test('a binding record split across a file name and its text is refused', () => {
+  const prior = process.env.BOARD_DATA_DIR
+  const data = path.join(root, 'split-data')
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), 'c'.repeat(64), { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const record = Buffer.from(JSON.stringify({
+      session: '0123456789abcdef', owner: 'reviewer', token: 'd'.repeat(64),
+    })).toString('base64')
+    const split = written(record.slice(0, 60), `${record.slice(60)}\n`)
+    expect(typeof source(split)).toBe('string')
+    expect(String(source(split))).toContain('binding file')
+    const plain = JSON.stringify({
+      session: '0123456789abcdef', owner: 'reviewer', token: 'd'.repeat(64),
+    })
+    const marked = written(plain.slice(0, 40), `\u0007${plain.slice(40)}\n`)
+    expect(typeof source(marked)).toBe('string')
+    expect(String(source(marked))).toContain('binding file')
+    const prose = written('split-prose.txt', 'a plain note about the board\n')
+    expect(typeof source(prose)).toBe('object')
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+  }
+})
