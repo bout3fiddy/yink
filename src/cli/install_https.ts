@@ -44,7 +44,7 @@ function identity_claim(directory: string, identity: Identity): Identity {
           ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
         const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
         if (!unsupported || !staged) throw error
-        if (fs.lstatSync(name, { throwIfNoEntry: false }) !== undefined) throw error
+        if (fs.lstatSync(name, { throwIfNoEntry: false }) !== undefined) return false
         fs.renameSync(temporary, name)
         return true
       }

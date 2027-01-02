@@ -204,3 +204,20 @@ test('an identity is kept where hard links are unavailable', async () => {
   }
   expect(identity_read(run.directory)).toEqual(claimed)
 })
+
+test('an install racing a winner keeps the identity where hard links are unavailable', async () => {
+  const run = setup({ port: null })
+  const real_link = fs.linkSync
+  try {
+    fs.linkSync = (() => {
+      identity_write(run.directory, claimed)
+      throw Object.assign(new Error('hard links are unavailable'), { code: 'EPERM' })
+    }) as typeof fs.linkSync
+    expect(await https_setup(run.options)).toBe('not_running')
+    expect(identity_read(run.directory)).toEqual(claimed)
+    expect(run.lines.some((line) => line.includes('plain http'))).toBe(false)
+  } finally {
+    fs.linkSync = real_link
+    fs.rmSync(run.directory, { recursive: true, force: true })
+  }
+})
