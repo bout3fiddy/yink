@@ -150,7 +150,7 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
 
 type Attempt = {
   key: string; order: number; watch: boolean; status: 'pending' | 'ok' | 'failed'
-  write: ScheduleWrite; unknown: boolean; base: string; expect: string
+  write: ScheduleWrite; unknown: boolean; base: string; expect: string; moves: number
 }
 type Current = {
   key: string; write: ScheduleWrite; full: ScheduleWrite; kept: Workflow['schedule']
@@ -199,16 +199,38 @@ function on_unknown(attempts: readonly Attempt[], current: Current): boolean {
   return target !== null && target !== current.full.on
 }
 
+function stands_live(attempts: readonly Attempt[], current: Current, moves: number): boolean {
+  const last = live_of(attempts).at(-1)
+  return last !== undefined && stands_last(last, current, moves)
+}
+
+function stands_last(last: Attempt, current: Current, moves: number): boolean {
+  const shown = current.full.kind === 'set' ? settings_key(current.full) : null
+  if (shown === null) return false
+  const held = schedule_settings(current.kept)
+
+  if (last.status === 'pending') return written_settings(last.write, current.kept) === shown
+  return held === shown || (last.expect === shown && last.base === held && last.moves === moves)
+}
+
 function save_choice(
-  current: Current, attempts: readonly Attempt[], blocked: boolean,
+  current: Current, attempts: readonly Attempt[], blocked: boolean, moves: number,
 ): ScheduleWrite | null {
   if (blocked) return null
   const last = live_of(attempts).at(-1)
   if (wide_of(attempts, current) && current.full.kind !== 'missing') {
-    if (last?.key === current.key && last.write.kind === 'set') return null
+    if (
+      last?.key === current.key && last.write.kind === 'set' && stands_last(last, current, moves)
+    ) {
+      return null
+    }
     return current.full
   }
-  if (last?.key === current.key) return null
+  if (last !== undefined && last.key === current.key) {
+    const flipped = last.status === 'ok' && on_unknown(attempts, current)
+
+    if (!flipped && stands_last(last, current, moves)) return null
+  }
   if (last !== undefined) {
     if (current.full.kind !== 'missing') return current.full
     return sendable(current.write) ? current.write : null
@@ -220,6 +242,7 @@ function save_choice(
 
 function track_choice(
   key: string, write: ScheduleWrite, current: Current, attempts: readonly Attempt[],
+  moves: number,
 ): ScheduleWrite | null {
   const live = live_of(attempts)
   const last = live.at(-1)
@@ -227,6 +250,9 @@ function track_choice(
   const whole = live.some((a) => a.key !== key) || wide ? current.full : write
   const chosen = whole.kind === 'missing' ? write : whole
   if (last?.key === key) {
+    if (!stands_last(last, current, moves) && current.full.kind !== 'missing') {
+      return current.full
+    }
     return wide && last.write.kind !== 'set' && current.full.kind !== 'missing'
       ? current.full
       : null
@@ -295,8 +321,12 @@ function use_saved_on_leave(
   const attempts = useRef<Attempt[]>([])
   const flags = useRef({ gone: false, retried: false, stale: null as string | null })
   const seen = useRef(seen_start(workflow))
+  const moves = useRef(0)
   latest.current = current_of(asked, workflow.schedule, write)
 
+  if (seen.current.workflow !== workflow || seen.current.schedule !== workflow.schedule) {
+    moves.current += 1
+  }
   if (seen_refresh(seen, attempts.current, workflow)) flags.current.stale = latest.current.key
 
   function start(key: string, write: ScheduleWrite, watch: boolean) {
@@ -305,7 +335,7 @@ function use_saved_on_leave(
     const kept = latest.current.kept
     const attempt: Attempt = {
       key, order: ++sends, watch, status: 'pending', write, unknown: false,
-      base: schedule_settings(kept), expect: written_settings(write, kept),
+      base: schedule_settings(kept), expect: written_settings(write, kept), moves: moves.current,
     }
     begun.set(id, attempt.order)
     attempts.current.push(attempt)
@@ -317,8 +347,8 @@ function use_saved_on_leave(
       if (!flags.current.gone || !attempt.watch || flags.current.retried) return
       if ((begun.get(id) ?? 0) > attempt.order) return
       const current = latest.current
-      const same = live_of(attempts.current).at(-1)?.key === current.key
-      if (current.key !== attempt.key || same) return
+      const stands = stands_live(attempts.current, current, moves.current)
+      if (current.key !== attempt.key || stands) return
       flags.current.retried = true
       save(current, true)
     })
@@ -329,24 +359,20 @@ function use_saved_on_leave(
     const newer = newest > 0 && (begun.get(id) ?? 0) > newest
     const blocked =
       flags.current.stale === current.key || (newer && doubt_of(attempts.current).length > 0)
-    const choice = save_choice(current, attempts.current, blocked)
+    const choice = save_choice(current, attempts.current, blocked, moves.current)
     if (choice !== null) start(current.key, choice, watch)
   }
-  const leave = () => leave_run(flags, attempts.current, latest.current, save)
   useEffect(() => {
-    if (open) {
-      flags.current = { ...flags.current, gone: false, retried: false }
-      return
-    }
-    leave()
+    if (!open) return leave_run(flags, attempts.current, latest.current, save)
+    flags.current = { ...flags.current, gone: false, retried: false }
   }, [open])
-  useEffect(() => () => leave(), [])
+  useEffect(() => () => leave_run(flags, attempts.current, latest.current, save), [])
   return {
     track: (key: string, write: ScheduleWrite) => () => {
       const newest = attempts.current.at(-1)?.order ?? 0
       const newer = newest > 0 && (begun.get(id) ?? 0) > newest
       if (newer) return Promise.resolve({ ok: true })
-      const chosen = track_choice(key, write, latest.current, attempts.current)
+      const chosen = track_choice(key, write, latest.current, attempts.current, moves.current)
       if (chosen === null) return Promise.resolve({ ok: true })
       flags.current.stale = null
 

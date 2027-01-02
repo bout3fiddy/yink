@@ -552,3 +552,73 @@ test('a right press leaves a workflow day unpainted while a primary press paints
     env.restore()
   }
 })
+
+test('closing after another device changed the days puts the shown days back', async () => {
+  const env = browser_install()
+  stub(env)
+  const id = '000000000000001a'
+  const panel = (days: number[], on: boolean, open: boolean) =>
+    createElement(WhenChoices, {
+      workflow: {
+        id,
+        name: 'Digest',
+        schedule: {
+          days,
+          minute: 540,
+          due_ms: Date.now() + 60_000,
+          on,
+          from: null,
+          until: null,
+        },
+      } as unknown as Workflow,
+      sheet: { open, close() {}, pull: false, away() {}, turned: false, line: null },
+      done() {},
+    })
+  const server = { on: false, days: [1, 2, 3, 4, 5] }
+  let answer: () => void = () => {}
+  const held = new Promise<Response>((ok) => {
+    answer = () => {
+      server.on = true
+      ok(Response.json({}))
+    }
+  })
+  let posts = 0
+  const fetch0 = globalThis.fetch
+  const resize0 = globalThis.ResizeObserver
+  globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({})
+    posts += 1
+    if (posts === 1) return held
+    const body = JSON.parse(String(init.body)) as {
+      scheduled?: boolean
+      schedule?: { on: boolean; days: number[] }
+    }
+    if (body.schedule !== undefined) {
+      server.on = body.schedule.on
+      server.days = [...body.schedule.days]
+    }
+    if (body.scheduled !== undefined) server.on = body.scheduled
+    return Response.json({})
+  }) as typeof fetch
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(panel([1, 2, 3, 4, 5], false, true)))
+    await press(root, 'On a schedule')
+    await press(root, 'Done')
+    server.days = [0, 6]
+    await act(async () => root.render(panel([0, 6], false, true)))
+    await act(async () => root.render(panel([0, 6], false, false)))
+    await act(async () => {
+      answer()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(server.days).toEqual([1, 2, 3, 4, 5])
+    expect(server.on).toBe(true)
+  } finally {
+    await act(async () => root.unmount())
+    globalThis.fetch = fetch0
+    globalThis.ResizeObserver = resize0
+    env.restore()
+  }
+})
