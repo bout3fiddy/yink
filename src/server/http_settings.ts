@@ -577,7 +577,9 @@ function words_write(file: string, text: string): void {
     fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
     file_forced(temporary)
     fs.renameSync(temporary, file)
-    folder_forced(path.dirname(file))
+    try {
+      folder_forced(path.dirname(file))
+    } catch {}
   } finally {
     temporary_remove(temporary)
   }

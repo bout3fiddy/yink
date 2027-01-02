@@ -214,3 +214,71 @@ test('a video save to a long but legal new file name succeeds', async () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)
+
+test('a board prompt save whose folder sync fails still reports the saved words', async () => {
+  const { folder_find } = await import('./board_context')
+  const { time_real } = await import('../shared/time')
+  const { registry_environment_simulated } = await import('../simulation/simulated_registry')
+  const { BoardRegistry } = await import('../server/board_registry')
+  const { settings_route, settings_serve } = await import('../server/http_settings')
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-sync-')))
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const real = fs.fsyncSync
+  settings_serve(home, async () => true)
+  try {
+    const made = registry.create('Trains')
+    if (made.kind !== 'created') throw new Error('no board')
+    const id = made.session.id
+    const options = {
+      registry,
+      writer: true,
+      unheard: false,
+      who: 'test',
+      on_fatal: (error: Error) => { throw error },
+    }
+    const ask = (text: string) => {
+      const body = JSON.stringify({ text })
+      const url = `http://localhost/api/board/prompt?session=${id}`
+      return new Request(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(body)),
+        },
+        body,
+      })
+    }
+    const first = await settings_route(
+      ask('Old words.'), new URL(`http://localhost/api/board/prompt?session=${id}`), options,
+    )
+    expect(first.status).toBe(200)
+    await first.text()
+    const folder = folder_find(home, id)
+    if (folder === null) throw new Error('no folder')
+    const file = path.join(folder, 'AGENTS.md')
+    expect(fs.readFileSync(file, 'utf8')).toBe('Old words.')
+    fs.fsyncSync = ((descriptor: number) => {
+      if (fs.fstatSync(descriptor).isDirectory()) {
+        throw Object.assign(new Error('transient storage failure'), { code: 'EIO' })
+      }
+      return real(descriptor)
+    }) as typeof fs.fsyncSync
+    let status = 0
+    try {
+      const saved = await settings_route(
+        ask('New words.'), new URL(`http://localhost/api/board/prompt?session=${id}`), options,
+      )
+      status = saved.status
+      await saved.text()
+    } finally {
+      fs.fsyncSync = real
+    }
+    expect(status).toBe(200)
+    expect(fs.readFileSync(file, 'utf8')).toBe('New words.')
+  } finally {
+    fs.fsyncSync = real
+    settings_serve(null)
+    registry.destroy()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
