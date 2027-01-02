@@ -47,3 +47,21 @@ test('a damaged file, or a summary under another board, is no summary', () => {
   disk.write_atomic('summaries.state', sealed)
   expect(summaries_read(disk).size).toBe(0)
 })
+
+test('a kept summary leaves out open message asks an older reader refuses', () => {
+  const disk = disk_made()
+  const asks: BoardSummary['asks'] = [
+    {
+      board, id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa', title: 'Read', state: 'check',
+      who: null, page: null, page_name: null, at_ms: 1_000, ended_ms: 1_000,
+      seq: null, chat: null,
+    },
+    {
+      board, id: 'say:1', title: 'Push', state: 'check', who: null, page: null,
+      page_name: null, at_ms: 1_000, ended_ms: 1_000, seq: 1, chat: 'Fern',
+    },
+  ]
+  summaries_write(disk, new Map([[board, { ...summary, asks }]]))
+  const read = summaries_read(disk).get(board)
+  expect(read?.asks.map((ask) => ask.id)).toEqual([asks[0]!.id])
+})

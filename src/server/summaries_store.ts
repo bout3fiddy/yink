@@ -1,4 +1,5 @@
 import { assert } from '../shared/assert'
+import { ask_message_prefix } from '../shared/board_asks'
 import { board_id_pattern } from '../shared/board_session'
 import { board_sessions_count_max } from '../shared/constants'
 import { summary_of, summary_valid, type BoardSummary } from './board_summary'
@@ -45,10 +46,20 @@ export function summaries_read(disk: Disk): Map<string, BoardSummary> {
   return kept
 }
 
+function summary_kept(summary: BoardSummary): BoardSummary {
+  if (!summary.asks.some((ask) => ask.id.startsWith(ask_message_prefix))) return summary
+
+  return {
+    ...summary,
+    asks: summary.asks.filter((ask) => !ask.id.startsWith(ask_message_prefix)),
+  }
+}
+
 export function summaries_write(disk: Disk, summaries: ReadonlyMap<string, BoardSummary>): void {
   assert(summaries.size <= board_sessions_count_max, 'one summary a listed board at most')
   assert([...summaries.keys()].every((id) => board_id_pattern.test(id)), 'kept by board')
-  const kept: Kept = { version: 1, boards: Object.fromEntries(summaries) }
+  const boards = [...summaries].map(([id, summary]) => [id, summary_kept(summary)] as const)
+  const kept: Kept = { version: 1, boards: Object.fromEntries(boards) }
   const payload = new TextEncoder().encode(JSON.stringify(kept))
   const bytes = envelope_encode({ kind: 'summaries', label: '-', payload })
   assert(bytes.byteLength > payload.byteLength, 'the kept summaries are sealed in an envelope')

@@ -1193,3 +1193,47 @@ test('a run cannot be taken after its pickup deadline passes', () => {
     outcome: { outcome: 'failed', output: 'No agent took the run in time.' },
   })
 })
+
+test('a started run ends when its ending stream note fails after restart', async () => {
+  const { StorageError } = await import('./storage')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(env)
+  try {
+    const on = board_staffed(registry, env.disk)
+    const { workflows, first } = workflows_two(registry, on)
+    const played = workflows.play(first, 'k', you)
+    assert(played.ok && played.run !== undefined, 'Play is taken')
+    const request_id = played.run.request_id
+    registry.destroy()
+    registry = BoardRegistry.open(env)
+    registry.workflows_on = () => true
+    const again = registry.workflows()
+    const lookup = registry.board(on)
+    assert(lookup.kind === 'board', 'the board opens')
+    const events = lookup.board.events
+    const event = events.chat().events.find((one) => one.request_id === request_id)
+    assert(event?.held_for !== undefined, 'the run has its request')
+    const taker = event.held_for
+    events.poll(taker)
+    events.ack(event.id, 'received', undefined, undefined, taker.id)
+    const write = env.disk.write_atomic.bind(env.disk)
+    let armed = true
+    env.disk.write_atomic = (name, bytes, approval) => {
+      if (armed && name === 'stream.state') {
+        armed = false
+        throw new StorageError('directory sync failed')
+      }
+      return write(name, bytes, approval)
+    }
+    events.ack(event.id, 'updated', 'Done.', undefined, taker.id)
+    env.disk.write_atomic = write
+    time.run_next(time.now_ms() + 60_000)
+    expect(again.read().runs.find((one) => one.request_id === request_id)).toMatchObject({
+      phase: 'ended',
+      outcome: { outcome: 'done' },
+    })
+  } finally {
+    registry.destroy()
+  }
+})

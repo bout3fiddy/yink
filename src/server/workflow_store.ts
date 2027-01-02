@@ -935,13 +935,13 @@ export class Workflows {
 
     if (read.gap) {
       console.error('Workflows missed some of the board event stream; runs may wait.')
-
-      for (const run of this.read().runs.filter((one) => one.phase === 'started')) {
-        this.settle(run)
-      }
-
-      state = this.read()
     }
+
+    for (const run of this.read().runs.filter((one) => one.phase === 'started')) {
+      this.settle(run)
+    }
+
+    state = this.read()
 
     if (read.entries.length === 0) return
 

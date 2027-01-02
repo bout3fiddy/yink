@@ -104,6 +104,16 @@ export class WorkflowHost {
     assert(this.registry.stream.opened(), 'the stream stays open while the host pumps')
 
     try {
+      for (const run of this.workflows.read().runs) {
+        if (run.phase !== 'started') continue
+
+        const lookup = this.registry.board(run.board)
+
+        if (lookup.kind === 'board') {
+          this.registry.stream_note(run.board, lookup.board.events.chat().events)
+        }
+      }
+
       this.workflows.pump()
     } catch (error) {
       if (!(error instanceof StorageError)) throw error
