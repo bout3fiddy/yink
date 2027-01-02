@@ -1,6 +1,6 @@
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_name_saved } from '../shared/board_session'
-import { unplain_pattern } from '../shared/multiplayer'
+import { unplain_pattern, visible_flag_pattern } from '../shared/multiplayer'
 import {
   todo_epoch_pattern,
   todo_note_clean,
@@ -42,19 +42,35 @@ function todo_epoch_random(): string {
 
 const title_stand_in = 'Untitled to-do'
 const legacy_strip_pattern = /[\x80-\x9f\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/gu
+const legacy_strip_keeping_flags_pattern = new RegExp(
+  `(${visible_flag_pattern.source})|${legacy_strip_pattern.source}`,
+  'gu',
+)
+
+const legacy_signs_removed = (value: string): string =>
+  value.replace(
+    legacy_strip_keeping_flags_pattern,
+    (_whole, kept: string | undefined) => kept ?? '',
+  )
 
 function saved_title_repaired(plain: string): string {
   assert(typeof plain === 'string', 'a repaired todo title is a string')
-  const cleaned = todo_title_clean(plain)
-  assert(cleaned === null || todo_title_clean(cleaned) === cleaned, 'a repaired title is clean')
+  const cleaned = todo_title_clean(plain, true)
+  assert(
+    cleaned === null || todo_title_clean(cleaned, true) === cleaned,
+    'a repaired title is clean',
+  )
   return cleaned ?? title_stand_in
 }
 
 function saved_note_repaired(plain: string | null): string | null {
   assert(plain === null || typeof plain === 'string', 'a repaired todo note is a string or null')
   if (plain === null) return null
-  const cleaned = todo_note_clean(plain)
-  assert(cleaned === null || todo_note_clean(cleaned) === cleaned, 'a repaired note is clean')
+  const cleaned = todo_note_clean(plain, true)
+  assert(
+    cleaned === null || todo_note_clean(cleaned, true) === cleaned,
+    'a repaired note is clean',
+  )
   return cleaned
 }
 
@@ -72,10 +88,15 @@ function state_repaired(value: unknown): TodoState | null {
     if (item.note !== null && typeof item.note !== 'string') return null
     if (typeof item.note === 'string' && item.note.length > todo_note_length_max) return null
     if (item.who !== null && typeof item.who !== 'string') return null
-    const title_plain = item.title.replace(legacy_strip_pattern, '')
-    const note_plain = item.note === null ? null : item.note.replace(legacy_strip_pattern, '')
-    if (unplain_pattern.test(title_plain)) return null
-    if (note_plain !== null && unplain_pattern.test(note_plain)) return null
+    const title_plain = legacy_signs_removed(item.title)
+    const note_plain = item.note === null ? null : legacy_signs_removed(item.note)
+    if (unplain_pattern.test(title_plain.replace(visible_flag_pattern, ''))) return null
+    if (
+      note_plain !== null &&
+      unplain_pattern.test(note_plain.replace(visible_flag_pattern, ''))
+    ) {
+      return null
+    }
     const who = item.who === null ? null : board_name_saved(item.who, 64)
     items.push({
       ...(item as TodoItem),

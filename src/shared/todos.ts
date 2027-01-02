@@ -3,7 +3,7 @@ import { assert } from './assert'
 import { member_label_valid } from './board_member'
 import { project_id_pattern } from './board_project'
 import { board_id_pattern } from './board_session'
-import { unplain_pattern } from './multiplayer'
+import { unplain_pattern, visible_flag_pattern } from './multiplayer'
 
 export const path_todos = '/api/todos'
 
@@ -130,10 +130,11 @@ export const todos_empty = (): TodoState => ({
   added_events: {},
 })
 
-export function todo_title_clean(raw: string): string | null {
+export function todo_title_clean(raw: string, saved = false): string | null {
   assert(typeof raw === 'string', 'title input is a string')
   const unfolded = raw.replace(/[\r\n\t]+/gu, ' ')
-  if (unplain_pattern.test(unfolded)) return null
+  const checked = saved ? unfolded.replace(visible_flag_pattern, '') : unfolded
+  if (unplain_pattern.test(checked)) return null
   const cleaned = unfolded.replace(/\s+/gu, ' ').trim()
   if (cleaned.length === 0 || cleaned.length > todo_title_length_max) return null
   if (!title_visible_pattern.test(cleaned.replace(title_invisible_pattern, ''))) return null
@@ -141,11 +142,15 @@ export function todo_title_clean(raw: string): string | null {
   return cleaned
 }
 
-export function todo_note_clean(raw: string | null | undefined): string | null {
+export function todo_note_clean(
+  raw: string | null | undefined,
+  saved = false,
+): string | null {
   if (raw === undefined || raw === null) return null
   assert(typeof raw === 'string', 'note input is a string')
   const unfolded = raw.replace(/\r\n?/gu, '\n')
-  if (unplain_pattern.test(unfolded)) return null
+  const checked = saved ? unfolded.replace(visible_flag_pattern, '') : unfolded
+  if (unplain_pattern.test(checked)) return null
   const cleaned = unfolded.trim()
   if (cleaned.length === 0 || cleaned.length > todo_note_length_max) return null
   assert(cleaned.length <= todo_note_length_max, 'cleaned note fits bound')
@@ -187,9 +192,9 @@ export function todo_item_valid(value: unknown): value is TodoItem {
     typeof item.status === 'string' &&
     todo_statuses.includes(item.status as TodoStatus) &&
     typeof item.title === 'string' &&
-    todo_title_clean(item.title) === item.title &&
+    todo_title_clean(item.title, true) === item.title &&
     (item.note === null ||
-      (typeof item.note === 'string' && todo_note_clean(item.note) === item.note)) &&
+      (typeof item.note === 'string' && todo_note_clean(item.note, true) === item.note)) &&
     (item.project === null ||
       (typeof item.project === 'string' && project_id_pattern.test(item.project))) &&
     (item.board === null ||

@@ -220,3 +220,50 @@ test('a committed to-do mutation returns the epoch it stamped', async () => {
     expect(store.read(20).epoch).toBe('0123456789abcdef')
   }
 })
+
+test('a saved to-do keeps visible subdivision flags through repair, save and restart', async () => {
+  const { envelope_encode } = await import('./storage')
+  const england = '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}'
+  const scotland = '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}'
+  const wales = '🏴\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f}'
+  const kept = '00000000-0000-0000-0000-000000000001'
+  const added = '00000000-0000-0000-0000-000000000002'
+  const title = `Support ${england}`
+  const note = `Watch ${scotland} and ${wales}\u200f`
+  const state = {
+    version: 7,
+    items: [
+      {
+        id: kept,
+        status: 'open',
+        title,
+        note,
+        project: null,
+        board: 'default',
+        who: null,
+        event: null,
+        key: null,
+        due_date: null,
+        created_at_ms: 1000,
+        updated_at_ms: 1000,
+        expires_at_ms: null,
+        done_at_ms: null,
+      },
+    ],
+    muted_boards: [],
+    skip_streaks: {},
+    skipped_keys: {},
+  }
+  const disk = new SimulatedDisk()
+  const payload = new TextEncoder().encode(JSON.stringify(state))
+  disk.write_atomic('todos.state', envelope_encode({ kind: 'todos', label: '-', payload }))
+  const store = new TodoStore(disk, () => '0123456789abcdef')
+  const loaded = store.read(20)
+  expect(loaded.items[0]?.title).toBe(title)
+  expect(loaded.items[0]?.note).toBe(`Watch ${scotland} and ${wales}`)
+  expect(store.add({ id: added, title: 'Second', board }, 30).ok).toBe(true)
+  const restarted = new TodoStore(disk, () => '0123456789abcdef').read(40)
+  const saved = restarted.items.find((one) => one.id === kept)
+  expect(saved?.title).toBe(title)
+  expect(saved?.note).toBe(`Watch ${scotland} and ${wales}`)
+})
