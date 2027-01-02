@@ -352,3 +352,32 @@ test('echo is off before the key prompt is shown', async () => {
   expect(prompt).toBeGreaterThan(hidden)
   expect(events.indexOf('hidden:false')).toBeGreaterThan(prompt)
 })
+
+test('a key pasted while the service judges an earlier one stays hidden', async () => {
+  const key_first = 'sk-proj-aaaaaaaaaaaaaaaa_1111'
+  const key_second = 'sk-proj-bbbbbbbbbbbbbbbb_2222'
+  const lines = ['2', key_first]
+  let echo = true
+  let shown = ''
+  const terminal: Terminal = {
+    write: (text: string) => void (shown += text),
+    line: () => (lines.length === 0 ? null : lines.shift()!),
+    hidden: (on: boolean) => {
+      echo = !on
+      return true
+    },
+  }
+  const paste = (text: string) => {
+    if (echo) shown += text
+    lines.push(text)
+  }
+  const check: KeyCheck = async (_hear, given) => {
+    if (given === key_first) {
+      paste(key_second)
+      return false
+    }
+    return given === key_second
+  }
+  expect(await voice_ask(terminal, check)).toEqual({ hear: 'openai', key: key_second })
+  expect(shown).not.toContain(key_second)
+})

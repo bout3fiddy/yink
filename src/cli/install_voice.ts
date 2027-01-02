@@ -254,38 +254,40 @@ export async function voice_ask(terminal: Terminal, check: KeyCheck): Promise<Vo
 
   const named = hear === 'openai' ? 'OpenAI' : 'Groq'
 
-  for (let tries = 0; tries < tries_max; tries++) {
-    if (terminal.hidden(true) === false) {
-      terminal.write(`  This terminal cannot hide a key; hearing here instead.\n`)
-      return { hear: 'here' }
+  if (terminal.hidden(true) === false) {
+    terminal.write(`  This terminal cannot hide a key; hearing here instead.\n`)
+    return { hear: 'here' }
+  }
+
+  try {
+    for (let tries = 0; tries < tries_max; tries++) {
+      terminal.write(`Paste your ${named} API key (not shown), or press Return to hear here: `)
+      const line = terminal.line()
+      terminal.write('\n')
+      const key = line?.trim() ?? ''
+
+      if (key === '') return { hear: 'here' }
+
+      if (!key_pattern.test(key)) {
+        terminal.write('  That is not a key: one line of letters, digits, - and _.\n')
+        continue
+      }
+
+      const taken = await check(hear, key)
+
+      if (taken === false) {
+        terminal.write(`  ${named} refused that key.\n`)
+        continue
+      }
+
+      if (taken === null) {
+        terminal.write(`  ${named} did not answer; the key is kept unchecked.\n`)
+      }
+
+      return { hear, key }
     }
-    terminal.write(`Paste your ${named} API key (not shown), or press Return to hear here: `)
-    let line: string | null
-    try {
-      line = terminal.line()
-    } finally {
-      terminal.hidden(false)
-    }
-    terminal.write('\n')
-    const key = line?.trim() ?? ''
-
-    if (key === '') return { hear: 'here' }
-
-    if (!key_pattern.test(key)) {
-      terminal.write('  That is not a key: one line of letters, digits, - and _.\n')
-      continue
-    }
-
-    const taken = await check(hear, key)
-
-    if (taken === false) {
-      terminal.write(`  ${named} refused that key.\n`)
-      continue
-    }
-
-    if (taken === null) terminal.write(`  ${named} did not answer; the key is kept unchecked.\n`)
-
-    return { hear, key }
+  } finally {
+    terminal.hidden(false)
   }
 
   return { hear: 'here' }
