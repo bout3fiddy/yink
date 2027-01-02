@@ -898,3 +898,32 @@ test('binding installation is repeatable where hard links are unavailable', asyn
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('base64 of a UTF-16 binding record is refused by credential screening', () => {
+  const record = JSON.stringify({
+    session: '0123456789abcdef',
+    owner: 'reviewer',
+    token: 'a'.repeat(64),
+  })
+  const little = Buffer.from(record, 'utf16le')
+  const big = Buffer.from(little).swap16()
+  const forms = [
+    little.toString('base64'),
+    big.toString('base64'),
+    Buffer.concat([Buffer.from([0xff, 0xfe]), little]).toString('base64'),
+    Buffer.concat([Buffer.from('x'), little]).toString('base64'),
+  ]
+  for (const form of forms) {
+    expect(credential_text(form)).toBe(true)
+    expect(leaked_text(form)).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(form))).toBe(true)
+  }
+  expect(leaked_text(`token: ${little.toString('base64')}`)).toBe(true)
+  const percented = [...little].map((byte) => `%${byte.toString(16).padStart(2, '0')}`).join('')
+  const escaped = [...little].map((byte) => `\\u${byte.toString(16).padStart(4, '0')}`).join('')
+  expect(credential_bytes(little)).toBe(true)
+  expect(credential_bytes(big)).toBe(true)
+  expect(credential_text(percented)).toBe(true)
+  expect(credential_text(escaped)).toBe(true)
+  expect(credential_text('a plain note about binding files')).toBe(false)
+})

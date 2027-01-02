@@ -818,10 +818,41 @@ function base64_hit(stream: string): boolean {
   if (stream.length < key_fragment_length) return false
   const normalized = stream.replace(/-/gu, '+').replace(/_/gu, '/')
   for (let offset = 0; offset < 4 && offset < normalized.length; offset += 1) {
-    const decoded = Buffer.from(normalized.slice(offset), 'base64').toString('utf8')
-    if (record_text(decoded)) return true
+    const bytes = Buffer.from(normalized.slice(offset), 'base64')
+    if (record_text(bytes.toString('utf8'))) return true
+    for (let start = 0; start < 4 && start < bytes.length; start += 1) {
+      if (record_wide(bytes.subarray(start))) return true
+    }
   }
   return false
+}
+
+function record_wide(bytes: Uint8Array): boolean {
+  const body = Buffer.from(bytes)
+  if (!body.includes(Buffer.from([0x7b, 0])) && !body.includes(Buffer.from([0, 0x7b]))) {
+    return false
+  }
+  const pair = body.length - (body.length % 2)
+  const even = body.subarray(0, pair)
+  return record_text(even.toString('utf16le')) ||
+    record_text(Buffer.from(even).swap16().toString('utf16le'))
+}
+
+function record_bytes(bytes: Uint8Array): boolean {
+  return record_text(Buffer.from(bytes).toString('utf8')) || record_wide(bytes)
+}
+
+function encoded_record(text: string): boolean {
+  if (!text.includes('\0')) return false
+  const bytes = Buffer.alloc(text.length)
+  let length = 0
+  for (let at = 0; at < text.length; at += 1) {
+    const value = text.charCodeAt(at)
+    if (value > 255) return false
+    bytes[length] = value
+    length += 1
+  }
+  return record_bytes(bytes.subarray(0, length))
 }
 
 function base64_text(text: string): boolean {
@@ -829,7 +860,8 @@ function base64_text(text: string): boolean {
 }
 
 export function credential_text(text: string): boolean {
-  return unescaped_has(text, (candidate) => record_text(candidate) || base64_text(candidate))
+  return unescaped_has(text, (candidate) =>
+    record_text(candidate) || encoded_record(candidate) || base64_text(candidate))
 }
 
 export function leaked_text(text: string): boolean {
@@ -837,6 +869,7 @@ export function leaked_text(text: string): boolean {
 }
 
 export function credential_bytes(bytes: Uint8Array): boolean {
+  if (record_bytes(bytes)) return true
   try {
     return leaked_text(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
   } catch {
