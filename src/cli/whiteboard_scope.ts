@@ -388,6 +388,7 @@ const literal_chars_max = 16 * 1024
 function literal_shaped(text: string): boolean {
   if (text.length > literal_chars_max || !text.includes('{')) return false
   return (
+    text.includes('"') ||
     text.includes("'") ||
     text.includes('`') ||
     text.includes('#') ||
@@ -478,6 +479,7 @@ const literal_word_pattern = /[A-Za-z0-9_$]/u
 const string_prefix = /^(?:[uUbBrRfFtT]|[uUbBrRfFtT]{2})$/u
 
 function literal_number(text: string, index: number): { form: string; next: number } | null {
+  if (text.startsWith('...', index)) return { form: '"\\u0000"', next: index + 3 }
   let at = text[index] === '-' ? index + 1 : index
   const sign = at > index ? '-' : ''
 
@@ -586,6 +588,7 @@ const literal_keywords: Readonly<Record<string, string>> = {
   True: 'true',
   False: 'false',
   None: 'null',
+  Ellipsis: '"\\u0000"',
   undefined: '"\\u0000"',
 }
 const ansi_sequence = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu

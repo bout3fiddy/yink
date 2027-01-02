@@ -680,3 +680,21 @@ test('base64 of text carrying the machine key is refused by secret screening', (
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a binding record with a Python Ellipsis value is refused', () => {
+  const token = 'a'.repeat(64)
+  const record = (extra: string, quote: string) =>
+    `{${quote}session${quote}: ${quote}0123456789abcdef${quote}, ` +
+    `${quote}owner${quote}: ${quote}reviewer${quote}, ` +
+    `${quote}token${quote}: ${quote}${token}${quote}, ${quote}extra${quote}: ${extra}}`
+  for (const extra of ['...', 'Ellipsis']) {
+    expect(credential_text(record(extra, "'"))).toBe(true)
+    expect(credential_text(record(extra, '"'))).toBe(true)
+    expect(leaked_text(record(extra, "'"))).toBe(true)
+    expect(credential_bytes(new TextEncoder().encode(record(extra, '"')))).toBe(true)
+  }
+  for (const extra of ['None', 'True', 'null', '1']) {
+    expect(credential_text(record(extra, "'"))).toBe(true)
+  }
+  expect(credential_text('a plain note about the board')).toBe(false)
+})
