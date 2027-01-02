@@ -65,8 +65,17 @@ export function file_new_write(file: string, bytes: Uint8Array): boolean {
       const unsupported = ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
       const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
       if (!unsupported && (code !== 'ENOENT' || !staged)) throw error
-      if (fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined) throw error
-      fs.renameSync(temporary, file)
+      const bytes = fs.readFileSync(temporary)
+      try {
+        fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
+        file_forced(file)
+      } catch (copy) {
+        if ((copy as NodeJS.ErrnoException).code !== 'EEXIST') {
+          fs.rmSync(file, { force: true })
+          throw copy
+        }
+        throw error
+      }
     }
     try {
       folder_forced(path.dirname(file))

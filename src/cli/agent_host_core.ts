@@ -17,6 +17,7 @@ import {
   stopped_message,
   type WorkflowMark,
 } from '../shared/whiteboard'
+import { leaked_text, private_credential_refusal } from './whiteboard_scope'
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
 
@@ -1447,8 +1448,18 @@ export function step_text(tool: string, input: Record<string, unknown>): string 
   return status_text(said)
 }
 
+const color_sequence = /(?:\u001b\[|\u009b)[0-9;:?]*[ -/]*[@-~]/gu
+
+function colors_stripped(value: string): string {
+  return /[\u001b\u009b]/u.test(value) ? value.replace(color_sequence, '') : value
+}
+
 function status_text(value: string): string {
-  const line = request_text_clean(value.replace(/\r\n?/gu, '\n')).replace(/\s+/gu, ' ').trim()
+  const line = request_text_clean(colors_stripped(value).replace(/\r\n?/gu, '\n'))
+    .replace(/\s+/gu, ' ')
+    .trim()
+
+  if (leaked_text(line)) return line
 
   if (line.length <= message_length_max) return line
 
@@ -1478,7 +1489,8 @@ function status_text(value: string): string {
 }
 
 function status_line(message: string): string {
-  const clean = request_text_clean(message).trim()
+  const clean = request_text_clean(colors_stripped(message)).trim()
+  if (leaked_text(clean)) return clean
   if (clean.length <= message_length_max) return clean
   let text = ''
   for (const character of clean) {
@@ -1490,9 +1502,14 @@ function status_line(message: string): string {
 
 export function answer_text(words: string, failed: boolean): string {
   const clean = request_text_clean(
-    words.replace(/\r\n?/gu, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, ''),
+    colors_stripped(words)
+      .replace(/\r\n?/gu, '\n')
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, ''),
   ).trim()
-  const said = clean === '' ? (failed ? 'Stopped without an answer.' : 'Done.') : clean
+  const said =
+    clean === '' ? (failed ? 'Stopped without an answer.' : 'Done.')
+    : leaked_text(clean) ? private_credential_refusal
+    : clean
   const bytes = Buffer.from(said, 'utf8')
   const room = reply_size_bytes_max - Buffer.byteLength('…')
   const answer =

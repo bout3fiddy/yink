@@ -1633,3 +1633,23 @@ test('a drawing given back before a stopped turn succeeds is still drawn', () =>
   const texts = written(ended).map((line) => line.message.content[0].text as string)
   expect(texts.some((text) => text.includes(note))).toBe(true)
 })
+
+test('a colored binding record in a tool step is screened before it is sent', async () => {
+  const { leaked_text } = await import('./whiteboard_scope')
+  const token = 'a'.repeat(64)
+  const { core, written, acks } = host()
+  const sent = core.request({ id: id(1), state: 'queued', text: 'Work' })
+  core.claude(replay(written(sent)[0]!.uuid))
+  const colored = `{ session: '\u001b[32m0123456789abcdef\u001b[39m', ` +
+    `owner: '${'o'.repeat(128)}', token: '\u001b[32:1m${token}\u001b[39:0m', ` +
+    `generation: '\u009b32mn1-${'b'.repeat(32)}\u009b39m' }`
+  const [ack] = acks(core.claude({
+    type: 'assistant',
+    message: {
+      content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls', description: colored } }],
+    },
+  }))
+  const message = (ack as { message?: string }).message ?? ''
+  expect(message).toContain(token)
+  expect(leaked_text(message)).toBe(true)
+})
