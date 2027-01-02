@@ -942,3 +942,13 @@ test('a shape declaring only state defaults has those words in its map', () => {
   const [seen] = pages_seen(records)
   expect(seen!.words).toEqual(['state:window'])
 })
+
+test('a shape the board keeps without points lands in one region of its page', () => {
+  const records: SceneRecord[] = [
+    page('page:a', 'Plan'),
+    { id: 'shape:line', typeName: 'shape', type: 'line', parentId: 'page:a' },
+  ]
+  const seen = pages_seen(records)[0]!
+  expect(seen.regions.flatMap((region) => region.ids)).toEqual(['shape:line'])
+  expect(seen.counts).toContain('1 shapes')
+})

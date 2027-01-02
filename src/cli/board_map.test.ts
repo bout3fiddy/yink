@@ -235,3 +235,19 @@ test('more than four thousand touching shapes still form one region', () => {
   expect(regions.length).toBe(1)
   expect(regions[0]!.ids.length).toBe(4032)
 })
+
+test('a fractional allowed count keeps far-apart clusters within it, every shape once', () => {
+  const far = Array.from({ length: 25 }, (_, n) => item(`f${n}`, n * 100_000, 0))
+  let threw = false
+  let regions: ReturnType<typeof regions_of> = []
+  try {
+    regions = regions_of(far, 12.5)
+  } catch {
+    threw = true
+  }
+  expect(threw).toBe(false)
+  expect(regions.length).toBeLessThanOrEqual(12.5)
+  expect(regions.flatMap((region) => region.ids).sort()).toEqual(
+    far.map(({ id }) => id).sort(),
+  )
+})

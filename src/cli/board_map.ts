@@ -12,7 +12,8 @@ const widenings_max = 8
 export const map_items_max = 4000
 export const map_found_max = 40
 
-export function regions_of(items: readonly MapItem[], max = regions_max): Region[] {
+export function regions_of(items: readonly MapItem[], whole = regions_max): Region[] {
+  const max = Math.floor(whole)
   assert(max >= 1, 'a map has room for a region')
 
   if (items.length === 0) return []

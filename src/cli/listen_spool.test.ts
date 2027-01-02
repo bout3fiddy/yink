@@ -425,3 +425,37 @@ test('a new listener takes over a stale beat where hard links report ENOTSUP', (
   close?.()
   fs.rmSync(directory, { recursive: true, force: true })
 })
+
+test('a spool refused for a linked folder writes nothing before the refusal', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-link-')))
+  try {
+    const outside = path.join(root, 'outside')
+    const linked = path.join(root, 'spool-link')
+    fs.mkdirSync(outside, { mode: 0o700 })
+    fs.symlinkSync(outside, linked)
+    expect(() => spool_open(linked)).toThrow()
+    expect(fs.readdirSync(outside)).toEqual([])
+
+    const spool = path.join(root, 'spool')
+    const drafts_outside = path.join(root, 'drafts-outside')
+    fs.mkdirSync(spool, { mode: 0o700 })
+    fs.mkdirSync(drafts_outside, { mode: 0o700 })
+    fs.symlinkSync(drafts_outside, path.join(spool, 'drafts'))
+    expect(() => spool_open(spool)).toThrow()
+    expect(fs.readdirSync(spool).sort()).toEqual(['drafts'])
+    expect(fs.readdirSync(drafts_outside)).toEqual([])
+
+    const id = '01890000-0000-7000-8000-000000000001'
+    fs.mkdirSync(path.join(spool, 'ready'), { mode: 0o700 })
+    fs.writeFileSync(
+      path.join(spool, 'ready', `0000000000000010-${id}.json`),
+      JSON.stringify({ id, created_at_ms: 10 }),
+      { mode: 0o600 },
+    )
+    expect(() => spool_take(spool)).toThrow()
+    expect(fs.readdirSync(spool).sort()).toEqual(['drafts', 'ready'])
+    expect(fs.readdirSync(drafts_outside)).toEqual([])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

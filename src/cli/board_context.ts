@@ -864,9 +864,13 @@ export function page_items(
 
     const connector = shape.type === 'arrow' || shape.type === 'line'
     const bound = ends.get(shape.id)
-    const box = (bound && arrow_box(shape, bound, by_id)) || box_of(shape, by_id)
+    let box = (bound && arrow_box(shape, bound, by_id)) || box_of(shape, by_id)
 
-    if (box === null) continue
+    if (box === null) {
+      if (shape.type === 'group') continue
+      const at = place_of(shape, by_id)
+      box = { x: at.x, y: at.y, w: 0, h: 0 }
+    }
 
     items.push({ id: shape.id, box, words: shape_words(shape), connector })
   }

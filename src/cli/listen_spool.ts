@@ -114,6 +114,22 @@ export function spool_listening(directory: string, up_now_ms: number): boolean {
   }
 }
 
+function spool_parts(directory: string): string[] {
+  return [
+    directory,
+    ready_of(directory),
+    claims_of(directory),
+    taken_of(directory),
+    drafts_of(directory),
+  ]
+}
+
+function spool_existing_checked(directory: string): void {
+  for (const folder of spool_parts(directory)) {
+    if (fs.lstatSync(folder, { throwIfNoEntry: false }) !== undefined) folder_check(folder)
+  }
+}
+
 function spool_private(directory: string): void {
   const folders = [
     directory,
@@ -156,6 +172,7 @@ function beat_claim(directory: string, beat: string, mine: string, up_now_ms: nu
 
 export function spool_open(directory: string): (() => void) | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
+  spool_existing_checked(directory)
 
   for (const part of [directory, ready_of(directory), claims_of(directory), taken_of(directory)]) {
     fs.mkdirSync(part, { recursive: true, mode: 0o700 })
@@ -354,6 +371,7 @@ export type Taken = { line: string; done: () => void; release: () => void }
 
 export function spool_take(directory: string, up_now_ms = uptime_ms()): Taken | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
+  spool_existing_checked(directory)
   fs.mkdirSync(claims_of(directory), { recursive: true, mode: 0o700 })
   fs.mkdirSync(taken_of(directory), { recursive: true, mode: 0o700 })
   fs.mkdirSync(drafts_of(directory), { recursive: true, mode: 0o700 })
