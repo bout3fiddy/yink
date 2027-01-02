@@ -203,7 +203,14 @@ export function binding_install(file: string, binding: Binding): void {
     try {
       fs.linkSync(temp, file)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'EEXIST') {
+        const unsupported =
+          ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+        const kept = fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined
+        if (!unsupported || kept) throw error
+        fs.renameSync(temp, file)
+      }
     }
   } finally {
     fs.rmSync(temp, { force: true })

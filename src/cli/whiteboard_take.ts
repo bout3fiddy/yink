@@ -63,9 +63,15 @@ function take_saved(file: string, text: string): boolean {
       fs.linkSync(temporary, file)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
-      if (code !== 'ENOENT' || !staged) throw error
-      fs.renameSync(temporary, file)
+      const unsupported =
+        ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+      const kept = fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined
+      if (unsupported && !kept) fs.renameSync(temporary, file)
+      else {
+        const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
+        if (code !== 'ENOENT' || !staged) throw error
+        fs.renameSync(temporary, file)
+      }
     }
     fs.rmSync(temporary, { force: true })
     try {

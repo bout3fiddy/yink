@@ -374,3 +374,25 @@ test('a spool whose drafts folder reaches outside is refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a spooled request is kept where hard links are unavailable', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-'))
+  const close = spool_open(directory)!
+  const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 1_700_000_000_000 })
+  const real = fs.linkSync
+  try {
+    fs.linkSync = (() => {
+      throw Object.assign(new Error('hard links are unavailable'), { code: 'EPERM' })
+    }) as typeof fs.linkSync
+    expect(() => spool_put(directory, line)).not.toThrow()
+  } finally {
+    fs.linkSync = real
+  }
+  const ready = path.join(directory, 'ready')
+  const written = fs
+    .readdirSync(ready)
+    .map((name) => fs.readFileSync(path.join(ready, name), 'utf8'))
+  expect(written).toEqual([line])
+  close()
+  fs.rmSync(directory, { recursive: true, force: true })
+})

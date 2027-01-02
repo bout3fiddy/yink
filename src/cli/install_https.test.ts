@@ -190,3 +190,17 @@ test('a linked data folder is refused without touching its target', async () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an identity is kept where hard links are unavailable', async () => {
+  const run = setup({ port: null })
+  const real = fs.linkSync
+  try {
+    fs.linkSync = (() => {
+      throw Object.assign(new Error('hard links are unavailable'), { code: 'EPERM' })
+    }) as typeof fs.linkSync
+    expect(await https_setup(run.options)).toBe('not_running')
+  } finally {
+    fs.linkSync = real
+  }
+  expect(identity_read(run.directory)).toEqual(claimed)
+})

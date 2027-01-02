@@ -57,9 +57,16 @@ function file_create(directory: string, file: string, text: string, at_ms: numbe
         fs.linkSync(draft, file)
         linked = true
       } catch (error) {
-        if (code_of(error) === 'EEXIST') return false
-        if (code_of(error) === 'ENOENT' && attempt === 0) continue
-        throw error
+        const code = code_of(error)
+        if (code === 'EEXIST') return false
+        if (code === 'ENOENT' && attempt === 0) continue
+        const unsupported =
+          ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+        const staged = fs.lstatSync(draft, { throwIfNoEntry: false }) !== undefined
+        if (!unsupported || !staged) throw error
+        if (fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined) throw error
+        fs.renameSync(draft, file)
+        linked = true
       }
     } finally {
       fs.rmSync(draft, { force: true })

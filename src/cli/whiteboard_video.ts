@@ -137,7 +137,12 @@ async function video_write(
     try {
       await fs.promises.link(partial, file)
     } catch (error) {
-      write_error = error
+      const code = (error as NodeJS.ErrnoException).code
+      const unsupported =
+        ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+      const kept = fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined
+      if (!unsupported || kept) write_error = error
+      else fs.renameSync(partial, file)
     }
   }
   await fs.promises.rm(partial, { force: true })
