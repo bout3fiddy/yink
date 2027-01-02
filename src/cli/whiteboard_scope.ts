@@ -316,6 +316,8 @@ function literal_shaped(text: string): boolean {
     text.includes('`') ||
     text.includes('#') ||
     /\/\/|\/\*/u.test(text) ||
+    /(?:^|[^A-Za-z0-9_$])[uUbBrRfFtT]{1,2}[ \t]*['"]/u.test(text) ||
+    /\b(?:True|False|None|undefined)\b/u.test(text) ||
     /[{,]\s*[A-Za-z_$][A-Za-z0-9_$]*\s*:/u.test(text)
   )
 }
@@ -354,12 +356,13 @@ function literal_quoted(
   quote: string,
 ): { value: string; next: number } {
   let value = ''
-  let at = index
+  const delimiter = text.startsWith(quote.repeat(3), index - 1) ? quote.repeat(3) : quote
+  let at = index + delimiter.length - 1
 
   while (at < text.length) {
     const char = text[at]!
 
-    if (char === quote) return { value, next: at + 1 }
+    if (text.startsWith(delimiter, at)) return { value, next: at + delimiter.length }
 
     if (char === '\\') {
       const escaped = text[at + 1]
@@ -396,6 +399,7 @@ function literal_quoted(
 }
 
 const literal_word_pattern = /[A-Za-z0-9_$]/u
+const string_prefix = /^(?:[uUbBrRfFtT]|[uUbBrRfFtT]{2})$/u
 
 function literal_number(text: string, index: number): { form: string; next: number } | null {
   let at = text[index] === '-' ? index + 1 : index
@@ -469,7 +473,7 @@ function literal_json(text: string): string {
       const word = text.slice(index, end)
       const after = literal_gap(text, end)
 
-      if (word.length === 1 && /[uUbBrR]/u.test(word) && /['"`]/u.test(text[after] ?? '')) {
+      if (string_prefix.test(word) && /['"`]/u.test(text[after] ?? '')) {
         index = after
         continue
       }

@@ -585,3 +585,24 @@ test('binary octal and leading-zero drawer ports are refused', () => {
   expect(credential_text(`{port: 16, token: '${token}'}`)).toBe(true)
   expect(credential_text('a plain note about the board')).toBe(false)
 })
+
+test('python prefixed binding records are refused by credential screening', () => {
+  const session = binding.session
+  const owner = binding.owner
+  const token = binding.token
+  const records = [
+    `{f'session': f'${session}', f'owner': f'${owner}', f'token': f'${token}'}`,
+    `{F'session': '${session}', 'owner': '${owner}', 'token': '${token}'}`,
+    `{'session': br'${session}', 'owner': '${owner}', 'token': '${token}'}`,
+    `{'session': '${session}', 'owner': '${owner}', 'token': rf'${token}'}`,
+    `{"session": "${session}", "owner": "${owner}", "token": b"${token}"}`,
+    `{"session": f"${session}", "owner": "${owner}", "token": f"${token}"}`,
+    `{"session": "${session}", "owner": "${owner}", "token": "${token}", ` +
+      '"remember": True}',
+    `{'session': f'''${session}''', 'owner': f'''${owner}''', 'token': f'''${token}'''}`,
+    `{"session": f"""${session}""", "owner": "${owner}", "token": "${token}"}`,
+  ]
+  for (const record of records) expect(credential_text(record)).toBe(true)
+  expect(credential_text("{'session': 'plain words'}")).toBe(false)
+  expect(leaked_text('a plain note about the board')).toBe(false)
+})

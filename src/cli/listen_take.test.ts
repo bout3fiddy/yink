@@ -265,3 +265,38 @@ test('an aborted take poll ends the hearing loop without its retry delay', async
     await server.stop(true)
   }
 }, 10_000)
+
+
+test('aborting during take transcription ends the hearing loop', async () => {
+  const { takes_hear } = await import('./listen_take')
+  const binding = { session: '0123456789abcdef', owner: 'reviewer', token: '0'.repeat(64) }
+  const controller = new AbortController()
+  const served = Promise.withResolvers<void>()
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      served.resolve()
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        headers: {
+          'content-type': 'audio/webm',
+          'x-take': '11111111-1111-4111-8111-111111111111',
+          'x-take-phrase': '1',
+          'x-take-pieces': '1',
+          'x-take-whole': '1',
+        },
+      })
+    },
+  })
+  try {
+    const hanging = new Promise<null>(() => {})
+    const outcome = takes_hear(binding, server.port!, () => hanging, controller.signal)
+    await served.promise
+    await Bun.sleep(50)
+    controller.abort()
+    expect(await Promise.race([outcome, Bun.sleep(500).then(() => 'timeout')])).toBeUndefined()
+  } finally {
+    controller.abort()
+    await server.stop(true)
+  }
+})

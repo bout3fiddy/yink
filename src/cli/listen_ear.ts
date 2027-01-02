@@ -333,6 +333,24 @@ function transcribed(program: string, file: string, owner: EarOwner): Promise<st
   })
 }
 
+export async function heard_or_abandoned(
+  hearer: Hearer,
+  file: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (signal.aborted) return null
+  let abandon = () => {}
+  const abandoned = new Promise<null>((resolve) => {
+    abandon = () => resolve(null)
+  })
+  signal.addEventListener('abort', abandon, { once: true })
+  try {
+    return await Promise.race([hearer(file), abandoned])
+  } finally {
+    signal.removeEventListener('abort', abandon)
+  }
+}
+
 type Receipt = { kind: 'kept'; heard?: string } | { kind: 'conflict' } | { kind: 'failed' }
 
 export function ear_open(
@@ -445,7 +463,7 @@ export async function voice_early_hear(
 
       try {
         fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
-        await hearer(file)
+        await heard_or_abandoned(hearer, file, signal)
       } finally {
         fs.rmSync(path.dirname(directory), { recursive: true, force: true })
       }

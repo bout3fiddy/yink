@@ -7,7 +7,7 @@ import { stream_frame_bytes_max } from '../shared/request_stream'
 import { phrase_bytes_max, take_id_pattern, takes_named } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request } from './board_client'
-import { staged_open, type Hearer } from './listen_ear'
+import { heard_or_abandoned, staged_open, type Hearer } from './listen_ear'
 import { binding_headers, leaked_text } from './whiteboard_scope'
 
 const retry_ms = 1000
@@ -78,15 +78,21 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
   return { take, phrase, pieces, whole, type, bytes } satisfies Heard
 }
 
-async function heard_words(sound: Heard, session: string, hearer: Hearer): Promise<string> {
+async function heard_words(
+  sound: Heard,
+  session: string,
+  hearer: Hearer,
+  signal: AbortSignal,
+): Promise<string> {
   assert(sound.bytes.length > 0, 'there is sound to hear')
   const directory = staged_open(`board-take-${session}`)
   const name = `phrase-${sound.phrase}${sound.whole ? '' : '-so-far'}`
   const file = path.join(directory, `${name}.${extensions[sound.type] ?? 'audio'}`)
 
   try {
+    if (signal.aborted) return ''
     fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
-    return (await hearer(file)) ?? ''
+    return (await heard_or_abandoned(hearer, file, signal)) ?? ''
   } finally {
     fs.rmSync(path.dirname(directory), { recursive: true, force: true })
   }
@@ -115,12 +121,13 @@ export async function takes_hear(
     let words: string
 
     try {
-      words = await heard_words(sound, binding.session, hearer)
+      words = await heard_words(sound, binding.session, hearer, signal)
     } catch {
       await rested(retry_ms, signal)
       continue
     }
 
+    if (signal.aborted) return
     if (leaked_text(words)) words = ''
 
     const { take, phrase, pieces, whole } = sound
