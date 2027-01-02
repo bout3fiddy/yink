@@ -304,10 +304,11 @@ function brace_unicodes(whole: string, body: string): string {
 
 function unescaped_once(text: string): string {
   text = text.normalize('NFKC')
-  if (!text.includes('\\') && !text.includes('%')) return text
+  if (!text.includes('\\') && !text.includes('%') && !text.includes('=')) return text
 
   try {
     return text
+      .replace(/=([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/%u([0-9a-f]{4})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/(?<!\\)\\x0{2,}([0-9a-f]{2})/giu, (_, hex: string) =>
@@ -400,7 +401,7 @@ function secret_direct(
   const bare = text.replace(/\\/gu, '')
   if (byte_run_hit(text, decoded) || byte_run_hit(bare, decoded)) return true
 
-  const normalized = text.normalize('NFKC').replace(/\p{Nd}/gu, digit_ascii)
+  const normalized = text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/\p{Nd}/gu, digit_ascii)
   const cleaned = normalized.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
   const lowered = cleaned.toLowerCase()
   const compact = lowered.replace(/0x/gu, '').replace(/[^0-9a-f]/gu, '')

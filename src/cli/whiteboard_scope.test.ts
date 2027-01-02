@@ -811,3 +811,69 @@ test('a Python binding record with a backslash line continuation is refused', ()
   expect(credential_text('a plain note about the board')).toBe(false)
 })
 
+test('quoted-printable base64 carrying the machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-qp-test-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = '0123456789abcdef'.repeat(4)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const encode = (text: string, upper: boolean) =>
+      [...text]
+        .map((char) => {
+          const hex = char.charCodeAt(0).toString(16).padStart(2, '0')
+          return `=${upper ? hex.toUpperCase() : hex}`
+        })
+        .join('')
+    const payloads = [`key=${key}\n`, JSON.stringify({ key })]
+    for (const payload of payloads) {
+      const base64 = Buffer.from(payload).toString('base64')
+      for (const form of [encode(base64, false), encode(base64, true)]) {
+        expect(leaked_text(form)).toBe(true)
+        expect(credential_bytes(new TextEncoder().encode(form))).toBe(true)
+      }
+    }
+    const file = path.join(root, 'notes.txt')
+    fs.writeFileSync(file, encode(Buffer.from(payloads[0]!).toString('base64'), false), {
+      mode: 0o600,
+    })
+    expect(show_source({ file } as Options, root)).toBe('Not shown: it is a binding file.')
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('base64 of text carrying a combining-marked machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-marked-key-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = '0123456789abcdef'.repeat(4)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const marked = [...key]
+      .map((char) => (/[a-f]/u.test(char) ? `${char}\u0307` : char))
+      .join('')
+    const payloads = [`key=${marked}\n`, JSON.stringify({ key: marked })]
+    expect(leaked_text(marked)).toBe(true)
+    for (const payload of payloads) {
+      const base64 = Buffer.from(payload).toString('base64')
+      expect(leaked_text(base64)).toBe(true)
+      expect(credential_bytes(new TextEncoder().encode(base64))).toBe(true)
+    }
+    const file = path.join(root, 'notes.txt')
+    fs.writeFileSync(file, Buffer.from(payloads[0]!).toString('base64'), { mode: 0o600 })
+    expect(show_source({ file } as Options, root)).toBe('Not shown: it is a binding file.')
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
