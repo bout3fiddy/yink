@@ -765,12 +765,19 @@ function escaped_json(text: string): string {
   return form
 }
 
+const line_continuation = /\\(?:\r\n|[\n\r])/u
+
 function record_text(text: string): boolean {
   if (!text.includes('{') && !text.includes('\\')) return false
-  for (const form of [text, escaped_json(text)]) {
-    if (credential_json(form.trim())) return true
-    for (const match of form.matchAll(/\{[^{}]*\}/gu)) {
-      if (credential_json(match[0])) return true
+  const spellings = line_continuation.test(text)
+    ? [text, text.replace(/\\(?:\r\n|[\n\r])/gu, '')]
+    : [text]
+  for (const form of spellings) {
+    for (const spelling of [form, escaped_json(form)]) {
+      if (credential_json(spelling.trim())) return true
+      for (const match of spelling.matchAll(/\{[^{}]*\}/gu)) {
+        if (credential_json(match[0])) return true
+      }
     }
   }
   return false

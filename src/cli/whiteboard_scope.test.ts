@@ -790,3 +790,24 @@ test('padded multi-codepoint braced unicode escapes of the machine key are refus
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a Python binding record with a backslash line continuation is refused', () => {
+  const token = '0'.repeat(64)
+  const within =
+    `{'session': '0123456789abcdef', 'owner': 'reviewer', ` +
+    `'token': '${token.slice(0, 32)}\\\n${token.slice(32)}'}`
+  const between =
+    `{'session': '0123456789abcdef', \\\n'owner': 'reviewer', ` +
+    `'token': '${token}'}`
+  const carriage =
+    `{'session': '0123456789abcdef', \\\r'owner': 'reviewer', ` +
+    `'token': '${token}'}`
+  const double_quoted =
+    `{"session": "0123456789abcdef", "owner": "reviewer", \\\n` +
+    `"token": "${token}"}`
+  for (const record of [within, between, carriage, double_quoted]) {
+    expect(credential_text(record)).toBe(true)
+  }
+  expect(credential_text('a plain note about the board')).toBe(false)
+})
+
