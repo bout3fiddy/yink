@@ -228,20 +228,28 @@ export function folder_ensure(
   const folder = path.join(boards, chosen)
 
   const pages = path.join(folder, 'pages')
+
   const prepare = () => folder_use_outer([boards, chosen], (held) => {
     const made = path.join(held, 'pages')
+    if (!folder_held_same(folder, held)) return
     const named = entry_at(pages)
     const seen = entry_at(made)
     const same = entries_same(named, seen)
     pages_make(made, seen)
+    if (!folder_held_same(folder, held)) return
     if (!same) return
     temps_swept(held, (base) => board_temps.has(base), folder)
+    if (!folder_held_same(folder, held)) return
     folder_use([made], (at) =>
       temps_swept(at, (base) => base === '.seen.json' || base.endsWith('.md'), pages),
     )
+    if (!folder_held_same(folder, held)) return
     file_ensure_own(path.join(held, 'AGENTS.md'), agents_template(name ?? session))
+    if (!folder_held_same(folder, held)) return
     file_ensure_own(path.join(held, 'CLAUDE.md'), '@AGENTS.md\n')
+    if (!folder_held_same(folder, held)) return
     style_cleared(held)
+    if (!folder_held_same(folder, held)) return
     folders_ensure(folder, held)
   })
   try {
@@ -252,6 +260,17 @@ export function folder_ensure(
   parts_ensure(home)
   readme_ensure(home)
   return { folder, created }
+}
+
+function folder_held_same(named: string, held: string): boolean {
+  const at = entry_at(named)
+  if (at === undefined || !at.isDirectory()) return false
+  try {
+    const open = fs.statSync(held)
+    return open.isDirectory() && at.dev === open.dev && at.ino === open.ino
+  } catch {
+    return false
+  }
 }
 
 function entry_at(file: string): fs.Stats | undefined {

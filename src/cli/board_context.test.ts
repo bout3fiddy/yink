@@ -952,3 +952,39 @@ test('a shape the board keeps without points lands in one region of its page', (
   expect(seen.regions.flatMap((region) => region.ids)).toEqual(['shape:line'])
   expect(seen.counts).toContain('1 shapes')
 })
+
+
+test('a swapped board folder path stops writes when the folder has no pages', () => {
+  const home = temporary()
+  const outside = temporary()
+  const id = 'acc4ecca1f00000c'
+  const { folder } = folder_ensure(home, id, 'Mechanics')
+  for (const name of ['AGENTS.md', 'CLAUDE.md', 'folders.txt']) {
+    fs.rmSync(path.join(folder, name), { force: true })
+  }
+  fs.rmSync(path.join(folder, 'pages'), { recursive: true, force: true })
+  const moved = `${folder} away`
+  const real = fs.lstatSync
+  let swapped = false
+  const spy = spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+    if (!swapped && args[0] === path.join(folder, 'pages')) {
+      swapped = true
+      fs.renameSync(folder, moved)
+      fs.symlinkSync(outside, folder)
+    }
+    return (real as (...values: unknown[]) => fs.Stats)(...args)
+  }) as typeof fs.lstatSync)
+  try {
+    folder_ensure(home, id, 'Mechanics')
+  } finally {
+    spy.mockRestore()
+  }
+  try {
+    expect(swapped).toBe(true)
+    expect(fs.existsSync(path.join(moved, 'AGENTS.md'))).toBe(false)
+    expect(fs.readdirSync(outside)).toEqual([])
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
+})
