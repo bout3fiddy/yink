@@ -1653,3 +1653,13 @@ test('a colored binding record in a tool step is screened before it is sent', as
   expect(message).toContain(token)
   expect(leaked_text(message)).toBe(true)
 })
+
+test('an escaped colour-wrapped binding record in an engine answer is refused', () => {
+  const token = 'a'.repeat(64)
+  const colour = (value: string) => `\u001b[38:5:196m'${value}'\u001b[39m`
+  const coloured =
+    `{ session: ${colour('0123456789abcdef')}, owner: ${colour('reviewer')}, ` +
+    `token: ${colour(token)}, generation: \u001b[38:5:196mundefined\u001b[39m }`
+  expect(answer_text(JSON.stringify(coloured), false)).not.toContain(token)
+  expect(answer_text('All 12 tests pass.', false)).toBe('All 12 tests pass.')
+})

@@ -716,10 +716,10 @@ const literal_keywords: Readonly<Record<string, string>> = {
   Ellipsis: '"\\u0000"',
   undefined: '"\\u0000"',
 }
-const ansi_sequence = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu
+const ansi_sequence = /(?:\u001b\[|\u009b)[0-9;:?]*[ -/]*[@-~]/gu
 
 function uncolored(text: string): string {
-  return text.includes('\u001b') ? text.replace(ansi_sequence, '') : text
+  return /[\u001b\u009b]/u.test(text) ? text.replace(ansi_sequence, '') : text
 }
 
 function record_parse(form: string): boolean {
