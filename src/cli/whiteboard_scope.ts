@@ -292,6 +292,16 @@ function brace_unicode(whole: string, hex: string): string {
   return String.fromCodePoint(code)
 }
 
+function brace_unicodes(whole: string, body: string): string {
+  let out = ''
+  for (const token of body.trim().split(/\s+/u)) {
+    const mapped = brace_unicode(whole, token)
+    if (mapped === whole) return whole
+    out += mapped
+  }
+  return out
+}
+
 function unescaped_once(text: string): string {
   text = text.normalize('NFKC')
   if (!text.includes('\\') && !text.includes('%')) return text
@@ -305,7 +315,7 @@ function unescaped_once(text: string): string {
       .replace(/(?<!\\)\\x([0-9a-f]{2})/giu, (_, hex: string) =>
         String.fromCharCode(parseInt(hex, 16)))
       .replace(/(?<!\\)\\?U([0-9a-f]{8})/giu, brace_unicode)
-      .replace(/(?<!\\)\\u\{([0-9a-f]+)\}/giu, brace_unicode)
+      .replace(/(?<!\\)\\u\{\s*([0-9a-f]+(?:\s+[0-9a-f]+)*)\s*\}/giu, brace_unicodes)
       .replace(/(?<!\\)\\u+([0-9a-f]{4})/giu, (_, hex: string) =>
         String.fromCharCode(parseInt(hex, 16)))
       .replace(/\\(["\\/bfnrt])/gu, (_, char: string) => json_escapes[char] ?? char)

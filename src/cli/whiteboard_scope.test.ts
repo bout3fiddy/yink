@@ -766,3 +766,27 @@ test('decimal byte listings of the machine key in other digit scripts are refuse
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('padded multi-codepoint braced unicode escapes of the machine key are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-ruby-pad-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const points = [...Buffer.from(machine_key).toString('base64')]
+      .map((char) => char.charCodeAt(0).toString(16))
+      .join(' ')
+    expect(leaked_text(`\\u{ ${points}}`)).toBe(true)
+    expect(leaked_text(`\\u{${points} }`)).toBe(true)
+    const file = path.join(root, 'ruby.txt')
+    fs.writeFileSync(file, `\\u{ ${points}}`, { mode: 0o600 })
+    expect(String(show_source({ file } as Options, root))).toBe('Not shown: it is a binding file.')
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
