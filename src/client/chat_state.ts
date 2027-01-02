@@ -1361,7 +1361,8 @@ function aside_told({ props, slot }: AsideFlight, request: Send, outcome: Outcom
 
   if (outcome.ok === false) {
     const returned = { send: request, message: outcome.message }
-    slot_keep_synced(slot, yes_refused_draft(cleared, request), { doubt: '', returned }, after.text)
+    const draft = yes_refused_draft(request_returned(cleared, request, ''), request)
+    slot_keep_synced(slot, draft, { doubt: '', returned }, after.text)
     return { kind: 'refused', message: outcome.message }
   }
 
@@ -1477,9 +1478,8 @@ export function aside_settle({ slot, props }: AsideFlight, request: Send, outcom
       return slot_keep(slot, current, { doubt: outcome.message, returned: null })
     }
     const returned = { send: request, message: outcome.message }
-    return slot_keep_synced(
-      slot, yes_refused_draft(cleared, request), { doubt: '', returned }, current.text,
-    )
+    const draft = yes_refused_draft(request_returned(cleared, request, ''), request)
+    return slot_keep_synced(slot, draft, { doubt: '', returned }, current.text)
   }
 
   const sent = { send: request, receipt: outcome.receipt }

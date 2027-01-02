@@ -768,11 +768,15 @@ export function request_returned(field: Draft, request: Send, words: string): Dr
   const own = draft_written({ ...field, text: '' })
   const carried = own ? field : { ...request, preview: request.selection && field.preview }
   const { selection, preview, crop, crops, voice, video } = carried
+  const strip = own && voice ? field.strip : undefined
   const chat = field.chat === undefined ? {} : { chat: field.chat }
   const between = words === '' || field.text === '' ? '' : '\n\n'
   const text = `${words}${between}${field.text}`
   assert(text.length <= draft_length_max, 'handed-back words fit the draft')
-  const returned = { ...draft_empty, ...chat, text, selection, preview, crop, crops, voice, video }
+  const returned = {
+    ...draft_empty, ...chat, text, selection, preview, crop, crops, voice, video,
+    ...(strip && { strip }),
+  }
   if (field.yes_field === null) return { ...returned, yes_field: null }
   if (field.yes_field === undefined) return returned
   return draft_yes_kept({ ...returned, yes_field: field.yes_field })

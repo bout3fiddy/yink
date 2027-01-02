@@ -1140,3 +1140,92 @@ test('a carry into a busy chat keeps the words and stays in the chat', async () 
     env.restore()
   }
 })
+
+async function aside_refusal_keeps_recording(
+  slot: import('./composer_slots').Slot,
+  session: string,
+) {
+  const { aside_settle } = await import('./chat_state')
+  const { draft_empty, send_prepare } = await import('./chat_delivery')
+  const { slot_keep } = await import('./composer_slots')
+  const voice = {
+    session, type: 'audio/webm' as const, seconds: 2, audio: 'AA==', peaks: [10, 20],
+  }
+  const strip = { seconds: 2, levels: [50, 60, 0, 70], pauses: [2] }
+  const request = send_prepare('Ship it? Yes')
+  slot_keep(slot, { ...draft_empty, voice, strip, pending: request, aside: true })
+  aside_settle({
+    slot,
+    props: { session, online: true, linked: true, editor: null, chat: { refresh: () => {} } },
+  }, request, { ok: false, message: 'The agent queue is full.' })
+  expect(slot.view.draft.strip).toEqual(strip)
+}
+
+test('a refused aside keeps its selection, picture and recording ready again', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'abcdabcdabcdabcd'
+  const selection = { session, ids: ['shape:a'], hash: 'a'.repeat(16) }
+  const crop = { session, png: 'AA', width: 1, height: 1 }
+  const env = draft_browser_install()
+  let events = 0
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/status')) {
+      return Response.json({ protocol: whiteboard_protocol, session, pages: true })
+    }
+    if (url.includes('/api/whiteboard/chat')) return Response.json({
+      protocol: whiteboard_protocol, session, changes_count: 1, answers_count: 0,
+      items: [], messages: [], asked: [], listening: [], crew: ['Agent'],
+      members: [initial_member] })
+    if (url.includes('/api/whiteboard/event/')) {
+      events += 1
+      return Response.json(
+        { message: events === 1 ? 'Connection lost' : 'The agent queue is full.' },
+        { status: events === 1 ? 500 : 409 },
+      )
+    }
+    return Response.json({})
+  }) as typeof fetch
+  let board: ReturnType<typeof use_board_chat> | null = null
+  function Page() {
+    board = use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true }, 'board')
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  try {
+    await act(async () => root.render(createElement(Page)))
+    await act(async () => Bun.sleep(20))
+    let kind = ''
+    await act(async () => {
+      kind = (await board!.composer.aside('', selection, () => undefined)).kind
+    })
+    expect(kind).toBe('waiting')
+    const slot = slot_get(session, undefined)
+    await act(async () => { board!.composer.retry() })
+    for (let turn = 0; turn < 200 && slot.view.draft.pending !== null; turn += 1)
+      await act(async () => Bun.sleep(2))
+    expect(slot.view.draft.pending).toBeNull()
+    expect(slot.view.draft.selection).toEqual(selection)
+    expect(slot.view.returned?.message).toBe('The agent queue is full.')
+    await act(async () => { board!.composer.attach({ selection: undefined, preview: undefined }) })
+    events = 2
+    await act(async () => {
+      kind = (await board!.composer.aside('', undefined, () => undefined, crop)).kind
+    })
+    expect(kind).toBe('refused')
+    expect(slot.view.draft.pending).toBeNull()
+    expect(slot.view.draft.crop).toEqual(crop)
+    await act(async () => { await aside_refusal_keeps_recording(slot, session) })
+  } finally {
+    await act(async () => root.unmount())
+    slot_release(slot_get(session, undefined))
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})

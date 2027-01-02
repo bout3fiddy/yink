@@ -204,3 +204,40 @@ test('a feed reply that lands after refusal keeps no rows', async () => {
     restore()
   }
 })
+test('a refused page reloads again after pairing when session storage refuses writes', async () => {
+  const { refusal_reload, refusal_reload_clear } = await import('./kept')
+  const held = new Map<string, string>()
+  let reloads = 0
+  const refused = {
+    name: '',
+    location: { reload: () => void (reloads += 1) },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: {
+      getItem: (name: string) => held.get(name) ?? null,
+      setItem() { throw new Error('QuotaExceededError') },
+      removeItem: (name: string) => void held.delete(name),
+    },
+    addEventListener() {},
+    setTimeout, clearTimeout,
+  }
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const caches_before = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: refused })
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true, value: { delete: async () => true },
+  })
+  try {
+    refusal_reload()
+    await flush(20)
+    expect(reloads).toBe(1)
+    refusal_reload_clear()
+    refusal_reload()
+    await flush(20)
+    expect(reloads).toBe(2)
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'window', before)
+    else Reflect.deleteProperty(globalThis, 'window')
+    if (caches_before) Object.defineProperty(globalThis, 'caches', caches_before)
+    else Reflect.deleteProperty(globalThis, 'caches')
+  }
+})

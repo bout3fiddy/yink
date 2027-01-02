@@ -144,8 +144,8 @@ export function refusal_reload_clear(): void {
   try {
     window.sessionStorage.removeItem(refusal_reloaded)
   } catch {
-    if (refusal_named()) window.name = window.name.replace(refusal_reloaded, '').trim()
   }
+  if (refusal_named()) window.name = window.name.replace(refusal_reloaded, '').trim()
 }
 
 const refusal_caches = ['yink-app-1', 'board-media-1']
