@@ -591,3 +591,63 @@ test('a lost feed answer is said in the widget until rows arrive', async () => {
       : Reflect.deleteProperty(globalThis, key)
   }
 })
+
+
+test('a mounted feed answer stays cached after many other questions', async () => {
+  const { Window } = await import('happy-dom')
+  const win = new Window({ url: 'http://localhost/' })
+  const saved = ['window', 'document', 'localStorage'].map(
+    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+  )
+  for (const [key, value] of [
+    ['window', win], ['document', win.document], ['localStorage', win.localStorage],
+  ] as const) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+  }
+  let rev = 1
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { queries: { id: string }[] }
+    const results: Record<string, unknown> = {}
+    for (const query of body.queries) {
+      results[query.id] = { ok: true, rows: [{ value: rev }] }
+    }
+    return Response.json({ feed: 'runs', epoch: 'E1', rev, updated_ms: rev, results })
+  }) as unknown as typeof fetch
+  const store = new DataFeedStore('mounted-cache')
+  try {
+    const keep = store.register('runs', 'SELECT :x', { x: 0 })
+    for (let turn = 0; turn < 40 && !store.results.get().has(keep.key); turn += 1) await settled()
+    expect(store.results.get().has(keep.key)).toBe(true)
+    for (let i = 1; i <= 120; i += 1) {
+      rev += 1
+      const one = store.register('runs', 'SELECT :x', { x: i })
+      for (let turn = 0; turn < 40 && !store.results.get().has(one.key); turn += 1) {
+        await settled()
+      }
+      one.unregister()
+    }
+    for (let turn = 0; turn < 80; turn += 1) {
+      const shown = store.results.get().get(keep.key)
+      if (shown?.ok && (shown.rows[0] as { value: number }).value === rev) break
+      await settled()
+    }
+    store.dispose()
+    globalThis.fetch = (async () => {
+      throw new TypeError('offline')
+    }) as unknown as typeof fetch
+    const reloaded = new DataFeedStore('mounted-cache')
+    try {
+      reloaded.register('runs', 'SELECT :x', { x: 0 })
+      expect(reloaded.results.get().has(keep.key)).toBe(true)
+    } finally {
+      reloaded.dispose()
+    }
+  } finally {
+    store.dispose()
+    win.close()
+    for (const [key, descriptor] of [...saved].reverse()) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})

@@ -95,13 +95,25 @@ function read_cache(session: string): Map<string, FeedQueryResult> {
   }
 }
 
-function write_cache(session: string, results: ReadonlyMap<string, FeedQueryResult>): void {
+const cache_entries_max = 120
+
+function write_cache(
+  session: string,
+  results: ReadonlyMap<string, FeedQueryResult>,
+  mounted: ReadonlySet<string>,
+): void {
   try {
     const key = cache_prefix + session
     if (kept_refused()) return localStorage.removeItem(key)
-    const entries = [...results.entries()].slice(-120)
-    const text = JSON.stringify(Object.fromEntries(entries))
-
+    const entries = [...results.entries()]
+    const pinned = entries.filter(([name]) => mounted.has(name))
+    const loose = entries.filter(([name]) => !mounted.has(name))
+    let keep = loose.slice(-Math.max(0, cache_entries_max - pinned.length))
+    let text = JSON.stringify(Object.fromEntries([...pinned, ...keep]))
+    while (text.length > caches_chars_max && keep.length > 0) {
+      keep = keep.slice(1)
+      text = JSON.stringify(Object.fromEntries([...pinned, ...keep]))
+    }
     if (text.length > caches_chars_max) return localStorage.removeItem(key)
 
     const others = feeds_chars(() => localStorage, key)
@@ -463,7 +475,7 @@ export class DataFeedStore {
     }
     if (!shown_changed) return
     this.results.set(shown)
-    write_cache(this.session, shown)
+    write_cache(this.session, shown, new Set(this.mounted.keys()))
   }
 
   private schedule_flush(feed: string): void {
@@ -537,11 +549,12 @@ export class DataFeedStore {
         if (!result.ok && prior?.ok) continue
         const fetched = this.fetched.get(key)
         if (fetched?.epoch === mark.epoch && mark.rev < fetched.rev) continue
+        next_results.delete(key)
         next_results.set(key, result)
         this.fetched.set(key, mark)
       }
       this.results.set(next_results)
-      write_cache(this.session, next_results)
+      write_cache(this.session, next_results, new Set(this.mounted.keys()))
       this.request_answered(feed)
     } catch {
       this.failed_request(feed)
