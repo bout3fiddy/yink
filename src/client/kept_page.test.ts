@@ -342,3 +342,23 @@ test('an automatic update waits for words open in a field', async () => {
     close()
   }
 })
+
+test('a look asks again for the device code to be kept', () => {
+  const { page, close } = page_open()
+  const now = Date.now
+  const code = 'a'.repeat(32)
+  try {
+    Object.assign(window.location, { search: `?device=${code}` })
+    const opened = now()
+    Date.now = () => opened
+    kept_page_install()
+    Date.now = () => opened + 30_000
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(page.asked).toContainEqual({
+      board_shown: 'n1|/assets/one.js', board_look: true, board_keep: { code },
+    })
+  } finally {
+    Date.now = now
+    close()
+  }
+})

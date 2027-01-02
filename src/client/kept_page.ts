@@ -133,7 +133,9 @@ async function renew_pressed(page: Stand, looked: () => Promise<void>): Promise<
   saved_then_reload(page)
 }
 
-function newest_kept(worker: ServiceWorker | null, shown: string | null): Promise<void> {
+function newest_kept(
+  worker: ServiceWorker | null, shown: string | null, code: string | null,
+): Promise<void> {
   if (worker === null) return Promise.resolve()
   return new Promise((done) => {
     const { port1, port2 } = new MessageChannel()
@@ -144,7 +146,14 @@ function newest_kept(worker: ServiceWorker | null, shown: string | null): Promis
     }
     const late = window.setTimeout(end, plain_look_timeout_ms)
     port1.onmessage = end
-    worker.postMessage({ board_shown: shown ?? '', board_look: true }, [port2])
+    worker.postMessage(
+      {
+        board_shown: shown ?? '',
+        board_look: true,
+        ...(code === null ? {} : { board_keep: { code } }),
+      },
+      [port2],
+    )
   })
 }
 
@@ -190,7 +199,8 @@ export function kept_page_install(): void {
   const query = new URLSearchParams(window.location.search)
   if (query.has('guest')) return
   const shown = page_mark(document)
-  renew = () => renew_pressed(page, () => newest_kept(carrier?.controller ?? null, shown))
+  const code = query.get('device')
+  renew = () => renew_pressed(page, () => newest_kept(carrier?.controller ?? null, shown, code))
   if (shown !== null) carrier?.controller?.postMessage({ board_shown: shown })
 
   looked_ms = Date.now()
@@ -206,8 +216,13 @@ export function kept_page_install(): void {
       return
     }
     looked_ms = now_ms
-    if (carrier) carrier.controller?.postMessage({ board_shown: shown, board_look: true })
-    else {
+    if (carrier) {
+      carrier.controller?.postMessage({
+        board_shown: shown,
+        board_look: true,
+        ...(code === null ? {} : { board_keep: { code } }),
+      })
+    } else {
       void page_newest().then((mark) => {
         if (mark === 'refused') page_hears(page, 'refused')
         else if (mark !== null && mark !== shown) page_hears(page, 'newer')
@@ -232,7 +247,6 @@ export function kept_page_install(): void {
   })
 
   window.setTimeout(() => {
-    const code = new URLSearchParams(window.location.search).get('device')
     void carrier.ready.then((ready) => ready.active?.postMessage({ board_keep: { code } }))
   }, keep_after_ms)
 }
