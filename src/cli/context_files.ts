@@ -62,7 +62,9 @@ export function file_new_write(file: string, bytes: Uint8Array): boolean {
       fs.linkSync(temporary, file)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      const unsupported = ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+      const unsupported = ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'ENOTSUP', 'EXDEV', 'EMLINK'].includes(
+        code ?? '',
+      )
       const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
       if (!unsupported && (code !== 'ENOENT' || !staged)) throw error
       const bytes = fs.readFileSync(temporary)

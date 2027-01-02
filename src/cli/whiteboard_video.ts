@@ -139,7 +139,7 @@ async function video_write(
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       const unsupported =
-        ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+        ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'ENOTSUP', 'EXDEV', 'EMLINK'].includes(code ?? '')
       const kept = fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined
       if (!unsupported || kept) write_error = error
       else fs.renameSync(partial, file)

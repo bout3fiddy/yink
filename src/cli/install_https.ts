@@ -41,7 +41,7 @@ function identity_claim(directory: string, identity: Identity): Identity {
         if (code === 'EEXIST') return false
         const name = path.join(held, https_name_file)
         const unsupported =
-          ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+          ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'ENOTSUP', 'EXDEV', 'EMLINK'].includes(code ?? '')
         const staged = fs.lstatSync(temporary, { throwIfNoEntry: false }) !== undefined
         if (!unsupported || !staged) throw error
         if (fs.lstatSync(name, { throwIfNoEntry: false }) !== undefined) return false

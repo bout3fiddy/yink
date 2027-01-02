@@ -2263,3 +2263,30 @@ test('yink update keeps using a custom YINK_SETTINGS file', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test('future-stamped update files expire without weakening fresh write grace', () =>
+  with_root((root) =>
+    with_update_env(
+      root,
+      "#!/bin/sh\necho start >> '__LOG__'\nexit 0\n",
+      async ({ data, starts }) => {
+        const lock = path.join(data, 'update.lock')
+        const reclaim = `${lock}.reclaim`
+        const partial = path.join(data, `update.json.${process.pid}.abcdef012345.partial`)
+        const future = new Date(Date.now() + 60 * 60 * 1000)
+        fs.writeFileSync(lock, '', { mode: 0o600 })
+        fs.writeFileSync(reclaim, `${process.pid}\n`, { mode: 0o600 })
+        fs.writeFileSync(partial, 'cut off', { mode: 0o600 })
+        for (const file of [lock, reclaim, partial]) fs.utimesSync(file, future, future)
+        expect(await update_main(['99.0.0'])).toBe(0)
+        expect(starts()).toBe(1)
+        expect(fs.existsSync(partial)).toBe(false)
+
+        fs.writeFileSync(lock, '', { mode: 0o600 })
+        const soon = new Date(Date.now() + 500)
+        fs.utimesSync(lock, soon, soon)
+        expect(await update_main(['99.0.0'])).toBe(1)
+        expect(starts()).toBe(1)
+      },
+    ),
+  ), 15_000)

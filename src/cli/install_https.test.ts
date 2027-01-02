@@ -221,3 +221,21 @@ test('an install racing a winner keeps the identity where hard links are unavail
     fs.rmSync(run.directory, { recursive: true, force: true })
   }
 })
+
+test('an identity is kept when hard links report ENOTSUP', async () => {
+  const run = setup({ port: null })
+  const real = fs.linkSync
+  try {
+    fs.linkSync = (() => {
+      throw Object.assign(new Error('hard links are unsupported'), { code: 'ENOTSUP' })
+    }) as typeof fs.linkSync
+    expect(await https_setup(run.options)).toBe('not_running')
+  } finally {
+    fs.linkSync = real
+  }
+  try {
+    expect(identity_read(run.directory)).toEqual(claimed)
+  } finally {
+    fs.rmSync(run.directory, { recursive: true, force: true })
+  }
+})

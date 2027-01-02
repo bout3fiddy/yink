@@ -206,7 +206,7 @@ export function binding_install(file: string, binding: Binding): void {
       const code = (error as NodeJS.ErrnoException).code
       if (code !== 'EEXIST') {
         const unsupported =
-          ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+          ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'ENOTSUP', 'EXDEV', 'EMLINK'].includes(code ?? '')
         if (!unsupported) throw error
         const kept = fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined
         if (!kept) fs.renameSync(temp, file)

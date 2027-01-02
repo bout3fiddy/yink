@@ -375,7 +375,7 @@ export function blob_sweep_all(
   assert(blob_files.lstat_sync(blobs_dir)?.is_dir === true, 'swept the blobs directory itself')
 }
 
-const link_unsupported_codes = ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK']
+const link_unsupported_codes = ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'ENOTSUP', 'EXDEV', 'EMLINK']
 
 function link_unavailable(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code

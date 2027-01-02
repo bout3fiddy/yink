@@ -137,7 +137,7 @@ function record_partials_swept(directory: string): void {
     const file = path.join(directory, name)
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
     if (stat === undefined) continue
-    if (process_alive(pid) && Date.now() - stat.mtimeMs < updating_ms_max) continue
+    if (process_alive(pid) && Math.abs(Date.now() - stat.mtimeMs) < updating_ms_max) continue
     try {
       fs.rmSync(file, { force: true })
     } catch {}
@@ -347,7 +347,7 @@ function reclaim_stale(reclaim: string, now_ms: number): boolean {
   if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !process_alive(pid)) {
     return true
   }
-  return now_ms - stat.mtimeMs >= updating_ms_max
+  return Math.abs(now_ms - stat.mtimeMs) >= updating_ms_max
 }
 
 function lock_reclaim(file: string, prior: UpdateLock | null, now_ms: number): boolean {
@@ -356,8 +356,9 @@ function lock_reclaim(file: string, prior: UpdateLock | null, now_ms: number): b
     fs.writeFileSync(reclaim, `${process.pid}\n`, { flag: 'wx', mode: 0o600 })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    if (reclaim_stale(reclaim, now_ms)) fs.rmSync(reclaim, { force: true })
-    return false
+    if (!reclaim_stale(reclaim, now_ms)) return false
+    fs.rmSync(reclaim, { force: true })
+    return true
   }
   try {
     const again = lock_read(file)
@@ -407,7 +408,11 @@ function update_lock_claim(
     if (holder !== null && lock_live(file, holder, now_ms)) {
       return { claimed: false, to: holder.to }
     }
-    if (holder === null && stat.size === 0 && now_ms - stat.mtimeMs < lock_write_grace_ms) {
+    if (
+      holder === null &&
+      stat.size === 0 &&
+      Math.abs(now_ms - stat.mtimeMs) < lock_write_grace_ms
+    ) {
       return { claimed: false, to: null }
     }
     if (!lock_reclaim(file, holder, now_ms)) return { claimed: false, to: holder?.to ?? null }
