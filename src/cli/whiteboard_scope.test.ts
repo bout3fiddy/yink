@@ -606,3 +606,37 @@ test('python prefixed binding records are refused by credential screening', () =
   expect(credential_text("{'session': 'plain words'}")).toBe(false)
   expect(leaked_text('a plain note about the board')).toBe(false)
 })
+
+test('a JSON-encoded unicode escape of the machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-json-escape-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'abcdef0123456789'.repeat(4)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const base64 = Buffer.from(key).toString('base64')
+    const unicode = [...base64]
+      .map((char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
+      .join('')
+    const hexed = [...base64]
+      .map((char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
+      .join('')
+    expect([unicode, hexed].map((form) => leaked_text(JSON.stringify(form)))).toEqual([
+      true,
+      true,
+    ])
+    expect(leaked_text(JSON.stringify(JSON.stringify(unicode)))).toBe(true)
+    expect(leaked_text('a plain note about the board')).toBe(false)
+    const file = path.join(root, 'notes.txt')
+    fs.writeFileSync(file, JSON.stringify(unicode), { mode: 0o600 })
+    expect(String(show_source({ file } as Options, root))).toBe(
+      'Not shown: it is a binding file.',
+    )
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

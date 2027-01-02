@@ -195,16 +195,18 @@ function unescaped_once(text: string): string {
     return text
       .replace(/%u([0-9a-f]{4})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-      .replace(/\\x0{2,}([0-9a-f]{2})/giu, (_, hex: string) =>
+      .replace(/(?<!\\)\\x0{2,}([0-9a-f]{2})/giu, (_, hex: string) =>
         String.fromCharCode(parseInt(hex, 16)))
-      .replace(/\\x([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-      .replace(/\\\\?U([0-9a-f]{8})/giu, brace_unicode)
-      .replace(/\\u\{([0-9a-f]+)\}/giu, brace_unicode)
-      .replace(/\\u+([0-9a-f]{4})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/(?<!\\)\\x([0-9a-f]{2})/giu, (_, hex: string) =>
+        String.fromCharCode(parseInt(hex, 16)))
+      .replace(/(?<!\\)\\?U([0-9a-f]{8})/giu, brace_unicode)
+      .replace(/(?<!\\)\\u\{([0-9a-f]+)\}/giu, brace_unicode)
+      .replace(/(?<!\\)\\u+([0-9a-f]{4})/giu, (_, hex: string) =>
+        String.fromCharCode(parseInt(hex, 16)))
       .replace(/\\(["\\/bfnrt])/gu, (_, char: string) => json_escapes[char] ?? char)
-      .replace(/\\([0-3][0-7]{2}|[0-7]{1,2})/gu, (_, oct: string) =>
+      .replace(/(?<!\\)\\([0-3][0-7]{2}|[0-7]{1,2})/gu, (_, oct: string) =>
         String.fromCharCode(parseInt(oct, 8)))
-      .replace(/\\x\{([0-9a-f]+)\}/giu, brace_unicode)
+      .replace(/(?<!\\)\\x\{([0-9a-f]+)\}/giu, brace_unicode)
   } catch {
     return text
   }
