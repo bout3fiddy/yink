@@ -360,8 +360,8 @@ async function voice_rows_repair(
   const cutoff = days_before(today, voice_days_kept - 1)
   const rows = index.prepare(
     'SELECT day, line, file, sha256, bytes FROM notes ' +
-      'WHERE day >= ? AND day <= ? ORDER BY day, rowid',
-  ).all(cutoff, today)
+      'WHERE day >= ? ORDER BY day, rowid',
+  ).all(cutoff)
   const guards: HeldFolder[] = []
   const held = new Map<string, string | null>([[today, today_held]])
   const lines = new Map<string, string[]>()
@@ -418,8 +418,8 @@ async function voice_days_restore(
   if (!index.prepare(has_notes).get()) return
   const cutoff = days_before(today, voice_days_kept - 1)
   const rows = index.prepare(
-    'SELECT day, file, sha256, bytes FROM notes WHERE day >= ? AND day < ? ORDER BY day, rowid',
-  ).all(cutoff, today)
+    'SELECT day, file, sha256, bytes FROM notes WHERE day >= ? ORDER BY day, rowid',
+  ).all(cutoff)
   const missing = new Map<string, Record<string, unknown>[]>()
   for (const row of rows) {
     const day = String(row.day)
@@ -915,7 +915,7 @@ const bytes_of = (files: Map<string, number>, ignore = '') =>
 type PrunedDay = { readonly bytes: number; readonly dev: number; readonly ino: number }
 
 async function prune_measure(
-  directory: string, today: string, blobs_dir: string,
+  directory: string, blobs_dir: string,
 ): Promise<Map<string, PrunedDay | null>> {
   const measured = new Map<string, PrunedDay | null>()
   const root = await folder_hold(directory, false)
@@ -923,7 +923,7 @@ async function prune_measure(
   const charged = new Set<string>()
   try {
     const names = (await blob_files.readdir_async(root.held))
-      .filter((name) => day_pattern.test(name) && name <= today).sort()
+      .filter((name) => day_pattern.test(name)).sort()
     for (const day of [...names].reverse()) {
       const standing = await blob_files.lstat_async(path.join(root.held, day))
       const guard = standing?.is_dir === true
@@ -960,8 +960,8 @@ export async function voice_prune(
   assert(path.isAbsolute(directory), 'voice is pruned in a definite place')
   assert(day_pattern.test(today), 'today is named by its date')
   const { blobs_dir } = store_paths(directory, blob_root)
-  const measured = await prune_measure(directory, today, blobs_dir)
-  const days = [...measured.keys()].filter((day) => day < today).sort()
+  const measured = await prune_measure(directory, blobs_dir)
+  const days = [...measured.keys()].filter((day) => day !== today).sort()
   const cutoff = days_before(today, voice_days_kept - 1)
   const today_bytes = measured.get(today)?.bytes ?? 0
   let kept_bytes = days.reduce(
@@ -985,11 +985,10 @@ export async function voice_prune(
       log(`voice keep: ${day} was left: ${String(error).slice(0, 120)}`)
     }
   }
-  const first = days[gone] ?? today
-  assert(days.every((day) => day < today), 'today is never pruned')
-  assert(first <= today, "today's rows stay")
-  assert(kept_bytes >= voice_day_bytes_max, 'today stays counted as full')
   const dropped = new Set(days.filter((day) => !kept.has(day)))
+  assert(days.every((day) => day !== today), 'today is never pruned')
+  assert(!dropped.has(today), "today's rows stay")
+  assert(kept_bytes >= voice_day_bytes_max, 'today stays counted as full')
   voice_indexes_prune(directory, blob_root, today, kept, dropped, open_index, sweep)
 }
 
@@ -1042,7 +1041,7 @@ function voice_indexes_prune(
 ): void {
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
   const legacy_db = blob_root === undefined ? null : path.join(directory, 'notes.sqlite')
-  assert(!kept.has(today), 'only days before today are kept or dropped')
+  assert(!kept.has(today), 'today is not kept or dropped')
   const legacy_blobs = path.join(directory, blob_directory)
   let index: Sqlite | null = null
   let legacy: Sqlite | null = null
@@ -1057,7 +1056,7 @@ function voice_indexes_prune(
       if (!db.prepare(has_notes).get()) return
       sqlite_write(db, () => {
         const drop = db.prepare('DELETE FROM notes WHERE day = ?')
-        const older = db.prepare('SELECT DISTINCT day FROM notes WHERE day < ?').all(today)
+        const older = db.prepare('SELECT DISTINCT day FROM notes WHERE day <> ?').all(today)
         for (const row of older) {
           const d = String(row.day)
           const kept_folder = kept.has(d)

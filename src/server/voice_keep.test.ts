@@ -1682,3 +1682,46 @@ test('a standalone day missing its day file restores its line and blob', async (
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a day folder dated after today counts toward the total voice limit', async () => {
+  const root = folder()
+  const directory = path.join(root, 'telemetry', 'voice')
+  const seed_day = (at_ms: number, size: number, id: number) => {
+    const day = telemetry_day(at_ms)
+    const day_folder = path.join(directory, day)
+    fs.mkdirSync(day_folder, { recursive: true })
+    const sha = createHash('sha256').update(`sound-${id}`).digest('hex')
+    const file = `request-${id}-${sha}.webm`
+    const sound = path.join(day_folder, file)
+    fs.writeFileSync(sound, '')
+    fs.truncateSync(sound, size)
+    const line = JSON.stringify({
+      t: at_ms, session: '14e353d61400000b', request_id: `request-${id}`, file,
+      type: 'audio/webm', seconds: 1, bytes: size, sha256: sha,
+    })
+    fs.writeFileSync(path.join(day_folder, 'notes.jsonl'), `${line}\n`)
+  }
+  const used_bytes = () => fs.readdirSync(directory)
+    .filter((name) => /^\d{4}-\d{2}-\d{2}$/.test(name))
+    .reduce((total, day) => total + fs.readdirSync(path.join(directory, day))
+      .reduce((sum, name) => sum + fs.statSync(path.join(directory, day, name)).size, 0), 0)
+  try {
+    const mib = 1024 * 1024
+    seed_day(now, 100 * mib, 1)
+    seed_day(now - day_ms, 120 * mib, 2)
+    seed_day(now - 2 * day_ms, 120 * mib, 3)
+    seed_day(now - 3 * day_ms, 120 * mib, 4)
+    seed_day(now + day_ms, 120 * mib, 5)
+    expect(120 * mib).toBeLessThanOrEqual(voice_day_bytes_max)
+
+    const keep = new VoiceKeep({
+      directory, blob_root: root, now_ms: () => now, log: () => undefined,
+    })
+    keep.tidy()
+    await keep.settled()
+
+    expect(used_bytes()).toBeLessThanOrEqual(voice_kept_bytes_max)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
