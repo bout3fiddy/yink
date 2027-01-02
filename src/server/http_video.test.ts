@@ -343,3 +343,72 @@ test('a video upload ended while it was kept leaves no partial on the board', as
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('stopping a naming request during a re-upload without hard links', async () => {
+  const { spyOn } = await import('bun:test')
+  const { createHash } = await import('node:crypto')
+  const { AssertionError } = await import('../shared/assert')
+  const { blob_files } = await import('./storage')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-stop-')))
+  const storage = session_storage(root)
+  let next_id = 0
+  const env: RegistryEnvironment = {
+    time: time_real,
+    disk: disk_open(root),
+    disk_board: (id) => storage.disk_board(id),
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  const link = spyOn(blob_files, 'link_async').mockImplementation(async () => {
+    throw Object.assign(new Error('hard links are unavailable'), { code: 'EPERM' })
+  })
+  let rename: ReturnType<typeof spyOn> | undefined
+  try {
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const clip = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+    const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
+    const request = () => new Request(`http://localhost/api/whiteboard/video?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': 'video/mp4', 'content-length': String(clip.length) },
+      body: Buffer.from(clip),
+    })
+    const current = () => registry.members(session).length > 0
+    const first = await video_put_route(request(), registry, session, current)
+    expect(first.status).toBe(200)
+    const lookup = registry.board(session)
+    if (lookup.kind !== 'board') throw new Error(lookup.kind)
+    const { board } = lookup
+    const digest = sha(clip)
+    const event = board.queue_event(null, {
+      include_sketch: false,
+      request_id: '00000000-0000-7100-8000-000000000001',
+      video: { session, type: 'video/mp4', bytes: clip.length, sha256: digest },
+    })
+    if (typeof event === 'string') throw new Error(event)
+    const mirror = path.join(root, 'sessions', session, 'videos', digest)
+    const rename_async = blob_files.rename_async
+    let armed = true
+    rename = spyOn(blob_files, 'rename_async').mockImplementation(async (from, to) => {
+      const result = await rename_async(from, to)
+      if (armed && String(to) === mirror) {
+        armed = false
+        expect(board.event_stop(event.id)).toMatchObject({ stopped: true })
+      }
+      return result
+    })
+    const answer = await video_put_route(request(), registry, session, current)
+      .catch((error: unknown) => error)
+    expect(answer).not.toBeInstanceOf(AssertionError)
+  } finally {
+    rename?.mockRestore()
+    link.mockRestore()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
