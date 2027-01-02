@@ -623,8 +623,10 @@ function literal_number(text: string, index: number): { form: string; next: numb
   let digits = text.slice(start, at).replace(/_/gu, '')
   if (digits.startsWith('.')) digits = `0${digits}`
   if (digits.endsWith('.')) digits = `${digits}0`
+  digits = digits.replace(/\.(?=[eE])/gu, '.0')
   if (/\.[0-9]*[eE][+-]?$/u.test(digits)) return null
   if (/^0[0-7]+$/u.test(digits)) digits = String(parseInt(digits, 8))
+  else digits = digits.replace(/^0+(?=\d)/u, '')
   return { form: `${sign}${digits}`, next: at }
 }
 

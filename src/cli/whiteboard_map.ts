@@ -141,7 +141,9 @@ export function map_find(
   pages: readonly SceneRecord[],
   find: string,
 ): Found[] {
-  const asked = find.toLowerCase().split(/\s+/u).filter((word) => word !== '')
+  const given = find.toLowerCase().split(/\s+/u).filter((word) => word !== '')
+  const trimmed = given.map((word) => word.replace(/…$/u, '')).filter((word) => word !== '')
+  const asked = trimmed.length > 0 ? trimmed : given
   const found: Found[] = []
   const by_id = new Map(records.map((record) => [record.id, record]))
 

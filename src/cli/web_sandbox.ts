@@ -161,6 +161,7 @@ function is_private_ipv6(ip: string): boolean {
   if (lower === '::' || lower === '::1') return true
   const groups = ipv6_groups(lower)
   if (groups === null) return false
+  if ((groups[0]! & 0xff00) === 0xff00) return true
   if ((groups[0]! & 0xfe00) === 0xfc00) return true
   if ((groups[0]! & 0xffc0) === 0xfe80) return true
   if ((groups[0]! & 0xffc0) === 0xfec0) return true

@@ -251,3 +251,15 @@ test('a fractional allowed count keeps far-apart clusters within it, every shape
     far.map(({ id }) => id).sort(),
   )
 })
+
+test('a word the map clips finds its shape when passed back to find', () => {
+  const tail = geo('tail', 0, 0, `${'a'.repeat(200)} needle`)
+  const space = geo('space', 400, 0, `${'b'.repeat(139)} ${'c'.repeat(200)}`)
+  const clipped = [page, tail, space]
+  const shown = page_map(clipped, page).regions.flatMap((region) => region.words)
+  expect(shown).toHaveLength(2)
+  expect(shown[0]!.endsWith('…')).toBe(true)
+  expect(shown[1]!.endsWith(' …')).toBe(true)
+  expect(map_find(clipped, [page], shown[0]!).map(({ id }) => id)).toEqual(['shape:tail'])
+  expect(map_find(clipped, [page], shown[1]!).map(({ id }) => id)).toEqual(['shape:space'])
+})

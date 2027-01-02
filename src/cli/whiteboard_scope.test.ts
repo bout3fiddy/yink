@@ -927,3 +927,34 @@ test('base64 of a UTF-16 binding record is refused by credential screening', () 
   expect(credential_text(escaped)).toBe(true)
   expect(credential_text('a plain note about binding files')).toBe(false)
 })
+
+test('a drawer record port with a dot before an exponent is refused', () => {
+  const token = 'a'.repeat(64)
+  const record = (port: string) => `{port: ${port}, token: '${token}'}`
+  expect(credential_text(record('8080.e0'))).toBe(true)
+  expect(credential_text(record('8080.E+0'))).toBe(true)
+  expect(credential_text(record('8080.e-0'))).toBe(true)
+  expect(credential_text(record('8_080.e0'))).toBe(true)
+  expect(credential_text('a plain note about the board')).toBe(false)
+})
+
+test('a drawer record port with leading zeros and an exponent is refused', () => {
+  const token = 'a'.repeat(64)
+  const record = (port: string) => `{'port': ${port}, 'token': '${token}'}`
+  expect(credential_text(record('016.e0'))).toBe(true)
+  expect(credential_text(record('016.'))).toBe(true)
+  expect(credential_text(record('00.808e4'))).toBe(true)
+  expect(credential_text(record('016e0'))).toBe(true)
+  expect(credential_bytes(new TextEncoder().encode(record('016.e0')))).toBe(true)
+  expect(credential_text('a plain note about the board')).toBe(false)
+})
+
+test('a drawer record port with non-octal leading zeros is refused', () => {
+  const token = 'a'.repeat(64)
+  const record = (port: string) => `{port: ${port}, token: '${token}'}`
+  expect(credential_text(record('08080'))).toBe(true)
+  expect(credential_text(record('008080'))).toBe(true)
+  expect(credential_text(record('080'))).toBe(true)
+  expect(credential_bytes(new TextEncoder().encode(record('008080')))).toBe(true)
+  expect(credential_text('a plain note about the board')).toBe(false)
+})
