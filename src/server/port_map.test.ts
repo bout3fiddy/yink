@@ -1172,3 +1172,21 @@ test('UPnP discovery passes over a place with no address and reaches the fifth',
   expect(map.known).toBe(true)
   expect(await map.open(50_000, seen)).not.toBeNull()
 })
+
+test("a retried UPnP giving back leaves another device's mapping at that port", async () => {
+  const router = new Router(['upnp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  const way = await map.open(50_000, seen)
+  expect(way).not.toBeNull()
+  router.silent = true
+  await map.close(way!)
+  router.silent = false
+  router.ways.delete(50_000)
+  router.ways.set(50_000, { internal: 9, nonce: 'another' })
+  router.now_ms += 60_000
+  await map.look()
+  await map.close_all()
+  expect(ways(router)).toEqual([[50_000, 9]])
+  expect(JSON.parse(router.kept!)).toEqual([])
+})

@@ -150,8 +150,8 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
       if (after.kind !== 'board') return lookup_error(after)
       throw error
     }
-    if (signal?.aborted) return body_revoked(request)!
-    kept = true
+    kept = signal?.aborted !== true || video_room_kept(lookup.board.videos, received.video)
+    if (signal?.aborted) return kept ? rehosted_answer(registry, session) : body_revoked(request)!
     if (!current()) return rehosted_answer(registry, session)
     const after = registry.board(session)
     if (after.kind !== 'board') return lookup_error(after)

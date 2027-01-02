@@ -100,7 +100,13 @@ type Cleanup =
   | { phase: 'ready' | 'draining' | 'closed' }
   | { phase: 'scheduled'; timer: TimerHandle }
 
-type Owed = { phase: 'pending' | 'releasing'; since_ms: number; left?: true; check?: true }
+type Owed = {
+  phase: 'pending' | 'releasing'
+  since_ms: number
+  left?: true
+  check?: true
+  tried?: true
+}
 
 export class PortMap {
   private discovery: Discovery = { phase: 'unknown', via: null }
@@ -289,7 +295,7 @@ export class PortMap {
     if (got === null || got.lifetime_s === 0 || at !== way.address || this.stopped) {
       if (got === null) this.forget(way.via)
       else way.port = got.port || way.port
-      this.owe(way)
+      this.owe(way, got === null)
       return null
     }
     way.port = got.port
@@ -425,13 +431,20 @@ export class PortMap {
     if (owed?.phase !== 'pending') return
     if (shared_any(way, [...this.open_ways, ...this.asking])) return
     owed.phase = 'releasing'
-    const look_first = owed.left === true || owed.check === true
+    const look_first = owed.left === true || owed.check === true || owed.tried === true
+    owed.tried = true
     const asked = this.map(way.via, way.nonce, way.internal, way.port, 0, look_first)
-    const got = await asked.catch(() => null)
+    let got = await asked.catch(() => null)
     if (this.owed.get(way) !== owed) return
+    const current = !owed.left && !owed.check && !this.unconfirmed.has(way) &&
+      this.deps.time.elapsed_ms() < way.renew_at_ms
+    if (got === 'refused' && look_first && current) {
+      got = await this.map(way.via, way.nonce, way.internal, way.port, 0).catch(() => null)
+      if (this.owed.get(way) !== owed) return
+    }
     const renewing = this.renewing.get(way) === 'asked'
-    const told = got !== null && got !== 'refused' && got !== 'unclear'
-    if (!told || got.lifetime_s !== 0 || renewing) {
+    if (got === null || got === 'refused' || got === 'unclear' ||
+      got.lifetime_s !== 0 || renewing) {
       owed.phase = 'pending'
       return
     }
@@ -648,6 +661,13 @@ export class PortMap {
       const none =
         (gone.status === 200 && upnp_clean(gone.text)) || upnp_error_code(gone.text) === 714
       return none ? { port: 0, lifetime_s: 0, address: null } : 'refused'
+    }
+    const held = await this.order(via, 'GetSpecificPortMappingEntry', port)
+    if (held === null || held.text === null) return null
+    if (upnp_error_code(held.text) !== 714) {
+      const said = held.status === 200 && upnp_clean(held.text)
+      const whose = said ? upnp_mapping_read(held.text, via.route.local, internal) : null
+      if (whose === false) return 'refused'
     }
     const made = await this.order(via, 'AddPortMapping', {
       ...port,

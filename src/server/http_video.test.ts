@@ -412,3 +412,65 @@ test('stopping a naming request during a re-upload without hard links', async ()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a video committed before access ends answers unconfirmed', async () => {
+  const { grant_open } = await import('./grant')
+  const { body_admit } = await import('./http_body')
+  const key = 'a'.repeat(64)
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'video-after-keep-')))
+  const storage = session_storage(root)
+  let next_id = 0
+  const grant = grant_open({ kind: 'agent', id: 'cli', time: time_real })
+  const env: RegistryEnvironment = {
+    time: time_real,
+    disk: disk_open(root),
+    disk_board: (id) => {
+      const disk = storage.disk_board(id)
+      return {
+        ...disk,
+        async video_upload(now_ms: number) {
+          const upload = await disk.video_upload(now_ms)
+          return {
+            write: (chunk: Uint8Array) => upload.write(chunk),
+            async keep(hash: string, kept_ms: number, signal?: AbortSignal) {
+              await upload.keep(hash, kept_ms, signal)
+              grant.end()
+            },
+            discard: () => upload.discard(),
+          }
+        },
+      }
+    },
+    disk_remove: storage.disk_remove,
+    disk_exists: storage.disk_exists,
+    disk_unlisted_remove: storage.disk_unlisted_remove,
+    root_unused: storage.root_unused,
+    id_create: () => (++next_id).toString(16).padStart(16, '0'),
+  }
+  const registry = BoardRegistry.open(env)
+  try {
+    env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+    const linked = registry.link('owner')
+    if (linked.kind !== 'created') throw new Error(linked.kind)
+    const session = linked.session.id
+    const bytes = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom', 'latin1'), Buffer.alloc(128, 7)])
+    const request = new Request(
+      `http://localhost/api/whiteboard/video?session=${session}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'video/mp4', 'content-length': String(bytes.byteLength),
+        },
+        body: bytes,
+        signal: grant.signal,
+      },
+    )
+    body_admit(request, () => true, grant)
+    const response = await video_put_route(request, registry, session, () => true)
+    expect(response.status).toBe(503)
+  } finally {
+    grant.end()
+    registry.destroy()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
