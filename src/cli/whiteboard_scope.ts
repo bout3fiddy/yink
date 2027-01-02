@@ -49,41 +49,72 @@ function pad_variants(form: string, data_chars: number, pads: number, url_safe: 
   return variants
 }
 
-function sequence_has(values: Iterable<number>, targets: readonly Buffer[]): boolean {
+function sequence_has(numbers: Iterable<number>, targets: readonly Buffer[]): boolean {
   const keep = Math.max(...targets.map((target) => target.length))
+  const by_last = new Map<number, Buffer[]>()
+
+  for (const target of targets) {
+    const last = target[target.length - 1]!
+    const listed = by_last.get(last)
+    if (listed === undefined) by_last.set(last, [target])
+    else listed.push(target)
+  }
+
   const window: number[] = []
 
-  for (const value of values) {
-    const byte = value >= -128 && value <= 255 ? (value < 0 ? value + 256 : value) : -1
-    if (byte < 0) {
+  for (const value of numbers) {
+    if (value < 0 || value > 255) {
       window.length = 0
       continue
     }
-    window.push(byte)
+    window.push(value)
     if (window.length > keep) window.shift()
-    if (targets.some((target) => target[target.length - 1] === byte &&
-      Buffer.from(window).includes(target))) return true
+    const listed = by_last.get(value)
+    if (listed !== undefined && listed.some((target) => window_ends(window, target))) return true
   }
 
   return false
 }
 
+function window_ends(window: readonly number[], target: Buffer): boolean {
+  const start = window.length - target.length
+  if (start < 0) return false
+  for (let at = 0; at < target.length; at += 1) {
+    if (window[start + at] !== target[at]) return false
+  }
+  return true
+}
+
+const minus_signs =
+  /[\p{Pd}\u{02D7}\u{2052}\u{2212}\u{2238}\u{2296}\u{229F}\u{2796}\u{2A29}-\u{2A2C}]/u.source
+
+const decimal_pattern = new RegExp(
+  `(?<![0-9A-Za-z_])(?<sign>${minus_signs})?(?<num>\\d+)(?![0-9A-Za-z_])`,
+  'gu',
+)
+
+const assigned_pattern = new RegExp(
+  `(?:->|=>|[:=])[ \\t]*(?<sign>${minus_signs})?(?<num>\\d+)(?![0-9A-Za-z_])`,
+  'gu',
+)
+
 function* decimal_numbers(text: string): Generator<number> {
-  for (const match of text.matchAll(/(?<![0-9A-Za-z_])-?\d+(?![0-9A-Za-z_])/gu)) {
-    yield Number(match[0])
+  for (const match of text.matchAll(decimal_pattern)) {
+    const value = Number(match.groups?.num)
+    yield match.groups?.sign === undefined ? value : -value
   }
 }
 
 function* assigned_numbers(text: string): Generator<number> {
-  for (const match of text.matchAll(/(?:->|=>|[:=])[ \t]*(-?\d+)(?![0-9A-Za-z_])/gu)) {
-    yield Number(match[1])
+  for (const match of text.matchAll(assigned_pattern)) {
+    const value = Number(match.groups?.num)
+    yield match.groups?.sign === undefined ? value : -value
   }
 }
 
-function* every_other(text: string, parity: number): Generator<number> {
-  let position = 0
-  for (const value of decimal_numbers(text)) {
-    if (position++ % 2 === parity) yield value
+function* every_other(numbers: readonly number[], parity: number): Generator<number> {
+  for (let position = 0; position < numbers.length; position += 1) {
+    if (position % 2 === parity) yield numbers[position]!
   }
 }
 
@@ -98,17 +129,51 @@ function line_trimmed(text: string): string {
     .join('\n')
 }
 
-function decimal_secret(text: string, key: string): boolean {
-  const targets = [Buffer.from(key), Buffer.from(key, 'hex')]
-  const trimmed = line_trimmed(text)
+function decimal_stream(numbers: readonly number[], signed: boolean): number[] {
+  const stream: number[] = []
 
+  for (const value of numbers) {
+    if (signed) {
+      stream.push(value >= -128 && value <= 255 ? (value < 0 ? value + 256 : value) : -1)
+    } else {
+      stream.push(value < 0 ? (value >= -255 ? -value : -1) : value)
+    }
+  }
+
+  return stream
+}
+
+function decimal_matches(stream: readonly number[], targets: readonly Buffer[]): boolean {
+  const plain = stream.filter((byte) => byte !== 10 && byte !== 13)
+  const urled = plain.map((byte) => (byte === 45 ? 43 : byte === 95 ? 47 : byte))
+
+  return (
+    sequence_has(stream, targets) ||
+    sequence_has(plain, targets) ||
+    sequence_has(urled, targets) ||
+    sequence_has(every_other(stream, 0), targets) ||
+    sequence_has(every_other(stream, 1), targets) ||
+    sequence_has(every_other(plain, 0), targets) ||
+    sequence_has(every_other(plain, 1), targets) ||
+    sequence_has(every_other(urled, 0), targets) ||
+    sequence_has(every_other(urled, 1), targets)
+  )
+}
+
+function decimal_secret(text: string, key: string, forms: readonly string[]): boolean {
+  const targets = [Buffer.from(key), Buffer.from(key, 'hex')]
+  for (const form of forms) targets.push(Buffer.from(form))
+  const trimmed = line_trimmed(text)
   for (const view of trimmed === text ? [text] : [text, trimmed]) {
-    if (
-      sequence_has(decimal_numbers(view), targets) ||
-      sequence_has(assigned_numbers(view), targets) ||
-      sequence_has(every_other(view, 0), targets) ||
-      sequence_has(every_other(view, 1), targets)
-    ) return true
+    const numbers = [...decimal_numbers(view)]
+    const assigned = [...assigned_numbers(view)]
+
+    for (const signed of [true, false]) {
+      if (
+        decimal_matches(decimal_stream(numbers, signed), targets) ||
+        decimal_matches(decimal_stream(assigned, signed), targets)
+      ) return true
+    }
   }
 
   return false
@@ -314,7 +379,8 @@ function secret_direct(
     if (compact.includes(Buffer.from(fragment).toString('hex'))) return true
   }
 
-  return dump_leak(lowered, hex) || stride_leak(compact, hex) || decimal_secret(cleaned, key)
+  return dump_leak(lowered, hex) || stride_leak(compact, hex) ||
+    decimal_secret(cleaned, key, forms)
 }
 
 function decoded_secret(

@@ -698,3 +698,40 @@ test('a binding record with a Python Ellipsis value is refused', () => {
   }
   expect(credential_text('a plain note about the board')).toBe(false)
 })
+
+test('decimal byte listings of base64 forms of the machine key are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-b64-decimal-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'fbfffbff'.repeat(8)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const codes = (text: string) => [...text].map((char) => char.charCodeAt(0))
+    const from_hex = Buffer.from(key, 'hex').toString('base64')
+    expect(leaked_text(codes(from_hex).join(', '))).toBe(true)
+    const wrapped = `${from_hex.match(/.{1,76}/gu)!.join('\n')}\n`
+    expect(leaked_text(codes(wrapped).join(' '))).toBe(true)
+    const url = from_hex.replace(/\+/gu, '-').replace(/\//gu, '_')
+    const hybrid = url.replace('-', '+')
+    expect(hybrid).not.toBe(url)
+    expect(leaked_text(codes(hybrid).map((code) => `=${code}`).join(', '))).toBe(true)
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    const index = from_hex.length - 2
+    const value = alphabet.indexOf(from_hex[index]!)
+    const swapped = alphabet[(value & ~3) | 1]
+    const variant = `${from_hex.slice(0, index)}${swapped}${from_hex.slice(index + 1)}`
+    expect(Buffer.from(variant, 'base64').equals(Buffer.from(key, 'hex'))).toBe(true)
+    expect(leaked_text(codes(variant).join(', '))).toBe(true)
+    expect(leaked_text(`\u2014${codes(from_hex).join(', ')}`)).toBe(true)
+    const table = Array.from({ length: 32 }, () =>
+      Array.from({ length: 256 }, (_, byte) => byte).join(', ')).join('\n')
+    expect(leaked_text(table)).toBe(false)
+    expect(leaked_text('the 3 of us met at 10 past 5')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
