@@ -207,9 +207,9 @@ export function binding_install(file: string, binding: Binding): void {
       if (code !== 'EEXIST') {
         const unsupported =
           ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'].includes(code ?? '')
+        if (!unsupported) throw error
         const kept = fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined
-        if (!unsupported || kept) throw error
-        fs.renameSync(temp, file)
+        if (!kept) fs.renameSync(temp, file)
       }
     }
   } finally {

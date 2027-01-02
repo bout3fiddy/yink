@@ -877,3 +877,24 @@ test('base64 of text carrying a combining-marked machine key is refused', () => 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('binding installation is repeatable where hard links are unavailable', async () => {
+  const { binding_install, binding_read } = await import('./whiteboard_file')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'binding-reinstall-')))
+  const file = path.join(root, 'board.binding')
+  const binding = { session: 'a'.repeat(16), owner: 'keeper', token: 'a'.repeat(64) }
+  const real = fs.linkSync
+  try {
+    fs.linkSync = (() => {
+      throw Object.assign(new Error('hard links are unavailable'), { code: 'ENOSYS' })
+    }) as typeof fs.linkSync
+    binding_install(file, binding)
+    const first = fs.statSync(file)
+    expect(() => binding_install(file, binding)).not.toThrow()
+    expect(fs.statSync(file).ino).toBe(first.ino)
+    expect(binding_read(file)).toEqual(binding)
+  } finally {
+    fs.linkSync = real
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
