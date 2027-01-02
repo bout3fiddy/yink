@@ -211,3 +211,62 @@ test('a run whose end entry is evicted still ends from its journal', async () =>
     registry.destroy()
   }
 })
+
+test('a failing workflows store write never exhausts the stream listeners', async () => {
+  const { StorageError } = await import('./storage')
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  let registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', new TextEncoder().encode(machine))
+  const made = registry.create('Runs')
+  if (made.kind !== 'created') throw new Error('board not created')
+  const board = made.session.id
+  const key = 'b'.repeat(64)
+  agents_serve(
+    Devices.open(new SimulatedDisk()),
+    () => ({ ended: new Promise(() => {}), take_key: key }),
+    () => [{ name: 'Claude', start: 'claude', permissions: 'ask', folder: '/tmp' }],
+  )
+  const workflows = registry.workflows()
+  const added = workflows.add({ name: 'Read', board, recipe: 'Read.', schedule: null })
+  if (!added.ok || added.workflow === undefined) throw new Error('workflow not added')
+  const played = workflows.play(added.workflow.id, 'k', { kind: 'person' })
+  if (!played.ok || played.run === undefined) throw new Error('run not played')
+  const joined = registry.change_members(machine, board, 'Wren')
+  if (typeof joined !== 'object' || joined.member === null) throw new Error('no member')
+  expect(workflows.take(played.run.request_id, joined.member, 'Claude', null, key)).toBe('taken')
+
+  registry.workflows_on = () => false
+  const lookup = registry.board(board)
+  if (lookup.kind !== 'board') throw new Error('board not open')
+  const events = lookup.board.events
+  const event = events.chat().events.find((one) => one.request_id === played.run!.request_id)
+  if (event === undefined || event.held_for === undefined) throw new Error('no request')
+  events.poll(event.held_for)
+  events.ack(event.id, 'received', undefined, undefined, event.held_for.id)
+  events.ack(event.id, 'updated', 'Done.', undefined, event.held_for.id)
+  registry.destroy()
+
+  const write = env.disk.write_atomic.bind(env.disk)
+  env.disk.write_atomic = (name, bytes, approval) => {
+    if (name === 'workflows.state') throw new StorageError('workflows.state is full.')
+    return write(name, bytes, approval)
+  }
+  const reopened = BoardRegistry.open(env)
+  try {
+    reopened.workflows_on = () => true
+    const names: string[] = []
+    for (let i = 0; i < 12; i++) {
+      try {
+        reopened.workflows()
+        names.push('opened')
+      } catch (error) {
+        names.push(error instanceof Error ? error.constructor.name : 'other')
+      }
+    }
+    expect(names).toEqual(Array(12).fill('StorageError'))
+  } finally {
+    env.disk.write_atomic = write
+    reopened.destroy()
+  }
+})

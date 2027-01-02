@@ -46,17 +46,26 @@ export class WorkflowHost {
       saved: () => registry.news.ring(),
     })
     this.workflows.read()
-    const listening = registry.stream.listen(() => queueMicrotask(() => this.pump()))
-    assert(listening !== null, 'the workflows hear the stream')
+    let listening: (() => void) | null = null
+    try {
+      listening = registry.stream.listen(() => queueMicrotask(() => this.pump()))
+      assert(listening !== null, 'the workflows hear the stream')
 
-    for (const [id, board] of registry.boards_open()) {
-      registry.stream_note(id, board.events.chat().events)
+      for (const [id, board] of registry.boards_open()) {
+        registry.stream_note(id, board.events.chat().events)
+      }
+
+      this.workflows.recover()
+      this.tick_later()
+      void this.thinking_fill()
+      assert(registry.stream.opened(), 'the stream is open with the workflows')
+    } catch (error) {
+      listening?.()
+      if (this.timer !== null) this.registry.clock().timeout_clear(this.timer)
+      this.timer = null
+      this.closed = true
+      throw error
     }
-
-    this.workflows.recover()
-    this.tick_later()
-    void this.thinking_fill()
-    assert(registry.stream.opened(), 'the stream is open with the workflows')
   }
 
   private async thinking_fill(): Promise<void> {
