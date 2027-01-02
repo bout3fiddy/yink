@@ -896,7 +896,7 @@ function data_shape_words(meta: unknown): string {
   const widget = data_widget_read(meta)
   const bound = data_bound_read(meta)
   const defaults = state_defaults_read(meta)
-  if (!anchor && !widget && !bound) return ''
+  if (!anchor && !widget && !bound && !defaults) return ''
 
   const parts: string[] = []
   if (anchor) parts.push(`[${anchor.label}#${anchor.id}]`)

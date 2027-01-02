@@ -930,3 +930,15 @@ test('blank lines from hard breaks and empty paragraphs keep their drawn height'
   expect(height(blank_first)).toBe(height(two))
   expect(height(text('shape:one', paragraphs('Alpha')))!).toBeLessThan(height(two)!)
 })
+
+test('a shape declaring only state defaults has those words in its map', () => {
+  const records: SceneRecord[] = [
+    page('page:a', 'Plan'),
+    {
+      ...shape('shape:1', 'page:a', 0, 0, ''),
+      meta: { state_defaults: { window: '7d' } },
+    } as SceneRecord,
+  ]
+  const [seen] = pages_seen(records)
+  expect(seen!.words).toEqual(['state:window'])
+})
