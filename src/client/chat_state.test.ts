@@ -1229,3 +1229,72 @@ test('a refused aside keeps its selection, picture and recording ready again', a
     env.restore()
   }
 })
+
+test('a refused held Yes reply is sent once from the restored field', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const { yes_hold } = await import('./chat_yes')
+  const { yes_reply } = await import('../shared/answer_yes')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = 'dcdcdcdcdcdcdcdc'
+  const moss = { id: 'm-0000000000000001-1', label: 'Moss' }
+  const asks = [{ text: 'Alpha' }, { text: 'Beta' }]
+  const picks = [0, 1]
+  const reply = yes_reply(asks, picks)
+  const env = draft_browser_install()
+  const sent: string[] = []
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/status')) {
+      return Response.json({ protocol: whiteboard_protocol, session, pages: true })
+    }
+    if (url.includes('/api/whiteboard/chat')) {
+      return Response.json({
+        protocol: whiteboard_protocol, session, changes_count: 2, answers_count: 1,
+        items: [], asked: [], listening: ['Moss'], crew: ['Moss'], agents: ['Moss'],
+        members: [moss],
+        messages: [{
+          author: moss, text: 'asks:\n1. Alpha\n2. Beta', answer_seq: 1, created_at_ms: 1,
+        }],
+      })
+    }
+    if (url.includes('/api/whiteboard/event')) {
+      const body = JSON.parse(String(init?.body)) as { text?: string }
+      if (body.text !== undefined) sent.push(body.text)
+      return Response.json({ message: 'The agent queue is full.' }, { status: 409 })
+    }
+    return Response.json({})
+  }) as typeof fetch
+  let board: ReturnType<typeof use_board_chat> | null = null
+  function Page() {
+    board = use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true }, 'board')
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  try {
+    await act(async () => root.render(createElement(Page)))
+    await act(async () => Bun.sleep(40))
+    const open = {
+      key: 'agent:1', asks, by: moss.label, row: 'agent:1', aside: false, passed: false,
+    }
+    yes_hold(session, open, picks)
+    let kind = ''
+    await act(async () => { kind = (await board!.composer.yes(open, picks)).kind })
+    expect(kind).toBe('refused')
+    expect(slot_get(session, undefined).view.draft.text).toBe(reply)
+    await act(async () => { board!.composer.send() })
+    for (let turn = 0; turn < 200 && sent.length < 2; turn += 1) {
+      await act(async () => Bun.sleep(2))
+    }
+    expect(sent[1]).toBe(reply)
+  } finally {
+    await act(async () => root.unmount())
+    slot_release(slot_get(session, undefined))
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})

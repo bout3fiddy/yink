@@ -1085,7 +1085,8 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
   try {
     const { text, selection, crop, voice, crops, video } = current
     const yes = yes_held_lines(session, yes_open(flight))
-    const typed = yes === '' ? text : words_join(yes, text.trim())
+    const marked = yes === '' ? null : yes_marked_rest(text, current.yes_field)
+    const typed = yes === '' ? text : words_join(yes, marked ?? text.trim())
     const said = lead === undefined ? typed : words_join(lead, typed.trim())
     const words = lane_addressed(said, props.chat.agents, props.lane)
     request = send_prepare(
@@ -1321,6 +1322,13 @@ async function composer_aside(
 
   slot_keep(slot, sending)
   return composer_flown(flight, request, (outcome) => aside_told(flight, request, outcome))
+}
+
+function yes_marked_rest(text: string, marked: string | null | undefined): string | null {
+  if (marked === null || marked === undefined || marked === '') return null
+  if (text === marked) return ''
+  if (text.startsWith(`${marked}\n\n`)) return text.slice(marked.length + 2).trim()
+  return null
 }
 
 function yes_words(request: Send): string {
