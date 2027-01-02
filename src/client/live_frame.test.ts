@@ -257,3 +257,50 @@ test('duplicate stills are dropped before decoding their header', () => {
     }
   })
 })
+
+test('a live component starts its compiler without fetching an unlisted asset', () => {
+  const events = new EventTarget()
+  const jobs: { arg: unknown }[] = []
+  class Compiler {
+    arg: unknown
+    constructor(arg?: unknown) {
+      this.arg = arg
+    }
+    terminate() {}
+    postMessage() {}
+  }
+  class Recorder extends Compiler {
+    constructor(arg?: unknown) {
+      super(arg)
+      jobs.push(this)
+    }
+  }
+  const prior = ['window', 'Worker'].map((key) => ({
+    key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
+  }))
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: events })
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: Recorder })
+  const frame = {
+    contentWindow: {},
+    srcdoc: '',
+    referrerPolicy: '',
+    setAttribute() {},
+  } as unknown as HTMLIFrameElement
+  const self_contained = (arg: unknown) =>
+    arg === undefined || arg === null || typeof arg === 'function' ||
+    String(arg).startsWith('blob:') || String(arg).startsWith('data:')
+  try {
+    const stop = live_frame(frame, '<p>One</p>', () => undefined)
+    try {
+      expect(jobs).toHaveLength(1)
+      expect(jobs.every((job) => self_contained(job.arg))).toBe(true)
+    } finally {
+      stop()
+    }
+  } finally {
+    for (const { key, descriptor } of prior.reverse()) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})

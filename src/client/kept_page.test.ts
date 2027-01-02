@@ -362,3 +362,65 @@ test('a look asks again for the device code to be kept', () => {
     close()
   }
 })
+
+test('an automatic reload is not held by focused date and range controls', async () => {
+  const { page, close } = page_open()
+  class Control {
+    value = ''
+    type = 'text'
+  }
+  class Area {
+    value = ''
+  }
+  Object.defineProperty(globalThis, 'HTMLInputElement', { configurable: true, value: Control })
+  Object.defineProperty(globalThis, 'HTMLTextAreaElement', { configurable: true, value: Area })
+  try {
+    const { reload_when_free } = await import('./kept_page')
+    const moved: boolean[] = []
+    for (const [type, value] of [['date', '2026-01-02'], ['range', '50']] as const) {
+      const control = new Control()
+      control.type = type
+      control.value = value
+      Object.assign(document, { activeElement: control })
+      const before = page.reloads
+      reload_when_free()
+      moved.push(page.reloads - before === 1)
+      Object.assign(document, { activeElement: null })
+    }
+    expect(moved).toEqual([true, true])
+  } finally {
+    close()
+  }
+})
+
+test('an away busy page keeps its real away time across a backward clock step', () => {
+  const { page, touch, tell, close } = page_open()
+  const date_now = Date.now
+  const perf_now = performance.now
+  let wall = date_now()
+  let perf = perf_now()
+  Date.now = () => wall
+  performance.now = () => perf
+  let held = true
+  const release = page_holds(() => held)
+  try {
+    kept_page_install()
+    touch()
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    perf += 5_000
+    wall += 60_000
+    wall -= 3_600_000
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    held = false
+    tell('newer')
+    expect(page.reloads).toBe(1)
+  } finally {
+    held = false
+    release()
+    Date.now = date_now
+    performance.now = perf_now
+    close()
+  }
+})

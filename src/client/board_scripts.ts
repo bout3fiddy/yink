@@ -386,6 +386,7 @@ export class BoardScripts {
       timer = window.setTimeout(settle, scene_settle_ms)
     }
     const unlisten = editor.store.listen(changed, { scope: 'document' })
+    const unpage = this.watch_page(editor, settle)
     const unpose = this.poses.attach(editor)
     const untap = taps((id) => this.tapped(editor, id))
     const undrag = drags((drag) => this.dragged(editor, drag))
@@ -402,6 +403,7 @@ export class BoardScripts {
       for (const name of ['pointerup', 'keydown']) window.removeEventListener(name, touched, true)
       window.removeEventListener('storage', storage_heard)
       unlisten()
+      unpage()
       untap()
       undrag()
 
@@ -415,6 +417,29 @@ export class BoardScripts {
 
       this.blends.clear()
       this.standing.set(new Map())
+    }
+  }
+
+  private watch_page(editor: Editor, settle: () => void): () => void {
+    const page_id = () =>
+      (editor as { getCurrentPageId?: () => string }).getCurrentPageId?.() ?? null
+    let page = page_id()
+    const heard = () => {
+      const now = page_id()
+      if (now === null || now === page) return
+      page = now
+      for (const blend of this.blends.values()) window.clearTimeout(blend)
+      this.blends.clear()
+      this.standing.set(new Map())
+      settle()
+    }
+    const unpage = editor.store.listen(heard, { scope: 'session' })
+    const side = editor.sideEffects?.registerAfterChangeHandler('instance', (before, after) => {
+      if (before.currentPageId !== after.currentPageId) heard()
+    })
+    return () => {
+      unpage()
+      side?.()
     }
   }
 

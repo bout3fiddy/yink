@@ -24,11 +24,17 @@ export function page_turn(
   return touched || just_reloaded ? 'stay' : 'reload'
 }
 
+const word_input_types = ['text', 'search', 'url', 'tel', 'email', 'password']
+const wall_away = (wall_ms: number): boolean => wall_ms < 0 || wall_ms >= away_ms_min
+
 function words_open(): boolean {
   const at = document.activeElement
-  const input = typeof HTMLInputElement !== 'undefined' && at instanceof HTMLInputElement
-  const area = typeof HTMLTextAreaElement !== 'undefined' && at instanceof HTMLTextAreaElement
-  if (input || area) return (at as HTMLInputElement | HTMLTextAreaElement).value !== ''
+  if (typeof HTMLTextAreaElement !== 'undefined' && at instanceof HTMLTextAreaElement) {
+    return at.value !== ''
+  }
+  if (typeof HTMLInputElement !== 'undefined' && at instanceof HTMLInputElement) {
+    return word_input_types.includes(at.type) && at.value !== ''
+  }
   return typeof HTMLElement !== 'undefined' && at instanceof HTMLElement &&
     at.isContentEditable && at.textContent !== ''
 }
@@ -236,7 +242,7 @@ export function kept_page_install(): void {
       return
     }
     if (left_ms !== null && (performance.now() - left_ms >= away_ms_min
-      || (page_busy() && Date.now() - left_wall_ms >= away_ms_min))) page.touched = false
+      || (page_busy() && wall_away(Date.now() - left_wall_ms)))) page.touched = false
     look()
     if (page.newer) turn_to(page, 'newer')
   })

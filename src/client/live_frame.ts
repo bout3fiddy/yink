@@ -6,6 +6,10 @@ import {
   live_source_too_large,
   type LiveMessage,
 } from './live_frame_messages'
+import { compile_error, live_compile } from './live_compile'
+
+declare const __LIVE_RUNTIME__: string
+declare const __LIVE_STYLE__: string
 
 export { live_source_bytes_max, live_source_too_large, live_data_bytes_max, type LiveMessage }
 
@@ -30,6 +34,46 @@ export function live_shell(key: string, encoded: string): string {
     '<style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style>' +
     '<iframe title="Component" sandbox="allow-scripts" referrerpolicy="no-referrer" ' +
     'src="data:text/html;base64,' + encoded + '"></iframe>'
+}
+
+function live_compiler_script(): string {
+  const runtime = typeof __LIVE_RUNTIME__ === 'string' ? __LIVE_RUNTIME__ : ''
+  const style = typeof __LIVE_STYLE__ === 'string' ? __LIVE_STYLE__ : ''
+  return `const policy = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  'font-src data:',
+  'img-src data:',
+  "form-action 'none'",
+  "base-uri 'none'",
+].join('; ')
+function base64(text) {
+  const bytes = new TextEncoder().encode(text)
+  let result = ''
+  for (let i = 0; i < bytes.length; i += 8192) {
+    result += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  }
+  return btoa(result)
+}
+const runtime = ${JSON.stringify(runtime)}
+const style = ${JSON.stringify(style)}
+onmessage = ({ data: { code, data, key } }) => {
+  try {
+    const compiled = JSON.stringify(code).replace(/</g, '\\\\u003c')
+    const input = JSON.stringify(data).replace(/</g, '\\\\u003c')
+    const html = '<!doctype html><meta charset="utf-8">' +
+      '<meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
+      '<meta name="referrer" content="no-referrer">' +
+      '<style>' + style + '</style><div id="root"></div>' +
+      '<script nonce="' + key + '">' + runtime + '\\n' +
+      'YinkLive.start(' + compiled + ',JSON.parse(' + input + '),"' + key + '")</script>'
+    postMessage({ document: base64(html) })
+  } catch (error) {
+    postMessage({ error: String(error && error.message || error) })
+  }
+}
+`
 }
 
 function input_text(source: string, data: unknown): string {
@@ -117,20 +161,46 @@ export function live_frame(
   frame.setAttribute('sandbox', 'allow-scripts')
   frame.referrerPolicy = 'no-referrer'
   window.addEventListener('message', listen)
+  let input: string
+
   try {
-    const input = input_text(source, data)
-    worker = new Worker(new URL('./live_compile_worker.ts', import.meta.url), { type: 'module' })
-    worker.onerror = () => fail('Could not start the local compiler.')
-    worker.onmessage = ({ data: result }) => {
-      if (sessions.get(frame) !== stop) return
-      worker?.terminate()
-      worker = undefined
-      if (result.error) return fail(result.error)
-      frame.srcdoc = live_shell(key, result.document)
-    }
-    worker.postMessage({ source, data: input, key })
+    input = input_text(source, data)
   } catch (error) {
     queueMicrotask(() => fail(error instanceof Error ? error.message : 'Could not open preview.'))
+    return stop
   }
+
+  worker = live_start(key, source, input, (document) => {
+    if (sessions.get(frame) !== stop) return
+    frame.srcdoc = live_shell(key, document)
+  }, (message) => fail(message))
   return stop
+}
+
+function live_start(
+  key: string, source: string, input: string,
+  done: (document: string) => void, told: (message: string) => void,
+): Worker | undefined {
+  let worker: Worker | undefined
+
+  try {
+    const blob = new Blob([live_compiler_script()], { type: 'text/javascript' })
+    worker = new Worker(URL.createObjectURL(blob))
+    worker.onerror = () => told('Could not start the local compiler.')
+    worker.onmessage = ({ data: result }) => {
+      worker?.terminate()
+      worker = undefined
+      if (result.error) return told(result.error)
+      done(result.document)
+    }
+    try {
+      worker.postMessage({ code: live_compile(source), data: input, key })
+    } catch (error) {
+      queueMicrotask(() => told(compile_error(error)))
+    }
+  } catch (error) {
+    queueMicrotask(() => told(error instanceof Error ? error.message : 'Could not open preview.'))
+  }
+
+  return worker
 }

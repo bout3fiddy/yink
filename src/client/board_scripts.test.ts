@@ -636,3 +636,85 @@ test('a retired script acts on nothing while the changed source waits to settle'
     }
   }
 })
+
+function page_watch_setup() {
+  const prior = ['window', 'document', 'MutationObserver',
+    'requestAnimationFrame', 'cancelAnimationFrame'].map((name) =>
+    [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  class Observer {
+    observe() {}
+    disconnect() {}
+  }
+  const fake_window = Object.assign(new EventTarget(), { setTimeout, clearTimeout })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: fake_window })
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { body: { append() {} }, createElement: () => ({
+      contentWindow: {}, style: { cssText: '' }, srcdoc: '', tabIndex: -1,
+      isConnected: true, setAttribute() {}, remove() { this.isConnected = false },
+    }) },
+  })
+  Object.defineProperty(globalThis, 'MutationObserver', { configurable: true, value: Observer })
+  Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: () => 1 })
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value: () => {} })
+  const listeners = new Map<unknown, { scope?: string }>()
+  const now = { value: 'page:a' }
+  const carrier = {
+    id: 'shape:script', type: 'geo', parentId: 'page:a', x: 0, y: 0, rotation: 0,
+    props: {}, meta: { script: { source: 'setInterval(() => {}, 1000)' } },
+  }
+  const layer = { querySelectorAll: () => [] }
+  const editor = {
+    getCurrentPageId: () => now.value,
+    getAncestorPageId: (shape: { parentId: string }) => shape.parentId,
+    getCurrentPageShapes: () => (now.value === 'page:a' ? [carrier] : []),
+    getShape: (id: string) => (id === carrier.id ? carrier : undefined),
+    getShapePageBounds: () => ({ minX: 0, minY: 0, maxX: 10, maxY: 10 }),
+    getShapeGeometry: () => ({ bounds: { w: 10, h: 10 } }),
+    getShapeUtil: () => ({ getText: () => '' }),
+    isShapeHidden: () => false,
+    getShapeAndDescendantIds: (ids: string[]) => new Set(ids),
+    getViewportScreenBounds: () => ({ w: 800, h: 600 }),
+    getCurrentToolId: () => 'select',
+    getInstanceState: () => ({ isPenMode: false }),
+    getZoomLevel: () => 1,
+    getContainer: () => ({ querySelector: () => layer }),
+    store: {
+      listen: (run: unknown, filters?: { scope?: string }) => {
+        listeners.set(run, filters ?? {})
+        return () => void listeners.delete(run)
+      },
+    },
+  } as never
+  const emit = (entry: unknown) => {
+    for (const [run, filters] of listeners) {
+      const want = filters.scope ?? 'all'
+      if (want === 'all' || want === 'session') (run as (event: unknown) => void)(entry)
+    }
+  }
+  const restore = () => {
+    for (const [name, descriptor] of prior) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+  return { carrier, editor, emit, now, restore }
+}
+
+test('a running script stops when the screen turns to another page', async () => {
+  const { BoardScripts } = await import('./board_scripts')
+  const { carrier, editor, emit, now, restore } = page_watch_setup()
+  const keep = { choose: () => false, visibility: () => 'inherit' as const }
+  const scripts = new BoardScripts('board', 'draw', keep, () => null)
+  const detach = scripts.attach(editor as never, () => () => {}, () => () => {})
+  try {
+    scripts.start(editor as never, carrier.id)
+    expect(scripts.states.get().get(carrier.id)).toBe('running')
+    now.value = 'page:b'
+    emit({ changes: { added: {}, updated: {}, removed: {} }, source: 'user' })
+    expect(scripts.states.get().get(carrier.id)).not.toBe('running')
+  } finally {
+    detach()
+    restore()
+  }
+})
