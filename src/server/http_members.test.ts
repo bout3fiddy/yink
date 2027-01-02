@@ -112,3 +112,23 @@ test('a member label carrying the machine key is refused', async () => {
     registry.close()
   }
 })
+
+test('a board with more than sixty-four members still lists them', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const created = registry.create('Board')
+  if (created.kind !== 'created') throw Error('expected a board')
+  const session = created.session.id
+
+  try {
+    for (let at = 0; at < 65; at += 1) {
+      const joined = await membership(registry, session, { action: 'join', label: `Agent ${at}` })
+      expect(joined.status).toBe(200)
+    }
+    const listed = await membership(registry, session, { action: 'list' })
+    expect(listed.status).toBe(200)
+    expect(listed.body.members).toHaveLength(65)
+  } finally {
+    registry.close()
+  }
+})

@@ -88,7 +88,6 @@ function members_listed(registry: BoardRegistry, session: string, key: string) {
 }
 
 function members_read(registry: BoardRegistry, session: string, crew: readonly BoardMember[]) {
-  assert(crew.length <= 64, 'a roster is bounded')
   const read = chats_by_id(crew)
   const shown = crew.map(read)
   assert(shown.length === crew.length, 'each member is listed once')
