@@ -22,7 +22,7 @@ export function terminal_open(): (Terminal & { close(): void }) | null {
   return {
     write: (text) => descriptor_write_all(fd, Buffer.from(text)),
     line: () => {
-      const bytes = Buffer.alloc(answer_bytes_max)
+      const bytes = Buffer.alloc(answer_bytes_max + 1)
       let filled = 0
 
       for (;;) {

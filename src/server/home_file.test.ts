@@ -1916,3 +1916,56 @@ test('a home file saved with a bidi mark keeps its owner name on update', async 
     expect(profile_name_read(home)).toBe(expected)
   }
 })
+
+test('a terminal answer of exactly the byte limit is returned whole', async () => {
+  const { answer_bytes_max, terminal_open } = await import('../cli/install_terminal')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'terminal-limit-'))
+  const tty = path.join(dir, 'tty')
+  fs.writeFileSync(tty, '', { mode: 0o600 })
+  const real = fs as unknown as Record<string, unknown>
+  const raw_open = fs.openSync
+  const raw_read = fs.readSync
+  const content = `${'x'.repeat(answer_bytes_max)}\n1\n`
+  const original_open = raw_open.bind(fs) as (
+    file: unknown, flags: unknown, mode?: unknown
+  ) => number
+  const original_read = raw_read.bind(fs) as (
+    fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null
+  ) => number
+  let tty_fd = -1
+  let at = 0
+  real.openSync = (file: unknown, flags: unknown, mode?: unknown) => {
+    if (file !== '/dev/tty') return original_open(file, flags, mode)
+    tty_fd = original_open(tty, 'r+')
+    return tty_fd
+  }
+  real.readSync = (
+    fd: number, buffer: Uint8Array, offset: number, length: number, position: number | null
+  ) => {
+    if (fd !== tty_fd) return original_read(fd, buffer, offset, length, position)
+    if (at >= content.length) return 0
+    const rest = content.slice(at)
+    const newline = rest.indexOf('\n')
+    const take = newline !== -1 && newline < length ? newline + 1 : length
+    const bytes = Buffer.from(rest.slice(0, take))
+    buffer.set(bytes, offset)
+    at += bytes.length
+    return bytes.length
+  }
+  try {
+    const terminal = terminal_open()
+    try {
+      expect(terminal).not.toBeNull()
+      expect([terminal!.line(), terminal!.line()]).toEqual([
+        'x'.repeat(answer_bytes_max),
+        '1',
+      ])
+    } finally {
+      terminal?.close()
+    }
+  } finally {
+    real.openSync = raw_open
+    real.readSync = raw_read
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
