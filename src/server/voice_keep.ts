@@ -609,7 +609,8 @@ async function migrate_import(
       held.push(target)
       await blob_link_once_async(source, target)
       const standing = blob_files.lstat_sync(target)
-      if (!voice_file_usable(target, sha256, bytes) && standing?.is_file === true) {
+      if (!voice_file_usable(target, sha256, bytes) &&
+          (standing === null || standing.is_file)) {
         await blob_hardlink_async(source, target)
       }
       if (!voice_file_usable(target, sha256, bytes)) {
@@ -814,10 +815,13 @@ async function voice_additions_commit(
         const target = path.join(blobs_dir, item.sha256)
         blob_hold(target)
         held.push(target)
-        item.created = blob_files.lstat_sync(item.shown)?.is_file === true &&
-          await blob_link_once_async(item.shown, target)
+        const shown = blob_files.lstat_sync(item.shown)?.is_file === true
+        item.created = shown && await blob_link_once_async(item.shown, target)
         if (!item.created && item.repair) {
           await blob_target_replace_async(blobs_dir, target, item.shown)
+        } else if (!item.created && shown && blob_files.lstat_sync(target) === null) {
+          await blob_target_replace_async(blobs_dir, target, item.shown)
+          item.created = true
         }
       }
       directory_sync(blobs_dir)

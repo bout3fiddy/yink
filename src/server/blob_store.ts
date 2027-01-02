@@ -9,7 +9,8 @@ import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { video_bytes_max, video_hash_pattern } from '../shared/chat_video'
 import {
   blob_files, directory_sync, file_head, file_sha256_sync, file_stage_bytes_async,
-  file_stage_bytes_sync, file_stage_copy_sync, file_upload_open_async, pictures_directory,
+  file_stage_bytes_sync, file_stage_copy_async, file_stage_copy_sync, file_upload_open_async,
+  pictures_directory,
   picture_ages_forget, StorageError, video_name_valid, video_part_pattern, videos_directory,
   video_upload_tracker, type Disk, type StagedUpload, type VideoFile, type VideoUpload,
 } from './storage'
@@ -374,6 +375,13 @@ export function blob_sweep_all(
   assert(blob_files.lstat_sync(blobs_dir)?.is_dir === true, 'swept the blobs directory itself')
 }
 
+const link_unsupported_codes = ['EPERM', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV', 'EMLINK']
+
+function link_unavailable(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code
+  return code !== undefined && link_unsupported_codes.includes(code)
+}
+
 function blob_link_once_sync(from: string, to: string): boolean {
   assert(path.isAbsolute(from) && path.isAbsolute(to), 'blob links use absolute paths')
   assert(from !== to, 'a blob is linked from a distinct path')
@@ -382,6 +390,7 @@ function blob_link_once_sync(from: string, to: string): boolean {
     return true
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    if (link_unavailable(error)) return false
     throw error
   }
 }
@@ -394,6 +403,7 @@ export async function blob_link_once_async(from: string, to: string): Promise<bo
     return true
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    if (link_unavailable(error)) return false
     throw error
   }
 }
@@ -554,7 +564,12 @@ function blob_hardlink_sync(target: string, dest: string): void {
   const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)
   active_temps.add(temp)
   try {
-    blob_files.link_sync(target, temp)
+    try {
+      blob_files.link_sync(target, temp)
+    } catch (error) {
+      if (!link_unavailable(error)) throw error
+      file_stage_copy_sync(target, temp, want.size, Math.round(want.mtime_ms))
+    }
     blob_files.rename_sync(temp, dest)
   } finally {
     blob_files.rm_sync(temp)
@@ -571,7 +586,12 @@ export async function blob_hardlink_async(target: string, dest: string): Promise
   const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)
   active_temps.add(temp)
   try {
-    await blob_files.link_async(target, temp)
+    try {
+      await blob_files.link_async(target, temp)
+    } catch (error) {
+      if (!link_unavailable(error)) throw error
+      await file_stage_copy_async(target, temp, want.size, Math.round(want.mtime_ms))
+    }
     await blob_files.rename_async(temp, dest)
   } finally {
     await blob_files.rm_async(temp)
@@ -774,7 +794,10 @@ function blob_seal_file_sync(
   active_temps.add(temp)
   try {
     file_stage_copy_sync(origin, temp, entry.bytes, entry.modified_ms)
-    return blob_link_once_sync(temp, target)
+    if (blob_link_once_sync(temp, target)) return true
+    if (blob_files.lstat_sync(target) !== null) return false
+    blob_target_replace_sync(blobs_dir, target, temp)
+    return true
   } finally {
     blob_files.rm_sync(temp)
     active_temps.delete(temp)
@@ -789,7 +812,14 @@ function blob_target_replace_sync(
   const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
   active_temps.add(temp)
   try {
-    blob_files.link_sync(source, temp)
+    try {
+      blob_files.link_sync(source, temp)
+    } catch (error) {
+      if (!link_unavailable(error)) throw error
+      const stat = blob_files.lstat_sync(source)
+      assert(stat?.is_file === true, 'a replaced blob source is a regular file')
+      file_stage_copy_sync(source, temp, stat.size, Math.round(stat.mtime_ms))
+    }
     blob_files.rename_sync(temp, target)
   } finally {
     blob_files.rm_sync(temp)
@@ -806,7 +836,14 @@ export async function blob_target_replace_async(
   const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
   active_temps.add(temp)
   try {
-    await blob_files.link_async(source, temp)
+    try {
+      await blob_files.link_async(source, temp)
+    } catch (error) {
+      if (!link_unavailable(error)) throw error
+      const stat = await blob_files.lstat_async(source)
+      assert(stat?.is_file === true, 'a replaced blob source is a regular file')
+      await file_stage_copy_async(source, temp, stat.size, Math.round(stat.mtime_ms))
+    }
     await blob_files.rename_async(temp, target)
   } finally {
     await blob_files.rm_async(temp)

@@ -1293,3 +1293,26 @@ test('a second upload fits while the first is being kept', async () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a picture is kept where hard links are unavailable', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'blob-nolink-')))
+  const real = fs.linkSync
+  try {
+    fs.linkSync = (() => {
+      throw Object.assign(new Error('hard links are unavailable'), { code: 'EPERM' })
+    }) as typeof fs.linkSync
+    const bytes = Buffer.from('a picture kept without hard links')
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const disk = disk_open(root)
+    expect(() => disk.picture_write(hash, bytes)).not.toThrow()
+    expect(disk.picture_hashes()).toEqual([hash])
+    expect(disk.picture_read(hash)).toEqual(new Uint8Array(bytes))
+    const reopened = disk_open(root)
+    expect(reopened.picture_read(hash)).toEqual(new Uint8Array(bytes))
+    expect(fs.readFileSync(path.join(root, 'pictures', hash))).toEqual(bytes)
+    expect(fs.readFileSync(path.join(root, 'blobs', hash))).toEqual(bytes)
+  } finally {
+    fs.linkSync = real
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

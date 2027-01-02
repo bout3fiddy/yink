@@ -1547,6 +1547,37 @@ export function file_stage_copy_sync(
   }
 }
 
+export async function file_stage_copy_async(
+  source: string, temp: string, expected_bytes: number, modified_ms: number,
+): Promise<void> {
+  assert(path.isAbsolute(source) && path.isAbsolute(temp), 'staged copy uses absolute paths')
+  assert(expected_bytes > 0, 'staged copy has bounded positive size')
+  const src = await fs.promises.open(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  try {
+    const dst = await fs.promises.open(temp, 'wx', 0o600)
+    try {
+      const chunk = new Uint8Array(64 * 1024)
+      let copied = 0
+      for (;;) {
+        const { bytesRead } = await src.read(chunk, 0, chunk.byteLength, null)
+        if (bytesRead === 0) break
+        for (let at = 0; at < bytesRead; ) {
+          const { bytesWritten } = await dst.write(chunk, at, bytesRead - at)
+          at += bytesWritten
+        }
+        copied += bytesRead
+      }
+      if (copied !== expected_bytes) throw new StorageError('Incomplete media file.')
+      if (modified_ms > 0) await dst.utimes(modified_ms / 1000, modified_ms / 1000)
+      await dst.sync()
+    } finally {
+      await dst.close()
+    }
+  } finally {
+    await src.close()
+  }
+}
+
 export async function file_upload_open_async(file: string): Promise<StagedUpload> {
   assert(path.isAbsolute(file), 'upload file lives at an absolute path')
   const handle = await fs.promises.open(file, 'wx', 0o600)
