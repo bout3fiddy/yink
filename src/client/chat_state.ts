@@ -867,13 +867,16 @@ function composer_change(slot: Slot, text: string): void {
   slot_keep_synced(slot, next, { refusal: null })
 }
 
-function composer_carry(props: ComposerProps, slot: Slot, name: string, words: string): void {
-  if (slot.view.busy || words.length > draft_typing_length_max) return
+function composer_carry(props: ComposerProps, slot: Slot, name: string, words: string): boolean {
+  if (slot.view.busy || words.length > draft_typing_length_max) return false
 
   const known = props.chat.members.some((who) => who.label === name)
   const to = known ? composer_chat(name, props.chat.members) : undefined
 
-  if (to === undefined || to === slot.chat) return composer_change(slot, words)
+  if (to === undefined || to === slot.chat) {
+    composer_change(slot, words)
+    return true
+  }
 
   const there = slot_get(slot.session, to)
   const held = there.view.draft.text
@@ -884,11 +887,10 @@ function composer_carry(props: ComposerProps, slot: Slot, name: string, words: s
   if (room) {
     composer_change(slot, '')
     composer_change(there, words_join(held, words))
-  } else {
-    composer_change(slot, words)
   }
 
   slot_release(there)
+  return room
 }
 
 function use_board_split({ session, chat }: ComposerProps, on: string | undefined) {
@@ -1170,7 +1172,10 @@ export function request_handed_back(field: Draft, request: Send, words: string):
 
   const back = request_returned(rest, request, words)
 
-  if (!back.voice) return { ...draft_voiced(back, voice), strip }
+  if (!back.voice) {
+    if (back.selection !== undefined) return null
+    return { ...draft_voiced(back, voice), strip }
+  }
 
   const [before, after] = [voice_strip(back.voice, undefined), voice_strip(voice, strip)]
   const whole = voice_joined(back.voice, voice, [...before.levels, ...after.levels])

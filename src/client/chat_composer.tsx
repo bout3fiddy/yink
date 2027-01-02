@@ -212,7 +212,10 @@ function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProp
 
     if (name === null) return composer.change(text)
 
-    composer.carry(name, address_set(text, chat.agents, null))
+    const carried = composer.carry(name, address_set(text, chat.agents, null))
+
+    if (!carried) return composer.change(text)
+
     lane_set(name)
   }
   return { ...composer, change }

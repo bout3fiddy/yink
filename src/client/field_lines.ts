@@ -8,7 +8,8 @@ export function field_room(mirror: HTMLElement): FieldRoom {
   const line = style.lineHeight === 'normal' ? size * 1.2 : parseFloat(style.lineHeight)
   const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
   const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-  return { font, line, width: Math.max(0, mirror.clientWidth - pad) }
+  const width = mirror.clientWidth - pad
+  return { font, line, width: Number.isFinite(width) ? Math.max(0, width) : 0 }
 }
 
 let kept: { words: string; font: string; prepared: PreparedText } | null = null

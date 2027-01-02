@@ -1072,3 +1072,71 @@ test('a confirmed request does not return after the chat journal evicts it', asy
     env.restore()
   }
 })
+
+test('a refused retry keeps a selection when a later voice was recorded', async () => {
+  const { request_handed_back } = await import('./chat_state')
+  const { draft_empty, send_prepare } = await import('./chat_delivery')
+  const session = 'abcdabcdabcdabcd'
+  const selection = { session, ids: ['shape:a'], hash: 'a'.repeat(16) }
+  const voice = {
+    session, type: 'audio/webm' as const, seconds: 1, audio: btoa('\x1a\x45\xdf\xa3'),
+  }
+  const request = { ...send_prepare('look'), selection }
+  const field = { ...draft_empty, pending: request, voice }
+  expect(request_handed_back(field, request, 'look')).toBeNull()
+})
+
+test('a carry into a busy chat keeps the words and stays in the chat', async () => {
+  const { use_board_chat } = await import('./chat_state')
+  const { slot_get, slot_release } = await import('./composer_slots')
+  const { whiteboard_protocol } = await import('../shared/whiteboard')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const session = '0123456789abcdef'
+  const moss = { id: 'm-00000000000000ab-1', label: 'Moss' }
+  const pip = { id: 'm-00000000000000ab-2', label: 'Pip' }
+  const base = { protocol: whiteboard_protocol, session, changes_count: 1, answers_count: 0,
+    items: [], messages: [], asked: [], listening: ['Moss', 'Pip'], crew: ['Moss', 'Pip'],
+    agents: ['Moss', 'Pip'], members: [moss, pip], startable: [], thinking: {}, gauges: {} }
+  const gate = Promise.withResolvers<Response>()
+  const env = draft_browser_install()
+  const fetch_before = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/whiteboard/chat')) return Response.json(base)
+    if (url.includes('/api/status')) return Response.json({
+      session, linked: true, protocol: whiteboard_protocol, pages: true,
+    })
+    if (url.includes('event/v2')) return gate.promise
+    return Response.json({})
+  }) as typeof fetch
+  let talk: ReturnType<typeof use_board_chat> | null = null
+  function Page() {
+    talk = use_board_chat(
+      { session, linked: true, online: true, editor: null, viewing: true }, 'board')
+    return null
+  }
+  const root = createRoot(env.node('DIV'))
+  try {
+    await act(async () => root.render(createElement(Page)))
+    await act(async () => Bun.sleep(30))
+    await act(async () => talk!.lane_set('Pip'))
+    await act(async () => { talk!.composer.change('busy'); talk!.composer.send() })
+    for (let turn = 0; turn < 100 && !slot_get(session, pip.id).view.busy; turn += 1)
+      await act(async () => Bun.sleep(2))
+    expect(slot_get(session, pip.id).view.busy).toBe(true)
+    await act(async () => talk!.lane_set('Moss'))
+    let carried: unknown = true
+    await act(async () => { carried = talk!.composer.carry('Pip', 'hello') })
+    expect(carried).toBe(false)
+    expect(slot_get(session, moss.id).view.draft.text).toBe('')
+    expect(talk!.lane).toBe('Moss')
+  } finally {
+    gate.resolve(Response.json({ message: 'The agent queue is full.' }, { status: 409 }))
+    await act(async () => root.unmount())
+    slot_release(slot_get(session, moss.id))
+    slot_release(slot_get(session, pip.id))
+    globalThis.fetch = fetch_before
+    env.restore()
+  }
+})
