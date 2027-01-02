@@ -640,3 +640,43 @@ test('a JSON-encoded unicode escape of the machine key is refused', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('base64 of a UTF-16 machine key is refused by secret screening', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-u16key-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const le = Buffer.from(machine_key, 'utf16le').toString('base64')
+    const be = Buffer.from(Buffer.from(machine_key, 'utf16le')).swap16().toString('base64')
+    expect([leaked_text(le), leaked_text(be)]).toEqual([true, true])
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('base64 of text carrying the machine key is refused by secret screening', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-b64ctx-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), machine_key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const forms = [
+      Buffer.from(`key=${machine_key}\n`).toString('base64'),
+      Buffer.from(JSON.stringify({ key: machine_key })).toString('base64'),
+    ]
+    expect(forms.map((form) => leaked_text(form))).toEqual([true, true])
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

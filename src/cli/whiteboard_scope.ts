@@ -152,14 +152,22 @@ function base32_form(bytes: Uint8Array): string {
   return left === 0 ? text : `${text}${'='.repeat(5 - left)}`
 }
 
+function key_sources(key: string): Buffer[] {
+  const upper = key.toUpperCase()
+  const sixteen = [Buffer.from(key, 'utf16le'), Buffer.from(upper, 'utf16le')]
+  return [
+    Buffer.from(key),
+    Buffer.from(upper),
+    Buffer.from(key, 'hex'),
+    ...sixteen,
+    ...sixteen.map((source) => Buffer.from(source).swap16()),
+  ]
+}
+
 function base_forms(key: string): string[] {
   const hex = Buffer.from(key).toString('hex')
   const forms = [key, key.toUpperCase(), hex, hex.toUpperCase()]
-  for (const source of [
-    Buffer.from(key),
-    Buffer.from(key.toUpperCase()),
-    Buffer.from(key, 'hex'),
-  ]) {
+  for (const source of key_sources(key)) {
     for (const alphabet of base58_alphabets) forms.push(base58(source, alphabet))
     const plain = source.toString('base64')
     const unpadded = plain.replace(/=+$/u, '')
@@ -256,18 +264,47 @@ function stride_leak(compact: string, hex: string): boolean {
   return false
 }
 
-function carries_secret(text: string, key: string): boolean {
+function fragment_set(forms: readonly string[]): ReadonlySet<string> {
+  const fragments = new Set<string>()
+  for (const form of forms) {
+    for (let at = 0; at + key_fragment_length <= form.length; at += 1) {
+      fragments.add(form.slice(at, at + key_fragment_length))
+    }
+  }
+  return fragments
+}
+
+function fragment_hit(text: string, fragments: ReadonlySet<string>): boolean {
+  if (text.length < key_fragment_length) return false
+  for (let at = 0; at + key_fragment_length <= text.length; at += 1) {
+    if (fragments.has(text.slice(at, at + key_fragment_length))) return true
+  }
+  return false
+}
+
+function secret_direct(
+  text: string,
+  key: string,
+  forms: readonly string[],
+  fragments: ReadonlySet<string>,
+  hex: string,
+): boolean {
   const normalized = text.normalize('NFKC')
   const cleaned = normalized.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
   const lowered = cleaned.toLowerCase()
   const compact = lowered.replace(/0x/gu, '').replace(/[^0-9a-f]/gu, '')
   const unspaced = cleaned.replace(/\s+/gu, '')
   const urlized = unspaced.replace(/-/gu, '+').replace(/_/gu, '/')
-  const hex = Buffer.from(key).toString('hex')
 
-  for (const form of base_forms(key)) {
+  for (const form of forms) {
     if (cleaned.includes(form) || unspaced.includes(form) || urlized.includes(form)) return true
   }
+
+  if (
+    fragment_hit(cleaned, fragments) ||
+    (unspaced !== cleaned && fragment_hit(unspaced, fragments)) ||
+    (urlized !== unspaced && fragment_hit(urlized, fragments))
+  ) return true
 
   if (compact.includes(key) || compact.includes(hex)) return true
 
@@ -278,6 +315,39 @@ function carries_secret(text: string, key: string): boolean {
   }
 
   return dump_leak(lowered, hex) || stride_leak(compact, hex) || decimal_secret(cleaned, key)
+}
+
+function decoded_secret(
+  text: string,
+  key: string,
+  forms: readonly string[],
+  fragments: ReadonlySet<string>,
+  hex: string,
+): boolean {
+  const seen = new Set<string>()
+  for (const stream of [base64_stream(text), base64_lines(text)]) {
+    if (stream.length < key_fragment_length || seen.has(stream)) continue
+    seen.add(stream)
+    const normalized = stream.replace(/-/gu, '+').replace(/_/gu, '/')
+    for (let offset = 0; offset < 4 && offset < normalized.length; offset += 1) {
+      const decoded = Buffer.from(normalized.slice(offset), 'base64').toString('utf8')
+      if (decoded === '' || seen.has(decoded)) continue
+      seen.add(decoded)
+      if (secret_direct(decoded, key, forms, fragments, hex)) return true
+    }
+  }
+  return false
+}
+
+function carries_secret(
+  text: string,
+  key: string,
+  forms: readonly string[],
+  fragments: ReadonlySet<string>,
+  hex: string,
+): boolean {
+  if (secret_direct(text, key, forms, fragments, hex)) return true
+  return decoded_secret(text, key, forms, fragments, hex)
 }
 
 export function secret_text(text: string): boolean {
@@ -294,7 +364,11 @@ export function secret_key_text(text: string, key: string): boolean {
   key = key.trim().toLowerCase()
   if (!credential_pattern.test(key)) return false
 
-  return unescaped_has(text, (candidate) => carries_secret(candidate, key))
+  const forms = base_forms(key)
+  const fragments = fragment_set(forms)
+  const hex = Buffer.from(key).toString('hex')
+  return unescaped_has(text, (candidate) =>
+    carries_secret(candidate, key, forms, fragments, hex))
 }
 
 function unescaped_has(text: string, found: (candidate: string) => boolean): boolean {
