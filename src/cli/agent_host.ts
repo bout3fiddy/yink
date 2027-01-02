@@ -582,7 +582,9 @@ export function helpers_report_screened(
   own_ms: number | null,
 ): HelpersReport {
   const report = helpers_report(helpers, own_ms)
-  if (!leaked_text(report.text)) return report
+  const leaked =
+    helpers.some((helper) => leaked_text(helper.text)) || leaked_text(report.text)
+  if (!leaked) return report
   return { ...report, text: private_credential_refusal }
 }
 

@@ -2063,3 +2063,44 @@ test('a helper report carrying the machine key is screened before posting', asyn
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a colored binding record in a helper description is refused', async () => {
+  const os = await import('node:os')
+  const util = await import('node:util')
+  const host = await import('./agent_host')
+  const { helpers_valid } = await import('../shared/agent_helpers')
+  const { private_credential_refusal } = await import('./whiteboard_scope')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'helper-color-')))
+  const prior = process.env.BOARD_DATA_DIR
+  fs.writeFileSync(path.join(dir, 'whiteboard.key'), 'e'.repeat(64), { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = dir
+  try {
+    const binding = {
+      session: '0123456789abcdef',
+      owner: 'reviewer',
+      token: 'a'.repeat(64),
+      generation: undefined,
+    }
+    const colored = host.helpers_report_screened(
+      [{ id: 't1', text: util.inspect(binding, { colors: true }), since_ms: 0 }],
+      null,
+    )
+    expect(helpers_valid(colored)).toBe(true)
+    expect(colored.text).toBe(private_credential_refusal)
+    expect(JSON.stringify(colored)).not.toContain('0123456789abcdef')
+    const plain = host.helpers_report_screened(
+      [{ id: 't2', text: util.inspect(binding), since_ms: 0 }],
+      null,
+    )
+    expect(plain.text).toBe(private_credential_refusal)
+    const kept = host.helpers_report_screened(
+      [{ id: 't3', text: 'Drafting the vision', since_ms: 0 }],
+      null,
+    )
+    expect(kept.text).toBe('Drafting the vision')
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
