@@ -197,3 +197,22 @@ test('removing a feed file advances its revision and pings subscribers', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('a feed change between a ping and subscribe reaches the listener', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-feed-subscribe-race-'))
+  const database = new Database(path.join(directory, 'live.sqlite'))
+  database.exec('CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (1);')
+  const store = new SqliteFeedStore(directory)
+  try {
+    const ping = store.ping_of('live')
+    database.prepare('UPDATE t SET v = 2').run()
+    const heard: number[] = []
+    const off = store.subscribe('live', (event) => heard.push(event.rev))
+    off()
+    expect(heard).toEqual([ping.rev + 1])
+  } finally {
+    store.close()
+    database.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})

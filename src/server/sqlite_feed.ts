@@ -81,9 +81,8 @@ export class SqliteFeedStore {
   subscribe(name: string, listener: (ping: FeedPingEvent) => void): () => void {
     assert(feed_name_valid(name), 'subscribed feed name is valid')
     const handle = this.ensure_handle(name)
-    const notify = handle.listeners.size > 0
     handle.listeners.add(listener)
-    this.check_handle(handle, notify)
+    this.check_handle(handle, true)
     this.ensure_sweep()
     assert(handle.listeners.has(listener), 'listener registered on handle')
     return () => {
