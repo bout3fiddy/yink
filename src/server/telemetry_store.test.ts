@@ -402,3 +402,27 @@ test('a cut-short telemetry write does not swallow the next record', async () =>
   })
   expect(names).toEqual(['First', 'Third'])
 })
+
+
+test('future-dated tap files count toward the kept total', async () => {
+  const directory = folder()
+  fs.mkdirSync(directory, { recursive: true })
+  const day_ms = 24 * 60 * 60 * 1000
+  try {
+    for (let ahead = 1; ahead <= 14; ahead += 1) {
+      const day = telemetry_day(noon + ahead * day_ms)
+      const file = path.join(directory, telemetry_file(day))
+      fs.writeFileSync(file, '')
+      fs.truncateSync(file, telemetry_day_bytes_max)
+    }
+    const { store } = store_at(directory, { now: noon })
+    expect(store.accept([tap(noon)], 0)).toEqual({ kind: 'kept', kept: 1, refused: 0 })
+    await store.settled()
+    const kept = fs.readdirSync(directory)
+      .filter((name) => name.startsWith('taps-'))
+      .reduce((total, name) => total + fs.statSync(path.join(directory, name)).size, 0)
+    expect(kept).toBeLessThanOrEqual(telemetry_kept_bytes_max)
+  } finally {
+    fs.rmSync(path.dirname(directory), { recursive: true, force: true })
+  }
+})

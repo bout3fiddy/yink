@@ -202,7 +202,7 @@ export async function telemetry_prune(
   folder_use([path.dirname(folder_name), path.basename(folder_name)], (held) => {
     const days = folder_list(held)
       .map((name) => day_file_pattern.exec(name)?.[1] ?? null)
-      .filter((day): day is string => day !== null && day < today)
+      .filter((day): day is string => day !== null && day !== today)
       .sort()
     const sizes = days.map((day) => file_size(path.join(held, telemetry_file(day))))
     const cutoff = days_before(today, telemetry_days_kept - 1)
@@ -221,7 +221,7 @@ export async function telemetry_prune(
       }
     }
 
-    assert(days.every((day) => day < today), 'today is never pruned')
+    assert(days.every((day) => day !== today), 'today is never pruned')
   })
 }
 
