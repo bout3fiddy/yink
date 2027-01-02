@@ -735,3 +735,34 @@ test('decimal byte listings of base64 forms of the machine key are refused', () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('decimal byte listings of the machine key in other digit scripts are refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-scripts-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'abcdef0123456789'.repeat(4)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const bytes = [...Buffer.from(key, 'hex')]
+    const arabic = '٠١٢٣٤٥٦٧٨٩'
+    const devanagari = '०१२३४५६७८९'
+    const osmanya = [...Array(10)].map((_, at) => String.fromCodePoint(0x104a0 + at))
+    const listings = [arabic, devanagari, osmanya].map((digits) =>
+      bytes
+        .map((byte) => [...String(byte)].map((digit) => digits[Number(digit)]!).join(''))
+        .join(', '),
+    )
+    for (const listing of listings) expect(leaked_text(listing)).toBe(true)
+    expect(leaked_text('the 3 of us met at 10 past 5')).toBe(false)
+    expect(leaked_text('a plain note about the board')).toBe(false)
+    const file = path.join(root, 'bytes.txt')
+    fs.writeFileSync(file, listings[2]!, { mode: 0o600 })
+    expect(show_source({ file } as Options, root)).toBe('Not shown: it is a binding file.')
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

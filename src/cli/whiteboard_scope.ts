@@ -179,6 +179,38 @@ function decimal_secret(text: string, key: string, forms: readonly string[]): bo
   return false
 }
 
+const number_digit = /\p{Nd}/u
+const ascii_digits = '0123456789'
+
+function digit_ascii(char: string): string {
+  if (char >= '0' && char <= '9') return char
+  const code = char.codePointAt(0)!
+  let start = code
+  while (start > 0 && number_digit.test(String.fromCodePoint(start - 1))) start -= 1
+  return ascii_digits[(code - start) % 10]!
+}
+
+function byte_run_hit(text: string, bytes: Buffer): boolean {
+  if (bytes.length === 0 || text.length < bytes.length) return false
+  const first = bytes[0]!
+
+  for (let at = 0; at + bytes.length <= text.length; at += 1) {
+    if (text.charCodeAt(at) !== first) continue
+    let hit = true
+
+    for (let index = 1; index < bytes.length; index += 1) {
+      if (text.charCodeAt(at + index) !== bytes[index]!) {
+        hit = false
+        break
+      }
+    }
+
+    if (hit) return true
+  }
+
+  return false
+}
+
 const base58_alphabets = [
   '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz',
   '123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ',
@@ -354,7 +386,11 @@ function secret_direct(
   fragments: ReadonlySet<string>,
   hex: string,
 ): boolean {
-  const normalized = text.normalize('NFKC')
+  const decoded = Buffer.from(key, 'hex')
+  const bare = text.replace(/\\/gu, '')
+  if (byte_run_hit(text, decoded) || byte_run_hit(bare, decoded)) return true
+
+  const normalized = text.normalize('NFKC').replace(/\p{Nd}/gu, digit_ascii)
   const cleaned = normalized.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
   const lowered = cleaned.toLowerCase()
   const compact = lowered.replace(/0x/gu, '').replace(/[^0-9a-f]/gu, '')
