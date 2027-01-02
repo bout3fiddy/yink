@@ -216,13 +216,21 @@ const base58_alphabets = [
   '123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ',
 ]
 
-function base58(source: Buffer, alphabet: string): string {
+const base62_alphabets = [
+  '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
+  '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+  'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+]
+
+function base_radix(source: Buffer, alphabet: string): string {
+  const radix = BigInt(alphabet.length)
   let value = 0n
   for (const byte of source) value = value * 256n + BigInt(byte)
   let encoded = ''
   while (value > 0n) {
-    encoded = `${alphabet[Number(value % 58n)]}${encoded}`
-    value /= 58n
+    encoded = `${alphabet[Number(value % radix)]}${encoded}`
+    value /= radix
   }
   for (const byte of source) {
     if (byte !== 0) break
@@ -265,7 +273,9 @@ function base_forms(key: string): string[] {
   const hex = Buffer.from(key).toString('hex')
   const forms = [key, key.toUpperCase(), hex, hex.toUpperCase()]
   for (const source of key_sources(key)) {
-    for (const alphabet of base58_alphabets) forms.push(base58(source, alphabet))
+    for (const alphabet of [...base58_alphabets, ...base62_alphabets]) {
+      forms.push(base_radix(source, alphabet))
+    }
     const plain = source.toString('base64')
     const unpadded = plain.replace(/=+$/u, '')
     const url = plain.replace(/\+/gu, '-').replace(/\//gu, '_')

@@ -958,3 +958,75 @@ test('a drawer record port with non-octal leading zeros is refused', () => {
   expect(credential_bytes(new TextEncoder().encode(record('008080')))).toBe(true)
   expect(credential_text('a plain note about the board')).toBe(false)
 })
+
+test('a base62 encoding of the machine key is refused by secret screening', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-b62-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'abcdef0123456789'.repeat(4)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const alphabets = [
+      '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
+      '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ',
+    ]
+    const encoded = alphabets.map((alphabet) => {
+      let value = 0n
+      for (const byte of Buffer.from(key)) value = value * 256n + BigInt(byte)
+      let word = ''
+      while (value > 0n) {
+        word = `${alphabet[Number(value % 62n)]}${word}`
+        value /= 62n
+      }
+      return word
+    })
+    for (const word of encoded) {
+      expect(leaked_text(word)).toBe(true)
+      expect(leaked_text(Buffer.from(`key=${word}\n`).toString('base64'))).toBe(true)
+    }
+    expect(leaked_text('a plain note about the board')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a letters-first base62 encoding of the machine key is refused', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scope-b62-letters-')))
+  const data = path.join(root, 'data')
+  const prior = process.env.BOARD_DATA_DIR
+  const key = 'abcdef0123456789'.repeat(4)
+  fs.mkdirSync(data, { mode: 0o700 })
+  fs.writeFileSync(path.join(data, 'whiteboard.key'), key, { mode: 0o600 })
+  process.env.BOARD_DATA_DIR = data
+  try {
+    const alphabets = [
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+      'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    ]
+    const encoded = alphabets.map((alphabet) => {
+      let value = 0n
+      for (const byte of Buffer.from(key)) value = value * 256n + BigInt(byte)
+      let word = ''
+      while (value > 0n) {
+        word = `${alphabet[Number(value % 62n)]}${word}`
+        value /= 62n
+      }
+      return word
+    })
+    for (const word of encoded) {
+      expect(leaked_text(word)).toBe(true)
+      expect(leaked_text(Buffer.from(`key=${word}\n`).toString('base64'))).toBe(true)
+      expect(credential_bytes(new TextEncoder().encode(word))).toBe(true)
+    }
+    expect(leaked_text('a plain note about the board')).toBe(false)
+    expect(leaked_text('notwithstandings0123456789 plain words here')).toBe(false)
+  } finally {
+    if (prior === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = prior
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
