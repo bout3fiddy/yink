@@ -180,3 +180,37 @@ test('a request tells the agent when the person is viewing another board', () =>
   expect(told).toContain('Read it if this message refers to what they are viewing.')
   expect(told).toContain('[words](board:7592756392000006 shape:a)')
 })
+
+test('a recording or a take posted by an agent still names the person who spoke', () => {
+  const voice = { session: 's', type: 'audio/webm', seconds: 1, bytes: 4 }
+  expect(
+    request_words(
+      {
+        id: 'r4',
+        state: 'queued',
+        text: 'Add a box, please.',
+        transcript: 'Add a box, please.',
+        voice,
+        agent_sent: true,
+      },
+      'Maya',
+    ),
+  ).toStartWith('Maya says on the board')
+  expect(
+    request_words(
+      {
+        id: 'r5',
+        state: 'queued',
+        text: 'Talked while sketching: take 0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+        take: {
+          id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+          phrases: [{ n: 1, text: 'Draw it wide.' }],
+        },
+        agent_sent: true,
+      },
+      'Maya',
+    ),
+  ).toStartWith('Maya says on the board')
+  expect(request_words({ id: 'r6', state: 'queued', text: 'Draw it.', agent_sent: true }, 'Maya'))
+    .toStartWith('An agent says on the board')
+})

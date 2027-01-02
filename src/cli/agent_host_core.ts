@@ -582,7 +582,7 @@ export class HostCore {
     this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
       : request.workflow !== undefined ? { agent: `workflow ${request.workflow.name}` }
       : request.guest_name !== undefined ? 'guest'
-      : request.agent_sent === true ? { agent: 'an agent' }
+      : request.agent_sent === true && !person_spoke(request) ? { agent: 'an agent' }
       : 'person'
 
     if (this.owned.has(request.id)) return { kind: 'write', line: user_line(uuid, request.text!) }
@@ -1294,14 +1294,20 @@ export const cut_own_note = [
   'to this message is said on the board, so keep it to what the person needs to know.',
 ].join(' ')
 
+const person_spoke = (request: HostRequest) =>
+  request.voice !== undefined ||
+  request.transcript !== undefined ||
+  request.take !== undefined ||
+  request.takes !== undefined
+
 const personal = (request: HostRequest) =>
   request.workflow === undefined &&
   request.guest_name === undefined &&
   request.asked_by === undefined &&
-  request.agent_sent !== true
+  (request.agent_sent !== true || person_spoke(request))
 
 const from_agent = (request: HostRequest) =>
-  request.asked_by !== undefined || request.agent_sent === true
+  request.asked_by !== undefined || (request.agent_sent === true && !person_spoke(request))
 
 const pause_prefix = 'pause-'
 
@@ -1327,7 +1333,9 @@ export function request_sender(request: HostRequest, person: string | null): str
   if (request.workflow !== undefined) return `${request.workflow.name}, a workflow,`
   if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
   if (request.asked_by === undefined) {
-    return request.agent_sent === true ? 'An agent' : (person ?? 'The person')
+    return request.agent_sent === true && !person_spoke(request)
+      ? 'An agent'
+      : (person ?? 'The person')
   }
   if (request.asked_from === undefined) return `${request.asked_by}, an agent,`
   return `${request.asked_by}, an agent of board ${request.asked_from},`
