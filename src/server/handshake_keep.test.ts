@@ -189,3 +189,91 @@ test('a stale cached handshake door is asked again after its call fails', () => 
   expect(seen.origin).toBe(`https://${'b'.repeat(26)}.yink.app`)
   expect(seen.asked).toBeGreaterThan(1)
 })
+
+const retained_handshake_file = JSON.stringify(path.join(import.meta.dir, 'handshake_keep'))
+const retained_handshake_virtual = JSON.stringify(
+  path.join(import.meta.dir, '../simulation/virtual_time'),
+)
+
+const retained_handshake_child = `
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+process.on('unhandledRejection', () => {})
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'handshake-retained-'))
+const identity = { name: 'k'.repeat(12) + '.yink.app', secret: 'a'.repeat(64) }
+const door = 'b'.repeat(26) + '.yink.app'
+fs.writeFileSync(path.join(directory, 'https.name'), JSON.stringify(identity) + '\\n',
+  { mode: 0o600 })
+fs.writeFileSync(path.join(directory, 'https.door'), door + '\\n', { mode: 0o600 })
+const sockets = []
+class FakeSocket {
+  static OPEN = 1
+  readyState = 0; binaryType = 'blob'; onopen = null; onmessage = null; onclose = null
+  constructor() { sockets.push(this) }
+  send() {}
+  close() { this.readyState = 3 }
+}
+globalThis.WebSocket = FakeSocket
+const { handshake_keep } = await import(pathToFileURL(${retained_handshake_file}).href)
+const { VirtualTime } = await import(pathToFileURL(${retained_handshake_virtual}).href)
+const clock = new VirtualTime()
+let looks = 0
+let stops = 0
+const listen = async () => {
+  looks += 1
+  return {
+    hostname: '127.0.0.1', port: 4000 + looks,
+    stop: async () => { stops += 1 },
+  }
+}
+const names = {
+  claim: async () => { throw new Error('not asked') },
+  handshake: async () => door,
+}
+const keep = handshake_keep({
+  directory, names, time: clock,
+  app: Promise.resolve({ id: 'e'.repeat(64), generation: null }),
+  listen,
+  log: () => {},
+})
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+await settle()
+sockets[0].readyState = 1
+sockets[0].onopen?.()
+const opened = keep.origin()
+sockets[0].onclose?.({ code: 1006, reason: '' })
+clock.advance(2000)
+await settle()
+sockets[1].onclose?.({ code: 1006, reason: '' })
+const whileLost = { looks, servers: keep.servers().length, stops }
+clock.advance(60_000)
+await settle()
+console.log(JSON.stringify({
+  opened, whileLost, looks, servers: keep.servers().length, stops,
+}))
+fs.rmSync(directory, { recursive: true, force: true })
+`
+
+test('a handshake relay restart keeps its loopback listener for direct lines', () => {
+  const ran = Bun.spawnSync([process.execPath, '-e', retained_handshake_child], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  expect(ran.exitCode, ran.stderr.toString()).toBe(0)
+  const seen = JSON.parse(ran.stdout.toString().trim().split('\n').at(-1) ?? '{}') as {
+    opened: string | null
+    whileLost: { looks: number; servers: number; stops: number }
+    looks: number
+    servers: number
+    stops: number
+  }
+  expect(seen.opened).toBe(`https://${'b'.repeat(26)}.yink.app`)
+  expect(seen.whileLost).toEqual({ looks: 1, servers: 1, stops: 0 })
+  expect(seen.looks).toBe(1)
+  expect(seen.servers).toBe(1)
+  expect(seen.stops).toBe(0)
+})

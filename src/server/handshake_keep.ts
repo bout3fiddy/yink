@@ -26,37 +26,31 @@ const look_again_ms = 5_000
 
 type Startup =
   | { phase: 'looking' | 'waiting' | 'backoff' }
-  | { phase: 'serving'; server: Server<unknown> }
-  | { phase: 'running'; server: Server<unknown>; origin: string; client: RelayClient }
+  | { phase: 'running'; origin: string; client: RelayClient }
 
 const retire_handshake = (
   deps: HandshakeDeps,
-  server: Server<unknown>,
   client: RelayClient,
   retry: () => void,
 ) => {
   client.stop()
   deps.time.timeout_set(retry, ask_again_ms, true)
-  void server.stop(true).catch((stopped: Error) => deps.log(`handshake: ${stopped.message}`))
 }
 
 export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
   assert(path.isAbsolute(deps.directory), 'the data directory is an absolute path')
   let startup: Startup = { phase: 'looking' }
   let refused_why: string | null = null
-
+  let listener: { readonly origin: string; readonly server: Server<unknown> } | null = null
   const look = async () => {
-    assert(!('server' in startup), 'a handshake server opens once')
+    assert(!('client' in startup), 'a handshake server opens once')
     startup = { phase: 'looking' }
     const handshake = await handshake_ensure(deps.directory, deps.names).catch((error: Error) => {
       deps.log(`handshake: ${error.message}`)
       return null
     })
-    let server: Server<unknown> | null = null
-
     try {
       const identity = identity_read(deps.directory)
-
       if (handshake === null || identity === null || 'refused' in identity) {
         const why = identity !== null && 'refused' in identity ? identity.refused : null
         if (why !== null && why !== refused_why) deps.log(`handshake: ${why}`)
@@ -68,8 +62,15 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
       }
 
       const origin = `https://${handshake}`
-      server = await deps.listen(origin)
-      startup = { phase: 'serving', server }
+      if (listener !== null && listener.origin !== origin) {
+        const old = listener.server
+        listener = null
+        await old.stop(true).catch((stopped: Error) => deps.log(`handshake: ${stopped.message}`))
+      }
+
+      if (listener === null) listener = { origin, server: await deps.listen(origin) }
+
+      const server = listener.server
       assert(
         server.hostname === '127.0.0.1',
         'the handshake server reaches only a loopback listener',
@@ -85,17 +86,14 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
         log: deps.log,
         lost: () => {
           if (startup.phase !== 'running' || startup.client !== client) return
-          const { server: opened, client: running } = startup
+          const { client: running } = startup
           startup = { phase: 'backoff' }
-          retire_handshake(deps, opened, running, look)
+          retire_handshake(deps, running, look)
         },
       })
-      startup = { phase: 'running', origin, client, server }
+      startup = { phase: 'running', origin, client }
     } catch (error) {
       if (error instanceof AssertionError) throw error
-      if (server !== null) {
-        await server.stop(true).catch((stopped: Error) => deps.log(`handshake: ${stopped.message}`))
-      }
       deps.log(`handshake: ${error instanceof Error ? error.message : String(error)}`)
       startup = { phase: 'backoff' }
       deps.time.timeout_set(look, ask_again_ms, true)
@@ -105,6 +103,6 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
   void look()
   return {
     origin: () => (startup.phase === 'running' && startup.client.up ? startup.origin : null),
-    servers: () => ('server' in startup ? [startup.server] : []),
+    servers: () => (listener === null ? [] : [listener.server]),
   }
 }

@@ -1180,3 +1180,16 @@ test('a saved stream entry keeps its words with control marks removed', async ()
   expect(read.entries[0]?.outcome?.output).toBe('All read.')
   expect(read.entries[0]?.outcome?.steps).toEqual([{ at_ms: 2, text: 'Read the board' }])
 })
+
+test('a run cannot be taken after its pickup deadline passes', () => {
+  const time = new VirtualTime()
+  const host = bench(new SimulatedDisk(), time, () => true, undefined, false)
+  const played = host.workflows.play(own(host), 'k', you)
+  assert(played.ok && played.run !== undefined, 'played')
+  time.advance(workflow_take_ms)
+  expect(host.workflows.take(played.run.request_id, fresh, 'Claude')).toBe('refused')
+  expect(host.workflows.read().runs[0]).toMatchObject({
+    phase: 'ended',
+    outcome: { outcome: 'failed', output: 'No agent took the run in time.' },
+  })
+})

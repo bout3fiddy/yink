@@ -738,8 +738,22 @@ export class Workflows {
 
     if (elapsed_ms - active.at_ms < workflow_take_ms) return
 
+    this.expire(run, active, fallback, now_ms)
+  }
+
+  private expire(
+    run: Run,
+    active: { readonly attempt: 0 | 1; readonly primary_why?: string },
+    fallback: WorkflowThinking | null,
+    now_ms: number,
+  ): void {
+    assert(run.phase === 'starting', 'only a starting run expires')
+    assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a deadline is placed in time')
+    assert(fallback === null || workflow_thinking_valid(fallback), 'a fallback is a whole model')
+
     if (active.attempt === 0 && fallback !== null) {
-      return this.launch_fallback(run, fallback, 'No primary agent took the run in time.', now_ms)
+      this.launch_fallback(run, fallback, 'No primary agent took the run in time.', now_ms)
+      return
     }
 
     this.launched.delete(run.id)
@@ -777,9 +791,7 @@ export class Workflows {
       model === undefined || model === null || model_pattern.test(model),
       'a model told names one',
     )
-
     if (!this.ports.on()) return 'refused'
-
     const run = this.read().runs.find((r) => r.request_id === request_id)
     const workflow = this.read().workflows.find((w) => w.id === run?.workflow)
 
@@ -788,11 +800,18 @@ export class Workflows {
 
     const active = this.launched.get(run.id)
     const ended = active?.ended
+    if (active !== undefined) {
+      const elapsed_ms = this.ports.elapsed_ms?.() ?? this.ports.now_ms()
+      assert(active.at_ms <= elapsed_ms, 'an agent was started in the past')
 
+      if (elapsed_ms - active.at_ms >= workflow_take_ms) {
+        this.expire(run, active, workflow.fallback ?? null, this.ports.now_ms())
+        return 'refused'
+      }
+    }
     if (active?.key !== undefined && active.key !== key) return 'refused'
 
     if (active?.before?.includes(member.id) === true) return 'refused'
-
     if (active !== undefined) {
       if (model !== undefined) {
         if (model !== active.model) return 'refused'
@@ -810,12 +829,10 @@ export class Workflows {
         : (workflow.thinking?.agent ?? this.ports.agent_default())
 
     if (expected !== agent) return 'refused'
-
     const text = workflow_request_text(workflow)
     const queued = this.ports.start(run, workflow, text, member)
     const now = this.read().runs.find((r) => r.id === run.id)
     this.launched.delete(run.id)
-
     if (now?.phase !== 'starting') return 'refused'
 
     const ok = queued === 'queued'
