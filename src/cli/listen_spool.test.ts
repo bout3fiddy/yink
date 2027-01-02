@@ -396,3 +396,32 @@ test('a spooled request is kept where hard links are unavailable', () => {
   close()
   fs.rmSync(directory, { recursive: true, force: true })
 })
+
+test('a new listener takes over a stale beat where hard links report ENOTSUP', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-spool-enotsup-'))
+  for (const part of ['', 'ready', 'claims', 'taken', 'drafts']) {
+    fs.mkdirSync(path.join(directory, part), { recursive: true, mode: 0o700 })
+  }
+  const died = Bun.spawnSync([process.execPath, '-e', '']).pid
+  const beat = path.join(directory, 'listening')
+  fs.writeFileSync(beat, `${died} ${crypto.randomUUID()}\n`, { mode: 0o600 })
+  const stamped = new Date(0)
+  fs.utimesSync(beat, stamped, stamped)
+  const real = fs.linkSync
+  fs.linkSync = (() => {
+    throw Object.assign(new Error('hard links are unavailable'), { code: 'ENOTSUP' })
+  }) as typeof fs.linkSync
+  let threw: unknown = null
+  let close: (() => void) | null = null
+  try {
+    close = spool_open(directory)
+  } catch (error) {
+    threw = error
+  } finally {
+    fs.linkSync = real
+  }
+  expect(threw).toBeNull()
+  expect(close).not.toBeNull()
+  close?.()
+  fs.rmSync(directory, { recursive: true, force: true })
+})
